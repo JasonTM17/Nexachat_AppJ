@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.app.Activity;
 import android.content.Context;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallMediaType;
@@ -50,6 +51,8 @@ public final class FcmMessageProcessorTest {
     private NotificationWorkScheduler notificationWorkScheduler;
     private ForegroundConversationTracker foregroundConversationTracker;
     private StreakNotifications streakNotifications;
+    private final NotificationAppVisibility appVisibility = new NotificationAppVisibility();
+    private final SocialActivityNotifications social = mock(SocialActivityNotifications.class);
     private AtomicLong clock;
     private AtomicReference<IncomingCallPushData> lastAdmittedPush;
     private FcmMessageProcessor processor;
@@ -122,7 +125,9 @@ public final class FcmMessageProcessorTest {
                 notificationAdmission,
                 notificationWorkScheduler,
                 foregroundConversationTracker,
+                appVisibility,
                 streakNotifications,
+                social,
                 Schedulers.trampoline(),
                 clock::get);
     }
@@ -137,7 +142,75 @@ public final class FcmMessageProcessorTest {
     }
 
     @Test
+    public void visibleInboxSyncsMessagesSilentlyEvenIfAppClosesDuringAdmission() {
+        Activity inbox = mock(Activity.class);
+        appVisibility.onActivityStarted(inbox);
+        when(notificationAdmission.syncAndCheck(RECIPIENT_ID, SESSION_EPOCH, "other"))
+                .thenReturn(Single.just(true));
+
+        var pending = processor.processDataPayloadCompletable(message());
+        appVisibility.onActivityStopped(inbox);
+        pending.test().assertComplete();
+
+        verify(notificationAdmission).syncAndCheck(RECIPIENT_ID, SESSION_EPOCH, "other");
+        verify(notificationWorkScheduler, never()).enqueue(any());
+    }
+
+    @Test
+    public void movingBetweenScreensKeepsBothAlertTypesQuietUntilLastScreenStops() {
+        Activity inbox = mock(Activity.class);
+        Activity profile = mock(Activity.class);
+        appVisibility.onActivityStarted(inbox);
+        appVisibility.onActivityStarted(profile);
+        appVisibility.onActivityStopped(inbox);
+        when(notificationAdmission.syncAndCheck(RECIPIENT_ID, SESSION_EPOCH, "other"))
+                .thenReturn(Single.just(true));
+
+        processor.processDataPayload(message());
+        processor.processDataPayload(socialActivity());
+        verify(notificationWorkScheduler, never()).enqueue(any());
+        verify(social, never()).show(any(), any(), any());
+
+        appVisibility.onActivityStopped(profile);
+        processor.processDataPayload(message());
+        processor.processDataPayload(socialActivity());
+        verify(notificationWorkScheduler).enqueue(any());
+        verify(social).show("notification-1", "FRIEND_REQUEST", "An");
+    }
+
+    @Test
+    public void socialPushRechecksVisibilityAfterColdStartAndAccountAdmission() {
+        var pending = processor.processDataPayloadCompletable(socialActivity());
+        appVisibility.onActivityStarted(mock(Activity.class));
+        pending.test().assertComplete();
+        verify(social, never()).show(any(), any(), any());
+    }
+
+    @Test
+    public void coldProcessWithoutActivitiesAdmitsSocialOnlyForItsCurrentAccount() {
+        processor.processDataPayload(socialActivity());
+        verify(social).show("notification-1", "FRIEND_REQUEST", "An");
+        when(tokenStore.readTokens()).thenReturn(Maybe.just(
+                new Tokens(jwt("another"), clock.get() + 60_000L, "refresh")));
+        processor.processDataPayload(socialActivity());
+        verify(social).show(any(), any(), any());
+    }
+
+    private static Map<String, String> socialActivity() {
+        return Map.of("type", FcmMessageProcessor.TYPE_SOCIAL_ACTIVITY,
+                "recipientId", RECIPIENT_ID, "notificationId", "notification-1",
+                "kind", "FRIEND_REQUEST", "actorName", "An");
+    }
+
+    private static Map<String, String> message() {
+        return Map.of("type", FcmMessageProcessor.TYPE_NEW_MESSAGE,
+                "recipientId", RECIPIENT_ID, "conversationId", "other",
+                "messageId", "msg", "seq", "1");
+    }
+
+    @Test
     public void launchesOnlyAfterCurrentAccountAdmissionSucceeds() {
+        appVisibility.onActivityStarted(mock(Activity.class));
         long startedAt = clock.get();
         long deadline = startedAt + 45_000L;
         processor.processDataPayload(callInvite("call-100", RECIPIENT_ID, startedAt, deadline));
@@ -333,6 +406,7 @@ public final class FcmMessageProcessorTest {
 
     @Test
     public void admittedReminderSchedulesItsSpecificOccurrence() {
+        appVisibility.onActivityStarted(mock(Activity.class));
         java.util.List<String> refreshed = new java.util.ArrayList<>();
         io.reactivex.rxjava3.disposables.Disposable subscription =
                 reminderPushEvents.conversationIds().subscribe(refreshed::add);
@@ -356,6 +430,7 @@ public final class FcmMessageProcessorTest {
 
     @Test
     public void streakReminderPostsForTheSignedInAccount() {
+        appVisibility.onActivityStarted(mock(Activity.class));
         processor.processDataPayload(Map.of(
                 "type", FcmMessageProcessor.TYPE_STREAK_REMINDER,
                 "conversationId", "conversation-1",

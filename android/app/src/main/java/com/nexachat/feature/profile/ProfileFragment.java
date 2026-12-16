@@ -134,6 +134,11 @@ public final class ProfileFragment extends Fragment {
         // only surfaces an unlabeled node to the a11y sweep's flat dump (#254).
         com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
                 binding.profileScroll);
+        // Allow the identity to take the full card width in narrow windows or with large type.
+        Configuration config = getResources().getConfiguration();
+        if (config.screenWidthDp < 360 || config.fontScale >= 1.3f) {
+            binding.profileSummary.setOrientation(LinearLayout.VERTICAL);
+        }
         binding.profileAvatar.setOnClickListener(v -> launchAvatarPicker());
         if (binding.cameraBadge != null) {
             binding.cameraBadge.setOnClickListener(v -> launchAvatarPicker());

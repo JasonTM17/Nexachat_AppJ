@@ -218,6 +218,11 @@ class TestProxyRewritesAndHeaders(unittest.TestCase):
         self.assertEqual(rewrite_api_path("/api/social/v1/chat/users/search?q=an"),
                          "/api/v1/users/search?q=an")
         self.assertEqual(rewrite_api_path("/api/social/v1/chat/contacts"), "/api/v1/contacts")
+        user = "12345678-1234-4321-8888-1234567890ab"
+        self.assertEqual(rewrite_api_path(f"/api/social/v1/chat/users/{user}/block"),
+                         f"/api/v1/users/{user}/block")
+        for bad in ["blocked", "../block", "a%2Fb/block", f"{user}/profile", f"{user}/block/other"]:
+            self.assertIsNone(rewrite_api_path("/api/social/v1/chat/users/" + bad))
         self.assertIsNone(rewrite_api_path("/api/social/v1/unknown/wildcard"))
 
     def test_social_proxy_tracks_vercel_routes(self) -> None:
@@ -226,6 +231,8 @@ class TestProxyRewritesAndHeaders(unittest.TestCase):
             if rule["source"].startswith("/api/social/"):
                 path = rule["source"].replace(":path*", "nested/item")
                 dest = rule["destination"].removeprefix("https://api.nexachat.io.vn").replace(":path*", "nested/item")
+                user = "12345678-1234-4321-8888-1234567890ab"
+                path, dest = path.replace(":id", user), dest.replace(":id", user)
                 with self.subTest(path=path):
                     self.assertEqual(rewrite_api_path(path + "?limit=2"), dest + "?limit=2")
 

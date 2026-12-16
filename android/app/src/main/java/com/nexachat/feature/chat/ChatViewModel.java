@@ -153,6 +153,7 @@ public final class ChatViewModel extends ViewModel {
             new MutableLiveData<>(new ChatSearchState());
     private final MutableLiveData<List<GroupMember>> mutableGroupMembers =
             new MutableLiveData<>(List.of());
+    private Set<String> groupTypingIds = Set.of();
     private final ChatSingleLiveEvent<ChatActionEvent> actionEvents =
             new ChatSingleLiveEvent<>();
 
@@ -189,7 +190,7 @@ public final class ChatViewModel extends ViewModel {
     private final AtomicLong searchGeneration = new AtomicLong();
 
     private final Map<String, Disposable> typingTtlDisposables = new LinkedHashMap<>();
-    private final Set<String> activeTypingUsers = new HashSet<>();
+    private final Map<String, String> activeTypingUsers = new LinkedHashMap<>();
     private final Map<String, Long> latestTypingVersions = new HashMap<>();
     private long typingEventVersion;
     private long typingLifecycleVersion;
@@ -672,12 +673,12 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(result -> {
                     if (result instanceof Result.Success<?> success
                             && success.getValue() instanceof GroupDetail detail) {
+                        groupTypingIds = detail.getMembers().stream()
+                                .map(GroupMember::getUserId)
+                                .collect(java.util.stream.Collectors.toSet());
                         mutableGroupMembers.setValue(detail.getMembers());
-                        if (ephemeralRouter != null) {
-                            ephemeralRouter.setTypingScope(conversationId,
-                                    detail.getMembers().stream()
-                                            .map(GroupMember::getUserId)
-                                            .collect(java.util.stream.Collectors.toSet()));
+                        if (ephemeralRouter != null && currentUiState().isGroup()) {
+                            ephemeralRouter.setTypingScope(conversationId, groupTypingIds);
                         }
                     }
                 }, this::surfaceStreamFailure));
@@ -906,7 +907,8 @@ public final class ChatViewModel extends ViewModel {
         }
         if (ephemeralRouter != null) {
             if (conversation.isGroup()) {
-                ephemeralRouter.setTypingScope(conversationId, java.util.Set.of());
+                // Inbox metadata refreshes do not include the member roster.
+                ephemeralRouter.setTypingScope(conversationId, groupTypingIds);
             } else if (conversation.getOtherUserId() != null) {
                 ephemeralRouter.setTypingScope(conversationId,
                         java.util.Set.of(conversation.getOtherUserId()));
@@ -1433,6 +1435,13 @@ public final class ChatViewModel extends ViewModel {
                         error -> updateUiState(state -> state.withError(toApiError(error)))));
     }
 
+    void updateGroupAvatar(@NonNull Uri uri) {
+        UiState state = currentUiState();
+        if (!state.isGroup() || !state.getCanPin()) return;
+        runPreference(conversationRepository.setGroupAvatar(conversationId, uri),
+                ChatActionEvent.PreferenceChanged.Kind.AVATAR_UPDATED, null);
+    }
+
     /** Archives or restores this conversation for the caller. */
     public void setConversationArchived(boolean archived) {
         runPreference(
@@ -1502,6 +1511,25 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(() -> { }, this::surfaceStreamFailure));
     }
 
+    /** Resolve display names from the roster, falling back to named STOMP events. */
+    List<String> typingNames() {
+        List<String> names = new ArrayList<>();
+        List<GroupMember> members = mutableGroupMembers.getValue();
+        activeTypingUsers.forEach((id, fallback) -> {
+            String name = fallback;
+            if (members != null) {
+                for (GroupMember member : members) {
+                    if (id.equals(member.getUserId()) && !member.getDisplayName().isBlank()) {
+                        name = member.getDisplayName();
+                        break;
+                    }
+                }
+            }
+            if (name != null && !name.isBlank()) names.add(name.trim());
+        });
+        return names;
+    }
+
     private void onTypingEvent(TypingEvent event) {
         if (!conversationId.equals(event.getConversationId())) {
             return;
@@ -1530,7 +1558,7 @@ public final class ChatViewModel extends ViewModel {
                             || !Objects.equals(latestTypingVersions.get(typingUser), eventVersion)) {
                         return;
                     }
-                    activeTypingUsers.add(typingUser);
+                    activeTypingUsers.put(typingUser, event.getDisplayName());
                     updateUiState(state -> state.withPeerTyping(true));
                     Disposable oldTimer = typingTtlDisposables.remove(typingUser);
                     if (oldTimer != null) oldTimer.dispose();

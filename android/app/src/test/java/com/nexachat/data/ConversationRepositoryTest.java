@@ -2905,6 +2905,12 @@ public final class ConversationRepositoryTest {
         }
 
         @Override
+        public Flowable<Integer> observeUnreadMessages() {
+            return inbox.map(rows -> rows.stream().filter(row -> !row.isArchived())
+                    .mapToInt(row -> Math.max(0, row.getUnreadCount())).sum());
+        }
+
+        @Override
         public Flowable<List<ConversationEntity>> inboxFlow() {
             return inbox;
         }

@@ -105,6 +105,7 @@ export function createPresenter({ tr, getAccount }) {
   }
 
   return {
+    memberFallback: () => tr('memberFallback'),
     peerMemberFor, conversationTitle, conversationAvatarTarget, formatRelativeTime,
     formatCallSystemText, snippetForConversation, humanizeSharedText,
   };

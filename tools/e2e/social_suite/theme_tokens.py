@@ -4,26 +4,46 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from typing import Any
 
 from .client import check
 
 
 WEB_CANVAS = "#f7f3f7"
-SOCIAL_CANVAS = "oklch(97% 0.008 333)"
+WEB_PRIMARY = "#733f68"
+WEB_PRIMARY_TONAL = "#fcd7f4"
+WEB_INK = "#1d1b1e"
+SOCIAL_CANVAS = "#fcf8fc"
+SOCIAL_PRIMARY = "#75436d"
+SOCIAL_PRIMARY_TONAL = "#f5dcec"
+SOCIAL_INK = "#29232b"
 TEXT_FONT = "Source Sans 3"
 CARD_RADIUS = "12px"
+SOCIAL_CARD_RADIUS = "18px"
 CONTROL_RADIUS = "8px"
 
+
+def ensure_social_theme(page: Any, scheme: str) -> None:
+    """Switches Social out of its forced-light default when auditing dark mode."""
+    if scheme != "dark" or page.get_attribute("html", "data-theme") == "dark":
+        return
+    if not page.locator("#theme-toggle").is_visible():
+        page.locator("#settings-trigger").click()
+    page.locator("#theme-toggle").click()
+    if page.locator("#settings-disclosure").get_attribute("open") is not None:
+        page.locator("#settings-trigger").click()
+
+
 SOCIAL_PALETTE = {
-    "light": {"--canvas": SOCIAL_CANVAS, "--primary": "#733f68",
-              "--primary-tonal": "#fcd7f4", "--accent": "#246b57"},
+    "light": {"--canvas": SOCIAL_CANVAS, "--primary": SOCIAL_PRIMARY,
+              "--primary-tonal": SOCIAL_PRIMARY_TONAL, "--accent": "#246b57"},
     "dark": {"--canvas": "#151316", "--primary": "#f4b2e2",
              "--primary-tonal": "#67355d", "--accent": "#8cd6b7"},
 }
 
 SOCIAL_SURFACES = {
     "light": {
-        "--surface-lowest": "oklch(99.7% 0.004 333)",
+        "--surface-lowest": "#ffffff",
         "--surface-low": "oklch(96% 0.012 333)",
         "--surface-container": "oklch(94% 0.015 333)",
         "--surface-high": "oklch(95% 0.012 333)",

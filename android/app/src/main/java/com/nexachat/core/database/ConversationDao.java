@@ -27,6 +27,10 @@ public interface ConversationDao {
     @Query("SELECT * FROM conversations ORDER BY pinned DESC, COALESCE(pinnedAt, 0) DESC, COALESCE(lastMessageAt, 0) DESC, id ASC")
     Flowable<List<ConversationEntity>> inboxFlow();
 
+    /** Count unread messages, the same unit as the inbox filter, without fetching message previews. */
+    @Query("SELECT COALESCE(SUM(unreadCount), 0) FROM conversations WHERE archived = 0 AND unreadCount > 0")
+    Flowable<Integer> observeUnreadMessages();
+
     @Query("UPDATE conversations SET pinned = :pinned, pinnedAt = :pinnedAt WHERE id = :conversationId")
     Completable updatePin(String conversationId, boolean pinned, Long pinnedAt);
 

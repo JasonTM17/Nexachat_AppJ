@@ -55,6 +55,8 @@
             android:layout_weight="1"
             android:background="@drawable/bg_composer_pill"
             android:hint="@string/chat_input_hint"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:scrollbars="vertical"
             android:inputType="textCapSentences|textMultiLine"
             android:imeOptions="actionNone|flagNoExtractUi"
             android:gravity="start|center_vertical"

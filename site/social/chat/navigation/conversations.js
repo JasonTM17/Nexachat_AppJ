@@ -1,7 +1,7 @@
 import { sortConversations } from '../domain/messages.js';
 
 export function createConversationController({
-  pins,
+  preferences, pins,
   state, win, els, repository, history, pendingOpenedConvs, threadLoads, failedHistory, editor, ask,
   wallpaper, locationShare, thread, connection, tr, showStatus, handleChatError, renderInbox,
   renderThreadHeader, loadThreadMessages, acknowledgeRead, reportActivePresence, setActiveView,
@@ -12,6 +12,7 @@ export function createConversationController({
 
   function setActiveMobileView(view) {
     if (view !== 'thread') {
+      editor.closeStickers?.();
       ask.close();
       wallpaper.close();
       closeLocationDialog();
@@ -32,6 +33,7 @@ export function createConversationController({
 
   async function openConversation(convId) {
     if (!convId || !state.enabled || !state.account) return;
+    preferences?.restore(convId);
     toggleAttachMenu(false);
     const epoch = state.sessionEpoch;
     const selection = ++state.threadSelection;
@@ -53,6 +55,7 @@ export function createConversationController({
     if (els.threadEmpty) els.threadEmpty.hidden = true;
     if (els.threadActive) els.threadActive.hidden = false;
     if (prevId !== convId) {
+      editor.closeStickers?.();
       ask.close();
       wallpaper.close();
       closeLocationDialog();

@@ -54,7 +54,7 @@ test('normalizeAppUpdate keeps only valid release metadata and ignores malformed
   }
 });
 
-test('resolveUpdateNotice notifies an older Desktop version and uses the web marker without a bridge', () => {
+test('resolveUpdateNotice notifies an older Desktop version and ignores the web marker without a bridge', () => {
   const desktop = resolveUpdateNotice({ appUpdate, desktopVersion: '1.2.70' });
   assert.deepEqual(desktop, {
     latestVersionCode: 1002071,
@@ -69,8 +69,7 @@ test('resolveUpdateNotice notifies an older Desktop version and uses the web mar
     now: 1000,
     storage: createStorage(),
   });
-  assert.equal(web.currentVersion, '1.2.70');
-  assert.equal(web.latestVersionCode, 1002071);
+  assert.equal(web, null);
 });
 
 test('resolveUpdateNotice stays hidden for current/newer clients, missing metadata, and snoozed versions', () => {

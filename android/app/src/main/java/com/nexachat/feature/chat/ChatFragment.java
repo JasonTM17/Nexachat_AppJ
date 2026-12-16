@@ -62,6 +62,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.BuildConfig;
 import com.nexachat.R;
+import com.nexachat.feature.group.GroupPhotoViewModel;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallMediaType;
 import com.nexachat.core.common.PhoneNormalizer;
@@ -73,12 +74,15 @@ import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.core.ui.SnackbarDurations;
 import com.nexachat.core.ui.components.DateSeparatorLabels;
 import com.nexachat.core.ui.RecallWindowRules;
+import com.nexachat.core.ui.AppPalette;
+import com.nexachat.data.ChatColor;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.GroupMember;
+import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.MessageJump;
 import com.nexachat.databinding.FragmentChatBinding;
 import com.nexachat.databinding.ItemPendingAttachmentBinding;
@@ -150,6 +154,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Inject com.nexachat.feature.chat.live.LiveLocationTracker liveLocationTracker;
     @Inject ContactsRepository contactsRepository;
     @Inject ConversationRepository conversationRepository;
+    @Inject SettingsRepository settingsRepository;
     @Inject com.nexachat.feature.chat.link.LinkPreviewRepository linkPreviewRepository;
     private static final String PREFS_VOICE_PERMISSION = "chat_voice_permission";
     private static final String KEY_RECORD_AUDIO_REQUESTED = "record_audio_requested";
@@ -181,6 +186,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private static final int MENU_DISAPPEARING = 17;
     private static final int MENU_VIDEO_CALL = 18;
     private static final int MENU_SCHEDULED = 19;
+    private static final int MENU_COLOR = 20;
+    private static final int MENU_WALLPAPER = 21;
+    private static final int MENU_GROUP_AVATAR = 22;
+    private static final int MENU_REMOVE_LOCAL = 23;
+    private static final int MENU_RESTORE_LOCAL = 24;
     private static final String SCHEDULE_SHEET_TAG = "schedule_send_sheet";
     private static final String SCHEDULED_LIST_TAG = "scheduled_list_sheet";
     private static final String SAVED_SEARCH_OPEN = "chat_search_open";
@@ -193,6 +203,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private InboxViewModel inboxViewModel;
     private SummaryViewModel summaryViewModel;
     private StreakViewModel streakViewModel;
+    private GroupPhotoViewModel groupPhotos;
     private boolean streakRequested;
     @Nullable private String lastActivitySignature;
     @Nullable private Runnable streakRefresh;
@@ -312,6 +323,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                                 action == VoiceRecordPermissionHelper.ResultAction.PERMANENT_DENIAL_SNACKBAR);
                     });
 
+    private final ActivityResultLauncher<PickVisualMediaRequest> groupAvatarPicker =
+            registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
+                if (uri != null && viewModel != null) viewModel.updateGroupAvatar(uri);
+            });
+
     private VoiceRecorder voiceRecorder;
     private final Handler recordingHandler = new Handler(Looper.getMainLooper());
     private Runnable recordingTimerRunnable;
@@ -352,6 +368,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         conversationId = getArguments() == null ? "" : getArguments().getString(ARG_CONVERSATION_ID, "");
+        getParentFragmentManager().setFragmentResultListener(
+                "groupPin:" + conversationId, getViewLifecycleOwner(), (key, result) -> {
+                    String id = result.getString("messageId");
+                    if (id != null && !id.isBlank()) viewModel.jumpToMessage(id);
+                });
+        getParentFragmentManager().setFragmentResultListener(
+                "groupSearch:" + conversationId, getViewLifecycleOwner(),
+                (key, result) -> setSearchOpen(true));
         bubbleMode = getArguments() != null && getArguments().getBoolean(ARG_BUBBLE_MODE, false);
         observeLiveLocationBanner();
         viewModel = new ViewModelProvider(this).get(ChatViewModel.class);
@@ -412,8 +436,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 viewModel.jumpToCitation(citationId, savedInstanceState.getLong(SAVED_CITATION_SEQ));
             }
         }
-        if (savedInstanceState != null && savedInstanceState.getBoolean(SAVED_SEARCH_OPEN, false)) {
-            String restoredQuery = savedInstanceState.getString(SAVED_SEARCH_QUERY, "");
+        // One-shot navigation from the selected chat in unified search.
+        String initialSearch = getArguments() == null ? "" : getArguments().getString("initialSearchQuery", "");
+        if (getArguments() != null) getArguments().remove("initialSearchQuery");
+        boolean restoreSearch = savedInstanceState != null && savedInstanceState.getBoolean(SAVED_SEARCH_OPEN, false);
+        if (restoreSearch || (!conversationId.isBlank() && !initialSearch.isBlank())) {
+            String restoredQuery = restoreSearch
+                    ? savedInstanceState.getString(SAVED_SEARCH_QUERY, "") : initialSearch;
             searchOpen = true;
             if (searchBackCallback != null) {
                 searchBackCallback.setEnabled(true);
@@ -512,6 +541,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 binding.chatToolbarActions);
         binding.callButton.setOnClickListener(v -> startVoiceCall());
         binding.videoCallButton.setOnClickListener(v -> startVideoCall());
+        binding.askButton.setTooltipText(getString(R.string.chat_ask_ai));
         binding.askButton.setOnClickListener(v -> showAsk(v.getId()));
         binding.disappearingChip.setOnClickListener(v -> {
             if (state != null && (!state.isGroup() || state.getCanPin())) {
@@ -929,10 +959,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         // The HUD is hidden before the recorder finishes stopping on release.
         boolean recording = binding.composerBar.recordingOverlay.getVisibility() == View.VISIBLE;
         boolean tools = !recording && !viewModel.isEditing();
-        boolean compact = composing || windowWidthDp() < 380
+        int width = windowWidthDp();
+        boolean compact = composing || width < 380
                 || getResources().getConfiguration().fontScale >= 1.3f;
         binding.composerBar.attachButton.setVisibility(tools ? View.VISIBLE : View.GONE);
-        binding.composerBar.cameraButton.setVisibility(tools && !compact ? View.VISIBLE : View.GONE);
+        // Give the text field at least 200dp on typical phones. Camera remains under Add.
+        binding.composerBar.cameraButton.setVisibility(tools && !compact && width >= 432 ? View.VISIBLE : View.GONE);
         binding.composerBar.stickerButton.setVisibility(tools && !compact ? View.VISIBLE : View.GONE);
     }
 
@@ -1578,6 +1610,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 state = next;
                 render();
                 onChatActivity(next);
+                if (isResumed()) observeIncomingPhotos(next);
             }
         });
         viewModel.getEditSession().observe(getViewLifecycleOwner(), ignored -> render());
@@ -1605,6 +1638,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         });
         viewModel.getGroupMembers().observe(getViewLifecycleOwner(), next -> {
             groupMembers = next == null ? List.of() : next;
+            if (adapter != null) adapter.setGroupMembers(groupMembers);
             renderSubtitle();
             if (binding != null) updateMentionPicker(
                     binding.composerBar.messageInput.getText().toString(),
@@ -1655,6 +1689,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         inboxViewModel.getUiState().observe(getViewLifecycleOwner(), next -> {
             if (next != null) {
                 if (adapter != null) adapter.setCurrentUserId(next.getCurrentUserId());
+                applyConversationColor();
                 renderUnread(next);
                 captureUnreadDividerBaseline(next);
                 if (binding != null) updateMentionPicker(
@@ -1663,13 +1698,24 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             }
         });
         summaryViewModel.state().observe(getViewLifecycleOwner(), this::renderSummaryState);
-        settingsViewModel.getChatColor().observe(getViewLifecycleOwner(), next -> {
-            if (next != null && adapter != null) adapter.setChatColor(next);
-        });
+        settingsViewModel.getChatColor().observe(getViewLifecycleOwner(), next -> applyConversationColor());
         viewModel.getTranslations().observe(getViewLifecycleOwner(), next -> {
             if (next != null && adapter != null) adapter.setTranslations(next);
         });
         viewModel.loadTranslatePrefs();
+    }
+
+    private void observeIncomingPhotos(ChatViewModel.UiState current) {
+        if (groupPhotos == null && current.isGroup()) {
+            groupPhotos = new ViewModelProvider(this).get(GroupPhotoViewModel.class);
+            groupPhotos.failed().observe(getViewLifecycleOwner(), failed -> {
+                if (failed) {
+                    anchoredSnackbar(binding.getRoot(), R.string.media_save_failed, Snackbar.LENGTH_SHORT).show();
+                    groupPhotos.acknowledgeError();
+                }
+            });
+        }
+        if (groupPhotos != null) groupPhotos.onVisible(current);
     }
 
     private void observeStreak() {
@@ -1762,7 +1808,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                         ? View.VISIBLE : View.GONE);
         binding.askButton.setVisibility(
                 ChatToolbarPolicy.askToolbarAvailable(
-                        state.isE2eeEnabled(), toolbarWidthDp, toolbarFontScale)
+                        state.isE2eeEnabled(), toolbarWidthDp, toolbarFontScale, state.isGroup())
                         ? View.VISIBLE
                         : View.GONE);
         applyLargeTypeToolbar();
@@ -1938,7 +1984,16 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 state.getPeerTyping(), state.getConnected(), state.isGroup(), peerForSubtitle,
                 serverStarting);
         String subtitle = "";
-        if (subtitleRes != 0) {
+        if (subtitleRes == R.string.chat_typing && state.isGroup()) {
+            List<String> names = viewModel.typingNames();
+            subtitle = switch (names.size()) {
+                case 0 -> getString(R.string.chat_typing);
+                case 1 -> getString(R.string.chat_typing_single, names.get(0));
+                case 2 -> getString(R.string.chat_typing_pair, names.get(0), names.get(1));
+                default -> getResources().getQuantityString(R.plurals.chat_typing_many,
+                        names.size() - 1, names.get(0), names.size() - 1);
+            };
+        } else if (subtitleRes != 0) {
             subtitle = getString(subtitleRes);
         } else if (state.isGroup() && !groupMembers.isEmpty()) {
             subtitle = com.nexachat.res.QuantityStrings.memberCount(getResources(), groupMembers.size());
@@ -2574,8 +2629,18 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             labels.add(getString(R.string.cd_video_call));
             actions.add(MENU_VIDEO_CALL);
         }
+        if (chatAccountId() != null) {
+            labels.add(getString(R.string.chat_color_local));
+            actions.add(MENU_COLOR);
+        }
+        labels.add(getString(R.string.wallpaper_section_title));
+        actions.add(MENU_WALLPAPER);
+        if (flags.group && state.isGroup() && state.getCanPin()) {
+            labels.add(getString(R.string.group_change_avatar));
+            actions.add(MENU_GROUP_AVATAR);
+        }
         if (!flags.e2ee) {
-            labels.add(getString(R.string.ask_action));
+            labels.add(getString(R.string.chat_ask_ai));
             actions.add(MENU_ASK);
         }
         if (!flags.e2ee && ChatToolbarPolicy.summaryAvailable()) {
@@ -2602,6 +2667,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         actions.add(MENU_MUTE);
         labels.add(getString(flags.archived ? R.string.conversation_unarchive : R.string.conversation_archive));
         actions.add(MENU_ARCHIVE);
+        String accountId = chatAccountId();
+        if (accountId != null && conversation != null && !bubbleMode) {
+            boolean removed = settingsRepository.hiddenFromLocalInbox(
+                    accountId, conversationId, conversation.getLastMessageSeq());
+            labels.add(getString(removed ? R.string.chat_restore_local : R.string.chat_remove_local));
+            actions.add(removed ? MENU_RESTORE_LOCAL : MENU_REMOVE_LOCAL);
+        }
         labels.add(getString(ChatMenuPolicy.pinLabelRes(flags)));
         actions.add(MENU_PIN);
         labels.add(getString(R.string.conversation_settings_title));
@@ -2636,6 +2708,21 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void onChatMenuItemSelected(int action, ChatMenuPolicy.Flags flags) {
         if (action == MENU_ASK) {
             showAsk(R.id.moreButton);
+        } else if (action == MENU_COLOR) {
+            showConversationColorPicker();
+        } else if (action == MENU_WALLPAPER) {
+            showWallpaperSettings();
+        } else if (action == MENU_GROUP_AVATAR) {
+            groupAvatarPicker.launch(new PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+        } else if (action == MENU_REMOVE_LOCAL) {
+            confirmRemoveFromInbox();
+        } else if (action == MENU_RESTORE_LOCAL) {
+            String accountId = chatAccountId();
+            if (accountId != null) {
+                settingsRepository.restoreToLocalInbox(accountId, conversationId);
+                anchoredSnackbar(binding.getRoot(), R.string.chat_restored, Snackbar.LENGTH_SHORT).show();
+            }
         } else if (action == MENU_SEARCH) {
             setSearchOpen(true);
         } else if (action == MENU_INFO) {
@@ -2904,6 +2991,87 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
     }
 
+    @Nullable
+    private String chatAccountId() {
+        InboxUiState inbox = inboxViewModel.getUiState().getValue();
+        String id = inbox == null ? null : inbox.getCurrentUserId();
+        return id == null || id.isBlank() ? null : id;
+    }
+
+    private void applyConversationColor() {
+        if (adapter == null) return;
+        String accountId = chatAccountId();
+        ChatColor color = accountId == null ? null
+                : settingsRepository.conversationColor(accountId, conversationId);
+        if (color == null) color = settingsViewModel.getChatColor().getValue();
+        if (color != null) adapter.setChatColor(color);
+    }
+
+    private void showConversationColorPicker() {
+        String accountId = chatAccountId();
+        if (accountId == null) return;
+        ChatColor selected = settingsRepository.conversationColor(accountId, conversationId);
+        ChatColor[] colors = ChatColor.values();
+        CharSequence[] labels = new CharSequence[colors.length + 1];
+        labels[0] = getString(R.string.chat_color_default);
+        boolean night = ChatBubbleColors.isNight(requireContext());
+        for (ChatColor color : colors) {
+            labels[color.ordinal() + 1] = AppPalette.preview(color, getString(AppPalette.label(color)), night);
+        }
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.chat_color_local)
+                .setSingleChoiceItems(labels, selected == null ? 0 : selected.ordinal() + 1,
+                        (dialog, which) -> {
+                            if (accountId.equals(chatAccountId())) {
+                                settingsRepository.setConversationColor(accountId, conversationId,
+                                        which == 0 ? null : colors[which - 1]);
+                                applyConversationColor();
+                            }
+                            dialog.dismiss();
+                        })
+                .setNegativeButton(R.string.action_cancel, null)
+                .show());
+    }
+
+    private void confirmRemoveFromInbox() {
+        String accountId = chatAccountId();
+        ConversationSummary row = currentConversation();
+        if (accountId == null || row == null) return;
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.chat_remove_local)
+                .setMessage(getString(R.string.chat_remove_local_detail, row.getDisplayName()))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.chat_remove_confirm, (dialog, which) -> {
+                    if (binding == null || !accountId.equals(chatAccountId())) return;
+                    settingsRepository.removeFromLocalInbox(
+                            accountId, row.getId(), row.getLastMessageSeq());
+                    if (searchOpen) setSearchOpen(false);
+                    hideStickerPanel();
+                    requireActivity().getOnBackPressedDispatcher().onBackPressed();
+                }).show());
+    }
+
+    private void showWallpaperSettings() {
+        View content = getLayoutInflater().inflate(R.layout.dialog_conversation_settings, null);
+        content.findViewById(R.id.otherConversationSettings).setVisibility(View.GONE);
+        content.findViewById(R.id.wallpaperSectionTitle).setVisibility(View.GONE);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.wallpaper_section_title)
+                .setView(content)
+                .setNegativeButton(R.string.action_close, null)
+                .create();
+        androidx.lifecycle.Observer<ChatViewModel.WallpaperState> wallpaper = bindWallpaperSettings(content);
+        dialog.setOnDismissListener(ignored -> viewModel.getWallpaperState().removeObserver(wallpaper));
+        dialogTracker.track(dialog);
+        dialog.show();
+    }
+
+    private androidx.lifecycle.Observer<ChatViewModel.WallpaperState> bindWallpaperSettings(View content) {
+        return ChatWallpaperBinder.bindSettings(this, content, viewModel, this::themeColor,
+                () -> wallpaperPhotoPicker.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build()));
+    }
+
     private void showConversationSettings() {
         View content = getLayoutInflater().inflate(R.layout.dialog_conversation_settings, null);
         com.google.android.material.materialswitch.MaterialSwitch toggle =
@@ -2934,15 +3102,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         androidx.lifecycle.Observer<ChatViewModel.TranslatePrefsState> translateObserver =
                 bindTranslateSettings(content);
         androidx.lifecycle.Observer<ChatViewModel.WallpaperState> wallpaperObserver =
-                ChatWallpaperBinder.bindSettings(
-                        this,
-                        content,
-                        viewModel,
-                        this::themeColor,
-                        () -> wallpaperPhotoPicker.launch(
-                                new PickVisualMediaRequest.Builder()
-                                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                                        .build()));
+                bindWallpaperSettings(content);
         dialog.setOnDismissListener(ignored -> {
             viewModel.getAiOptOutState().removeObserver(observer);
             viewModel.getTranslatePrefsState().removeObserver(translateObserver);
@@ -3171,6 +3331,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private static int preferenceMessage(@NonNull ChatActionEvent.PreferenceChanged.Kind kind) {
         switch (kind) {
+            case AVATAR_UPDATED:
+                return R.string.chat_group_avatar_updated;
             case MUTED:
                 return R.string.conversation_muted;
             case UNMUTED:
@@ -3921,6 +4083,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     @Override public void onResume() {
         super.onResume();
+        if (state != null) observeIncomingPhotos(state);
         if (!conversationId.isBlank()) {
             foregroundConversationTracker.onConversationResumed(conversationId);
             com.nexachat.call.service.CallNotifications.clearMissed(requireContext(), conversationId);
@@ -3945,6 +4108,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (viewModel != null) viewModel.flushComposerDraft();
         if (streakViewModel != null) streakViewModel.onScreenHidden();
+        if (groupPhotos != null) groupPhotos.onHidden();
         super.onPause();
     }
 
@@ -3953,6 +4117,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (streakRefresh != null && binding != null) binding.getRoot().removeCallbacks(streakRefresh);
         streakRefresh = null;
+        groupPhotos = null;
         streakRequested = false;
         lastActivitySignature = null;
         subscriptions.clear();
@@ -4048,6 +4213,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     && !largeTypeToolbar(widthDp, fontScale);
         }
 
+        /** Groups have no call buttons, so a compact AI action can sit beside More. */
+        static boolean askToolbarAvailable(boolean e2ee, int widthDp, float fontScale, boolean group) {
+            return askToolbarAvailable(e2ee, widthDp, fontScale)
+                    || (group && !e2ee && widthDp >= 360 && fontScale < 1.3f);
+        }
+
         /** Hide the header avatar only when large type would collide with the title. */
         static boolean hideHeaderAvatar(float fontScale) {
             return fontScale >= 1.5f;
@@ -4123,7 +4294,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     actions++;
                 }
             }
-            if (askToolbarAvailable(e2ee, widthDp, fontScale)) {
+            if (askToolbarAvailable(e2ee, widthDp, fontScale, group)) {
                 actions++;
             }
             // fragment_chat.xml keeps titleMarginEnd=4dp between the text and the rail.

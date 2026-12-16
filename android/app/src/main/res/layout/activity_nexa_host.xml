@@ -59,23 +59,40 @@
             android:text="@string/app_update_banner_later" />
     </LinearLayout>
 
-    <androidx.fragment.app.FragmentContainerView
-        android:id="@+id/nav_host"
-        android:name="androidx.navigation.fragment.NavHostFragment"
+    <!-- Snackbars attach inside this viewport, above the five navigation targets. -->
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
+        android:id="@+id/pageViewport"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        app:defaultNavHost="true"
-        app:navGraph="@navigation/nav_main" />
+        android:layout_weight="1">
+
+        <androidx.fragment.app.FragmentContainerView
+            android:id="@+id/nav_host"
+            android:name="androidx.navigation.fragment.NavHostFragment"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:defaultNavHost="true"
+            app:navGraph="@navigation/nav_main" />
+    </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
+        android:background="@drawable/bg_navigation_dock"
+        android:layout_marginHorizontal="@dimen/space_inset"
+        android:layout_marginVertical="@dimen/space_sm"
+        android:minHeight="68dp"
+        app:elevation="5dp"
+        app:itemHorizontalTranslationEnabled="false"
+        app:itemIconSize="@dimen/icon_size"
+        app:itemPaddingTop="@dimen/space_sm"
+        app:itemPaddingBottom="@dimen/space_sm"
+        app:itemTextAppearanceActive="@style/NexaDockLabelActive"
+        app:itemTextAppearanceInactive="@style/NexaDockLabel"
         android:visibility="gone"
         app:itemActiveIndicatorStyle="@style/Widget.Material3.BottomNavigationView.ActiveIndicator"
-        app:itemIconTint="?attr/colorOnSurfaceVariant"
+        app:itemIconTint="@color/nexa_nav_icon_tint"
         app:itemTextColor="?attr/colorOnSurfaceVariant"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/menu_bottom_nav" />

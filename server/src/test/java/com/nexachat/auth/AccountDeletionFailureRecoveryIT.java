@@ -2,6 +2,7 @@ package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.testutil.DatabaseResetSupport;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,7 @@ class AccountDeletionFailureRecoveryIT {
 
     @BeforeEach
     void resetDatabase() {
-        jdbc.execute("TRUNCATE users CASCADE");
+        DatabaseResetSupport.truncateUsersCascade(jdbc);
     }
 
     @Test

@@ -12,6 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.app.Activity;
 import android.content.Context;
 import androidx.work.ListenableWorker;
 import androidx.work.WorkerParameters;
@@ -49,6 +50,7 @@ public final class NotificationWorkExecutorTest {
     private final ConversationEntity conversation = mock(ConversationEntity.class);
     private final ForegroundConversationTracker foreground =
             new ForegroundConversationTracker(fakePresenceApi(), directScheduler());
+    private final NotificationAppVisibility appVisibility = new NotificationAppVisibility();
     private final FakeOccurrenceLedger occurrenceLedger = new FakeOccurrenceLedger();
     private final MessageNotifications messageNotifications = mock(MessageNotifications.class);
     private final ReminderNotifications reminderNotifications = mock(ReminderNotifications.class);
@@ -113,6 +115,28 @@ public final class NotificationWorkExecutorTest {
         verify(messageNotifications, never()).show(any());
         verify(reminderNotifications, never()).show(any());
         assertTrue(occurrenceLedger.seen.isEmpty());
+    }
+
+    @Test
+    public void delayedPointerAfterReadingInForegroundDoesNotAlertWhenBackgrounded() {
+        when(conversation.getLastMessageSeq()).thenReturn(9L);
+        when(conversation.getUnreadCount()).thenReturn(0);
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS, executor.execute(messageRequest()).blockingGet());
+
+        verify(messageNotifications, never()).show(any());
+        assertTrue(occurrenceLedger.seen.isEmpty());
+    }
+
+    @Test
+    public void delayedUnreadPointerDoesAlertEvenIfThePeerHasReadIt() {
+        when(conversation.getLastMessageSeq()).thenReturn(9L);
+        when(conversation.getUnreadCount()).thenReturn(1);
+        when(conversation.getPeerReadSeq()).thenReturn(9L);
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS, executor.execute(messageRequest()).blockingGet());
+
+        verify(messageNotifications).show(any());
     }
 
     @Test
@@ -339,6 +363,35 @@ public final class NotificationWorkExecutorTest {
     }
 
     @Test
+    public void delayedWorkerStartingInForegroundKeepsSyncSilentIfUserLeaves() {
+        Activity screen = mock(Activity.class);
+        appVisibility.onActivityStarted(screen);
+        when(syncEngine.sync()).thenReturn(Completable.fromAction(() ->
+                appVisibility.onActivityStopped(screen)));
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(messageRequest()).blockingGet());
+        verify(syncEngine).sync();
+        verify(messageNotifications, never()).show(any());
+        assertTrue(occurrenceLedger.seen.isEmpty());
+    }
+
+    @Test
+    public void enteringAnotherScreenDuringSyncSuppressesMessageButKeepsReminders() {
+        when(syncEngine.sync()).thenReturn(Completable.fromAction(() ->
+                appVisibility.onActivityStarted(mock(Activity.class))), Completable.complete());
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(messageRequest()).blockingGet());
+        verify(messageNotifications, never()).show(any());
+        assertTrue(occurrenceLedger.seen.isEmpty());
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(reminderRequest("0123456789abcdef0123456789abcdef")).blockingGet());
+        verify(reminderNotifications).show(any());
+    }
+
+    @Test
     public void foregroundConversationDoesNotTriggerFetchOrAlert() {
         foreground.onConversationResumed(CONVERSATION);
 
@@ -358,7 +411,7 @@ public final class NotificationWorkExecutorTest {
 
     private NotificationWorkExecutor newExecutor() {
         return new NotificationWorkExecutor(admission, syncEngine, messageDao, foreground,
-                occurrenceLedger, messageNotifications, reminderNotifications);
+                appVisibility, occurrenceLedger, messageNotifications, reminderNotifications);
     }
 
     private static MessageNotificationWorker worker(

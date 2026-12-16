@@ -15,6 +15,7 @@ import java.text.DateFormat;
 import java.util.List;
 import java.util.function.Function;
 import com.nexachat.data.ChatColor;
+import com.nexachat.data.GroupMember;
 import com.nexachat.data.ChatMessage;
 
 /**
@@ -94,6 +95,11 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
         if (e2eeEnabled == enabled) return;
         e2eeEnabled = enabled;
         binder.setE2eeEnabled(enabled);
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_REPAINT);
+    }
+
+    public void setGroupMembers(@NonNull List<GroupMember> members) {
+        binder.setGroupMembers(members);
         notifyItemRangeChanged(0, getItemCount(), PAYLOAD_REPAINT);
     }
 

@@ -57,10 +57,18 @@ from tools.e2e.social_suite.theme_tokens import (
     CONTROL_RADIUS,
     PUBLIC_TOKENS,
     SOCIAL_CANVAS,
+    SOCIAL_CARD_RADIUS,
+    SOCIAL_INK,
+    SOCIAL_PRIMARY,
+    SOCIAL_PRIMARY_TONAL,
     TEXT_FONT,
     WEB_CANVAS,
+    WEB_INK,
+    WEB_PRIMARY,
+    WEB_PRIMARY_TONAL,
     check_css_tokens,
     check_social_palette,
+    ensure_social_theme,
 )
 
 NOTE_MONOGRAM_PATH = "M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"
@@ -122,21 +130,27 @@ def audit_tonal_plum_tokens(
         return [f"Unknown color scheme: {scheme}"]
 
     if surface in ("social", "admin"):
-        expected = (
-            {
+        if scheme == "dark":
+            expected = {
                 "canvas": "#151316",
                 "primary": "#f4b2e2",
                 "container": "#67355d",
                 "text": "#e8e0e5",
             }
-            if scheme == "dark"
-            else {
-                "canvas": SOCIAL_CANVAS if surface == "social" else WEB_CANVAS,
-                "primary": "#733f68",
-                "container": "#fcd7f4",
-                "text": "#1d1b1e",
+        elif surface == "social":
+            expected = {
+                "canvas": SOCIAL_CANVAS,
+                "primary": SOCIAL_PRIMARY,
+                "container": SOCIAL_PRIMARY_TONAL,
+                "text": SOCIAL_INK,
             }
-        )
+        else:
+            expected = {
+                "canvas": WEB_CANVAS,
+                "primary": WEB_PRIMARY,
+                "container": WEB_PRIMARY_TONAL,
+                "text": WEB_INK,
+            }
         for key, want in expected.items():
             got = normalize_hex_color(tokens.get(key, ""))
             if got != want:
@@ -144,7 +158,8 @@ def audit_tonal_plum_tokens(
         font_family = (tokens.get("fontFamily") or "").partition(",")[0].strip(" \"'")
         if font_family != TEXT_FONT:
             failures.append(f"{surface} {scheme} fontFamily expected {TEXT_FONT}, got {font_family!r}")
-        for key, want in (("cardRadius", CARD_RADIUS), ("controlRadius", CONTROL_RADIUS)):
+        expected_card_radius = SOCIAL_CARD_RADIUS if surface == "social" else CARD_RADIUS
+        for key, want in (("cardRadius", expected_card_radius), ("controlRadius", CONTROL_RADIUS)):
             if key in tokens and tokens[key] != want:
                 failures.append(f"{surface} {scheme} {key} expected {want}, got {tokens[key]!r}")
     elif surface == "public":
@@ -563,7 +578,7 @@ def _t3_20_cross_surface_tonal_plum_static_parity(ctx: ReleaseQaContext) -> None
     android_night_xml = night_xml_path.read_text(encoding="utf-8")
     check_social_palette(social_css)
     check_css_tokens(admin_css, "Admin", ADMIN_TOKENS)
-    for tok in ("#fff7fc", "#733f68", "#fcd7f4"):
+    for tok in ("#fcf8fc", "#75436d", "#f5dcec"):
         check(_has_android_hex_color(android_light_xml, tok), f"android values colors_nexachat.xml missing {tok}")
     for tok in ("#151316", "#f4b2e2", "#67355d"):
         check(_has_android_hex_color(android_night_xml, tok), f"android values-night colors_nexachat.xml missing {tok}")
@@ -1067,6 +1082,7 @@ def _t4_s15_cross_surface_tonal_plum_wcag_zoom_overflow(ctx: ReleaseQaContext) -
                 with drv.new_page(width=width, height=height, color_scheme=scheme, locale="vi-VN") as (page, rec):
                     page.goto(f"{site_base}/social/", wait_until="networkidle")
                     page.wait_for_selector("#signed-out-panel:not([hidden])", timeout=15000)
+                    ensure_social_theme(page, scheme)
                     res = audit_page_design(
                         page,
                         color_scheme=scheme,

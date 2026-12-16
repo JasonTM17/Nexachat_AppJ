@@ -57,7 +57,7 @@ export function createThreadHeader({
         liveLocationByConv.delete(conv.id);
       }
       if (typing) {
-        els.threadStatus.textContent = tr('typing', { name: typing.name });
+        els.threadStatus.textContent = tr(typing.members.size > 1 ? 'typingTogether' : 'typing', { name: typing.name });
         els.threadStatus.dataset.online = '1';
       } else if (liveLoc && !liveExpired && liveLoc.status === 'ACTIVE') {
         els.threadStatus.textContent = tr('liveLocationActive');

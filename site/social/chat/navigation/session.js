@@ -1,5 +1,6 @@
 export function createChatSession({
-  pins, archive,
+  groupInfo,
+  pins, archive, settings,
   state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
   thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
   failedHistory, submitting, pendingOpenedConvs, typingByConv, readReceiptByConv,
@@ -39,12 +40,16 @@ export function createChatSession({
     ask.sync(state.lang);
     wallpaper.sync(state.lang);
     if (!state.enabled) {
+      settings?.close();
+      editor.closeStickers?.();
       friends.close();
       groupPicker.close();
       closeLocationDialog();
       closeImageLightbox();
       callController.clear();
       wallpaper.clear();
+      groupInfo?.clear();
+      inbox.closeActions();
       state.threadSelection += 1;
       disconnectStomp();
       if (els.workspaceSection) els.workspaceSection.hidden = true;
@@ -66,6 +71,7 @@ export function createChatSession({
     groupPicker.reset();
     ask.close();
     wallpaper.clear();
+    groupInfo?.clear();
     toggleAttachMenu(false);
     closeLocationDialog();
     closeImageLightbox();
@@ -93,6 +99,7 @@ export function createChatSession({
     thread.clear();
     pins.clear();
     archive.clear();
+    settings?.sync();
     state.archivedConversationsLoaded = false;
     state.archivedConversationsLoading = false;
     state.archivedConversationsFailed = false;
@@ -174,6 +181,8 @@ export function createChatSession({
   const pageHideHandler = () => {
     ask.close();
     wallpaper.close();
+    groupInfo?.clear();
+    inbox.closeActions();
     closeImageLightbox();
     callController.handlePageHide();
     clearActivePresence({ keepalive: true });

@@ -70,6 +70,7 @@ import okhttp3.HttpUrl;
 import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.data.ChatColor;
+import com.nexachat.data.GroupMember;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.ReactionChip;
@@ -111,6 +112,12 @@ public final class MessageBubbleBinder {
     @StringRes private int pausedFailReasonRes;
     @Nullable private String peerSeenName;
     @Nullable private String peerSeenAvatarUrl;
+    private final java.util.Map<String, GroupMember> groupMembers = new java.util.HashMap<>();
+
+    void setGroupMembers(@NonNull List<GroupMember> members) {
+        groupMembers.clear();
+        for (GroupMember member : members) groupMembers.put(member.getUserId(), member);
+    }
     private boolean groupChat;
     private boolean wallpaperActive;
     private boolean e2eeEnabled;
@@ -424,12 +431,26 @@ public final class MessageBubbleBinder {
 
         wireGestures(root, message);
 
+        GroupMember sender = groupMembers.get(message.getSenderId());
+        String displayName = sender == null || sender.getDisplayName().isBlank()
+                ? message.getSenderDisplayName() : sender.getDisplayName();
+        AvatarView avatar = root.findViewById(R.id.senderAvatar);
+        if (avatar != null) {
+            boolean first = item.getGroupPosition() == MessageGroupPosition.FIRST
+                    || item.getGroupPosition() == MessageGroupPosition.SINGLE;
+            avatar.setVisibility(first ? View.VISIBLE : View.INVISIBLE);
+            if (first) {
+                avatar.setName(groupChat || TextUtils.isEmpty(peerSeenName) ? displayName : peerSeenName);
+                avatar.setAvatarUrl(groupChat ? (sender == null ? null : sender.getAvatarUrl())
+                        : peerSeenAvatarUrl);
+            }
+        }
         TextView senderName = root.findViewById(R.id.senderName);
         if (senderName != null) {
             if (item.shouldShowSenderName()
-                    && !TextUtils.isEmpty(message.getSenderDisplayName())) {
+                    && !TextUtils.isEmpty(displayName)) {
                 senderName.setVisibility(View.VISIBLE);
-                senderName.setText(message.getSenderDisplayName());
+                senderName.setText(displayName);
                 int senderColor;
                 if (item.isPulsing()) {
                     senderColor = resolveThemeColor(
@@ -1798,8 +1819,15 @@ public final class MessageBubbleBinder {
             view.setClickable(true);
             TextViewCompat.setTextAppearance(view, R.style.TextAppearance_NexaChat_LabelMedium);
             view.setChipCornerRadius(root.getResources().getDimension(R.dimen.corner_full));
-            // The chip draws at 32dp; the 48dp touch target is padded around it, not painted.
-            view.setChipMinHeight(root.getResources().getDimension(R.dimen.chip_min_height));
+            // Shrink the painted pill at normal type while keeping its 48dp touch target.
+            float inset = root.getResources().getDimension(R.dimen.space_xs);
+            view.setChipStartPadding(inset);
+            view.setChipEndPadding(inset);
+            view.setTextStartPadding(inset / 2f);
+            view.setTextEndPadding(inset / 2f);
+            view.setChipMinHeight(root.getResources().getDimension(
+                    root.getResources().getConfiguration().fontScale >= 1.3f
+                            ? R.dimen.chip_min_height : R.dimen.reaction_pill_height));
             view.setEnsureMinTouchTargetSize(true);
             view.setTextColor(resolveThemeColor(
                     root.getContext(),

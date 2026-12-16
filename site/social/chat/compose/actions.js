@@ -1,6 +1,6 @@
 import { SocialApiError } from '../../social-client.js';
-import { compressImageForUpload, shouldCompressImage } from '../../social-image-compress.js';
 import { isEncryptedConversation, normalizeReactions } from '../domain/messages.js';
+import { prepareChatImage } from './images.js';
 import { messageTypeForMime } from '../domain/attachments.js';
 
 export function createMessageActions({
@@ -64,7 +64,7 @@ export function createMessageActions({
     }
   }
 
-  async function handleSubmitComposer(event) {
+  async function handleSubmitComposer(event, sticker = null) {
     event?.preventDefault?.();
     const convId = getActiveId();
     if (!isEnabled() || !getAccount() || !convId || submitting.has(convId)) return;
@@ -73,9 +73,10 @@ export function createMessageActions({
 
     const epoch = getEpoch();
     const draft = getDraft(convId);
-    const text = draft.text.trim();
     const editing = draft.context?.kind === 'edit';
-    if (draft.fileRejection && !editing) return;
+    if (sticker && editing) return;
+    if (!sticker && draft.fileRejection && !editing) return;
+    const text = sticker || draft.text.trim();
     if (!text && (editing || !draft.file)) {
       setComposerStatus('emptyDraftError');
       return;
@@ -103,7 +104,7 @@ export function createMessageActions({
         return;
       }
 
-      const file = draft.file;
+      const file = sticker ? null : draft.file;
       const replyToId = draft.context?.kind === 'reply' ? draft.context.message.id : null;
       const clientMessageId = makeId();
       optimisticId = `optimistic-${clientMessageId}`;
@@ -124,13 +125,13 @@ export function createMessageActions({
       };
       messagesByConv.set(convId, [...(messagesByConv.get(convId) || []), optimisticMsg]);
       renderMessages();
-      setDraft(convId);
+      if (!sticker) setDraft(convId);
       const attachmentIds = [];
       if (file) {
         uploadingAttachment = true;
-        const prepared = shouldCompressImage(file)
-          ? await compressImageForUpload(file)
-          : { file };
+        const prepared = file.type?.startsWith('image/') && typeof createImageBitmap === 'function'
+          ? await prepareChatImage(file) : { file };
+        if (epoch !== getEpoch()) return;
         const uploaded = (prepared.width && prepared.height)
           ? await client.uploadChatAttachment(prepared.file, { width: prepared.width, height: prepared.height })
           : await client.uploadChatAttachment(prepared.file);
@@ -146,7 +147,11 @@ export function createMessageActions({
         replyToId: replyToId || undefined,
         attachmentIds: attachmentIds.length ? attachmentIds : undefined,
       });
-      if (epoch === getEpoch() && sent) applyIncomingMessage(convId, sent, false);
+      if (epoch !== getEpoch()) return;
+      if (sent) applyIncomingMessage(convId, sent, false);
+      if (sticker && replyToId && getDraft(convId).context === draft.context) {
+        setDraft(convId, { ...getDraft(convId), context: null });
+      }
     } catch (error) {
       if (epoch !== getEpoch() || handleChatError(error)) return;
       if (optimisticId) {

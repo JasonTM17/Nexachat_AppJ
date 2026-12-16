@@ -77,6 +77,7 @@ public final class FcmMessageProcessor {
     private final NotificationAdmission notificationAdmission;
     private final NotificationWorkScheduler notificationWorkScheduler;
     private final ForegroundConversationTracker foregroundConversationTracker;
+    private final NotificationAppVisibility appVisibility;
     private final StreakNotifications streakNotifications;
     @Nullable private final SocialActivityNotifications socialActivityNotifications;
     private final Scheduler ioScheduler;
@@ -94,11 +95,12 @@ public final class FcmMessageProcessor {
             @NonNull NotificationAdmission notificationAdmission,
             @NonNull NotificationWorkScheduler notificationWorkScheduler,
             @NonNull ForegroundConversationTracker foregroundConversationTracker,
+            @NonNull NotificationAppVisibility appVisibility,
             @NonNull StreakNotifications streakNotifications,
             @NonNull SocialActivityNotifications socialActivityNotifications) {
         this(callManager, context, defaultLauncher(context), reminderPushEvents,
                 tokenRefresher, tokenStore, moshi, notificationAdmission,
-                notificationWorkScheduler, foregroundConversationTracker,
+                notificationWorkScheduler, foregroundConversationTracker, appVisibility,
                 streakNotifications, socialActivityNotifications, Schedulers.io(), System::currentTimeMillis);
     }
 
@@ -119,7 +121,7 @@ public final class FcmMessageProcessor {
             @NonNull LongSupplier clock) {
         this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
                 moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
-                streakNotifications, null, ioScheduler, clock);
+                new NotificationAppVisibility(), streakNotifications, null, ioScheduler, clock);
     }
 
     FcmMessageProcessor(
@@ -133,6 +135,7 @@ public final class FcmMessageProcessor {
             @NonNull NotificationAdmission notificationAdmission,
             @NonNull NotificationWorkScheduler notificationWorkScheduler,
             @NonNull ForegroundConversationTracker foregroundConversationTracker,
+            @NonNull NotificationAppVisibility appVisibility,
             @NonNull StreakNotifications streakNotifications,
             @Nullable SocialActivityNotifications socialActivityNotifications,
             @NonNull Scheduler ioScheduler,
@@ -147,6 +150,7 @@ public final class FcmMessageProcessor {
         this.notificationAdmission = notificationAdmission;
         this.notificationWorkScheduler = notificationWorkScheduler;
         this.foregroundConversationTracker = foregroundConversationTracker;
+        this.appVisibility = appVisibility;
         this.streakNotifications = streakNotifications;
         this.socialActivityNotifications = socialActivityNotifications;
         this.ioScheduler = ioScheduler;
@@ -445,7 +449,7 @@ public final class FcmMessageProcessor {
     }
 
     private Completable handleSocialActivity(@NonNull Map<String, String> data) {
-        if (socialActivityNotifications == null) {
+        if (socialActivityNotifications == null || appVisibility.isVisible()) {
             return Completable.complete();
         }
         String recipientId = data.get("recipientId");
@@ -463,8 +467,11 @@ public final class FcmMessageProcessor {
                             || !tokenRefresher.isSessionCurrent(credential.sessionEpoch)) {
                         return Completable.complete();
                     }
-                    tokenRefresher.runIfSessionCurrent(credential.sessionEpoch,
-                            () -> socialActivityNotifications.show(notificationId, kind, actorName));
+                    tokenRefresher.runIfSessionCurrent(credential.sessionEpoch, () -> {
+                        if (!appVisibility.isVisible()) {
+                            socialActivityNotifications.show(notificationId, kind, actorName);
+                        }
+                    });
                     return Completable.complete();
                 });
     }
@@ -487,19 +494,26 @@ public final class FcmMessageProcessor {
         } catch (NumberFormatException malformedSequence) {
             return Completable.complete();
         }
+        boolean visibleAtReceipt = appVisibility.isVisible();
         return notificationAdmission.admitPush(recipientId, conversationId)
                 .subscribeOn(ioScheduler)
-                .doOnSuccess(session -> {
+                .flatMapCompletable(session -> {
                     if (!recipientId.equals(session.recipientId())
                             || foregroundConversationTracker.isForegroundConversation(conversationId)) {
-                        return;
+                        return Completable.complete();
+                    }
+                    if (visibleAtReceipt || appVisibility.isVisible()) {
+                        // Realtime may be reconnecting. Refresh Room without scheduling an
+                        // alert that could surface later after the user leaves the app.
+                        return notificationAdmission.syncAndCheck(
+                                recipientId, session.sessionEpoch(), conversationId).ignoreElement();
                     }
                     tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () ->
                             notificationWorkScheduler.enqueue(NotificationWorkRequest.message(
                                     recipientId, session.sessionEpoch(), conversationId,
                                     messageId, sequence)));
-                })
-                .ignoreElement();
+                    return Completable.complete();
+                });
     }
 
     private static boolean hasText(@Nullable String value) {

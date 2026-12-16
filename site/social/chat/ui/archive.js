@@ -15,7 +15,7 @@ export function createArchive({
     btn.dataset.archived = String(archived);
     btn.setAttribute('aria-label', label);
     btn.title = label;
-    const sr = btn.querySelector?.('.sr-only');
+    const sr = btn.querySelector?.('.chat-setting-label') || btn.querySelector?.('.sr-only');
     if (sr) sr.textContent = label;
     btn.disabled = Boolean(busy);
   }

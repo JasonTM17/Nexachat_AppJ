@@ -53,6 +53,7 @@ export function chatElements($) {
     composerForm: $('chat-composer-form'),
     fileInput: $('chat-file-input'),
     messageInput: $('chat-message-input'),
+    stickerBtn: $('chat-stickers-btn'),
     sendBtn: $('chat-send-btn'),
     safetyHint: $('chat-safety-hint'),
     composerStatus: $('chat-composer-status'),

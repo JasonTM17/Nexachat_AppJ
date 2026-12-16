@@ -24,6 +24,18 @@ public final class ChatComposerLayoutContractTest {
         throw new AssertionError("Missing " + id + " in " + file);
     }
 
+    @Test public void incomingRowsReserveSenderSpaceAndWrapReactionsBeforeTheEdge() throws Exception {
+        for (String type : new String[]{"text", "audio", "file", "image", "video"}) {
+            String file = "layout/item_message_" + type + "_incoming.xml";
+            assertEquals("@id/senderAvatar", view(file, "bubbleContainer")
+                    .getAttributeNS(APP, "layout_constraintStart_toEndOf"));
+            assertEquals("noHideDescendants", view(file, "senderAvatar")
+                    .getAttributeNS(ANDROID, "importantForAccessibility"));
+            assertEquals("true", view(file, "reactionsRow")
+                    .getAttributeNS(APP, "layout_constrainedWidth"));
+        }
+    }
+
     @Test public void composerAllowsNewlinesAndGrowsWithinSixLines() throws Exception {
         Element input = view("layout/include_chat_composer_bar.xml", "messageInput");
         assertTrue(input.getAttributeNS(ANDROID, "inputType").contains("textMultiLine"));

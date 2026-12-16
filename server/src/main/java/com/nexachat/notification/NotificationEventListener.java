@@ -64,7 +64,7 @@ public class NotificationEventListener {
     }
 
     /**
-     * Dispatches the {@code NEW_MESSAGE} pointer to offline members.
+     * Dispatches the {@code NEW_MESSAGE} data pointer to eligible devices.
      *
      * <p>A member who muted the conversation is skipped for ordinary messages
      * and for {@code SYSTEM} messages, unless the message mentions them or the
@@ -122,8 +122,9 @@ public class NotificationEventListener {
 
         // One physical device can hold a token row per account; it must receive
         // the message once, addressed to the account signed in there.
-        Map<UUID, List<UserDeviceToken>> offlineRows = new LinkedHashMap<>();
+        Set<UUID> candidates = new java.util.LinkedHashSet<>();
         Set<UUID> mentionedRecipients = new HashSet<>();
+        Set<UUID> focusedRecipients = new HashSet<>();
         for (var recipient : recipients.entrySet()) {
             UUID memberId = recipient.getKey();
             if (memberId.equals(senderId)) {
@@ -133,33 +134,50 @@ public class NotificationEventListener {
             if (recipient.getValue() && !mentioned) {
                 continue;
             }
-            // R9 admission reliability: a socket can look online while half
-            // open, so bare presence must never swallow a push. Suppress only
-            // while the member is online AND their freshest report names this
-            // exact conversation; everyone else - backgrounded, elsewhere in
-            // the app, stale, or offline - still gets the notification.
-            if (!presenceState.isActiveIn(memberId, conversationId,
+            candidates.add(memberId);
+            if (mentioned) {
+                mentionedRecipients.add(memberId);
+            }
+            if (presenceState.isActiveIn(memberId, conversationId,
                     activeFocusTtlMillis, clock.millis())) {
-                offlineRows.put(memberId, new ArrayList<>());
-                if (mentioned) {
-                    mentionedRecipients.add(memberId);
-                }
+                focusedRecipients.add(memberId);
             }
         }
-        // One batched fetch instead of a token query per offline member.
-        if (!offlineRows.isEmpty()) {
-            tokenRepository.findByUserIdIn(offlineRows.keySet()).forEach(row -> {
-                List<UserDeviceToken> rows = offlineRows.get(row.getUser().getId());
-                if (rows != null) {
-                    rows.add(row);
-                }
-            });
-        }
+        if (candidates.isEmpty()) return;
+        ownedDevices(tokenRepository.findByUserIdIn(candidates), candidates).forEach((recipientId, tokens) -> {
+            // Focus is per account. A different device or a recently killed process can
+            // own that report. Android receives data only and checks visibility locally.
+            List<UserDeviceToken> targets = focusedRecipients.contains(recipientId)
+                    ? tokens.stream().filter(t -> t.getPlatform() == UserDeviceToken.Platform.ANDROID).toList()
+                    : tokens;
+            if (targets.isEmpty()) return;
+            fcmPushService.sendNewMessageNotification(recipientId, targets, conversationId,
+                    event.message().id(), event.message().seq(),
+                    event.message().senderDisplayName(), mentionedRecipients.contains(recipientId));
+        });
+    }
 
-        DeviceTokenOwners.byCurrentOwner(offlineRows).forEach((recipientId, tokens) ->
-                fcmPushService.sendNewMessageNotification(recipientId, tokens, conversationId,
-                        event.message().id(), event.message().seq(),
-                        event.message().senderDisplayName(), mentionedRecipients.contains(recipientId)));
+    // A device can have registrations for accounts outside the audience.
+    // Resolve the newest owner across all accounts before filtering recipients.
+    // If a registration disappeared between reads, never use the old row.
+    private Map<UUID, List<UserDeviceToken>> ownedDevices(
+            List<UserDeviceToken> candidates, Set<UUID> recipients) {
+        Set<String> tokens = new HashSet<>();
+        for (UserDeviceToken row : candidates) {
+            if (row != null && row.getToken() != null && !row.getToken().isBlank()) {
+                tokens.add(row.getToken());
+            }
+        }
+        if (tokens.isEmpty()) return Map.of();
+        Map<UUID, List<UserDeviceToken>> registrations = new LinkedHashMap<>();
+        for (UserDeviceToken row : tokenRepository.findByTokenIn(tokens)) {
+            if (row == null || row.getUser() == null || row.getUser().getId() == null
+                    || !tokens.contains(row.getToken())) continue;
+            registrations.computeIfAbsent(row.getUser().getId(), ignored -> new ArrayList<>()).add(row);
+        }
+        Map<UUID, List<UserDeviceToken>> owned = DeviceTokenOwners.byCurrentOwner(registrations);
+        owned.keySet().retainAll(recipients);
+        return owned;
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -199,13 +217,9 @@ public class NotificationEventListener {
                 || recipient.getDeletedAt() != null || recipient.getSuspendedAt() != null) {
             return;
         }
-        List<UserDeviceToken> candidateTokens = tokenRepository.findByUserId(event.recipientId());
-        if (candidateTokens.isEmpty()) {
-            return;
-        }
-        Map<UUID, List<UserDeviceToken>> owned = DeviceTokenOwners.byCurrentOwner(
-                Map.of(event.recipientId(), candidateTokens));
-        List<UserDeviceToken> activeTokens = owned.get(event.recipientId());
+        List<UserDeviceToken> activeTokens = ownedDevices(
+                tokenRepository.findByUserId(event.recipientId()), Set.of(event.recipientId()))
+                .get(event.recipientId());
         if (activeTokens == null || activeTokens.isEmpty()) {
             return;
         }

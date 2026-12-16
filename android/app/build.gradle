@@ -302,6 +302,7 @@ android {
     }
 
     sourceSets {
+        getByName('main').assets.srcDir(layout.buildDirectory.dir('generated/groupCallAssets'))
         getByName('release').manifest.srcFile(generatedReleaseManifest)
         getByName('androidTest').assets.srcDir("$projectDir/schemas")
     }
@@ -312,6 +313,15 @@ tasks.configureEach { task ->
         task.dependsOn(generateReleaseInviteManifest)
     }
 }
+
+// Package only our self-hosted WebRTC client. The Android host supplies signaling.
+def syncGroupCallAssets = tasks.register('syncGroupCallAssets', Sync) {
+    from(rootProject.file('../site/social')) {
+        include 'group-call.js', 'group-call.css'
+    }
+    into layout.buildDirectory.dir('generated/groupCallAssets')
+}
+tasks.named('preBuild').configure { dependsOn(syncGroupCallAssets) }
 
 tasks.register('checkReleaseExcludesDebugPushHook') {
     group = 'verification'

@@ -179,6 +179,7 @@ const TEXT = {
     navFeed: 'Bảng tin',
     navMessages: 'Tin nhắn',
     navShorts: 'Video ngắn',
+    navFriends: 'Bạn bè', navProfile: 'Hồ sơ', navClips: 'Clip',
     filterAll: 'Tất cả',
     filterPhotos: 'Ảnh',
     filterVideos: 'Video',
@@ -403,6 +404,7 @@ const TEXT = {
     navFeed: 'Feed',
     navMessages: 'Messages',
     navShorts: 'Short videos',
+    navFriends: 'Friends', navProfile: 'Profile', navClips: 'Clips',
     filterAll: 'All',
     filterPhotos: 'Photos',
     filterVideos: 'Videos',
@@ -785,6 +787,8 @@ function renderActivityChrome() {
 }
 
 function checkNotifications() {
+  // Refresh relative times locally, including after a background tab resumes.
+  if (!env.document.hidden && activeWorkspaceView === 'chat') socialChat?.refreshTimes?.();
   if (!env.document.hidden && !els.activityDisclosure?.open && activityAvailable !== false) {
     void refreshActivitySummary();
   }
@@ -936,7 +940,8 @@ function renderAnnouncement() {
 
 function renderUpdateNotice() {
   const desktopVersion = env.window?.nexachatDesktop?.appVersion;
-  const notice = featureConfig ? resolveUpdateNotice({
+  // Only installed clients have an installer to update. Browsers load the hosted release.
+  const notice = featureConfig && desktopVersion ? resolveUpdateNotice({
     appUpdate: featureConfig.appUpdate,
     desktopVersion,
     storage: env.localStorage,
@@ -1014,18 +1019,7 @@ function readStoredTheme() {
 }
 
 function isDarkActive() {
-  const stored = readStoredTheme();
-  if (stored === 'dark') {
-    return true;
-  }
-  if (stored === 'light') {
-    return false;
-  }
-  return Boolean(
-    env.window
-    && typeof env.window.matchMedia === 'function'
-    && env.window.matchMedia('(prefers-color-scheme: dark)').matches
-  );
+  return env.document.documentElement.getAttribute('data-theme') === 'dark';
 }
 
 function updateWelcomePreviewImage() {
@@ -1068,12 +1062,7 @@ function updateThemeToggleUi() {
 }
 
 function applyInitialTheme() {
-  const stored = readStoredTheme();
-  if (stored) {
-    env.document.documentElement.setAttribute('data-theme', stored);
-  } else {
-    env.document.documentElement.removeAttribute('data-theme');
-  }
+  env.document.documentElement.setAttribute('data-theme', readStoredTheme() || 'light');
   updateThemeToggleUi();
 }
 
@@ -4596,6 +4585,7 @@ export function initSocialApp(overrides = {}) {
     FormDataImpl: env.FormData,
     WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
     onUnreadChange: updateChatUnreadChrome,
+    onReportConversation: (id, onSent, trigger) => openReport('CONVERSATION', id, undefined, onSent, trigger),
     onFriendsChanged: refreshActivitySummary,
     onViewChange: (view) => {
       activeWorkspaceView = view;
@@ -4765,6 +4755,9 @@ export function initSocialApp(overrides = {}) {
   els.enButton.addEventListener('click', () => setLanguage('en'));
   if (els.themeToggle) {
     els.themeToggle.addEventListener('click', toggleTheme);
+    env.window?.addEventListener?.('storage', (event) => {
+      if (event.key === THEME_KEY || event.key === null) applyInitialTheme();
+    });
   }
   if (els.settingsDisclosure && typeof els.settingsDisclosure.addEventListener === 'function') {
     els.settingsDisclosure.addEventListener('keydown', (event) => {
@@ -4936,6 +4929,8 @@ export function initSocialApp(overrides = {}) {
     els.activityDisclosure.open = false;
     socialChat?.openFriends();
   });
+  $('nav-tab-friends')?.addEventListener('click', () => socialChat?.openFriends('friends'));
+  $('nav-tab-profile')?.addEventListener('click', event => socialAccount?.openDialog(event.currentTarget));
   els.navTabFeed?.addEventListener('click', () => {
     socialChat?.setActiveView('feed');
   });

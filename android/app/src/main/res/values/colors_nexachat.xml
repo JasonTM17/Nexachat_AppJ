@@ -1,38 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- v2 semantic colors. Night values overlay values-night. -->
-    <color name="brand_indigo">#FF733F68</color>
+    <color name="brand_indigo">#FF75436D</color>
     <color name="brand_indigo_light">#FFA87699</color>
-    <color name="brand_indigo_container">#FFFCD7F4</color>
+    <color name="brand_indigo_container">#FFF5DCEC</color>
     <color name="brand_on_indigo_container">#FF35082F</color>
     <color name="slate_secondary">#FF6C5867</color>
-    <color name="slate_secondary_container">#FFF6DBED</color>
+    <color name="slate_secondary_container">#FFF5DCEC</color>
     <color name="slate_on_secondary_container">#FF2C2530</color>
     <color name="slate_border">#FF81737B</color>
-    <color name="slate_divider">#FFD2C2CB</color>
+    <color name="slate_divider">#FFE7DFE7</color>
     <color name="tertiary_emerald">#FF246B57</color>
     <color name="tertiary_emerald_container">#FFC5EEDC</color>
     <color name="tertiary_on_emerald_container">#FF103B2E</color>
-    <color name="background_light">#FFFFF7FC</color>
-    <color name="surface_light">#FFFFF7FC</color>
+    <color name="background_light">#FFFCF8FC</color>
+    <color name="surface_light">#FFFFFFFF</color>
     <color name="surface_dim_light">#FFDFD8DC</color>
     <color name="surface_container_lowest_light">#FFFFFFFF</color>
-    <color name="surface_container_low_light">#FFF9F1F6</color>
-    <color name="surface_container_light">#FFF3ECF0</color>
-    <color name="surface_container_high_light">#FFEDE6EB</color>
-    <color name="surface_container_highest_light">#FFE8E0E5</color>
-    <color name="surface_variant_light">#FFF3ECF0</color>
+    <color name="surface_container_low_light">#FFF8F3F8</color>
+    <color name="surface_container_light">#FFF3EDF3</color>
+    <color name="surface_container_high_light">#FFF1EBF1</color>
+    <color name="surface_container_highest_light">#FFEEE8EF</color>
+    <color name="surface_variant_light">#FFF3EDF3</color>
     <color name="inverse_surface_light">#FF332F33</color>
     <color name="inverse_on_surface_light">#FFF6EFF3</color>
     <color name="inverse_primary_light">#FFF4B2E2</color>
-    <color name="text_primary_light">#FF1D1B1E</color>
-    <color name="text_secondary_light">#FF4F434B</color>
+    <color name="text_primary_light">#FF29232B</color>
+    <color name="text_secondary_light">#FF6F6670</color>
     <color name="error_red">#FFBA1A1A</color>
     <color name="error_container_light">#FFFFDAD6</color>
     <color name="on_error_container_light">#FF93000A</color>
     <color name="stitch_online_dot">#FF2C8F46</color>
     <color name="stitch_offline_dot">#FF7B717E</color>
-    <color name="stitch_fab_fill">#FF733F68</color>
+    <color name="stitch_fab_fill">#FF75436D</color>
     <color name="stitch_ai_badge_bg">@color/brand_indigo_container</color>
     <color name="stitch_ai_badge_stroke">@color/brand_indigo</color>
     <color name="stitch_ai_badge_text">@color/brand_on_indigo_container</color>
@@ -69,12 +69,12 @@
     <color name="colorOnSurfaceInverse">@color/inverse_on_surface_light</color>
     <color name="colorOutline">@color/slate_border</color>
     <color name="colorOutlineVariant">@color/slate_divider</color>
-    <color name="bubble_mine">#FF733F68</color>
+    <color name="bubble_mine">#FF75436D</color>
     <color name="bubble_other">#FFF3ECF0</color>
     <color name="tick_read">#FF246B57</color>
     <color name="nexa_pressed_surface">#FFEEE8EF</color>
     <color name="nexa_pressed_container">#FFE4CEDF</color>
-    <color name="nexa_pressed_incoming">#FFE8E1E9</color>
+    <color name="nexa_pressed_incoming">#FFEEE8EF</color>
     <color name="nexa_pressed_outgoing">#FF592850</color>
     <color name="nexa_disabled_container">#FFE9E3EB</color>
     <color name="nexa_on_disabled">#FF635A67</color>
@@ -97,8 +97,8 @@
     <color name="nexa_short_video_action_ripple">#33FFFCFF</color>
     <color name="nexa_call_surface">#FF1D1920</color>
     <color name="nexa_call_surface_end">#FF302333</color>
-    <!-- Note mark. Night brand_indigo supplies the dark mark. The plate ink does not flip. -->
-    <color name="nexa_logo_mark">@color/brand_indigo</color>
+    <!-- Preserve the launcher artwork independently of the interface accent. -->
+    <color name="nexa_logo_mark">#FF733F68</color>
     <color name="nexa_logo_on_brand">#FFFFFCFF</color>
     <!-- Streak flame: amber tonal pair that sits beside the plum brand. -->
     <color name="streak_flame">#FFB25E00</color>

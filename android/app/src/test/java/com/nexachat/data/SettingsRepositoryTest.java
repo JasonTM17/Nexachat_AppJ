@@ -168,6 +168,31 @@ public final class SettingsRepositoryTest {
     }
 
     @Test
+    public void conversationChoicesArePrivateAndSurviveRestartUntilNewActivity() {
+        Map<String, String> strings = new HashMap<>();
+        Map<String, Long> longs = new HashMap<>();
+        build(strings, new HashMap<>(), longs);
+        repository.setChatColor(ChatColor.ROSE);
+        repository.setConversationColor("a", "g:1", ChatColor.TEAL);
+        repository.removeFromLocalInbox("a", "g:1", 7);
+        repository.close();
+        build(strings, new HashMap<>(), longs);
+        assertEquals(ChatColor.TEAL, repository.conversationColor("a", "g:1"));
+        assertEquals(ChatColor.ROSE, repository.getChatColor().blockingFirst());
+        assertEquals(null, repository.conversationColor("a:g", "1"));
+        assertTrue(repository.hiddenFromLocalInbox("a", "g:1", 7));
+        assertEquals(false, repository.hiddenFromLocalInbox("b", "g:1", 7));
+        assertEquals(false, repository.hiddenFromLocalInbox("a", "g:2", 7));
+        assertEquals(false, repository.hiddenFromLocalInbox("a", "g:1", 8));
+        assertEquals(false, repository.hiddenFromLocalInbox("a", "g:1", 7));
+        repository.removeFromLocalInbox("a", "g:1", 7);
+        repository.restoreToLocalInbox("a", "g:1");
+        assertEquals(false, repository.hiddenFromLocalInbox("a", "g:1", 7));
+        repository.setConversationColor("a", "g:1", null);
+        assertEquals(null, repository.conversationColor("a", "g:1"));
+    }
+
+    @Test
     public void chatColorDefaultsToPlumAndPersistsSelection() {
         Map<String, String> store = new HashMap<>();
         build(store);
@@ -436,6 +461,13 @@ public final class SettingsRepositoryTest {
         });
         when(editor.putLong(anyString(), anyLong())).thenAnswer(invocation -> {
             longs.put(invocation.getArgument(0), invocation.getArgument(1));
+            return editor;
+        });
+        when(editor.remove(anyString())).thenAnswer(invocation -> {
+            String key = invocation.getArgument(0);
+            store.remove(key);
+            bools.remove(key);
+            longs.remove(key);
             return editor;
         });
         doNothing().when(editor).apply();

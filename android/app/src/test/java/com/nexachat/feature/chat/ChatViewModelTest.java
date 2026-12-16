@@ -1,6 +1,7 @@
 package com.nexachat.feature.chat;
 
 import android.net.Uri;
+import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModelStore;
@@ -728,12 +729,15 @@ public final class ChatViewModelTest {
     public void oneGroupMemberStoppingDoesNotHideAnotherActiveTyper() {
         typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "u-other", "Lan"));
         typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "u-third", "Minh"));
+        assertEquals(List.of("Lan", "Minh"), viewModel.typingNames());
 
         typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "u-other", null, false, null));
 
         assertTrue(state().isPeerTyping());
+        assertEquals(List.of("Minh"), viewModel.typingNames());
         timerScheduler.advanceTimeBy(ChatViewModel.PEER_TYPING_TTL_MS + 1, TimeUnit.MILLISECONDS);
         assertFalse(state().isPeerTyping());
+        assertTrue(viewModel.typingNames().isEmpty());
     }
 
     @Test
@@ -1775,6 +1779,50 @@ public final class ChatViewModelTest {
 
         blockResult.onComplete();
         assertEquals("confirmation once the block committed", 1, confirmed.get());
+    }
+
+    @Test
+    public void groupAvatarPickerOnlyWritesForAnAdmin() {
+        when(conversationRepository.setGroupAvatar(CONVERSATION_ID, uri))
+                .thenReturn(Single.just(new Result.Success<>(null)));
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, null, null)));
+        viewModel.updateGroupAvatar(uri);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "MEMBER", null, null)));
+        viewModel.updateGroupAvatar(uri);
+        verify(conversationRepository, never()).setGroupAvatar(CONVERSATION_ID, uri);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "ADMIN", null, null)));
+        viewModel.updateGroupAvatar(uri);
+        verify(conversationRepository).setGroupAvatar(CONVERSATION_ID, uri);
+    }
+
+    @Test
+    public void refreshingGroupSummaryRetainsTheLoadedTypingRoster() {
+        EphemeralStateRouter router = Mockito.mock(EphemeralStateRouter.class);
+        when(router.selectionChanges()).thenReturn(Flowable.never());
+        ChatViewModel chat = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, router, null, null, null, null, null);
+        viewModelStore.put("chat-" + (++viewModelCount), chat);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "ADMIN", null, null)));
+        chat.loadGroupMembers();
+        verify(router).setTypingScope(CONVERSATION_ID, java.util.Set.of("me-1", "u-2"));
+        Mockito.clearInvocations(router);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "ADMIN", null, null)));
+        verify(router, never()).setTypingScope(CONVERSATION_ID, java.util.Set.of());
+        verify(router).setTypingScope(CONVERSATION_ID, java.util.Set.of("me-1", "u-2"));
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "peer", null)));
+        verify(router).setTypingScope(CONVERSATION_ID, java.util.Set.of("peer"));
+    }
+
+    @Test
+    public void typingResolvesNamelessEventsFromTheRosterWithoutLeakingIdentifiers() {
+        conversationFlow.onNext(Optional.of(summary("GROUP", "MEMBER", null, null)));
+        typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "u-2", null));
+        typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "unknown", null));
+        assertTrue(viewModel.typingNames().isEmpty());
+        viewModel.loadGroupMembers();
+        assertEquals(List.of("Lan"), viewModel.typingNames());
     }
 
     @Test

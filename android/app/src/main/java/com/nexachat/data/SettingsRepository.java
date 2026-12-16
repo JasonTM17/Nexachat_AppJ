@@ -540,6 +540,47 @@ public final class SettingsRepository implements AutoCloseable {
         mutableChatColor.onNext(color);
     }
 
+    /** Account and chat identify the preference. Length-prefixing prevents delimiter collisions. */
+    private static String chatKey(String key, String accountId, String conversationId) {
+        return key + ":" + accountId.length() + ":" + accountId + ":" + conversationId;
+    }
+
+    @Nullable
+    public ChatColor conversationColor(@NonNull String accountId, @NonNull String conversationId) {
+        String stored = prefs.getString(chatKey("bubble", accountId, conversationId), null);
+        return stored == null ? null : ChatColor.fromName(stored);
+    }
+
+    public void setConversationColor(@NonNull String accountId, @NonNull String conversationId,
+            @Nullable ChatColor color) {
+        if (accountId.isBlank() || conversationId.isBlank()) return;
+        prefs.edit().putString(chatKey("bubble", accountId, conversationId),
+                color == null ? null : color.name()).apply();
+    }
+
+    /** Hide only the observed inbox history. Neither Room nor remote content is deleted. */
+    public void removeFromLocalInbox(@NonNull String accountId, @NonNull String conversationId,
+            long lastMessageSeq) {
+        if (accountId.isBlank() || conversationId.isBlank()) return;
+        prefs.edit().putLong(chatKey("hiddenThrough", accountId, conversationId),
+                Math.max(0L, lastMessageSeq)).apply();
+    }
+
+    public void restoreToLocalInbox(@NonNull String accountId, @NonNull String conversationId) {
+        prefs.edit().remove(chatKey("hiddenThrough", accountId, conversationId)).apply();
+    }
+
+    public boolean hiddenFromLocalInbox(@Nullable String accountId, @NonNull String conversationId,
+            long lastMessageSeq) {
+        if (accountId == null || accountId.isBlank()) return false;
+        long cutoff = prefs.getLong(chatKey("hiddenThrough", accountId, conversationId), -1L);
+        if (cutoff < 0L) return false;
+        if (lastMessageSeq <= cutoff) return true;
+        // Once restored by new activity, expiration of that message must not re-hide the chat.
+        restoreToLocalInbox(accountId, conversationId);
+        return false;
+    }
+
     public void setAmoledBlack(boolean enabled) {
         prefs.edit().putBoolean(KEY_AMOLED_BLACK, enabled).apply();
         mutableAmoledBlack.onNext(enabled);

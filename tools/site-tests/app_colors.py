@@ -16,7 +16,8 @@ def run(browser, width, output):
     colors = page.locator("#app-colors input")
     expect(colors).to_have_count(8)
     modes = set()
-    for mode in ("dark", "light"):
+    for mode in ("light", "dark"):
+        expect(root).to_have_attribute("data-theme", mode)
         # Begin with a changed value so the native change event fires.
         for radio in reversed(colors.all()):
             radio.check()
@@ -36,6 +37,11 @@ def run(browser, width, output):
     home = context.new_page()
     home.goto(ORIGIN + "/")
     expect(home.locator("html")).to_have_attribute("data-app-color", "blue")
+    expect(home.locator("html")).to_have_css("color-scheme", "light")
+    home.evaluate("localStorage.setItem('social.theme','dark')")
+    expect(root).to_have_attribute("data-theme", "dark")
+    home.reload()
+    expect(home.locator("html")).to_have_css("color-scheme", "dark")
     home.evaluate("localStorage.setItem('nexa.appColor','teal')")
     expect(root).to_have_attribute("data-app-color", "teal")
     home.evaluate("localStorage.setItem('nexa.appColor','invalid')")

@@ -12,9 +12,9 @@ import org.w3c.dom.NodeList;
 public final class InboxSearchCopyTest {
 
     @Test
-    public void inboxSearchHintSaysFindPeopleInBothLocales() throws Exception {
-        assertEquals("Find people", stringValue("values/strings.xml", "inbox_search_hint"));
-        assertEquals("Tìm người", stringValue("values-vi/strings.xml", "inbox_search_hint"));
+    public void inboxSearchHintNamesEveryScopeInBothLocales() throws Exception {
+        assertEquals("Find people, groups or messages", stringValue("values/strings.xml", "inbox_search_hint"));
+        assertEquals("Tìm người, nhóm hoặc tin nhắn", stringValue("values-vi/strings.xml", "inbox_search_hint"));
     }
 
     @Test
@@ -33,6 +33,27 @@ public final class InboxSearchCopyTest {
             }
         }
         throw new AssertionError("inboxSearchPill missing in fragment_inbox.xml");
+    }
+
+    @Test
+    public void messageSearchPickerAndLoadingIndicatorDoNotOverlapResults() throws Exception {
+        var factory = DocumentBuilderFactory.newInstance();
+        var search = factory.newDocumentBuilder().parse(locateLayout("fragment_user_search.xml"));
+        Element action = withId(search, "messageSearchButton");
+        assertEquals("@dimen/min_touch_target", action.getAttribute("android:minHeight"));
+        assertEquals(action.getParentNode(), withId(search, "emptyState").getParentNode().getParentNode());
+        var inbox = factory.newDocumentBuilder().parse(locateLayout("fragment_inbox.xml"));
+        assertEquals(withId(inbox, "inboxListViewport").getParentNode(),
+                withId(inbox, "inboxSyncProgress").getParentNode());
+    }
+
+    private static Element withId(Document doc, String id) {
+        NodeList views = doc.getElementsByTagName("*");
+        for (int i = 0; i < views.getLength(); ++i) {
+            var el = (Element) views.item(i);
+            if (("@+id/" + id).equals(el.getAttribute("android:id"))) return el;
+        }
+        throw new AssertionError("Missing " + id);
     }
 
     private static String stringValue(String relative, String name) throws Exception {

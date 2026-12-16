@@ -1,10 +1,21 @@
+import { createInboxActions } from './inbox-actions.js';
 import { sameValue } from '../domain/messages.js';
 
+function fold(text) {
+  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+}
+
 export function createInboxView({
-  doc, els, tr, el, avatarNodeFor, clearStatus, showStatus, presenter, openConversation, getState,
+  client, win, onReportConversation, refreshInbox, handleChatError, changed, removeLocal,
+  doc, els, tr, el, avatarNodeFor, clearStatus, showStatus, presenter, openConversation, getState, preferences,
 }) {
   const { formatRelativeTime, conversationTitle, conversationAvatarTarget, snippetForConversation } = presenter;
   let rows = new Map();
+  const menu = createInboxActions({
+    doc, win, client, tr, el, getState, onReportConversation, refreshInbox, removeLocal,
+    notify: key => showStatus(els.inboxStatus, tr(key), true), handleChatError, presenter, avatarNodeFor,
+    onChange: () => { renderInbox(); changed(); },
+  });
 
   function focusInbox(conversationId) {
     const row = Array.from(els.inboxList?.children || [])
@@ -22,6 +33,9 @@ export function createInboxView({
       if (!node) continue;
       node.classList.toggle('is-active', filterMode === mode);
       node.setAttribute('aria-pressed', String(filterMode === mode));
+      if (filterMode === mode && doc.activeElement === node) {
+        node.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+      }
     }
   }
 
@@ -75,8 +89,9 @@ export function createInboxView({
 
     syncFilterTabs(filterMode);
 
-    const q = searchTerm.trim().toLowerCase();
+    const q = fold(searchTerm.trim());
     const visible = conversations.filter((conv) => {
+      if (!q && preferences?.hidden(conv)) return false;
       if (filterMode === 'archived') {
         if (!conv.archived) return false;
       } else {
@@ -85,9 +100,9 @@ export function createInboxView({
         if (filterMode === 'groups' && conv.type !== 'GROUP') return false;
       }
       if (q) {
-        const title = conversationTitle(conv).toLowerCase();
-        const snippet = snippetForConversation(conv).toLowerCase();
-        if (!title.includes(q) && !snippet.includes(q)) return false;
+        const matches = [conversationTitle(conv), snippetForConversation(conv)]
+          .some(text => fold(text).includes(q));
+        if (!matches && !conv.members?.some(member => fold(member.displayName || '').includes(q))) return false;
       }
       return true;
     });
@@ -100,12 +115,17 @@ export function createInboxView({
     }
     for (const conv of visible) {
       const key = [
-        lang, conv.id === activeConversationId, conv.type, conv.peerPresence?.online, conv.pinned,
+        lang, conv.lastMessage?.createdAt, conv.id === activeConversationId, conv.type, Boolean(conv.peerPresence?.online), Boolean(conv.pinned), conv.streakCount,
         conversationTitle(conv), conversationAvatarTarget(conv), snippetForConversation(conv),
-        conv.lastMessage?.createdAt ? formatRelativeTime(conv.lastMessage.createdAt) : '', conv.unreadCount,
+        Math.max(0, Number(conv.unreadCount || 0)),
       ];
       const cached = rows.get(conv.id);
       if (cached && sameValue(key, cached.key)) {
+        const stamp = cached.btn.querySelector?.('.chat-row-time');
+        if (stamp && conv.lastMessage?.createdAt) {
+          const label = formatRelativeTime(conv.lastMessage.createdAt);
+          if (stamp.textContent !== label) stamp.textContent = label;
+        }
         next.set(conv.id, cached);
         continue;
       }
@@ -134,19 +154,31 @@ export function createInboxView({
       }
       const timeText = conv.lastMessage?.createdAt ? formatRelativeTime(conv.lastMessage.createdAt) : '';
       if (timeText) {
-        top.append(el('span', 'chat-row-time', timeText));
+        const stamp = el('time', 'chat-row-time', timeText);
+        stamp.dateTime = conv.lastMessage.createdAt;
+        stamp.title = new Date(stamp.dateTime).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US');
+        top.append(stamp);
       }
 
       const bottom = el('span', 'chat-row-bottom');
       bottom.append(el('span', 'chat-row-snippet', snippetForConversation(conv)));
+      if (conv.type === 'DIRECT' && Number.isInteger(conv.streakCount) && conv.streakCount > 0) {
+        const streak = el('span', 'chat-streak-pill', '🔥 ' + conv.streakCount);
+        streak.title = tr('streakDays', { n: conv.streakCount });
+        streak.setAttribute('aria-label', streak.title);
+        bottom.append(streak);
+      }
       const unread = Math.max(0, Number(conv.unreadCount || 0));
       if (unread > 0) {
-        bottom.append(el('span', 'chat-unread-pill', unread > 99 ? '99+' : String(unread)));
+        const badge = el('span', 'chat-unread-pill', unread > 99 ? '99+' : String(unread));
+        badge.title = tr('unreadCount', { n: unread });
+        badge.setAttribute('aria-label', badge.title);
+        bottom.append(badge);
       }
 
       main.append(top, bottom);
       btn.append(avatarWrap, main);
-      btn.addEventListener('click', () => void openConversation(conv.id));
+      menu.bind(btn, conv.id, () => void openConversation(conv.id));
       next.set(conv.id, { key, btn });
     }
     const buttons = Array.from(next.values(), (entry) => entry.btn);
@@ -161,9 +193,10 @@ export function createInboxView({
   }
 
   function clear() {
+    menu.close();
     rows.clear();
     els.inboxList?.replaceChildren();
   }
 
-  return { focusInbox, renderInboxStatus, renderInbox, clear };
+  return { closeActions: menu.close, focusInbox, renderInboxStatus, renderInbox, clear };
 }

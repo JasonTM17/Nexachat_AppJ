@@ -18,6 +18,14 @@
         android:orientation="vertical"
         app:layout_constraintGuide_percent="0.78"
         app:guidelineUseRtl="true" />
+    <com.nexachat.core.ui.components.AvatarView
+        android:id="@+id/senderAvatar"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:importantForAccessibility="noHideDescendants"
+        android:visibility="invisible"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
     <LinearLayout
         android:id="@+id/bubbleContainer"
         android:layout_width="0dp"
@@ -30,7 +38,8 @@
         android:paddingVertical="@dimen/space_sm"
         app:layout_constraintEnd_toStartOf="@id/bubbleEndLimit"
         app:layout_constraintHorizontal_bias="0"
-        app:layout_constraintStart_toStartOf="parent"
+        android:layout_marginStart="@dimen/space_xs"
+        app:layout_constraintStart_toEndOf="@id/senderAvatar"
         app:layout_constraintTop_toTopOf="parent">
         <TextView android:id="@+id/senderName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="?attr/textAppearanceLabelSmall" android:textColor="?attr/colorPrimary" android:textStyle="bold" android:visibility="gone"/>
         <include android:id="@+id/replyQuote" layout="@layout/include_message_reply_quote" android:visibility="gone"/>
@@ -48,6 +57,9 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/space_xs"
         android:layout_marginTop="-6dp"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintHorizontal_bias="0"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="@id/bubbleContainer"
         app:layout_constraintTop_toBottomOf="@id/bubbleContainer" />
 </androidx.constraintlayout.widget.ConstraintLayout>

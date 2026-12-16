@@ -20,6 +20,7 @@ public final class NotificationWorkExecutor {
     private final SyncEngine syncEngine;
     private final MessageDao messageDao;
     private final ForegroundConversationTracker foreground;
+    private final NotificationAppVisibility appVisibility;
     private final NotificationOccurrenceLedger occurrenceLedger;
     private final MessageNotifications messageNotifications;
     private final ReminderNotifications reminderNotifications;
@@ -30,6 +31,7 @@ public final class NotificationWorkExecutor {
             @NonNull SyncEngine syncEngine,
             @NonNull MessageDao messageDao,
             @NonNull ForegroundConversationTracker foreground,
+            @NonNull NotificationAppVisibility appVisibility,
             @NonNull NotificationOccurrenceLedger occurrenceLedger,
             @NonNull MessageNotifications messageNotifications,
             @NonNull ReminderNotifications reminderNotifications) {
@@ -37,6 +39,7 @@ public final class NotificationWorkExecutor {
         this.syncEngine = syncEngine;
         this.messageDao = messageDao;
         this.foreground = foreground;
+        this.appVisibility = appVisibility;
         this.occurrenceLedger = occurrenceLedger;
         this.messageNotifications = messageNotifications;
         this.reminderNotifications = reminderNotifications;
@@ -59,6 +62,10 @@ public final class NotificationWorkExecutor {
             return Single.just(Outcome.SUCCESS);
         }
 
+        // A background push may be picked up after the user enters another screen.
+        // Still perform the queued sync, even if the alert is no longer needed.
+        boolean silent = NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType())
+                && appVisibility.isVisible();
         return admission.isCurrent(request.getRecipientId(), request.getSessionEpoch(),
                         request.getConversationId())
                 .subscribeOn(Schedulers.io())
@@ -68,7 +75,7 @@ public final class NotificationWorkExecutor {
                             .andThen(admission.isCurrent(request.getRecipientId(),
                                     request.getSessionEpoch(), request.getConversationId()))
                             .flatMap(stillCurrent -> {
-                                if (!stillCurrent) return Single.just(Outcome.SUCCESS);
+                                if (!stillCurrent || silent) return Single.just(Outcome.SUCCESS);
                                 return hasFetchedEvent(request).flatMap(found -> found
                                         ? publish(request)
                                         : Single.just(Outcome.SUCCESS));
@@ -92,7 +99,7 @@ public final class NotificationWorkExecutor {
         return admission.isCurrent(request.getRecipientId(), request.getSessionEpoch(),
                         request.getConversationId())
                 .map(current -> {
-                    if (!current || foreground.isForegroundConversation(request.getConversationId())) {
+                    if (!current || suppressAlert(request)) {
                         return Outcome.SUCCESS;
                     }
                     boolean message = NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType());
@@ -103,8 +110,11 @@ public final class NotificationWorkExecutor {
 
                     admission.runIfCurrent(request.getRecipientId(), request.getSessionEpoch(),
                             request.getConversationId(), conversation -> {
-                                if (foreground.isForegroundConversation(
-                                        request.getConversationId())) return;
+                                if (suppressAlert(request)) return;
+                                // A delayed FCM pointer may arrive after leaving a chat
+                                // already read here. A lagging inbox cannot prove that.
+                                if (message && conversation.getLastMessageSeq() >= request.getSequence()
+                                        && conversation.getUnreadCount() == 0) return;
                                 if (message && suppressedByMute(request, conversation)) return;
                                 occurrenceLedger.deliverOnce(request.occurrenceKey(), () -> message
                                         ? messageNotifications.show(request)
@@ -112,6 +122,12 @@ public final class NotificationWorkExecutor {
                             });
                     return Outcome.SUCCESS;
                 });
+    }
+
+    private boolean suppressAlert(NotificationWorkRequest request) {
+        return foreground.isForegroundConversation(request.getConversationId())
+                || (NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType())
+                        && appVisibility.isVisible());
     }
 
     private boolean suppressedByMute(NotificationWorkRequest request, ConversationEntity conversation) {

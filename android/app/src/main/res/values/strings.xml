@@ -51,7 +51,7 @@
     <string name="inbox_empty_hint">Tap New chat to find someone on NexaChat.</string>
     <string name="inbox_empty_unread">No unread chats</string>
     <string name="inbox_empty_groups">No group chats</string>
-    <string name="inbox_search_hint">Find people</string>
+    <string name="inbox_search_hint">Find people, groups or messages</string>
     <string name="inbox_active_now_header">ACTIVE NOW</string>
     <string name="inbox_view_all">View all</string>
     <string name="inbox_filter_all">All</string>

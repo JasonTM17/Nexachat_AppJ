@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
@@ -25,10 +26,19 @@ public final class SocialActivityNotifications {
     private static final String CHANNEL_ID = "social_activity";
 
     private final Context context;
+    private final NotificationAppVisibility appVisibility;
+
+    @VisibleForTesting
+    SocialActivityNotifications(@NonNull Context context) {
+        this(context, new NotificationAppVisibility());
+    }
 
     @Inject
-    public SocialActivityNotifications(@ApplicationContext @NonNull Context context) {
+    public SocialActivityNotifications(
+            @ApplicationContext @NonNull Context context,
+            @NonNull NotificationAppVisibility appVisibility) {
         this.context = context.getApplicationContext();
+        this.appVisibility = appVisibility;
     }
 
     public boolean show(
@@ -77,6 +87,7 @@ public final class SocialActivityNotifications {
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
                 .setContentIntent(pending);
+        if (appVisibility.isVisible()) return false;
         try {
             NotificationManagerCompat.from(localized).notify(id, builder.build());
             return true;

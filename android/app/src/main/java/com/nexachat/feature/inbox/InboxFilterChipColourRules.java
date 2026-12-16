@@ -68,10 +68,10 @@ public final class InboxFilterChipColourRules {
                 context, com.google.android.material.R.attr.colorOutlineVariant);
         int[] strokeColors = {
             color(context, R.color.nexa_on_disabled),
-            primary,
-            primary,
-            outlineVariant,
-            outlineVariant
+            androidx.core.graphics.ColorUtils.setAlphaComponent(primary, 134),
+            androidx.core.graphics.ColorUtils.setAlphaComponent(primary, 96),
+            androidx.core.graphics.ColorUtils.setAlphaComponent(outlineVariant, 176),
+            androidx.core.graphics.ColorUtils.setAlphaComponent(outlineVariant, 106)
         };
         chip.setChipStrokeColor(new ColorStateList(states, strokeColors));
         chip.setChipStrokeWidth(idleStrokePx);

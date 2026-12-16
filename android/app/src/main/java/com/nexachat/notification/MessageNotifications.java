@@ -46,12 +46,14 @@ public final class MessageNotifications {
     private static final int MAX_MESSAGING_STYLE_TURNS = 8;
 
     private final Context context;
+    private final NotificationAppVisibility appVisibility;
     @Nullable private final ConversationDao conversationDao;
     @Nullable private final MessageDao messageDao;
     @Nullable private final ConversationShortcuts shortcuts;
 
-    public MessageNotifications(@NonNull Context context) {
-        this(context, null, null, null);
+    @VisibleForTesting
+    MessageNotifications(@NonNull Context context) {
+        this(context, null, null, null, new NotificationAppVisibility());
     }
 
     @Inject
@@ -59,8 +61,10 @@ public final class MessageNotifications {
             @ApplicationContext @NonNull Context context,
             @Nullable ConversationDao conversationDao,
             @Nullable MessageDao messageDao,
-            @Nullable ConversationShortcuts shortcuts) {
+            @Nullable ConversationShortcuts shortcuts,
+            @NonNull NotificationAppVisibility appVisibility) {
         this.context = context.getApplicationContext();
+        this.appVisibility = appVisibility;
         this.conversationDao = conversationDao;
         this.messageDao = messageDao;
         this.shortcuts = shortcuts;
@@ -133,6 +137,9 @@ public final class MessageNotifications {
                 appendedSelfReply,
                 Build.VERSION.SDK_INT,
                 HardeningFlags.bubblesEnabled());
+        // Shortcut avatar loading can block while an activity starts. Keep inline
+        // reply acknowledgement working on the notification the user acted on.
+        if (appendedSelfReply == null && appVisibility.isVisible()) return false;
         try {
             NotificationManagerCompat.from(localized).notify(notificationId, notification);
             return true;

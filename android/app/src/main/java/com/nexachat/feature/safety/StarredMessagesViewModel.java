@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModel;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -60,8 +61,15 @@ public final class StarredMessagesViewModel extends ViewModel {
     private final MutableLiveData<UiState> uiState =
             new MutableLiveData<>(new UiState(List.of(), true, false, null));
 
-    @Inject
+    @Nullable private final String conversationId;
+
     public StarredMessagesViewModel(SafetyRepository safetyRepository) {
+        this(safetyRepository, new SavedStateHandle());
+    }
+
+    @Inject
+    public StarredMessagesViewModel(SafetyRepository safetyRepository, SavedStateHandle state) {
+        this.conversationId = state.get("conversationId");
         this.safetyRepository = safetyRepository;
         loadPage(null);
     }
@@ -98,7 +106,7 @@ public final class StarredMessagesViewModel extends ViewModel {
     }
 
     private void loadPage(@Nullable String cursor) {
-        disposables.add(safetyRepository.listStarred(PAGE_SIZE, cursor)
+        disposables.add(safetyRepository.listStarred(PAGE_SIZE, cursor, conversationId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(page -> {
@@ -114,6 +122,11 @@ public final class StarredMessagesViewModel extends ViewModel {
                         }
                     }
                     for (SafetyRepository.StarredMessage row : page.items()) {
+                        // Older servers may ignore the optional conversation filter.
+                        if (conversationId != null && (row.message() == null
+                                || !conversationId.equals(row.message().getConversationId()))) {
+                            continue;
+                        }
                         String key = row.message() != null ? row.message().getId() : row.starredAt();
                         if (key == null || seen.add(key)) {
                             merged.add(row);

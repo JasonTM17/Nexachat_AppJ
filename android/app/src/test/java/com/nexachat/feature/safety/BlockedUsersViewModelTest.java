@@ -155,7 +155,7 @@ public final class BlockedUsersViewModelTest {
             return Completable.complete();
         }
 
-        @Override public Single<StarredPage> listStarred(int limit, String cursor) {
+        @Override public Single<StarredPage> listStarred(int limit, String cursor, String conversationId) {
             return Single.just(new StarredPage(List.of(), null));
         }
 

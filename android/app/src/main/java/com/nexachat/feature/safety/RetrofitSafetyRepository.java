@@ -101,8 +101,8 @@ public final class RetrofitSafetyRepository implements SafetyRepository {
                         .andThen(Completable.error(error))));
     }
 
-    @Override public Single<StarredPage> listStarred(int limit, String cursor) {
-        return operationTracker.track(requiredBody(api.listStarred(limit, cursor)).map(page -> {
+    @Override public Single<StarredPage> listStarred(int limit, String cursor, String conversationId) {
+        return operationTracker.track(requiredBody(api.listStarred(limit, cursor, conversationId)).map(page -> {
             List<StarredMessage> items = new ArrayList<>(page.getItems().size());
             for (StarredMessageDto row : page.getItems()) {
                 if (row.getMessage() == null) {

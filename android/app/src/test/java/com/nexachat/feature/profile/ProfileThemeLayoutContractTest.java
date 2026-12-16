@@ -18,6 +18,46 @@ public final class ProfileThemeLayoutContractTest {
     private static final String APP = "http://schemas.android.com/apk/res-auto";
 
     @Test
+    public void accountIsFirstAndActivityDoesNotShareThePrivacyCard() throws Exception {
+        Element column = requireId("fragment_profile.xml", "profileColumn");
+        NodeList children = column.getChildNodes();
+        java.util.List<String> sections = new java.util.ArrayList<>();
+        java.util.Map<String, String> rows = new java.util.HashMap<>();
+        String current = "";
+        for (int i = 0; i < children.getLength(); i++) {
+            if (!(children.item(i) instanceof Element child)) continue;
+            if ("true".equals(child.getAttributeNS(ANDROID, "accessibilityHeading"))) {
+                current = child.getAttributeNS(ANDROID, "text");
+                sections.add(current);
+            }
+            NodeList views = child.getElementsByTagName("*");
+            for (int j = 0; j < views.getLength(); j++) {
+                rows.put(((Element) views.item(j)).getAttributeNS(ANDROID, "id"), current);
+            }
+        }
+        assertEquals("@string/settings_section_account", sections.get(0));
+        assertEquals("@string/settings_section_account", rows.get("@+id/changePassword"));
+        assertEquals("@string/profile_section_activity", rows.get("@+id/starredMessagesRow"));
+        assertEquals("@string/profile_section_activity", rows.get("@+id/streakRow"));
+        assertEquals("@string/settings_section_privacy", rows.get("@+id/blockedUsersRow"));
+        assertEquals("@string/settings_section_session", rows.get("@+id/logoutRow"));
+    }
+
+    @Test
+    public void qrIsInTheToolbarAndEditorsCanWrapOnNarrowScreens() throws Exception {
+        Element qr = requireId("fragment_profile.xml", "myQrButton");
+        assertEquals("@+id/profileToolbar", ((Element) qr.getParentNode()).getAttributeNS(ANDROID, "id"));
+        assertEquals("@dimen/min_touch_target", qr.getAttributeNS(ANDROID, "layout_height"));
+        for (String id : new String[] {"bioActions", "nameActions"}) {
+            Element actions = requireId("fragment_profile.xml", id);
+            Element flow = (Element) actions.getElementsByTagName(
+                    "androidx.constraintlayout.helper.widget.Flow").item(0);
+            assertNotNull(flow);
+            assertEquals("chain", flow.getAttributeNS(APP, "flow_wrapMode"));
+        }
+    }
+
+    @Test
     public void toolbarUsesNexaTitleLargeAppearance() throws Exception {
         Element toolbar = requireId("fragment_profile.xml", "profileToolbar");
         String appearance = toolbar.getAttributeNS(APP, "titleTextAppearance");

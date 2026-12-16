@@ -188,6 +188,8 @@ nexachat:
     # The expiry sweep is driven explicitly by the tests; a background sweep must not
     # tombstone a backdated row before the test reaches it.
     purge-interval-ms: 3600000
+  group-call:
+    cleanup-interval-ms: 3600000
   jwt:
     # Fixed HS256 secret (>= 32 bytes) — ITs must not depend on env vars.
     secret: "it-only-secret-0123456789abcdef-not-for-prod"

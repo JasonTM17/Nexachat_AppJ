@@ -1,5 +1,6 @@
 export function createViewController({
-  pins, loadArchivedConversations,
+  groupInfo,
+  settings, pins, loadArchivedConversations,
   state, doc, win, els, friends, groupPicker, ask, wallpaper, editor, thread, locationShare,
   connection, messagesByConv, clearActivePresence, reportActivePresence, isNarrowViewport,
   setActiveMobileView, renderThreadHeader, renderInbox, renderMessages, openConversation,
@@ -14,10 +15,13 @@ export function createViewController({
     state.activeView = view === 'chat' ? 'chat' : 'feed';
     if (state.activeView !== 'chat') {
       pins.setThreadActionStatus(null);
+      settings?.close();
       friends.close();
       groupPicker.close();
+      editor.closeStickers?.();
       ask.close();
       wallpaper.close();
+      groupInfo?.close();
       toggleAttachMenu(false);
       closeLocationDialog();
       state.threadSelection += 1;
@@ -30,6 +34,7 @@ export function createViewController({
     if (!state.enabled || !state.account) return;
 
     if (state.activeView === 'chat') {
+      if (state.inboxLoaded) renderInbox();
       ensureStompConnected();
       if (!initialConversationId && previousView === 'chat' && state.mobileView === 'thread') {
         // Re-clicking Messages only collapses the thread on a narrow (phone)
@@ -101,6 +106,7 @@ export function createViewController({
       return;
     }
     if (state.activeView === 'chat') {
+      if (state.inboxLoaded) renderInbox();
       ensureStompConnected();
       if (state.mobileView === 'thread' && state.activeConversationId && doc.hidden !== true) {
         reportActivePresence(state.activeConversationId);

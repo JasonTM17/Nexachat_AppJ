@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import mimetypes
 import posixpath
+import re
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -98,6 +99,8 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
     chat_prefix = "/api/social/v1/chat/"
     if path.startswith(chat_prefix):
         rest = path[len(chat_prefix):]
+        if re.fullmatch(r"users/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}/block", rest):
+            return "/api/v1/" + rest + query
         if rest.startswith(("conversations/", "messages/", "attachments/", "maps/", "calls/", "friends/")):
             return "/api/v1/" + rest + query
 

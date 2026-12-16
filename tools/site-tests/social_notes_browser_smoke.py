@@ -310,7 +310,9 @@ def main():
         expect(close.locator("#notes-list")).to_be_empty()
         foreground(close, True)
         expect(close.locator("#notes-list")).to_contain_text(PRIVATE_NOTE)
-        assert close.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert close.evaluate(
+            "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+        )
         card = close.get_by_role("button", name="Reply privately to An", exact=False)
         card.focus()
         close.keyboard.press("Enter")

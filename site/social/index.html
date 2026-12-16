@@ -33,7 +33,14 @@
   <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
   <script src="/assets/app-color.js"></script>
   <link rel="stylesheet" href="/social/social.css">
+  <link rel="stylesheet" href="/social/group-info.css">
+  <link rel="stylesheet" href="/social/group-call.css">
   <link rel="stylesheet" href="/assets/app-color.css">
+  <link rel="stylesheet" href="/social/chat-settings.css">
+  <link rel="modulepreload" href="/social/chat/data/preferences.js">
+  <link rel="modulepreload" href="/social/chat/ui/conversation-settings.js">
+  <link rel="modulepreload" href="/social/chat/compose/images.js">
+  <link rel="modulepreload" href="/social/chat/compose/stickers.js">
   <link rel="modulepreload" href="/social/social-account.js">
   <link rel="modulepreload" href="/social/social-ask.js">
   <link rel="modulepreload" href="/social/social-auth.js">
@@ -67,10 +74,16 @@
   <link rel="modulepreload" href="/social/chat/people/direct.js">
   <link rel="modulepreload" href="/social/chat/people/friends.js">
   <link rel="modulepreload" href="/social/chat/people/group.js">
+  <link rel="modulepreload" href="/social/chat/people/group-info.js">
+  <link rel="modulepreload" href="/social/chat/people/group-info-copy.js">
+  <link rel="modulepreload" href="/social/chat/people/group-library.js">
+  <link rel="modulepreload" href="/social/chat/people/group-photos.js">
+  <link rel="modulepreload" href="/social/group-call.js">
   <link rel="modulepreload" href="/social/chat/sync/deltas.js">
   <link rel="modulepreload" href="/social/chat/sync/history.js">
   <link rel="modulepreload" href="/social/chat/sync/presence.js">
   <link rel="modulepreload" href="/social/chat/ui/inbox.js">
+  <link rel="modulepreload" href="/social/chat/ui/inbox-actions.js">
   <link rel="modulepreload" href="/social/chat/ui/labels.js">
   <link rel="modulepreload" href="/social/chat/ui/media.js">
   <link rel="modulepreload" href="/social/chat/ui/presenter.js">
@@ -101,24 +114,37 @@
       </a>
 
       <nav class="header-nav-tabs" id="header-nav-tabs" aria-label="Điều hướng chính / Main navigation" hidden>
-        <button class="header-nav-tab is-active" id="nav-tab-feed" type="button" aria-pressed="true">
-          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path fill="currentColor" d="M12 3.2 3.5 10.1a1 1 0 0 0 .6 1.8H6v8.1a1 1 0 0 0 1 1h3.5v-5.5a1.5 1.5 0 0 1 3 0V21H17a1 1 0 0 0 1-1v-8.1h1.9a1 1 0 0 0 .6-1.8L12 3.2z"/>
-          </svg>
-          <span class="header-nav-label" data-i18n="navFeed">Bảng tin</span>
-        </button>
         <button class="header-nav-tab" id="nav-tab-chat" type="button" aria-pressed="false">
           <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path fill="currentColor" d="M12 2.5C6.48 2.5 2 6.66 2 11.79c0 2.9 1.44 5.49 3.7 7.21V22l3.35-1.84c.93.26 1.92.41 2.95.41 5.52 0 10-4.16 10-9.29S17.52 2.5 12 2.5zm1.03 12.48-2.55-2.72-4.98 2.72 5.47-5.81 2.61 2.72 4.92-2.72-5.47 5.81z"/>
+            <path d="M21 11.5a9 8.5 0 1 0-16 5.3L4 21l4.4-1.7q1.7.7 3.6.7a9 8.5 0 0 0 9-8.5ZM8 10h8m-8 4h5"/>
           </svg>
           <span class="header-nav-label" data-i18n="navMessages">Tin nhắn</span>
           <span class="nav-unread-badge" id="chat-unread-badge" hidden>0</span>
         </button>
+        <button class="header-nav-tab is-active" id="nav-tab-feed" type="button" aria-pressed="true">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M3 10 12 3l9 7v9q0 2-2 2h-4v-7H9v7H5q-2 0-2-2Z"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navFeed">Bảng tin</span>
+        </button>
         <button class="header-nav-tab" id="nav-tab-shorts" type="button" aria-haspopup="dialog">
           <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path fill="currentColor" d="M16.5 3H7.5A4.5 4.5 0 0 0 3 7.5v9A4.5 4.5 0 0 0 7.5 21h9a4.5 4.5 0 0 0 4.5-4.5v-9A4.5 4.5 0 0 0 16.5 3zM10 15.6V8.4a.8.8 0 0 1 1.24-.67l5.4 3.6a.8.8 0 0 1 0 1.34l-5.4 3.6A.8.8 0 0 1 10 15.6z"/>
+            <path d="M7 3h10q4 0 4 4v10q0 4-4 4H7q-4 0-4-4V7q0-4 4-4Zm3 5v8l6-4Z"/>
           </svg>
-          <span class="header-nav-label" data-i18n="navShorts">Video ngắn</span>
+          <span class="header-nav-label nav-wide" data-i18n="navShorts">Video ngắn</span>
+          <span class="header-nav-label mobile-shortcut" data-i18n="navClips">Clip</span>
+        </button>
+        <button class="header-nav-tab mobile-shortcut" id="nav-tab-friends" type="button" aria-haspopup="dialog" aria-controls="chat-friends-dialog">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 20v-2q0-4 7-4t7 4v2M17 5a4 4 0 0 1 0 7m1 3q4 .6 4 5"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navFriends">Bạn bè</span>
+        </button>
+        <button class="header-nav-tab mobile-shortcut" id="nav-tab-profile" type="button" aria-haspopup="dialog" aria-controls="account-dialog">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2q0-4 8-4t8 4v2"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navProfile">Hồ sơ</span>
         </button>
       </nav>
 
@@ -264,7 +290,7 @@
         </div>
 
         <div class="welcome-preview-frame" aria-hidden="true">
-          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-dark.webp" width="960" height="690" loading="lazy" decoding="async" alt="Xem trước bảng tin NexaChat Social">
+          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-light.webp" width="960" height="690" loading="lazy" decoding="async" alt="Xem trước bảng tin NexaChat Social">
         </div>
       </section>
 
@@ -584,6 +610,7 @@
           </div>
 
           <div class="chat-inbox-controls">
+            <input class="text-input chat-search-input" id="chat-search-input" type="search" placeholder="Tìm người, nhóm, tin mới" aria-label="Tìm người, nhóm hoặc tin nhắn gần nhất">
             <div class="chat-people-actions">
               <button class="button button-secondary chat-new-group-btn" id="chat-new-group-btn" type="button" aria-haspopup="dialog" aria-controls="chat-new-group-dialog">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1m3-13v6m-3-3h6"/></svg>
@@ -600,7 +627,6 @@
               <button class="chat-filter-tab" id="chat-filter-archived" type="button" aria-pressed="false" data-i18n="chatFilterArchived">Lưu trữ</button>
               <button class="chat-filter-tab" id="chat-filter-groups" type="button" aria-pressed="false" data-i18n="chatFilterGroups">Nhóm</button>
             </div>
-            <input class="text-input chat-search-input" id="chat-search-input" type="search" placeholder="Tìm cuộc trò chuyện…" aria-label="Tìm cuộc trò chuyện">
           </div>
 
           <div class="chat-new-panel" id="chat-new-panel" hidden>
@@ -626,7 +652,7 @@
                 <span class="sr-only" data-i18n="chatBackToInbox">Hộp thư</span>
               </button>
               <div class="chat-thread-avatar" id="chat-thread-avatar"></div>
-              <div class="chat-thread-identity">
+              <div class="chat-thread-identity" id="chat-thread-identity">
                 <h3 class="chat-thread-title" id="chat-thread-title">NexaChat</h3>
                 <p class="chat-thread-status" id="chat-thread-status"></p>
               </div>
@@ -640,22 +666,59 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z"/></svg>
                   <span class="sr-only" data-i18n="chatCallVideoBtn">Gọi video</span>
                 </button>
-                <button id="chat-archive-btn" class="button chat-header-call-btn" type="button" aria-label="Lưu trữ" title="Lưu trữ" hidden>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.54 5.23 19.15 3.5A1.48 1.48 0 0 0 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.5c0-.48-.17-.93-.46-1.27ZM12 17.5 6.5 12H10v-2h4v2h3.5L12 17.5ZM5.12 5l.82-1h12l.93 1H5.12Z"/></svg>
-                  <span class="sr-only" data-i18n="chatArchiveBtn">Lưu trữ</span>
-                </button>
-                <button id="chat-wallpaper-btn" class="button chat-header-call-btn" type="button" aria-haspopup="dialog" aria-controls="chat-wallpaper-dialog" aria-label="Hình nền chat" title="Hình nền chat" hidden>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2ZM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5Z"/></svg>
-                  <span class="sr-only" data-i18n="chatWallpaperBtn">Hình nền chat</span>
-                </button>
                 <button id="chat-ask-open" class="button chat-ask-open" type="button" aria-haspopup="dialog" aria-controls="chat-ask" hidden>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4ZM19 2v6m-3-3h6"/></svg>
                   <span id="chat-ask-label">Hỏi AI</span>
+                </button>
+                <button id="chat-settings-open" class="button chat-header-call-btn" type="button" aria-haspopup="dialog" aria-controls="chat-settings" aria-label="Tùy chọn trò chuyện" title="Tùy chọn trò chuyện">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
                 </button>
               </div>
             </header>
 
             <p class="status-message chat-thread-action-status" id="chat-thread-action-status" role="status" aria-live="polite" hidden></p>
+
+            <dialog id="chat-settings" aria-labelledby="chat-settings-title">
+              <header>
+                <h3 id="chat-settings-title">Tùy chọn trò chuyện</h3>
+                <button type="button" id="chat-settings-close" aria-label="Đóng">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
+                </button>
+              </header>
+              <div id="chat-settings-options">
+                <fieldset>
+                  <legend id="chat-color-title">Màu trò chuyện</legend>
+                  <div id="chat-colors"></div>
+                  <p id="chat-color-note"></p>
+                  <button type="button" id="chat-color-reset" class="button button-secondary" hidden>Theo màu ứng dụng</button>
+                </fieldset>
+                <input type="file" accept="image/jpeg,image/png,image/webp" id="chat-avatar-file" hidden>
+                <button class="chat-setting-row" type="button" id="chat-avatar-change" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
+                  <span id="chat-avatar-label">Đổi ảnh nhóm</span>
+                </button>
+                <button id="chat-archive-btn" class="chat-setting-row" type="button" aria-label="Lưu trữ" title="Lưu trữ" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.54 5.23 19.15 3.5A1.48 1.48 0 0 0 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.5c0-.48-.17-.93-.46-1.27ZM12 17.5 6.5 12H10v-2h4v2h3.5L12 17.5ZM5.12 5l.82-1h12l.93 1H5.12Z"/></svg>
+                  <span class="chat-setting-label" data-i18n="chatArchiveBtn">Lưu trữ</span>
+                </button>
+                <button id="chat-wallpaper-btn" class="chat-setting-row" type="button" aria-haspopup="dialog" aria-controls="chat-wallpaper-dialog" aria-label="Hình nền chat" title="Hình nền chat" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2ZM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5Z"/></svg>
+                  <span class="chat-setting-label" data-i18n="chatWallpaperBtn">Hình nền chat</span>
+                </button>
+                <button class="chat-setting-row" type="button" id="chat-remove">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>
+                  <span id="chat-remove-label">Xóa khỏi danh sách</span>
+                </button>
+              </div>
+              <div id="chat-remove-confirm" hidden>
+                <p id="chat-remove-info"></p>
+                <div class="chat-confirm-actions">
+                  <button class="button button-secondary" type="button" id="chat-remove-cancel">Hủy</button>
+                  <button class="button" type="button" id="chat-remove-accept">Xóa</button>
+                </div>
+              </div>
+              <p id="chat-settings-status" role="status" aria-live="polite" hidden></p>
+            </dialog>
 
             <dialog class="chat-ask" id="chat-ask" aria-labelledby="chat-ask-title" aria-describedby="chat-ask-thread chat-ask-privacy">
               <header class="chat-ask-head">
@@ -745,6 +808,9 @@
             <form class="chat-composer-form" id="chat-composer-form">
               <label class="sr-only" for="chat-message-input" data-i18n="chatComposerLabel">Nhập tin nhắn</label>
               <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…" aria-label="Nhập tin nhắn"></textarea>
+              <button type="button" class="button button-secondary chat-stickers-btn" id="chat-stickers-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Nhãn dán" title="Nhãn dán">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 5 8 0M9 9v2m6-2v2"/></svg>
+              </button>
               <div class="chat-attach-wrap">
                 <button type="button" class="button button-secondary chat-attach-menu-btn" id="chat-attach-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="chat-attach-menu">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/></svg>
@@ -780,6 +846,8 @@
     </div>
   </main>
 
+  <dialog id="chat-inbox-actions" class="inbox-actions-dialog" aria-labelledby="inbox-actions-title"></dialog>
+  <dialog id="chat-group-info" class="group-info" aria-labelledby="gi-title"></dialog>
   <dialog class="chat-new-group-dialog" id="chat-new-group-dialog" aria-labelledby="chat-new-group-title">
     <form class="chat-new-group-form" id="chat-new-group-form" novalidate>
       <header class="chat-new-group-head">

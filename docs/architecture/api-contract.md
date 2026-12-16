@@ -613,7 +613,7 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 | `DELETE /users/me/email` | Bearer | `{password?}` — required when a password hash exists; a phone must remain | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
 | `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless matched user is already in caller contacts) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
-| `POST /api/v1/presence/active-conversation` | Bearer | `{conversationId?}` — marks active chat focus so FCM pushes suppress only same-chat notifications | `204` empty | `UNAUTHORIZED` 401 |
+| `POST /api/v1/presence/active-conversation` | Bearer | `{conversationId?}` — marks account chat focus. Android receives data-only message pushes and suppresses system alerts on visible screens. Other platforms retain same-chat suppression | `204` empty | `UNAUTHORIZED` 401 |
 | `DELETE /api/v1/presence/active-conversation` | Bearer | — | `204` empty | `UNAUTHORIZED` 401 |
 | `POST /users/me/avatar` | Bearer | `multipart/form-data` field `file`; image magic bytes only | `200` `{avatarUrl}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 · `RATE_LIMITED` 429 (upload admission, shared with attachments and group avatars) |
 | `POST /users/device-token` | Bearer | `{token, platform?, deviceLabel?}` (alias: `/devices/token`) — token ≤512 chars, platform `ANDROID` or `IOS` (omitted or unrecognized defaults to `ANDROID`), label ≤100 chars; uniqueness is `(user, token)`, so one physical device may hold a row per account | `200` `DeviceTokenResponse` `{id, token, platform, deviceLabel, updatedAt}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
@@ -1217,6 +1217,26 @@ and when a `REMINDER` push arrives. Conversation mute does not filter reminder
 pushes: every current member with a registered device token receives the
 pointer (shared tokens de-duplicated), online or not.
 
+## Group information and calls
+
+| Endpoint | Authorization | Body | Result |
+|---|---|---|---|
+| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants |
+| `PATCH /conversations/{conversationId}/group-info` | Current member, admin for description | `{description?,savePhotos?}` | `200` same overview |
+| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` | `200` sessionId, peers, iceServers |
+| `POST /conversations/{conversationId}/group-call/poll` | Session owner | `{sessionId,after}` | `200` peers, signals |
+| `POST /conversations/{conversationId}/group-call/signal` | Session owner, recipient in same room | `{sessionId,to,payload}` | `204` |
+| `POST /conversations/{conversationId}/group-call/leave` | Current group member | `{sessionId}` | `204` own session only |
+
+Descriptions allow 512 characters. Photo settings DEFAULT, ALWAYS and NEVER
+are private to the member. Media counts include eligible files and images.
+Stars and pending scheduled sends are scoped to the caller. Missing membership
+returns 403. Session IDs are random and bound to the authenticated account.
+Each user has one group call lease. Rooms admit six peers. Poll refreshes a
+25-second lease and acknowledges sequence numbers through `after`. Signals
+expire after 30 seconds. The server exchanges WebRTC signaling and ICE credentials.
+A full room or busy account returns 409. Expired sessions return 404.
+
 ## Scheduled messages — `/api/v1/conversations/{id}/scheduled-messages`
 
 An author-scoped queue: a member schedules a TEXT message for later, the
@@ -1407,7 +1427,7 @@ to all five mutating endpoints (see [Idempotency and retries](#idempotency-and-r
 | `GET /reports/mine` | Bearer | `?limit=` (≤100, default 50), `?cursor=` | `200` `ReportPageResponse {items: ReportResponse[], nextCursor}` newest first | `VALIDATION_FAILED` 400 (bad cursor) · `UNAUTHORIZED` 401 |
 | `PUT /messages/{id}/star` | Bearer member | — | `204` empty — idempotent | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (not a member, or message predates admission) · `MESSAGE_NOT_FOUND` 404 |
 | `DELETE /messages/{id}/star` | Bearer | — | `204` empty — idempotent | `UNAUTHORIZED` 401 |
-| `GET /messages/starred` | Bearer | `?limit=` (≤100, default 50), `?cursor=` | `200` `StarredPageResponse {items: StarredMessageView[], nextCursor}` newest star first | `VALIDATION_FAILED` 400 (bad cursor) · `UNAUTHORIZED` 401 |
+| `GET /messages/starred` | Bearer | optional `conversationId` filters before pagination, `?limit=` (≤100, default 50), `?cursor=` | `200` `StarredPageResponse {items: StarredMessageView[], nextCursor}` newest star first | `VALIDATION_FAILED` 400 (bad cursor) · `UNAUTHORIZED` 401 |
 
 `BlockedUserView` = `{userId, displayName, phone, avatarUrl, blockedAt}`.
 `ReportResponse` = `{id, targetType, targetId, reason, details, messageSnapshot, status, createdAt}`; `status` ∈ `OPEN | REVIEWED | DISMISSED`.

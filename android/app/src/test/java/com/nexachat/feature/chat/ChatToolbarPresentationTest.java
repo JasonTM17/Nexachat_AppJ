@@ -8,6 +8,15 @@ import static org.junit.Assert.assertTrue;
 
 public final class ChatToolbarPresentationTest {
     @Test
+    public void compactAiActionUsesSpaceOnlyWhenCallsAreAbsentAndTypeFits() {
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360, 1f, true));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360, 1f, false));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 320, 1f, true));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360, 2f, true));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(true, 360, 1f, true));
+    }
+
+    @Test
     public void largeTypeMovesSecondaryActionsOffTheToolbar() {
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 411, 2f));
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 400, 2f));

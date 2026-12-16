@@ -3,6 +3,12 @@
   const key = 'nexa.appColor';
   const colors = new Set(['plum', 'indigo', 'blue', 'teal', 'green', 'amber', 'rose', 'slate']);
   const root = document.documentElement;
+  function applyTheme(value) {
+    root.setAttribute('data-theme', value === 'dark' ? 'dark' : 'light');
+  }
+  try {
+    applyTheme(localStorage.getItem('social.theme'));
+  } catch { applyTheme('light'); }
   let selected = 'plum';
   function apply(value) {
     selected = colors.has(value) ? value : 'plum';
@@ -23,6 +29,7 @@
     });
   });
   window.addEventListener('storage', (event) => {
+    if (event.key === 'social.theme' || event.key === null) applyTheme(event.newValue);
     if (event.key === key || event.key === null) apply(event.newValue);
   });
 })();

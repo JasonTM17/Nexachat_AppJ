@@ -872,6 +872,28 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 "/api/v1/conversations/{conversationId}/e2ee", Map.of("enabled", false), null, null,
                 CONVERSATION_NOT_FOUND, NOT_MEMBER, NOT_MEMBER, E2EE_UNSUPPORTED, null));
 
+        // Group info and group call signaling are GROUP-only and enforce
+        // membership + c.type='GROUP' together, returning NOT_MEMBER for
+        // unknown, outsider, removed, and direct conversations alike.
+        ops.put("rest-282", groupOnlyMember("rest-282", "GET",
+                "/api/v1/conversations/{conversationId}/group-info", null));
+        ops.put("rest-283", groupOnlyMember("rest-283", "PATCH",
+                "/api/v1/conversations/{conversationId}/group-info",
+                Map.of("description", "membership probe")).withNonAdmin(NOT_ADMIN));
+        ops.put("rest-284", groupOnlyMember("rest-284", "POST",
+                "/api/v1/conversations/{conversationId}/group-call/join",
+                Map.of("video", false)));
+        ops.put("rest-285", groupOnlyMember("rest-285", "POST",
+                "/api/v1/conversations/{conversationId}/group-call/poll",
+                Map.of("sessionId", UUID.randomUUID().toString(), "after", 0)));
+        ops.put("rest-286", groupOnlyMember("rest-286", "POST",
+                "/api/v1/conversations/{conversationId}/group-call/signal",
+                Map.of("sessionId", UUID.randomUUID().toString(),
+                        "to", UUID.randomUUID().toString(), "payload", "{}")));
+        ops.put("rest-287", groupOnlyMember("rest-287", "POST",
+                "/api/v1/conversations/{conversationId}/group-call/leave",
+                Map.of("sessionId", UUID.randomUUID().toString())));
+
         return Map.copyOf(ops);
     }
 
@@ -887,6 +909,11 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                              String queryName, String queryValue) {
         return new Op(probeId, method, path, body, queryName, queryValue,
                 CONVERSATION_NOT_FOUND, NOT_MEMBER, NOT_MEMBER, null, null);
+    }
+
+    private static Op groupOnlyMember(String probeId, String method, String path, Object body) {
+        return new Op(probeId, method, path, body, null, null,
+                NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, null);
     }
 
     private static Op aiOracleMember(String probeId, String method, String path, Object body) {

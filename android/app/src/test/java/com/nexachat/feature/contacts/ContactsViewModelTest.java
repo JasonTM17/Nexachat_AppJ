@@ -497,6 +497,20 @@ public final class ContactsViewModelTest {
         assertEquals("c-1", snippetMatch.get(0).getId());
     }
 
+    @Test
+    public void scopedMessageSearchIncludesUnmatchedNamesAndExcludesEncryptedChats() {
+        ConversationRepository convRepo = mock(ConversationRepository.class);
+        ConversationSummary visible = mock(ConversationSummary.class);
+        ConversationSummary encrypted = mock(ConversationSummary.class);
+        when(visible.getId()).thenReturn("room");
+        when(encrypted.getId()).thenReturn("private");
+        when(encrypted.isE2eeEnabled()).thenReturn(true);
+        when(convRepo.inboxFlow()).thenReturn(Flowable.just(List.of(visible, encrypted)));
+        ContactsViewModel unified = new ContactsViewModel(new SavedStateHandle(), repository, convRepo);
+        unified.onQueryChange("older message");
+        assertEquals(List.of(visible), unified.messageSearchScopes());
+    }
+
     private List<ContactsViewModel.Event> observeEvents() {
         List<ContactsViewModel.Event> events = new ArrayList<>();
         Observer<ContactsViewModel.Event> observer = events::add;
