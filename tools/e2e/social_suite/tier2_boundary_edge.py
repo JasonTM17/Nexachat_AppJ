@@ -13,6 +13,7 @@ from .client import (
     check,
     expect_error,
     expect_status,
+    reaction_entry,
     reaction_path,
     retry_after_seconds,
 )
@@ -24,7 +25,6 @@ from .fixtures import (
     MAX_POST_BODY,
     MAX_REPORT_DETAILS,
     MAX_TITLE_LENGTH,
-    NINTH_EMOJI,
     NOT_AN_IMAGE_BYTES,
     POSTS_PER_MINUTE,
     load_audio_only_m4a_bytes,
@@ -314,36 +314,63 @@ def _t2_f5_02(ctx: SuiteContext) -> None:
 
 def _t2_f5_03(ctx: SuiteContext) -> None:
     p = _ensure_t2_post(ctx)
-    for emoji in DISTINCT_EMOJIS:
-        expect_status(ctx.proxy.put(reaction_path("/api/social/v1", p["id"], emoji), token=ctx.token("blocker")), 200, "add distinct emoji")
-    expect_error(
-        ctx.proxy.put(reaction_path("/api/social/v1", p["id"], NINTH_EMOJI), token=ctx.token("blocker")),
-        400,
-        "VALIDATION_FAILED",
-        "9th distinct emoji rejected",
+    first, second = DISTINCT_EMOJIS[0], DISTINCT_EMOJIS[1]
+    expect_status(
+        ctx.proxy.put(reaction_path("/api/social/v1", p["id"], first), token=ctx.token("blocker")),
+        200,
+        "initial reaction",
     )
+    switched = ctx.proxy.put(reaction_path("/api/social/v1", p["id"], second), token=ctx.token("blocker"))
+    expect_status(switched, 200, "switch reaction")
+    reactions = switched.json().get("reactions") or []
+    check(len(reactions) == 1, f"expected one reaction after switch, got {reactions}")
+    entry = reaction_entry(reactions, second)
+    check(entry is not None and entry["count"] == 1 and entry["mine"] is True,
+          f"switched reaction is not the active one: {entry}")
+    check(reaction_entry(reactions, first) is None, "previous reaction was not replaced")
 
 
 def _t2_f5_04(ctx: SuiteContext) -> None:
     p = _ensure_t2_post(ctx)
-    # 65 rejections must not drain the 60/min reaction bucket
+    # 65 invalid-emoji rejections must not drain the 60/min reaction bucket.
     for idx in range(65):
-        r = ctx.spring.put(reaction_path("/api/v1/feed", p["id"], NINTH_EMOJI), token=ctx.token("blocker"))
-        expect_error(r, 400, "VALIDATION_FAILED", f"9th emoji cap rejection #{idx+1}")
+        r = ctx.spring.put(reaction_path("/api/v1/feed", p["id"], "x" * 17), token=ctx.token("blocker"))
+        expect_error(r, 400, "VALIDATION_FAILED", f"17-char emoji rejection #{idx+1}")
     expect_status(
-        ctx.spring.delete(reaction_path("/api/v1/feed", p["id"], DISTINCT_EMOJIS[0]), token=ctx.token("blocker")),
+        ctx.spring.put(reaction_path("/api/v1/feed", p["id"], DISTINCT_EMOJIS[2]), token=ctx.token("blocker")),
         200,
-        "reaction still allowed after cap rejections",
+        "reaction still allowed after invalid-emoji rejections",
     )
 
 
 def _t2_f5_05(ctx: SuiteContext) -> None:
     p = _ensure_t2_post(ctx)
+    first, second, third = DISTINCT_EMOJIS[0], DISTINCT_EMOJIS[1], DISTINCT_EMOJIS[2]
     expect_status(
-        ctx.spring.put(reaction_path("/api/v1/feed", p["id"], NINTH_EMOJI), token=ctx.token("blocker")),
+        ctx.spring.put(reaction_path("/api/v1/feed", p["id"], first), token=ctx.token("blocker")),
         200,
-        "9th emoji succeeds once one removed",
+        "set first reaction",
     )
+    expect_status(
+        ctx.spring.put(reaction_path("/api/v1/feed", p["id"], second), token=ctx.token("blocker")),
+        200,
+        "replace with second reaction",
+    )
+    stale = ctx.spring.delete(reaction_path("/api/v1/feed", p["id"], first), token=ctx.token("blocker"))
+    expect_status(stale, 200, "stale reaction delete is idempotent")
+    stale_reactions = stale.json().get("reactions") or []
+    entry = reaction_entry(stale_reactions, second)
+    check(entry is not None and entry["mine"] is True and entry["count"] == 1,
+          f"stale delete removed the active reaction: {stale_reactions}")
+    removed = ctx.spring.delete(reaction_path("/api/v1/feed", p["id"], second), token=ctx.token("blocker"))
+    expect_status(removed, 200, "delete active reaction")
+    check(not (removed.json().get("reactions") or []), "active reaction survived delete")
+    added = ctx.spring.put(reaction_path("/api/v1/feed", p["id"], third), token=ctx.token("blocker"))
+    expect_status(added, 200, "new reaction after delete")
+    reactions = added.json().get("reactions") or []
+    entry = reaction_entry(reactions, third)
+    check(len(reactions) == 1 and entry is not None and entry["mine"] is True,
+          f"new reaction after delete is not active: {reactions}")
 
 
 # --------------------------------------------------------------------------- F6
@@ -1103,9 +1130,9 @@ def get_tier2_checks() -> List[CheckCase]:
         ("T2.F4.05", "F4", "M1", "Range suffix 206, invalid 416, and 0/2-part multipart 400", _t2_f4_05),
         ("T2.F5.01", "F5", "BASELINE", "17-char emoji rejected 400 VALIDATION_FAILED", _t2_f5_01),
         ("T2.F5.02", "F5", "BASELINE", "React on unknown post -> 404 POST_NOT_FOUND", _t2_f5_02),
-        ("T2.F5.03", "F5", "BASELINE", "9th distinct emoji rejected 400 VALIDATION_FAILED", _t2_f5_03),
-        ("T2.F5.04", "F5", "BASELINE", "65 cap rejections do not burn 60/min reaction bucket", _t2_f5_04),
-        ("T2.F5.05", "F5", "BASELINE", "9th emoji fits after removing one reaction", _t2_f5_05),
+        ("T2.F5.03", "F5", "BASELINE", "Switching reaction replaces the previous emoji (one per user)", _t2_f5_03),
+        ("T2.F5.04", "F5", "BASELINE", "65 invalid-emoji rejections do not burn 60/min reaction bucket", _t2_f5_04),
+        ("T2.F5.05", "F5", "BASELINE", "Stale delete is a no-op; active delete allows a new reaction", _t2_f5_05),
         ("T2.F6.01", "F6", "BASELINE", "Blank comment body -> 400 VALIDATION_FAILED", _t2_f6_01),
         ("T2.F6.02", "F6", "BASELINE", "501-char comment body -> 400 VALIDATION_FAILED", _t2_f6_02),
         ("T2.F6.03", "F6", "BASELINE", "Comment on unknown post -> 404 POST_NOT_FOUND", _t2_f6_03),
