@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -20,6 +22,8 @@ import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +33,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,6 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 public abstract class ConcurrentDatabaseITSupport {
     private static final AtomicInteger PHONES = new AtomicInteger();
     private static final AtomicInteger CLIENT_IPS = new AtomicInteger();
+    private static final int RESET_LOCK_TIMEOUT_MS = 5_000;
+    private static final int RESET_MAX_ATTEMPTS = 4;
     protected String clientIp;
 
     private static final class Database {
@@ -82,10 +89,50 @@ public abstract class ConcurrentDatabaseITSupport {
 
     @BeforeEach
     void clearPrivateDatabase() {
-        jdbc.execute("TRUNCATE users CASCADE");
+        truncateUsersCascade();
         // Database fixtures are isolated per case; give the real IP limiter the same isolation.
         int address = CLIENT_IPS.incrementAndGet();
         clientIp = "198.18." + ((address >>> 8) & 255) + "." + (address & 255);
+    }
+
+    /**
+     * Bounds {@code TRUNCATE users CASCADE} and retries transient lock-order cycles with
+     * background scheduled jobs or closing contexts sharing the disposable Postgres server.
+     */
+    private void truncateUsersCascade() {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                jdbc.execute((ConnectionCallback<Void>) connection -> {
+                    try (Statement statement = connection.createStatement()) {
+                        statement.execute("SET lock_timeout = " + RESET_LOCK_TIMEOUT_MS);
+                        try {
+                            statement.execute("TRUNCATE users CASCADE");
+                        } finally {
+                            statement.execute("SET lock_timeout = 0");
+                        }
+                    }
+                    return null;
+                });
+                return;
+            } catch (DataAccessException failure) {
+                if (attempt >= RESET_MAX_ATTEMPTS || !isTransientLockFailure(failure)) {
+                    throw failure;
+                }
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(100L * attempt));
+            }
+        }
+    }
+
+    private static boolean isTransientLockFailure(Throwable failure) {
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (current instanceof SQLException sqlException) {
+                String state = sqlException.getSQLState();
+                if ("55P03".equals(state) || "40P01".equals(state)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     protected User user(String name) {
