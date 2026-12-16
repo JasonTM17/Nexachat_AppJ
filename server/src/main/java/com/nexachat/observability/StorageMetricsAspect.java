@@ -38,6 +38,7 @@ public class StorageMetricsAspect {
     static final String DELETE = "DELETE";
     static final String LOCAL = "local";
     static final String S3 = "s3";
+    static final String AZURE = "azure";
 
     private final ObservabilityMetrics metrics;
     private final String provider;
@@ -45,7 +46,13 @@ public class StorageMetricsAspect {
     public StorageMetricsAspect(ObservabilityMetrics metrics,
                                 @Value("${nexachat.storage.provider:local}") String provider) {
         this.metrics = metrics;
-        this.provider = S3.equalsIgnoreCase(provider) ? S3 : LOCAL;
+        if (S3.equalsIgnoreCase(provider)) {
+            this.provider = S3;
+        } else if (AZURE.equalsIgnoreCase(provider)) {
+            this.provider = AZURE;
+        } else {
+            this.provider = LOCAL;
+        }
     }
 
     @Around("execution(* com.nexachat.attachment.StorageService+.store(..)) || "

@@ -1,4 +1,5 @@
 import { SocialApiError } from '../../social-client.js';
+import { compressImageForUpload, shouldCompressImage } from '../../social-image-compress.js';
 import { isEncryptedConversation, normalizeReactions } from '../domain/messages.js';
 import { messageTypeForMime } from '../domain/attachments.js';
 
@@ -127,11 +128,16 @@ export function createMessageActions({
       const attachmentIds = [];
       if (file) {
         uploadingAttachment = true;
-        const uploaded = await client.uploadChatAttachment(file);
+        const prepared = shouldCompressImage(file)
+          ? await compressImageForUpload(file)
+          : { file };
+        const uploaded = (prepared.width && prepared.height)
+          ? await client.uploadChatAttachment(prepared.file, { width: prepared.width, height: prepared.height })
+          : await client.uploadChatAttachment(prepared.file);
         uploadingAttachment = false;
         if (epoch !== getEpoch()) return;
         if (uploaded?.id) attachmentIds.push(uploaded.id);
-        type = messageTypeForMime(uploaded?.mimeType || file.type);
+        type = messageTypeForMime(uploaded?.mimeType || prepared.file.type || file.type);
       }
       const sent = await client.sendMessage(convId, {
         type,
