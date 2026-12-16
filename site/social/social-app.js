@@ -192,6 +192,7 @@ const TEXT = {
     daysAgo: '{count} ngày trước',
     messageAuthor: 'Nhắn tin',
     chatInboxHeading: 'Tin nhắn',
+    chatNewGroup: 'Tạo nhóm',
     chatNewChat: 'Nhắn mới',
     chatFilterAll: 'Tất cả',
     chatFilterUnread: 'Chưa đọc',
@@ -384,6 +385,7 @@ const TEXT = {
     daysAgo: '{count}d ago',
     messageAuthor: 'Message',
     chatInboxHeading: 'Messages',
+    chatNewGroup: 'New group',
     chatNewChat: 'New chat',
     chatFilterAll: 'All',
     chatFilterUnread: 'Unread',
@@ -474,6 +476,7 @@ let featureConfig = null;
 let updateNotice = null;
 let configRequest = 0;
 let initialRestoreAttempted = false;
+let lastBootstrapVisualSignature = null;
 let postDraft = null;
 let env = {};
 
@@ -1047,6 +1050,25 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
     surfaceState = config.webEnabled ? 'enabled' : 'disabled';
   } else if (!(account && surfaceState === 'enabled')) {
     surfaceState = 'unavailable';
+  }
+  const nextSignature = JSON.stringify({
+    surfaceState,
+    member: surfaceState === 'enabled' && Boolean(account),
+    webEnabled: Boolean(config?.webEnabled),
+    shortVideosVisible: config?.shortVideosVisible !== false,
+    videoUploadsEnabled: config?.videoUploadsEnabled !== false,
+    announcementId: config?.announcement?.id || '',
+    announcementVi: config?.announcement?.titleVi || '',
+    announcementBodyVi: config?.announcement?.bodyVi || '',
+    announcementEn: config?.announcement?.titleEn || '',
+    announcementBodyEn: config?.announcement?.bodyEn || '',
+    updateCode: Number(config?.appUpdate?.latestVersionCode || 0),
+    updateName: String(config?.appUpdate?.latestVersionName || ''),
+  });
+  const unchangedOnRefresh = !attemptRestore && lastBootstrapVisualSignature === nextSignature;
+  lastBootstrapVisualSignature = nextSignature;
+  if (unchangedOnRefresh) {
+    return;
   }
   applySurfaceState();
   if (account && config?.shortVideosVisible === false && !wasPaused) {
