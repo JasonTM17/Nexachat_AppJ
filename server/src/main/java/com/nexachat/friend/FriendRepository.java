@@ -1,6 +1,7 @@
 package com.nexachat.friend;
 
 import com.nexachat.friend.dto.FriendOverview.Person;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -28,8 +29,8 @@ public class FriendRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    public FriendRepository(NamedParameterJdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public FriendRepository(JdbcTemplate jdbc) {
+        this.jdbc = new NamedParameterJdbcTemplate(jdbc);
     }
 
     List<Person> friends(UUID me) {
