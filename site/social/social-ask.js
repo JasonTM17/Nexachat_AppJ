@@ -100,6 +100,8 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
     if (scope && (next !== text || chat?.id !== scope.id || chat?.optedOut !== scope.optedOut)) close();
     text = next;
     get('label').textContent = text.ask;
+    trigger.title = text.ask;
+    trigger.setAttribute('aria-label', text.ask);
     trigger.hidden = !chat || !client.askConversation || !dialog.showModal;
   }
 

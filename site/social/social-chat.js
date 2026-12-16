@@ -1477,12 +1477,19 @@ export function initSocialChat({
             nextById.set(pendingId, pendingConv);
           }
         }
+        const activeWasResolved = Boolean(activeConversationId
+          && conversations.some((conv) => conv.id === activeConversationId));
         conversations = sortConversations([...nextById.values()]);
         applyPeerReceipts(archived);
         archivedConversationsLoaded = true;
         archivedConversationsFailed = false;
         notifyUnreadCount();
-        if (activeConversationId) renderThreadHeader();
+        if (activeConversationId) {
+          renderThreadHeader();
+          applyComposerAvailability();
+          const activeIsResolved = conversations.some((conv) => conv.id === activeConversationId);
+          if (!activeWasResolved && activeIsResolved) renderMessages({ preserveScroll: true });
+        }
       } catch (error) {
         if (epoch !== sessionEpoch) return;
         if (!handleChatError(error)) archivedConversationsFailed = true;
@@ -1919,7 +1926,8 @@ export function initSocialChat({
   function applyPinUpdated(convId, payload) {
     const messageId = payload?.messageId || payload?.id || null;
     if (!convId || !messageId) return;
-    if (convId !== activeConversationId && !pinsByConv.has(convId)) return;
+    const tracked = pinsByConv.has(convId);
+    if (convId !== activeConversationId && !tracked) return;
     const pinned = payload?.pinned === true;
     const changed = applyPinChange(convId, messageId, pinned);
     if (convId === activeConversationId) {
@@ -1927,7 +1935,12 @@ export function initSocialChat({
         renderPinnedBanner();
         if (activeView === 'chat') renderMessages({ preserveScroll: true });
       }
-      if (pinned && changed) void loadConversationPins(convId);
+      // Always reconcile after a PIN_UPDATED for the open conversation: a GET
+      // that was already in flight when the event arrived may predate it and
+      // must not restore stale pin state (unpin-before-initial-load race).
+      void loadConversationPins(convId);
+    } else if (changed || tracked) {
+      void loadConversationPins(convId);
     }
   }
 
@@ -4034,6 +4047,16 @@ export function initSocialChat({
     }
   }
 
+  // A cold reload or shared link to an archived conversation arrives before
+  // the default inbox has ever fetched archived rows. Resolve on demand so the
+  // header, archive control, pin banner and composer see the real conversation.
+  async function resolveConversationForOpen(convId) {
+    if (!convId || !enabled || !account) return;
+    if (conversations.some((conv) => conv.id === convId)) return;
+    if (typeof client?.listConversations !== 'function') return;
+    await loadArchivedConversations({ force: true });
+  }
+
   function setActiveView(view, { initialConversationId = null } = {}) {
     const previousView = activeView;
     activeView = view === 'chat' ? 'chat' : 'feed';
@@ -4073,16 +4096,18 @@ export function initSocialChat({
       }
       const openTarget = initialConversationId && (previousView !== 'chat'
         || activeConversationId !== initialConversationId || mobileView !== 'thread');
-      if (!inboxLoaded) {
+      if (openTarget) {
         const epoch = sessionEpoch;
-        const selection = threadSelection;
-        void refreshInbox().then(() => {
-          if (openTarget && epoch === sessionEpoch && selection === threadSelection && enabled) {
-            void openConversation(initialConversationId);
-          }
-        });
-      } else if (openTarget) {
-        void openConversation(initialConversationId);
+        const selection = ++threadSelection;
+        void (async () => {
+          if (!inboxLoaded) await refreshInbox();
+          if (epoch !== sessionEpoch || selection !== threadSelection || !enabled || !account) return;
+          await resolveConversationForOpen(initialConversationId);
+          if (epoch !== sessionEpoch || selection !== threadSelection || !enabled || !account) return;
+          await openConversation(initialConversationId);
+        })();
+      } else if (!inboxLoaded) {
+        void refreshInbox();
       } else {
         if (previousView !== 'chat' && activeConversationId && mobileView === 'thread') {
           renderThreadHeader();

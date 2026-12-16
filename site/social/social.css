@@ -5719,8 +5719,8 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 
 .chat-group-chip-remove {
   flex: none;
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -5782,16 +5782,58 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   min-height: 44px;
 }
 
-@container chat-thread (max-width: 420px) {
+/* Keep the conversation identity readable when the archive action joins the
+   thread header rail (measured by tools/site-tests/chat_header_layout.py).
+   The Ask trigger becomes a 44x44 icon button so the archive control's width
+   is offset at every viewport; its text stays available to assistive tech. */
+.chat-ask-open {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  gap: 0;
+}
+
+.chat-ask-open #chat-ask-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Five 44 px header controls need slightly tighter spacing than the
+   pre-archive four so the identity keeps at least its previous width. */
+.chat-thread-actions {
+  gap: 6px;
+}
+
+@container chat-thread (max-width: 520px) {
   .chat-thread-header {
+    flex-wrap: wrap;
     gap: 4px;
+    row-gap: 6px;
   }
 
   .chat-thread-avatar {
     display: none;
   }
 
+  .chat-thread-identity {
+    flex: 1 1 80px;
+  }
+
   .chat-thread-actions {
     gap: 4px;
+    margin-inline-start: auto;
   }
 }

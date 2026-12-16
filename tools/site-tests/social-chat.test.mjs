@@ -2680,6 +2680,8 @@ test('Ask handles provider, privacy, malformed and empty answers without leaking
   chat.setLanguage('vi');
   trigger.click();
   assert.equal(get('chat-ask-label').textContent, 'Hỏi AI');
+  assert.equal(trigger.getAttribute('aria-label'), 'Hỏi AI');
+  assert.equal(trigger.title, 'Hỏi AI');
   ask();
   for (const pattern of [/quyền riêng tư/, /quá nhanh/, /Chưa tìm thấy/, /Chưa nhận/]) {
     await flush();
@@ -4099,4 +4101,208 @@ test('a late pins response still relabels the message options menu without re-re
   assert.equal(env.doc.getElementById('chat-pinned-banner-text').textContent, 'Mine');
   assert.equal(env.doc.activeElement?.dataset?.messageId, undefined);
   env.chat.clear();
+});
+
+test('archived conversation deep links resolve the archived row before opening so header, archive button, pins and composer are correct', async () => {
+  const activeConv = {
+    id: 'c-active', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+    lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'Active latest', senderId: 'u-peer', createdAt: '2026-12-15T10:00:00Z' },
+  };
+  const archivedOne = {
+    id: 'c-arch-1', type: 'GROUP', title: 'Archived One', e2eeEnabled: false, unreadCount: 0, archived: true,
+    members: [
+      { userId: 'u-me', displayName: 'Me', role: 'ADMIN' },
+      { userId: 'u-peer', displayName: 'Peer', role: 'MEMBER' },
+      { userId: 'u-other', displayName: 'Other', role: 'MEMBER' },
+    ],
+    lastMessage: { seq: 2, type: 'TEXT', contentSnippet: 'Archived pin target', senderId: 'u-peer', createdAt: '2026-12-15T10:02:00Z' },
+  };
+  const archivedTwo = {
+    id: 'c-arch-2', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0, archived: true,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Archived Two' }],
+    lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'Second archived pin', senderId: 'u-peer', createdAt: '2026-12-15T10:01:00Z' },
+  };
+  const archivedOneMsg = {
+    id: 'm-arch-1', conversationId: 'c-arch-1', seq: 2, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Archived pin target', reactions: [], createdAt: '2026-12-15T10:02:00Z',
+  };
+  const archivedTwoMsg = {
+    id: 'm-arch-2', conversationId: 'c-arch-2', seq: 1, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Second archived pin', reactions: [], createdAt: '2026-12-15T10:01:00Z',
+  };
+  const pins = {
+    'c-arch-1': [{ messageId: 'm-arch-1', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:03:00Z', message: archivedOneMsg }],
+    'c-arch-2': [{ messageId: 'm-arch-2', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:03:00Z', message: archivedTwoMsg }],
+  };
+  const listCalls = [];
+  const env = makeMockChatEnv({
+    conversations: [],
+    messagesByConv: { 'c-arch-1': [archivedOneMsg], 'c-arch-2': [archivedTwoMsg] },
+    overrides: {
+      client: {
+        listConversations: async (options = {}) => {
+          const archived = Boolean(options?.archived);
+          listCalls.push(archived);
+          return (archived ? [archivedOne, archivedTwo] : [activeConv]).map((conv) => ({ ...conv }));
+        },
+        listConversationPins: async (cid) => (pins[cid] || []).map((pin) => ({ ...pin })),
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.win.location.hash = '#chat/c-arch-1';
+  env.chat.setActiveView('chat', { initialConversationId: 'c-arch-1' });
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(listCalls.includes(true), true, 'deep link must fetch archived rows on demand');
+  assert.equal(env.doc.getElementById('chat-thread-active').hidden, false);
+  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Archived One');
+  assert.equal(env.doc.getElementById('chat-thread-status').textContent, '3 members');
+  const archiveBtn = env.doc.getElementById('chat-archive-btn');
+  assert.equal(archiveBtn.hidden, false);
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Unarchive');
+  assert.equal(archiveBtn.dataset.archived, 'true');
+  assert.equal(env.doc.getElementById('chat-message-input').disabled, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner-text').textContent, 'Archived pin target');
+  assert.ok(env.doc.getElementById('chat-messages-list').querySelector('[data-pin-action-for="m-arch-1"]'),
+    'resolved group ADMIN role must unlock the pin action');
+  assert.equal(env.win.location.hash, '#chat/c-arch-1');
+  const rows = () => env.doc.getElementById('chat-inbox-list').querySelectorAll('.chat-inbox-row')
+    .map((row) => row.dataset.conversationId);
+  assert.deepEqual(rows(), ['c-active'], 'archived deep link stays out of the All inbox while chat is open');
+
+  env.doc.getElementById('chat-filter-archived').click();
+  await flush();
+  assert.deepEqual(rows(), ['c-arch-1', 'c-arch-2']);
+  env.doc.getElementById('chat-filter-all').click();
+  await flush();
+  assert.deepEqual(rows(), ['c-active']);
+
+  // Hash change to another archived conversation while the inbox is already loaded.
+  env.win.location.hash = '#chat/c-arch-2';
+  env.chat.setActiveView('chat', { initialConversationId: 'c-arch-2' });
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Archived Two');
+  assert.equal(env.doc.getElementById('chat-thread-status').textContent, 'Offline');
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Unarchive');
+  assert.equal(env.doc.getElementById('chat-message-input').disabled, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner-text').textContent, 'Second archived pin');
+  assert.equal(env.win.location.hash, '#chat/c-arch-2');
+  env.chat.clear();
+});
+
+test('PIN_UPDATED pinned:false before the initial pins GET resolves cannot restore a stale pin', async () => {
+  const convId = 'c-pin-race';
+  const conv = {
+    id: convId, type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+  };
+  const msg = {
+    id: 'm-race', conversationId: convId, seq: 1, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Race pin', reactions: [], createdAt: '2026-12-15T10:00:00Z',
+  };
+  const stalePin = { messageId: 'm-race', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:01:00Z', message: msg };
+  const pending = [];
+  const pinCalls = [];
+  const env = makeMockChatEnv({
+    conversations: [conv],
+    messagesByConv: { [convId]: [msg] },
+    overrides: {
+      client: {
+        listConversationPins: (cid) => {
+          pinCalls.push(cid);
+          return new Promise((resolve) => { pending.push(resolve); });
+        },
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await env.chat.openConversation(convId);
+  await flush();
+  assert.equal(pinCalls.length, 1, 'opening starts the initial pins GET');
+  assert.equal(pending.length, 1);
+
+  // The unpin event lands before the initial GET has answered.
+  env.getStompHooks().onTopicEvent({
+    eventType: 'PIN_UPDATED',
+    conversationId: convId,
+    payload: { messageId: 'm-race', pinned: false },
+  });
+  await flush();
+  assert.equal(pinCalls.length, 2, 'an active-conversation PIN_UPDATED must reconcile pins');
+  assert.equal(pending.length, 2);
+  const row = () => env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-race"]');
+  const pinButton = () => row().querySelector('[data-pin-action-for="m-race"]');
+  assert.equal(pinButton().textContent, 'Pin message');
+
+  // The first (stale) GET read the pre-unpin state; it must be ignored even
+  // though the refresh has not resolved yet.
+  pending[0]([{ ...stalePin }]);
+  await flush();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, true);
+  assert.equal(pinButton().textContent, 'Pin message');
+
+  pending[1]([]);
+  await flush();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, true);
+  assert.equal(pinButton().textContent, 'Pin message');
+  assert.equal(pinCalls.length, 2);
+  env.chat.clear();
+});
+
+function chatCssRule(css, selector, { last = false } = {}) {
+  const index = last ? css.lastIndexOf(selector) : css.indexOf(selector);
+  assert.notEqual(index, -1, `missing CSS rule ${selector}`);
+  const open = css.indexOf('{', index);
+  let depth = 0;
+  let end = open;
+  for (; end < css.length; end += 1) {
+    if (css[end] === '{') depth += 1;
+    else if (css[end] === '}') {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+  }
+  return css.slice(open + 1, end);
+}
+
+test('thread header and group-chip CSS keep identity readable with the archive control and a 44px remove target', () => {
+  const css = readFileSync(new URL('../../site/social/social.css', import.meta.url), 'utf8');
+  const askRule = chatCssRule(css, '.chat-ask-open {', { last: true });
+  assert.match(askRule, /position:\s*relative;/);
+  assert.match(askRule, /display:\s*inline-grid;/);
+  assert.match(askRule, /width:\s*44px;/);
+  assert.match(askRule, /min-width:\s*44px;/);
+  assert.match(askRule, /height:\s*44px;/);
+  assert.match(askRule, /padding:\s*0;/);
+  assert.match(askRule, /gap:\s*0;/);
+  const askLabelRule = chatCssRule(css, '.chat-ask-open #chat-ask-label {');
+  assert.match(askLabelRule, /position:\s*absolute;/);
+  assert.match(askLabelRule, /overflow:\s*hidden;/);
+  assert.match(askLabelRule, /clip:\s*rect\(0 0 0 0\);/);
+  assert.match(css, /\.chat-thread-actions\s*\{\s*gap:\s*6px;/);
+  assert.doesNotMatch(css, /@container chat-thread \(max-width: 420px\)/);
+  const containerRule = chatCssRule(css, '@container chat-thread (max-width: 520px) {');
+  assert.match(containerRule, /\.chat-thread-header\s*\{[^}]*flex-wrap:\s*wrap;/);
+  assert.match(containerRule, /\.chat-thread-avatar\s*\{[^}]*display:\s*none;/);
+  assert.match(containerRule, /\.chat-thread-identity\s*\{[^}]*flex:\s*1 1 80px;/);
+  assert.match(containerRule, /\.chat-thread-actions\s*\{[^}]*gap:\s*4px;[^}]*margin-inline-start:\s*auto;/);
+  const chipRemove = chatCssRule(css, '.chat-group-chip-remove {');
+  assert.match(chipRemove, /min-width:\s*44px;/);
+  assert.match(chipRemove, /min-height:\s*44px;/);
 });
