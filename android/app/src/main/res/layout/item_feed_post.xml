@@ -284,17 +284,6 @@
             android:layout_marginTop="@dimen/space_xs">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/postReact"
-                style="@style/Widget.NexaChat.Button.Text"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:contentDescription="@string/feed_like_cd"
-                android:minHeight="@dimen/min_touch_target"
-                android:text="@string/reaction_like"
-                app:icon="@drawable/ic_thumb_up_outline"
-                app:iconSize="18dp" />
-
-            <com.google.android.material.button.MaterialButton
                 android:id="@+id/postComments"
                 style="@style/Widget.NexaChat.Button.Text"
                 android:layout_width="wrap_content"
@@ -317,7 +306,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:importantForAccessibility="no"
-                app:constraint_referenced_ids="postReact,postComments,postShare"
+                app:constraint_referenced_ids="postComments,postShare"
                 app:flow_horizontalBias="0"
                 app:flow_horizontalGap="@dimen/space_xs"
                 app:flow_horizontalStyle="packed"

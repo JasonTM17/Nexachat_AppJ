@@ -6,6 +6,14 @@ import { avatarPaletteIndex, initSocialApp } from '../../site/social/social-app.
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
 const CSS = readFileSync(new URL('../../site/social/social.css', import.meta.url), 'utf8');
 
+function openReactions(card) {
+  card.focus();
+  card.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  const tray = card.querySelector('.reaction-picker-tray');
+  assert.ok(tray && !tray.hidden);
+  assert.equal(tray.getAttribute('role'), 'group');
+  return tray;
+}
 const VOID_TAGS = new Set(['meta', 'link', 'input', 'img', 'br', 'hr', 'path', 'circle']);
 
 function matchesSimple(el, sel) {
@@ -830,10 +838,10 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   const card1 = h.doc.getElementById(`post-${postId}`);
   const card2 = h.doc.getElementById(`post-${otherPostId}`);
   assert.ok(card1 && card2);
-  const like = card1.querySelector('[data-action="like"]');
-  assert.equal(like.getAttribute('aria-label'), like.textContent);
-  assert.equal(like.textContent, 'Like');
-  assert.equal(like.getAttribute('aria-pressed'), 'false');
+  assert.equal(card1.querySelector('[data-action="like"]'), null);
+  assert.equal(card1.querySelector('.reaction-picker-tray'), null);
+  assert.equal(card1.getAttribute('aria-keyshortcuts'), 'ArrowDown');
+  assert.match(card1.getAttribute('aria-description'), /Hover/);
   assert.equal(card1.querySelector('.reaction-picker-trigger'), null);
 
   // Real avatarUrl loaded into img.avatar-img
@@ -863,8 +871,8 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   commentInput.focus();
 
   // Multi-emoji picker -> react with 🙏 -> preserves videoEl, commentInput value & focus!
-  like.dispatchEvent({ type: 'pointerenter', pointerType: 'mouse' });
-  await new Promise((resolve) => setTimeout(resolve, 240));
+  card1.dispatchEvent({ type: 'pointermove', pointerType: 'mouse' });
+  await new Promise((resolve) => setTimeout(resolve, 350));
   const thanksOpt = card1.querySelector('.reaction-emoji-option[data-emoji="🙏"]');
   assert.ok(thanksOpt);
   thanksOpt.click();
@@ -890,8 +898,9 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   h.doc.getElementById('reaction-people-close').click();
   assert.equal(h.doc.activeElement, thanksPill);
   assert.equal(card1.querySelector('.reaction-pill[data-emoji="🙏"]'), thanksPill, 'viewing does not react');
-  like.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  thanksOpt.click(); // Toggle off from the picker
+  const undoThanks = openReactions(card1).querySelector('[data-emoji="🙏"]');
+  assert.equal(undoThanks.getAttribute('aria-pressed'), 'true');
+  undoThanks.click();
   await flush();
   assert.equal(card1.querySelector('.reaction-pill[data-emoji="🙏"]'), null);
 
@@ -1680,13 +1689,10 @@ test('videoUploadsEnabled=false on POST /videos keeps composer visible, video er
 
   // Reaction picker tray hides immediately on option click before awaiting network
   const card = h.doc.getElementById(`post-${postId}`);
-  const pickerBtn = card.querySelector('[data-action="like"]');
-  pickerBtn.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  const tray = card.querySelector('.reaction-picker-tray');
-  assert.equal(tray.hidden, false);
+  const tray = openReactions(card);
   tray.querySelector('.reaction-emoji-option[data-emoji="👍"]').click();
-  assert.equal(tray.hidden, true);
-  assert.equal(pickerBtn.getAttribute('aria-expanded'), 'false');
+  assert.equal(card.querySelector('.reaction-picker-tray'), null);
+  assert.equal(h.doc.activeElement, card);
   await flush();
 
   // Language toggle updates .video-load-button text
@@ -1872,7 +1878,7 @@ test('inline card/comment feedback, sign-in validation/password retention, filte
 
   // 6. Reaction failure + Copy show inline .post-card-status right on the card
   failReaction = true;
-  cardOne.querySelector('[data-action="like"]').click();
+  openReactions(cardOne).querySelector('[data-emoji="👍"]').click();
   await flush();
   assert.equal(cardOne.querySelector('.post-card-status').dataset.statusKey, 'reactionFailed');
 
@@ -2179,7 +2185,6 @@ test('WD-8/WD-10: confirmAction closes on logout & guards uiEpoch; reaction pick
   const authorId = '11111111-1111-1111-1111-111111111111';
   const postId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   let deleteCalls = 0;
-  let lastReactionButtonPassedWasHidden = false;
   const reactionRequests = [];
   const post = {
     id: postId,
@@ -2221,69 +2226,64 @@ test('WD-8/WD-10: confirmAction closes on logout & guards uiEpoch; reaction pick
   await flush();
 
   const card = h.doc.getElementById(`post-${postId}`);
-  const pickerBtn = card.querySelector('[data-action="like"]');
-  const tray = card.querySelector('.reaction-picker-tray');
+  const tray = () => card.querySelector('.reaction-picker-tray');
 
   const pointer = { pointerType: 'touch', pointerId: 2, button: 0, clientX: 20, clientY: 40 };
-  const touch = (type, overrides) => pickerBtn.dispatchEvent({ type, ...pointer, ...overrides });
+  const touch = (type, overrides) => card.dispatchEvent({ type, ...pointer, stopPropagation() {}, ...overrides });
   touch('pointerdown');
   touch('pointermove', { clientY: 60 });
   touch('pointerup');
   touch('click', { detail: 1 });
   await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.equal(tray.hidden, true, 'a scroll gesture cancels the hold');
+  assert.equal(tray(), null, 'a scroll gesture cancels the hold');
   touch('pointerdown');
   await new Promise((resolve) => setTimeout(resolve, 500));
   touch('pointerup');
-  touch('click', { detail: 1 });
-  assert.equal(tray.hidden, false);
+  assert.equal(touch('click', { detail: 1 }), false, 'the hold suppresses the following click');
+  assert.ok(tray() && !tray().hidden);
   assert.deepEqual(reactionRequests, [], 'releasing a hold must not also send a like');
   h.doc.dispatchEvent({ type: 'click', target: h.doc.getElementById('feed-list') });
+  assert.equal(tray(), null);
   touch('pointerdown');
   touch('pointerup');
-  touch('click', { detail: 1 });
+  assert.equal(touch('click', { detail: 1 }), true, 'a normal tap should still work');
   await flush();
-  assert.equal(pickerBtn.getAttribute('aria-pressed'), 'true');
-  assert.equal(tray.hidden, true);
+  assert.deepEqual(reactionRequests, []);
+  assert.equal(tray(), null);
+  openReactions(card).querySelector('[data-emoji="👍"]').click();
+  await flush();
   assert.equal(card.querySelector('.reaction-pill[data-emoji="👍"]').textContent, '👍 1');
-  pickerBtn.click();
+  const undo = openReactions(card).querySelector('[data-emoji="👍"]');
+  assert.equal(undo.getAttribute('aria-pressed'), 'true');
+  undo.click();
   await flush();
   assert.deepEqual(reactionRequests, [['PUT', '👍'], ['DELETE', '👍']]);
-  assert.equal(pickerBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(card.querySelector('.reaction-pill'), null);
 
-  // Open picker with keyboard focus on trigger -> tray visible & option receives focus -> Escape returns focus to trigger
-  pickerBtn.focus();
-  pickerBtn.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  assert.equal(tray.hidden, false);
-  assert.equal(h.doc.activeElement, tray.firstElementChild);
-  tray.dispatchEvent({ type: 'keydown', key: 'ArrowRight' });
+  // Keyboard dismissal restores focus. Clicking outside also closes the tray.
+  const keyboard = openReactions(card);
+  assert.equal(h.doc.activeElement, keyboard.firstElementChild);
+  keyboard.dispatchEvent({ type: 'keydown', key: 'ArrowRight' });
   assert.equal(h.doc.activeElement.dataset.emoji, '❤️');
-  tray.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
-  assert.equal(tray.hidden, true);
-  assert.equal(h.doc.activeElement, pickerBtn);
-
-  // Outside click closes open reaction picker cleanly
-  pickerBtn.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  assert.equal(tray.hidden, false);
+  keyboard.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(tray(), null);
+  assert.equal(h.doc.activeElement, card);
+  openReactions(card);
   h.doc.dispatchEvent({ type: 'click', target: h.doc.getElementById('feed-list') });
-  assert.equal(tray.hidden, true);
+  assert.equal(tray(), null);
 
-  // Pick from tray while tray option focused -> never leaves pickerBtn disabled or trapped in hidden tray
-  pickerBtn.focus();
-  pickerBtn.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  const thumbBtn = card.querySelector('.reaction-emoji-option[data-emoji="👍"]');
+  const thumbBtn = openReactions(card).querySelector('[data-emoji="👍"]');
   thumbBtn.click();
   await flush();
-  lastReactionButtonPassedWasHidden = thumbBtn.disabled;
-  assert.equal(lastReactionButtonPassedWasHidden, false);
-  assert.equal(pickerBtn.disabled, false);
-
-  const heart = tray.querySelector('.reaction-emoji-option[data-emoji="❤️"]');
-  h.doc.elementFromPoint = (x, y) => x === 80 && y === 10 ? heart : null;
+  assert.equal(thumbBtn.disabled, false);
+  assert.equal(h.doc.activeElement, card);
+  assert.equal(card.disabled, false);
   const before = reactionRequests.length;
   for (const end of ['pointercancel', 'outside', 'pointerup']) {
     touch('pointerdown');
     await new Promise((resolve) => setTimeout(resolve, 500));
+    const heart = tray().querySelector('[data-emoji="❤️"]');
+    h.doc.elementFromPoint = (x, y) => x === 80 && y === 10 ? heart : null;
     const target = { clientX: 80, clientY: 10 };
     touch('pointermove', target);
     assert.ok(heart.classList.contains('is-target'));
@@ -2291,17 +2291,18 @@ test('WD-8/WD-10: confirmAction closes on logout & guards uiEpoch; reaction pick
     else touch(end, target);
     touch('click', { detail: 1 });
     await flush();
-    assert.equal(tray.hidden, true);
+    assert.equal(tray(), null);
     assert.ok(!heart.classList.contains('is-target'));
     assert.deepEqual(reactionRequests.slice(before), end === 'pointerup' ? [['PUT', '❤️']] : []);
   }
 
-  assert.equal(pickerBtn.getAttribute('aria-pressed'), 'true');
-  assert.ok(pickerBtn.querySelector('.action-pill-label').textContent.includes('❤️'));
-  pickerBtn.click();
+  assert.equal(card.querySelector('.reaction-pill.active').textContent, '❤️ 1');
+  const heart = openReactions(card).querySelector('[data-emoji="❤️"]');
+  assert.equal(heart.getAttribute('aria-pressed'), 'true');
+  heart.click();
   await flush();
   assert.deepEqual(reactionRequests.at(-1), ['DELETE', '❤️']);
-  assert.equal(pickerBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(card.querySelector('.reaction-pill'), null);
 
   // WD-8: open confirm dialog via Delete -> trigger logout -> dialog closes cleanly & delete is aborted
   const dlg = h.doc.getElementById('confirm-dialog');
@@ -2792,11 +2793,15 @@ test('W4-4 & W4-5: empty feed shows noFilteredResults when hidden by media filte
   const me = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Me' };
   let feedCall = 0;
   let releaseReaction;
-  const freshTextPost = {
+  let delayFeed = false;
+  let finishFeed;
+  const mutations = [];
+  const freshPost = {
     id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
     author: { id: me.id, displayName: 'Me', avatarUrl: null },
     body: 'Refreshed body',
-    image: null, video: null,
+    image: { url: '/api/v1/feed/images/e1111111-1111-4111-8111-111111111111', mimeType: 'image/png' },
+    video: null,
     reactions: [{ emoji: '👍', count: 0, mine: false }],
     commentCount: 0, mine: true, createdAt: '2026-12-10T11:00:00Z',
   };
@@ -2807,14 +2812,20 @@ test('W4-4 & W4-5: empty feed shows noFilteredResults when hidden by media filte
       }
       if (url.startsWith('/api/social/v1/posts?')) {
         feedCall += 1;
-        return jsonRes(200, { items: feedCall === 1 ? [] : [freshTextPost], nextCursor: null });
+        if (delayFeed) await new Promise(resolve => { finishFeed = resolve; });
+        return jsonRes(200, { items: feedCall === 1 ? [] : [freshPost], nextCursor: null });
       }
       if (url === '/api/social/v1/posts' && init?.method === 'POST') {
-        return jsonRes(201, { ...freshTextPost, id: 'ffffffff-ffff-ffff-ffff-ffffffffffff', body: 'New text while empty' });
+        return jsonRes(201, { ...freshPost, image: null, id: 'ffffffff-ffff-ffff-ffff-ffffffffffff', body: 'New text while empty' });
       }
-      if (url.includes('/reactions/') && init?.method === 'PUT') {
+      if (url.includes('/images/')) {
+        return new Response('pngbytes', { headers: { 'Content-Type': 'image/png' } });
+      }
+      if (url.includes('/reactions/')) {
+        const emoji = decodeURIComponent(url.split('/').pop());
+        mutations.push([init.method, emoji]);
         return new Promise((resolve) => {
-          releaseReaction = () => resolve(jsonRes(200, { reactions: [{ emoji: '👍', count: 1, mine: true }] }));
+          releaseReaction = () => resolve(jsonRes(200, { reactions: [{ emoji, count: 1, mine: true }] }));
         });
       }
       if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes') || url.startsWith('/api/social/v1/chat/')) {
@@ -2840,15 +2851,46 @@ test('W4-4 & W4-5: empty feed shows noFilteredResults when hidden by media filte
   h.doc.getElementById('refresh-button').click();
   await flush();
   const card = h.doc.getElementById('feed-list').children[0];
-  assert.equal(card.dataset.postId, freshTextPost.id);
-  const reactBtn = card.querySelector('[data-action="like"]');
-  reactBtn.click();
+  assert.equal(card.dataset.postId, freshPost.id);
+  assert.equal(card.querySelector('.reaction-pill'), null);
+  openReactions(card).querySelector('[data-emoji="👍"]').click();
   h.doc.getElementById('refresh-button').click();
   await flush();
-  releaseReaction?.();
+  const refreshed = h.doc.getElementById('feed-list').children[0];
+  refreshed.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  assert.ok(!refreshed.querySelector('.reaction-picker-tray'), 'pending write survives a feed refresh');
+  refreshed.querySelector('.post-image-trigger').dispatchEvent({ type: 'dblclick' });
+  await flush();
+  assert.deepEqual(mutations, [['PUT', '👍']], 'double-tap cannot race the outstanding picker request');
+  releaseReaction();
   await flush();
   const refreshedCard = h.doc.getElementById('feed-list').children[0];
-  assert.equal(refreshedCard.querySelector('[data-action="like"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(refreshedCard.querySelector('.reaction-pill.active').textContent, '👍 1');
+  const stale = openReactions(refreshedCard).querySelector('[data-emoji="👍"]');
+  assert.equal(stale.getAttribute('aria-pressed'), 'true');
+  refreshedCard.querySelector('.post-image-trigger').dispatchEvent({ type: 'dblclick' });
+  assert.equal(refreshedCard.querySelector('.reaction-picker-tray'), null);
+  stale.click();
+  await flush();
+  assert.deepEqual(mutations, [['PUT', '👍'], ['PUT', '❤️']]);
+
+  // Now reverse completion order. A delayed feed read cannot overwrite an acknowledged choice.
+  delayFeed = true;
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  releaseReaction();
+  await flush();
+  assert.equal(refreshedCard.querySelector('.reaction-pill.active').textContent, '❤️ 1');
+  const choice = openReactions(refreshedCard).querySelector('[data-emoji="❤️"]');
+  assert.equal(choice.getAttribute('aria-pressed'), 'true');
+  finishFeed();
+  await flush();
+  assert.ok(!refreshedCard.querySelector('.reaction-picker-tray'));
+  assert.equal(refreshedCard.querySelector('.reaction-pill.active').textContent, '❤️ 1');
+  openReactions(refreshedCard);
+  stale.click();
+  await flush();
+  assert.equal(mutations.length, 2, 'a detached option cannot act on a later picker');
 });
 
 test('older Desktop clients show the localized official-website update notice, snooze per version and reopen for newer releases', async () => {
@@ -3204,7 +3246,7 @@ test('feed reaction picker uses the aligned Android/chat emoji set, renders remo
   assert.equal(h.doc.getElementById('reaction-people').open, true);
   assert.equal(card.querySelector('.reaction-pill[data-emoji="🔥"]'), legacyPill);
   h.doc.getElementById('reaction-people-close').click();
-  const removeFire = card.querySelector('[data-action="like"]');
+  const removeFire = openReactions(card).querySelector('[data-emoji="🔥"]');
   assert.equal(removeFire.getAttribute('aria-pressed'), 'true');
   assert.equal(removeFire.dataset.emoji, '🔥');
   removeFire.click();
@@ -3214,11 +3256,23 @@ test('feed reaction picker uses the aligned Android/chat emoji set, renders remo
     === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}`
     && request.init.method === 'DELETE'));
 
+  // An owned emoji outside the suggested set must also remain removable.
+  reactions = [{ emoji: '🥳', mine: true, count: 1 }, { emoji: '💯', mine: false, count: 1 }];
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  const extras = openReactions(card);
+  assert.equal(extras.querySelector('[data-emoji="💯"]'), null);
+  const removeExtra = extras.querySelector('[data-emoji="🥳"]');
+  assert.equal(removeExtra.getAttribute('aria-pressed'), 'true');
+  removeExtra.click();
+  await flush();
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="🥳"]'), null);
+  assert.ok(h.requests.some((request) => request.url
+    === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🥳')}`
+    && request.init.method === 'DELETE'));
+
   // The picker offers exactly the aligned Android/chat set (🙏 replaces 🔥).
-  const like = card.querySelector('[data-action="like"]');
-  like.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  const tray = card.querySelector('.reaction-picker-tray');
-  assert.equal(tray.hidden, false);
+  const tray = openReactions(card);
   const options = tray.querySelectorAll('.reaction-emoji-option');
   assert.deepEqual(options.map((option) => option.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
   assert.deepEqual(options.map((option) => option.textContent), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
@@ -3226,17 +3280,15 @@ test('feed reaction picker uses the aligned Android/chat emoji set, renders remo
   options[5].click();
   await flush();
   assert.equal(card.querySelector('.reaction-pill[data-emoji="🙏"]')?.textContent, '🙏 1');
-  assert.equal(tray.hidden, true);
+  assert.equal(card.querySelector('.reaction-picker-tray'), null);
   assert.ok(h.requests.some((request) => request.url
     === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🙏')}`
     && request.init.method === 'PUT'));
 
   // Switching to another emoji replaces 🙏: only the new emoji stays active,
   // and the old pill disappears from the card.
-  const likeForSwitch = card.querySelector('[data-action="like"]');
-  likeForSwitch.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  const switchTray = card.querySelector('.reaction-picker-tray');
-  assert.equal(switchTray.hidden, false);
+  const switchTray = openReactions(card);
+  assert.equal(h.doc.activeElement.dataset.emoji, '🙏');
   const switchOptions = switchTray.querySelectorAll('.reaction-emoji-option');
   assert.deepEqual(switchOptions.map((option) => option.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
   switchOptions[1].click();

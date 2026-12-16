@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import androidx.annotation.NonNull;
@@ -24,7 +25,6 @@ import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.annotation.StringRes;
 import androidx.appcompat.widget.TooltipCompat;
-import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -53,7 +53,9 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import javax.inject.Inject;
 import okhttp3.OkHttpClient;
 
@@ -79,6 +81,7 @@ public final class ShortVideoFragment extends Fragment {
     private FragmentShortVideoBinding binding;
     private FeedVideoController player;
     private ShortVideoPagerAdapter pagerAdapter;
+    private final Set<String> reactionsInFlight = new HashSet<>();
     private final List<FeedRepository.Post> loadedPosts = new ArrayList<>();
     @Nullable private ShareToChatBottomSheet shareSheet;
     private boolean loadingShareChats;
@@ -186,7 +189,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void setupReelsPager() {
-        pagerAdapter = new ShortVideoPagerAdapter(player, binding.clipMute, this::toggleReelHeart);
+        pagerAdapter = new ShortVideoPagerAdapter(player, binding.clipMute, this::toggleReelReaction);
         pagerAdapter.setImmersiveMode(immersiveMode);
         binding.clipPager.setOrientation(ViewPager2.ORIENTATION_VERTICAL);
         binding.clipPager.setOffscreenPageLimit(1);
@@ -218,13 +221,22 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void setupRightRailAndScrubber() {
-        binding.clipLikeButton.setOnClickListener(ignored -> {
-            if (visible != null) {
-                toggleReelHeart(visible);
+        binding.clipReactionCount.setOnClickListener(anchor -> {
+            if (visible == null || visible.reactions().isEmpty()) return;
+            FeedRepository.Post post = visible;
+            if (post.reactions().size() == 1) {
+                ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), post.reactions().get(0).emoji());
+                return;
             }
-        });
-        binding.clipLikeCount.setOnClickListener(ignored -> {
-            if (visible != null) ReactionPeopleSheet.show(getChildFragmentManager(), visible.id(), "❤️");
+            PopupMenu menu = new PopupMenu(requireContext(), anchor);
+            for (FeedRepository.Reaction reaction : post.reactions()) {
+                menu.getMenu().add(getString(R.string.feed_reaction_pill, reaction.emoji(), reaction.count()))
+                        .setOnMenuItemClickListener(item -> {
+                            ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), reaction.emoji());
+                            return true;
+                        });
+            }
+            menu.show();
         });
         binding.clipCommentButton.setOnClickListener(ignored -> {
             if (visible != null) {
@@ -283,23 +295,18 @@ public final class ShortVideoFragment extends Fragment {
         }
     }
 
-    private void toggleReelHeart(@NonNull FeedRepository.Post post) {
-        final String emoji = "❤️";
-        boolean alreadyLiked = false;
-        for (FeedRepository.Reaction reaction : post.reactions()) {
-            if (emoji.equals(reaction.emoji()) && reaction.mine()) {
-                alreadyLiked = true;
-                break;
-            }
-        }
-        boolean targetAdd = !alreadyLiked;
+    private void toggleReelReaction(@NonNull FeedRepository.Post post, @NonNull String emoji) {
+        if (visible == null || !visible.id().equals(post.id())
+                || !FeedRules.canToggleReaction(visible.reactions(), emoji) || !reactionsInFlight.add(post.id())) return;
+        boolean targetAdd = !FeedRules.hasReaction(visible.reactions(), emoji);
         requests.add(repository.setReaction(post.id(), emoji, targetAdd)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
+                .doFinally(() -> reactionsInFlight.remove(post.id()))
                 .subscribe(updatedReactions -> {
                     int idx = findLoadedPostIndex(post.id());
                     if (idx >= 0) {
-                        FeedRepository.Post refreshed = post.withReactions(updatedReactions);
+                        FeedRepository.Post refreshed = loadedPosts.get(idx).withReactions(updatedReactions);
                         loadedPosts.set(idx, refreshed);
                         rememberLoadedPosts();
                         if (pagerAdapter != null) {
@@ -309,7 +316,11 @@ public final class ShortVideoFragment extends Fragment {
                             revealClip(refreshed);
                         }
                     }
-                }, ignored -> { }));
+                }, ignored -> {
+                    if (binding != null && visible != null && visible.id().equals(post.id())) {
+                        Snackbar.make(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
+                    }
+                }));
     }
 
     private int findLoadedPostIndex(@NonNull String postId) {
@@ -848,24 +859,19 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipAuthorAvatar.setName(author == null ? "" : author);
         binding.clipAuthorAvatar.setAvatarUrl(post.author().avatarUrl());
         binding.clipAuthorAvatar.setOnlineStatus(null);
-        int likes = 0;
-        boolean likedByMe = false;
-        for (FeedRepository.Reaction r : post.reactions()) {
-            if ("❤️".equals(r.emoji())) {
-                likes = r.count();
-                likedByMe = r.mine();
-                break;
+        int total = 0;
+        FeedRepository.Reaction featured = null;
+        for (FeedRepository.Reaction reaction : post.reactions()) {
+            total += reaction.count();
+            if (featured == null || reaction.mine() || (!featured.mine() && reaction.count() > featured.count())) {
+                featured = reaction;
             }
         }
-        binding.clipLikeButton.setImageResource(likedByMe ? R.drawable.ic_star : R.drawable.ic_star_outline);
-        binding.clipLikeButton.setImageTintList(ColorStateList.valueOf(ContextCompat.getColor(
-                requireContext(), likedByMe ? R.color.colorError : R.color.nexa_on_media_meta)));
-        binding.clipLikeButton.setContentDescription(getString(
-                likedByMe ? R.string.short_video_liked_cd : R.string.short_video_like_cd));
-        binding.clipLikeCount.setText(Integer.toString(likes));
-        binding.clipLikeCount.setEnabled(likes > 0);
-        binding.clipLikeCount.setContentDescription(getResources().getQuantityString(
-                R.plurals.feed_reaction_count_cd, likes, "❤️", likes));
+        binding.clipReactionCount.setVisibility(total > 0 ? View.VISIBLE : View.GONE);
+        if (featured != null) {
+            binding.clipReactionCount.setText(getString(R.string.feed_reaction_pill, featured.emoji(), total));
+            binding.clipReactionCount.setContentDescription(getString(R.string.video_reactions_cd, total));
+        }
         binding.clipCommentCount.setText(Integer.toString(post.commentCount()));
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipActions.setVisibility(View.VISIBLE);

@@ -103,12 +103,6 @@ export function createMediaView({
     try {
       if (entry) {
         touchAttachmentUrl(path, entry);
-        if (entry.objectUrl) {
-          if (epoch === getEpoch() && mediaEl.isConnected) {
-            mediaEl.src = entry.objectUrl;
-          }
-          return;
-        }
       } else {
         entry = { promise: null, objectUrl: null };
         entry.promise = client.fetchChatAttachmentBlob(path)

@@ -1,3 +1,4 @@
+import { bindReactionTray } from './reaction-tray.js';
 import { canonicalVideoRequestPath } from './social-media.js';
 
 const idPattern = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
@@ -19,7 +20,6 @@ const labels = {
     copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn', details: 'Thông tin video',
     muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', soundOn: 'Đang bật', soundOff: 'Tắt tiếng',
     playAction: 'Phát video', pauseAction: 'Tạm dừng',
-    heartAction: 'Thả tim video', unheartAction: 'Bỏ thích video',
     openComments: 'Mở bình luận', closeComments: 'Đóng bình luận',
     commentsHeading: 'Bình luận', commentsLoading: 'Đang tải bình luận…',
     commentsEmpty: 'Chưa có bình luận nào. Hãy bình luận đầu tiên!',
@@ -39,7 +39,6 @@ const labels = {
     copied: 'Link copied.', link: 'Video link', playback: 'Short-video player', details: 'Video details',
     muteAction: 'Mute audio', unmuteAction: 'Unmute audio', soundOn: 'Sound', soundOff: 'Muted',
     playAction: 'Play video', pauseAction: 'Pause video',
-    heartAction: 'Like video', unheartAction: 'Unlike video',
     openComments: 'Open comments', closeComments: 'Close comments',
     commentsHeading: 'Comments', commentsLoading: 'Loading comments…',
     commentsEmpty: 'No comments yet. Be the first to reply!',
@@ -85,7 +84,7 @@ export function shortVideo(post) {
     && media ? { id: post.id.toLowerCase(), media, name: post.author?.displayName || '', caption: post.body || '' } : null;
 }
 
-export function initShortVideos({ document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged, onCommentsChanged }) {
+export function initShortVideos({ document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged, onCommentsChanged, reactionWrites = new Map() }) {
   const byId = (id) => document.getElementById(id);
   const entry = byId('shorts-button');
   const navEntry = byId('nav-tab-shorts');
@@ -95,7 +94,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const stage = byId('shorts-stage');
   const previous = byId('shorts-previous');
   const next = byId('shorts-next');
-  const heartButton = byId('shorts-heart');
+  const summary = byId('shorts-reactions');
   const commentsButton = byId('shorts-comments');
   const commentsDrawer = byId('shorts-comments-drawer');
   const commentsClose = byId('shorts-comments-close');
@@ -140,7 +139,6 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   let visibleClip = null;
   let visibleReactions = [];
   let visibleCommentCount = 0;
-  let heartPending = false;
   let clipGeneration = 0;
   let commentsOpen = false;
   let commentsItems = [];
@@ -234,16 +232,10 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     muteButton.setAttribute('aria-pressed', String(!userMuted));
     setButtonLabel(muteButton, userMuted ? words.soundOff : words.soundOn);
     muteButton.disabled = !visibleClip || Boolean(pending);
-    if (heartButton) {
-      const heart = visibleReactions.find((r) => r && r.emoji === '❤️');
-      const liked = Boolean(heart && heart.mine);
-      const count = Number(heart?.count || 0);
-      heartButton.disabled = !visibleClip || Boolean(pending) || heartPending;
-      heartButton.classList?.toggle('is-liked', liked);
-      heartButton.setAttribute('aria-pressed', String(liked));
-      heartButton.setAttribute('aria-label', liked ? words.unheartAction : words.heartAction);
-      setButtonLabel(heartButton, String(count));
-    }
+    const counts = visibleReactions.filter(r => r?.count > 0);
+    summary.hidden = !counts.length || !visibleClip;
+    summary.textContent = counts.map(r => r.emoji + ' ' + r.count).join('  ');
+    summary.classList?.toggle('is-mine', counts.some(r => r.mine));
     if (commentsButton) {
       commentsButton.disabled = !visibleClip || Boolean(pending);
       commentsButton.classList?.toggle('is-active', commentsOpen && Boolean(visibleClip));
@@ -401,11 +393,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   }
 
   function clearClip() {
+    picker.close();
     releaseVideo();
     visibleClip = null;
     visibleReactions = [];
     visibleCommentCount = 0;
-    heartPending = false;
     commentSending = false;
     if (commentInput) commentInput.value = '';
     resetCommentsState({ keepOpen: false });
@@ -426,7 +418,6 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     queuedDirection = 0;
     active = false;
     clipGeneration += 1;
-    heartPending = false;
     commentSending = false;
     if (commentInput) commentInput.value = '';
     deepLinkAnchor = null;
@@ -516,11 +507,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   }
 
   function show(position) {
-    // Every clip switch starts a new generation: in-flight heart/comment
+    picker.close();
+    // Every clip switch starts a new generation: in-flight reaction/comment
     // requests from the previous clip must not touch the new one, and a
     // half-typed comment draft must not carry over.
     clipGeneration += 1;
-    heartPending = false;
     commentSending = false;
     if (commentInput) commentInput.value = '';
     clearShare();
@@ -708,16 +699,25 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   previous.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
   muteButton.addEventListener('click', () => toggleMute());
-  heartButton?.addEventListener('click', async () => {
+  const picker = bindReactionTray({
+    doc: document, anchor: stage, host: dialog, pane: dialog, language: () => language,
+    enabled: () => active && visibleClip && !pending && !reactionWrites.has(visibleClip.id) && !commentsOpen,
+    reactions: () => visibleReactions,
+    onOpen: () => { touchStart = null; },
+    choose: (emoji) => void reactToClip(emoji),
+  });
+
+  async function reactToClip(emoji) {
     const clip = visibleClip;
-    if (!clip || pending || heartPending || !active) return;
+    if (!clip || pending || reactionWrites.has(clip.id) || !active) return;
     const requestGen = clipGeneration;
-    const existing = visibleReactions.find((r) => r && r.emoji === '❤️');
+    const existing = visibleReactions.find((r) => r && r.emoji === emoji);
     const liked = Boolean(existing && existing.mine);
-    heartPending = true;
+    const token = Symbol();
+    reactionWrites.set(clip.id, token);
     render();
     try {
-      const res = await client.request(`/posts/${encodeURIComponent(clip.id)}/reactions/${encodeURIComponent('❤️')}`, {
+      const res = await client.request(`/posts/${encodeURIComponent(clip.id)}/reactions/${encodeURIComponent(emoji)}`, {
         method: liked ? 'DELETE' : 'PUT',
       });
       if (active && requestGen === clipGeneration && visibleClip?.id === clip.id && res && Array.isArray(res.reactions)) {
@@ -727,12 +727,10 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     } catch (error) {
       if (active && requestGen === clipGeneration) onError(error);
     } finally {
-      if (requestGen === clipGeneration && active) {
-        heartPending = false;
-        render();
-      }
+      if (reactionWrites.get(clip.id) === token) reactionWrites.delete(clip.id);
+      if (requestGen === clipGeneration && active) render();
     }
-  });
+  }
   commentsButton?.addEventListener('click', () => {
     if (!visibleClip || pending || !active) return;
     commentsOpen = !commentsOpen;
@@ -937,7 +935,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         open(id);
       }
     },
-    setLanguage(value) { language = value; render(); },
+    setLanguage(value) { language = value; picker.close(); picker.describe(); render(); },
     pause() { if (player && !player.paused) player.pause?.(); },
     clear,
   };
