@@ -1241,6 +1241,27 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
+    public void refreshInboxExposesLastMessageSenderIdOnSummariesForOwnPrefix() throws Exception {
+        buildRepository();
+        when(context.getString(eq(com.nexachat.R.string.inbox_preview_you), any()))
+                .thenAnswer(invocation -> "You: " + invocation.getArgument(1));
+        String createdAt = "2026-11-03T11:00:00Z";
+        String json = "[{\"id\":\"conv-own\",\"type\":\"DIRECT\",\"lastMessageSeq\":7,"
+                + "\"lastMessage\":{\"seq\":7,\"type\":\"TEXT\",\"content\":\"hello\","
+                + "\"senderId\":\"" + MY_ID + "\",\"createdAt\":\"" + createdAt + "\"}}]";
+        when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
+                ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
+
+        repository.refreshInbox().blockingGet();
+        ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
+
+        assertEquals(MY_ID, summary.getLastMessageSenderId());
+        assertEquals("You: hello",
+                com.nexachat.feature.inbox.adapter.ConversationPreviewHelper.previewText(
+                        context, summary, MY_ID));
+    }
+
+    @Test
     public void directRowWithoutPeerPresenceClearsStalePresenceSeed() throws Exception {
         buildRepository();
         presenceFlow.onNext(Map.of("u-peer", new PeerPresence(true, null)));

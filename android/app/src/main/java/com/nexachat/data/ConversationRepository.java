@@ -26,6 +26,7 @@ import com.nexachat.core.network.dto.ConversationUpdateDto;
 import com.nexachat.core.network.dto.ConversationsPageDto;
 import com.nexachat.core.network.dto.CreateGroupRequest;
 import com.nexachat.core.network.dto.DisappearingRequest;
+import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MuteRequest;
 import com.nexachat.core.network.dto.PeerPresenceDto;
 import com.nexachat.core.network.dto.ReadRequest;
@@ -148,6 +149,8 @@ public final class ConversationRepository implements AutoCloseable {
     private final AppDatabase appDatabase;
     private final SessionOperationTracker operationTracker;
     private final InboxReadWatermarkCache inboxReadWatermarkCache;
+    /** Sender identity of each row's newest message, outside Room's frozen schema. */
+    private final InboxLastSenderStore lastSenderStore;
     @Nullable private final MessageRepository messageRepository;
     @Nullable private final E2eeSession e2eeSession;
     private final PresenceRepository presenceRepository;
@@ -269,6 +272,7 @@ public final class ConversationRepository implements AutoCloseable {
         this.appDatabase = appDatabase;
         this.operationTracker = operationTracker;
         this.inboxReadWatermarkCache = inboxReadWatermarkCache;
+        this.lastSenderStore = new InboxLastSenderStore(context);
         this.messageRepository = messageRepository;
         this.presenceRepository = presenceRepository;
         this.session = session;
@@ -1132,12 +1136,34 @@ public final class ConversationRepository implements AutoCloseable {
                 return;
             }
             refreshRequests.onNext(Boolean.TRUE);
-        } else if (event instanceof ChatEvent.MessageCreated
-                || event instanceof ChatEvent.MessageUpdated
-                || event instanceof ChatEvent.MessageDeleted
+        } else if (event instanceof ChatEvent.MessageCreated created) {
+            recordLiveLastSender(created.getMessage(), created.getConversationId());
+            refreshRequests.onNext(Boolean.TRUE);
+        } else if (event instanceof ChatEvent.MessageUpdated updated) {
+            recordLiveLastSender(updated.getMessage(), updated.getConversationId());
+            refreshRequests.onNext(Boolean.TRUE);
+        } else if (event instanceof ChatEvent.MessageDeleted
                 || event instanceof ChatEvent.MessageRead) {
             refreshRequests.onNext(Boolean.TRUE);
         }
+    }
+
+    /**
+     * Keeps the sidecar identity in step with live messages so the inbox row
+     * shows {@code You:} immediately instead of waiting for the debounced pull.
+     */
+    private void recordLiveLastSender(
+            @Nullable MessageDto message, @Nullable String eventConversationId) {
+        if (message == null) {
+            return;
+        }
+        String conversationId = message.getConversationId() != null
+                ? message.getConversationId() : eventConversationId;
+        Long seq = message.getSeq();
+        if (seq == null) {
+            return;
+        }
+        lastSenderStore.record(conversationId, seq, message.getResolvedSenderId());
     }
 
     private void applyRealtimeConversationMetadata(@NonNull ChatEvent.ConversationUpdated update) {
@@ -2166,6 +2192,8 @@ public final class ConversationRepository implements AutoCloseable {
         }
         Long lastSeq = dto.resolvedLastSeq();
         String lastAt = dto.resolvedLastAt();
+        lastSenderStore.record(dto.getId(), lastSeq == null ? 0L : lastSeq,
+                dto.resolvedLastSenderId());
         List<ConversationMemberDto> members = dto.getMembers();
         String myRole = null;
         for (ConversationMemberDto member : members) {
@@ -2260,7 +2288,7 @@ public final class ConversationRepository implements AutoCloseable {
                 ? presence.get(row.getOtherUserId())
                 : null;
         long myLastReadSeq = peekMyLastReadSeq(row.getId());
-        return new ConversationSummary(
+        ConversationSummary summary = new ConversationSummary(
                 row.getId(),
                 row.getType(),
                 row.getTitle(),
@@ -2294,6 +2322,9 @@ public final class ConversationRepository implements AutoCloseable {
                 row.isStreakAtRisk(),
                 row.getWallpaperKey(),
                 row.getWallpaperDim());
+        String lastSenderId = lastSenderStore.senderIdFor(
+                row.getId(), row.getLastMessageSeq());
+        return lastSenderId == null ? summary : summary.withLastMessageSenderId(lastSenderId);
     }
 
     private ConversationEntity withTitle(ConversationEntity row, String title) {
