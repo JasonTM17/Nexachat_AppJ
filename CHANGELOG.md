@@ -11,14 +11,14 @@ All notable changes to NexaChat are documented here. The format follows
 - Added eight per-device color presets in web Settings and Android Profile.
   They adapt to light and dark modes and preserve custom chat colors.
 - Web and Android warn locally about possible scams and exposed credentials or
-  identity details. V68 adds a separate high-risk list for administrators.
+  identity details. V69 adds a separate high-risk list for administrators.
   New signals expose only the risk category and a random reference by default.
 - Web Social now suggests people to connect with and lets you manage invitations,
   hide suggestions and start chats from Friends. Android users can accept or
   decline requests from Activity. Acceptance adds both people to each other's
   contacts and can make their phone numbers visible to each other.
 - Added friend request and acceptance notifications, request limits and the
-  V67 database migration for invitations and hidden suggestions.
+  V68 database migration for invitations and hidden suggestions.
 - Improved Web Social tab returns, group creation and narrow layouts for
   feed filters, account details and registration.
 - Improved Android group selection, large-text sign-in and Short Videos layouts,

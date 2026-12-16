@@ -1,6 +1,7 @@
 const TYPING_EXPIRE_MS = 4500;
 
 export function createChatEvents({
+  pins,
   state, typingByConv, readReceiptByConv, deliveredReceiptByConv, liveLocationByConv, setTimer,
   clearTimer, presenter, thread, renderInbox, renderThreadHeader, notifyUnreadCount,
   announceNewMessage, refreshInbox, applyIncomingMessage, applyDeletedMessage,
@@ -38,6 +39,9 @@ export function createChatEvents({
         break;
       case 'REACTION_UPDATED':
         applyReactionUpdate(convId, payload);
+        break;
+      case 'PIN_UPDATED':
+        pins.applyPinUpdated(convId, payload);
         break;
       case 'MESSAGE_READ':
         if (payload.userId && payload.userId !== state.account.id && Number.isFinite(payload.upToSeq)) {

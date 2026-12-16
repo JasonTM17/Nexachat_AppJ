@@ -1,4 +1,5 @@
 import { SocialSessionError } from './social-client.js';
+import { ALLOWED_IMAGE_MIME_TYPES } from './social-media.js';
 
 const noteLimit = 80;
 const noteCodeUnitLimit = 1024;
@@ -7,6 +8,7 @@ const refreshInterval = 30_000;
 const requestTimeout = 15_000;
 const oneHour = 3_600_000;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const noteImageUrlPattern = /^\/api\/(?:v1|social\/v1)\/notes\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/image(?:\?v=(\d+))?$/i;
 const segmenter = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
   : null;
@@ -23,6 +25,7 @@ const labels = {
     noteLimit: 'Tối đa 80 ký tự.', published: 'Ghi chú đã được lưu.',
     friendsAudience: 'Những người lưu bạn trong danh bạ và được bạn lưu lại.',
     everyoneAudience: 'Người dùng NexaChat đã đăng nhập có thể xem ghi chú này.',
+    closeFriendsAudience: 'Những người bạn đã đánh dấu là Bạn thân trong ứng dụng NexaChat.',
     legacyAudience: 'Ghi chú này vẫn dành cho Bạn thân. Hãy chọn người xem để lưu.',
     newExpiry: 'Ghi chú tự hết hạn sau 24 giờ.', keepExpiry: 'Bản sửa giữ thời hạn ban đầu.',
     replyHint: 'Tin nhắn được gửi riêng cho tác giả trong chat NexaChat.',
@@ -51,6 +54,7 @@ const labels = {
     noteLimit: 'Up to 80 characters.', published: 'Note saved.',
     friendsAudience: 'People who have added you and whom you have added to contacts.',
     everyoneAudience: 'Signed-in NexaChat users can see this note.',
+    closeFriendsAudience: 'People you marked as close friends in the NexaChat app.',
     legacyAudience: 'This note is still shared with Close friends. Choose an audience to save.',
     newExpiry: 'Your note expires after 24 hours.', keepExpiry: 'An edit keeps the original expiry.',
     replyHint: 'Your message goes to the author in a private NexaChat chat.',
@@ -74,6 +78,21 @@ export function countNoteCharacters(text) {
   return segmenter ? [...segmenter.segment(text)].length : Array.from(String(text ?? '')).length;
 }
 
+// Note photos are served by an authenticated endpoint. Only the canonical
+// same-origin path for this note is accepted; callers fetch it as a blob and
+// render an object URL instead of putting the URL in an <img src>.
+export function noteImageRequestPath(imageUrl, noteId) {
+  if (typeof imageUrl !== 'string' || typeof noteId !== 'string' || !uuid.test(noteId)) {
+    return null;
+  }
+  const match = noteImageUrlPattern.exec(imageUrl);
+  if (!match || match[1].toLowerCase() !== noteId.toLowerCase()) {
+    return null;
+  }
+  return '/notes/' + encodeURIComponent(noteId.toLowerCase()) + '/image'
+    + (match[2] ? '?v=' + match[2] : '');
+}
+
 export function readNotesSnapshot(payload, requestStartedAt, now) {
   const serverNow = Date.parse(payload?.serverNow);
   if (!Number.isFinite(serverNow) || !Array.isArray(payload?.notes)) {
@@ -92,9 +111,10 @@ export function readNotesSnapshot(payload, requestStartedAt, now) {
     if (own && !['EVERYONE', 'FRIENDS', 'CLOSE_FRIENDS'].includes(audience)) return null;
     const revision = own ? note.revision : undefined;
     if (own && (!Number.isSafeInteger(revision) || revision < 1)) return null;
+    const imagePath = noteImageRequestPath(note.imageUrl, note.id);
     return { id: note.id, text: note.text, displayName: note.displayName,
       avatarUrl: typeof note.avatarUrl === 'string' && note.avatarUrl ? note.avatarUrl : null,
-      deadline, audience, revision,
+      imagePath, deadline, audience, revision,
       canReply: !own && note.canReply === true, moderationHidden: own && note.moderationHidden === true,
       reportVersion: !own && typeof note.reportVersion === 'string' && uuid.test(note.reportVersion)
         ? note.reportVersion : null };
@@ -112,7 +132,7 @@ function errorCode(error) {
 // The only source of peers' note content is the current session's last
 // authorized snapshot and its expiry on the browser's monotonic clock.
 export function initSocialNotes({ document, window, client, makeAvatar, makeId, sessionExpired,
-  socialDisabled, reportNote }) {
+  socialDisabled, reportNote, url }) {
   const byId = (id) => document.getElementById(id);
   const panel = byId('notes-panel');
   const list = byId('notes-list');
@@ -130,6 +150,8 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   const report = byId('note-report');
   const submit = byId('note-submit');
   const now = () => performance.now();
+  const URLImpl = url || window?.URL || globalThis.URL;
+  const canRenderPhotos = typeof URLImpl?.createObjectURL === 'function';
   let lang = 'vi';
   let enabled = false;
   let foreground = !document.hidden;
@@ -141,6 +163,11 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   let refreshTimer = null;
   let pendingRead = null;
   let draft = null;
+  let photoEpoch = 0;
+  let photoObserver = null;
+  let quotePhotoPath = '';
+  const photoCache = new Map();
+  const pendingPhotos = new Map();
 
   function t(key, values = {}) {
     let result = labels[lang]?.[key] ?? labels.vi?.[key] ?? key;
@@ -166,6 +193,174 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     return note && note.deadline > now();
   }
 
+  // The composer select lives in static markup; adding Close friends here
+  // keeps the content lane's diff out of index.html. The server contract
+  // already accepts CLOSE_FRIENDS in SaveRequest.audience.
+  let closeFriendsOption = byId('note-close-friends-option');
+  if (!closeFriendsOption) {
+    closeFriendsOption = node('option');
+    closeFriendsOption.value = 'CLOSE_FRIENDS';
+    closeFriendsOption.id = 'note-close-friends-option';
+    audience.append(closeFriendsOption);
+  }
+
+  function resetPhotoQueue() {
+    photoObserver?.disconnect();
+    photoObserver = null;
+    pendingPhotos.clear();
+  }
+
+  function clearQuotePhoto() {
+    quotePhotoPath = '';
+    quote.classList.remove('has-photo');
+    quote.removeAttribute('data-image-path');
+    quote.removeAttribute('data-image-error');
+  }
+
+  function revokeNotePhotos() {
+    photoEpoch += 1;
+    resetPhotoQueue();
+    for (const entry of photoCache.values()) {
+      if (entry.objectUrl) URLImpl?.revokeObjectURL?.(entry.objectUrl);
+    }
+    photoCache.clear();
+  }
+
+  function pruneNotePhotos() {
+    if (!photoCache.size) return;
+    const wanted = new Set();
+    if (live(own) && own.imagePath) wanted.add(own.imagePath);
+    for (const note of notes) {
+      if (live(note) && note.imagePath) wanted.add(note.imagePath);
+    }
+    if (quotePhotoPath) wanted.add(quotePhotoPath);
+    for (const [path, entry] of photoCache) {
+      if (wanted.has(path)) continue;
+      if (entry.objectUrl) URLImpl?.revokeObjectURL?.(entry.objectUrl);
+      photoCache.delete(path);
+    }
+  }
+
+  function acquireNotePhoto(note) {
+    const path = note?.imagePath;
+    if (!path || !canRenderPhotos) return null;
+    const existing = photoCache.get(path);
+    if (existing) return existing;
+    const epoch = photoEpoch;
+    const entry = { promise: null, objectUrl: null };
+    entry.promise = client.request(path, { asBlob: true })
+      .then((blob) => {
+        if (epoch !== photoEpoch) throw new Error('stale note photo');
+        if (!ALLOWED_IMAGE_MIME_TYPES.has(blob.type)) throw new Error('unsupported note image type');
+        if (photoCache.get(path) !== entry) throw new Error('stale note photo request');
+        entry.objectUrl = URLImpl.createObjectURL(blob);
+        return entry.objectUrl;
+      })
+      .catch((error) => {
+        if (photoCache.get(path) === entry) photoCache.delete(path);
+        throw error;
+      });
+    photoCache.set(path, entry);
+    return entry;
+  }
+
+  async function runNotePhotoLoad(slot, note, path, onLoad, onFail) {
+    const epoch = photoEpoch;
+    const entry = acquireNotePhoto(note);
+    if (!entry) return;
+    try {
+      const objectUrl = entry.objectUrl || (entry.promise ? await entry.promise : null);
+      if (!objectUrl || epoch !== photoEpoch || !slot.isConnected || slot.dataset.imagePath !== path) {
+        return;
+      }
+      onLoad(objectUrl);
+    } catch (error) {
+      if (epoch !== photoEpoch || !slot.isConnected || slot.dataset.imagePath !== path) return;
+      if (handleAuthError(error)) return;
+      onFail(error);
+    }
+  }
+
+  function queueNotePhoto(slot, note, onLoad, onFail) {
+    const path = note?.imagePath;
+    if (!path || !canRenderPhotos || !live(note)) return;
+    slot.dataset.imagePath = path;
+    const cached = photoCache.get(path);
+    if (cached && cached.objectUrl) {
+      onLoad(cached.objectUrl);
+      return;
+    }
+    const start = () => void runNotePhotoLoad(slot, note, path, onLoad, onFail);
+    const Observer = window?.IntersectionObserver;
+    if (typeof Observer !== 'function') {
+      start();
+      return;
+    }
+    if (!photoObserver) {
+      photoObserver = new Observer((entries, observer) => {
+        if (observer !== photoObserver) return;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const pending = pendingPhotos.get(entry.target);
+          pendingPhotos.delete(entry.target);
+          observer.unobserve(entry.target);
+          if (pending && entry.target.isConnected) pending();
+        }
+      }, { rootMargin: '160px 0px' });
+    }
+    pendingPhotos.set(slot, start);
+    photoObserver.observe(slot);
+  }
+
+  function renderQuote(viewed) {
+    if (!viewed) {
+      clearQuotePhoto();
+      quote.textContent = '';
+      return;
+    }
+    const path = viewed.imagePath && canRenderPhotos ? viewed.imagePath : '';
+    if (!path) {
+      clearQuotePhoto();
+      quote.textContent = viewed.text;
+      return;
+    }
+    quotePhotoPath = path;
+    if (quote.dataset.imageError === path) {
+      quote.classList.remove('has-photo');
+      quote.textContent = viewed.text;
+      return;
+    }
+    const text = node('span', 'note-quote-text', viewed.text);
+    const layer = node('span', 'note-photo-layer');
+    layer.setAttribute('aria-hidden', 'true');
+    const img = node('img', 'note-photo');
+    img.alt = '';
+    img.decoding = 'async';
+    img.addEventListener('error', () => {
+      quote.dataset.imageError = path;
+      layer.remove();
+      quote.classList.remove('has-photo');
+    });
+    layer.append(img);
+    quote.classList.add('has-photo');
+    quote.dataset.imagePath = path;
+    quote.replaceChildren(layer, text);
+    const cached = photoCache.get(path);
+    if (cached && cached.objectUrl) {
+      img.src = cached.objectUrl;
+      return;
+    }
+    void runNotePhotoLoad(quote, { imagePath: path }, path, (objectUrl) => {
+      if (quote.dataset.imagePath !== path) return;
+      img.src = objectUrl;
+    }, () => {
+      if (quote.dataset.imagePath !== path) return;
+      quote.dataset.imageError = path;
+      layer.remove();
+      quote.classList.remove('has-photo');
+    });
+  }
+
   function noteCard(note, isOwn) {
     const button = node('button', isOwn ? 'note-card note-card-own' : 'note-card');
     button.type = 'button';
@@ -184,13 +379,40 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     detail.append(node('strong', '', name), node('span', 'muted note-meta', metadata));
     const person = node('span', 'note-person');
     person.append(avatar, detail);
+    let photoTask = null;
+    if (note.imagePath && canRenderPhotos && live(note)) {
+      const layer = node('span', 'note-photo-layer');
+      layer.setAttribute('aria-hidden', 'true');
+      const img = node('img', 'note-photo');
+      img.alt = '';
+      img.decoding = 'async';
+      img.loading = 'lazy';
+      img.addEventListener('error', () => {
+        layer.remove();
+        button.classList.remove('has-photo');
+      });
+      layer.append(img);
+      button.append(layer);
+      photoTask = {
+        slot: layer,
+        note,
+        activate(objectUrl) {
+          img.src = objectUrl;
+          button.classList.add('has-photo');
+        },
+        fail() {
+          layer.remove();
+          button.classList.remove('has-photo');
+        },
+      };
+    }
     const action = isOwn ? t('edit') : t(note.canReply ? 'replyTo' : 'viewFrom', { name });
     button.append(person, node('span', 'note-body', note.text), node('span', 'sr-only', action));
     button.addEventListener('click', () => {
       if (live(note)) open(isOwn ? 'edit' : note.canReply ? 'reply' : 'view', note);
       else expireNotes();
     });
-    return button;
+    return { card: button, photoTask };
   }
 
   function render() {
@@ -200,12 +422,23 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     const ready = !panel.hidden && state === 'ready';
     const focusedId = document.activeElement?.dataset?.noteId;
     const scroll = list.scrollLeft;
+    resetPhotoQueue();
+    pruneNotePhotos();
     const cards = [];
+    const photoTasks = [];
+    const addCard = (note, isOwn) => {
+      const { card, photoTask } = noteCard(note, isOwn);
+      cards.push(card);
+      if (photoTask) photoTasks.push(photoTask);
+    };
     if (ready) {
-      if (live(own)) cards.push(noteCard(own, true));
-      for (const note of notes.filter(live)) cards.push(noteCard(note, false));
+      if (live(own)) addCard(own, true);
+      for (const note of notes.filter(live)) addCard(note, false);
     }
     list.replaceChildren(...cards);
+    for (const task of photoTasks) {
+      queueNotePhoto(task.slot, task.note, task.activate, task.fail);
+    }
     byId('notes-heading').textContent = t('heading');
     compose.textContent = t(live(own) ? 'edit' : 'write');
     compose.disabled = !ready;
@@ -335,8 +568,10 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     byId('note-audience-label').textContent = t('audience');
     byId('note-friends-option').textContent = t('friends');
     byId('note-everyone-option').textContent = t('everyone');
+    if (closeFriendsOption) closeFriendsOption.textContent = t('closeFriends');
     const audienceKey = audience.value === 'FRIENDS' ? 'friendsAudience'
-      : audience.value === 'EVERYONE' ? 'everyoneAudience' : 'legacyAudience';
+      : audience.value === 'EVERYONE' ? 'everyoneAudience'
+        : audience.value === 'CLOSE_FRIENDS' ? 'closeFriendsAudience' : 'legacyAudience';
     byId('note-audience-hint').textContent = t(audienceKey);
     const hint = isView ? 'viewHint' : isReply ? 'replyHint' : noteId ? 'keepExpiry' : 'newExpiry';
     byId('note-hint').textContent = t(hint);
@@ -348,7 +583,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     input.disabled = busy || hiddenOwn;
     audience.disabled = busy || hiddenOwn;
     quote.hidden = !viewed;
-    quote.textContent = viewed?.text || '';
+    renderQuote(inaccessible ? null : viewed);
     byId('note-text-fields').hidden = isView || hiddenOwn;
     byId('note-audience-fields').hidden = mode !== 'edit' || hiddenOwn;
     submit.hidden = isView || hiddenOwn;
@@ -381,7 +616,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       request: null,
     };
     input.value = mode === 'edit' ? note?.text ?? '' : '';
-    audience.value = note?.audience === 'CLOSE_FRIENDS' ? '' : note?.audience || 'FRIENDS';
+    audience.value = note?.audience || 'FRIENDS';
     renderDialog();
     dialog.showModal();
     if (mode === 'view' || note?.moderationHidden) {
@@ -398,6 +633,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     draft = null;
     input.value = '';
     quote.textContent = '';
+    clearQuotePhoto();
     byId('note-dialog-title').textContent = '';
     message(dialogStatus);
     if (dialog.open) dialog.close();
@@ -517,6 +753,8 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     if (panel.style) panel.style.blockSize = '';
     cancelReads();
     dismiss(false);
+    revokeNotePhotos();
+    clearQuotePhoto();
     own = null;
     notes = [];
     notice = null;
@@ -538,6 +776,8 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       const height = panel.getBoundingClientRect?.().height;
       if (panel.style && height > 0) panel.style.blockSize = height + 'px';
       cancelReads();
+      revokeNotePhotos();
+      clearQuotePhoto();
       own = null;
       notes = [];
       notice = null;

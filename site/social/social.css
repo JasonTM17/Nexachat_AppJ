@@ -2518,6 +2518,63 @@ h3 { margin: 0; font-size: 1rem; }
   outline-offset: -2px;
 }
 .post-image { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; cursor: zoom-in; }
+.post-image-wrap.post-image-set {
+  max-height: none;
+  overflow: visible;
+  background: transparent;
+}
+.post-image-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.post-image-grid[data-columns="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.post-image-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: calc(var(--control-radius) - 2px);
+  background: var(--surface-container);
+  cursor: zoom-in;
+}
+.post-image-tile:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.post-image-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.post-image-tile img.post-image {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  cursor: inherit;
+}
+.post-image-tile.is-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border: 1px dashed var(--hairline);
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 24rem) {
+  .post-image-grid[data-columns="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .post-image-expand {
   position: absolute;
   top: 10px;
@@ -3217,6 +3274,56 @@ h3 { margin: 0; font-size: 1rem; }
   border-color: var(--primary);
 }
 
+.note-card.has-photo {
+  overflow: hidden;
+  color: #fff;
+  background: #1b1720;
+  border-color: rgb(255 255 255 / 0.22);
+}
+
+.note-card.has-photo:hover,
+.note-card.has-photo.note-card-own {
+  border-color: var(--primary);
+}
+
+.note-photo-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.note-photo-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(12 9 16 / 0.55), rgb(12 9 16 / 0.85));
+}
+
+.note-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.note-card.has-photo > .note-person,
+.note-card.has-photo > .note-body {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
+}
+
+.note-card.has-photo .note-meta {
+  color: rgb(255 255 255 / 0.88);
+}
+
+.note-card.has-photo .note-body {
+  font-weight: 600;
+}
+
 .note-person {
   display: flex;
   align-items: center;
@@ -3260,6 +3367,22 @@ h3 { margin: 0; font-size: 1rem; }
   border-radius: var(--control-radius);
   margin: 12px 0;
   padding: 8px 12px;
+}
+
+.note-quote.has-photo {
+  position: relative;
+  overflow: hidden;
+  min-height: 72px;
+  color: #fff;
+  background: #1b1720;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
+}
+
+.note-quote.has-photo > .note-quote-text {
+  position: relative;
+  z-index: 1;
+  display: block;
+  font-weight: 600;
 }
 
 .note-input {
@@ -3422,17 +3545,10 @@ h3 { margin: 0; font-size: 1rem; }
   color: var(--accent-text);
 }
 
-.chat-inbox-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
 .chat-new-btn {
   min-height: 44px;
-  padding: 6px 10px;
-  font-size: 0.84rem;
+  padding: 6px 12px;
+  font-size: 0.875rem;
 }
 
 .chat-inbox-controls {
@@ -3444,6 +3560,7 @@ h3 { margin: 0; font-size: 1rem; }
 
 .chat-filter-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -5519,6 +5636,101 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   }
 }
 
+/* ---------- Chat parity: archive, pins, group creation ---------- */
+
+.chat-inbox-header {
+  flex-wrap: wrap;
+}
+
+.chat-inbox-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-new-group-btn {
+  white-space: nowrap;
+}
+
+.chat-thread-action-status {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-nested);
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.chat-thread-action-status.is-error {
+  color: var(--danger);
+}
+
+.chat-pinned-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: var(--surface-nested);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-pinned-banner:hover {
+  background: var(--surface-container);
+}
+
+.chat-pinned-banner:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.chat-pinned-banner svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+}
+
+.chat-pinned-banner-tag {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.chat-pinned-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.875rem;
+}
+
+.chat-pinned-banner-count {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-container);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .chat-new-group-dialog {
   width: min(34rem, calc(100% - 24px));
   max-width: none;
@@ -5666,7 +5878,7 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 }
 
 .chat-group-member-option.is-selected {
-  background: var(--subtab-active-bg);
+  background: var(--primary-tonal);
 }
 
 .chat-group-member-check {
@@ -5787,5 +5999,61 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
     min-width: 0;
     height: 100%;
     overflow-wrap: anywhere;
+  }
+}
+
+/* Keep the conversation identity readable when the archive action joins the
+   thread header rail (measured by tools/site-tests/chat_header_layout.py).
+   The Ask trigger becomes a 44x44 icon button so the archive control's width
+   is offset at every viewport; its text stays available to assistive tech. */
+.chat-ask-open {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  gap: 0;
+}
+
+.chat-ask-open #chat-ask-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Five 44 px header controls need slightly tighter spacing than the
+   pre-archive four so the identity keeps at least its previous width. */
+.chat-thread-actions {
+  gap: 6px;
+}
+
+@container chat-thread (max-width: 520px) {
+  .chat-thread-header {
+    flex-wrap: wrap;
+    gap: 4px;
+    row-gap: 6px;
+  }
+
+  .chat-thread-avatar {
+    display: none;
+  }
+
+  .chat-thread-identity {
+    flex: 1 1 80px;
+  }
+
+  .chat-thread-actions {
+    gap: 4px;
+    margin-inline-start: auto;
   }
 }

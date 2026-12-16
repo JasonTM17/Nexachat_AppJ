@@ -5,7 +5,11 @@ import { formatBytes } from '../domain/attachments.js';
 
 const TYPING_THROTTLE_MS = 2000;
 
+const DRAFT_STORAGE_PREFIX = 'nexachat.chat.drafts.v1.';
+const MAX_STORED_DRAFTS = 100;
+
 export function createEditor({
+  storage,
   els, doc, win, tr, showStatus, clearStatus, maxAttachmentBytes, submitting,
   getActiveId, isEnabled, getAccount, getConversations, onTyping, handleSubmitComposer, startLocationShare,
 }) {
@@ -16,6 +20,91 @@ export function createEditor({
   let pendingFileRejection = null;
   let composerStatusKey = null;
   const drafts = new Map();
+  let draftStorage = null;
+  try {
+    draftStorage = storage || win?.localStorage || globalThis.localStorage || null;
+  } catch {
+    // Browser storage may be disabled. Keep drafts in memory in that case.
+  }
+
+  function draftStorageKeyFor(accountId) {
+    return `${DRAFT_STORAGE_PREFIX}${accountId}`;
+  }
+
+  function readStoredDrafts() {
+    if (!draftStorage || !getAccount()?.id) return {};
+    try {
+      const raw = draftStorage.getItem(draftStorageKeyFor(String(getAccount().id)));
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const result = Object.create(null);
+      for (const [convId, value] of Object.entries(parsed)) {
+        if (typeof value === 'string' && value) result[convId] = value;
+      }
+      return result;
+    } catch {
+      return {};
+    }
+  }
+
+  function readStoredDraft(convId) {
+    if (!convId) return '';
+    return readStoredDrafts()[convId] || '';
+  }
+
+  function writeStoredDraft(convId, text) {
+    if (!draftStorage || !getAccount()?.id || !convId) return;
+    const key = draftStorageKeyFor(String(getAccount().id));
+    try {
+      const stored = readStoredDrafts();
+      // Never persist a flagged message or a partial secret left by an earlier input.
+      const clean = typeof text === 'string' && !assessSafety(text, tr('safetyLocale'))
+        ? text.slice(0, 10000) : '';
+      if (clean) {
+        delete stored[convId];
+        stored[convId] = clean;
+        const ids = Object.keys(stored);
+        for (let i = 0; i < ids.length - MAX_STORED_DRAFTS; i += 1) delete stored[ids[i]];
+      } else {
+        delete stored[convId];
+      }
+      if (Object.keys(stored).length === 0) {
+        draftStorage.removeItem(key);
+      } else {
+        draftStorage.setItem(key, JSON.stringify(stored));
+      }
+    } catch {
+      // Storage can be unavailable (private mode or quota); memory drafts still work.
+    }
+  }
+
+  function clearStoredDrafts(accountId) {
+    if (!draftStorage || !accountId) return;
+    try {
+      draftStorage.removeItem(draftStorageKeyFor(String(accountId)));
+    } catch {
+      // Ignore storage failures during sign-out.
+    }
+  }
+
+  function persistActiveDraft() {
+    if (!getAccount()?.id || !getActiveId() || !els.messageInput) return;
+    const text = contextMode?.kind === 'edit'
+      ? (contextMode.previousDraft ?? '')
+      : (els.messageInput.value || '');
+    writeStoredDraft(getActiveId(), text);
+  }
+
+  function restoreDraftForConversation(convId) {
+    const memoryDraft = drafts.get(convId);
+    if (memoryDraft) {
+      return memoryDraft.text ? memoryDraft : { ...memoryDraft, text: readStoredDraft(convId) };
+    }
+    const storedText = readStoredDraft(convId);
+    return storedText ? { text: storedText } : {};
+  }
+
   function applyComposerAvailability() {
     const conv = getConversations().find((c) => c.id === getActiveId());
     const sending = submitting.has(getActiveId());
@@ -64,6 +153,7 @@ export function createEditor({
       resizeComposer();
     }
     renderContextBar();
+    persistActiveDraft();
     if (previous) {
       els.messageInput?.focus?.();
     }
@@ -125,6 +215,8 @@ export function createEditor({
   }
 
   function setDraft(convId, draft = {}) {
+    const text = draft.context?.kind === 'edit' ? draft.context.previousDraft : draft.text;
+    if (convId) writeStoredDraft(convId, text || '');
     if (convId !== getActiveId()) {
       if (draft.text || draft.context || draft.file || draft.status) drafts.set(convId, draft);
       else drafts.delete(convId);
@@ -184,6 +276,7 @@ export function createEditor({
     if (!isEnabled() || !getAccount() || !getActiveId()) return;
     const conv = getConversations().find((c) => c.id === getActiveId());
     if (!conv || isEncryptedConversation(conv)) return;
+    persistActiveDraft();
     const now = Date.now();
     if (now - lastTypingSentAt >= TYPING_THROTTLE_MS) {
       lastTypingSentAt = now;
@@ -270,7 +363,7 @@ export function createEditor({
   }
 
   function restoreDraft(id) {
-    setDraft(id, drafts.get(id));
+    setDraft(id, restoreDraftForConversation(id));
     drafts.delete(id);
   }
 
@@ -281,7 +374,7 @@ export function createEditor({
   }
 
   return {
-    startReply, startEdit, clearContextBar, toggleAttachMenu, applyComposerAvailability,
+    clearStoredDrafts, startReply, startEdit, clearContextBar, toggleAttachMenu, applyComposerAvailability,
     setComposerStatus, setThreadStatus, setComposeActionsDisabled, getDraft, setDraft, restoreDraft,
     context: () => contextMode, status: () => composerStatusKey, translate, clear,
   };

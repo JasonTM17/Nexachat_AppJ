@@ -77,7 +77,7 @@ def prepare_chat(context, page):
     page.goto(ORIGIN + "/social/#chat")
     page.locator(".chat-inbox-row").first.click()
     page.locator("#chat-message-input").fill("Bản nháp")
-    expect(page.locator("[data-message-id]")).to_have_count(29)
+    expect(page.locator("#chat-messages-list [data-message-id]")).to_have_count(29)
     page.evaluate("""() => {
       const byId = id => document.getElementById(id);
       const pane = byId('chat-messages-scroll');
@@ -86,7 +86,7 @@ def prepare_chat(context, page):
         .map(id => byId(id).getBoundingClientRect()).map(r => [r.x,r.y,r.width,r.height]);
       window.positions = snapshot();
       window.anchorRow = document.querySelector('.chat-inbox-row');
-      window.anchorMessage = document.querySelector('[data-message-id]');
+      window.anchorMessage = document.querySelector('#chat-messages-list [data-message-id]');
     }""")
     return errors, created, changes, sync_delta
 
@@ -115,7 +115,7 @@ def exercise(browser, width, output):
                 page.locator(".chat-inbox-row").first.click()
         page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())) )")
         assert page.evaluate("anchorRow === document.querySelector('.chat-inbox-row')"), phase
-        assert page.evaluate("anchorMessage === document.querySelector('[data-message-id]')"), phase
+        assert page.evaluate("anchorMessage === document.querySelector('#chat-messages-list [data-message-id]')"), phase
         assert page.evaluate("document.getElementById('chat-messages-scroll').scrollTop") == 137, phase
         assert page.evaluate("JSON.stringify(positions) === JSON.stringify(snapshot())"), phase
         expect(page.locator("#chat-message-input")).to_have_value("Bản nháp")

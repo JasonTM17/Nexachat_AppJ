@@ -1,4 +1,5 @@
 export function createViewController({
+  pins, loadArchivedConversations,
   state, doc, win, els, friends, groupPicker, ask, wallpaper, editor, thread, locationShare,
   connection, messagesByConv, clearActivePresence, reportActivePresence, isNarrowViewport,
   setActiveMobileView, renderThreadHeader, renderInbox, renderMessages, openConversation,
@@ -12,6 +13,7 @@ export function createViewController({
     const previousView = state.activeView;
     state.activeView = view === 'chat' ? 'chat' : 'feed';
     if (state.activeView !== 'chat') {
+      pins.setThreadActionStatus(null);
       friends.close();
       groupPicker.close();
       ask.close();
@@ -44,16 +46,21 @@ export function createViewController({
       }
       const openTarget = initialConversationId && (previousView !== 'chat'
         || state.activeConversationId !== initialConversationId || state.mobileView !== 'thread');
-      if (!state.inboxLoaded) {
+      if (openTarget) {
         const epoch = state.sessionEpoch;
-        const selection = state.threadSelection;
-        void refreshInbox().then(() => {
-          if (openTarget && epoch === state.sessionEpoch && selection === state.threadSelection && state.enabled) {
-            void openConversation(initialConversationId);
+        const selection = ++state.threadSelection;
+        const current = () => epoch === state.sessionEpoch && selection === state.threadSelection && state.enabled;
+        const openTargetThread = async () => {
+          if (!state.inboxLoaded) await refreshInbox();
+          if (!current()) return;
+          if (!state.conversations.some((conv) => conv.id === initialConversationId)) {
+            await loadArchivedConversations({ force: true });
           }
-        });
-      } else if (openTarget) {
-        void openConversation(initialConversationId);
+          if (current()) void openConversation(initialConversationId);
+        };
+        void openTargetThread();
+      } else if (!state.inboxLoaded) {
+        void refreshInbox();
       } else {
         if (previousView !== 'chat' && state.activeConversationId && state.mobileView === 'thread') {
           // Feed can receive STOMP events while the thread is hidden. The

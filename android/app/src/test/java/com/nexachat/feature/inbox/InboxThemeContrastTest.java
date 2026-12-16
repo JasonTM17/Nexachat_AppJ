@@ -107,6 +107,19 @@ public final class InboxThemeContrastTest {
         assertPair(dark, textName, "colorPrimaryContainer", 4.5);
         assertPair(light, textName, pressedFillName, 4.5);
         assertPair(dark, textName, pressedFillName, 4.5);
+        assertEquals("colorPrimaryContainer",
+                selectorColor(filterStyle, "chipBackgroundColor", true, false));
+        for (boolean night : List.of(false, true)) {
+            Map<String, String> palette = loadThemeColors(night);
+            palette.putAll(loadColors(new File(resDir, "values/colors_app_accent.xml")));
+            if (night) {
+                palette.putAll(loadColors(new File(resDir, "values-night/colors_app_accent.xml")));
+            }
+            for (String accent : List.of("indigo", "blue", "teal", "green", "amber", "rose", "slate")) {
+                assertPair(palette, "accent_on_container", "accent_" + accent + "_container", 4.5);
+            }
+            assertPair(palette, "accent_on_container", pressedFillName, 4.5);
+        }
     }
 
     /**
@@ -205,6 +218,10 @@ public final class InboxThemeContrastTest {
         }
         assertNotNull(reference + " missing checked=" + checked + " pressed=" + pressed, match);
         String color = match.getAttribute("android:color");
+        if (checked && !pressed) {
+            assertTrue("Checked colors must follow the chosen theme: " + color, color.startsWith("?attr/"));
+            return color.substring("?attr/".length());
+        }
         assertTrue(color, color.startsWith("@color/"));
         return color.substring("@color/".length());
     }

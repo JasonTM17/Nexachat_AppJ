@@ -136,6 +136,41 @@ public final class FeedRulesTest {
                 new FeedRepository.Reaction("\u2764\uFE0F", 3, true)), next);
     }
 
+    @Test public void switchingReactionReplacesTheCallersPreviousEmoji() {
+        List<FeedRepository.Reaction> next = FeedRules.toggle(
+                List.of(
+                        new FeedRepository.Reaction("\uD83D\uDC4D", 4, true),
+                        new FeedRepository.Reaction("\u2764\uFE0F", 2, false)),
+                "\u2764\uFE0F", true);
+
+        assertEquals(List.of(
+                new FeedRepository.Reaction("\uD83D\uDC4D", 3, false),
+                new FeedRepository.Reaction("\u2764\uFE0F", 3, true)), next);
+    }
+
+    @Test public void switchingDropsAPreviousSoleReaction() {
+        List<FeedRepository.Reaction> next = FeedRules.toggle(
+                List.of(
+                        new FeedRepository.Reaction("\uD83D\uDC4D", 1, true),
+                        new FeedRepository.Reaction("\u2764\uFE0F", 1, false)),
+                "\u2764\uFE0F", true);
+
+        assertEquals(List.of(
+                new FeedRepository.Reaction("\u2764\uFE0F", 2, true)), next);
+    }
+
+    @Test public void removingAnEmojiDoesNotTouchAnotherMineReactionFromStaleState() {
+        List<FeedRepository.Reaction> next = FeedRules.toggle(
+                List.of(
+                        new FeedRepository.Reaction("\uD83D\uDC4D", 2, true),
+                        new FeedRepository.Reaction("\u2764\uFE0F", 3, true)),
+                "\uD83D\uDC4D", false);
+
+        assertEquals(List.of(
+                new FeedRepository.Reaction("\uD83D\uDC4D", 1, false),
+                new FeedRepository.Reaction("\u2764\uFE0F", 3, true)), next);
+    }
+
     @Test public void removingTheLastReactionDropsTheEmoji() {
         List<FeedRepository.Reaction> next = FeedRules.toggle(
                 List.of(

@@ -6,10 +6,12 @@ import { attachmentMediaKind, isRedundantAttachmentFilename } from '../domain/at
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 export function createThreadView({
+  pins,
   doc, els, tr, el, getState, presenter, history, media, threadLoads, failedHistory,
   readReceiptByConv, deliveredReceiptByConv, submitting, openConversation,
   startReply, startEdit, toggleReaction, recallMessage,
 }) {
+  const { canPinInConversation, isMessagePinned, pinningMessageIds, togglePinMessage } = pins;
   const { humanizeSharedText, formatCallSystemText } = presenter;
   const { messagesByConv, hasOlderByConv } = history;
   const { buildAttachmentView, buildLocationView } = media;
@@ -57,6 +59,7 @@ export function createThreadView({
   }
 
   function renderMessages({ preserveScroll = false, incoming = false } = {}) {
+    pins.renderPinnedBanner();
     const { activeConversationId, account, lang, conv } = getState();
     if (!els.messagesList || !activeConversationId) return;
     const msgs = messagesByConv.get(activeConversationId) || [];
@@ -309,6 +312,21 @@ export function createThreadView({
           }
         });
         actions.append(reactBtn);
+
+        if (canPinInConversation(conv)) {
+          const pinned = isMessagePinned(activeConversationId, msg.id);
+          const pinBtn = el('button', 'chat-msg-action', tr(pinned ? 'unpinAction' : 'pinAction'));
+          pinBtn.type = 'button';
+          pinBtn.dataset.pinActionFor = msg.id;
+          pinBtn.disabled = pinningMessageIds.has(msg.id);
+          pinBtn.addEventListener('click', () => {
+            openOptionsMessageId = null;
+            openReactionMessageId = null;
+            options.open = false;
+            void togglePinMessage(msg);
+          });
+          actions.append(pinBtn);
+        }
 
         if (own && msg.type === 'TEXT' && !isEncryptedMessage(msg) && !isStructuredWireToken(msg.content)) {
           const editBtn = el('button', 'chat-msg-action', tr('editAction'));

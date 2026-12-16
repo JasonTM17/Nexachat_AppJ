@@ -437,7 +437,7 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   missing one (`FeedService.java`, `FeedReportTargets.java`). Post and comment
   creates are idempotent on `(author, client id)`.
 - **Rate limits.** Per user: posts 3/min and 30/day, comments 10/min and
-  200/day, reactions 60/min with at most 8 distinct emojis per post, image
+  200/day, reactions 60/min with at most one reaction per post, image
   uploads 10/min and 100/day plus 20 unattached images; a denial is `429
   RATE_LIMITED` with `retryAfterSeconds` (`FeedService.java`,
   `FeedImageService.java`, `FeedRateLimits.java`). Bodies are capped at 1000

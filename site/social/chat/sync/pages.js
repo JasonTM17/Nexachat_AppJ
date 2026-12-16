@@ -1,3 +1,4 @@
+import { sortConversations } from '../domain/messages.js';
 import { reconcileInbox } from '../data/repository.js';
 
 export function createPageController({
@@ -10,6 +11,83 @@ export function createPageController({
   const { renderInboxStatus, renderInbox } = inbox;
   const { applyComposerAvailability, setComposerStatus } = editor;
 
+  function applyPeerReceipts(list) {
+    for (const conv of list || []) {
+      if (!conv?.id) continue;
+      const readSeq = Number.isFinite(conv.peerReadSeq)
+        ? conv.peerReadSeq
+        : (Number.isFinite(conv.peerLastReadSeq) ? conv.peerLastReadSeq : null);
+      if (readSeq !== null) {
+        const prev = readReceiptByConv.get(conv.id) || 0;
+        if (readSeq > prev) readReceiptByConv.set(conv.id, readSeq);
+      }
+      const deliveredSeq = Number.isFinite(conv.peerDeliveredSeq)
+        ? conv.peerDeliveredSeq
+        : (Number.isFinite(conv.peerLastDeliveredSeq) ? conv.peerLastDeliveredSeq : null);
+      if (deliveredSeq !== null) {
+        const prev = deliveredReceiptByConv.get(conv.id) || 0;
+        if (deliveredSeq > prev) deliveredReceiptByConv.set(conv.id, deliveredSeq);
+      }
+    }
+  }
+
+  async function loadArchivedConversations({ force = false } = {}) {
+    if (!state.enabled || !state.account) return Promise.resolve();
+    if (state.archivedFetchPromise) return state.archivedFetchPromise;
+    if (state.archivedConversationsLoaded && !force) return Promise.resolve();
+    const epoch = state.sessionEpoch;
+    state.archivedConversationsLoading = true;
+    state.archivedConversationsFailed = false;
+    renderInbox();
+    const run = (async () => {
+      try {
+        const data = await repository.list({ archived: true });
+        if (epoch !== state.sessionEpoch || !state.account) return;
+        const archived = (Array.isArray(data) ? data : [])
+          .filter((conv) => conv?.id)
+          .map((conv) => ({ ...conv, archived: true }));
+        const archivedIds = new Set(archived.map((conv) => conv.id));
+        const nextById = new Map();
+        for (const conv of state.conversations) {
+          if (!conv?.archived && !archivedIds.has(conv.id)) nextById.set(conv.id, conv);
+        }
+        for (const conv of archived) nextById.set(conv.id, conv);
+        for (const [pendingId, pendingConv] of pendingOpenedConvs.entries()) {
+          if (archivedIds.has(pendingId)) {
+            pendingOpenedConvs.delete(pendingId);
+          } else if (pendingConv && !nextById.has(pendingId)) {
+            nextById.set(pendingId, pendingConv);
+          }
+        }
+        const activeWasResolved = Boolean(state.activeConversationId
+          && state.conversations.some((conv) => conv.id === state.activeConversationId));
+        state.conversations = sortConversations([...nextById.values()]);
+        applyPeerReceipts(archived);
+        state.archivedConversationsLoaded = true;
+        state.archivedConversationsFailed = false;
+        notifyUnreadCount();
+        if (state.activeConversationId) {
+          renderThreadHeader();
+          applyComposerAvailability();
+          const activeIsResolved = state.conversations.some((conv) => conv.id === state.activeConversationId);
+          if (!activeWasResolved && activeIsResolved) renderMessages({ preserveScroll: true });
+        }
+      } catch (error) {
+        if (epoch !== state.sessionEpoch) return;
+        if (!handleChatError(error)) state.archivedConversationsFailed = true;
+      } finally {
+        if (epoch === state.sessionEpoch) {
+          state.archivedConversationsLoading = false;
+          renderInbox();
+        }
+      }
+    })().finally(() => {
+      if (state.archivedFetchPromise === run) state.archivedFetchPromise = null;
+    });
+    state.archivedFetchPromise = run;
+    return run;
+  }
+
   function refreshInbox() {
     if (!state.enabled || !state.account) return Promise.resolve();
     if (state.inboxRefreshPromise) return state.inboxRefreshPromise;
@@ -20,17 +98,37 @@ export function createPageController({
       try {
         const data = await repository.list();
         if (epoch !== state.sessionEpoch || !state.account) return;
-        state.conversations = reconcileInbox(data, pendingOpenedConvs);
-        for (const conv of state.conversations) {
-          if (Number.isFinite(conv?.peerLastReadSeq)) {
-            const prev = readReceiptByConv.get(conv.id) || 0;
-            if (conv.peerLastReadSeq > prev) readReceiptByConv.set(conv.id, conv.peerLastReadSeq);
-          }
-          if (Number.isFinite(conv?.peerLastDeliveredSeq)) {
-            const prev = deliveredReceiptByConv.get(conv.id) || 0;
-            if (conv.peerLastDeliveredSeq > prev) deliveredReceiptByConv.set(conv.id, conv.peerLastDeliveredSeq);
+        if (!Array.isArray(data)) throw new TypeError('Invalid inbox response');
+        let archivedList = null;
+        if (state.archivedConversationsLoaded) {
+          try {
+            const archivedData = await repository.list({ archived: true });
+            if (epoch !== state.sessionEpoch || !state.account) return;
+            archivedList = Array.isArray(archivedData) ? archivedData : [];
+            state.archivedConversationsFailed = false;
+          } catch (archivedError) {
+            if (epoch !== state.sessionEpoch || !state.account) return;
+            if (handleChatError(archivedError)) return;
+            state.archivedConversationsFailed = true;
           }
         }
+        const byId = new Map();
+        for (const conv of state.conversations) {
+          if (conv?.archived) byId.set(conv.id, conv);
+        }
+        for (const conv of data) {
+          if (conv?.id) byId.set(conv.id, conv);
+        }
+        if (archivedList) {
+          for (const [id, conv] of [...byId]) {
+            if (conv.archived) byId.delete(id);
+          }
+          for (const conv of archivedList) {
+            if (conv?.id) byId.set(conv.id, { ...conv, archived: true });
+          }
+        }
+        state.conversations = reconcileInbox([...byId.values()], pendingOpenedConvs);
+        applyPeerReceipts(state.conversations);
         state.inboxLoaded = true;
         state.inboxLoadFailed = false;
         notifyUnreadCount();
@@ -98,5 +196,5 @@ export function createPageController({
     }
   }
 
-  return { refreshInbox, loadThreadMessages };
+  return { loadArchivedConversations, refreshInbox, loadThreadMessages };
 }

@@ -342,9 +342,10 @@ creating another report.
 
 The backend accepts JPEG, PNG and WebP feed images, up to 10 attachments per
 post (`imageIds` on create; single-image clients may send `imageId`). The Web
-Social composer and feed currently upload and render a single image per post
-and display only the primary `image` of multi-photo posts created elsewhere;
-the full carousel is Android-only (see `docs/quality/known-limitations.md`).
+Social composer currently uploads a single image per post; the Web feed renders
+all `images` of multi-photo posts created elsewhere (with the primary `image`
+retained for older payloads), while multi-photo composition remains Android-only
+(see `docs/quality/known-limitations.md`).
 
 ```sh
 curl -X POST https://nexachat.io.vn/api/social/v1/images \

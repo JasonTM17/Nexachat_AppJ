@@ -145,9 +145,11 @@ public final class FeedRules {
     }
 
     /**
-     * The tally after the caller adds or removes one reaction, in the order the server uses:
-     * existing emoji keep their slot, a new one is appended, and a tally that reaches zero drops
-     * out. The server's answer replaces this as soon as it arrives.
+     * The tally after the caller adds, switches or removes their reaction. A user holds at most
+     * one reaction per post: activating a different emoji decrements (and drops at zero) the
+     * caller's previous mine reaction, existing emoji keep their slot, a new one is appended, and
+     * a tally that reaches zero drops out. The server's answer replaces this as soon as it
+     * arrives.
      */
     @NonNull
     public static List<FeedRepository.Reaction> toggle(
@@ -157,14 +159,21 @@ public final class FeedRules {
         List<FeedRepository.Reaction> next = new ArrayList<>(current.size() + 1);
         boolean found = false;
         for (FeedRepository.Reaction reaction : current) {
-            if (!emoji.equals(reaction.emoji())) {
+            if (emoji.equals(reaction.emoji())) {
+                found = true;
+                int count = reaction.count() + (active ? 1 : -1);
+                if (count > 0) {
+                    next.add(new FeedRepository.Reaction(emoji, count, active));
+                }
+            } else if (active && reaction.mine()) {
+                // Single-reaction rule: switching leaves the caller's old emoji.
+                int count = reaction.count() - 1;
+                if (count > 0) {
+                    next.add(new FeedRepository.Reaction(
+                            reaction.emoji(), count, false));
+                }
+            } else {
                 next.add(reaction);
-                continue;
-            }
-            found = true;
-            int count = reaction.count() + (active ? 1 : -1);
-            if (count > 0) {
-                next.add(new FeedRepository.Reaction(emoji, count, active));
             }
         }
         if (!found && active) {

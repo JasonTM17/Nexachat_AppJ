@@ -39,10 +39,10 @@ def installed_chrome(pw, path, headed):
             if browser and browser.is_connected():
                 browser.new_browser_cdp_session().send("Browser.close")
             try:
-                proc.wait(timeout=6)
+                proc.wait(timeout=30)
             except subprocess.TimeoutExpired:
                 proc.terminate()
-                proc.wait(timeout=5)
+                proc.wait(timeout=20)
 
 
 def message(i):
@@ -69,14 +69,14 @@ def exercise(context, width):
       window.events = [];
       window.frames = [];
       window.pane = document.getElementById('chat-messages-scroll');
-      window.anchor = document.querySelector('[data-message-id="5"]');
+      window.anchor = document.querySelector('#chat-messages-list [data-message-id="5"]');
       // Chrome may quantize a requested 137 CSS px to a device pixel (e.g. 136.8).
       window.initialScroll = pane.scrollTop;
       window.topOfAnchor = anchor.getBoundingClientRect().top;
       document.addEventListener('visibilitychange', () => events.push(document.visibilityState));
       const sample = () => {
         if (!document.hidden) frames.push([JSON.stringify(snapshot()) === JSON.stringify(positions),
-          pane.scrollTop, document.querySelector('[data-message-id="5"]')?.getBoundingClientRect().top,snapshot()]);
+          pane.scrollTop, document.querySelector('#chat-messages-list [data-message-id="5"]')?.getBoundingClientRect().top,snapshot()]);
         requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
@@ -93,7 +93,7 @@ def exercise(context, width):
             page.bring_to_front()
         assert response.value.ok
         page.wait_for_function("!document.hidden && frames.length >= 8")
-        expect(page.locator("[data-message-id]")).to_have_count(31 if mode == "bottom" else 30 if mode == "incoming" else 29)
+        expect(page.locator("#chat-messages-list [data-message-id]")).to_have_count(31 if mode == "bottom" else 30 if mode == "incoming" else 29)
         events, stable, count = page.evaluate("""() => [events, frames.every(([stable]) => stable), frames.length]""")
         assert events == ["hidden", "visible"] * turn, events
         assert stable, (mode, page.evaluate("({positions, now:snapshot(), frames:frames.slice(0,8)})"))
@@ -102,7 +102,7 @@ def exercise(context, width):
             assert page.evaluate("Math.abs(pane.scrollHeight - pane.clientHeight - pane.scrollTop) <= 1")
         else:
             assert page.evaluate("frames.every(([,scroll,top]) => scroll === initialScroll && top === topOfAnchor)"), mode
-            assert page.evaluate("anchor === document.querySelector('[data-message-id=\"5\"]')"), mode
+            assert page.evaluate("anchor === document.querySelector('#chat-messages-list [data-message-id=\"5\"]')"), mode
         if mode == "incoming":
             page.evaluate("pane.scrollTop = pane.scrollHeight")
         print(f"PASS {width}px {mode}, native hidden -> visible, {count} stable frames")

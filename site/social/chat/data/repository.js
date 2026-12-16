@@ -18,7 +18,7 @@ export function reconcileInbox(rows, pending) {
 // Keep transport DTO handling out of the navigation and view controllers.
 export function createChatRepository(client) {
   return {
-    list: () => client.listConversations(),
+    list: (options) => client.listConversations(options),
     page: (id, beforeSeq) => client.listMessages(id, { beforeSeq, limit: PAGE_LIMIT }),
     openDirect: (id) => client.openDirectConversation(id),
     markRead: (id, seq) => client.markConversationRead(id, seq),

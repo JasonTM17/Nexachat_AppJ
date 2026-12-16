@@ -1,6 +1,7 @@
 import { sortConversations } from '../domain/messages.js';
 
 export function createConversationController({
+  pins,
   state, win, els, repository, history, pendingOpenedConvs, threadLoads, failedHistory, editor, ask,
   wallpaper, locationShare, thread, connection, tr, showStatus, handleChatError, renderInbox,
   renderThreadHeader, loadThreadMessages, acknowledgeRead, reportActivePresence, setActiveView,
@@ -37,6 +38,7 @@ export function createConversationController({
     const targetHash = `#chat/${encodeURIComponent(convId)}`;
     if (convId === state.activeConversationId && state.mobileView === 'thread' && hasOlderByConv.has(convId)
         && !threadLoads.has(convId) && !failedHistory.has(convId) && win?.location?.hash === targetHash) {
+      void pins.loadConversationPins(convId);
       if (els.messageInput && !els.messageInput.disabled) {
         els.messageInput.focus?.();
       }
@@ -60,6 +62,9 @@ export function createConversationController({
       editor.restoreDraft(convId);
     }
     thread.closeReaction();
+    pins.setThreadActionStatus(null);
+    pins.renderPinnedBanner();
+    void pins.loadConversationPins(convId);
 
     connection.subscribe(prevId, convId);
 
