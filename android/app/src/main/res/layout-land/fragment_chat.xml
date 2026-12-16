@@ -55,7 +55,7 @@
         android:layout_height="wrap_content"
         android:minWidth="@dimen/min_touch_target"
         android:minHeight="@dimen/min_touch_target"
-        android:background="?attr/selectableItemBackgroundBorderless"
+        android:background="?attr/selectableItemBackground"
         android:contentDescription="@string/streak_reminders_title"
         android:focusable="true"
         android:visibility="gone"

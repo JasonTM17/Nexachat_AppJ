@@ -71,6 +71,15 @@ class FeedFlowIT extends FeatureItSupport {
         return ids;
     }
 
+    private static JsonNode reaction(JsonNode aggregate, String emoji) {
+        for (JsonNode entry : aggregate.get("reactions")) {
+            if (emoji.equals(entry.get("emoji").asText())) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
     // ------------------------------------------------------------------- posts
 
     // These suites exercise the enabled feed: the runtime Social switches
@@ -764,52 +773,51 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void distinctReactionsPerUserPerPostAreCapped() throws Exception {
+    void aUserHoldsAtMostOneReactionAndSwitchingReplacesThePreviousEmoji() throws Exception {
         Actor author = newUser("Post Host");
-        Actor reactor = newUser("Prolific Reactor");
-        UUID postId = createPostId(author, "react here");
+        Actor reactor = newUser("Switching Reactor");
+        Actor peer = newUser("Peer Reactor");
+        UUID postId = createPostId(author, "one reaction per user");
         String path = "/api/v1/feed/posts/" + postId + "/reactions/";
-        String[] emojis = {"👍", "❤️", "😂", "😮", "😢", "🔥", "👏", "🎉"};
-        for (String emoji : emojis) {
-            putAs(reactor, path + emoji).andExpect(status().isOk());
-        }
-        // re-adding an existing emoji stays idempotent under the cap
+
         putAs(reactor, path + "👍").andExpect(status().isOk());
+        JsonNode beforeSwitch = json(putAs(peer, path + "👍").andExpect(status().isOk()));
+        assertThat(reaction(beforeSwitch, "👍").get("count").asInt()).isEqualTo(2);
 
-        putAs(reactor, path + "🤯")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
-    }
+        // The reactor switches to a heart: their thumbs-up row is replaced,
+        // decrementing the aggregate count instead of adding a second row.
+        JsonNode switched = json(putAs(reactor, path + "❤️").andExpect(status().isOk()));
+        assertThat(switched.get("reactions")).hasSize(2);
+        assertThat(reaction(switched, "👍").get("count").asInt()).isEqualTo(1);
+        assertThat(reaction(switched, "👍").get("mine").asBoolean()).isFalse();
+        assertThat(reaction(switched, "❤️").get("count").asInt()).isEqualTo(1);
+        assertThat(reaction(switched, "❤️").get("mine").asBoolean()).isTrue();
+        assertThat(countRows(
+                "SELECT count(*) FROM public_post_reactions WHERE post_id = ? AND user_id = ?",
+                postId, reactor.id())).isEqualTo(1);
 
-    @Test
-    void aCapRejectedReactionDoesNotBurnThePerMinuteLimit() throws Exception {
-        Actor author = newUser("Cap Host");
-        Actor reactor = newUser("Capped Reactor");
-        UUID postId = createPostId(author, "cap target");
-        String path = "/api/v1/feed/posts/" + postId + "/reactions/";
-        String[] emojis = {"👍", "❤️", "😂", "😮", "😢", "🔥", "👏", "🎉"};
-        // Place the 8 distinct reactions directly so the request below is the
-        // only one that can touch the per-minute reaction bucket.
-        for (String emoji : emojis) {
-            jdbcTemplate.update(
-                    "INSERT INTO public_post_reactions (post_id, user_id, emoji) VALUES (?, ?, ?)",
-                    postId, reactor.id(), emoji);
-        }
+        // Re-adding the active emoji is an idempotent no-op.
+        JsonNode replayed = json(putAs(reactor, path + "❤️").andExpect(status().isOk()));
+        assertThat(replayed.get("reactions")).hasSize(2);
+        assertThat(reaction(replayed, "❤️").get("count").asInt()).isEqualTo(1);
+        assertThat(reaction(replayed, "❤️").get("mine").asBoolean()).isTrue();
 
-        // The ninth distinct emoji is rejected by the cap; the rejection must
-        // not use up one of the per-minute reaction tokens.
-        putAs(reactor, path + "🤯")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        // Deleting a reaction the caller no longer holds does not remove the
+        // new one; deleting the active emoji clears the reaction.
+        JsonNode staleDelete = json(deleteAs(reactor, path + "👍").andExpect(status().isOk()));
+        assertThat(reaction(staleDelete, "❤️").get("count").asInt()).isEqualTo(1);
+        assertThat(reaction(staleDelete, "❤️").get("mine").asBoolean()).isTrue();
+        assertThat(countRows(
+                "SELECT count(*) FROM public_post_reactions WHERE post_id = ? AND user_id = ?",
+                postId, reactor.id())).isEqualTo(1);
 
-        // The bucket was never touched: all 60 tokens are still there.
-        String bucket = "feed:reaction:minute:" + reactor.id();
-        int remaining = 0;
-        while (rateLimitService.tryConsume(bucket, FeedService.REACTIONS_PER_MINUTE,
-                Duration.ofMinutes(1)).allowed()) {
-            remaining++;
-        }
-        assertThat(remaining).isEqualTo(FeedService.REACTIONS_PER_MINUTE);
+        JsonNode removed = json(deleteAs(reactor, path + "❤️").andExpect(status().isOk()));
+        assertThat(removed.get("reactions")).hasSize(1);
+        assertThat(reaction(removed, "👍").get("count").asInt()).isEqualTo(1);
+        assertThat(reaction(removed, "👍").get("mine").asBoolean()).isFalse();
+        assertThat(countRows(
+                "SELECT count(*) FROM public_post_reactions WHERE post_id = ? AND user_id = ?",
+                postId, reactor.id())).isZero();
     }
 
     @Test

@@ -28,4 +28,5 @@
     <string name="streak_reminders_blocked">Thiết bị đang chặn lời nhắc. Hãy bật thông báo cho NexaChat và kênh Lời nhắc.</string>
     <string name="streak_reminders_settings">Mở cài đặt thông báo</string>
     <string name="streak_reminders_fetch_failed">Không tải được cài đặt nhắc giữ chuỗi.</string>
+    <string name="streak_reminders_loading">Đang tải cài đặt nhắc giữ chuỗi</string>
 </resources>

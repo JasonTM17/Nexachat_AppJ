@@ -53,7 +53,8 @@ public final class ConversationPreviewHelper {
             // hiding the preview would also make the unread badge float over
             // the timestamp because the row's preview line is GONE.
             String typedPreview = previewLabel(context, typeKind);
-            return typedPreview.isEmpty() ? "" : withGroupSender(conversation, typedPreview);
+            return typedPreview.isEmpty()
+                    ? "" : withSenderPrefix(context, conversation, typedPreview, currentUserId);
         }
         InboxPreviewKind kind = InboxPreviewKind.fromContent(raw);
         if (kind == InboxPreviewKind.CALL) {
@@ -61,9 +62,11 @@ public final class ConversationPreviewHelper {
                     raw,
                     CallPreviewDirection.isOutgoing(raw, currentUserId)
             );
-            return withGroupSender(
+            return withSenderPrefix(
+                    context,
                     conversation,
-                    context.getString(callLog.getResourceId(), callLog.getArguments()));
+                    context.getString(callLog.getResourceId(), callLog.getArguments()),
+                    currentUserId);
         }
         if ("SYSTEM".equals(conversation.getLastMessageType())) {
             // Server event lines arrive in English; localize them instead of
@@ -79,7 +82,7 @@ public final class ConversationPreviewHelper {
             // their localized summary, never the wire format.
             preview = SharedContentUi.previewText(context, raw);
         }
-        return withGroupSender(conversation, preview);
+        return withSenderPrefix(context, conversation, preview, currentUserId);
     }
 
     @NonNull
@@ -163,6 +166,36 @@ public final class ConversationPreviewHelper {
             return preview;
         }
         return sender + ": " + preview;
+    }
+
+    /**
+     * Applies the caller's own {@code You:}/{@code Bạn:} prefix (matching Web)
+     * when the last message is theirs, otherwise keeps the group sender label
+     * for other members. Direct peers stay unprefixed like Web.
+     */
+    @NonNull
+    private static String withSenderPrefix(
+            @NonNull Context context,
+            @NonNull ConversationSummary conversation,
+            @NonNull String preview,
+            @Nullable String currentUserId) {
+        if (preview.isBlank()) {
+            return preview;
+        }
+        if (isOwnLastMessage(conversation, currentUserId)) {
+            return context.getString(R.string.inbox_preview_you, preview);
+        }
+        return withGroupSender(conversation, preview);
+    }
+
+    private static boolean isOwnLastMessage(
+            @NonNull ConversationSummary conversation,
+            @Nullable String currentUserId) {
+        if (currentUserId == null || currentUserId.isBlank()) {
+            return false;
+        }
+        String senderId = conversation.getLastMessageSenderId();
+        return senderId != null && currentUserId.equals(senderId);
     }
 
     @NonNull

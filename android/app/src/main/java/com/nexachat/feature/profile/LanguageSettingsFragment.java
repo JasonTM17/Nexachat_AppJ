@@ -12,6 +12,7 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.common.LanguageOption;
+import com.nexachat.notification.NotificationChannelLabels;
 import com.nexachat.databinding.FragmentLanguageSettingsBinding;
 import dagger.hilt.android.AndroidEntryPoint;
 
@@ -43,7 +44,10 @@ public final class LanguageSettingsFragment extends Fragment {
                     new ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT));
-            button.setOnClickListener(v -> AppLocaleManager.apply(requireContext(), option));
+            button.setOnClickListener(v -> {
+                AppLocaleManager.apply(requireContext(), option);
+                NotificationChannelLabels.refreshAll(requireContext().getApplicationContext());
+            });
         }
     }
     @Override public void onDestroyView() { super.onDestroyView(); binding = null; }

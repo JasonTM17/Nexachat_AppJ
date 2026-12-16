@@ -412,12 +412,24 @@ def _t1_f5_03(ctx: SuiteContext) -> None:
 
 def _t1_f5_04(ctx: SuiteContext) -> None:
     cap_post = ctx.shared["post_blocker_cap"]["id"]
+    latest = None
     for idx, emoji in enumerate(DISTINCT_EMOJIS):
         prefix = DUAL_FEED_PREFIXES[idx % 2]
         resp = ctx.proxy.put(reaction_path(prefix, cap_post, emoji), token=ctx.token("reactor"))
-        expect_status(resp, 200, f"add distinct emoji #{idx+1} via {prefix}")
+        expect_status(resp, 200, f"set reaction #{idx+1} via {prefix}")
+        reactions = resp.json().get("reactions") or []
+        check(len(reactions) == 1, f"expected one reaction per user, got {len(reactions)}")
+        entry = reaction_entry(reactions, emoji)
+        check(
+            entry is not None and entry["count"] == 1 and entry["mine"] is True,
+            f"active reaction mismatch after switch: {entry}",
+        )
+        latest = emoji
     post = ctx.proxy.get(f"/api/social/v1/posts/{cap_post}", token=ctx.token("reactor")).json()
-    check(len(post.get("reactions") or []) == 8, f"expected 8 distinct reactions, got {len(post.get('reactions') or [])}")
+    reactions = post.get("reactions") or []
+    check(len(reactions) == 1, f"expected exactly one reaction, got {len(reactions)}")
+    entry = reaction_entry(reactions, latest)
+    check(entry is not None and entry["mine"] is True, f"latest reaction lost on read-back: {entry}")
 
 
 def _t1_f5_05(ctx: SuiteContext) -> None:
@@ -1269,7 +1281,7 @@ def get_tier1_checks() -> List[CheckCase]:
         ("T1.F5.01", "F5", "BASELINE", "PUT emoji reaction idempotent add", _t1_f5_01),
         ("T1.F5.02", "F5", "BASELINE", "Multi-user reaction count & mine flag aggregation", _t1_f5_02),
         ("T1.F5.03", "F5", "BASELINE", "DELETE emoji reaction idempotent removal", _t1_f5_03),
-        ("T1.F5.04", "F5", "BASELINE", "8 distinct emojis supported across both prefixes", _t1_f5_04),
+        ("T1.F5.04", "F5", "BASELINE", "Switching reaction replaces previous emoji across both prefixes", _t1_f5_04),
         ("T1.F5.05", "F5", "BASELINE", "Reaction summaries persisted in feed list pages", _t1_f5_05),
         ("T1.F6.01", "F6", "BASELINE", "POST comment increments commentCount & sets mine", _t1_f6_01),
         ("T1.F6.02", "F6", "BASELINE", "clientCommentId 200 replay avoids double count", _t1_f6_02),

@@ -40,12 +40,12 @@ public final class ChatSurfacePolishContractTest {
         assertTrue("sender-side merge must come from ChatBubbleRules",
                 body.contains("ChatBubbleRules.bubbleMergedCorners(position, tailOnRight)"));
         assertTrue("even grouped joins stay rounded",
-                body.contains("R.dimen.bubble_outer_radius") && body.contains("R.dimen.corner_lg"));
+                body.contains("R.dimen.corner_bubble_outer") && body.contains("R.dimen.corner_lg"));
         assertFalse("no square tails on grouped messages", body.contains("R.dimen.corner_xs"));
         for (String side : new String[]{"incoming", "outgoing"}) {
             Document doc = parse("src/main/res/drawable/bg_message_bubble_" + side + ".xml");
             Element corners = (Element) doc.getElementsByTagName("corners").item(0);
-            assertEquals("@dimen/bubble_outer_radius", corners.getAttributeNS(ANDROID, "radius"));
+            assertEquals("@dimen/corner_bubble_outer", corners.getAttributeNS(ANDROID, "radius"));
         }
     }
 
@@ -197,18 +197,18 @@ public final class ChatSurfacePolishContractTest {
     }
 
     @Test
-    public void toolbarTitleAndSubtitleStaySingleLineEllipsized() throws Exception {
+    public void toolbarTitleAndSubtitleEllipsizeAndWrapOnlyForLargeType() throws Exception {
         String source = readSource("feature/chat/ChatFragment.java");
         int start = source.indexOf("private void applyChatTitleWrapping()");
         int end = source.indexOf("private void configureComposer()", start);
         assertTrue("toolbar wrapping hook must exist", start >= 0 && end > start);
         String body = source.substring(start, end);
-        assertTrue("title and subtitle must be limited to one line",
-                body.contains("textView.setMaxLines(1)"));
-        assertTrue("single-line toolbar text must ellipsize at the end",
+        assertTrue("line limit must come from the toolbar policy",
+                body.contains("ChatToolbarPolicy.toolbarTextMaxLines("));
+        assertTrue("normal type stays one line; large type may wrap to two",
+                body.contains("textView.setMaxLines(maxLines)"));
+        assertTrue("toolbar text must ellipsize at the end",
                 body.contains("TextUtils.TruncateAt.END"));
-        assertFalse("the two-line subtitle regression must not return",
-                body.contains("textView.setMaxLines(2)"));
     }
 
     @Test

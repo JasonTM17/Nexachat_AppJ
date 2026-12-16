@@ -67,6 +67,7 @@
     <string name="call_switch_to_front_camera">Switch to front camera</string>
     <string name="call_camera_rationale">Camera access is needed for a video call. You can also answer as voice only.</string>
     <string name="call_camera_permission_needed">Allow camera access for video, or continue with voice only.</string>
+    <string name="call_camera_unavailable_voice">This device has no camera. Continue with a voice call?</string>
     <string name="call_answer_as_voice">Answer as voice</string>
     <string name="call_start_as_voice">Start as voice call</string>
     <string name="call_open_settings">Settings</string>

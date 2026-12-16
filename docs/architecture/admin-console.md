@@ -1,6 +1,6 @@
 # Admin console
 
-The server and `admin-web` support legacy alert triage (V36) and private safety signals (V68).
+The server and `admin-web` support legacy alert triage (V36) and private safety signals (V69).
 
 ## What it does
 
@@ -73,6 +73,6 @@ The visible Alerts page polls every 60 seconds. Only `ADMIN` sees the latest 50 
 
 ## Schema
 
-V68 adds `safety_signals`. An internal message key and edit timestamp allow deduplication and stale revision checks. Retries cannot extend visibility. The table stores no message text. An hourly cleanup removes signals aged seven days or more.
+V69 adds `safety_signals`. An internal message key and edit timestamp allow deduplication and stale revision checks. Retries cannot extend visibility. The table stores no message text. An hourly cleanup removes signals aged seven days or more.
 
 V36 introduced `users.role`, `users.suspended_at`, `users.suspended_reason`, `users.suspended_by` + `admin_audit_log` (immutable triggers), `alert_rules` (a seeded set of built-in rules), `message_alerts`, `alert_notes`, `user_notices`. Retention purge `AlertRetentionPurge` is opt-in (`nexachat.admin.alerts.retention.enabled`) and supports dry-run.

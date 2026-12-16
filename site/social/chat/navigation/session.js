@@ -1,4 +1,5 @@
 export function createChatSession({
+  pins, archive,
   state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
   thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
   failedHistory, submitting, pendingOpenedConvs, typingByConv, readReceiptByConv,
@@ -76,6 +77,7 @@ export function createChatSession({
       win.removeEventListener('pagehide', pageHideHandler);
     }
     state.sessionEpoch += 1;
+    editor.clearStoredDrafts(state.account?.id);
     state.account = null;
     state.conversations = [];
     state.activeConversationId = null;
@@ -89,16 +91,19 @@ export function createChatSession({
     threadLoads.clear();
     failedHistory.clear();
     thread.clear();
+    pins.clear();
+    archive.clear();
+    state.archivedConversationsLoaded = false;
+    state.archivedConversationsLoading = false;
+    state.archivedConversationsFailed = false;
+    state.archivedFetchPromise = null;
     state.searchTerm = '';
     state.filterMode = 'all';
     if (els.searchInput) els.searchInput.value = '';
-    if (els.filterAll) {
-      els.filterAll.classList.add('is-active');
-      els.filterAll.setAttribute('aria-pressed', 'true');
-    }
-    if (els.filterUnread) {
-      els.filterUnread.classList.remove('is-active');
-      els.filterUnread.setAttribute('aria-pressed', 'false');
+    for (const tab of [els.filterAll, els.filterUnread, els.filterArchived, els.filterGroups]) {
+      if (!tab) continue;
+      tab.classList.toggle('is-active', tab === els.filterAll);
+      tab.setAttribute('aria-pressed', String(tab === els.filterAll));
     }
     editor.clear();
     submitting.clear();
@@ -154,6 +159,9 @@ export function createChatSession({
     }
     direct.translate();
     editor.translate();
+    pins.translate();
+    if (els.filterArchived) els.filterArchived.textContent = tr('filterArchived');
+    if (els.filterGroups) els.filterGroups.textContent = tr('filterGroups');
     if (els.workspaceSection && state.enabled && state.account) {
       renderInbox();
       if (state.activeConversationId) {

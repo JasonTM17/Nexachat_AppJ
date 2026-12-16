@@ -53,9 +53,8 @@ import java.util.UUID;
  * <p><b>Rate limits.</b> Posts 3/min and 30/day, comments 10/min and 200/day,
  * reactions 60/min, all per user through {@link FeedRateLimits}; a denial is
  * {@code RATE_LIMITED} with {@code retryAfterSeconds}. A bucket is consumed
- * only after the request passed validation — for reactions also past the
- * distinct-emoji cap — so a rejected attempt does not burn quota (an
- * idempotent replay still counts).
+ * only after the request passed validation, so a rejected attempt does not
+ * burn quota (an idempotent replay still counts).
  */
 @Service
 public class FeedService {
@@ -77,9 +76,6 @@ public class FeedService {
     static final int COMMENTS_PER_DAY = 200;
     static final int REACTIONS_PER_MINUTE = 60;
     static final int EDITS_PER_MINUTE = 30;
-    /** Distinct emojis one user may leave on a post; re-adding one is free. */
-    static final int MAX_DISTINCT_REACTIONS_PER_USER = 8;
-
     /** Feed images are served only through this path, never through {@code /files/**}. */
     static final String IMAGE_PATH = "/api/v1/feed/images/";
 
@@ -470,28 +466,23 @@ public class FeedService {
                 : new ReactionPeopleResponse(rows, null);
     }
 
-    /** Idempotent add or remove of one emoji; returns the post's aggregate. */
+    /**
+     * Sets or clears the caller's single reaction; returns the post's aggregate.
+     *
+     * <p>A user holds at most one emoji per post: {@code add} with a different
+     * emoji replaces the previous reaction (and decrements its count), while a
+     * repeat of the current emoji is an idempotent no-op. {@code remove} only
+     * deletes the matching current emoji, so replays stay idempotent.
+     */
     @Transactional
     public ReactionListResponse react(UUID userId, UUID postId, String rawEmoji, boolean add) {
         FeedStore.PostRow postRow = requireVisiblePost(userId, postId);
         String emoji = ReactionEmoji.normalize(rawEmoji);
-        // Check the distinct-reaction cap read-only before consuming quota so a 9th
-        // distinct emoji fails fast without burning quota; quota consumption runs
-        // strictly before Postgres INSERT/DELETE + advisory lock.
-        if (add && !store.hasReaction(postId, userId, emoji)
-                && store.countReactionsByUser(postId, userId) >= MAX_DISTINCT_REACTIONS_PER_USER) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "too many different reactions on this post");
-        }
         consume("feed:reaction:minute:" + userId, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
                 "Too many reactions");
         if (add) {
-            int inserted = store.addReaction(postId, userId, emoji, MAX_DISTINCT_REACTIONS_PER_USER);
-            if (inserted == 0 && !store.hasReaction(postId, userId, emoji)) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "too many different reactions on this post");
-            }
-            if (inserted == 1) {
+            int changed = store.setReaction(postId, userId, emoji);
+            if (changed == 1) {
                 recordActivity(postRow.authorId(), userId,
                         ActivityModels.ActivityKind.POST_REACTION, postId, null, emoji);
             }

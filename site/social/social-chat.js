@@ -1,7 +1,9 @@
+import { createArchive } from './chat/ui/archive.js';
 import { bindChatControls } from './chat/ui/controls.js';
 import { createChatSession } from './chat/navigation/session.js';
 import { createViewController } from './chat/navigation/views.js';
 import { createConversationController } from './chat/navigation/conversations.js';
+import { createPins } from './chat/sync/pins.js';
 import { createPageController } from './chat/sync/pages.js';
 import { createChatRepository } from './chat/data/repository.js';
 import { createChatEvents } from './chat/sync/events.js';
@@ -35,10 +37,11 @@ import { translate } from './chat/ui/labels.js';
 
 export { parseCallSystemMessage };
 
-const MAX_CHAT_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+const MAX_CHAT_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export function initSocialChat({
   document: doc,
   window: win,
+  storage,
   client,
   stompFactory = createStompClient,
   makeAvatar,
@@ -72,6 +75,10 @@ export function initSocialChat({
     activeConversationId: null,
     threadSelection: 0,
     filterMode: 'all',
+    archivedConversationsLoaded: false,
+    archivedConversationsLoading: false,
+    archivedConversationsFailed: false,
+    archivedFetchPromise: null,
     searchTerm: '',
     inboxLoaded: false,
     loadingInbox: false,
@@ -145,6 +152,7 @@ export function initSocialChat({
   });
   const isEnabled = () => state.enabled;
   const editor = createEditor({
+    storage,
     els, doc, win, tr, showStatus, clearStatus, maxAttachmentBytes, submitting,
     getActiveId, isEnabled, getAccount, getConversations,
     onTyping: (id) => connection.sendTyping(id),
@@ -155,7 +163,13 @@ export function initSocialChat({
     startReply, startEdit, applyComposerAvailability,
     setComposerStatus, setThreadStatus, setComposeActionsDisabled, getDraft, setDraft,
   } = editor;
+  const pins = createPins({
+    state, client, els, tr, setTimer, clearTimer, history, threadLoads,
+    loadThreadMessages, presenter, handleChatError,
+    renderMessages: (...args) => thread.renderMessages(...args),
+  });
   const thread = createThreadView({
+    pins,
     doc, els, tr, el, presenter, history, media, threadLoads, failedHistory,
     readReceiptByConv, deliveredReceiptByConv, submitting, openConversation,
     getState: () => ({
@@ -183,12 +197,16 @@ export function initSocialChat({
     mergeMessageIntoList, applyDeletedMessage, applyReactionUpdate,
     handleChatError, acknowledgeRead, notifyUnreadCount, refreshInbox, renderMessages,
     reorderInbox() {
+      archive.sync();
       state.conversations = sortConversations(state.conversations);
       notifyUnreadCount();
       renderInbox();
     },
   });
-  const { runDeltaSync } = sync;
+  function runDeltaSync() {
+    if (state.activeView === 'chat') void pins.loadConversationPins(state.activeConversationId);
+    return sync.runDeltaSync();
+  }
 
   const connection = createConnection({
     doc, win, client, stompFactory, WebSocketImpl, setTimer, clearTimer,
@@ -275,7 +293,14 @@ export function initSocialChat({
     els, tr, ask, wallpaper, avatarNodeFor, presenter, typingByConv, liveLocationByConv,
     getState: () => state,
   });
-  const { renderThreadHeader } = header;
+  const archive = createArchive({
+    state, client, tr, els, notifyUnreadCount, renderInbox, renderThreadHeader,
+    refreshInbox, handleChatError, setThreadActionStatus: pins.setThreadActionStatus,
+  });
+  function renderThreadHeader() {
+    header.renderThreadHeader();
+    archive.sync();
+  }
 
   function tr(key, vars) { return translate(state.lang, key, vars); }
 
@@ -307,6 +332,7 @@ export function initSocialChat({
   });
 
   const events = createChatEvents({
+    pins,
     state, typingByConv, readReceiptByConv, deliveredReceiptByConv, liveLocationByConv, setTimer,
     clearTimer, presenter, thread, renderInbox, renderThreadHeader, notifyUnreadCount,
     announceNewMessage, refreshInbox, applyIncomingMessage, applyDeletedMessage,
@@ -320,6 +346,7 @@ export function initSocialChat({
   });
 
   const navigation = createConversationController({
+    pins,
     state, win, els, repository, history, pendingOpenedConvs, threadLoads, failedHistory, editor, ask,
     wallpaper, locationShare, thread, connection, tr, showStatus, handleChatError, renderInbox,
     renderThreadHeader, loadThreadMessages, acknowledgeRead, reportActivePresence, setActiveView,
@@ -327,6 +354,8 @@ export function initSocialChat({
   const { isNarrowViewport, setActiveMobileView } = navigation;
 
   const views = createViewController({
+    loadArchivedConversations: pages.loadArchivedConversations,
+    pins,
     state, doc, win, els, friends, groupPicker, ask, wallpaper, editor, thread, locationShare,
     connection, messagesByConv, clearActivePresence, reportActivePresence, isNarrowViewport,
     setActiveMobileView, renderThreadHeader, renderInbox, renderMessages, openConversation,
@@ -335,6 +364,8 @@ export function initSocialChat({
   const { setForeground } = views;
 
   const session = createChatSession({
+    archive,
+    pins,
     state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
     thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
     failedHistory, submitting, pendingOpenedConvs, typingByConv, readReceiptByConv,
@@ -345,6 +376,7 @@ export function initSocialChat({
   const { setSignedIn, setEnabled, setLanguage, clear } = session;
 
   bindChatControls({
+    archive, loadArchivedConversations: pages.loadArchivedConversations,
     state, win, els, history, threadLoads, inbox, callController, setActiveMobileView,
     clearActivePresence, renderInbox, refreshInbox, loadThreadMessages,
   });

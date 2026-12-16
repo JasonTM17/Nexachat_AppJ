@@ -570,14 +570,18 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     /**
      * MaterialToolbar creates its title view internally and exposes no line-limit attribute, so the
-     * title and subtitle are constrained here. One ellipsized line each keeps the peer presence
-     * readable beside the navigation icon and the scrollable action row.
+     * title and subtitle are constrained here. Normal type keeps one ellipsized line each; at large
+     * accessibility font scales both may wrap to two lines so a passive presence line
+     * ("Offline"/"Ngoại tuyến") stays complete on 320-411dp phones instead of collapsing into an
+     * ellipsis beside the toolbar actions.
      */
     private void applyChatTitleWrapping() {
         MaterialToolbar toolbar = binding.chatToolbar;
         CharSequence title = toolbar.getTitle();
         if (title == null) return;
         CharSequence subtitle = toolbar.getSubtitle();
+        int maxLines = ChatToolbarPolicy.toolbarTextMaxLines(
+                getResources().getConfiguration().fontScale);
         for (int i = 0; i < toolbar.getChildCount(); i++) {
             View child = toolbar.getChildAt(i);
             if (!(child instanceof TextView textView)) {
@@ -588,9 +592,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             boolean isSubtitle = !isTitle && !TextUtils.isEmpty(subtitle)
                     && TextUtils.equals(childText, subtitle);
             if (isTitle || isSubtitle) {
-                if (textView.getMaxLines() != 1) {
+                if (textView.getMaxLines() != maxLines) {
                     textView.setSingleLine(false);
-                    textView.setMaxLines(1);
+                    textView.setMaxLines(maxLines);
                 }
                 if (textView.getEllipsize() != TextUtils.TruncateAt.END) {
                     textView.setEllipsize(TextUtils.TruncateAt.END);
@@ -1750,10 +1754,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         bindGroupInfoShortcut(state.isGroup(), peerTitle);
         renderSubtitle();
         boolean calls = ChatToolbarPolicy.callAvailable(state.isGroup());
+        float toolbarFontScale = getResources().getConfiguration().fontScale;
+        int toolbarWidthDp = windowWidthDp();
         binding.callButton.setVisibility(calls ? View.VISIBLE : View.GONE);
-        binding.videoCallButton.setVisibility(calls ? View.VISIBLE : View.GONE);
+        binding.videoCallButton.setVisibility(
+                calls && ChatToolbarPolicy.videoCallToolbarAvailable(toolbarWidthDp, toolbarFontScale)
+                        ? View.VISIBLE : View.GONE);
         binding.askButton.setVisibility(
-                ChatToolbarPolicy.askToolbarAvailable(state.isE2eeEnabled(), windowWidthDp())
+                ChatToolbarPolicy.askToolbarAvailable(
+                        state.isE2eeEnabled(), toolbarWidthDp, toolbarFontScale)
                         ? View.VISIBLE
                         : View.GONE);
         applyLargeTypeToolbar();
@@ -1934,13 +1943,6 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         } else if (state.isGroup() && !groupMembers.isEmpty()) {
             subtitle = com.nexachat.res.QuantityStrings.memberCount(getResources(), groupMembers.size());
         }
-        boolean compact = ChatToolbarPolicy.compactPresence(
-                windowWidthDp(), getResources().getConfiguration().fontScale, subtitleRes);
-        if (!state.isGroup()) {
-            CharSequence title = binding.chatToolbar.getTitle();
-            binding.chatToolbar.setContentDescription(compact ? title + ", " + subtitle : null);
-        }
-        if (compact) subtitle = "";
         if (!TextUtils.equals(binding.chatToolbar.getSubtitle(), subtitle)) {
             binding.chatToolbar.setSubtitle(subtitle);
         }
@@ -2567,6 +2569,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 System.currentTimeMillis());
         List<CharSequence> labels = new ArrayList<>();
         List<Integer> actions = new ArrayList<>();
+        float fontScale = getResources().getConfiguration().fontScale;
+        if (!flags.group && ChatToolbarPolicy.videoCallInOverflow(windowWidthDp(), fontScale)) {
+            labels.add(getString(R.string.cd_video_call));
+            actions.add(MENU_VIDEO_CALL);
+        }
         if (!flags.e2ee) {
             labels.add(getString(R.string.ask_action));
             actions.add(MENU_ASK);
@@ -4029,7 +4036,16 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
         /** On narrow phones the title needs the width occupied by the duplicate Ask shortcut. */
         static boolean askToolbarAvailable(boolean e2ee, int widthDp) {
-            return askAvailable(e2ee) && !compactToolbarActions(widthDp);
+            return askToolbarAvailable(e2ee, widthDp, 1f);
+        }
+
+        /**
+         * Ask is duplicated in the overflow; at large type on phone widths it yields its slot so
+         * the title and presence lines have room. E2EE chats never show Ask at all.
+         */
+        static boolean askToolbarAvailable(boolean e2ee, int widthDp, float fontScale) {
+            return askAvailable(e2ee) && !compactToolbarActions(widthDp)
+                    && !largeTypeToolbar(widthDp, fontScale);
         }
 
         /** Hide the header avatar only when large type would collide with the title. */
@@ -4046,6 +4062,32 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
 
         /**
+         * Large type on phone widths: the title area gives up secondary actions so the presence
+         * line can wrap and stay readable instead of truncating ("Ngoại tuyến"/"Offline").
+         */
+        static boolean largeTypeToolbar(int widthDp, float fontScale) {
+            return fontScale >= 1.5f && widthDp > 0 && widthDp < 480;
+        }
+
+        /**
+         * Video call stays beside the call button while the title can still fit on two lines.
+         * On narrow phones at large type it moves into the overflow; the menu entry keeps the
+         * action reachable.
+         */
+        static boolean videoCallToolbarAvailable(int widthDp, float fontScale) {
+            return !videoCallInOverflow(widthDp, fontScale);
+        }
+
+        static boolean videoCallInOverflow(int widthDp, float fontScale) {
+            return fontScale >= 1.5f && widthDp > 0 && widthDp < 400;
+        }
+
+        /** Normal type keeps one ellipsized line; large type may wrap title and presence to two. */
+        static int toolbarTextMaxLines(float fontScale) {
+            return fontScale >= 1.5f ? 2 : 1;
+        }
+
+        /**
          * Prefer the smaller of configuration and pixel-derived width so a
          * 320dp emulator window is not treated as a tablet by a stale config.
          */
@@ -4056,12 +4098,38 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             return configWidthDp > 0 ? configWidthDp : pixelWidthDp;
         }
 
-        /** Title start inset in dp; matches {@code fragment_chat.xml} {@code titleMarginStart}. */
-        // Keep connection warnings and typing indicators visible. Only passive
-        // presence moves to the spoken label when two call targets leave no room.
-        static boolean compactPresence(int widthDp, float scale, int subtitle) {
-            return widthDp > 0 && widthDp < 380 && scale >= 1.5f
-                    && (subtitle == R.string.presence_offline || subtitle == R.string.presence_active_now);
+        /**
+         * Horizontal start of the title text in dp. The navigation button occupies ~56dp and
+         * {@code applyLargeTypeToolbar} sets the title margin to 16dp (avatar hidden) or 48dp
+         * (avatar visible); the 200% audit dump measured the title at 72dp.
+         */
+        static int titleStartDp(float fontScale) {
+            return hideHeaderAvatar(fontScale) ? 72 : 104;
+        }
+
+        /**
+         * Width left for the title/presence lines once the trailing actions rail is reserved.
+         * Each visible toolbar action is a 48dp touch target; the overflow button is always on
+         * the bar, call/video only for direct chats, and Ask only when its policy allows it.
+         */
+        static int titleViewportDp(int widthDp, boolean group, boolean e2ee, float fontScale) {
+            if (widthDp <= 0) {
+                return 0;
+            }
+            int actions = 1;
+            if (callAvailable(group)) {
+                actions++;
+                if (videoCallToolbarAvailable(widthDp, fontScale)) {
+                    actions++;
+                }
+            }
+            if (askToolbarAvailable(e2ee, widthDp, fontScale)) {
+                actions++;
+            }
+            // fragment_chat.xml keeps titleMarginEnd=4dp between the text and the rail.
+            int titleEndMarginDp = 4;
+            return Math.max(0,
+                    widthDp - titleStartDp(fontScale) - titleEndMarginDp - actions * 48);
         }
 
         static int titleMarginStartDp(boolean hideAvatar) {

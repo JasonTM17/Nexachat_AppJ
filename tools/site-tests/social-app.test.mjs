@@ -759,17 +759,17 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
         post1 = { ...post1, body: body.body, editedAt: '2026-11-28T10:05:00Z' };
         return jsonRes(200, post1);
       }
-      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}?limit=20`) {
+      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🙏')}?limit=20`) {
         return jsonRes(200, { items: [post1.author], nextCursor: 'next-page' });
       }
-      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}?limit=20&cursor=next-page`) {
+      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🙏')}?limit=20&cursor=next-page`) {
         return jsonRes(200, { items: [post2.author], nextCursor: null });
       }
-      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}` && init.method === 'PUT') {
-        post1 = { ...post1, reactions: [{ emoji: '🔥', count: 1, mine: true }] };
+      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🙏')}` && init.method === 'PUT') {
+        post1 = { ...post1, reactions: [{ emoji: '🙏', count: 1, mine: true }] };
         return jsonRes(200, { reactions: post1.reactions });
       }
-      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}` && init.method === 'DELETE') {
+      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🙏')}` && init.method === 'DELETE') {
         post1 = { ...post1, reactions: [] };
         return jsonRes(200, { reactions: [] });
       }
@@ -859,21 +859,21 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   commentInput.dispatchEvent({ type: 'input' });
   commentInput.focus();
 
-  // Multi-emoji picker -> react with 🔥 -> preserves videoEl, commentInput value & focus!
+  // Multi-emoji picker -> react with 🙏 -> preserves videoEl, commentInput value & focus!
   like.dispatchEvent({ type: 'pointerenter', pointerType: 'mouse' });
   await new Promise((resolve) => setTimeout(resolve, 240));
-  const fireOpt = card1.querySelector('.reaction-emoji-option[data-emoji="🔥"]');
-  assert.ok(fireOpt);
-  fireOpt.click();
+  const thanksOpt = card1.querySelector('.reaction-emoji-option[data-emoji="🙏"]');
+  assert.ok(thanksOpt);
+  thanksOpt.click();
   await flush();
   assert.equal(card1.querySelector('video.post-video'), videoEl, 'video element must not be recreated on react');
   assert.equal(commentInput.value, 'Draft stays intact');
   assert.equal(h.doc.activeElement, commentInput);
-  const firePill = card1.querySelector('.reaction-pill[data-emoji="🔥"]');
-  assert.ok(firePill && firePill.classList.contains('active'));
-  assert.ok(firePill.getAttribute('aria-label').startsWith(firePill.textContent),
+  const thanksPill = card1.querySelector('.reaction-pill[data-emoji="🙏"]');
+  assert.ok(thanksPill && thanksPill.classList.contains('active'));
+  assert.ok(thanksPill.getAttribute('aria-label').startsWith(thanksPill.textContent),
     'the counted reaction exposes its visible count in its name');
-  firePill.click();
+  thanksPill.click();
   await flush();
   const people = h.doc.getElementById('reaction-people');
   assert.equal(people.open, true);
@@ -885,12 +885,12 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   assert.match(people.textContent, /Binh Tran/);
   assert.equal(more.hidden, true);
   h.doc.getElementById('reaction-people-close').click();
-  assert.equal(h.doc.activeElement, firePill);
-  assert.equal(card1.querySelector('.reaction-pill[data-emoji="🔥"]'), firePill, 'viewing does not react');
+  assert.equal(h.doc.activeElement, thanksPill);
+  assert.equal(card1.querySelector('.reaction-pill[data-emoji="🙏"]'), thanksPill, 'viewing does not react');
   like.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
-  fireOpt.click(); // Toggle off from the picker
+  thanksOpt.click(); // Toggle off from the picker
   await flush();
-  assert.equal(card1.querySelector('.reaction-pill[data-emoji="🔥"]'), null);
+  assert.equal(card1.querySelector('.reaction-pill[data-emoji="🙏"]'), null);
 
   // Inline post edit -> shows (edited) badge & updates text while preserving videoEl
   card1.querySelector('[data-action="edit"]').click();
@@ -2916,7 +2916,7 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002074, latestVersionName: '1.2.74' },
+      appUpdate: { latestVersionCode: 1002075, latestVersionName: '1.2.75' },
     },
   });
   await current.ready;
@@ -2928,7 +2928,7 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002075, latestVersionName: 'not-a-version' },
+      appUpdate: { latestVersionCode: 1002076, latestVersionName: 'not-a-version' },
     },
   });
   await malformed.ready;
@@ -2940,14 +2940,14 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002075, latestVersionName: '1.2.75' },
+      appUpdate: { latestVersionCode: 1002076, latestVersionName: '1.2.76' },
     },
   });
   await newer.ready;
   assert.equal(newer.doc.getElementById('update-banner').hidden, false);
   assert.equal(
     newer.doc.getElementById('update-banner-body').textContent,
-    'Phiên bản 1.2.75 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.74.',
+    'Phiên bản 1.2.76 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.75.',
   );
 });
 
@@ -2995,6 +2995,424 @@ test('the Desktop update action falls back to the official page when the bridge 
     'https://nexachat.io.vn/download.html#lang-en',
     'https://nexachat.io.vn/download.html#lang-en',
   ]);
+});
+
+test('multi-photo feed posts render every post.images photo with accessible controls while single-image and legacy payloads stay intact', async () => {
+  const author = { id: '11111111-1111-4111-8111-111111111111', displayName: 'An' };
+  const ids = {
+    multi: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    single: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    partial: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    text: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+  };
+  const imageIds = {
+    a: 'e1111111-1111-4111-8111-111111111111',
+    b: 'e2222222-2222-4222-8222-222222222222',
+    c: 'e3333333-3333-4333-8333-333333333333',
+    d: 'e4444444-4444-4444-8444-444444444444',
+    e: 'e5555555-5555-4555-8555-555555555555',
+    f: 'e6666666-6666-4666-8666-666666666666',
+  };
+  const image = (id, width = 640, height = 480) => ({
+    url: `/api/v1/feed/images/${id}`, width, height, mimeType: 'image/png',
+  });
+  const multiPost = {
+    id: ids.multi, author, body: 'Gallery post', createdAt: '2026-12-10T10:00:00Z', editedAt: null,
+    commentCount: 0, reactions: [], mine: false,
+    image: image(imageIds.a, 800, 600),
+    images: [image(imageIds.a, 800, 600), image(imageIds.b, 600, 800), image(imageIds.c, 640, 640)],
+  };
+  const singlePost = {
+    id: ids.single, author, body: 'Legacy single photo', createdAt: '2026-12-10T09:00:00Z', editedAt: null,
+    commentCount: 0, reactions: [], mine: false,
+    image: image(imageIds.d, 1200, 900),
+  };
+  const partialPost = {
+    id: ids.partial, author, body: 'One photo fails', createdAt: '2026-12-10T08:00:00Z', editedAt: null,
+    commentCount: 0, reactions: [], mine: false,
+    image: image(imageIds.e),
+    images: [image(imageIds.e), image(imageIds.f)],
+  };
+  const textPost = {
+    id: ids.text, author, body: 'Text only', createdAt: '2026-12-10T07:00:00Z', editedAt: null,
+    commentCount: 0, reactions: [], mine: false,
+  };
+  let items = [multiPost, singlePost, partialPost, textPost];
+  const imageFetches = [];
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: author, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items, nextCursor: null });
+      }
+      const imageMatch = /^\/api\/social\/v1\/images\/([0-9a-f-]+)$/.exec(url);
+      if (imageMatch) {
+        imageFetches.push(imageMatch[1]);
+        if (imageMatch[1] === imageIds.f) {
+          return jsonRes(500, { error: { code: 'IMAGE_FAIL' } });
+        }
+        return new Response('pngbytes', { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes')
+          || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await signInHarness(h);
+  const feedList = h.doc.getElementById('feed-list');
+  assert.equal(feedList.children.length, 4);
+
+  // Multi-photo post: all post.images render as an accessible button grid.
+  const multiCard = h.doc.getElementById(`post-${ids.multi}`);
+  const grid = multiCard.querySelector('.post-image-grid');
+  assert.ok(grid, 'multi-photo post renders a photo grid');
+  assert.equal(grid.getAttribute('role'), 'group');
+  assert.equal(grid.getAttribute('aria-label'), 'Post photos (3)');
+  assert.equal(grid.dataset.photoCount, '3');
+  const tiles = grid.querySelectorAll('.post-image-tile');
+  assert.equal(tiles.length, 3);
+  tiles.forEach((tile, index) => {
+    assert.equal(tile.tagName, 'BUTTON');
+    assert.equal(tile.disabled, false);
+    assert.equal(tile.getAttribute('aria-label'), `View photo ${index + 1} of 3`);
+    assert.equal(tile.getAttribute('aria-haspopup'), 'dialog');
+    const img = tile.querySelector('img.post-image');
+    assert.ok(img);
+    assert.match(img.src, /^blob:test-/);
+    assert.equal(img.alt, `Post photo ${index + 1} of 3`);
+  });
+  assert.equal(imageFetches.filter((id) => [imageIds.a, imageIds.b, imageIds.c].includes(id)).length, 3);
+
+  // Older single-image payload still uses the original non-gallery path.
+  const singleCard = h.doc.getElementById(`post-${ids.single}`);
+  assert.equal(singleCard.querySelector('.post-image-grid'), null);
+  assert.equal(singleCard.querySelector('.post-image-wrap').classList.contains('post-image-set'), false);
+  const singleTrigger = singleCard.querySelector('button.post-image-trigger');
+  assert.ok(singleTrigger && singleTrigger.querySelector('img.post-image'));
+  assert.equal(singleTrigger.getAttribute('aria-label'), 'View photo');
+  assert.equal(singleTrigger.querySelector('img.post-image').alt, 'Post image');
+
+  // A failed gallery photo degrades per tile without hiding the healthy ones.
+  const partialCard = h.doc.getElementById(`post-${ids.partial}`);
+  const partialTiles = partialCard.querySelectorAll('.post-image-tile');
+  assert.equal(partialTiles.length, 2);
+  assert.equal(partialTiles[0].disabled, false);
+  assert.ok(partialTiles[0].querySelector('img.post-image'));
+  assert.equal(partialTiles[1].disabled, true);
+  assert.equal(partialTiles[1].classList.contains('is-error'), true);
+  assert.equal(partialTiles[1].textContent, 'Could not load the image.');
+  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Post photo 2 of 2, Could not load the image.');
+
+  // Each gallery tile opens the lightbox with its own image and restores focus.
+  const tileThree = tiles[2];
+  tileThree.click();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const lightbox = h.doc.getElementById('media-lightbox');
+  assert.equal(lightbox.open, true);
+  assert.equal(h.doc.getElementById('media-lightbox-img').src, tileThree.querySelector('img.post-image').src);
+  assert.equal(h.doc.getElementById('media-lightbox-caption').textContent, 'Gallery post');
+  h.doc.getElementById('media-lightbox-close').click();
+  assert.equal(lightbox.open, false);
+  assert.equal(h.doc.activeElement, tileThree);
+
+  // Refresh preserves loaded gallery tiles and does not refetch blobs.
+  const fetchesBeforeRefresh = imageFetches.length;
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  assert.equal(h.doc.getElementById(`post-${ids.multi}`), multiCard, 'refresh reuses the same post card');
+  assert.equal(h.doc.getElementById(`post-${ids.multi}`).querySelectorAll('.post-image-tile')[2], tileThree,
+    'loaded gallery tiles survive feed reconciliation');
+  assert.equal(imageFetches.length, fetchesBeforeRefresh, 'loaded gallery images are not refetched on refresh');
+
+  // The Photos filter matches multi-photo posts as well as single-image ones.
+  h.doc.getElementById('feed-filter-photos').click();
+  await flush();
+  assert.deepEqual(
+    Array.from(feedList.children).map((node) => node.dataset.postId),
+    [ids.multi, ids.single, ids.partial],
+  );
+  h.doc.getElementById('feed-filter-all').click();
+  await flush();
+
+  // Removing the post revokes every blob URL in its gallery.
+  const multiBlobUrls = tiles.map((tile) => tile.querySelector('img.post-image').src);
+  items = items.filter((post) => post.id !== ids.multi);
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  assert.equal(h.doc.getElementById(`post-${ids.multi}`), null);
+  assert.equal(multiBlobUrls.every((url) => h.revokedUrls.includes(url)), true,
+    'pruneMedia revokes all gallery photo object URLs');
+});
+
+test('feed reaction picker uses the aligned Android/chat emoji set, renders removable legacy fire reactions, and switching replaces the previous emoji', async () => {
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Me' };
+  const postId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let reactions = [{ emoji: '🔥', count: 2, mine: true }];
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, {
+          items: [{
+            id: postId, author: user, body: 'Legacy reaction post', image: null,
+            createdAt: '2026-12-10T10:00:00Z', editedAt: null, commentCount: 0,
+            reactions, mine: true,
+          }],
+          nextCursor: null,
+        });
+      }
+      const reactionMatch = /^\/api\/social\/v1\/posts\/[^/]+\/reactions\/(.+)$/.exec(url);
+      if (reactionMatch) {
+        if (url.endsWith('?limit=20')) return jsonRes(200, { items: [user], nextCursor: null });
+        const emoji = decodeURIComponent(reactionMatch[1]);
+        if (init.method === 'DELETE') {
+          reactions = reactions.filter((reaction) => reaction.emoji !== emoji);
+        } else {
+          // The server holds at most one reaction per user per post: PUT
+          // replaces the caller's previous emoji instead of adding another.
+          reactions = [{ emoji, count: 1, mine: true }];
+        }
+        return jsonRes(200, { reactions });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes')
+          || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await signInHarness(h);
+  const card = h.doc.getElementById(`post-${postId}`);
+
+  // Legacy 🔥 summary renders from existing data and can be removed.
+  const legacyPill = card.querySelector('.reaction-pill[data-emoji="🔥"]');
+  assert.ok(legacyPill, 'legacy fire reaction still renders');
+  assert.equal(legacyPill.textContent, '🔥 2');
+  assert.equal(legacyPill.classList.contains('active'), true);
+  assert.equal(legacyPill.getAttribute('aria-haspopup'), 'dialog');
+  assert.equal(legacyPill.getAttribute('aria-label'), '🔥 2, People who reacted with 🔥');
+  legacyPill.click();
+  await flush();
+  assert.equal(h.doc.getElementById('reaction-people').open, true);
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="🔥"]'), legacyPill);
+  h.doc.getElementById('reaction-people-close').click();
+  const removeFire = card.querySelector('[data-action="like"]');
+  assert.equal(removeFire.getAttribute('aria-pressed'), 'true');
+  assert.equal(removeFire.dataset.emoji, '🔥');
+  removeFire.click();
+  await flush();
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="🔥"]'), null, 'legacy fire reaction is removable');
+  assert.ok(h.requests.some((request) => request.url
+    === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}`
+    && request.init.method === 'DELETE'));
+
+  // The picker offers exactly the aligned Android/chat set (🙏 replaces 🔥).
+  const like = card.querySelector('[data-action="like"]');
+  like.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  const tray = card.querySelector('.reaction-picker-tray');
+  assert.equal(tray.hidden, false);
+  const options = tray.querySelectorAll('.reaction-emoji-option');
+  assert.deepEqual(options.map((option) => option.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
+  assert.deepEqual(options.map((option) => option.textContent), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
+  assert.equal(card.querySelector('.reaction-emoji-option[data-emoji="🔥"]'), null);
+  options[5].click();
+  await flush();
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="🙏"]')?.textContent, '🙏 1');
+  assert.equal(tray.hidden, true);
+  assert.ok(h.requests.some((request) => request.url
+    === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🙏')}`
+    && request.init.method === 'PUT'));
+
+  // Switching to another emoji replaces 🙏: only the new emoji stays active,
+  // and the old pill disappears from the card.
+  const likeForSwitch = card.querySelector('[data-action="like"]');
+  likeForSwitch.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  const switchTray = card.querySelector('.reaction-picker-tray');
+  assert.equal(switchTray.hidden, false);
+  const switchOptions = switchTray.querySelectorAll('.reaction-emoji-option');
+  assert.deepEqual(switchOptions.map((option) => option.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
+  switchOptions[1].click();
+  await flush();
+  const activePills = Array.from(card.querySelectorAll('.reaction-pill'))
+    .filter((pill) => pill.classList.contains('active'));
+  assert.equal(activePills.length, 1, 'only one reaction may be active for the caller');
+  assert.equal(activePills[0].dataset.emoji, '❤️');
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="🙏"]'), null);
+  assert.ok(h.requests.some((request) => request.url
+    === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('❤️')}`
+    && request.init.method === 'PUT'));
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="🔥"]'), null);
+});
+
+test('photo Notes render authenticated backgrounds on rail and detail cards, and the composer offers CLOSE_FRIENDS', async () => {
+  const me = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Me' };
+  const serverNow = '2026-12-16T08:00:00Z';
+  const expiresAt = '2026-12-16T09:00:00Z';
+  const ids = {
+    own: '10000000-0000-4000-8000-000000000001',
+    peerPhoto: '10000000-0000-4000-8000-000000000002',
+    peerText: '10000000-0000-4000-8000-000000000003',
+    peerBroken: '10000000-0000-4000-8000-000000000004',
+  };
+  const reportVersion = 'c1b21033-0942-4509-aded-231123db8adb';
+  let ownRevision = 7;
+  let ownText = 'My photo note';
+  let savedBody = null;
+  const snapshot = () => ({
+    serverNow,
+    own: {
+      id: ids.own, authorId: me.id, displayName: 'Me', text: ownText, expiresAt,
+      audience: 'CLOSE_FRIENDS', revision: ownRevision, canReply: false,
+      imageUrl: `/api/v1/notes/${ids.own}/image?v=${ownRevision}`,
+    },
+    notes: [
+      {
+        id: ids.peerPhoto, authorId: '22222222-2222-4222-8222-222222222222', displayName: 'Lan',
+        text: 'Photo from Lan', expiresAt, canReply: true, reportVersion,
+        imageUrl: `/api/v1/notes/${ids.peerPhoto}/image?v=3`,
+      },
+      {
+        id: ids.peerText, authorId: '33333333-3333-4333-8333-333333333333', displayName: 'Minh',
+        text: 'Text only from Minh', expiresAt, canReply: true, reportVersion,
+      },
+      {
+        id: ids.peerBroken, authorId: '44444444-4444-4444-8444-444444444444', displayName: 'Dung',
+        text: 'Broken photo from Dung', expiresAt, canReply: true, reportVersion,
+        imageUrl: `/api/v1/notes/${ids.peerBroken}/image?v=2`,
+      },
+    ],
+  });
+  const photoRequests = [];
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url === '/api/social/v1/notes') {
+        return jsonRes(200, snapshot());
+      }
+      if (url === '/api/social/v1/notes/me' && init.method === 'PUT') {
+        savedBody = JSON.parse(init.body);
+        ownText = savedBody.text;
+        ownRevision += 1;
+        return jsonRes(200, snapshot().own);
+      }
+      const imageMatch = /^\/api\/social\/v1\/notes\/([0-9a-f-]+)\/image\?v=(\d+)$/.exec(url);
+      if (imageMatch) {
+        photoRequests.push({ id: imageMatch[1] });
+        if (imageMatch[1] === ids.peerBroken) {
+          return jsonRes(500, { error: { code: 'NOTE_IMAGE_FAIL' } });
+        }
+        return new Response('pngbytes', { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      if (url === '/api/social/v1/session/logout') {
+        return new Response(null, { status: 204 });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [], nextCursor: null });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await signInHarness(h);
+  assert.equal(h.doc.getElementById('notes-panel').hidden, false);
+  const list = h.doc.getElementById('notes-list');
+  assert.equal(list.children.length, 4);
+  const cardFor = (id) => Array.from(list.children).find((node) => node.dataset.noteId === id);
+
+  // Own photo note: background image, audience/lifetime metadata and text.
+  const ownCard = cardFor(ids.own);
+  assert.ok(ownCard.classList.contains('note-card-own'));
+  assert.equal(ownCard.classList.contains('has-photo'), true);
+  const ownPhoto = ownCard.querySelector('.note-photo-layer img.note-photo');
+  assert.ok(ownPhoto && ownPhoto.src.startsWith('blob:test-'));
+  assert.equal(ownPhoto.alt, '');
+  assert.equal(ownCard.querySelector('.note-meta').textContent, 'Close friends · 1h left');
+  assert.equal(ownCard.querySelector('.note-body').textContent, 'My photo note');
+
+  // Peer photo note: background renders while text and reply affordance stay.
+  const peerCard = cardFor(ids.peerPhoto);
+  assert.equal(peerCard.classList.contains('has-photo'), true);
+  assert.ok(peerCard.querySelector('.note-photo-layer img.note-photo').src.startsWith('blob:test-'));
+  assert.equal(peerCard.querySelector('.note-body').textContent, 'Photo from Lan');
+  assert.equal(peerCard.querySelector('.sr-only').textContent, 'Reply privately to Lan');
+
+  // Text-only note stays unchanged; a failed photo falls back to text.
+  const textCard = cardFor(ids.peerText);
+  assert.equal(textCard.classList.contains('has-photo'), false);
+  assert.equal(textCard.querySelector('.note-photo-layer'), null);
+  assert.equal(textCard.querySelector('.note-body').textContent, 'Text only from Minh');
+  const brokenCard = cardFor(ids.peerBroken);
+  assert.equal(brokenCard.classList.contains('has-photo'), false);
+  assert.equal(brokenCard.querySelector('.note-photo-layer'), null);
+  assert.equal(brokenCard.querySelector('.note-body').textContent, 'Broken photo from Dung');
+  assert.deepEqual(photoRequests.map((request) => request.id).sort(), [ids.own, ids.peerPhoto, ids.peerBroken].sort());
+
+  // Detail/reply card shows the same photo background and the note text.
+  peerCard.click();
+  assert.equal(h.doc.getElementById('note-dialog').open, true);
+  const quote = h.doc.getElementById('note-quote');
+  assert.equal(quote.hidden, false);
+  assert.equal(quote.classList.contains('has-photo'), true);
+  assert.equal(quote.textContent, 'Photo from Lan');
+  assert.ok(quote.querySelector('.note-quote-text'));
+  assert.ok(quote.querySelector('.note-photo-layer img.note-photo').src.startsWith('blob:test-'));
+  assert.equal(h.doc.activeElement, h.doc.getElementById('note-input'));
+  h.doc.getElementById('note-cancel').click();
+  assert.equal(h.doc.getElementById('note-dialog').open, false);
+  assert.equal(quote.classList.contains('has-photo'), false);
+  assert.equal(quote.textContent, '');
+
+  // Text-only detail keeps the original plain quote block.
+  textCard.click();
+  assert.equal(quote.hidden, false);
+  assert.equal(quote.classList.contains('has-photo'), false);
+  assert.equal(quote.querySelector('.note-photo-layer'), null);
+  assert.equal(quote.textContent, 'Text only from Minh');
+  h.doc.getElementById('note-cancel').click();
+
+  // Composer exposes Close friends and preserves an existing CLOSE_FRIENDS note on edit.
+  ownCard.click();
+  assert.equal(h.doc.getElementById('note-dialog').open, true);
+  const audience = h.doc.getElementById('note-audience');
+  assert.equal(audience.value, 'CLOSE_FRIENDS');
+  assert.deepEqual(
+    audience.querySelectorAll('option').map((option) => option.textContent),
+    ['Everyone', 'Friends', 'Close friends'],
+  );
+  assert.equal(h.doc.getElementById('note-audience-hint').textContent,
+    'People you marked as close friends in the NexaChat app.');
+  assert.equal(h.doc.getElementById('note-submit').disabled, false);
+  const input = h.doc.getElementById('note-input');
+  input.value = 'Updated photo note';
+  input.dispatchEvent({ type: 'input' });
+  h.doc.getElementById('note-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.deepEqual(savedBody, {
+    noteId: ids.own, expectedRevision: 7, text: 'Updated photo note', audience: 'CLOSE_FRIENDS',
+  });
+  assert.equal(h.doc.getElementById('notes-status').textContent, 'Note saved.');
+  assert.equal(cardFor(ids.own).querySelector('.note-body').textContent, 'Updated photo note');
+
+  // Signing out revokes every cached note photo object URL.
+  const noteBlobUrls = Array.from(list.querySelectorAll('img.note-photo')).map((img) => img.src);
+  assert.ok(noteBlobUrls.length >= 2);
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  assert.equal(h.doc.getElementById('notes-list').children.length, 0);
+  assert.equal(noteBlobUrls.every((url) => h.revokedUrls.includes(url)), true);
 });
 
 test('tab visibilitychange does not re-apply language/surface DOM when config is unchanged', async () => {

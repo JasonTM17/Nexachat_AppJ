@@ -1,26 +1,44 @@
 export function bindChatControls({
   state, win, els, history, threadLoads, inbox, callController, setActiveMobileView,
-  clearActivePresence, renderInbox, refreshInbox, loadThreadMessages,
+  loadArchivedConversations, archive, clearActivePresence, renderInbox, refreshInbox, loadThreadMessages,
 }) {
   const { nextBeforeSeqByConv, messagesByConv } = history;
   const { focusInbox } = inbox;
 
-  // Wire DOM event listeners.
-  els.filterAll?.addEventListener('click', () => {
-    state.filterMode = 'all';
+  function setFilterMode(mode) {
+    state.filterMode = ['all', 'unread', 'archived', 'groups'].includes(mode) ? mode : 'all';
+    if (state.filterMode === 'archived' && !state.archivedConversationsLoaded && !state.archivedConversationsLoading
+        && state.enabled && state.account) {
+      void loadArchivedConversations();
+      return;
+    }
     renderInbox();
+  }
+
+  els.filterAll?.addEventListener('click', () => {
+    setFilterMode('all');
   });
   els.filterUnread?.addEventListener('click', () => {
-    state.filterMode = 'unread';
-    renderInbox();
+    setFilterMode('unread');
   });
+  els.filterArchived?.addEventListener('click', () => {
+    setFilterMode('archived');
+  });
+  els.filterGroups?.addEventListener('click', () => {
+    setFilterMode('groups');
+  });
+  els.archiveBtn?.addEventListener('click', () => void archive.toggleArchiveConversation(state.activeConversationId));
   els.searchInput?.addEventListener('input', () => {
     state.searchTerm = els.searchInput.value || '';
     renderInbox();
   });
   els.inboxRetry?.addEventListener('click', () => {
     els.searchInput?.focus?.();
-    void refreshInbox();
+    if (state.filterMode === 'archived' && state.archivedConversationsFailed && !state.inboxLoadFailed) {
+      void loadArchivedConversations({ force: true });
+    } else {
+      void refreshInbox();
+    }
   });
   els.backBtn?.addEventListener('click', () => {
     state.threadSelection += 1;

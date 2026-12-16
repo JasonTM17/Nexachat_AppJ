@@ -32,4 +32,5 @@
     <string name="streak_reminders_blocked">Reminders are blocked on this device. Allow notifications for NexaChat and the Reminders channel.</string>
     <string name="streak_reminders_settings">Open notification settings</string>
     <string name="streak_reminders_fetch_failed">Couldn’t load reminder settings.</string>
+    <string name="streak_reminders_loading">Loading streak reminder settings</string>
 </resources>

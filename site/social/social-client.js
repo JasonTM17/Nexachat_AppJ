@@ -466,6 +466,33 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     });
   }
 
+  async function listConversationPins(conversationId) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    return request(`/chat/conversations/${conv}/pins`, { method: 'GET' });
+  }
+
+  async function pinConversationMessage(conversationId, messageId) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const msg = safeSegment(messageId, 'messageId');
+    return request(`/chat/conversations/${conv}/pins`, {
+      method: 'POST',
+      body: { messageId: msg },
+    });
+  }
+
+  async function unpinConversationMessage(conversationId, messageId) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const msg = safeSegment(messageId, 'messageId');
+    return request(`/chat/conversations/${conv}/pins/${msg}`, { method: 'DELETE' });
+  }
+
+  async function setConversationArchived(conversationId, archived) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    return request(`/chat/conversations/${conv}/archive`, {
+      method: archived ? 'PUT' : 'DELETE',
+    });
+  }
+
   async function askConversation(conversationId, question, { signal } = {}) {
     const conv = safeSegment(conversationId, 'conversationId');
     const text = typeof question === 'string' ? question.trim() : '';
@@ -906,6 +933,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     createGroupConversation,
     getFriendOverview,
     changeFriendship,
+    listConversationPins,
+    pinConversationMessage,
+    unpinConversationMessage,
+    setConversationArchived,
     askConversation,
     listMessages,
     sendMessage,

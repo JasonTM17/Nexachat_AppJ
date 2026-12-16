@@ -151,7 +151,17 @@ class NotesFixture:
                 assert draft["expectedRevision"] == self.note["revision"]
                 self.note["revision"] += 1
             self.note.update(text=draft["text"], audience=draft["audience"])
+            if self.note.get("imageUrl"):
+                self.note["imageUrl"] = f"/api/v1/notes/{self.note['id']}/image?v={self.note['revision']}"
             self.fulfill(route, self.snapshot(actor)["own"])
+            return
+        if (request.method == "GET" and self.note
+                and suffix == f"/notes/{self.note['id']}/image"):
+            allowed = actor == "owner" or self.visible(actor, datetime.now(timezone.utc))
+            if not self.note.get("imageUrl") or not allowed:
+                self.fulfill(route, {"error": {"code": "NOTE_UNAVAILABLE"}}, 404)
+            else:
+                route.fulfill(path=str(SITE / "assets/chat-dark.webp"), content_type="image/webp")
             return
         if suffix.endswith("/reply"):
             draft = request.post_data_json
@@ -230,7 +240,7 @@ def main():
         note_input = editor.get_by_label("Nội dung ghi chú")
         expect(note_input).to_be_focused()
         expect(editor.locator("#note-audience")).to_have_value("FRIENDS")
-        expect(editor.locator("#note-audience option")).to_have_text(["Mọi người", "Bạn bè"])
+        expect(editor.locator("#note-audience option")).to_have_text(["Mọi người", "Bạn bè", "Bạn thân"])
         expect(editor.locator("#note-audience-hint")).to_contain_text("danh bạ")
         note_input.fill("một\ndòng")
         expect(editor.locator("#note-submit")).to_be_disabled()
@@ -361,9 +371,36 @@ def main():
             owner.locator("#refresh-button").click()
         expect(owner.locator(".note-meta")).to_contain_text("Bạn thân")
         owner.locator("#notes-compose").click()
-        expect(owner.locator("#note-audience")).to_have_value("")
-        expect(owner.locator("#note-submit")).to_be_disabled()
-        expect(owner.locator("#note-audience-hint")).to_contain_text("vẫn dành cho Bạn thân")
+        expect(owner.locator("#note-audience")).to_have_value("CLOSE_FRIENDS")
+        expect(owner.locator("#note-audience-hint")).to_contain_text("ứng dụng NexaChat")
+        expect(owner.locator("#note-submit")).to_be_enabled()
+        owner.keyboard.press("Escape")
+        expect(owner.locator("#note-dialog")).to_be_hidden()
+
+        # Photo note: authenticated rail background and peer detail card.
+        fixture.note["imageUrl"] = f"/api/v1/notes/{fixture.note['id']}/image?v={fixture.note['revision']}"
+        with owner.expect_response(lambda reply: urlsplit(reply.url).path == API + "/notes"):
+            owner.locator("#refresh-button").click()
+        owner.locator("#notes-list .note-card-own.has-photo").scroll_into_view_if_needed()
+        expect(owner.locator("#notes-list .note-card-own.has-photo img.note-photo")).to_have_attribute(
+            "src", re.compile(r"^blob:")
+        )
+        fixture.close_short_expiry = False
+        close.locator("#refresh-button").click()
+        peer_photo = close.locator("#notes-list .note-card.has-photo")
+        expect(peer_photo).to_have_count(1)
+        peer_photo.scroll_into_view_if_needed()
+        expect(peer_photo.locator("img.note-photo")).to_have_attribute("src", re.compile(r"^blob:"))
+        peer_photo.click()
+        expect(close.locator("#note-quote.has-photo img.note-photo")).to_have_attribute(
+            "src", re.compile(r"^blob:")
+        )
+        expect(close.locator("#note-quote")).to_contain_text(PRIVATE_NOTE)
+        close.keyboard.press("Escape")
+        expect(close.locator("#note-dialog")).to_be_hidden()
+
+        owner.locator("#notes-compose").click()
+        expect(owner.locator("#note-audience")).to_have_value("CLOSE_FRIENDS")
         owner.once("dialog", lambda dialog: dialog.accept())
         owner.locator("#note-remove").click()
         expect(owner.locator("#notes-list button")).to_have_count(0)
@@ -379,7 +416,8 @@ def main():
         "status": "PASS", "engine": "Chromium", "channel": args.channel, "widths": [320, 1366],
         "themes": ["light", "dark"], "locales": ["vi", "en"], "actors": list(NAME),
         "asserted": ["same-origin authenticated load and retry", "80 graphemes and one line",
-                     "everyone and friends", "legacy audience requires an explicit edit", "preserved edit expiry", "stale reply denial",
+                     "everyone, friends and close friends", "close-friends audience preserved in composer",
+                     "photo note rail and detail backgrounds", "preserved edit expiry", "stale reply denial",
                      "keyboard and focus restoration", "same UUID retry", "timer expiry",
                      "foreground refresh", "session teardown", "remove and disabled gate"],
     }

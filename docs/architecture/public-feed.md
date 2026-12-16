@@ -154,10 +154,13 @@ flowchart TB
 Per-user rate limits (`RATE_LIMITED` 429 with `Retry-After`): posts 3 per
 minute and 30 per day, comments 10 per minute and 200 per day, image uploads
 10 per minute and 100 per day (plus the 20-unbound cap above), reactions
-60 per minute. A user may place at most 8 distinct emojis on one post;
-re-adding one already placed is a no-op. Reporting feeds the shared abuse
-pipeline (20/hour per user) with OPEN-report dedupe — a second report on the
-same target returns `200` with the existing row.
+60 per minute. A user may hold at most one reaction on a post: re-adding the
+same emoji is a no-op, while selecting a different emoji replaces the previous
+one (its count is decremented / the row removed). V67 collapses legacy
+multi-reaction rows to the newest one per `(post_id, user_id)` and enforces a
+unique constraint on that pair. Reporting feeds the shared abuse pipeline
+(20/hour per user) with OPEN-report dedupe — a second report on the same target
+returns `200` with the existing row.
 
 ## Privacy
 

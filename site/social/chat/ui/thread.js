@@ -1,18 +1,22 @@
 import { assessSafety } from '../domain/safety.js';
 import { parseShared, isStructuredWireToken } from '../../social-location.js';
-import { safeTimestampMs, isEncryptedConversation, isEncryptedMessage, normalizeReactions } from '../domain/messages.js';
+import { messageTimeline, createMessageTimeDisclosure } from './message-time.js';
+import { isEncryptedConversation, isEncryptedMessage, normalizeReactions } from '../domain/messages.js';
 import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } from '../domain/attachments.js';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 export function createThreadView({
+  pins,
   doc, els, tr, el, getState, presenter, history, media, threadLoads, failedHistory,
   readReceiptByConv, deliveredReceiptByConv, submitting, openConversation,
   startReply, startEdit, toggleReaction, recallMessage,
 }) {
+  const { canPinInConversation, isMessagePinned, pinningMessageIds, togglePinMessage } = pins;
   const { humanizeSharedText, formatCallSystemText } = presenter;
   const { messagesByConv, hasOlderByConv } = history;
   const { buildAttachmentView, buildLocationView } = media;
+  const disclosure = createMessageTimeDisclosure({ doc, el });
   let paintedMessages = null;
   const renderedThreads = new Set();
   let openOptionsMessageId = null;
@@ -89,6 +93,7 @@ export function createThreadView({
   }
 
   function renderMessages({ preserveScroll = false, incoming = false } = {}) {
+    pins.renderPinnedBanner();
     const { activeConversationId, account, lang, conv } = getState();
     if (!els.messagesList || !activeConversationId) return;
     const msgs = messagesByConv.get(activeConversationId) || [];
@@ -113,7 +118,10 @@ export function createThreadView({
     const firstPaint = !renderedThreads.has(activeConversationId);
     renderedThreads.add(activeConversationId);
 
-    if (!appendOnly) media.beginRender();
+    if (!appendOnly) {
+      disclosure.close();
+      media.beginRender();
+    }
     const nodes = [];
     if (failedHistory.has(activeConversationId)) {
       const convId = activeConversationId;
@@ -139,22 +147,13 @@ export function createThreadView({
     const convReadSeq = Math.max(readReceiptByConv.get(activeConversationId) || 0);
     const convDeliveredSeq = Math.max(deliveredReceiptByConv.get(activeConversationId) || 0);
     const composingLocked = submitting.has(activeConversationId);
-    const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
-    const dayFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
-    const timeFormat = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
-    const lastTimestamp = appendOnly && safeTimestampMs(msgs[offset - 1]?.createdAt);
-    let previousDay = lastTimestamp ? dayFormat.format(lastTimestamp) : '';
+    const start = appendOnly ? offset : 0;
+    const timestampFor = messageTimeline(lang, msgs, start, el);
 
-    for (let index = appendOnly ? offset : 0; index < msgs.length; index++) {
-      const msg = msgs[index];
-      const timestamp = safeTimestampMs(msg.createdAt);
-      if (timestamp) {
-        const day = dayFormat.format(timestamp);
-        if (day !== previousDay) {
-          nodes.push(el('div', 'chat-day', day));
-          previousDay = day;
-        }
-      }
+    for (let i = start; i < msgs.length; i++) {
+      const msg = msgs[i];
+      const stamp = timestampFor(msg);
+      if (stamp.marker) nodes.push(stamp.marker);
       if (msg.type === 'SYSTEM') {
         const sysRow = el('div', 'chat-msg-system', formatCallSystemText(msg.content || ''));
         sysRow.dataset.messageId = msg.id;
@@ -166,16 +165,12 @@ export function createThreadView({
       const row = el('article', `chat-msg-row ${own ? 'is-own' : 'is-peer'}`);
       row.dataset.messageId = msg.id;
 
-      // Derive the join from history so a live append need not rebuild earlier media.
-      const previous = msgs[index - 1];
-      const previousTime = safeTimestampMs(previous?.createdAt);
-      const joined = Boolean(msg.senderId && msg.senderId === previous?.senderId
-        && previous.type !== 'SYSTEM' && !msg.replyTo && previousTime && timestamp
-        && timestamp >= previousTime && timestamp - previousTime < 5 * 60_000
-        && dayFormat.format(timestamp) === dayFormat.format(previousTime));
-      if (joined) row.classList.add('is-continuation');
+      const previous = msgs[i - 1];
+      const follows = stamp.adjacent && !stamp.marker && !msg.replyTo && msg.senderId && msg.senderId === previous?.senderId
+        && previous.type !== 'SYSTEM';
+      if (follows) row.classList.add('is-continuation');
 
-      if (!joined && !own && conv?.type === 'GROUP') {
+      if (!own && !follows && conv?.type === 'GROUP') {
         row.append(el('span', 'chat-msg-sender', msg.senderDisplayName || tr('memberFallback')));
       }
 
@@ -250,16 +245,7 @@ export function createThreadView({
       }
 
       const meta = el('div', 'chat-msg-meta');
-      if (timestamp) {
-        const time = el('time', 'chat-msg-time', timeFormat.format(timestamp));
-        time.dateTime = new Date(timestamp).toISOString();
-        meta.append(time);
-        bubble.title = time.textContent;
-        bubble.addEventListener('click', (event) => {
-          if (event.target?.closest?.('button, a, audio, video, img, input')) return;
-          row.classList.toggle('show-time');
-        });
-      }
+      const time = disclosure.bind(bubble, meta, stamp);
       if (msg.editedAt && !msg.deletedAt) {
         meta.append(el('span', 'chat-msg-edited', tr('editedTag')));
       }
@@ -298,6 +284,9 @@ export function createThreadView({
         options.append(trigger, actions);
         options.addEventListener('toggle', () => {
           if (!options.isConnected) return;
+          // Media controls keep their own click behavior. The menu is an
+          // alternative way to see the time for a photo or voice message.
+          if (time && !bubble.hasAttribute('aria-expanded')) time.hidden = !options.open;
           if (!options.open) {
             if (openOptionsMessageId === msg.id) openOptionsMessageId = null;
             if (openReactionMessageId === msg.id) {
@@ -353,6 +342,21 @@ export function createThreadView({
           }
         });
         actions.append(reactBtn);
+
+        if (canPinInConversation(conv)) {
+          const pinned = isMessagePinned(activeConversationId, msg.id);
+          const pinBtn = el('button', 'chat-msg-action', tr(pinned ? 'unpinAction' : 'pinAction'));
+          pinBtn.type = 'button';
+          pinBtn.dataset.pinActionFor = msg.id;
+          pinBtn.disabled = pinningMessageIds.has(msg.id);
+          pinBtn.addEventListener('click', () => {
+            openOptionsMessageId = null;
+            openReactionMessageId = null;
+            options.open = false;
+            void togglePinMessage(msg);
+          });
+          actions.append(pinBtn);
+        }
 
         if (own && msg.type === 'TEXT' && !isEncryptedMessage(msg) && !isStructuredWireToken(msg.content)) {
           const editBtn = el('button', 'chat-msg-action', tr('editAction'));
@@ -434,6 +438,7 @@ export function createThreadView({
   }
 
   function clear() {
+    disclosure.close();
     closeReaction();
     renderedThreads.clear();
     paintedMessages = null;

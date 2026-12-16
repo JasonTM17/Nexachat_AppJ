@@ -1,7 +1,14 @@
 package com.nexachat.feature.inbox;
 
 import android.content.Context;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
 import com.nexachat.data.ConversationSummary;
@@ -50,6 +57,43 @@ public final class ConversationPreferenceMenu {
 
     private ConversationPreferenceMenu() {}
 
+    /**
+     * One row of the long-press conversation menu. {@code action == null} marks a
+     * non-clickable section heading, rendered as its own list view type so the
+     * list view cannot recycle it into a tappable action row.
+     */
+    static final class MenuRow {
+        @Nullable private final Integer action;
+        @NonNull private final CharSequence label;
+
+        private MenuRow(@Nullable Integer action, @NonNull CharSequence label) {
+            this.action = action;
+            this.label = label;
+        }
+
+        static MenuRow header(@NonNull CharSequence label) {
+            return new MenuRow(null, label);
+        }
+
+        static MenuRow action(int action, @NonNull CharSequence label) {
+            return new MenuRow(action, label);
+        }
+
+        boolean isHeader() {
+            return action == null;
+        }
+
+        @Nullable
+        Integer getAction() {
+            return action;
+        }
+
+        @NonNull
+        CharSequence getLabel() {
+            return label;
+        }
+    }
+
     /** Inbox long-press: pin/unpin, mute presets (or unmute) plus archive/unarchive. */
     @NonNull
     public static androidx.appcompat.app.AlertDialog showInboxActions(
@@ -66,39 +110,18 @@ public final class ConversationPreferenceMenu {
             @NonNull ConversationSummary conversation,
             @NonNull Listener listener,
             @androidx.annotation.Nullable Runnable manageLabels) {
-        boolean pinned = conversation.isPinned();
-        List<CharSequence> labels = new ArrayList<>();
-        List<Integer> actions = new ArrayList<>();
-        labels.add(context.getString(pinned
-                ? R.string.action_unpin_conversation
-                : R.string.action_pin_conversation));
-        actions.add(pinned ? ACTION_UNPIN : ACTION_PIN);
-        boolean unread = conversation.getUnreadCount() > 0;
-        labels.add(context.getString(unread
-                ? R.string.action_mark_read
-                : R.string.action_mark_unread));
-        actions.add(unread ? ACTION_MARK_READ : ACTION_MARK_UNREAD);
-
-        boolean muted = conversation.isMutedAt(System.currentTimeMillis());
-        addMuteItems(context, muted, labels, actions);
-        boolean archived = conversation.isArchived();
-        labels.add(context.getString(archived
-                ? R.string.conversation_unarchive
-                : R.string.conversation_archive));
-        actions.add(archived ? ACTION_UNARCHIVE : ACTION_ARCHIVE);
-        labels.add(context.getString(conversation.isAiOptOut()
-                ? R.string.conversation_ai_opt_in_title
-                : R.string.conversation_ai_opt_out_title));
-        actions.add(ACTION_AI_OPT_OUT);
-        if (manageLabels != null) {
-            labels.add(context.getString(R.string.label_assign_menu));
-            actions.add(ACTION_MANAGE_LABELS);
-        }
-
+        List<MenuRow> rows = buildInboxMenuRows(context, conversation, manageLabels != null);
         return new MaterialAlertDialogBuilder(context)
                 .setTitle(ConversationPreviewHelper.displayTitle(context, conversation))
-                .setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> {
-                    int action = actions.get(which);
+                .setAdapter(new MenuAdapter(context, rows), (dialog, which) -> {
+                    if (which < 0 || which >= rows.size()) {
+                        return;
+                    }
+                    Integer action = rows.get(which).getAction();
+                    if (action == null) {
+                        // Section heading: not a choice, even if a device delivers the tap.
+                        return;
+                    }
                     if (action == ACTION_MANAGE_LABELS && manageLabels != null) {
                         manageLabels.run();
                     } else if (action == ACTION_AI_OPT_OUT) {
@@ -114,40 +137,159 @@ public final class ConversationPreferenceMenu {
                 .show();
     }
 
+    /**
+     * Builds the long-press menu model in display order. Mute presets get an
+     * explicit "Mute notifications" heading so "For 1 hour" and friends read as
+     * mute durations (audit P1-9); the one-tap unmute row needs no heading.
+     */
+    static List<MenuRow> buildInboxMenuRows(
+            @NonNull Context context,
+            @NonNull ConversationSummary conversation,
+            boolean includeManageLabels) {
+        List<MenuRow> rows = new ArrayList<>();
+        boolean pinned = conversation.isPinned();
+        rows.add(MenuRow.action(pinned ? ACTION_UNPIN : ACTION_PIN,
+                context.getString(pinned
+                        ? R.string.action_unpin_conversation
+                        : R.string.action_pin_conversation)));
+        boolean unread = conversation.getUnreadCount() > 0;
+        rows.add(MenuRow.action(unread ? ACTION_MARK_READ : ACTION_MARK_UNREAD,
+                context.getString(unread
+                        ? R.string.action_mark_read
+                        : R.string.action_mark_unread)));
+
+        boolean muted = conversation.isMutedAt(System.currentTimeMillis());
+        if (!muted) {
+            rows.add(MenuRow.header(context.getString(R.string.mute_menu_title)));
+        }
+        addMuteRows(context, muted, rows);
+        boolean archived = conversation.isArchived();
+        rows.add(MenuRow.action(archived ? ACTION_UNARCHIVE : ACTION_ARCHIVE,
+                context.getString(archived
+                        ? R.string.conversation_unarchive
+                        : R.string.conversation_archive)));
+        rows.add(MenuRow.action(ACTION_AI_OPT_OUT, context.getString(conversation.isAiOptOut()
+                ? R.string.conversation_ai_opt_in_title
+                : R.string.conversation_ai_opt_out_title)));
+        if (includeManageLabels) {
+            rows.add(MenuRow.action(ACTION_MANAGE_LABELS,
+                    context.getString(R.string.label_assign_menu)));
+        }
+        return rows;
+    }
+
     /** Chat overflow: only the mute presets, with one-tap unmute when muted. */
     @NonNull
     public static androidx.appcompat.app.AlertDialog showMutePresets(
             @NonNull Context context,
             boolean muted,
             @NonNull Listener listener) {
-        List<CharSequence> labels = new ArrayList<>();
-        List<Integer> actions = new ArrayList<>();
-        addMuteItems(context, muted, labels, actions);
+        List<MenuRow> rows = new ArrayList<>();
+        addMuteRows(context, muted, rows);
+        CharSequence[] labels = new CharSequence[rows.size()];
+        for (int index = 0; index < rows.size(); index++) {
+            labels[index] = rows.get(index).getLabel();
+        }
         return new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.mute_menu_title)
-                .setItems(labels.toArray(new CharSequence[0]), (dialog, which) ->
-                        dispatch(actions.get(which), listener))
+                .setItems(labels, (dialog, which) -> {
+                    Integer action = rows.get(which).getAction();
+                    if (action != null) {
+                        dispatch(action, listener);
+                    }
+                })
                 .show();
     }
 
-    private static void addMuteItems(
+    private static void addMuteRows(
             Context context,
             boolean muted,
-            List<CharSequence> labels,
-            List<Integer> actions) {
+            List<MenuRow> rows) {
         if (muted) {
-            labels.add(context.getString(R.string.unmute));
-            actions.add(ACTION_UNMUTE);
+            rows.add(MenuRow.action(ACTION_UNMUTE, context.getString(R.string.unmute)));
             return;
         }
-        labels.add(context.getString(R.string.mute_for_one_hour));
-        actions.add(ACTION_MUTE_ONE_HOUR);
-        labels.add(context.getString(R.string.mute_for_four_hours));
-        actions.add(ACTION_MUTE_FOUR_HOURS);
-        labels.add(context.getString(R.string.mute_until_eight_am));
-        actions.add(ACTION_MUTE_UNTIL_EIGHT_AM);
-        labels.add(context.getString(R.string.mute_until_turned_on));
-        actions.add(ACTION_MUTE_FOREVER);
+        rows.add(MenuRow.action(ACTION_MUTE_ONE_HOUR,
+                context.getString(R.string.mute_for_one_hour)));
+        rows.add(MenuRow.action(ACTION_MUTE_FOUR_HOURS,
+                context.getString(R.string.mute_for_four_hours)));
+        rows.add(MenuRow.action(ACTION_MUTE_UNTIL_EIGHT_AM,
+                context.getString(R.string.mute_until_eight_am)));
+        rows.add(MenuRow.action(ACTION_MUTE_FOREVER,
+                context.getString(R.string.mute_until_turned_on)));
+    }
+
+    /**
+     * Two view types keep the section heading visually distinct and disabled:
+     * the list view cannot focus or click it, while TalkBack reads it as a
+     * heading before the preset rows.
+     */
+    private static final class MenuAdapter extends BaseAdapter {
+        private static final Object HEADER_TAG = new Object();
+        private static final Object ACTION_TAG = new Object();
+
+        private final LayoutInflater inflater;
+        private final List<MenuRow> rows;
+
+        MenuAdapter(@NonNull Context context, @NonNull List<MenuRow> rows) {
+            this.inflater = LayoutInflater.from(context);
+            this.rows = rows;
+        }
+
+        @Override
+        public int getCount() {
+            return rows.size();
+        }
+
+        @Override
+        public MenuRow getItem(int position) {
+            return rows.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return rows.get(position).isHeader() ? 0 : 1;
+        }
+
+        @Override
+        public boolean areAllItemsEnabled() {
+            return false;
+        }
+
+        @Override
+        public boolean isEnabled(int position) {
+            return !rows.get(position).isHeader();
+        }
+
+        @Override
+        public View getView(int position, @Nullable View convertView, @NonNull ViewGroup parent) {
+            MenuRow row = rows.get(position);
+            Object tag = row.isHeader() ? HEADER_TAG : ACTION_TAG;
+            TextView view = convertView instanceof TextView text && tag.equals(text.getTag())
+                    ? text : null;
+            if (view == null) {
+                int layout = row.isHeader()
+                        ? R.layout.item_conversation_menu_header
+                        : R.layout.item_conversation_menu_item;
+                view = (TextView) inflater.inflate(layout, parent, false);
+                view.setTag(tag);
+            }
+            view.setText(row.getLabel());
+            if (row.isHeader()) {
+                ViewCompat.setAccessibilityHeading(view, true);
+            }
+            return view;
+        }
     }
 
     private static void dispatch(int action, Listener listener) {

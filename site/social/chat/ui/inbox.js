@@ -12,19 +12,56 @@ export function createInboxView({
     (row || els.searchInput)?.focus();
   }
 
+  function syncFilterTabs(filterMode) {
+    for (const [node, mode] of [
+      [els.filterAll, 'all'],
+      [els.filterUnread, 'unread'],
+      [els.filterArchived, 'archived'],
+      [els.filterGroups, 'groups'],
+    ]) {
+      if (!node) continue;
+      node.classList.toggle('is-active', filterMode === mode);
+      node.setAttribute('aria-pressed', String(filterMode === mode));
+    }
+  }
+
   function renderInboxStatus(visible = false) {
-    const { inboxLoadFailed, loadingInbox, inboxLoaded, conversations, searchTerm, filterMode } = getState();
+    const {
+      filterMode, searchTerm, loadingInbox, inboxLoaded, inboxLoadFailed, conversations,
+      archivedConversationsFailed, archivedConversationsLoading, archivedConversationsLoaded,
+    } = getState();
+    const showArchived = filterMode === 'archived';
+    const archivedBusy = showArchived && archivedConversationsLoading && !archivedConversationsLoaded;
+    const archivedError = showArchived && archivedConversationsFailed && !archivedConversationsLoading;
+    let retry = false;
+    let text = '';
+    let info = false;
+    if (loadingInbox && (!inboxLoaded || inboxLoadFailed)) {
+      text = tr('loadingInbox');
+      info = true;
+    } else if (inboxLoadFailed) {
+      text = tr(conversations.length ? 'inboxRefreshError' : 'inboxError');
+      retry = !loadingInbox;
+    } else if (archivedBusy) {
+      text = tr('loadingInbox');
+      info = true;
+    } else if (archivedError) {
+      text = tr(archivedConversationsLoaded ? 'archivedRefreshError' : 'archivedLoadError');
+      retry = true;
+    } else if (inboxLoaded && !visible) {
+      const key = searchTerm.trim() ? 'inboxNoMatches'
+        : filterMode === 'unread' ? 'unreadEmpty'
+          : filterMode === 'archived' ? 'archivedEmpty'
+            : filterMode === 'groups' ? 'groupsEmpty' : 'inboxEmpty';
+      text = tr(key);
+      info = true;
+    }
     if (els.inboxRetry) {
-      els.inboxRetry.hidden = !inboxLoadFailed || loadingInbox;
+      els.inboxRetry.hidden = !retry;
       els.inboxRetry.textContent = tr('tryAgain');
     }
-    if (loadingInbox && (!inboxLoaded || inboxLoadFailed)) {
-      showStatus(els.inboxStatus, tr('loadingInbox'), true);
-    } else if (inboxLoadFailed) {
-      showStatus(els.inboxStatus, tr(conversations.length ? 'inboxRefreshError' : 'inboxError'));
-    } else if (inboxLoaded && !visible) {
-      const key = searchTerm.trim() ? 'inboxNoMatches' : filterMode === 'unread' ? 'unreadEmpty' : 'inboxEmpty';
-      showStatus(els.inboxStatus, tr(key), true);
+    if (text) {
+      showStatus(els.inboxStatus, text, info);
     } else {
       clearStatus(els.inboxStatus);
     }
@@ -36,19 +73,17 @@ export function createInboxView({
     const { conversations, filterMode, searchTerm, activeConversationId, lang } = getState();
     const next = new Map();
 
-    if (els.filterAll) {
-      els.filterAll.classList.toggle('is-active', filterMode === 'all');
-      els.filterAll.setAttribute('aria-pressed', String(filterMode === 'all'));
-    }
-    if (els.filterUnread) {
-      els.filterUnread.classList.toggle('is-active', filterMode === 'unread');
-      els.filterUnread.setAttribute('aria-pressed', String(filterMode === 'unread'));
-    }
+    syncFilterTabs(filterMode);
 
     const q = searchTerm.trim().toLowerCase();
     const visible = conversations.filter((conv) => {
-      if (conv.archived) return false;
-      if (filterMode === 'unread' && !(Number(conv.unreadCount || 0) > 0)) return false;
+      if (filterMode === 'archived') {
+        if (!conv.archived) return false;
+      } else {
+        if (conv.archived) return false;
+        if (filterMode === 'unread' && !(Number(conv.unreadCount || 0) > 0)) return false;
+        if (filterMode === 'groups' && conv.type !== 'GROUP') return false;
+      }
       if (q) {
         const title = conversationTitle(conv).toLowerCase();
         const snippet = snippetForConversation(conv).toLowerCase();

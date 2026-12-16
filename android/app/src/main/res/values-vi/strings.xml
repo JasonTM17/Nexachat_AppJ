@@ -73,6 +73,8 @@
     <string name="conversation_marked_unread">Đã đánh dấu chưa đọc</string>
     <string name="conversation_marked_read">Đã đánh dấu đã đọc</string>
     <string name="inbox_preview_draft">Nháp: %1$s</string>
+    <!-- Own last message preview prefix, matching Web's "Bạn: " inbox prefix. -->
+    <string name="inbox_preview_you">Bạn: %1$s</string>
     <string name="conversation_muted">Đã tắt thông báo</string>
     <string name="conversation_muted_forever">Đã tắt thông báo cho đến khi bạn bật lại</string>
     <string name="conversation_unmuted">Đã bật thông báo</string>
@@ -1032,10 +1034,10 @@
     <string name="notification_snippet_voice">Đã gửi tin nhắn thoại</string>
     <string name="notification_snippet_file">Đã gửi tệp đính kèm</string>
     <string name="notification_snippet_encrypted">Tin nhắn được mã hóa</string>
-    <!-- Unified social/chat bottom nav, CameraX GLSL, Reels & Feed interactions (1746 P8) -->
+    <!-- Unified social/chat bottom nav, CameraX GLSL, Short videos & Feed interactions (1746 P8) -->
     <string name="nav_tab_chats">Tin nhắn</string>
     <string name="nav_tab_feed">Bảng tin</string>
-    <string name="nav_tab_reels">Clip ngắn</string>
+    <string name="nav_tab_reels">Video ngắn</string>
     <string name="cd_camera_capture">Mở máy ảnh</string>
     <string name="media_pick_camera">Máy ảnh</string>
     <string name="camera_capture_title">Máy ảnh</string>

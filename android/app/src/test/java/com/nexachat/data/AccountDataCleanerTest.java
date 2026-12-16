@@ -253,4 +253,40 @@ public final class AccountDataCleanerTest {
             io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
         }
     }
+
+    @Test
+    public void accountDeletionBoundaryClearsConversationRepositorySidecarPath() {
+        AppDatabase database = mock(AppDatabase.class);
+        OfflineOutboxScheduler outboxScheduler = mock(OfflineOutboxScheduler.class);
+        when(outboxScheduler.cancelPending()).thenReturn(Completable.complete());
+        AttachmentRepository attachments = mock(AttachmentRepository.class);
+        com.nexachat.core.crypto.E2eeSession e2ee = mock(com.nexachat.core.crypto.E2eeSession.class);
+        InboxReadWatermarkCache watermarks = mock(InboxReadWatermarkCache.class);
+        ConversationRepository conversations = mock(ConversationRepository.class);
+        AccountDataCleaner cleaner = new AccountDataCleaner(
+                database,
+                outboxScheduler,
+                new SessionOperationTracker(),
+                () -> attachments,
+                () -> e2ee,
+                () -> watermarks,
+                null,
+                null,
+                () -> conversations,
+                null,
+                null,
+                null);
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setIoSchedulerHandler(
+                scheduler -> io.reactivex.rxjava3.schedulers.Schedulers.trampoline());
+        try {
+            cleaner.clearForLogout(Completable.complete(), true).blockingAwait();
+
+            verify(database).clearAllTables();
+            // Account deletion uses the same boundary hook that wipes the
+            // InboxLastSenderStore sidecar inside ConversationRepository.
+            verify(conversations).clearForSessionBoundary();
+        } finally {
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
+        }
+    }
 }

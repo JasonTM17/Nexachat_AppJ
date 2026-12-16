@@ -25,6 +25,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.navigation.fragment.NavHostFragment;
+import androidx.savedstate.SavedStateRegistry;
 import com.bumptech.glide.Glide;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -87,6 +88,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
     @Nullable private String pendingDraftAudience;
     private boolean pendingComposerReopen;
     private boolean editorBusy;
+    @Nullable private NoteEditorDraft savedDraftSnapshot;
 
     public NotesRail(Fragment host, ViewGroup container, NotesRepository repository, int hostDestination) {
         this.host = host;
@@ -95,6 +97,19 @@ public final class NotesRail implements DefaultLifecycleObserver {
         view = ViewNotesRailBinding.inflate(host.getLayoutInflater(), container, true);
         A11yContainerRules.suppressFocusTarget(view.notesScroll);
         view.notesRetry.setOnClickListener(ignored -> refresh());
+        SavedStateRegistry savedState = host.getSavedStateRegistry();
+        if (savedState.getSavedStateProvider(NoteEditorDraft.STATE_KEY) != null) {
+            savedState.unregisterSavedStateProvider(NoteEditorDraft.STATE_KEY);
+        }
+        savedState.registerSavedStateProvider(NoteEditorDraft.STATE_KEY, this::saveDraftState);
+        if (savedState.isRestored()) {
+            Bundle restoredState = savedState.consumeRestoredStateForKey(NoteEditorDraft.STATE_KEY);
+            NoteEditorDraft restored = NoteEditorDraft.decode(
+                    restoredState == null ? null : restoredState.getString(NoteEditorDraft.STATE_KEY));
+            if (restored != null) {
+                restoreDraftState(restored);
+            }
+        }
         host.getViewLifecycleOwner().getLifecycle().addObserver(this);
     }
 
@@ -112,11 +127,20 @@ public final class NotesRail implements DefaultLifecycleObserver {
     @Override
     public void onStop(@NonNull LifecycleOwner owner) {
         started = false;
+        captureDraftForLifecycle();
         epoch = -1;
         handler.removeCallbacksAndMessages(null);
         fetch.set(null);
         actions.clear();
         hideNotes();
+    }
+
+    @Override
+    public void onDestroy(@NonNull LifecycleOwner owner) {
+        SavedStateRegistry savedState = host.getSavedStateRegistry();
+        if (savedState.getSavedStateProvider(NoteEditorDraft.STATE_KEY) != null) {
+            savedState.unregisterSavedStateProvider(NoteEditorDraft.STATE_KEY);
+        }
     }
 
     public void refresh() {
@@ -317,6 +341,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         pendingDraftAudience = null;
         composerForm = form;
         composerNote = note;
+        savedDraftSnapshot = null;
 
         form.noteInput.setText(initialText);
         form.noteInput.setSelection(form.noteInput.length());
@@ -382,6 +407,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
             pendingDraftText = textOf(form);
             pendingDraftAudience = selectedAudience(form);
             pendingComposerReopen = true;
+            savedDraftSnapshot = null;
             // Close the resizable editor before the system picker takes over;
             // the result handler reopens it above the IME-sized window and
             // applies the picked background photo.
@@ -423,6 +449,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 form.noteAudienceOptions.getCheckedRadioButtonId(), baselineAudienceId,
                 pendingPhotoUri != null || pendingRemovePhoto);
         if (!dirty) {
+            clearPendingDraftState();
             editor.dismiss();
             return;
         }
@@ -466,6 +493,58 @@ public final class NotesRail implements DefaultLifecycleObserver {
         pendingDraftText = form.noteInput.getText() == null
                 ? null : form.noteInput.getText().toString();
         pendingDraftAudience = selectedAudience(form);
+    }
+
+    @NonNull
+    private Bundle saveDraftState() {
+        NoteEditorDraft draft = null;
+        if (dialog != null && dialog.isShowing() && composerForm != null && !editorBusy) {
+            draft = new NoteEditorDraft(
+                    textOf(composerForm),
+                    selectedAudience(composerForm),
+                    pendingPhotoUriString(),
+                    pendingRemovePhoto,
+                    true);
+        } else if (savedDraftSnapshot != null) {
+            draft = savedDraftSnapshot;
+        } else if (pendingComposerReopen || pendingDraftText != null || pendingDraftAudience != null) {
+            draft = new NoteEditorDraft(
+                    pendingDraftText,
+                    pendingDraftAudience,
+                    pendingPhotoUriString(),
+                    pendingRemovePhoto,
+                    true);
+        }
+        Bundle state = new Bundle();
+        if (draft != null) {
+            state.putString(NoteEditorDraft.STATE_KEY, draft.encode());
+        }
+        return state;
+    }
+
+    private void captureDraftForLifecycle() {
+        if (composerForm == null || editorBusy) {
+            return;
+        }
+        savedDraftSnapshot = new NoteEditorDraft(
+                textOf(composerForm),
+                selectedAudience(composerForm),
+                pendingPhotoUriString(),
+                pendingRemovePhoto,
+                true);
+    }
+
+    @Nullable
+    private String pendingPhotoUriString() {
+        return pendingPhotoUri == null ? null : pendingPhotoUri.toString();
+    }
+
+    private void restoreDraftState(@NonNull NoteEditorDraft draft) {
+        pendingDraftText = draft.text;
+        pendingDraftAudience = draft.audience;
+        pendingPhotoUri = draft.photoUri == null ? null : Uri.parse(draft.photoUri);
+        pendingRemovePhoto = draft.removePhoto;
+        pendingComposerReopen = draft.reopen;
     }
 
     static boolean isDirtyDraft(
@@ -522,6 +601,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         pendingDraftText = null;
         pendingDraftAudience = null;
         pendingComposerReopen = false;
+        savedDraftSnapshot = null;
     }
 
     private void setEditorControlsEnabled(DialogNoteFormBinding form, AlertDialog editor, boolean enabled) {
@@ -540,6 +620,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
 
     private void beginEditorRequest(DialogNoteFormBinding form, AlertDialog editor) {
         editorBusy = true;
+        savedDraftSnapshot = null;
         setEditorControlsEnabled(form, editor, false);
         if (editor.getButton(AlertDialog.BUTTON_NEGATIVE) != null) {
             editor.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);

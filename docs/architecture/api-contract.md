@@ -73,11 +73,12 @@ Android client can consume the API but no dedicated screen is merged into
 | Durable rate and quota counters | V58 | n/a (server-side) | n/a (server-side durable `rate_quota_counters`) |
 | Feed, token and message performance indexes | V59 | n/a (server-side) | n/a (indexes only) |
 | RAG context watermark and hybrid FTS index | V60–V61 | n/a (server-side) | n/a (server-side RAG retrieval) |
-| Activity Center, opt-in Social pushes, multi-photo feed, Notes photo stories | V62 | Shipped — Android rich media and activity; Web supports feed text/single media and Notes text/reply only (see `docs/quality/known-limitations.md`) | `ActivityServiceTest`, `ActivityAndNotesMediaIT` |
+| Activity Center, opt-in Social pushes, multi-photo feed, Notes photo stories | V62 | Shipped — Android rich-media authoring and activity; Web composes text/single-image/single-video feed posts and text Notes (including `CLOSE_FRIENDS`), and renders multi-photo feed posts and photo Notes read-only (see `docs/quality/known-limitations.md`) | `ActivityServiceTest`, `ActivityAndNotesMediaIT` |
 | Pending presigned-upload reservations | V63 | n/a (server-side) | `AttachmentPendingPresignStoreTest` |
 | Retention storage-delete cleanup queue | V64 | n/a (server-side) | `RetentionFeedCleanerTest`, `RetentionJobsIT`, `FeedRetentionIT` |
 | Retention storage-delete retry fairness | V65 | n/a (server-side) | `RetentionJobsIT`, `RetentionDryRunTest` |
 | Shared two-sided conversation wallpaper | V66 | Shipped — synced preset & custom photo upload on Android and Web Social | `ConversationWallpaperServiceTest`, `ConversationWallpaperFlowIT`, Web `social-wallpaper.test.mjs` |
+| One reaction per user per public feed post | V67 | Shipped — `PUT` sets/replaces the caller's single emoji, `DELETE` removes the matching active emoji; legacy multi-reaction rows deduped before the unique `(post_id, user_id)` constraint | `FeedFlowIT`, `FeedServiceReactOrderTest` |
 
 ## Migration history
 
@@ -149,7 +150,9 @@ Android client can consume the API but no dedicated screen is merged into
 | V64 | `V64__pending_storage_deletions.sql` | Durable queue of storage keys whose owning retention row was deleted; objects are removed after commit and retried on failure. |
 | V65 | `V65__pending_storage_deletion_retry_backoff.sql` | Adds `attempts` and `next_attempt_at` to `pending_storage_deletions` so repeated storage failures back off (capped at one day) instead of starving newer pending deletes; the first retry remains immediately eligible. |
 | V66 | `V66__shared_conversation_wallpaper.sql` | Adds shared `conversations.wallpaper_key`, `conversations.wallpaper_dim`, and `conversations.wallpaper_image_key` columns (backfilled from `conversation_members`) so chat wallpapers sync to both sides including uploaded custom photos. |
-| V67 | `V67__friend_requests.sql` | Adds pairwise requests, hidden suggestions and two activity kinds. |
+| V67 | `V67__single_public_post_reaction_per_user.sql` | Collapses legacy multi-reaction rows to the newest emoji per `(post_id, user_id)` and adds a unique constraint so each user holds at most one reaction per feed post. |
+| V68 | `V68__friend_requests.sql` | Adds pairwise requests, hidden suggestions and two activity kinds. |
+| V69 | `V69__private_safety_signals.sql` | Adds high-risk signal references. |
 
 ## Operational notes
 
@@ -1925,8 +1928,8 @@ keyset-paginate newest first.
 | `DELETE /api/v1/feed/posts/{postId}` | Bearer author | — | `204` empty | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 |
 | `GET /api/v1/feed/authors/{authorId}` | Bearer | — | `200` `AuthorProfileResponse` `{userId, displayName, avatarUrl, bio, postCount}` | `USER_NOT_FOUND` 404 (missing, deleted, or blocked in either direction) |
 | `GET /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | optional `limit` (default 20, max 50), `cursor` (UUID) | `200` `{items: AuthorResponse[], nextCursor: UUID or null}` per emoji, excluding blocked, suspended and deleted users like the counts | `POST_NOT_FOUND` 404 |
-| `PUT /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (post's reaction aggregate; idempotent re-add) | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 (over 8 distinct emojis per user per post) · `RATE_LIMITED` 429 (60/min) |
-| `DELETE /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` | `POST_NOT_FOUND` 404 |
+| `PUT /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (post's reaction aggregate; sets the caller's single reaction, replacing a different previous emoji; idempotent when the same emoji is already active) | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 (invalid emoji) · `RATE_LIMITED` 429 (60/min) |
+| `DELETE /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (removes the matching active reaction; no-op when absent) | `POST_NOT_FOUND` 404 |
 | `GET /api/v1/feed/posts/{postId}/comments` | Bearer | `?limit=` `?cursor=` | `200` `CommentPageResponse` `{items, nextCursor}` | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
 | `POST /api/v1/feed/posts/{postId}/comments` | Bearer | `{body, clientCommentId}` — both required; `body` ≤500 chars | `201` `CommentResponse` created; `200` `CommentResponse` on a `clientCommentId` replay | `POST_NOT_FOUND` 404 · `COMMENT_NOT_FOUND` 404 (replayed deleted/hidden/cross-post comment) · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (10/min, 200/day) |
 | `PATCH /api/v1/feed/comments/{commentId}` | Bearer author | `{body}` — non-blank, ≤500 chars | `200` `CommentResponse` (with `editedAt`) | `COMMENT_NOT_FOUND` 404 (including hidden/deleted/blocked parent post) · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |

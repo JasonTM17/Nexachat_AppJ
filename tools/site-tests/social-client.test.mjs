@@ -1244,3 +1244,74 @@ test('group and friend requests use authenticated, bounded social routes', async
   await assert.rejects(client.createGroupConversation({ title: 'Team', memberIds: Array.from({ length: 201 }, (_, i) => String(i)) }), TypeError);
   assert.equal(calls.length, 7);
 });
+
+test('social chat parity helpers call pins, archive and group endpoints with validated payloads', async () => {
+  const calls = [];
+  const client = await signedInClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, authPayload('access-chat', 'refresh-chat'));
+    }
+    if (url.endsWith('/conversations/group')) {
+      return jsonResponse(201, { id: '77777777-7777-4777-8777-777777777777', type: 'GROUP', members: [] });
+    }
+    if (/\/pins\/[^/]+$/.test(url)) {
+      return jsonResponse(204, null);
+    }
+    if (url.endsWith('/pins')) {
+      return init.method === 'GET'
+        ? jsonResponse(200, [{ messageId: '44444444-4444-4444-4444-444444444444' }])
+        : jsonResponse(204, null);
+    }
+    if (url.endsWith('/archive')) {
+      return jsonResponse(204, null);
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+  const conv = '33333333-3333-3333-3333-333333333333';
+  const message = '44444444-4444-4444-4444-444444444444';
+
+  const pins = await client.listConversationPins(conv);
+  assert.deepEqual(pins, [{ messageId: message }]);
+  await client.pinConversationMessage(conv, message);
+  await client.unpinConversationMessage(conv, message);
+  await client.setConversationArchived(conv, true);
+  await client.setConversationArchived(conv, false);
+  await client.createGroupConversation({ title: '  Team lunch  ', memberIds: ['u-1', ' u-2 ', 'u-1'] });
+
+  const chatCalls = calls.slice(1);
+  assert.equal(chatCalls.length, 6);
+  for (const call of chatCalls) {
+    assert.equal(call.url.startsWith('/api/social/v1/chat/'), true, call.url);
+    assert.equal(call.init.credentials, 'omit');
+    assert.equal(call.init.cache, 'no-store');
+    assert.equal(call.init.headers.Authorization, 'Bearer access-chat');
+  }
+  assert.equal(chatCalls[0].url, `/api/social/v1/chat/conversations/${conv}/pins`);
+  assert.equal(chatCalls[0].init.method, 'GET');
+  assert.equal(chatCalls[1].url, `/api/social/v1/chat/conversations/${conv}/pins`);
+  assert.equal(chatCalls[1].init.method, 'POST');
+  assert.deepEqual(JSON.parse(chatCalls[1].init.body), { messageId: message });
+  assert.equal(chatCalls[2].url, `/api/social/v1/chat/conversations/${conv}/pins/${message}`);
+  assert.equal(chatCalls[2].init.method, 'DELETE');
+  assert.equal(chatCalls[3].url, `/api/social/v1/chat/conversations/${conv}/archive`);
+  assert.equal(chatCalls[3].init.method, 'PUT');
+  assert.equal(chatCalls[4].url, `/api/social/v1/chat/conversations/${conv}/archive`);
+  assert.equal(chatCalls[4].init.method, 'DELETE');
+  assert.equal(chatCalls[5].url, '/api/social/v1/chat/conversations/group');
+  assert.equal(chatCalls[5].init.method, 'POST');
+  assert.deepEqual(JSON.parse(chatCalls[5].init.body), {
+    title: 'Team lunch',
+    memberIds: ['u-1', 'u-2'],
+  });
+
+  const callsBeforeValidation = calls.length;
+  await assert.rejects(() => client.createGroupConversation({ title: '', memberIds: ['u-1', 'u-2'] }), /Group title/);
+  await assert.rejects(() => client.createGroupConversation({ title: 'x'.repeat(81), memberIds: ['u-1', 'u-2'] }), /Group title/);
+  await assert.rejects(() => client.createGroupConversation({ title: 'Team', memberIds: ['u-1'] }), /two other members/);
+  await assert.rejects(() => client.createGroupConversation({ title: 'Team', memberIds: ['u-1', 'u-1'] }), /two other members/);
+  await assert.rejects(() => client.createGroupConversation({ title: 'Team', memberIds: 'u-1' }), /two other members/);
+  await assert.rejects(() => client.pinConversationMessage(conv, 'bad/id'), TypeError);
+  await assert.rejects(() => client.listConversationPins(''), TypeError);
+  assert.equal(calls.length, callsBeforeValidation, 'client-side validation must not issue requests');
+});

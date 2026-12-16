@@ -2,17 +2,13 @@
 const labels = {
   vi: {
     close: 'Đóng', remove: 'Bỏ chọn', submit: 'Tạo nhóm', busy: 'Đang tạo…',
-    count: 'Đã chọn {n} · tối thiểu 2', invalid: 'Nhập tên nhóm và chọn ít nhất hai người khác.',
     uncertain: 'Chưa xác nhận được kết quả. Kiểm tra hộp thư trước khi thử lại.',
-    failed: 'Chưa tạo được nhóm. Hãy thử lại.', limit: 'Nhóm vượt giới hạn thành viên.',
-    check: 'Kiểm tra tên nhóm và thành viên. Cần ít nhất hai người có thể tham gia.',
+    limit: 'Nhóm vượt giới hạn thành viên.',
   },
   en: {
     close: 'Close', remove: 'Remove', submit: 'Create group', busy: 'Creating…',
-    count: '{n} selected · minimum 2', invalid: 'Enter a group name and choose at least two other people.',
     uncertain: 'Result unknown. Check your inbox before retrying.',
-    failed: 'Could not create the group. Please try again.', limit: 'Group member limit exceeded.',
-    check: 'Check the name and members. At least two eligible people must join.',
+    limit: 'Group member limit exceeded.',
   },
 };
 
@@ -28,10 +24,15 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
   let active = false;
   let busy = false;
   let pending = null;
+  let contacts = null;
 
   function status(text = '', error = false) {
     const node = get('status');
     node.hidden = !text;
+    node.setAttribute('role', error ? 'alert' : 'status');
+    node.classList.toggle('is-error', error);
+    title.removeAttribute('aria-invalid');
+    search.removeAttribute('aria-invalid');
     node.classList.toggle('info', !error);
     node.textContent = text;
   }
@@ -59,11 +60,13 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
   }
 
   function renderSelection() {
-    get('selected-count').textContent = copy.count.replace('{n}', selected.size);
+    get('selected-count').textContent = selected.size
+      ? tr('groupSelectedCount', { count: selected.size }) : tr('groupMembersHelp');
     const chips = get('selected');
     chips.replaceChildren();
     for (const [id, name] of selected) {
       const chip = el('span', 'chat-group-chip');
+      chip.dataset.userId = id;
       const remove = el('button', 'chat-group-chip-remove', '×');
       remove.type = 'button';
       remove.setAttribute('aria-label', copy.remove + ' ' + name);
@@ -81,8 +84,9 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
 
   async function load(query, token) {
     try {
-      const res = await (query ? client.searchChatUsers(query) : client.listChatContacts());
+      const res = await (query ? client.searchChatUsers(query) : contacts ?? client.listChatContacts());
       if (token !== generation || !active) return;
+      if (!query) contacts = res;
       const seen = new Set([getUser()?.id]);
       const rows = [];
       for (const person of Array.isArray(res) ? res : res?.items || []) {
@@ -147,18 +151,28 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
     generation++;
     if (timer !== null) clearTimer(timer);
     timer = null;
+    contacts = null;
     selected.clear();
     search.value = title.value = '';
     get('results').replaceChildren();
     get('selected').replaceChildren();
     dialog.close?.();
     dialog.removeAttribute('open');
+    if (!pending) get('btn').focus?.();
   }
 
   async function submit(event) {
     event.preventDefault();
     if (!active || busy || !getUser()) return;
-    if (!valid()) return status(copy.invalid, true);
+    if (!valid()) {
+      const name = title.value.trim();
+      const titleError = !name || name.length > 80;
+      const field = titleError ? title : search;
+      status(tr(titleError ? (name ? 'groupTitleTooLong' : 'groupTitleRequired') : 'groupMembersRequired'), true);
+      field.setAttribute('aria-invalid', 'true');
+      field.focus();
+      return;
+    }
     const token = ++generation;
     if (timer !== null) clearTimer(timer);
     timer = null;
@@ -182,7 +196,7 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
         status(copy.uncertain, true);
         void refreshInbox();
       } else {
-        status(error?.payload?.error?.details?.limit ? copy.limit : error?.status === 400 ? copy.check : copy.failed, true);
+        status(error?.payload?.error?.details?.limit ? copy.limit : error?.status === 400 ? tr('groupCreateInvalid') : tr('groupCreateFailed'), true);
       }
       return;
     } finally {
@@ -216,7 +230,10 @@ export function initGroupPicker({ $, el, avatar, tr, client, getUser, onError, o
     event.preventDefault();
     close();
   });
-  title?.addEventListener('input', controls);
+  title?.addEventListener('input', () => {
+    if (title.hasAttribute('aria-invalid')) status();
+    controls();
+  });
   search?.addEventListener('input', () => refresh(true));
   search?.addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
   get('form')?.addEventListener('submit', submit);

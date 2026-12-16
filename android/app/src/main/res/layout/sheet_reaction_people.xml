@@ -31,6 +31,7 @@
         android:visibility="gone" />
 
     <ProgressBar
+        android:contentDescription="@string/feed_people_loading"
         android:id="@+id/peopleProgress"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
