@@ -15,6 +15,7 @@ import androidx.work.ForegroundInfo;
 import androidx.work.WorkerParameters;
 import androidx.work.rxjava3.RxWorker;
 import com.nexachat.R;
+import com.nexachat.core.common.AppLocaleManager;
 import dagger.hilt.EntryPoint;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.EntryPointAccessors;
@@ -88,7 +89,11 @@ public final class MessageNotificationWorker extends RxWorker {
     @VisibleForTesting
     @NonNull
     ForegroundInfo createForegroundInfo() {
-        Context ctx = getApplicationContext();
+        Context appContext = getApplicationContext();
+        Context ctx = AppLocaleManager.wrapContext(appContext);
+        if (ctx == null) {
+            ctx = appContext;
+        }
         ensureSyncChannel(ctx);
         Notification notification = new NotificationCompat.Builder(ctx, PUSH_SYNC_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_chat_bubble_outline)
