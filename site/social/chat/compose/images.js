@@ -30,7 +30,7 @@ export async function prepareChatImage(file) {
 // Re-encode even small avatars to avoid sharing the original name and metadata.
 export async function prepareGroupAvatar(file) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file?.type)
-      || typeof createImageBitmap !== 'function' || !file.size) {
+      || typeof createImageBitmap !== 'function' || !file.size || file.size > 25 * 1024 * 1024) {
     throw new Error('Avatar decoding unavailable');
   }
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });

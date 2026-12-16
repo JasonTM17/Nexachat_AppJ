@@ -1,4 +1,5 @@
 import { isEncryptedConversation, isEncryptedMessage } from '../domain/messages.js';
+import { prepareGroupAvatar } from '../compose/images.js';
 import { groupText, symbol } from './group-info-copy.js';
 import { createGroupPhotos } from './group-photos.js';
 import { showGroupArchive, showGroupMessages, showSchedules } from './group-library.js';
@@ -212,7 +213,7 @@ export function createGroupInfo({
 
   function showEdit() {
     if (!admin()) return home();
-    const { body, run, request, patchConv } = page('edit');
+    const { body, run, request, patchConv, alive } = page('edit');
     const name = el('input', 'text-input');
     name.value = presenter.conversationTitle(group());
     name.maxLength = 80;
@@ -224,9 +225,14 @@ export function createGroupInfo({
     avatar.addEventListener('change', () => {
       const file = avatar.files[0];
       if (!file || !admin()) return;
-      const form = new win.FormData();
-      form.append('file', file);
-      void run(() => request('/avatar', 'POST', form), ({ avatarUrl }) => { patchConv({ avatarUrl }); home(); });
+      avatar.value = '';
+      void run(async () => {
+        const photo = await prepareGroupAvatar(file);
+        if (!alive() || !admin()) throw new Error('Group permissions changed');
+        const form = new win.FormData();
+        form.append('file', photo);
+        return request('/avatar', 'POST', form);
+      }, ({ avatarUrl }) => { patchConv({ avatarUrl }); home(); });
     });
     body.append(el('strong', '', t('name')), name, button(t('save'), () => {
       if (!name.value.trim() || !admin()) { name.focus(); return; }

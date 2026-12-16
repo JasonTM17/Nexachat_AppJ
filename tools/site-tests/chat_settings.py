@@ -91,12 +91,31 @@ def exercise(browser, width, output):
     assert len(uploads) == 1 and uploads[0].method == "POST" and GROUP["id"] in uploads[0].url
     assert b'name="file"' in uploads[0].post_data_buffer
     assert exif not in uploads[0].post_data_buffer and b'private-name' not in uploads[0].post_data_buffer
+    # The group header has a separate Edit screen that must sanitize photos too.
+    page.route("**/chat/conversations/*/group-info", lambda route: route.fulfill(json={}))
+    page.keyboard.press("Escape")
+    page.locator("#chat-thread-identity").click()
+    panel = page.locator("#chat-group-info")
+    edit_photo = panel.locator(".gi-end button")
+    edit_photo.click()
+    image = panel.locator('input[type="file"]')
+    with page.expect_response(lambda response: response.url.endswith("/avatar")):
+        image.set_input_files(photo)
+    assert len(uploads) == 2
+    assert b'group-avatar.jpg' in uploads[1].post_data_buffer
+    assert exif not in uploads[1].post_data_buffer and b'private-name' not in uploads[1].post_data_buffer
+    edit_photo.click()
     page.evaluate("() => { HTMLCanvasElement.prototype.toBlob = callback => callback(null); }")
+    image.set_input_files(photo)
+    expect(panel.locator(".gi-status")).to_have_text("Không thể hoàn tất. Vui lòng thử lại.")
+    assert len(uploads) == 2, "Edit must reject encoder failures"
+    page.keyboard.press("Escape")
+    trigger.click()
     with page.expect_file_chooser() as rejected:
         page.locator("#chat-avatar-change").click()
     rejected.value.set_files(photo)
     expect(page.locator("#chat-settings-status")).to_have_text("Không thể đổi ảnh nhóm. Hãy thử lại.")
-    assert len(uploads) == 1, "encoder failure must not send the original"
+    assert len(uploads) == 2, "encoder failure must not send the original"
     assert not errors, errors
     print(f"PASS {width}px, settings, wallpaper, removal, search, persistence and group photo")
     context.close()
