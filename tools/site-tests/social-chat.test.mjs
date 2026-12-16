@@ -879,6 +879,47 @@ test('thread shows a day separator, local time and a collapsed, labelled action 
   chat.clear();
 });
 
+test('chat groups local time across senders, shows gaps and midnight, and reveals just one timestamp', async (t) => {
+  const local = (day, hour, minute) => new Date(2026, 10, day, hour, minute).toISOString();
+  const at = [local(1, 23, 30), local(1, 23, 32), local(1, 23, 46),
+    local(2, 0, 0), local(2, 0, 15), local(2, 0, 16), 'invalid'];
+  const messages = at.map((createdAt, index) => ({
+    id: 'time-' + index, seq: index + 1, conversationId: 'alice', type: 'TEXT',
+    content: 'Text ' + index, senderId: index === 2 ? 'u-me' : 'u-alice', createdAt,
+    editedAt: index === 5 ? createdAt : null,
+  }));
+  const { chat, get, getStompHooks } = await openMessengerFixture({ listMessages: async () => messages });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const list = get('chat-messages-list');
+  const stamps = () => list.querySelectorAll('.chat-time-marker').map((item) => item.dateTime);
+  assert.deepEqual(stamps(), [at[0], at[3], at[4]]);
+  assert.equal(list.querySelectorAll('.chat-day').length, 2);
+  const bubbles = list.querySelectorAll('.chat-msg-bubble');
+  const times = list.querySelectorAll('.chat-msg-time');
+  assert.equal(times.length, 6);
+  assert.ok(times.every((time) => time.hidden));
+  bubbles[1].click();
+  assert.equal(times[1].hidden, false);
+  assert.equal(times[1].dateTime, at[1]);
+  bubbles[2].dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {} });
+  assert.equal(times[1].hidden, true);
+  assert.equal(times[2].hidden, false);
+  bubbles[2].dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+  assert.equal(times[2].hidden, true);
+  assert.ok(list.querySelector('.chat-msg-receipt'));
+  assert.ok(list.querySelector('.chat-msg-edited'));
+  assert.doesNotMatch(list.textContent, /Invalid Date|NaN/);
+  chat.setLanguage('vi');
+  assert.match(list.querySelector('.chat-time-marker').textContent, /23:30/);
+  assert.equal(list.querySelectorAll('.chat-time-marker').at(-1).textContent, '00:15');
+  const add = (seq, createdAt) => getStompHooks().onTopicEvent({ eventType: 'MESSAGE_CREATED',
+    conversationId: 'alice', payload: { ...messages[0], id: 'time-live-' + seq, seq, createdAt } });
+  add(8, local(2, 0, 17));
+  add(9, local(2, 0, 32));
+  assert.deepEqual(stamps(), [at[0], at[3], at[4], local(2, 0, 32)]);
+});
+
 test('thread isolation keeps each draft, reply and attachment with its own conversation', async () => {
   const { chat, get } = await openMessengerFixture();
   const composer = get('chat-message-input');

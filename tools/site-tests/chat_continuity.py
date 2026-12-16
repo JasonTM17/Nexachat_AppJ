@@ -95,6 +95,30 @@ def exercise(browser, width, output):
     context = browser.new_context(viewport={"width": width, "height": 810}, color_scheme="dark")
     page = context.new_page()
     errors, created, changes, _ = prepare_chat(context, page)
+    # Consecutive messages share one time marker. Tapping the bubble or
+    # using the keyboard reveals the local time without replacing the row.
+    expect(page.locator(".chat-time-marker")).to_have_count(1)
+    expect(page.locator(".chat-msg-time:visible")).to_have_count(0)
+    first = page.locator(".chat-msg-bubble").first
+    first.click()
+    expect(page.locator(".chat-msg-time:visible")).to_have_count(1)
+    expect(first).to_have_attribute("aria-expanded", "true")
+    first.press("Escape")
+    expect(page.locator(".chat-msg-time:visible")).to_have_count(0)
+    first.press("Space")
+    expect(page.locator(".chat-msg-time:visible")).to_have_count(1)
+    first.press("Enter")
+    expect(page.locator(".chat-msg-time:visible")).to_have_count(0)
+    assert page.locator(".chat-msg-row").nth(1).evaluate("""row => {
+        const prev = row.previousElementSibling;
+        const gap = row.getBoundingClientRect().top - prev.getBoundingClientRect().bottom;
+        return gap >= 2 && gap <= 6 && row.querySelector('summary').getBoundingClientRect().top
+          >= prev.querySelector('summary').getBoundingClientRect().bottom - 0.5;
+    }""")
+    if output:
+        page.locator("#chat-messages-scroll").evaluate("pane => pane.scrollTop = 0")
+        page.screenshot(path=output / f"time-{width}.png")
+    page.locator("#chat-messages-scroll").evaluate("pane => pane.scrollTop = 137")
     # Exercise the actual visibility listener with a deterministic hidden state.
     with page.expect_response(lambda r: r.url.endswith("/chat/sync")):
         page.evaluate("""() => {
