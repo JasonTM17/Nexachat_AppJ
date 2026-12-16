@@ -24,6 +24,11 @@ public class FriendController {
         this.friends = friends;
     }
 
+    @GetMapping("/active")
+    public FriendService.ActiveFriends active(@AuthenticationPrincipal JwtPrincipal principal) {
+        return friends.active(actor(principal));
+    }
+
     @GetMapping("/overview")
     public FriendOverview overview(@AuthenticationPrincipal JwtPrincipal principal) {
         return friends.overview(actor(principal));

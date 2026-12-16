@@ -1,0 +1,147 @@
+"""Social home at desktop and narrow widths, isolated fixture and real browser."""
+import argparse
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+from chat_continuity import DIRECT, PEERS
+from social_notes_browser_smoke import API, IDENTITY, ORIGIN, foreground, login
+from social_ux_browser import UxFixture
+
+
+class HomeFixture(UxFixture):
+    def __init__(self):
+        super().__init__()
+        self.online = PEERS + [
+            {"userId": str(i) + PEERS[0]["userId"][1:], "displayName": name}
+            for i, name in enumerate(["Đăng Khoa", "Hà My", "Hoàng Anh", "Thu Hương"], 6)
+        ]
+        self.opened = []
+        self.failed = False
+        self.defer = False
+        self.waiting = []
+        self.mine = []
+
+    def route(self, route):
+        url = urlsplit(route.request.url)
+        path = url.path.removeprefix(API)
+        if url.netloc != urlsplit(ORIGIN).netloc:
+            return route.abort()
+        if path == "/session/login":
+            actor = route.request.post_data_json["identifier"]
+            return self.fulfill(route, {"accessToken": actor, "refreshToken": "local",
+                                        "accessTokenExpiresIn": 300,
+                                        "user": {"id": IDENTITY[actor], "displayName": "Ngọc An"}})
+        if path == "/chat/friends/active":
+            if self.defer:
+                self.waiting.append(route)
+                return
+            if self.failed:
+                return self.fulfill(route, {}, 503)
+            return self.fulfill(route, {"online": self.online, "incomingCount": 2})
+        if path == "/chat/friends/overview":
+            return self.fulfill(route, {"friends": PEERS, "suggestions": [], "incoming": [], "outgoing": []})
+        if path == "/chat/conversations/direct":
+            self.opened.append(route.request.post_data_json["userId"])
+            return self.fulfill(route, DIRECT)
+        if path == "/chat/conversations":
+            return self.fulfill(route, [DIRECT] if self.opened else [])
+        if path.endswith("/messages") or path == "/chat/sync":
+            return self.fulfill(route, {"items": [], "deltas": []})
+        if path == "/posts" and "authorId" in url.query:
+            self.mine.append(url.query)
+        return super().route(route)
+
+
+def check(browser, width, theme, lang, scale, output):
+    fixture = HomeFixture()
+    context = browser.new_context(viewport={"width": width, "height": 920}, reduced_motion="reduce")
+    context.route("**/*", fixture.route)
+    context.route_web_socket("**/*", lambda ws: ws.close())
+    context.add_init_script(f"localStorage.setItem('social.theme', '{theme}')")
+    page = context.new_page()
+    page.set_default_timeout(7000)
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.goto(ORIGIN + "/social/#lang-" + lang)
+    page.evaluate("zoom => document.documentElement.style.fontSize = zoom + '%'", scale)
+    loc = page.locator
+    login(page, "owner")
+    rail = loc("#home-online")
+    people = loc(".home-person")
+    expect(rail).to_be_visible()
+    expect(people).to_have_count(7)
+    expect(loc("html")).to_have_attribute("data-theme", theme)
+    expect(loc("#home-online-title")).to_have_text("Active friends" if lang == "en" else "Bạn bè đang hoạt động")
+    expect(loc("#home-incoming")).to_have_text("2")
+    if output:
+        page.screenshot(path=output / f"home-{width}-{theme}-{scale}.png")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if width >= 1024:
+        feed = loc("#feed-panel").bounding_box()
+        assert rail.bounding_box()["x"] >= feed["x"] + feed["width"] - 1
+    if width >= 1280:
+        expect(loc("#home-nav")).to_be_visible()
+        loc("#home-requests").click()
+        expect(loc("#chat-friends-dialog [data-tab=incoming]")).to_have_attribute("aria-pressed", "true")
+        page.keyboard.press("Escape")
+        loc("#home-mine").click()
+        expect(loc("#feed-filter-mine")).to_have_attribute("aria-pressed", "true")
+        page.wait_for_function("document.querySelector('#refresh-button').disabled === false")
+        assert any(IDENTITY["owner"] in q for q in fixture.mine)
+    search = loc("#home-search")
+    search.fill("dang khoa")
+    expect(people).to_have_count(1)
+    expect(people.first).to_contain_text("Đăng Khoa")
+    search.fill("nobody")
+    expect(people).to_have_count(0)
+    search.clear()
+    foreground(page, False)
+    expect(people).to_have_count(0)
+    fixture.failed = True
+    foreground(page, True)
+    expect(loc("#home-retry")).to_be_visible()
+    fixture.failed = False
+    loc("#home-retry").click()
+    expect(people).to_have_count(7)
+    people.first.click()
+    expect(rail).to_be_hidden()
+    expect(loc("#chat-message-input")).to_be_visible()
+    assert fixture.opened == [PEERS[0]["userId"]]
+    fixture.online = []
+    if width <= 860:
+        loc("#chat-back-btn").click()
+    loc("#nav-tab-feed").click()
+    expect(loc("#home-count")).to_have_text("0")
+    expect(loc("#home-retry")).to_be_hidden()
+    if width == 1440:
+        fixture.defer = True
+        with page.expect_request("**/chat/friends/active"):
+            loc("#refresh-button").click()
+        loc("#logout-button").click()
+        expect(loc("#login-form")).to_be_visible()
+        fixture.defer = False
+        login(page, "friend")
+        expect(loc("#home-count")).to_have_text("0")
+        fixture.fulfill(fixture.waiting.pop(), {"online": PEERS, "incomingCount": 42})
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        expect(people).to_have_count(0)
+        expect(loc("#home-incoming")).to_have_text("2")
+    assert not errors, errors
+    context.close()
+    print("PASS", width, theme, lang, scale, flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--channel", default="chrome")
+    args = parser.parse_args()
+    if args.output:
+        args.output.mkdir(exist_ok=True, parents=True)
+    with sync_playwright() as engine:
+        chrome = engine.chromium.launch(channel=args.channel)
+        for case in [(1440, "dark", "vi", 100), (1280, "light", "en", 100),
+                     (1024, "light", "vi", 100), (390, "dark", "vi", 100), (320, "light", "en", 150)]:
+            check(chrome, *case, args.output)
+        chrome.close()

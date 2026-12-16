@@ -6,6 +6,7 @@ import com.nexachat.activity.ActivityService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.friend.dto.FriendOverview;
+import com.nexachat.presence.PresenceSessionState;
 import com.nexachat.user.UserBlockChangedEvent;
 import com.nexachat.user.UserBlockRepository;
 import org.springframework.context.event.EventListener;
@@ -21,10 +22,23 @@ public class FriendService {
     private final UserBlockRepository blocks;
     private final ActivityService activity;
 
-    public FriendService(FriendRepository repository, UserBlockRepository blocks, ActivityService activity) {
+    private final PresenceSessionState presence;
+
+    public FriendService(FriendRepository repository, UserBlockRepository blocks, ActivityService activity,
+                         PresenceSessionState presence) {
+        this.presence = presence;
         this.repository = repository;
         this.blocks = blocks;
         this.activity = activity;
+    }
+
+    public record ActiveFriends(java.util.List<FriendOverview.Person> online, int incomingCount) {}
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ActiveFriends active(UUID me) {
+        var online = repository.presenceCandidates(me).stream()
+                .filter(person -> presence.isOnline(person.userId())).toList();
+        return new ActiveFriends(online, repository.incoming(me).size());
     }
 
     // One snapshot prevents the same profile appearing in two lists during acceptance.

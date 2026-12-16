@@ -1,4 +1,5 @@
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
+import { initHome } from './home.js';
 import { initSocialNotes } from './social-notes.js';
 import { initShortVideos, shortVideo } from './social-short-videos.js';
 import { authRetryAfterSeconds, initSocialAuth } from './social-auth.js';
@@ -48,7 +49,7 @@ const TEXT = {
     signingOut: 'Đang đăng xuất…',
     signedOut: 'Đã đăng xuất trên trình duyệt này.',
     signoutUnconfirmed: 'Đã đăng xuất cục bộ, nhưng máy chủ chưa xác nhận thu hồi phiên.',
-    composerTitle: 'Viết bài',
+    composerTitle: 'Bạn đang nghĩ gì?',
     composerLabel: 'Nội dung bài viết',
     composerPlaceholder: 'Chia sẻ suy nghĩ hoặc cập nhật với cộng đồng…',
     mediaLabel: 'Ảnh hoặc video',
@@ -273,7 +274,7 @@ const TEXT = {
     signingOut: 'Signing out…',
     signedOut: 'Signed out in this browser.',
     signoutUnconfirmed: 'Signed out locally, but the server did not confirm session revocation.',
-    composerTitle: 'Write a post',
+    composerTitle: 'What’s on your mind?',
     composerLabel: 'Post body',
     composerPlaceholder: 'Share a thought or update with the community…',
     mediaLabel: 'Photo or video',
@@ -486,6 +487,7 @@ let shortVideos = null;
 let socialAuth = null;
 let socialAccount = null;
 let socialChat = null;
+let home = null;
 let els = {};
 let lang = 'vi';
 let account = null;
@@ -622,6 +624,7 @@ function updateChatUnreadChrome(count) {
   chatUnreadCount = Math.max(0, Number(count || 0));
   const label = chatUnreadCount > 99 ? '99+' : String(chatUnreadCount);
   const hasUnread = chatUnreadCount > 0;
+  home?.unread(chatUnreadCount);
   if (els.chatUnreadBadge) {
     els.chatUnreadBadge.textContent = label;
     els.chatUnreadBadge.hidden = !hasUnread;
@@ -787,6 +790,7 @@ function renderActivityChrome() {
 }
 
 function checkNotifications() {
+  void home?.refresh();
   // Refresh relative times locally, including after a background tab resumes.
   if (!env.document.hidden && activeWorkspaceView === 'chat') socialChat?.refreshTimes?.();
   if (!env.document.hidden && !els.activityDisclosure?.open && activityAvailable !== false) {
@@ -866,6 +870,7 @@ function applyWorkspaceViewChrome() {
   if (els.feedControls) els.feedControls.hidden = !member || isChat;
   if (els.composer) els.composer.hidden = !member || isChat;
   if (els.contextPanel) els.contextPanel.hidden = !member || isChat;
+  home?.setViewer(member && !isChat ? account : null);
   if (els.workspaceStream) els.workspaceStream.hidden = !member || isChat;
   if (els.feedPanel) els.feedPanel.hidden = !member || isChat;
 }
@@ -1164,6 +1169,7 @@ function applyLanguage() {
     node.textContent = t(node.dataset.i18n);
   }
   socialChat?.setLanguage(lang);
+  home?.translate(lang);
   for (const node of env.document.querySelectorAll('[data-status-key]')) {
     const key = node.dataset.statusKey;
     const values = node.dataset.statusValues ? JSON.parse(node.dataset.statusValues) : {};
@@ -1488,6 +1494,10 @@ function pruneMedia() {
   const dialogAvatar = safeAvatarFilePath(authorDialogProfile && authorDialogProfile.avatarUrl);
   if (dialogAvatar) {
     wantedAvatars.add(dialogAvatar);
+  }
+  for (const friend of home?.people() || []) {
+    const path = safeAvatarFilePath(friend.avatarUrl);
+    if (path) wantedAvatars.add(path);
   }
   for (const chatAvatar of socialChat?.getActiveAvatarPaths?.() || []) {
     const safe = safeAvatarFilePath(chatAvatar);
@@ -1930,6 +1940,7 @@ async function loadVideo(post, container) {
 }
 
 function updateUserIdentityChrome() {
+  home?.profile(account);
   if (!account) {
     if (els.sessionAvatar) {
       els.sessionAvatar.replaceChildren();
@@ -1979,6 +1990,7 @@ function setSignedIn(user, options = {}) {
 }
 
 function clearSocialState() {
+  home?.setViewer(null);
   uiEpoch += 1;
   account = null;
   activeWorkspaceView = 'feed';
@@ -2166,6 +2178,7 @@ function buildPostsPath(cursor) {
 
 function setMediaFilter(filter) {
   feedMediaFilter = filter;
+  home?.mine(filter === 'mine');
   for (const pill of els.feedMediaFilters?.querySelectorAll('.feed-filter-pill') || []) {
     const selected = pill.dataset.filter === filter;
     pill.classList.toggle('is-active', selected);
@@ -4479,6 +4492,8 @@ function clearSearch() {
 }
 
 export function initSocialApp(overrides = {}) {
+  home?.setViewer(null);
+  home = null;
   notesPanel?.setEnabled(false);
   shortVideos?.setEnabled(false);
   socialChat?.clear();
@@ -4586,7 +4601,10 @@ export function initSocialApp(overrides = {}) {
     WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
     onUnreadChange: updateChatUnreadChrome,
     onReportConversation: (id, onSent, trigger) => openReport('CONVERSATION', id, undefined, onSent, trigger),
-    onFriendsChanged: refreshActivitySummary,
+    onFriendsChanged: () => {
+      void refreshActivitySummary();
+      void home?.refresh(true);
+    },
     onViewChange: (view) => {
       activeWorkspaceView = view;
       applyWorkspaceViewChrome();
@@ -4789,6 +4807,10 @@ export function initSocialApp(overrides = {}) {
     renderActivityChrome();
     void client.markActivityRead(null).catch(() => {});
   });
+  home = initHome({
+    $, el, doc: env.document, client, avatar: createAvatarNode,
+    chat: socialChat, profile: trigger => socialAccount?.openDialog(trigger),
+  });
   if (els.feedMediaFilters) {
     const filterButtons = Array.from(els.feedMediaFilters.querySelectorAll('.feed-filter-pill'));
     for (const btn of filterButtons) {
@@ -4980,6 +5002,7 @@ export function initSocialApp(overrides = {}) {
   els.refreshButton.addEventListener('click', () => {
     void loadFeed(true);
     void notesPanel.refresh();
+    void home?.refresh(true);
     void refreshActivitySummary();
   });
   els.loadMoreButton.addEventListener('click', () => void loadFeed(false));
@@ -5066,6 +5089,7 @@ export function initSocialApp(overrides = {}) {
   }
 
   env.document.addEventListener('visibilitychange', () => {
+    if (env.document.hidden) home?.pause();
     if (env.document.hidden) {
       notesPanel.setForeground(false);
       shortVideos.pause();
