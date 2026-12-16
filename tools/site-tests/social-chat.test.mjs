@@ -1410,6 +1410,41 @@ test('mobile Back keeps the inbox route and focus when a pending thread finishes
   assert.deepEqual(calls.markedRead, []);
 });
 
+test('home friend selection never reads the previous thread during a delayed or failed open', async t => {
+  const direct = deferred();
+  const read = [];
+  let first = true;
+  const env = await openMessengerFixture({
+    openDirectConversation: async () => {
+      if (first) { first = false; throw new Error('offline'); }
+      return direct.promise;
+    },
+    markConversationRead: async (id, seq) => read.push([id, seq]),
+  });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  env.chat.setActiveView('feed');
+  read.length = 0;
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_CREATED', conversationId: 'alice',
+    payload: { id: 'm-extra', conversationId: 'alice', seq: 5, senderId: 'u-alice',
+      type: 'TEXT', content: 'Not opened', createdAt: '2026-12-01T12:02:00Z' },
+  });
+  await env.chat.openDirectWithUser('u-bob');
+  assert.deepEqual(read, []);
+  assert.equal(env.chat.getActiveView(), 'feed');
+  const pending = env.chat.openDirectWithUser('u-bob');
+  await flush();
+  assert.deepEqual(read, []);
+  assert.equal(env.chat.getActiveView(), 'feed');
+  direct.resolve({ id: 'bob', type: 'DIRECT', members: [{ userId: 'u-bob', displayName: 'Bob' }] });
+  await pending;
+  assert.equal(env.chat.getActiveView(), 'chat');
+  assert.equal(env.win.location.hash, '#chat/bob');
+  assert.ok(!read.some(([id]) => id === 'alice'));
+  assert.equal(env.chat.getUnreadCount(), 1);
+});
+
 test('reselecting the current conversation cancels a pending direct-chat navigation', async () => {
   const direct = deferred();
   const { chat, win, get } = await openMessengerFixture({ openDirectConversation: () => direct.promise });

@@ -642,6 +642,7 @@ empty body. The path always identifies the other person.
 
 | Route | Result |
 |---|---|
+| `GET /api/v1/friends/active` | 200 with `online` (visible mutual friends with live sessions on this node, selected from up to 500 presence-sharing contacts) and `incomingCount` (up to 100). No last seen or contact details. Blocked, deleted and suspended peers are excluded. |
 | `GET /api/v1/friends/overview` | 200 with `suggestions` (12), `incoming` (100), `outgoing` (100) and `friends` (500) arrays at most. Each entry contains `userId`, `displayName` and optional `avatarUrl`. |
 | `POST /api/v1/friends/{userId}/request` | 204, records one FRIEND_REQUEST notification. Retrying the same pending request succeeds without another notification. |
 | `POST /api/v1/friends/{userId}/accept` | 204 for the recipient. Creates reciprocal contacts, preserves existing aliases and notifies the sender with FRIEND_ACCEPTED. |

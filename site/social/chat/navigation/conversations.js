@@ -107,16 +107,24 @@ export function createConversationController({
 
   async function openDirectWithUser(userId) {
     if (!state.enabled || !state.account || !userId) return;
-    setActiveView('chat');
+    // Resolving a feed shortcut must not resume or acknowledge the last thread.
+    const origin = state.activeView;
     const epoch = state.sessionEpoch;
     const selection = ++state.threadSelection;
     try {
       const conv = await repository.openDirect(userId);
-      if (epoch !== state.sessionEpoch || selection !== state.threadSelection || !conv?.id) return;
+      if (epoch !== state.sessionEpoch || selection !== state.threadSelection
+          || state.activeView !== origin || !state.enabled || !state.account) return;
+      if (!conv?.id) {
+        showStatus(origin === 'feed' ? els.feedStatus : els.inboxStatus, tr('openDmFailed'));
+        return;
+      }
+      if (origin === 'feed') setActiveView('chat', { openingDirect: true });
       await showCreatedConversation(conv);
     } catch (error) {
-      if (epoch === state.sessionEpoch && selection === state.threadSelection && !handleChatError(error)) {
-        showStatus(els.inboxStatus, tr('openDmFailed'));
+      if (epoch === state.sessionEpoch && selection === state.threadSelection
+          && state.activeView === origin && !handleChatError(error)) {
+        showStatus(origin === 'feed' ? els.feedStatus : els.inboxStatus, tr('openDmFailed'));
       }
     }
   }

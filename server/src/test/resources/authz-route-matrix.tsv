@@ -286,3 +286,4 @@ POST	/api/v1/conversations/{conversationId}/group-call/join	CONVERSATION_MEMBER	
 POST	/api/v1/conversations/{conversationId}/group-call/poll	CONVERSATION_MEMBER	conversation_member	rest-285
 POST	/api/v1/conversations/{conversationId}/group-call/signal	CONVERSATION_MEMBER	conversation_member	rest-286
 POST	/api/v1/conversations/{conversationId}/group-call/leave	CONVERSATION_MEMBER	conversation_member	rest-287
+GET	/api/v1/friends/active	AUTHENTICATED	authenticated_friends	rest-288
