@@ -18,6 +18,15 @@ class AdminOverviewS3BytesTest {
 
     @Test
     void reportsPersistedMediaBytesFromDatabaseWhenBackedByS3() {
+        assertPersistedMediaBytesReportedForProvider("s3");
+    }
+
+    @Test
+    void reportsPersistedMediaBytesFromDatabaseWhenBackedByAzure() {
+        assertPersistedMediaBytesReportedForProvider("azure");
+    }
+
+    private static void assertPersistedMediaBytesReportedForProvider(String provider) {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForObject(anyString(), eq(Long.class))).thenAnswer(inv -> {
             String sql = inv.getArgument(0, String.class);
@@ -35,7 +44,7 @@ class AdminOverviewS3BytesTest {
                 null,
                 new AdminProperties(null, null, null),
                 "non-existent-local-uploads-dir",
-                "s3");
+                provider);
 
         AdminOverviewService.Overview overview = service.overview(7);
         assertThat(overview.kpis().uploadsBytes()).isEqualTo(42_000L);

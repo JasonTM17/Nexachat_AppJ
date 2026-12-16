@@ -24,9 +24,9 @@ public class ProductionDataSourceConfiguration {
                     throw new IllegalStateException("Required production property is missing: STORAGE_ROOT");
                 }
                 requireResolved(environment, "nexachat.storage.root");
-            } else if (!"s3".equals(storageProvider)) {
+            } else if (!"s3".equals(storageProvider) && !"azure".equals(storageProvider)) {
                 throw new IllegalStateException(
-                        "NEXACHAT_STORAGE_PROVIDER must be either 'local' or 's3'");
+                        "NEXACHAT_STORAGE_PROVIDER must be 'local', 's3', or 'azure'");
             }
         };
     }

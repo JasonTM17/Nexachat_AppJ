@@ -187,6 +187,22 @@ class ProductionConfigurationTest {
     }
 
     @Test
+    void productionAzureProviderDoesNotRequireALocalStorageRoot() {
+        productionContext(Map.of(
+                "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
+                "DATABASE_USER", "test-user",
+                "DATABASE_PASSWORD", "test-password",
+                "JWT_SECRET", TEST_JWT_SECRET,
+                "NEXACHAT_STORAGE_PROVIDER", "azure",
+                "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME", "nexachattest",
+                "NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY", "dGVzdC1rZXk=",
+                "NEXACHAT_STORAGE_AZURE_CONTAINER", "nexachat-uploads")).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getEnvironment().getProperty("nexachat.storage.provider")).isEqualTo("azure");
+        });
+    }
+
+    @Test
     void renderProfileEnforcesProductionJwtSecretAndDataSourceGuards() {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
