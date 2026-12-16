@@ -203,6 +203,18 @@ public final class SharedStateViewsLayoutContractTest {
         assertInflates("ErrorStateView.java", "R.layout.view_error_state", "R.id.errorMessage");
     }
 
+    @Test
+    public void emptyStateExposesCompactModeForTightCollapsingHeaders() throws Exception {
+        Document doc = parse(new File(resDir, "layout/view_empty_state.xml"));
+        Element column = findElementById(doc.getDocumentElement(), "emptyContentColumn");
+        assertNotNull("view_empty_state.xml must expose #emptyContentColumn", column);
+        String source = readJava("EmptyStateView.java");
+        assertTrue("EmptyStateView must expose setCompact(boolean)",
+                source.contains("public void setCompact(boolean compact)"));
+        assertTrue("EmptyStateView must toggle #emptyContentColumn gravity in compact mode",
+                source.contains("R.id.emptyContentColumn") && source.contains("Gravity.TOP"));
+    }
+
     private void assertInflates(String classFile, String layoutRef, String idRef) throws Exception {
         String source = readJava(classFile);
         assertTrue(classFile + " must inflate " + layoutRef, source.contains(layoutRef));
