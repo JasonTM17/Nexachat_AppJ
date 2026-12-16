@@ -3374,3 +3374,27 @@ test('a recalled message disappears while an unrelated inbox refresh is still pe
     await sync;
   }
 });
+
+test('warnings follow the active draft and received message, including language changes', async () => {
+  const { chat, get, aliceMessage } = await openMessengerFixture();
+  aliceMessage.content = 'Gửi ảnh CCCD hai mặt';
+  aliceMessage.senderId = 'u-alice';
+  await chat.openConversation('alice');
+  const hint = get('chat-safety-hint');
+  const input = get('chat-message-input');
+  assert.match(get('chat-messages-list').querySelector('.chat-safety').textContent, /identity/);
+  input.value = 'Chuyển khoản gấp để nhận thưởng';
+  input.dispatchEvent({ type: 'input' });
+  assert.match(hint.textContent, /payment/);
+  chat.setLanguage('vi');
+  assert.match(hint.textContent, /chuyển tiền/);
+  await chat.openConversation('bob');
+  assert.equal(hint.hidden, true);
+  await chat.openConversation('alice');
+  assert.equal(hint.hidden, false);
+  input.value = 'Cảm ơn';
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(hint.hidden, true);
+  assert.equal(hint.textContent, '');
+  chat.clear();
+});

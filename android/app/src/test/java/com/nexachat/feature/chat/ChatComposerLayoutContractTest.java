@@ -43,6 +43,16 @@ public final class ChatComposerLayoutContractTest {
         }
     }
 
+    @Test public void warningLivesInTheSharedComposerInBothOrientations() throws Exception {
+        Element warning = view("layout/include_chat_composer_bar.xml", "safetyWarning");
+        assertEquals("polite", warning.getAttributeNS(ANDROID, "accessibilityLiveRegion"));
+        assertEquals("gone", warning.getAttributeNS(ANDROID, "visibility"));
+        for (String dir : new String[]{"layout", "layout-land"}) {
+            assertEquals("@layout/include_chat_composer_bar",
+                    view(dir + "/fragment_chat.xml", "composerBar").getAttribute("layout"));
+        }
+    }
+
     @Test public void forwardPickerHasBoundedListAndSelectionGate() throws Exception {
         Element list = view("layout/dialog_forward.xml", "forwardList");
         assertEquals("0dp", list.getAttributeNS(ANDROID, "layout_height"));

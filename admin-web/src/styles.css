@@ -1186,3 +1186,22 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   }
   .language-picker input:focus-visible + span { outline-color: Highlight; }
 }
+
+.safety-signals {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1rem;
+  margin-block: 1rem;
+}
+.safety-signals h2 { margin: 0; font-size: 1.1rem; }
+.safety-signals ul { list-style: none; margin: 0; padding: 0; max-height: 15rem; overflow: auto; }
+.safety-signals li {
+  display: flex;
+  align-items: center;
+  gap: .5rem 1rem;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-block: .65rem;
+}
+.safety-signals code { overflow-wrap: anywhere; }

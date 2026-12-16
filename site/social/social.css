@@ -3942,6 +3942,35 @@ h3 { margin: 0; font-size: 1rem; }
   font-weight: 700;
 }
 
+.chat-safety {
+  background: #fff1d6;
+  color: #683a0d;
+  border-inline-start: 3px solid #ad641a;
+  border-radius: 8px;
+  padding: .55rem .75rem;
+  margin: .4rem 0;
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chat-safety {
+    background: #402e23;
+    color: #ffdda3;
+    border-color: #e8a453;
+  }
+}
+[data-theme="dark"] .chat-safety {
+  background: #402e23;
+  color: #ffdda3;
+  border-color: #e8a453;
+}
+#chat-safety-hint {
+  margin-inline: .75rem;
+  max-height: 21dvh;
+  overflow-y: auto;
+}
+
 .chat-msg-text {
   margin: 0;
   white-space: pre-wrap;
@@ -4991,6 +5020,23 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+/* Reserve the full first row for identity in compact conversation panes. */
+@container chat-thread (max-width: 30rem) {
+  .chat-thread-header {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .chat-thread-identity { flex: 1 1 0; }
+  .chat-thread-actions {
+    flex: 1 0 100%;
+    justify-content: space-evenly;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .chat-thread-actions:not(:has(button:not([hidden]))) { display: none; }
+  .chat-ask-open { margin: 0; }
 }
 
 .chat-header-call-btn {

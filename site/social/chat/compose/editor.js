@@ -1,3 +1,4 @@
+import { assessSafety } from '../domain/safety.js';
 import { isStructuredWireToken } from '../../social-location.js';
 import { isEncryptedConversation } from '../domain/messages.js';
 import { formatBytes } from '../domain/attachments.js';
@@ -152,7 +153,16 @@ export function createEditor({
     }
   }
 
+  function updateSafety() {
+    if (!els.safetyHint) return;
+    const warning = assessSafety(els.messageInput?.value, tr('safetyLocale'));
+    const advice = warning?.advice || '';
+    if (els.safetyHint.textContent !== advice) els.safetyHint.textContent = advice;
+    els.safetyHint.hidden = !warning;
+  }
+
   function resizeComposer() {
+    updateSafety();
     const input = els.messageInput;
     if (!input?.style || typeof input.scrollHeight !== 'number') return;
     if (!input.value) {
@@ -253,6 +263,7 @@ export function createEditor({
   });
 
   function translate() {
+    updateSafety();
     renderContextBar();
     renderAttachmentPreview();
     setComposerStatus(composerStatusKey);

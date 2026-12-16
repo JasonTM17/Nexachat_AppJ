@@ -145,6 +145,8 @@ class NexaChatApplicationTests {
     @Test
     void contextLoads() {
         assertThat(applicationContext.getBean(JwtService.class)).isNotNull();
+        assertThat(applicationContext.getBean(com.nexachat.admin.AdminProperties.class)
+                .alerts().referenceOnly()).isTrue();
         assertThat(jwtProperties.secret()).isNotBlank();
     }
 }

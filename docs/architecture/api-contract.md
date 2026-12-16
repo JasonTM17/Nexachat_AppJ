@@ -1804,8 +1804,9 @@ token whose principal holds the `ADMIN` or `MODERATOR` role; role-mutating
 routes (`/users/{}/role`, `/rules` writes) additionally require `ADMIN`.
 Suspended accounts are rejected by the JWT filter before routing. Sensitive
 mutations take a `reason` (min length enforced) and are written to
-`admin_audit_log`; alert reveals are rate-limited per staff account. E2EE
-messages and AI-opted-out conversations are never scanned or shown.
+`admin_audit_log`. Content reveal is disabled by default and rate-limited per
+staff account in legacy mode. The server skips E2EE messages and messages from
+senders who opted out of AI in that conversation.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
@@ -1821,12 +1822,12 @@ messages and AI-opted-out conversations are never scanned or shown.
 | `POST /api/v1/admin/users/{userId}/revoke-sessions` | staff | `{reason}` | `204` empty; stamps token cutoff | 401/403 · 404 |
 | `POST /api/v1/admin/users/{userId}/actions` | staff | `{reason, alertId?}` (a warning notice) | `200` `{id, kind, body, createdAt}` | 401/403 · 404 |
 | `PATCH /api/v1/admin/users/{userId}/role` | ADMIN | `{role, reason}` | `200` user detail | 401/403 · `LAST_ADMIN` 409 · `FORBIDDEN` 403 (self) |
-| `GET /api/v1/admin/alerts` | staff | `?status=&category=&severity=&from=&to=&page=&size=` | `200` alert page (redacted snippets) | 401/403 |
+| `GET /api/v1/admin/alerts` | staff | `?status=&category=&severity=&from=&to=&page=&size=` | `200` legacy alert page + up to 50 high-risk `safetySignals` for ADMIN (category, reference only, 7 days) | 401/403 |
 | `GET /api/v1/admin/alerts/{alertId}` | staff | — | `200` alert detail + notes | 401/403 · `ALERT_NOT_FOUND` 404 |
 | `PATCH /api/v1/admin/alerts/{alertId}` | staff | `{status?, assigneeId?, reason?}` | `200` updated alert | 401/403 · 404 |
 | `POST /api/v1/admin/alerts/{alertId}/notes` | staff | `{body}` | `201` appended note | 401/403 · 404 |
 | `POST /api/v1/admin/alerts/{alertId}/actions` | staff | `{action, reason}` | `200` workflow action | 401/403 · 404 |
-| `POST /api/v1/admin/alerts/{alertId}/reveal` | staff | `{reason}` | `200` message content + context | 401/403 · 404 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/alerts/{alertId}/reveal` | staff | `{reason}` | Disabled by default. Legacy mode returns `200` message content + context | 401/403 · 404 · `RATE_LIMITED` 429 |
 | `POST /api/v1/admin/alerts/bulk-dismiss` | staff | `{ids[], reason}` | `200` `{dismissed}` | 401/403 |
 | `GET /api/v1/admin/rules` | staff | — | `200` rule list | 401/403 |
 | `POST /api/v1/admin/rules` | ADMIN | `{name, category, severity, patternType, pattern, locale?, description?, enabled?}` | `201` rule | 401/403 · `VALIDATION_FAILED` 400 |
@@ -1861,11 +1862,15 @@ without overwriting state, publishing content, or writing a success audit row;
 the successful mutation and its audit write commit or roll back together.
 Omitting `shortVideosVisible` preserves the existing value.
 
-Alert detection runs asynchronously: a bounded in-memory queue drains matched
-text messages into `alerts` rows storing a redacted snippet and matched rule
-names; duplicates within the dedupe window update the existing row. `reveal`
-fetches the full message on demand (rate-limited, audited) — content is never
-stored in the alert tables. In `admin_audit_log`, `target_id` carries the
+The alert page includes `safetySignals` alongside the historical `items`.
+Only ADMIN receives signals. MODERATOR receives an empty array. Each entry is
+`{category, reference}` with an opaque UUID that cannot be used as an alert ID.
+The latest eligible signals are independent of the legacy page and filters.
+Detection runs asynchronously on a bounded queue and may drop work under load.
+[Reference-only mode](admin-console.md#private-safety-signals) is the default.
+It disables content reveal and leaves historical triage records intact.
+
+In `admin_audit_log`, `target_id` carries the
 audited subject — a single id for row-scoped actions, the comma-joined alert
 id list for `ALERT_BULK_DISMISS`.
 

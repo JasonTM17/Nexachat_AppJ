@@ -1,3 +1,4 @@
+import { assessSafety } from '../domain/safety.js';
 import { parseShared, isStructuredWireToken } from '../../social-location.js';
 import { safeTimestampMs, isEncryptedConversation, isEncryptedMessage, normalizeReactions } from '../domain/messages.js';
 import { attachmentMediaKind, isRedundantAttachmentFilename } from '../domain/attachments.js';
@@ -176,6 +177,10 @@ export function createThreadView({
             bubble.append(el('p', 'chat-msg-text', humanizeSharedText(msg.content)));
           } else {
             bubble.append(el('p', 'chat-msg-text', msg.content));
+            if (msg.type === 'TEXT') {
+              const warning = assessSafety(msg.content, tr('safetyLocale'));
+              if (warning) bubble.append(el('p', 'chat-safety', warning.advice));
+            }
           }
         }
         if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {

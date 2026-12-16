@@ -1,5 +1,6 @@
 const LABELS = {
   vi: {
+    safetyLocale: 'vi',
     inboxHeading: 'Tin nhắn',
     newChat: 'Nhắn mới',
     cancel: 'Hủy',
@@ -123,6 +124,7 @@ const LABELS = {
     locationCancel: 'Hủy',
   },
   en: {
+    safetyLocale: 'en',
     inboxHeading: 'Messages',
     newChat: 'New chat',
     cancel: 'Cancel',

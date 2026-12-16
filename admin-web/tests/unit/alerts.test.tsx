@@ -658,3 +658,15 @@ describe('AlertsPage', () => {
     expect(resolvedCheck).not.toBeChecked();
   });
 });
+
+it('keeps private signals separate from the details and reveal workflow', async () => {
+  const reference = 'bac91a6c-64f7-43ee-87bc-054ddd2e3605';
+  const list = { ...page([]), safetySignals: [{ reference, category: 'SCAM_PHISHING' }] };
+  stubRoutes({ list });
+  renderPage();
+  const code = await screen.findByText(reference);
+  const item = code.closest('li')!;
+  expect(within(item).queryByRole('button')).toBeNull();
+  expect(within(item).queryByRole('link')).toBeNull();
+  expect(item.textContent).not.toContain(alert().senderId);
+});

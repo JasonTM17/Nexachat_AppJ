@@ -8,6 +8,9 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [1.2.74] - 2026-12-16
 
+- Web and Android warn locally about possible scams and exposed credentials or
+  identity details. V68 adds a separate high-risk list for administrators.
+  New signals expose only the risk category and a random reference by default.
 - Web Social now suggests people to connect with and lets you manage invitations,
   hide suggestions and start chats from Friends. Android users can accept or
   decline requests from Activity. Acceptance adds both people to each other's

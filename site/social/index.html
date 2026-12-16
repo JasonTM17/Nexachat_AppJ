@@ -57,6 +57,8 @@
   <link rel="modulepreload" href="/social/chat/ui/header.js">
   <link rel="modulepreload" href="/social/chat/domain/attachments.js">
   <link rel="modulepreload" href="/social/chat/domain/messages.js">
+  <link rel="modulepreload" href="/social/chat/domain/guidance.js">
+  <link rel="modulepreload" href="/social/chat/domain/safety.js">
   <link rel="modulepreload" href="/social/chat/people/direct.js">
   <link rel="modulepreload" href="/social/chat/people/friends.js">
   <link rel="modulepreload" href="/social/chat/people/group.js">
@@ -681,6 +683,7 @@
             </div>
             <p class="status-message chat-attachment-status" id="chat-attachment-status" role="status" aria-live="polite" aria-atomic="true"></p>
 
+            <p id="chat-safety-hint" class="chat-safety" role="status" aria-atomic="true" hidden></p>
             <form class="chat-composer-form" id="chat-composer-form">
               <label class="sr-only" for="chat-message-input" data-i18n="chatComposerLabel">Nhập tin nhắn</label>
               <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…" aria-label="Nhập tin nhắn"></textarea>
