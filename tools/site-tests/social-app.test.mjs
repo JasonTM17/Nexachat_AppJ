@@ -2833,14 +2833,14 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002073, latestVersionName: '1.2.73' },
+      appUpdate: { latestVersionCode: 1002074, latestVersionName: '1.2.74' },
     },
   });
   await newer.ready;
   assert.equal(newer.doc.getElementById('update-banner').hidden, false);
   assert.equal(
     newer.doc.getElementById('update-banner-body').textContent,
-    'Phiên bản 1.2.73 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.72.',
+    'Phiên bản 1.2.74 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.73.',
   );
 });
 
@@ -3297,4 +3297,43 @@ test('photo Notes render authenticated backgrounds on rail and detail cards, and
   await flush();
   assert.equal(h.doc.getElementById('notes-list').children.length, 0);
   assert.equal(noteBlobUrls.every((url) => h.revokedUrls.includes(url)), true);
+});
+
+test('tab visibilitychange does not re-apply language/surface DOM when config is unchanged', async () => {
+  let feedCalls = 0;
+  const h = makeHarness({
+    config: {
+      webEnabled: true,
+      videoUploadsEnabled: true,
+      shortVideosVisible: true,
+      announcement: null,
+      appUpdate: { latestVersionCode: 1002072, latestVersionName: '1.2.72' },
+    },
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/config')) {
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({
+              webEnabled: true,
+              videoUploadsEnabled: true,
+              shortVideosVisible: true,
+              announcement: null,
+              appUpdate: { latestVersionCode: 1002072, latestVersionName: '1.2.72' },
+            });
+          },
+        };
+      }
+      feedCalls += 1;
+      return { ok: true, status: 200, async text() { return JSON.stringify({ items: [], nextCursor: null }); } };
+    },
+  });
+  await h.ready;
+  const composerInput = h.doc.getElementById('post-body');
+  composerInput.placeholder = 'sentinel-unchanged';
+  h.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  assert.equal(composerInput.placeholder, 'sentinel-unchanged');
+  assert.ok(feedCalls >= 0);
 });

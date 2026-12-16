@@ -6,6 +6,29 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.73] - 2026-12-16
+
+- Web Social UX polish (#581):
+  - Converted message action menus and reaction pickers into zero-footprint floating
+    popovers (opening upward on bottom rows, hiding actions while picking emojis,
+    and cleaning up state on outside click or Escape).
+  - Stabilized tab switches and foreground resumes by reserving scrollbar gutter,
+    skipping redundant config DOM re-renders on `visibilitychange`, and only
+    re-rendering message threads returning from Feed when STOMP or delta sync marked
+    them dirty.
+  - Tailored Ask AI suggestion chips for direct chats (media/links/latest peer
+    activity) versus group discussions.
+  - Added a Create Group flow (`#chat-group-btn` / `#chat-group-panel`) wired to
+    `POST /chat/conversations/group` with member search, chips, validation, and
+    auto-open.
+- Android UX and real-time sync fixes (#577, #578, #580):
+  - Kept the Inbox empty state visible below the collapsing `AppBarLayout` header
+    and filtered tabs (#580).
+  - Improved two-device real-time sync consistency and inbox row behavior (#578).
+  - Fixed Android conversation settings layouts and large-font empty states (#577).
+
+See [the release notes](docs/release-notes/v1.2.73.md).
+
 ## [1.2.72] - 2026-12-15
 
 - Added shared two-sided conversation wallpapers: presets and custom photos with

@@ -539,6 +539,7 @@ export function initSocialChat({
   const threadLoads = new Map();
   const failedHistory = new Set();
   const renderedThreads = new Set();
+  const staleRenderedThreads = new Set();
   let inboxLoaded = false;
   let loadingInbox = false;
   let inboxRefreshPromise = null;
@@ -570,6 +571,7 @@ export function initSocialChat({
   let composerStatusKey = null;
   const drafts = new Map();
   const submitting = new Set();
+  let openOptionsMessageId = null;
   let openReactionMessageId = null;
   let newDmOpen = false;
   let newDmTimer = null;
@@ -692,7 +694,23 @@ export function initSocialChat({
       if (!isThreadVisible()) return null;
       const conv = conversations.find((c) => c.id === activeConversationId);
       if (!conv || isEncryptedConversation(conv) || failedHistory.has(conv.id)) return null;
-      return { id: conv.id, title: conversationTitle(conv), optedOut: Boolean(conv.aiOptOut) };
+      const list = messagesByConv.get(conv.id) || [];
+      let hasAttachments = false;
+      let hasLinks = false;
+      for (const m of list) {
+        if (!m || m.deletedAt) continue;
+        if (Array.isArray(m.attachments) && m.attachments.length > 0) hasAttachments = true;
+        if (typeof m.content === 'string' && /https?:\/\//i.test(m.content)) hasLinks = true;
+        if (hasAttachments && hasLinks) break;
+      }
+      return {
+        id: conv.id,
+        title: conversationTitle(conv),
+        isGroup: conv.type === 'GROUP',
+        hasAttachments,
+        hasLinks,
+        optedOut: Boolean(conv.aiOptOut),
+      };
     },
     canLoadSource(seq) {
       const cursor = nextBeforeSeqByConv.get(activeConversationId);
@@ -1271,6 +1289,9 @@ export function initSocialChat({
       next = sortMessages([...list, { ...message, optimistic: false, failed: false }]);
     }
     messagesByConv.set(convId, next);
+    if (convId !== activeConversationId || !isThreadVisible()) {
+      staleRenderedThreads.add(convId);
+    }
     return { inserted };
   }
 
@@ -2110,6 +2131,7 @@ export function initSocialChat({
       drafts.delete(convId);
       pinIndexByConv.delete(convId);
     }
+    openOptionsMessageId = null;
     openReactionMessageId = null;
 
     if (stompClient && stompClient.isConnected()) {
@@ -2767,6 +2789,15 @@ export function initSocialChat({
     });
   }
 
+  function closeMessageOptions(opt) {
+    if (!opt) return;
+    opt.open = false;
+    opt.querySelector('.chat-reaction-picker')?.remove();
+    const act = opt.querySelector('.chat-msg-actions');
+    if (act) act.hidden = false;
+    opt.querySelector('[data-react-trigger-for]')?.setAttribute('aria-expanded', 'false');
+  }
+
   function renderMessages({ preserveScroll = false } = {}) {
     if (!els.messagesList || !activeConversationId) return;
     const conv = conversations.find((c) => c.id === activeConversationId);
@@ -2783,6 +2814,7 @@ export function initSocialChat({
     const wasNearBottom = clientHeight === 0 || (prevScrollHeight - prevScrollTop - clientHeight) < 80;
     const firstPaint = !renderedThreads.has(activeConversationId);
     renderedThreads.add(activeConversationId);
+    staleRenderedThreads.delete(activeConversationId);
 
     locationRenderSeq += 1;
     revokeLocationUrls();
@@ -2948,46 +2980,58 @@ export function initSocialChat({
         const trigger = el('summary', 'chat-msg-more', '•••');
         trigger.setAttribute('aria-label', tr('messageActions'));
         trigger.title = tr('messageActions');
-        options.open = openReactionMessageId === msg.id;
+        const showingReactions = openReactionMessageId === msg.id;
+        options.open = openOptionsMessageId === msg.id || showingReactions;
         const actions = el('div', 'chat-msg-actions');
+        actions.hidden = showingReactions;
         options.append(trigger, actions);
         options.addEventListener('toggle', () => {
           if (!options.isConnected) return;
           if (!options.open) {
+            if (openOptionsMessageId === msg.id) openOptionsMessageId = null;
             if (openReactionMessageId === msg.id) {
               openReactionMessageId = null;
               options.querySelector('.chat-reaction-picker')?.remove();
+              actions.hidden = false;
               reactBtn.setAttribute('aria-expanded', 'false');
             }
             return;
           }
+          openOptionsMessageId = msg.id;
           for (const other of els.messagesList.querySelectorAll('.chat-msg-options')) {
             if (other !== options) other.open = false;
           }
-          actions.scrollIntoView?.({ block: 'nearest' });
         });
         options.addEventListener('keydown', (event) => {
           if (event.key === 'Escape' && options.open) {
             event.preventDefault();
-            options.open = false;
+            openOptionsMessageId = null;
+            openReactionMessageId = null;
+            closeMessageOptions(options);
             trigger.focus();
           }
         });
-        actions.addEventListener('click', () => { options.open = false; });
         const replyBtn = el('button', 'chat-msg-action', tr('replyAction'));
         replyBtn.type = 'button';
         replyBtn.setAttribute('data-compose-action', '');
         replyBtn.disabled = composingLocked;
-        replyBtn.addEventListener('click', () => startReply(msg));
+        replyBtn.addEventListener('click', () => {
+          openOptionsMessageId = null;
+          openReactionMessageId = null;
+          options.open = false;
+          startReply(msg);
+        });
         actions.append(replyBtn);
 
         const reactBtn = el('button', 'chat-msg-action', tr('reactAction'));
         reactBtn.type = 'button';
         reactBtn.dataset.reactTriggerFor = msg.id;
-        reactBtn.setAttribute('aria-expanded', String(openReactionMessageId === msg.id));
-        reactBtn.addEventListener('click', () => {
+        reactBtn.setAttribute('aria-expanded', String(showingReactions));
+        reactBtn.addEventListener('click', (event) => {
+          event?.stopPropagation?.();
           const opening = openReactionMessageId !== msg.id;
           openReactionMessageId = opening ? msg.id : null;
+          openOptionsMessageId = opening ? msg.id : null;
           renderMessages({ preserveScroll: true });
           const targetRow = Array.from(els.messagesList?.children || [])
             .find((item) => item.dataset?.messageId === msg.id);
@@ -3005,7 +3049,12 @@ export function initSocialChat({
           pinBtn.type = 'button';
           pinBtn.dataset.pinActionFor = msg.id;
           pinBtn.disabled = pinningMessageIds.has(msg.id);
-          pinBtn.addEventListener('click', () => void togglePinMessage(msg));
+          pinBtn.addEventListener('click', () => {
+            openOptionsMessageId = null;
+            openReactionMessageId = null;
+            options.open = false;
+            void togglePinMessage(msg);
+          });
           actions.append(pinBtn);
         }
 
@@ -3014,18 +3063,28 @@ export function initSocialChat({
           editBtn.type = 'button';
           editBtn.setAttribute('data-compose-action', '');
           editBtn.disabled = composingLocked;
-          editBtn.addEventListener('click', () => startEdit(msg));
+          editBtn.addEventListener('click', () => {
+            openOptionsMessageId = null;
+            openReactionMessageId = null;
+            options.open = false;
+            startEdit(msg);
+          });
           actions.append(editBtn);
         }
         if (own) {
           const recallBtn = el('button', 'chat-msg-action is-danger', tr('recallAction'));
           recallBtn.type = 'button';
-          recallBtn.addEventListener('click', () => void recallMessage(msg));
+          recallBtn.addEventListener('click', () => {
+            openOptionsMessageId = null;
+            openReactionMessageId = null;
+            options.open = false;
+            void recallMessage(msg);
+          });
           actions.append(recallBtn);
         }
         row.append(options);
 
-        if (openReactionMessageId === msg.id) {
+        if (showingReactions) {
           const picker = el('div', 'chat-reaction-picker');
           picker.setAttribute('role', 'group');
           picker.setAttribute('aria-label', tr('reactionPickerLabel'));
@@ -3033,6 +3092,7 @@ export function initSocialChat({
             if (event.key === 'Escape') {
               event.preventDefault();
               openReactionMessageId = null;
+              openOptionsMessageId = null;
               renderMessages({ preserveScroll: true });
               const targetRow = Array.from(els.messagesList?.children || [])
                 .find((item) => item.dataset?.messageId === msg.id);
@@ -3047,6 +3107,7 @@ export function initSocialChat({
             eBtn.setAttribute('aria-label', tr('reactWithEmoji', { emoji }));
             eBtn.addEventListener('click', () => {
               openReactionMessageId = null;
+              openOptionsMessageId = null;
               void toggleReaction(msg, emoji, mine);
             });
             picker.append(eBtn);
@@ -3591,22 +3652,47 @@ export function initSocialChat({
     }
   }
 
-  function renderNewDmStatus(key) {
-    newDmStatusKey = key;
-    if (!els.newResults) return;
-    els.newResults.replaceChildren();
+  async function fetchDirectoryPeople(query, isStale) {
+    const q = String(query || '').trim();
+    let people;
+    if (q) {
+      const res = await client.searchChatUsers(q);
+      people = Array.isArray(res) ? res : (res?.items || []);
+    } else {
+      if (!newDmContacts) {
+        const res = await client.listChatContacts();
+        if (isStale()) return null;
+        newDmContacts = Array.isArray(res) ? res : (res?.items || []);
+      }
+      people = newDmContacts;
+    }
+    if (isStale()) return null;
+    return people.filter((p) => {
+      const uid = p && (p.contactUserId || p.userId || p.id);
+      return Boolean(uid) && uid !== account?.id;
+    });
+  }
+
+  function renderDirectoryStatus(container, key, onRetry) {
+    if (!container) return;
+    container.replaceChildren();
     const failed = key === 'searchUsersError' || key === 'contactsError';
     const status = el('p', failed ? 'status-message' : 'status-message info', tr(key));
     status.setAttribute('role', failed ? 'alert' : 'status');
-    els.newResults.append(status);
+    container.append(status);
     if (!failed) return;
     const retry = el('button', 'button button-secondary chat-contact-retry', tr('tryAgain'));
     retry.type = 'button';
-    retry.addEventListener('click', () => {
+    retry.addEventListener('click', onRetry);
+    container.append(retry);
+  }
+
+  function renderNewDmStatus(key) {
+    newDmStatusKey = key;
+    renderDirectoryStatus(els.newResults, key, () => {
       els.newSearchInput?.focus?.();
       void renderNewDmResults(els.newSearchInput?.value || '');
     });
-    els.newResults.append(retry);
   }
 
   async function renderNewDmResults(query) {
@@ -3616,25 +3702,13 @@ export function initSocialChat({
     const q = String(query || '').trim();
     renderNewDmStatus(q ? 'searchingUsers' : 'loadingContacts');
     try {
-      let people;
-      if (q) {
-        const res = await client.searchChatUsers(q);
-        people = Array.isArray(res) ? res : (res?.items || []);
-      } else {
-        if (!newDmContacts) {
-          const res = await client.listChatContacts();
-          if (epoch !== sessionEpoch || seq !== newDmSeq) return;
-          newDmContacts = Array.isArray(res) ? res : (res?.items || []);
-        }
-        people = newDmContacts;
-      }
-      if (!newDmOpen || epoch !== sessionEpoch || seq !== newDmSeq) return;
+      const filtered = await fetchDirectoryPeople(
+        q,
+        () => !newDmOpen || epoch !== sessionEpoch || seq !== newDmSeq,
+      );
+      if (!filtered) return;
       newDmStatusKey = null;
       els.newResults.replaceChildren();
-      const filtered = people.filter((p) => {
-        const uid = p && (p.contactUserId || p.userId || p.id);
-        return Boolean(uid) && uid !== account?.id;
-      });
       if (!filtered.length) {
         renderNewDmStatus(q ? 'noSearchUsers' : 'noSuggestedContacts');
         return;
@@ -4064,7 +4138,10 @@ export function initSocialChat({
       ask.close();
       wallpaper.close();
       toggleAttachMenu(false);
+      toggleNewDmPanel(false);
       closeLocationDialog();
+      openOptionsMessageId = null;
+      openReactionMessageId = null;
       threadSelection += 1;
       clearActivePresence();
       closeNewGroupDialog();
@@ -4111,7 +4188,9 @@ export function initSocialChat({
       } else {
         if (previousView !== 'chat' && activeConversationId && mobileView === 'thread') {
           renderThreadHeader();
-          renderMessages();
+          if (!els.messagesList || els.messagesList.children.length === 0 || staleRenderedThreads.has(activeConversationId)) {
+            renderMessages();
+          }
           void loadConversationPins(activeConversationId);
           reportActivePresence(activeConversationId);
           const msgs = messagesByConv.get(activeConversationId) || [];
@@ -4221,6 +4300,7 @@ export function initSocialChat({
     threadLoads.clear();
     failedHistory.clear();
     renderedThreads.clear();
+    staleRenderedThreads.clear();
     searchTerm = '';
     filterMode = 'all';
     if (els.searchInput) els.searchInput.value = '';
@@ -4255,6 +4335,7 @@ export function initSocialChat({
     disconnectStomp();
     revokeAttachmentUrls();
     setDraft(null);
+    openOptionsMessageId = null;
     openReactionMessageId = null;
     toggleNewDmPanel(false);
     resetNewGroupState();
@@ -4506,6 +4587,13 @@ export function initSocialChat({
   doc?.addEventListener?.('click', (e) => {
     if (els.attachMenu && !els.attachMenu.hidden && !e.target?.closest?.('#chat-attach-menu, #chat-attach-menu-btn')) {
       toggleAttachMenu(false);
+    }
+    if ((openOptionsMessageId || openReactionMessageId) && !e.target?.closest?.('.chat-msg-options')) {
+      openOptionsMessageId = null;
+      openReactionMessageId = null;
+      for (const openOpt of els.messagesList?.querySelectorAll?.('.chat-msg-options') || []) {
+        if (openOpt.open) closeMessageOptions(openOpt);
+      }
     }
   });
   doc?.addEventListener?.('keydown', (e) => {
