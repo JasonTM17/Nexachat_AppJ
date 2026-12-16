@@ -1,13 +1,16 @@
+import { SocialSessionError } from './social-client.js';
+
+const batchSize = 24;
 const labels = {
   vi: {
-    nav: 'Lối tắt', aside: 'Ghi chú và bạn bè', profile: 'Xem hồ sơ', mine: 'Bài viết của tôi',
+    nav: 'Lối tắt', aside: 'Ghi chú và bạn bè', profile: 'Xem hồ sơ', more: 'Xem thêm', mine: 'Bài viết của tôi',
     friends: 'Bạn bè', messages: 'Tin nhắn', requests: 'Lời mời kết bạn', discover: 'Tìm bạn mới',
     active: 'Bạn bè đang hoạt động', search: 'Tìm bạn đang hoạt động', all: 'Xem tất cả bạn bè',
     pending: 'Đang tìm bạn…', retry: 'Thử lại', failed: 'Chưa tải được danh sách bạn bè.',
     empty: 'Chưa có bạn nào đang hoạt động.', missing: 'Không tìm thấy tên này.', chat: 'Nhắn tin với ',
   },
   en: {
-    nav: 'Shortcuts', aside: 'Notes and friends', profile: 'View profile', mine: 'My posts',
+    nav: 'Shortcuts', aside: 'Notes and friends', profile: 'View profile', more: 'Show more', mine: 'My posts',
     friends: 'Friends', messages: 'Messages', requests: 'Friend requests', discover: 'Find friends',
     active: 'Active friends', search: 'Search active friends', all: 'View all friends',
     pending: 'Finding friends…', retry: 'Try again', failed: 'Could not load friends.',
@@ -17,7 +20,7 @@ const labels = {
 
 const fold = value => value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
-export function initHome({ $, doc, el, client, avatar, chat, profile }) {
+export function initHome({ $, doc, el, client, avatar, chat, profile, expireSession }) {
   const get = name => $('home-' + name);
   const rail = get('online');
   const search = get('search');
@@ -26,6 +29,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile }) {
   let viewer;
   let copy = labels.vi;
   let people = [];
+  let limit = batchSize;
   let generation = 0;
   let loading = false;
   let state = 'pending';
@@ -54,7 +58,9 @@ export function initHome({ $, doc, el, client, avatar, chat, profile }) {
 
   function render() {
     const query = fold(search.value || '');
-    const matches = people.filter(person => fold(person.displayName).includes(query));
+    const filtered = query ? people.filter(person => fold(person.displayName).includes(query)) : people;
+    const matches = filtered.slice(0, limit);
+    get('more').hidden = matches.length === filtered.length;
     const ids = new Set(matches.map(person => person.userId));
     for (const [id, row] of rows) {
       if (!ids.has(id)) {
@@ -103,8 +109,12 @@ export function initHome({ $, doc, el, client, avatar, chat, profile }) {
       });
       badge('incoming', data.incomingCount);
       state = '';
-    } catch {
+    } catch (error) {
       if (token !== generation) return;
+      if (error instanceof SocialSessionError) {
+        expireSession();
+        return;
+      }
       people = [];
       badge('incoming', 0);
       state = 'failed';
@@ -135,6 +145,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile }) {
     if (viewer === id) return;
     viewer = id;
     get('nav').hidden = rail.hidden = !viewer;
+    limit = batchSize;
     search.value = '';
     pause();
     showProfile(person);
@@ -151,7 +162,16 @@ export function initHome({ $, doc, el, client, avatar, chat, profile }) {
     render();
   }
 
-  search.addEventListener('input', render);
+  search.addEventListener('input', () => {
+    limit = batchSize;
+    render();
+  });
+  get('more').addEventListener('click', () => {
+    const start = list.children.length;
+    limit += batchSize;
+    render();
+    list.children[start]?.focus();
+  });
   get('profile').addEventListener('click', event => profile(event.currentTarget));
   get('messages').addEventListener('click', () => chat.setActiveView('chat'));
   get('mine').addEventListener('click', () => {

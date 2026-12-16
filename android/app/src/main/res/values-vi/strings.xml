@@ -732,6 +732,7 @@
     <string name="session_expired_sign_in_again">Phiên đã hết hạn, hãy đăng nhập lại.</string>
 
     <!-- Cluster B message interactions -->
+    <string name="message_reactions_actions">Bày tỏ cảm xúc hoặc mở thao tác với tin nhắn</string>
     <string name="message_actions_title">Thao tác với tin nhắn</string>
     <string name="reaction_like">Thích</string>
     <string name="reaction_love">Yêu thích</string>
@@ -1060,8 +1061,6 @@
     <string name="feed_compose_camera">Máy ảnh</string>
     <string name="feed_share_to_chat">Gửi qua chat</string>
     <string name="feed_double_tap_liked_cd">Chạm hai lần vào ảnh hoặc video để thích</string>
-    <string name="short_video_like_cd">Thích video ngắn</string>
-    <string name="short_video_liked_cd">Bỏ thích video ngắn</string>
     <string name="short_video_comments_cd">Mở bình luận</string>
     <string name="short_video_author_cd">Mở trang cá nhân tác giả</string>
     <string name="short_video_scrubber_cd">Tua vị trí phát video</string>

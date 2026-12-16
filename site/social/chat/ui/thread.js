@@ -3,8 +3,7 @@ import { parseShared, isStructuredWireToken } from '../../social-location.js';
 import { messageTimeline, createMessageTimeDisclosure } from './message-time.js';
 import { isEncryptedConversation, isEncryptedMessage, normalizeReactions } from '../domain/messages.js';
 import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } from '../domain/attachments.js';
-
-const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+import { bindReactionTray, dismissReactions } from '../../reaction-tray.js';
 
 export function createThreadView({
   pins, starMessage, avatarNodeFor,
@@ -20,7 +19,6 @@ export function createThreadView({
   let paintedMessages = null;
   const renderedThreads = new Set();
   let openOptionsMessageId = null;
-  let openReactionMessageId = null;
   let activeOptions = null;
 
   // Measure the visible scroll pane, not the row's position in the history.
@@ -37,7 +35,7 @@ export function createThreadView({
       closeMessageOptions(options);
       return;
     }
-    const popup = options.querySelector('.chat-reaction-picker') || options.querySelector('.chat-msg-actions');
+    const popup = options.querySelector('.chat-msg-actions');
     const margin = 6;
     const left = frame.left + margin;
     const right = frame.left + pane.clientWidth - margin;
@@ -99,14 +97,10 @@ export function createThreadView({
     if (!opt) return;
     if (opt === activeOptions) activeOptions = null;
     opt.open = false;
-    opt.querySelector('.chat-reaction-picker')?.remove();
-    const act = opt.querySelector('.chat-msg-actions');
-    if (act) act.hidden = false;
-    opt.querySelector('[data-react-trigger-for]')?.setAttribute('aria-expanded', 'false');
   }
 
   doc?.addEventListener?.('click', (event) => {
-    if ((openOptionsMessageId || openReactionMessageId) && !event.target?.closest?.('.chat-msg-options')) {
+    if (openOptionsMessageId && !event.target?.closest?.('.chat-msg-options')) {
       closeReaction();
       for (const opt of els.messagesList?.querySelectorAll?.('.chat-msg-options') || []) {
         if (opt.open) closeMessageOptions(opt);
@@ -160,7 +154,10 @@ export function createThreadView({
     const firstPaint = !renderedThreads.has(activeConversationId);
     renderedThreads.add(activeConversationId);
 
+    const focused = !appendOnly && doc.activeElement?.closest?.('.chat-msg-bubble, .chat-reaction-pill, .reaction-picker-tray');
+    const focusId = focused && focused.closest('.chat-msg-row')?.dataset.messageId;
     if (!appendOnly) {
+      dismissReactions(doc, els.messagesList);
       disclosure.close();
       activeOptions = null;
       media.beginRender();
@@ -311,7 +308,8 @@ export function createThreadView({
       if (meta.children.length) row.append(meta);
 
       const reactions = normalizeReactions(msg.reactions, account?.id);
-      if (reactions.length > 0 && !msg.deletedAt) {
+      const canReact = !msg.deletedAt && !msg.optimistic && !isEncryptedConversation(conv);
+      if (reactions.length > 0 && canReact) {
         const tray = el('div', 'chat-reactions-bar');
         for (const r of reactions) {
           const pill = el('button', `chat-reaction-pill ${r.byMe ? 'is-mine' : ''}`, `${r.emoji} ${r.count}`);
@@ -324,15 +322,19 @@ export function createThreadView({
         row.append(tray);
       }
 
-      if (!msg.deletedAt && !msg.optimistic && !isEncryptedConversation(conv)) {
+      if (canReact) {
+        bindReactionTray({
+          doc, anchor: bubble, host: row, pane: els.messagesScroll, language: () => lang,
+          enabled: () => !openOptionsMessageId && getState().activeConversationId === activeConversationId,
+          reactions: () => reactions,
+          choose: (emoji, mine) => void toggleReaction(msg, emoji, mine),
+        });
         const options = el('details', 'chat-msg-options');
         const trigger = el('summary', 'chat-msg-more', '•••');
         trigger.setAttribute('aria-label', tr('messageActions'));
         trigger.title = tr('messageActions');
-        const showingReactions = openReactionMessageId === msg.id;
-        options.open = openOptionsMessageId === msg.id || showingReactions;
+        options.open = openOptionsMessageId === msg.id;
         const actions = el('div', 'chat-msg-actions');
-        actions.hidden = showingReactions;
         if (stamp.iso) {
           const sentAt = el('time', 'chat-action-time', stamp.label);
           sentAt.dateTime = stamp.iso;
@@ -344,12 +346,6 @@ export function createThreadView({
           if (!options.open) {
             if (activeOptions === options) activeOptions = null;
             if (openOptionsMessageId === msg.id) openOptionsMessageId = null;
-            if (openReactionMessageId === msg.id) {
-              openReactionMessageId = null;
-              options.querySelector('.chat-reaction-picker')?.remove();
-              actions.hidden = false;
-              reactBtn.setAttribute('aria-expanded', 'false');
-            }
             return;
           }
           openOptionsMessageId = msg.id;
@@ -362,7 +358,6 @@ export function createThreadView({
           if (event.key === 'Escape' && options.open) {
             event.preventDefault();
             openOptionsMessageId = null;
-            openReactionMessageId = null;
             closeMessageOptions(options);
             trigger.focus();
           }
@@ -373,39 +368,16 @@ export function createThreadView({
         replyBtn.disabled = composingLocked;
         replyBtn.addEventListener('click', () => {
           openOptionsMessageId = null;
-          openReactionMessageId = null;
           options.open = false;
           startReply(msg);
         });
         actions.append(replyBtn);
-
-        const reactBtn = el('button', 'chat-msg-action', tr('reactAction'));
-        reactBtn.type = 'button';
-        reactBtn.dataset.reactTriggerFor = msg.id;
-        reactBtn.setAttribute('aria-expanded', String(showingReactions));
-        reactBtn.addEventListener('click', (event) => {
-          event?.stopPropagation?.();
-          const opening = openReactionMessageId !== msg.id;
-          openReactionMessageId = opening ? msg.id : null;
-          openOptionsMessageId = opening ? msg.id : null;
-          renderMessages({ preserveScroll: true });
-          const targetRow = Array.from(els.messagesList?.children || [])
-            .find((item) => item.dataset?.messageId === msg.id);
-          if (opening) {
-            placeOptions(targetRow?.querySelector?.('.chat-msg-options'));
-            targetRow?.querySelector?.('.chat-reaction-choice')?.focus?.({ preventScroll: true });
-          } else {
-            targetRow?.querySelector?.('.chat-msg-more')?.focus?.();
-          }
-        });
-        actions.append(reactBtn);
 
         if (conv?.type === 'GROUP' && starMessage && !isEncryptedMessage(msg) && !msg.viewOnce) {
           const starBtn = el('button', 'chat-msg-action', tr('starAction'));
           starBtn.type = 'button';
           starBtn.addEventListener('click', () => {
             openOptionsMessageId = null;
-            openReactionMessageId = null;
             options.open = false;
             void starMessage(msg);
           });
@@ -420,7 +392,6 @@ export function createThreadView({
           pinBtn.disabled = pinningMessageIds.has(msg.id);
           pinBtn.addEventListener('click', () => {
             openOptionsMessageId = null;
-            openReactionMessageId = null;
             options.open = false;
             void togglePinMessage(msg);
           });
@@ -434,7 +405,6 @@ export function createThreadView({
           editBtn.disabled = composingLocked;
           editBtn.addEventListener('click', () => {
             openOptionsMessageId = null;
-            openReactionMessageId = null;
             options.open = false;
             startEdit(msg);
           });
@@ -445,45 +415,12 @@ export function createThreadView({
           recallBtn.type = 'button';
           recallBtn.addEventListener('click', () => {
             openOptionsMessageId = null;
-            openReactionMessageId = null;
             options.open = false;
             void recallMessage(msg);
           });
           actions.append(recallBtn);
         }
         row.append(options);
-
-        if (showingReactions) {
-          const picker = el('div', 'chat-reaction-picker');
-          picker.setAttribute('role', 'group');
-          picker.setAttribute('aria-label', tr('reactionPickerLabel'));
-          picker.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              openReactionMessageId = null;
-              openOptionsMessageId = null;
-              renderMessages({ preserveScroll: true });
-              const targetRow = Array.from(els.messagesList?.children || [])
-                .find((item) => item.dataset?.messageId === msg.id);
-              targetRow?.querySelector?.('.chat-msg-more')?.focus?.();
-            }
-          });
-          for (const emoji of REACTION_EMOJIS) {
-            const mine = reactions.some((r) => r.emoji === emoji && r.byMe);
-            const eBtn = el('button', `chat-reaction-choice ${mine ? 'is-mine' : ''}`, emoji);
-            eBtn.type = 'button';
-            eBtn.setAttribute('aria-pressed', String(mine));
-            eBtn.setAttribute('aria-label', tr('reactWithEmoji', { emoji }));
-            eBtn.addEventListener('click', () => {
-              openReactionMessageId = null;
-              openOptionsMessageId = null;
-              closeMessageOptions(options);
-              void toggleReaction(msg, emoji, mine);
-            });
-            picker.append(eBtn);
-          }
-          options.append(picker);
-        }
       }
 
       nodes.push(row);
@@ -491,6 +428,10 @@ export function createThreadView({
 
     if (appendOnly) els.messagesList.append(...nodes);
     else els.messagesList.replaceChildren(...nodes);
+    if (focusId) {
+      nodes.find(node => node.dataset?.messageId === focusId)
+        ?.querySelector('.chat-msg-bubble')?.focus({ preventScroll: true });
+    }
     media.evictOldestAttachmentUrls();
     if (preserveScroll) {
       const nextHeight = scrollBox.scrollHeight || 0;
@@ -503,9 +444,9 @@ export function createThreadView({
   }
 
   function closeReaction() {
+    dismissReactions(doc, els.messagesList);
     if (activeOptions) closeMessageOptions(activeOptions);
     openOptionsMessageId = null;
-    openReactionMessageId = null;
   }
 
   function clear() {

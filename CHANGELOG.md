@@ -6,6 +6,14 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.78] - 2026-12-16
+
+- Choose reactions from a floating emoji row on messages and posts.
+  Hover on the web or press and hold on a touchscreen. Counts appear
+  only after someone reacts.
+
+See [the release notes](docs/release-notes/v1.2.78.md).
+
 ## [1.2.77] - 2026-12-16
 
 - Open group info on Android or Social to start or join an audio or video room,

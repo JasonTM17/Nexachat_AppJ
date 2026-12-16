@@ -10,7 +10,7 @@ Covers 5 end-to-end journeys on emulator-5554:
      Tonal Plum, >=48dp touch targets & contentDescriptions, VI + EN parity)
   2. Create Text, Photo & MP4 Video Posts + Playback (Glide, Media3 ExoPlayer,
      HTTP Range 206 verification, zero ExoPlayer/AndroidRuntime errors)
-  3. Multi-Emoji Reactions, Comments, Edit & State Sync (picker + pill tap,
+  3. Multi-Emoji Reactions, Comments, Edit & State Sync (hold, replace and undo,
      PostDetailFragment pill composer, comment create/edit/delete, post edit,
      immediate PublicFeedFragment state sync)
   4. Search, Author Profile Sheet & Social -> Chat/Call Handoff (REST seed User B,
@@ -682,22 +682,27 @@ class SocialEmulatorRunner:
         clickable_match = next((n for n in matches if n.clickable), None)
         return clickable_match or matches[0]
 
-    def _reveal_top_react(self, ui: adb_ui.Device) -> adb_ui.Node:
-        """The first video and its new reaction pills can push Like below a narrow viewport."""
-        self._wait_rid(ui, "feedList", timeout=15.0)
-        for _ in range(6):
+    def _choose_post_reaction(self, ui: adb_ui.Device, body: str, emoji: str, *,
+                              previous: str | None, report: dict | None = None) -> None:
+        """Use the post text even when the video pushes the summary below the fold."""
+        post = self._wait_any_text(ui, (body,), timeout=12.0)
+        ui.long_press(post)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
             nodes = self._nodes(ui)
-            feed = self._by_rid(nodes, "feedList")
-            action = self._by_rid(nodes, "postReact")
-            if not feed or not feed.box:
-                break
-            left, top, right, bottom = feed.box
-            if action and action.box and action.box[3] < bottom - 4:
-                return action
-            x = left + (right - left) // 3
-            ui.swipe(x, bottom - 16, x, bottom - 16 - (bottom - top) // 5, 450)
-            self._sleep(0.5)
-        raise ProductFailure("Could not bring the first post's Like button into view")
+            tiles = {n.text: n for n in nodes if n.clickable and n.text in ("👍", "❤️", "😂", "😮", "😢", "🙏")}
+            if emoji in tiles and (not previous or previous in tiles):
+                selected = {key for key, tile in tiles.items() if tile.attrs.get("selected") == "true"}
+                check(selected == ({previous} if previous else set()), f"Unexpected post selection: {selected}")
+                if report is not None:
+                    report["screenshots"]["feed_reaction_picker"] = str(
+                        self.capture_screenshot(ui, "feed_reaction_picker")
+                    )
+                ui.tap_node(tiles[emoji])
+                self._wait_rid(ui, "feedList", timeout=10.0)
+                return
+            self._sleep(0.3)
+        raise ProductFailure("Post reaction tray did not open")
 
     def _wait_rid(self, ui: adb_ui.Device, suffix: str, timeout: float = 25.0) -> adb_ui.Node:
         deadline = time.monotonic() + timeout
@@ -1245,22 +1250,12 @@ class SocialEmulatorRunner:
             self._sleep(1.0)
 
             # ---- Journey 3: Multi-Emoji Reactions, Comments, Edit & State Sync ----
-            ui.tap_node(self._reveal_top_react(ui))
-            self._wait_any_text(ui, ("\U0001F44D",), timeout=10.0)
-            react_btn = self._reveal_top_react(ui)
-            check(react_btn.attrs.get("selected") == "true", "Single tap did not select Like")
-            ui.long_press(react_btn)
-            heart_tile = self._wait_any_text(ui, ("\u2764",), timeout=10.0, clickable_only=True)
-            report["screenshots"]["feed_reaction_picker"] = str(self.capture_screenshot(ui, "feed_reaction_picker"))
-            ui.tap_node(heart_tile)
-            self._wait_rid(ui, "postReact", timeout=10.0)
-
-            # Pill tap to toggle off second emoji -> leaves 1 reaction
-            heart_pill = self._wait_any_text(ui, ("\u2764",), timeout=10.0, clickable_only=True)
-            ui.tap_node(heart_pill)
-            self._sleep(0.7)
-            self._wait_any_text(ui, ("\U0001F44D",), timeout=10.0)
-            check(self._by_text(self._nodes(ui), ("\u2764",)) is None, "Heart remained after removal")
+            # One choice per person. Reopening checks the previous selection,
+            # including the empty state after choosing the same emoji twice.
+            self._choose_post_reaction(ui, video_body, "👍", previous=None)
+            self._choose_post_reaction(ui, video_body, "❤️", previous="👍", report=report)
+            self._choose_post_reaction(ui, video_body, "❤️", previous="❤️")
+            self._choose_post_reaction(ui, video_body, "👍", previous=None)
 
             # Open PostDetailFragment on the top post (video_body)
             if not self._by_text(self._nodes(ui), (video_body,)):

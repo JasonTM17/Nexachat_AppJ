@@ -43,6 +43,7 @@
   <link rel="modulepreload" href="/social/chat/ui/conversation-settings.js">
   <link rel="modulepreload" href="/social/chat/compose/images.js">
   <link rel="modulepreload" href="/social/chat/compose/stickers.js">
+  <link rel="modulepreload" href="/social/reaction-tray.js">
   <link rel="modulepreload" href="/social/social-account.js">
   <link rel="modulepreload" href="/social/social-ask.js">
   <link rel="modulepreload" href="/social/social-auth.js">
@@ -628,6 +629,7 @@
           <p id="home-status" role="status"></p>
           <button type="button" id="home-retry" class="inline-text-link" data-home="retry" hidden>Thử lại</button>
           <div id="home-people"></div>
+          <button type="button" id="home-more" class="inline-text-link" data-home="more" hidden>Xem thêm</button>
           <button type="button" id="home-all" class="inline-text-link" aria-haspopup="dialog" data-home="all">Xem tất cả bạn bè</button>
         </section>
       </aside>
@@ -1079,6 +1081,7 @@
       </header>
       <div class="shorts-stage" id="shorts-stage" data-paused="false">
         <video id="shorts-player" muted playsinline loop preload="none" hidden></video>
+        <span class="shorts-reactions" id="shorts-reactions" hidden></span>
         <div class="shorts-play-indicator" id="shorts-play-indicator" aria-hidden="true" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></svg>
         </div>
@@ -1108,12 +1111,6 @@
         </div>
         <div class="shorts-actions">
           <div class="shorts-post-actions">
-            <button class="button button-secondary shorts-rail-btn" id="shorts-heart" type="button" aria-label="Thả tim" aria-pressed="false" disabled>
-              <span class="shorts-rail-circle" aria-hidden="true">
-                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-              </span>
-              <span class="shorts-btn-label" id="shorts-heart-label">0</span>
-            </button>
             <button class="button button-secondary shorts-rail-btn" id="shorts-comments" type="button" aria-label="Bình luận" aria-expanded="false" disabled>
               <span class="shorts-rail-circle" aria-hidden="true">
                 <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>

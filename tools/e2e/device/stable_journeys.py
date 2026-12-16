@@ -1741,8 +1741,25 @@ def _message_bubble(context: dict[str, Any], content: str) -> Any:
     )
 
 
+def _await_action_sheet(context: dict[str, Any]) -> bool:
+    """Sent messages offer a reaction tray first. Unsent messages may open the sheet directly."""
+    deadline = time.monotonic() + 6
+    tapped = False
+    while time.monotonic() < deadline:
+        nodes = _ui_nodes(context)
+        if any(_rid_ends(node, "messageActionsTitle") for node in nodes):
+            return True
+        more = next((n for n in nodes if n.text in ("Message actions", "Thao tác với tin nhắn")
+                     and n.clickable and not _rid_ends(n, "messageBody")), None)
+        if not tapped and more is not None:
+            context["device"].tap_node(more)
+            tapped = True
+        time.sleep(0.4)
+    return False
+
+
 def _open_action_sheet(context: dict[str, Any], content: str) -> None:
-    """Long-press the rendered bubble until the action sheet title appears."""
+    """Long-press the bubble, then follow the contextual actions entry."""
     ui = context["device"]
     deadline = time.monotonic() + _ui_timeout(context)
     while True:
@@ -1751,11 +1768,8 @@ def _open_action_sheet(context: dict[str, Any], content: str) -> None:
             _deadline_dump(context, f"message bubble {content!r} was not on screen")
             raise ProductFailure(f"message bubble {content!r} was not on screen")
         ui.long_press(bubble)
-        sheet_deadline = time.monotonic() + 6
-        while time.monotonic() < sheet_deadline:
-            if any(_rid_ends(node, "messageActionsTitle") for node in _ui_nodes(context)):
-                return
-            time.sleep(0.4)
+        if _await_action_sheet(context):
+            return
         if time.monotonic() >= deadline:
             _deadline_dump(context, "the message action sheet did not open after long-press")
             raise ProductFailure("the message action sheet did not open after long-press")
@@ -6966,12 +6980,8 @@ def _offline_open_action_sheet(context: dict[str, Any], reopen_title: str,
             time.sleep(0.7)
             continue
         ui.long_press(bubble)
-        sheet_deadline = time.monotonic() + 6
-        while time.monotonic() < sheet_deadline:
-            if any(_rid_ends(node, "messageActionsTitle")
-                   for node in _ui_nodes(context)):
-                return
-            time.sleep(0.4)
+        if _await_action_sheet(context):
+            return
         if time.monotonic() >= deadline:
             _deadline_dump(
                 context, "the message action sheet did not open after long-press")

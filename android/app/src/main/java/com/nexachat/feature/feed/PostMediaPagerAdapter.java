@@ -1,9 +1,6 @@
 package com.nexachat.feature.feed;
 
-import android.annotation.SuppressLint;
-import android.view.GestureDetector;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -12,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
+import com.nexachat.core.ui.ReactionPicker;
 import java.util.List;
 
 /** Horizontal multi-photo carousel adapter used inside Feed cards when a post has 2-10 images. */
@@ -24,11 +22,14 @@ final class PostMediaPagerAdapter extends RecyclerView.Adapter<PostMediaPagerAda
 
     private List<FeedRepository.Image> images = List.of();
     private InteractionListener listener;
+    private ReactionPicker picker;
 
     void submitImages(
             @NonNull List<FeedRepository.Image> next,
+            @NonNull ReactionPicker picker,
             @NonNull InteractionListener listener) {
         this.images = next;
+        this.picker = picker;
         this.listener = listener;
         notifyDataSetChanged();
     }
@@ -41,7 +42,6 @@ final class PostMediaPagerAdapter extends RecyclerView.Adapter<PostMediaPagerAda
         return new PhotoHolder(view);
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     @Override
     public void onBindViewHolder(@NonNull PhotoHolder holder, int position) {
         FeedRepository.Image item = images.get(position);
@@ -53,29 +53,11 @@ final class PostMediaPagerAdapter extends RecyclerView.Adapter<PostMediaPagerAda
                     .centerCrop()
                     .into(holder.image);
         }
-        GestureDetector detector = new GestureDetector(
-                holder.itemView.getContext(),
-                new GestureDetector.SimpleOnGestureListener() {
-                    @Override
-                    public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
-                        if (listener != null) {
-                            listener.onPhotoTap(holder.getBindingAdapterPosition());
-                        }
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onDoubleTap(@NonNull MotionEvent e) {
-                        if (listener != null) {
-                            listener.onPhotoDoubleTap();
-                        }
-                        return true;
-                    }
-                });
-        holder.image.setOnTouchListener((v, event) -> {
-            detector.onTouchEvent(event);
-            return true;
+        holder.image.setOnClickListener(v -> {
+            int index = holder.getBindingAdapterPosition();
+            if (index != RecyclerView.NO_POSITION) listener.onPhotoTap(index);
         });
+        picker.bindMedia(holder.image, listener::onPhotoDoubleTap);
     }
 
     @Override

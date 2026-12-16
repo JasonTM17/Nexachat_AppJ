@@ -82,6 +82,12 @@ def check(browser, width, theme, lang, scale, output):
         assert rail.bounding_box()["x"] >= feed["x"] + feed["width"] - 1
     if width >= 1280:
         expect(loc("#home-nav")).to_be_visible()
+        loc("#home-profile").click()
+        expect(loc("#account-dialog")).to_be_visible()
+        page.keyboard.press("Escape")
+        loc("#home-discover").click()
+        expect(loc("#chat-friends-dialog [data-tab=suggestions]")).to_have_attribute("aria-pressed", "true")
+        page.keyboard.press("Escape")
         loc("#home-requests").click()
         expect(loc("#chat-friends-dialog [data-tab=incoming]")).to_have_attribute("aria-pressed", "true")
         page.keyboard.press("Escape")
@@ -89,6 +95,18 @@ def check(browser, width, theme, lang, scale, output):
         expect(loc("#feed-filter-mine")).to_have_attribute("aria-pressed", "true")
         page.wait_for_function("document.querySelector('#refresh-button').disabled === false")
         assert any(IDENTITY["owner"] in q for q in fixture.mine)
+    if width == 1280:
+        fixture.online.extend({"userId": f"b0aa31fe-3ed5-41e6-aa01-{i:012d}",
+                               "displayName": f"Person {i}"} for i in range(25))
+        loc("#refresh-button").click()
+        expect(people).to_have_count(24)
+        loc("#home-search").fill("person 24")
+        expect(people).to_have_count(1)
+        loc("#home-search").clear()
+        loc("#home-more").click()
+        expect(people).to_have_count(32)
+        expect(people.nth(24)).to_be_focused()
+        fixture.online = fixture.online[:7]
     search = loc("#home-search")
     search.fill("dang khoa")
     expect(people).to_have_count(1)
