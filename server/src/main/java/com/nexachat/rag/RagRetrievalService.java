@@ -183,6 +183,17 @@ public class RagRetrievalService {
     public RetrievalResult retrieveForProvider(
             UUID conversationId, UUID userId, String question, SummaryLanguage language,
             Instant admittedFrom, AskDeadline deadline) {
+        return retrieveForProvider(conversationId, userId, question, language, admittedFrom, deadline, false);
+    }
+
+    /**
+     * Provider-first retrieval. A broad aggregation or recap question is about the whole
+     * admitted context rather than a single fact, so it must not be rejected by a lexical
+     * pre-check looking for question terms inside message text.
+     */
+    public RetrievalResult retrieveForProvider(
+            UUID conversationId, UUID userId, String question, SummaryLanguage language,
+            Instant admittedFrom, AskDeadline deadline, boolean broadAggregation) {
         RetrievalResult open = retrieve(conversationId, userId, question, language, true,
                 admittedFrom, false, deadline);
         RagProperties.Retrieval config = properties.getRetrieval();
@@ -203,7 +214,8 @@ public class RagRetrievalService {
                 : com.nexachat.summary.engine.LanguageDetector.detect(new SummaryWindow(languageSample));
         SummaryLanguage conversationLanguage = detected == null
                 ? null : SummaryLanguage.valueOf(detected.name());
-        if ((conversationLanguage == null || conversationLanguage == language)
+        if (!broadAggregation
+                && (conversationLanguage == null || conversationLanguage == language)
                 && !providerPrefilterAdmits(question, language, recent, open)) {
             return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
         }
@@ -326,7 +338,11 @@ public class RagRetrievalService {
                 absent++;
             }
         }
-        return present >= 1 && absent <= 2;
+        // A correct paraphrase can leave more than two question terms absent ("cuộc họp"
+        // versus "Chốt lịch họp" leaves three absent but five present). Accept a strong
+        // majority overlap (at least four present and two more present than absent) as
+        // well as the strict low-miss rule; the provider still arbitrates answerability.
+        return present >= 1 && (absent <= 2 || (present >= 4 && present - absent >= 2));
     }
 
     private RetrievalResult retrieve(

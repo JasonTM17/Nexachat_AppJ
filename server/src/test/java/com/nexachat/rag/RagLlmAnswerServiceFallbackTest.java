@@ -96,6 +96,28 @@ class RagLlmAnswerServiceFallbackTest {
     }
 
     @Test
+    void primaryLanguageMismatchRetriesWithALanguageReminderBeforeFallback() throws Exception {
+        startServers();
+        primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse(body.contains("REMINDER:")
+                        ? "{\"answer\":\"The migration is scheduled for March 14.\",\"citations\":[1]}"
+                        : "{\"answer\":\"Cuộc di chuyển được lên lịch vào ngày 14 tháng 3.\",\"citations\":[1]}")));
+        fallback.handle((exchange, body, authorization) ->
+                FakeOpenAiServer.respond(exchange, 400, "location not supported"));
+
+        RagLlmOutcome outcome = detailedAnswer("When is the migration?");
+
+        assertThat(outcome.status()).isEqualTo(RagLlmOutcome.Status.ANSWER);
+        assertThat(outcome.answer().answer()).contains("March 14");
+        assertThat(outcome.answer().provider()).isEqualTo("primary");
+        assertThat(primary.requestCount()).isEqualTo(2);
+        assertThat(primary.requests().get(1).body()).contains("REMINDER:", "English");
+        assertThat(fallback.requestCount()).isZero();
+        assertThat(stats.snapshot().llmFailures()).isZero();
+        assertThat(circuitBreaker.allowRequest()).isTrue();
+    }
+
+    @Test
     void primarySuccessDoesNotCallTheFallback() throws Exception {
         startServers();
         primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
