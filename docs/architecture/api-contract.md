@@ -72,7 +72,7 @@ Android client can consume the API but no dedicated screen is merged into
 | Durable rate and quota counters | V58 | n/a (server-side) | n/a (server-side durable `rate_quota_counters`) |
 | Feed, token and message performance indexes | V59 | n/a (server-side) | n/a (indexes only) |
 | RAG context watermark and hybrid FTS index | V60–V61 | n/a (server-side) | n/a (server-side RAG retrieval) |
-| Activity Center, opt-in Social pushes, multi-photo feed, Notes photo stories | V62 | Shipped — Android rich media and activity; Web supports feed text/single media and Notes text/reply only (see `docs/quality/known-limitations.md`) | `ActivityServiceTest`, `ActivityAndNotesMediaIT` |
+| Activity Center, opt-in Social pushes, multi-photo feed, Notes photo stories | V62 | Shipped — Android rich-media authoring and activity; Web composes text/single-image/single-video feed posts and text Notes (including `CLOSE_FRIENDS`), and renders multi-photo feed posts and photo Notes read-only (see `docs/quality/known-limitations.md`) | `ActivityServiceTest`, `ActivityAndNotesMediaIT` |
 | Pending presigned-upload reservations | V63 | n/a (server-side) | `AttachmentPendingPresignStoreTest` |
 | Retention storage-delete cleanup queue | V64 | n/a (server-side) | `RetentionFeedCleanerTest`, `RetentionJobsIT`, `FeedRetentionIT` |
 | Retention storage-delete retry fairness | V65 | n/a (server-side) | `RetentionJobsIT`, `RetentionDryRunTest` |
