@@ -3042,7 +3042,7 @@ test('multi-photo feed posts render every post.images photo with accessible cont
     'pruneMedia revokes all gallery photo object URLs');
 });
 
-test('feed reaction picker uses the aligned Android/chat emoji set while legacy fire reactions still render and can be removed', async () => {
+test('feed reaction picker uses the aligned Android/chat emoji set, renders removable legacy fire reactions, and switching replaces the previous emoji', async () => {
   const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Me' };
   const postId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   let reactions = [{ emoji: '🔥', count: 2, mine: true }];
@@ -3068,7 +3068,9 @@ test('feed reaction picker uses the aligned Android/chat emoji set while legacy 
         if (init.method === 'DELETE') {
           reactions = reactions.filter((reaction) => reaction.emoji !== emoji);
         } else {
-          reactions = [...reactions.filter((reaction) => reaction.emoji !== emoji), { emoji, count: 1, mine: true }];
+          // The server holds at most one reaction per user per post: PUT
+          // replaces the caller's previous emoji instead of adding another.
+          reactions = [{ emoji, count: 1, mine: true }];
         }
         return jsonRes(200, { reactions });
       }
@@ -3112,6 +3114,26 @@ test('feed reaction picker uses the aligned Android/chat emoji set while legacy 
   assert.ok(h.requests.some((request) => request.url
     === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🙏')}`
     && request.init.method === 'PUT'));
+
+  // Switching to another emoji replaces 🙏: only the new emoji stays active,
+  // and the old pill disappears from the card.
+  const likeForSwitch = card.querySelector('[data-action="like"]');
+  likeForSwitch.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  const switchTray = card.querySelector('.reaction-picker-tray');
+  assert.equal(switchTray.hidden, false);
+  const switchOptions = switchTray.querySelectorAll('.reaction-emoji-option');
+  assert.deepEqual(switchOptions.map((option) => option.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
+  switchOptions[1].click();
+  await flush();
+  const activePills = Array.from(card.querySelectorAll('.reaction-pill'))
+    .filter((pill) => pill.classList.contains('active'));
+  assert.equal(activePills.length, 1, 'only one reaction may be active for the caller');
+  assert.equal(activePills[0].dataset.emoji, '❤️');
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="🙏"]'), null);
+  assert.ok(h.requests.some((request) => request.url
+    === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('❤️')}`
+    && request.init.method === 'PUT'));
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="🔥"]'), null);
 });
 
 test('photo Notes render authenticated backgrounds on rail and detail cards, and the composer offers CLOSE_FRIENDS', async () => {
