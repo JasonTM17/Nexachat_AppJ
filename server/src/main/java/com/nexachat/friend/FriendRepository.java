@@ -40,6 +40,13 @@ public class FriendRepository {
                 Map.of("me", me), PERSON);
     }
 
+    List<Person> presenceCandidates(UUID me) {
+        return jdbc.query("""
+                SELECT u.id, u.display_name, u.avatar_url FROM users u WHERE u.show_presence AND
+                """ + VISIBLE + " AND EXISTS (" + MUTUAL + ") ORDER BY u.display_name, u.id LIMIT 500",
+                Map.of("me", me), PERSON);
+    }
+
     List<Person> incoming(UUID me) {
         return jdbc.query("""
                 SELECT u.id, u.display_name, u.avatar_url FROM friend_requests r JOIN users u ON r.sender_id = u.id

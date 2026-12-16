@@ -16,7 +16,8 @@ class FriendServiceTest {
     private final FriendRepository repository = mock(FriendRepository.class);
     private final UserBlockRepository blocks = mock(UserBlockRepository.class);
     private final ActivityService activity = mock(ActivityService.class);
-    private final FriendService friends = new FriendService(repository, blocks, activity);
+    private final FriendService friends = new FriendService(repository, blocks, activity,
+            mock(com.nexachat.presence.PresenceSessionState.class));
     private final UUID me = UUID.randomUUID();
     private final UUID peer = UUID.randomUUID();
 

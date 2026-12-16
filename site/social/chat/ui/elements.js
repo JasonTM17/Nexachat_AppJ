@@ -1,6 +1,7 @@
 export function chatElements($) {
   return {
     workspaceSection: $('messenger-workspace'),
+    feedStatus: $('feed-status'),
     inboxPane: $('chat-inbox-pane'),
     threadPane: $('chat-thread-pane'),
     newBtn: $('chat-new-btn'),

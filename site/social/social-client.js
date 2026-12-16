@@ -448,6 +448,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     });
   }
 
+  async function getActiveFriends() {
+    return request('/chat/friends/active', { method: 'GET', cache: 'no-store' });
+  }
+
   async function getFriendOverview() {
     return request('/chat/friends/overview', { method: 'GET' });
   }
@@ -939,6 +943,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     openDirectConversation,
     createGroupConversation,
     getFriendOverview,
+    getActiveFriends,
     changeFriendship,
     listConversationPins,
     pinConversationMessage,
