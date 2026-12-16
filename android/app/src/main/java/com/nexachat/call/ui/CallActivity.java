@@ -10,6 +10,8 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -36,6 +38,7 @@ import androidx.core.view.ViewCompat;
 import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
+import com.nexachat.call.core.CallCameraPolicy;
 import com.nexachat.call.core.CallEndReason;
 import com.nexachat.call.core.CallError;
 import com.nexachat.call.core.CallManager;
@@ -190,7 +193,7 @@ public class CallActivity extends ComponentActivity {
                 ignored -> mainHandler.post(() -> {
                     if (!isFinishing() && !isDestroyed()) render(currentSession);
                 }));
-        deviceHasCamera = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
+        deviceHasCamera = detectCameraHardware();
         canSwitchCamera = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT)
                 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA);
         requestedMediaType = CallMediaType.parse(
@@ -864,9 +867,13 @@ public class CallActivity extends ComponentActivity {
 
     /** Camera is optional: voice flow unchanged; video requests CAMERA then falls back to voice. */
     private void requestCameraThenNotifications() {
-        if (pendingOperation != PendingOperation.START_OUTGOING
-                || requestedMediaType != CallMediaType.VIDEO
-                || !deviceHasCamera) {
+        boolean videoRequest = pendingOperation == PendingOperation.START_OUTGOING
+                && requestedMediaType == CallMediaType.VIDEO;
+        if (CallCameraPolicy.shouldOfferVoiceOnly(videoRequest, deviceHasCamera)) {
+            showNoCameraFallbackDialog();
+            return;
+        }
+        if (!CallCameraPolicy.shouldRequestCamera(videoRequest, deviceHasCamera)) {
             requestNotificationPermissionThenContinue();
             return;
         }
@@ -898,6 +905,34 @@ public class CallActivity extends ComponentActivity {
         markCameraRequested();
         ActivityCompat.requestPermissions(
                 this, new String[] {Manifest.permission.CAMERA}, REQUEST_CAMERA);
+    }
+
+    /** A video request cannot run as video on a camera-less device; offer voice. */
+    private void showNoCameraFallbackDialog() {
+        if (isFinishing()) return;
+        trackDialog(new MaterialAlertDialogBuilder(this)
+                .setMessage(R.string.call_camera_unavailable_voice)
+                .setPositiveButton(R.string.call_start_as_voice, (dialog, which) -> {
+                    requestedMediaType = CallMediaType.AUDIO;
+                    requestNotificationPermissionThenContinue();
+                })
+                .setNegativeButton(R.string.call_permission_cancel,
+                        (dialog, which) -> cancelPendingOperation())
+                .setOnCancelListener(dialog -> cancelPendingOperation())
+                .show());
+    }
+
+    private boolean detectCameraHardware() {
+        boolean feature = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
+        try {
+            CameraManager manager = getSystemService(CameraManager.class);
+            if (manager != null) {
+                return CallCameraPolicy.hasCamera(feature, manager.getCameraIdList().length);
+            }
+        } catch (CameraAccessException | RuntimeException ignored) {
+            // Fall back to the manifest feature when the camera service cannot answer.
+        }
+        return feature;
     }
 
     /** Denied camera demotes the requested video call to voice or closes the screen. */
