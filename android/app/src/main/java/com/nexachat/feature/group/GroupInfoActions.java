@@ -1,0 +1,298 @@
+package com.nexachat.feature.group;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
+import android.widget.LinearLayout;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
+import androidx.lifecycle.LifecycleOwner;
+import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.fragment.NavHostFragment;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+import com.nexachat.R;
+import com.nexachat.core.common.ViewDialogTracker;
+import com.nexachat.data.ConversationSummary;
+import com.nexachat.databinding.FragmentGroupDetailBinding;
+import com.nexachat.feature.chat.DisappearingDurations;
+import com.nexachat.feature.chat.WallpaperCatalog;
+import com.nexachat.feature.groupcall.GroupCallActivity;
+import com.nexachat.feature.scheduled.ScheduledMessageListSheet;
+import com.nexachat.feature.scheduled.ScheduledMessagesViewModel;
+import com.nexachat.feature.ui.FormDialogs;
+import java.util.List;
+import java.util.Objects;
+
+/** Created and dropped with the group detail view. */
+final class GroupInfoActions {
+    private static final List<String> SAVE_MODES = List.of("DEFAULT", "ALWAYS", "NEVER");
+    private static final int[] SAVE_LABELS = {
+            R.string.wallpaper_default, R.string.group_info_always, R.string.group_info_never};
+    private static final int DESCRIPTION_LIMIT = 512;
+
+    private final GroupDetailFragment fragment;
+    private final FragmentGroupDetailBinding ui;
+    private final ViewDialogTracker dialogs;
+    private final GroupInfoViewModel model;
+    private final String conversationId;
+    private final Context context;
+    private boolean admin;
+
+    GroupInfoActions(GroupDetailFragment fragment, FragmentGroupDetailBinding binding,
+                     ViewDialogTracker dialogs) {
+        this.fragment = fragment;
+        this.ui = binding;
+        this.dialogs = dialogs;
+        context = fragment.requireContext();
+        Bundle args = fragment.getArguments();
+        conversationId = args == null ? "" : args.getString("conversationId", "");
+        LifecycleOwner lifecycle = fragment.getViewLifecycleOwner();
+        ViewModelProvider provider = new ViewModelProvider(fragment);
+        model = provider.get(GroupInfoViewModel.class);
+        ui.audioTile.setOnClickListener(v -> GroupCallActivity.start(context, conversationId, false));
+        ui.videoTile.setOnClickListener(v -> GroupCallActivity.start(context, conversationId, true));
+        ui.joinCall.setOnClickListener(v -> GroupCallActivity.start(context, conversationId, false));
+        ui.searchTile.setOnClickListener(v -> {
+            fragment.getParentFragmentManager().setFragmentResult(
+                    "groupSearch:" + conversationId, new Bundle());
+            NavHostFragment.findNavController(fragment).navigateUp();
+        });
+        ui.mediaTile.setOnClickListener(v -> open(R.id.archiveFragment));
+        model.pins().observe(lifecycle, pins -> {
+            ui.pinnedTile.setVisibility(pins.isEmpty() ? View.GONE : View.VISIBLE);
+            ui.pinnedValue.setText(Integer.toString(pins.size()));
+            if (pinDialog != null && pinDialog.isShowing()) pinDialog.dismiss();
+        });
+        ui.pinnedTile.setOnClickListener(v -> showPins());
+        ui.starredTile.setOnClickListener(v -> open(R.id.starredMessagesFragment));
+        ui.scheduledTile.setOnClickListener(v -> {
+            var manager = fragment.getChildFragmentManager();
+            if (manager.findFragmentByTag("group-scheduled") == null) {
+                ScheduledMessageListSheet.newInstance().show(manager, "group-scheduled");
+            }
+        });
+        ui.groupDescription.setOnClickListener(v -> editDescription());
+        ui.themeTile.setOnClickListener(v -> chooseTheme());
+        ui.timerTile.setOnClickListener(v -> chooseTimer());
+        ui.photosTile.setOnClickListener(v -> choosePhotos());
+        ui.groupRetry.setOnClickListener(v -> model.refresh());
+
+        model.info().observe(lifecycle, this::renderInfo);
+        model.conversation().observe(lifecycle, this::renderConversation);
+        model.busy().observe(lifecycle, ignored -> enableSettings());
+        model.loadFailed().observe(lifecycle, failed ->
+                ui.groupRetry.setVisibility(failed ? View.VISIBLE : View.GONE));
+        model.saveFailed().observe(lifecycle, failed -> {
+            if (failed) {
+                Snackbar.make(ui.getRoot(), R.string.group_info_update_error, Snackbar.LENGTH_LONG).show();
+                model.acknowledgeError();
+            }
+        });
+        provider.get(ScheduledMessagesViewModel.class).getUiState().observe(lifecycle, state -> {
+            if (state.isLoaded()) ui.scheduledValue.setText(Integer.toString(state.getMessages().size()));
+        });
+    }
+
+    void refresh() {
+        model.refresh();
+    }
+
+    void setAdmin(boolean admin) {
+        this.admin = admin;
+        renderInfo(model.info().getValue());
+    }
+
+    private void open(int destination) {
+        Bundle args = new Bundle();
+        args.putString("conversationId", conversationId);
+        NavHostFragment.findNavController(fragment).navigate(destination, args);
+    }
+
+    private void enableSettings() {
+        boolean ready = !Boolean.TRUE.equals(model.busy().getValue());
+        boolean hasConversation = model.conversation().getValue() != null;
+        ui.groupDescription.setEnabled(ready || !admin);
+        ui.photosTile.setEnabled(ready && model.info().getValue() != null);
+        ui.timerTile.setEnabled(ready && hasConversation);
+        ui.themeTile.setEnabled(ready && hasConversation);
+    }
+
+    private void renderInfo(@Nullable GroupInfoDto info) {
+        String description = info == null || info.description == null ? "" : info.description;
+        ui.descriptionCard.setVisibility(info != null && (admin || !description.isBlank())
+                ? View.VISIBLE : View.GONE);
+        ui.groupDescription.setText(description.isBlank()
+                ? context.getString(R.string.group_info_describe) : description);
+        ui.groupDescription.setTextColor(MaterialColors.getColor(ui.groupDescription,
+                description.isBlank() ? com.google.android.material.R.attr.colorPrimary
+                        : com.google.android.material.R.attr.colorOnSurface));
+        ui.groupDescription.setClickable(admin);
+        ui.groupDescription.setFocusable(admin);
+        ui.mediaValue.setText(info == null ? "" : Integer.toString(info.mediaCount));
+        ui.starredValue.setText(info == null ? "" : Integer.toString(info.starredCount));
+        ui.scheduledValue.setText(info == null ? "" : Integer.toString(info.scheduledCount));
+        ui.photosValue.setText(info == null ? "" : context.getString(SAVE_LABELS[photoMode(info)]));
+        boolean active = info != null && info.callParticipants > 0;
+        ui.joinCall.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (active) ui.joinCall.setText(context.getResources().getQuantityString(
+                R.plurals.group_info_join, info.callParticipants, info.callParticipants));
+        enableSettings();
+    }
+
+    private void renderConversation(@Nullable ConversationSummary group) {
+        enableSettings();
+        if (group == null) {
+            ui.themeValue.setText(null);
+            ui.timerValue.setText(null);
+            return;
+        }
+        String key = group.getWallpaperKey();
+        WallpaperCatalog.Preset preset = WallpaperCatalog.byKey(key);
+        ui.themeValue.setText(preset != null ? preset.nameRes : WallpaperCatalog.isPhotoKey(key)
+                ? R.string.wallpaper_custom_photo : R.string.wallpaper_default);
+        ui.timerValue.setText(DisappearingDurations.label(context, group.getDisappearingSeconds()));
+    }
+
+    private void editDescription() {
+        GroupInfoDto info = model.info().getValue();
+        if (!admin || info == null) return;
+        TextInputLayout field = new TextInputLayout(FormDialogs.dialogContext(context), null,
+                com.google.android.material.R.attr.textInputStyle);
+        field.setHint(R.string.group_info_description);
+        field.setCounterEnabled(true);
+        field.setCounterMaxLength(DESCRIPTION_LIMIT);
+        TextInputEditText input = new TextInputEditText(field.getContext());
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setMinLines(2);
+        input.setMaxLines(6);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(DESCRIPTION_LIMIT)});
+        input.setText(info.description);
+        input.setSelection(input.length());
+        field.addView(input);
+        LinearLayout container = new LinearLayout(context);
+        int pad = context.getResources().getDimensionPixelSize(R.dimen.dialog_padding);
+        container.setPadding(pad, pad, pad, 0);
+        container.addView(field, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        AlertDialog dialog = dialogs.track(new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.group_info_description)
+                .setView(FormDialogs.scrollableBody(container))
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_save, (d, w) -> {
+                    if (admin) model.saveDescription(Objects.toString(input.getText(), ""));
+                }).show());
+        FormDialogs.resizeAboveIme(dialog);
+    }
+
+    private static int photoMode(GroupInfoDto info) {
+        if (info.savePhotos == null) return 0;
+        return Math.max(0, SAVE_MODES.indexOf(info.savePhotos));
+    }
+
+    private void choosePhotos() {
+        GroupInfoDto info = model.info().getValue();
+        if (info == null) return;
+        String[] labels = new String[SAVE_LABELS.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = context.getString(SAVE_LABELS[i]);
+        MaterialAlertDialogBuilder picker = new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.group_info_save)
+                .setNegativeButton(R.string.action_cancel, null);
+        dialogs.track(picker.setSingleChoiceItems(labels, photoMode(info), (dialog, index) -> {
+            dialog.dismiss();
+            String mode = SAVE_MODES.get(index);
+            if (!"ALWAYS".equals(mode)) {
+                model.savePhotos(mode);
+                return;
+            }
+            MaterialAlertDialogBuilder confirmation = new MaterialAlertDialogBuilder(context)
+                    .setTitle(R.string.group_info_save);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                confirmation.setMessage(R.string.group_info_legacy)
+                        .setPositiveButton(android.R.string.ok, null);
+            } else {
+                confirmation.setMessage(R.string.group_info_save_detail)
+                        .setPositiveButton(R.string.action_save, (d, w) -> model.savePhotos(mode))
+                        .setNegativeButton(R.string.action_cancel, null);
+            }
+            dialogs.track(confirmation.show());
+        }).show());
+    }
+
+    @Nullable private AlertDialog pinDialog;
+
+    private void showPins() {
+        var pins = model.pins().getValue();
+        if (pins == null || pins.isEmpty()) return;
+        String[] labels = new String[pins.size()];
+        for (int i = 0; i < labels.length; i++) {
+            var pin = pins.get(i);
+            labels[i] = com.nexachat.core.ui.MessageUiRules.resolvePlaceholderPreview(
+                    com.nexachat.core.ui.MessageUiRules.isTombstone(pin.isDeleted(), pin.getDeletedAtEpochMs()),
+                    pin.isDecryptFailed() || (pin.isEncrypted() && pin.getContent() == null),
+                    pin.getContent() == null ? null :
+                            com.nexachat.feature.chat.SharedContentUi.previewText(context, pin.getContent()),
+                    pin.getType(), context.getString(R.string.message_deleted),
+                    context.getString(R.string.e2ee_message_placeholder));
+        }
+        pinDialog = dialogs.track(new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.group_pins_label)
+                .setItems(labels, (dialog, index) -> {
+                    Bundle result = new Bundle();
+                    result.putString("messageId", pins.get(index).getId());
+                    fragment.getParentFragmentManager().setFragmentResult("groupPin:" + conversationId, result);
+                    NavHostFragment.findNavController(fragment).navigateUp();
+                }).setNegativeButton(R.string.action_cancel, null).show());
+    }
+
+    private void chooseTheme() {
+        ConversationSummary current = model.conversation().getValue();
+        if (current == null) return;
+        String key = current.getWallpaperKey();
+        int selected = WallpaperCatalog.isPhotoKey(key) ? -1 : 0;
+        String[] labels = new String[WallpaperCatalog.PRESETS.size() + 1];
+        labels[0] = context.getString(R.string.wallpaper_default);
+        for (int i = 1; i < labels.length; i++) {
+            WallpaperCatalog.Preset preset = WallpaperCatalog.PRESETS.get(i - 1);
+            labels[i] = context.getString(preset.nameRes);
+            if (preset.key.equals(key)) selected = i;
+        }
+        dialogs.track(new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.group_info_theme)
+                .setSingleChoiceItems(labels, selected, (dialog, index) -> {
+                    dialog.dismiss();
+                    model.setTheme(index == 0 ? null : WallpaperCatalog.PRESETS.get(index - 1).key);
+                })
+                .setNegativeButton(R.string.action_cancel, null).show());
+    }
+
+    private void chooseTimer() {
+        ConversationSummary current = model.conversation().getValue();
+        if (current == null) return;
+        MaterialAlertDialogBuilder picker = new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.disappearing_menu_title);
+        if (!admin) {
+            dialogs.track(picker.setMessage(R.string.group_info_admin)
+                    .setPositiveButton(android.R.string.ok, null).show());
+            return;
+        }
+        int[] seconds = DisappearingDurations.OPTIONS_SECONDS;
+        int selected = 0;
+        String[] labels = new String[seconds.length];
+        for (int i = 0; i < seconds.length; i++) {
+            labels[i] = DisappearingDurations.label(context, seconds[i]);
+            if (seconds[i] == current.getDisappearingSeconds()) selected = i;
+        }
+        dialogs.track(picker.setSingleChoiceItems(labels, selected, (dialog, index) -> {
+                    dialog.dismiss();
+                    if (admin) model.setTimer(seconds[index]);
+                })
+                .setNegativeButton(R.string.action_cancel, null).show());
+    }
+}

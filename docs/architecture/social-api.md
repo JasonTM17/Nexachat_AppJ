@@ -58,6 +58,7 @@ shortcuts; these are proxy mappings, not extra Spring controller prefixes:
 | `/api/social/v1/chat/attachments` | `/api/v1/attachments` |
 | `/api/social/v1/chat/attachments/:path*` | `/api/v1/attachments/:path*` |
 | `/api/social/v1/chat/users/search` | `/api/v1/users/search` |
+| `/api/social/v1/chat/users/:id/block` | `/api/v1/users/:id/block` |
 | `/api/social/v1/chat/contacts` | `/api/v1/contacts` |
 | `/api/social/v1/chat/maps/:path*` | `/api/v1/maps/:path*` |
 | `/api/social/v1/presence/active-conversation` | `/api/v1/presence/active-conversation` |

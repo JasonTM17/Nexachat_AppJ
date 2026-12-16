@@ -114,6 +114,18 @@ public final class ContactsViewModel extends ViewModel {
         return mutableUiState;
     }
 
+    /** Only explicitly selected chats receive a message query. Never fan it out to all rooms. */
+    public synchronized boolean canSearchMessages() {
+        return currentInboxConversations.stream().anyMatch(row -> !row.isE2eeEnabled());
+    }
+
+    public synchronized List<ConversationSummary> messageSearchScopes() {
+        return currentInboxConversations.stream()
+                .filter(row -> !row.isE2eeEnabled())
+                .sorted(ConversationSummary.INBOX_COMPARATOR)
+                .toList();
+    }
+
     public LiveData<List<ConversationSummary>> getMatchedConversations() {
         return matchedConversations;
     }

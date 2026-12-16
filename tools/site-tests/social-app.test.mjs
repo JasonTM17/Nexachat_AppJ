@@ -426,11 +426,11 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
 }
 
 test('Social has distinct canvas and surface values, shared brand colors and a hidden rule', () => {
-  assert.match(CSS, /--canvas:\s*oklch\(97% 0\.008 333\);/);
-  assert.match(CSS, /--surface-lowest:\s*oklch\(99\.7% 0\.004 333\);/);
+  assert.match(CSS, /--canvas:\s*#fcf8fc;/);
+  assert.match(CSS, /--surface-lowest:\s*#ffffff;/);
   assert.match(CSS, /--surface-low:\s*oklch\(96% 0\.012 333\);/);
-  assert.match(CSS, /--primary:\s*#733f68;/);
-  assert.match(CSS, /--primary-tonal:\s*#fcd7f4;/);
+  assert.match(CSS, /--primary:\s*#75436d;/);
+  assert.match(CSS, /--primary-tonal:\s*#f5dcec;/);
   assert.match(CSS, /--accent:\s*#246b57;/);
   assert.match(CSS, /--canvas:\s*#151316;/);
   assert.match(CSS, /--surface-lowest:\s*#100d11;/);
@@ -2916,7 +2916,7 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002075, latestVersionName: '1.2.75' },
+      appUpdate: { latestVersionCode: 1002077, latestVersionName: '1.2.77' },
     },
   });
   await current.ready;
@@ -2928,7 +2928,7 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002076, latestVersionName: 'not-a-version' },
+      appUpdate: { latestVersionCode: 1002078, latestVersionName: 'not-a-version' },
     },
   });
   await malformed.ready;
@@ -2940,14 +2940,14 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002076, latestVersionName: '1.2.76' },
+      appUpdate: { latestVersionCode: 1002078, latestVersionName: '1.2.78' },
     },
   });
   await newer.ready;
   assert.equal(newer.doc.getElementById('update-banner').hidden, false);
   assert.equal(
     newer.doc.getElementById('update-banner-body').textContent,
-    'Phiên bản 1.2.76 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.75.',
+    'Phiên bản 1.2.78 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.77.',
   );
 });
 

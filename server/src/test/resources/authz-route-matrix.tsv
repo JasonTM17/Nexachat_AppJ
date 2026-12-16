@@ -280,3 +280,9 @@ POST	/api/v1/friends/{userId}/accept	AUTHENTICATED	authenticated_friends	rest-27
 POST	/api/v1/friends/{userId}/decline	AUTHENTICATED	authenticated_friends	rest-277
 POST	/api/v1/friends/{userId}/cancel	AUTHENTICATED	authenticated_friends	rest-278
 POST	/api/v1/friends/{userId}/hide	AUTHENTICATED	authenticated_friends	rest-279
+GET	/api/v1/conversations/{conversationId}/group-info	CONVERSATION_MEMBER	conversation_member	rest-282
+PATCH	/api/v1/conversations/{conversationId}/group-info	CONVERSATION_MEMBER	conversation_member	rest-283
+POST	/api/v1/conversations/{conversationId}/group-call/join	CONVERSATION_MEMBER	conversation_member	rest-284
+POST	/api/v1/conversations/{conversationId}/group-call/poll	CONVERSATION_MEMBER	conversation_member	rest-285
+POST	/api/v1/conversations/{conversationId}/group-call/signal	CONVERSATION_MEMBER	conversation_member	rest-286
+POST	/api/v1/conversations/{conversationId}/group-call/leave	CONVERSATION_MEMBER	conversation_member	rest-287

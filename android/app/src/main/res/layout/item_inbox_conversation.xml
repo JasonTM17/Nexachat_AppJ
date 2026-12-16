@@ -144,6 +144,7 @@
         android:layout_width="0dp"
         android:layout_height="1dp"
         android:layout_marginTop="@dimen/space_sm"
+        android:alpha="0.56"
         android:background="?attr/colorSurfaceContainerHighest"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintTop_toBottomOf="@id/rowContentBottom"

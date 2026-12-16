@@ -60,8 +60,11 @@ public class StarController {
     public StarredPageResponse listStarred(
             @AuthenticationPrincipal JwtPrincipal principal,
             @RequestParam(name = "limit", required = false) Integer limit,
-            @RequestParam(name = "cursor", required = false) String cursor) {
-        return starService.listStarred(requireUserId(principal), limit, cursor);
+            @RequestParam(name = "cursor", required = false) String cursor,
+            @RequestParam(name = "conversationId", required = false) UUID conversationId) {
+        UUID userId = requireUserId(principal);
+        return conversationId == null ? starService.listStarred(userId, limit, cursor)
+                : starService.listStarred(userId, limit, cursor, conversationId);
     }
 
     private static UUID requireUserId(JwtPrincipal principal) {

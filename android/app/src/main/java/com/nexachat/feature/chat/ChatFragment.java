@@ -62,6 +62,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.BuildConfig;
 import com.nexachat.R;
+import com.nexachat.feature.group.GroupPhotoViewModel;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallMediaType;
 import com.nexachat.core.common.PhoneNormalizer;
@@ -193,6 +194,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private InboxViewModel inboxViewModel;
     private SummaryViewModel summaryViewModel;
     private StreakViewModel streakViewModel;
+    private GroupPhotoViewModel groupPhotos;
     private boolean streakRequested;
     @Nullable private String lastActivitySignature;
     @Nullable private Runnable streakRefresh;
@@ -352,6 +354,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         conversationId = getArguments() == null ? "" : getArguments().getString(ARG_CONVERSATION_ID, "");
+        getParentFragmentManager().setFragmentResultListener(
+                "groupPin:" + conversationId, getViewLifecycleOwner(), (key, result) -> {
+                    String id = result.getString("messageId");
+                    if (id != null && !id.isBlank()) viewModel.jumpToMessage(id);
+                });
+        getParentFragmentManager().setFragmentResultListener(
+                "groupSearch:" + conversationId, getViewLifecycleOwner(),
+                (key, result) -> setSearchOpen(true));
         bubbleMode = getArguments() != null && getArguments().getBoolean(ARG_BUBBLE_MODE, false);
         observeLiveLocationBanner();
         viewModel = new ViewModelProvider(this).get(ChatViewModel.class);
@@ -412,8 +422,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 viewModel.jumpToCitation(citationId, savedInstanceState.getLong(SAVED_CITATION_SEQ));
             }
         }
-        if (savedInstanceState != null && savedInstanceState.getBoolean(SAVED_SEARCH_OPEN, false)) {
-            String restoredQuery = savedInstanceState.getString(SAVED_SEARCH_QUERY, "");
+        // One-shot navigation from the selected chat in unified search.
+        String initialSearch = getArguments() == null ? "" : getArguments().getString("initialSearchQuery", "");
+        if (getArguments() != null) getArguments().remove("initialSearchQuery");
+        boolean restoreSearch = savedInstanceState != null && savedInstanceState.getBoolean(SAVED_SEARCH_OPEN, false);
+        if (restoreSearch || (!conversationId.isBlank() && !initialSearch.isBlank())) {
+            String restoredQuery = restoreSearch
+                    ? savedInstanceState.getString(SAVED_SEARCH_QUERY, "") : initialSearch;
             searchOpen = true;
             if (searchBackCallback != null) {
                 searchBackCallback.setEnabled(true);
@@ -1578,6 +1593,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 state = next;
                 render();
                 onChatActivity(next);
+                if (isResumed()) observeIncomingPhotos(next);
             }
         });
         viewModel.getEditSession().observe(getViewLifecycleOwner(), ignored -> render());
@@ -1670,6 +1686,19 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             if (next != null && adapter != null) adapter.setTranslations(next);
         });
         viewModel.loadTranslatePrefs();
+    }
+
+    private void observeIncomingPhotos(ChatViewModel.UiState current) {
+        if (groupPhotos == null && current.isGroup()) {
+            groupPhotos = new ViewModelProvider(this).get(GroupPhotoViewModel.class);
+            groupPhotos.failed().observe(getViewLifecycleOwner(), failed -> {
+                if (failed) {
+                    anchoredSnackbar(binding.getRoot(), R.string.media_save_failed, Snackbar.LENGTH_SHORT).show();
+                    groupPhotos.acknowledgeError();
+                }
+            });
+        }
+        if (groupPhotos != null) groupPhotos.onVisible(current);
     }
 
     private void observeStreak() {
@@ -3921,6 +3950,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     @Override public void onResume() {
         super.onResume();
+        if (state != null) observeIncomingPhotos(state);
         if (!conversationId.isBlank()) {
             foregroundConversationTracker.onConversationResumed(conversationId);
             com.nexachat.call.service.CallNotifications.clearMissed(requireContext(), conversationId);
@@ -3945,6 +3975,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (viewModel != null) viewModel.flushComposerDraft();
         if (streakViewModel != null) streakViewModel.onScreenHidden();
+        if (groupPhotos != null) groupPhotos.onHidden();
         super.onPause();
     }
 
@@ -3953,6 +3984,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (streakRefresh != null && binding != null) binding.getRoot().removeCallbacks(streakRefresh);
         streakRefresh = null;
+        groupPhotos = null;
         streakRequested = false;
         lastActivitySignature = null;
         subscriptions.clear();

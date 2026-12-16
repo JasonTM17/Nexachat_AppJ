@@ -1,4 +1,5 @@
 export function createViewController({
+  groupInfo,
   pins, loadArchivedConversations,
   state, doc, win, els, friends, groupPicker, ask, wallpaper, editor, thread, locationShare,
   connection, messagesByConv, clearActivePresence, reportActivePresence, isNarrowViewport,
@@ -18,6 +19,7 @@ export function createViewController({
       groupPicker.close();
       ask.close();
       wallpaper.close();
+      groupInfo?.close();
       toggleAttachMenu(false);
       closeLocationDialog();
       state.threadSelection += 1;

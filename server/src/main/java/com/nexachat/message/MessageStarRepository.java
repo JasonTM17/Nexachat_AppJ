@@ -69,4 +69,23 @@ public interface MessageStarRepository extends JpaRepository<MessageStar, Messag
                                        @Param("cursorCreatedAt") Instant cursorCreatedAt,
                                        @Param("cursorMessageId") UUID cursorMessageId,
                                        Pageable pageable);
+
+    @Query("""
+            SELECT new com.nexachat.message.dto.StarRef(m.id, s.createdAt)
+            FROM MessageStar s JOIN s.message m
+            WHERE s.user.id = :userId AND m.conversation.id = :conversationId
+              AND (m.peerSuppressed = false OR m.sender.id = :userId)
+              AND (m.deletedAt IS NOT NULL OR m.expiresAt IS NULL OR m.expiresAt > CURRENT_TIMESTAMP)
+              AND EXISTS (SELECT 1 FROM ConversationMember cm
+                          WHERE cm.conversation.id = m.conversation.id AND cm.user.id = :userId
+                            AND cm.joinedAt <= m.createdAt)
+              AND (cast(:cursorCreatedAt as Instant) IS NULL OR s.createdAt < :cursorCreatedAt
+                   OR (s.createdAt = :cursorCreatedAt AND m.id > :cursorMessageId))
+            ORDER BY s.createdAt DESC, m.id ASC
+            """)
+    List<StarRef> findInConversation(@Param("userId") UUID userId,
+                                     @Param("conversationId") UUID conversationId,
+                                     @Param("cursorCreatedAt") Instant cursorCreatedAt,
+                                     @Param("cursorMessageId") UUID cursorMessageId,
+                                     Pageable pageable);
 }

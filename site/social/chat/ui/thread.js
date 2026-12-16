@@ -7,7 +7,7 @@ import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 export function createThreadView({
-  pins,
+  pins, starMessage,
   doc, els, tr, el, getState, presenter, history, media, threadLoads, failedHistory,
   readReceiptByConv, deliveredReceiptByConv, submitting, openConversation,
   startReply, startEdit, toggleReaction, recallMessage,
@@ -342,6 +342,18 @@ export function createThreadView({
           }
         });
         actions.append(reactBtn);
+
+        if (conv?.type === 'GROUP' && starMessage && !isEncryptedMessage(msg) && !msg.viewOnce) {
+          const starBtn = el('button', 'chat-msg-action', tr('starAction'));
+          starBtn.type = 'button';
+          starBtn.addEventListener('click', () => {
+            openOptionsMessageId = null;
+            openReactionMessageId = null;
+            options.open = false;
+            void starMessage(msg);
+          });
+          actions.append(starBtn);
+        }
 
         if (canPinInConversation(conv)) {
           const pinned = isMessagePinned(activeConversationId, msg.id);

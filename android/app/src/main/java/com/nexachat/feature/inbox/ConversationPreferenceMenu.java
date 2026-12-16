@@ -39,6 +39,12 @@ public final class ConversationPreferenceMenu {
         default void onMarkUnread() {}
 
         default void onMarkRead() {}
+
+        default void onMuteOptions() {}
+
+        default void onBlockOptions() {}
+
+        default void onReport() {}
     }
 
     private static final int ACTION_UNMUTE = 1;
@@ -54,6 +60,9 @@ public final class ConversationPreferenceMenu {
     private static final int ACTION_MANAGE_LABELS = 11;
     private static final int ACTION_MARK_UNREAD = 12;
     private static final int ACTION_MARK_READ = 13;
+    private static final int ACTION_MUTE_OPTIONS = 14;
+    private static final int ACTION_BLOCK_OPTIONS = 15;
+    private static final int ACTION_REPORT = 16;
 
     private ConversationPreferenceMenu() {}
 
@@ -110,9 +119,17 @@ public final class ConversationPreferenceMenu {
             @NonNull ConversationSummary conversation,
             @NonNull Listener listener,
             @androidx.annotation.Nullable Runnable manageLabels) {
-        List<MenuRow> rows = buildInboxMenuRows(context, conversation, manageLabels != null);
+        List<MenuRow> rows = compactRows(context, conversation, manageLabels != null);
+        View header = LayoutInflater.from(context).inflate(R.layout.item_inbox_action_title, null);
+        String name = ConversationPreviewHelper.displayTitle(context, conversation);
+        com.nexachat.core.ui.components.AvatarView avatar = header.findViewById(R.id.inboxActionAvatar);
+        avatar.setName(name);
+        avatar.setAvatarUrl(conversation.getDisplayAvatar());
+        TextView title = header.findViewById(R.id.inboxActionTitle);
+        title.setText(name);
+        ViewCompat.setAccessibilityHeading(title, true);
         return new MaterialAlertDialogBuilder(context)
-                .setTitle(ConversationPreviewHelper.displayTitle(context, conversation))
+                .setCustomTitle(header)
                 .setAdapter(new MenuAdapter(context, rows), (dialog, which) -> {
                     if (which < 0 || which >= rows.size()) {
                         return;
@@ -124,6 +141,12 @@ public final class ConversationPreferenceMenu {
                     }
                     if (action == ACTION_MANAGE_LABELS && manageLabels != null) {
                         manageLabels.run();
+                    } else if (action == ACTION_MUTE_OPTIONS) {
+                        listener.onMuteOptions();
+                    } else if (action == ACTION_BLOCK_OPTIONS) {
+                        listener.onBlockOptions();
+                    } else if (action == ACTION_REPORT) {
+                        listener.onReport();
                     } else if (action == ACTION_AI_OPT_OUT) {
                         listener.onSetAiOptOut(!conversation.isAiOptOut());
                     } else if (action == ACTION_MARK_UNREAD) {
@@ -178,6 +201,41 @@ public final class ConversationPreferenceMenu {
         return rows;
     }
 
+    /** Long press keeps the primary controls visible. Durations open in a separate picker. */
+    static List<MenuRow> compactRows(Context context, ConversationSummary conversation, boolean labels) {
+        List<MenuRow> rows = new ArrayList<>();
+        for (MenuRow row : buildInboxMenuRows(context, conversation, labels)) {
+            Integer action = row.getAction();
+            if (action == null) {
+                rows.add(MenuRow.action(ACTION_MUTE_OPTIONS, row.getLabel()));
+            } else if (action < ACTION_MUTE_ONE_HOUR || action > ACTION_MUTE_FOREVER) {
+                rows.add(row);
+            }
+        }
+        if (!conversation.isGroup() && conversation.getOtherUserId() != null
+                && !conversation.getOtherUserId().isBlank()) {
+            rows.add(MenuRow.action(ACTION_BLOCK_OPTIONS, context.getString(R.string.inbox_block_options)));
+        }
+        rows.add(MenuRow.action(ACTION_REPORT, context.getString(R.string.action_report)));
+        return rows;
+    }
+
+    private static int icon(int action) {
+        return switch (action) {
+            case ACTION_PIN, ACTION_UNPIN -> R.drawable.ic_push_pin;
+            case ACTION_ARCHIVE, ACTION_UNARCHIVE -> R.drawable.ic_inbox_archive;
+            case ACTION_UNMUTE -> R.drawable.ic_notifications;
+            case ACTION_MUTE_OPTIONS -> R.drawable.ic_notifications_off;
+            case ACTION_MARK_READ -> R.drawable.ic_check_double;
+            case ACTION_MARK_UNREAD -> R.drawable.ic_chat_bubble_outline;
+            case ACTION_AI_OPT_OUT -> R.drawable.ic_auto_awesome;
+            case ACTION_MANAGE_LABELS -> R.drawable.ic_format_list_bulleted;
+            case ACTION_BLOCK_OPTIONS -> R.drawable.ic_block;
+            case ACTION_REPORT -> R.drawable.ic_flag;
+            default -> R.drawable.ic_ask_time;
+        };
+    }
+
     /** Chat overflow: only the mute presets, with one-tap unmute when muted. */
     @NonNull
     public static androidx.appcompat.app.AlertDialog showMutePresets(
@@ -186,13 +244,9 @@ public final class ConversationPreferenceMenu {
             @NonNull Listener listener) {
         List<MenuRow> rows = new ArrayList<>();
         addMuteRows(context, muted, rows);
-        CharSequence[] labels = new CharSequence[rows.size()];
-        for (int index = 0; index < rows.size(); index++) {
-            labels[index] = rows.get(index).getLabel();
-        }
         return new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.mute_menu_title)
-                .setItems(labels, (dialog, which) -> {
+                .setAdapter(new MenuAdapter(context, rows), (dialog, which) -> {
                     Integer action = rows.get(which).getAction();
                     if (action != null) {
                         dispatch(action, listener);
@@ -287,6 +341,16 @@ public final class ConversationPreferenceMenu {
             view.setText(row.getLabel());
             if (row.isHeader()) {
                 ViewCompat.setAccessibilityHeading(view, true);
+            } else {
+                int action = row.getAction();
+                int color = com.google.android.material.color.MaterialColors.getColor(view,
+                        action == ACTION_BLOCK_OPTIONS || action == ACTION_REPORT
+                                ? com.google.android.material.R.attr.colorError
+                                : com.google.android.material.R.attr.colorOnSurface);
+                view.setTextColor(color);
+                view.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(action), 0, 0, 0);
+                view.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
+                view.setCompoundDrawablePadding(view.getResources().getDimensionPixelSize(R.dimen.space_md));
             }
             return view;
         }

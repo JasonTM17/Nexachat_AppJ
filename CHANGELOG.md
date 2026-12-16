@@ -6,6 +6,16 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.77] - 2026-12-16
+
+- Open group info on Android or Social to start or join an audio or video room,
+  browse shared content and manage notifications, themes and photo saving.
+- Search the inbox, hold a conversation for actions, and use the new five-tab
+  navigation. Profile settings are grouped by task.
+- The default palette uses softer plum and pink tones. Custom colors remain available.
+
+See [the release notes](docs/release-notes/v1.2.77.md).
+
 ## [1.2.75] - 2026-12-16
 
 - Android reuses the running app when you open a message notification.

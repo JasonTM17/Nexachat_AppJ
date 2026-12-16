@@ -19,7 +19,7 @@
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="@dimen/app_bar_min_height"
+            android:minHeight="56dp"
             android:background="?attr/colorSurface"
             app:layout_scrollFlags="scroll|enterAlways|snap"
             app:contentInsetStart="@dimen/space_md"
@@ -116,7 +116,7 @@
                 android:focusable="true"
                 android:nextFocusDown="@id/filterAllChip"
                 android:nextFocusForward="@id/filterAllChip"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:cardBackgroundColor="?attr/colorSurfaceContainer"
                 app:cardCornerRadius="@dimen/corner_full"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -240,7 +240,7 @@
             android:clipToPadding="false"
             android:fadingEdgeLength="8dp"
             android:paddingHorizontal="12dp"
-            android:paddingBottom="8dp"
+            android:paddingBottom="@dimen/space_xs"
             android:requiresFadingEdge="horizontal"
             android:scrollbars="none"
             app:layout_scrollFlags="scroll|enterAlways|snap">
@@ -263,40 +263,40 @@
                     <com.google.android.material.chip.Chip
                         android:id="@+id/filterAllChip"
                         android:nextFocusDown="@id/conversationList"
-                        style="@style/Widget.NexaChat.Chip.Filter"
+                        style="@style/Widget.NexaChat.Chip.Filter.Inbox"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
                         android:text="@string/inbox_filter_all"
-                        android:textAppearance="?attr/textAppearanceLabelLarge" />
+                        android:textAppearance="?attr/textAppearanceLabelMedium" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/filterUnreadChip"
                         android:nextFocusDown="@id/conversationList"
-                        style="@style/Widget.NexaChat.Chip.Filter"
+                        style="@style/Widget.NexaChat.Chip.Filter.Inbox"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/inbox_filter_unread"
-                        android:textAppearance="?attr/textAppearanceLabelLarge" />
+                        android:textAppearance="?attr/textAppearanceLabelMedium" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/filterGroupsChip"
                         android:nextFocusDown="@id/conversationList"
-                        style="@style/Widget.NexaChat.Chip.Filter"
+                        style="@style/Widget.NexaChat.Chip.Filter.Inbox"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/inbox_filter_groups"
-                        android:textAppearance="?attr/textAppearanceLabelLarge" />
+                        android:textAppearance="?attr/textAppearanceLabelMedium" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/filterArchivedChip"
                         android:nextFocusDown="@id/conversationList"
                         android:nextFocusForward="@id/conversationList"
-                        style="@style/Widget.NexaChat.Chip.Filter"
+                        style="@style/Widget.NexaChat.Chip.Filter.Inbox"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/inbox_filter_archived"
-                        android:textAppearance="?attr/textAppearanceLabelLarge" />
+                        android:textAppearance="?attr/textAppearanceLabelMedium" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <com.google.android.material.chip.ChipGroup
@@ -317,6 +317,15 @@
         android:layout_height="match_parent"
         android:orientation="vertical"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/inboxSyncProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:indeterminate="true"
+            android:importantForAccessibility="no"
+            android:visibility="invisible"
+            app:trackThickness="2dp" />
 
         <LinearLayout
             android:id="@+id/inboxRefreshError"
@@ -403,6 +412,7 @@
         android:layout_marginEnd="@dimen/space_md"
         android:layout_marginBottom="@dimen/space_lg"
         android:contentDescription="@string/inbox_new_group"
+        app:fabCustomSize="56dp"
         app:backgroundTint="?attr/nexaAccentFill"
         app:srcCompat="@drawable/ic_people"
         app:tint="@color/brand_on_fill" />

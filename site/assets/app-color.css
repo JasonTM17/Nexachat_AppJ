@@ -1,5 +1,5 @@
 /* Each preset keeps a dark fill for white button labels in both schemes. */
-[data-swatch="plum"] { --swatch: #733f68; }
+[data-swatch="plum"] { --swatch: #75436d; }
 [data-swatch="indigo"] { --swatch: #3949ab; }
 :root[data-app-color="indigo"] {
   --fill: #3949ab;

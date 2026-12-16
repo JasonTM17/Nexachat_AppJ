@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:paddingHorizontal="@dimen/space_lg"
+    android:paddingTop="@dimen/space_md"
+    android:paddingBottom="@dimen/space_sm"
+    android:orientation="horizontal">
+
+    <com.nexachat.core.ui.components.AvatarView
+        android:id="@+id/inboxActionAvatar"
+        android:layout_width="@dimen/avatar_inbox_size"
+        android:layout_height="@dimen/avatar_inbox_size"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/inboxActionTitle"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_inset"
+        android:textAppearance="?attr/textAppearanceTitleMedium"
+        android:textColor="?attr/colorOnSurface" />
+</LinearLayout>

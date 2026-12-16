@@ -200,6 +200,10 @@
       "destination": "https://api.nexachat.io.vn/api/v1/calls/:path*"
     },
     {
+      "source": "/api/social/v1/chat/users/:id/block",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/:id/block"
+    },
+    {
       "source": "/api/social/v1/chat/users/search",
       "destination": "https://api.nexachat.io.vn/api/v1/users/search"
     },

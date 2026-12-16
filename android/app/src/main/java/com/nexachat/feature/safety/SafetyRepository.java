@@ -53,7 +53,7 @@ public interface SafetyRepository {
 
     Completable unstarMessage(String messageId, String conversationId);
 
-    Single<StarredPage> listStarred(int limit, String cursor);
+    Single<StarredPage> listStarred(int limit, String cursor, String conversationId);
 
     /** Live caller-starred message ids for one conversation (Room-backed). */
     Flowable<Set<String>> starredIds(String conversationId);

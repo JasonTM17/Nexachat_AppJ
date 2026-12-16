@@ -89,4 +89,5 @@
     <color name="streak_on_container">#FFFFDDB8</color>
     <color name="note_bubble_surface">#FF2C292D</color>
     <color name="auth_mode_active_bg">#FF383337</color>
+    <color name="nexa_logo_mark">@color/brand_indigo</color>
 </resources>

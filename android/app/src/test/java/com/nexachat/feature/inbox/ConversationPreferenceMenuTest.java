@@ -148,6 +148,23 @@ public final class ConversationPreferenceMenuTest {
         return labels;
     }
 
+    @Test
+    public void compactMenuRetainsMuteOptionsAndScopesBlockingToDirectPeers() {
+        Context context = menuContext();
+        when(context.getString(R.string.action_report)).thenReturn("Report");
+        when(context.getString(R.string.inbox_block_options)).thenReturn("Block or unblock");
+        var direct = ConversationPreferenceMenu.compactRows(context, conversation(false, false, false, 0), false);
+        assertTrue(labels(direct).containsAll(List.of("Mute notifications", "Report", "Block or unblock")));
+        assertTrue(direct.stream().noneMatch(ConversationPreferenceMenu.MenuRow::isHeader));
+        assertTrue(!labels(direct).contains("For 1 hour"));
+        ConversationSummary group = mock(ConversationSummary.class);
+        when(group.isGroup()).thenReturn(true);
+        when(group.getOtherUserId()).thenReturn("peer");
+        var groupRows = ConversationPreferenceMenu.compactRows(context, group, false);
+        assertTrue(labels(groupRows).contains("Report"));
+        assertTrue(!labels(groupRows).contains("Block or unblock"));
+    }
+
     private static Context menuContext() {
         Context context = mock(Context.class);
         when(context.getString(R.string.action_pin_conversation)).thenReturn("Pin conversation");

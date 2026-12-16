@@ -2,22 +2,22 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@+id/inboxFragment"
-        android:icon="@drawable/ic_chat_bubble_outline"
+        android:icon="@drawable/ic_nav_chat"
         android:title="@string/nav_tab_chats" />
     <item
         android:id="@+id/publicFeedFragment"
-        android:icon="@drawable/ic_public"
+        android:icon="@drawable/ic_nav_feed"
         android:title="@string/nav_tab_feed" />
     <item
         android:id="@+id/shortVideoFragment"
-        android:icon="@drawable/ic_play_arrow"
+        android:icon="@drawable/ic_nav_video"
         android:title="@string/nav_tab_reels" />
     <item
         android:id="@+id/contactsFragment"
-        android:icon="@drawable/ic_people"
+        android:icon="@drawable/ic_nav_contacts"
         android:title="@string/contacts_title" />
     <item
         android:id="@+id/profileFragment"
-        android:icon="@drawable/ic_person_outline"
+        android:icon="@drawable/ic_nav_profile"
         android:title="@string/profile_title" />
 </menu>

@@ -36,6 +36,8 @@ import javax.inject.Inject;
 public final class UserSearchFragment extends Fragment {
 
     @Inject TokenStore tokenStore;
+    private final com.nexachat.core.common.ViewDialogTracker dialogs =
+            new com.nexachat.core.common.ViewDialogTracker();
 
     private FragmentUserSearchBinding binding;
     private ContactsViewModel viewModel;
@@ -61,7 +63,8 @@ public final class UserSearchFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(ContactsViewModel.class);
         detailBinder = new ContactDetailBinder(this, viewModel);
-        binding.toolbar.setTitle(R.string.search_title);
+        binding.toolbar.setTitle(R.string.action_search);
+        binding.messageSearchButton.setOnClickListener(v -> chooseMessageScope());
         conversationAdapter = new ConversationSearchAdapter(conversation -> {
             Bundle args = new Bundle();
             args.putString("conversationId", conversation.getId());
@@ -103,7 +106,7 @@ public final class UserSearchFragment extends Fragment {
         });
         binding.errorState.setOnRetry(viewModel::search);
         binding.emptyState.setTitle(getString(R.string.search_title));
-        binding.emptyState.setMessage(getString(R.string.search_press_to_find));
+        binding.emptyState.setMessage(getString(R.string.inbox_search_help));
         binding.emptyState.setIcon(R.drawable.ic_search_outline);
         binding.clearSearchButton.setOnClickListener(v -> binding.searchInput.setText(""));
         binding.searchSubmitButton.setOnClickListener(v -> viewModel.search());
@@ -203,12 +206,40 @@ public final class UserSearchFragment extends Fragment {
                 }, ignored -> { }));
     }
 
+    private void chooseMessageScope() {
+        String query = binding.searchInput.getText().toString().trim();
+        if (query.length() < com.nexachat.data.MessageRepository.MIN_SEARCH_CHARS) return;
+        List<ConversationSummary> rooms = viewModel.messageSearchScopes();
+        if (rooms.isEmpty()) return;
+        String[] names = new String[rooms.size()];
+        for (int index = 0; index < rooms.size(); index++) {
+            names[index] = com.nexachat.feature.inbox.adapter.ConversationPreviewHelper
+                    .displayTitle(requireContext(), rooms.get(index));
+        }
+        dialogs.track(new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.inbox_pick_conversation)
+                .setItems(names, (dialog, which) -> {
+                    String room = rooms.get(which).getId();
+                    if (viewModel.messageSearchScopes().stream().noneMatch(row -> room.equals(row.getId()))) return;
+                    Bundle args = new Bundle();
+                    args.putString("conversationId", room);
+                    args.putString("initialSearchQuery", query);
+                    com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                            this, R.id.searchFragment, R.id.chatFragment, args);
+                })
+                .setNegativeButton(R.string.action_cancel, null)
+                .show());
+    }
+
     private void render(@NonNull ContactsViewModel.UiState state) {
         if (binding == null) {
             return;
         }
         rendering = true;
         String query = state.getQuery();
+        binding.messageSearchButton.setVisibility(
+                query.trim().length() >= com.nexachat.data.MessageRepository.MIN_SEARCH_CHARS
+                        && viewModel.canSearchMessages() ? View.VISIBLE : View.GONE);
         if (!binding.searchInput.getText().toString().equals(query)) {
             binding.searchInput.setText(query);
         }
@@ -265,10 +296,10 @@ public final class UserSearchFragment extends Fragment {
         if (showEmpty) {
             if (state.isSearched()) {
                 binding.emptyState.setTitle(getString(R.string.search_no_results));
-                binding.emptyState.setMessage(getString(R.string.search_no_results_hint));
+                binding.emptyState.setMessage(getString(R.string.inbox_search_help));
             } else {
                 binding.emptyState.setTitle(getString(R.string.search_title));
-                binding.emptyState.setMessage(getString(R.string.search_press_to_find));
+                binding.emptyState.setMessage(getString(R.string.inbox_search_help));
             }
         }
         if (showError && error != null) {
@@ -282,6 +313,7 @@ public final class UserSearchFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dialogs.dismissAll();
         disposables.clear();
         qrSessionDisposable.set(null);
         if (detailBinder != null) {

@@ -38,7 +38,7 @@ test('home highlights both products in each language and Social applies small co
     assert.ok(actions.includes(`href="/social/#lang-${locale}"`));
   }
   assert.match(SOCIAL_CSS, /--control-radius:\s*8px;/);
-  assert.match(SOCIAL_CSS, /--card-radius:\s*12px;/);
+  assert.match(SOCIAL_CSS, /--card-radius:\s*18px;/);
   assert.match(SOCIAL_CSS, /\.button\s*\{[^}]*border-radius:\s*var\(--control-radius\);/);
   assert.match(SOCIAL_CSS, /\.search-input\s*\{[^}]*border-radius:\s*var\(--control-radius\);/);
 });

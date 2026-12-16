@@ -601,8 +601,9 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             // the membership row first and therefore mask an unknown id as
             // NOT_MEMBER. The streak read does the same, so an unknown
             // conversation is not an existence oracle.
-            boolean membershipFirst =
-                    (route.method().equals("POST") && route.path().endsWith("/messages"))
+            boolean membershipFirst = route.path().endsWith("/group-info")
+                            || route.path().contains("/group-call/")
+                            || (route.method().equals("POST") && route.path().endsWith("/messages"))
                             || (route.method().equals("POST")
                                     && route.path().endsWith("/scheduled-messages"))
                             || ((route.method().equals("DELETE") || route.method().equals("PATCH"))
@@ -866,6 +867,10 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
     }
 
     private void assertRoleSuccess(Route route, RoleFixtures fixtures, Registered actor) throws Exception {
+        if (route.path().contains("/group-call/")) {
+            probeGroupCall(route, fixtures, actor);
+            return;
+        }
         var result = mockMvc.perform(roleRequest(route, fixtures, actor)).andReturn();
         if (isSummaryPath(route.path())) {
             assertResponse(result, route, 400, "TOO_FEW_MESSAGES");
@@ -1003,6 +1008,34 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         return UUID.fromString(objectMapper.readTree(body).path("sessionId").asText());
     }
 
+    private void probeGroupCall(Route route, RoleFixtures fixtures, Registered actor) throws Exception {
+        String root = "/api/v1/conversations/" + fixtures.groupId() + "/group-call/";
+        UUID session = joinProbe(root, actor);
+        try {
+            if (route.path().endsWith("/poll")) {
+                postJson(root + "poll", Map.of("sessionId", session), actor.accessToken()).andExpect(status().isOk());
+            } else if (route.path().endsWith("/signal")) {
+                UUID remote = joinProbe(root, fixtures.otherMember());
+                try {
+                    postJson(root + "signal", Map.of("sessionId", session, "to", remote, "payload", "{}"),
+                            actor.accessToken()).andExpect(status().isNoContent());
+                } finally {
+                    postJson(root + "leave", Map.of("sessionId", remote), fixtures.otherMember().accessToken())
+                            .andExpect(status().isNoContent());
+                }
+            }
+        } finally {
+            postJson(root + "leave", Map.of("sessionId", session), actor.accessToken())
+                    .andExpect(status().isNoContent());
+        }
+    }
+
+    private UUID joinProbe(String root, Registered actor) throws Exception {
+        var response = postJson(root + "join", Map.of("video", false), actor.accessToken())
+                .andExpect(status().isOk()).andReturn().getResponse();
+        return UUID.fromString(objectMapper.readTree(response.getContentAsString()).path("sessionId").asText());
+    }
+
     private String rolePath(Route route, RoleFixtures fixtures, Registered actor) {
         if (route.path().equals("/api/v1/files/**")) return fixtures.fileUrl();
         boolean directPin = route.policy().equals("DIRECT_MEMBER_OR_GROUP_ADMIN")
@@ -1032,6 +1065,12 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
     private Object roleBody(Route route, RoleFixtures fixtures, Registered actor) {
         String path = route.path();
+        if (path.endsWith("/group-info") && route.method().equals("PATCH")) return Map.of("savePhotos", "NEVER");
+        if (path.endsWith("/group-call/join")) return Map.of("video", false);
+        if (path.endsWith("/group-call/signal")) {
+            return Map.of("sessionId", UUID.randomUUID(), "to", UUID.randomUUID(), "payload", "{}");
+        }
+        if (path.contains("/group-call/")) return Map.of("sessionId", UUID.randomUUID());
         if (route.method().equals("POST") && path.endsWith("/translate")) {
             return Map.of("targetLang", "en");
         }

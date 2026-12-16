@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="NexaDockLabel" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="NexaDockLabelActive" parent="NexaDockLabel">
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>

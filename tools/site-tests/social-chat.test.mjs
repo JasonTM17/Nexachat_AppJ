@@ -1376,7 +1376,7 @@ test('inbox refresh preserves cached conversations and error copy through langua
   get('chat-filter-unread').click();
   assert.match(get('chat-inbox-status').textContent, /Chưa cập nhật được/);
   assert.match(retry.textContent, /Thử lại/);
-  assert.equal(get('chat-search-input').getAttribute('aria-label'), 'Tìm cuộc trò chuyện');
+  assert.equal(get('chat-search-input').getAttribute('aria-label'), 'Tìm người, nhóm hoặc tin nhắn gần nhất');
   assert.equal(get('chat-filter-tabs').getAttribute('aria-label'), 'Lọc tin nhắn');
 
   failed = false;

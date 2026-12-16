@@ -32,8 +32,8 @@ export function createPins({
       target.setAttribute('role', 'status');
       return;
     }
-    const failed = ['archiveFailed', 'unarchiveFailed', 'pinFailed', 'pinLimit', 'pinNotAdmin'].includes(key);
-    const autoHide = ['archivedNotice', 'unarchivedNotice', 'pinnedMessageUnavailable'].includes(key);
+    const failed = ['archiveFailed', 'unarchiveFailed', 'pinFailed', 'pinLimit', 'pinNotAdmin', 'groupPhotoError', 'groupStarError'].includes(key);
+    const autoHide = ['archivedNotice', 'unarchivedNotice', 'pinnedMessageUnavailable', 'groupStarred', 'resultUnavailable'].includes(key);
     target.classList.toggle('is-error', failed);
     target.classList.toggle('info', !failed);
     target.setAttribute('role', failed ? 'alert' : 'status');
@@ -102,6 +102,7 @@ export function createPins({
     const { message } = pinnedMessageFor(convId, pin);
     if (!message) return tr('pinnedMessageUnavailable');
     if (message.deletedAt) return tr('recalledMessage');
+    if (message.viewOnce || Date.parse(message.expiresAt) <= Date.now()) return tr('pinnedMessageUnavailable');
     if (isEncryptedConversation(conv) || isEncryptedMessage(message)) return tr('encryptedShort');
     const raw = typeof message.content === 'string' ? message.content.trim() : '';
     if (message.type === 'SYSTEM') {
@@ -296,7 +297,7 @@ export function createPins({
     }
   }
 
-  async function jumpToPinnedMessage(convId, pin) {
+  async function jumpToPinnedMessage(convId, pin, unavailable = 'pinnedMessageUnavailable') {
     if (!convId || convId !== state.activeConversationId || !pin) return;
     const messageId = pinMessageIdOf(pin);
     if (!messageId) return;
@@ -312,7 +313,7 @@ export function createPins({
       row = findRow();
     }
     if (!row) {
-      setThreadActionStatus('pinnedMessageUnavailable');
+      setThreadActionStatus(unavailable);
       return;
     }
     row.tabIndex = -1;
@@ -347,8 +348,13 @@ export function createPins({
   els.pinnedBanner?.addEventListener('click', () => void activatePinnedBanner());
 
   return {
+    previews(id) {
+      return (pinsByConv.get(id) || []).map(pin => ({
+        messageId: pinMessageIdOf(pin), text: pinnedPreview(id, pin),
+      }));
+    },
     canPinInConversation, isMessagePinned, pinningMessageIds, togglePinMessage,
-    renderPinnedBanner, applyPinUpdated, setThreadActionStatus, loadConversationPins, clear,
+    renderPinnedBanner, applyPinUpdated, jumpToPinnedMessage, setThreadActionStatus, loadConversationPins, clear,
     translate() { if (threadActionStatusKey) setThreadActionStatus(threadActionStatusKey); },
   };
 }

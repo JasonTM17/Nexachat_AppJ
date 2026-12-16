@@ -133,6 +133,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".feature.groupcall.GroupCallActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.NexaChat.Views" />
+
+        <activity
             android:name=".call.ui.CallActivity"
             android:exported="false"
             android:theme="@style/Theme.NexaChat.Call" />

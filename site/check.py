@@ -502,6 +502,7 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         ("/api/social/v1/chat/sync", "https://api.nexachat.io.vn/api/v1/sync"),
         ("/api/social/v1/chat/attachments", "https://api.nexachat.io.vn/api/v1/attachments"),
         ("/api/social/v1/chat/attachments/:path*", "https://api.nexachat.io.vn/api/v1/attachments/:path*"),
+        ("/api/social/v1/chat/users/:id/block", "https://api.nexachat.io.vn/api/v1/users/:id/block"),
         ("/api/social/v1/chat/users/search", "https://api.nexachat.io.vn/api/v1/users/search"),
         ("/api/social/v1/chat/contacts", "https://api.nexachat.io.vn/api/v1/contacts"),
         ("/api/social/v1/chat/friends/:path*", "https://api.nexachat.io.vn/api/v1/friends/:path*"),
@@ -520,6 +521,9 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         failures.append(f"Missing social API rewrite(s): {missing_rewrites}")
     if expected_files_rewrite not in rewrite_pairs:
         failures.append(f"Missing files API rewrite: {expected_files_rewrite}")
+    for source, destination in rewrite_pairs:
+        if (source or "").startswith("/api/social/v1/chat/users/") and (source, destination) not in expected_social_rewrites:
+            failures.append("Social chat user proxy must only expose search and the per-user block route")
     if any(r.get("source") == "/api/social/v1/:path*" for r in rewrites):
         failures.append("Social proxy must not expose arbitrary /api/social/v1/:path* backend paths")
     if any(r.get("source") == "/api/v1/:path*" for r in rewrites):
@@ -779,6 +783,14 @@ def test_no_external_urls():
                 rel_path = os.path.relpath(path, SITE_DIR)
                 with open(path, "r", encoding="utf-8") as file_handle:
                     content = file_handle.read()
+                # These exact literals are a DOM namespace and an APK-only origin
+                # comparison, never network destinations. Keep scanning fetches.
+                if rel_path == os.path.join("social", "group-call.js"):
+                    content = content.replace("doc.createElementNS('http://www.w3.org/2000/svg', 'svg')", "")
+                    content = content.replace(
+                        "globalThis.location?.href === 'https://appassets.androidplatform.net/group-call/index.html'", "")
+                if rel_path == os.path.join("social", "chat", "people", "group-info-copy.js"):
+                    content = content.replace("const ns = 'http://www.w3.org/2000/svg';", "")
                 matches = collect_urls_for_external_scan(content, ext)
                 disallowed = []
                 for m in matches:
@@ -1467,6 +1479,7 @@ def run_gate_self_tests():
         {"source": "/api/social/v1/chat/sync", "destination": "https://api.nexachat.io.vn/api/v1/sync"},
         {"source": "/api/social/v1/chat/attachments", "destination": "https://api.nexachat.io.vn/api/v1/attachments"},
         {"source": "/api/social/v1/chat/attachments/:path*", "destination": "https://api.nexachat.io.vn/api/v1/attachments/:path*"},
+        {"source": "/api/social/v1/chat/users/:id/block", "destination": "https://api.nexachat.io.vn/api/v1/users/:id/block"},
         {"source": "/api/social/v1/chat/users/search", "destination": "https://api.nexachat.io.vn/api/v1/users/search"},
         {"source": "/api/social/v1/chat/contacts", "destination": "https://api.nexachat.io.vn/api/v1/contacts"},
         {"source": "/api/social/v1/chat/friends/:path*", "destination": "https://api.nexachat.io.vn/api/v1/friends/:path*"},
@@ -1480,6 +1493,13 @@ def run_gate_self_tests():
     _, ok_proxy_failures = validate_social_and_files_proxy(valid_headers_by_source, valid_rewrites)
     if ok_proxy_failures:
         failures.append(f"self-test: valid social+files proxy failed: {ok_proxy_failures}")
+    _, users_wildcard = validate_social_and_files_proxy(
+        valid_headers_by_source,
+        valid_rewrites + [{"source": "/api/social/v1/chat/users/:path*",
+                           "destination": "https://api.nexachat.io.vn/api/v1/users/:path*"}],
+    )
+    if not users_wildcard:
+        failures.append("self-test: broad chat user proxy must fail")
     _, missing_files_hdr_failures = validate_social_and_files_proxy(
         {"/api/social/v1/(.*)": valid_no_store}, valid_rewrites
     )

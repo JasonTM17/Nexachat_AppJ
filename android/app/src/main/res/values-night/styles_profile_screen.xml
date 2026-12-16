@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark and AMOLED backgrounds otherwise share their color with the surface. -->
+    <style name="ProfileCard" parent="ProfileCardBase">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+    </style>
+</resources>

@@ -179,6 +179,7 @@ const TEXT = {
     navFeed: 'Bảng tin',
     navMessages: 'Tin nhắn',
     navShorts: 'Video ngắn',
+    navFriends: 'Bạn bè', navProfile: 'Hồ sơ', navClips: 'Clip',
     filterAll: 'Tất cả',
     filterPhotos: 'Ảnh',
     filterVideos: 'Video',
@@ -403,6 +404,7 @@ const TEXT = {
     navFeed: 'Feed',
     navMessages: 'Messages',
     navShorts: 'Short videos',
+    navFriends: 'Friends', navProfile: 'Profile', navClips: 'Clips',
     filterAll: 'All',
     filterPhotos: 'Photos',
     filterVideos: 'Videos',
@@ -4596,6 +4598,7 @@ export function initSocialApp(overrides = {}) {
     FormDataImpl: env.FormData,
     WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
     onUnreadChange: updateChatUnreadChrome,
+    onReportConversation: (id, onSent, trigger) => openReport('CONVERSATION', id, undefined, onSent, trigger),
     onFriendsChanged: refreshActivitySummary,
     onViewChange: (view) => {
       activeWorkspaceView = view;
@@ -4936,6 +4939,8 @@ export function initSocialApp(overrides = {}) {
     els.activityDisclosure.open = false;
     socialChat?.openFriends();
   });
+  $('nav-tab-friends')?.addEventListener('click', () => socialChat?.openFriends('friends'));
+  $('nav-tab-profile')?.addEventListener('click', event => socialAccount?.openDialog(event.currentTarget));
   els.navTabFeed?.addEventListener('click', () => {
     socialChat?.setActiveView('feed');
   });

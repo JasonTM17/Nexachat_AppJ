@@ -1,5 +1,7 @@
 import { createArchive } from './chat/ui/archive.js';
 import { bindChatControls } from './chat/ui/controls.js';
+import { createGroupInfo } from './chat/people/group-info.js';
+import { startGroupCall } from './group-call.js';
 import { createChatSession } from './chat/navigation/session.js';
 import { createViewController } from './chat/navigation/views.js';
 import { createConversationController } from './chat/navigation/conversations.js';
@@ -46,6 +48,7 @@ export function initSocialChat({
   stompFactory = createStompClient,
   makeAvatar,
   makeId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `msg-${Date.now()}-${Math.random().toString(16).slice(2)}`),
+  onReportConversation,
   onUnreadChange = () => {},
   onFriendsChanged = () => {},
   onViewChange = () => {},
@@ -139,6 +142,8 @@ export function initSocialChat({
   const { toggleNewDmPanel } = direct;
   const inbox = createInboxView({
     doc, els, tr, el, avatarNodeFor, clearStatus, showStatus, presenter, openConversation,
+    client, win, onReportConversation, refreshInbox, handleChatError,
+    changed: () => { notifyUnreadCount(); renderThreadHeader(); },
     getState: () => state,
   });
   const { renderInbox } = inbox;
@@ -169,6 +174,7 @@ export function initSocialChat({
     renderMessages: (...args) => thread.renderMessages(...args),
   });
   const thread = createThreadView({
+    starMessage: msg => groupInfo.star(msg),
     pins,
     doc, els, tr, el, presenter, history, media, threadLoads, failedHistory,
     readReceiptByConv, deliveredReceiptByConv, submitting, openConversation,
@@ -289,6 +295,10 @@ export function initSocialChat({
     onError: handleChatError,
   });
 
+  const groupInfo = createGroupInfo({
+    state, doc, win, client, el, els, presenter, avatarNodeFor, onError: handleChatError, callController,
+    startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
+  });
   const header = createThreadHeader({
     els, tr, ask, wallpaper, avatarNodeFor, presenter, typingByConv, liveLocationByConv,
     getState: () => state,
@@ -300,6 +310,7 @@ export function initSocialChat({
   function renderThreadHeader() {
     header.renderThreadHeader();
     archive.sync();
+    groupInfo.sync();
   }
 
   function tr(key, vars) { return translate(state.lang, key, vars); }
@@ -332,6 +343,7 @@ export function initSocialChat({
   });
 
   const events = createChatEvents({
+    groupInfo,
     pins,
     state, typingByConv, readReceiptByConv, deliveredReceiptByConv, liveLocationByConv, setTimer,
     clearTimer, presenter, thread, renderInbox, renderThreadHeader, notifyUnreadCount,
@@ -354,6 +366,7 @@ export function initSocialChat({
   const { isNarrowViewport, setActiveMobileView } = navigation;
 
   const views = createViewController({
+    groupInfo,
     loadArchivedConversations: pages.loadArchivedConversations,
     pins,
     state, doc, win, els, friends, groupPicker, ask, wallpaper, editor, thread, locationShare,
@@ -364,6 +377,7 @@ export function initSocialChat({
   const { setForeground } = views;
 
   const session = createChatSession({
+    groupInfo,
     archive,
     pins,
     state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,

@@ -6,15 +6,28 @@
     android:background="?android:attr/colorBackground"
     android:orientation="vertical">
 
-        <com.google.android.material.appbar.MaterialToolbar
-            android:id="@+id/profileToolbar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/colorSurface"
-            android:minHeight="@dimen/app_bar_min_height"
-            app:navigationContentDescription="@string/cd_back"
-            app:navigationIcon="@drawable/ic_arrow_back"
-            app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/profileToolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?android:attr/colorBackground"
+        android:minHeight="@dimen/app_bar_min_height"
+        app:navigationContentDescription="@string/cd_back"
+        app:navigationIcon="@drawable/ic_arrow_back"
+        app:titleCentered="true"
+        app:titleTextAppearance="?attr/textAppearanceTitleLarge">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/myQrButton"
+            style="@style/Widget.NexaChat.Button.Icon"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:layout_gravity="end|center_vertical"
+            android:contentDescription="@string/qr_my_code_title"
+            android:tooltipText="@string/qr_my_code_title"
+            android:visibility="gone"
+            app:icon="@drawable/ic_qr_code" />
+    </com.google.android.material.appbar.MaterialToolbar>
 
 <androidx.core.widget.NestedScrollView
     android:id="@+id/profileScroll"
@@ -28,7 +41,7 @@
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingHorizontal="@dimen/space_md"
+        android:paddingHorizontal="@dimen/profile_gutter"
         android:paddingBottom="@dimen/space_lg">
 
         <com.google.android.material.progressindicator.LinearProgressIndicator
@@ -66,29 +79,28 @@
             android:visibility="gone" />
 
         <com.google.android.material.card.MaterialCardView
+            style="@style/ProfileCard"
             android:id="@+id/profileIdentity"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"
-            android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="@dimen/corner_xl"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
+            android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:padding="@dimen/space_md">
+                android:padding="@dimen/space_inset">
 
-                <FrameLayout
+                <LinearLayout
+                    android:id="@+id/profileSummary"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="horizontal">
 
                     <FrameLayout
-                        android:layout_gravity="center"
                         android:layout_width="108dp"
                         android:layout_height="108dp">
 
@@ -113,33 +125,33 @@
                             app:tint="@color/brand_on_fill" />
                     </FrameLayout>
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/myQrButton"
-                        style="@style/Widget.NexaChat.Button.Icon"
-                        android:layout_width="@dimen/min_touch_target"
-                        android:layout_height="@dimen/min_touch_target"
-                        android:layout_gravity="end|top"
-                        android:contentDescription="@string/qr_my_code_title"
-                        android:visibility="gone"
-                        app:icon="@drawable/ic_qr_code" />
-                </FrameLayout>
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="@dimen/space_xs"
+                        android:paddingVertical="@dimen/space_sm">
 
-                <TextView
-                    android:id="@+id/profileName"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_inset"
-                    android:gravity="center"
-                    android:textAppearance="?attr/textAppearanceHeadlineSmall"
-                    android:textColor="?attr/colorOnSurface" />
+                        <TextView
+                            android:id="@+id/profileName"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:accessibilityHeading="true"
+                            android:gravity="center"
+                            android:textAppearance="?attr/textAppearanceTitleLarge"
+                            android:textColor="?attr/colorOnSurface" />
 
-                <TextView
-                    android:id="@+id/profilePhone"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_xs"
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                        <TextView
+                            android:id="@+id/profilePhone"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:gravity="center"
+                            android:textAppearance="?attr/textAppearanceBodyMedium"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/profileBio"
@@ -158,26 +170,21 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/editName"
-                        style="@style/Widget.NexaChat.Button.Tonal"
+                        style="@style/ProfileEditButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:minHeight="@dimen/min_touch_target"
                         android:text="@string/cd_edit_name"
-                        app:icon="@drawable/ic_edit"
-                        app:iconPadding="@dimen/space_sm"
-                        app:iconSize="18dp" />
+                        app:icon="@drawable/ic_edit" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/editBio"
-                        style="@style/Widget.NexaChat.Button.Tonal"
+                        style="@style/ProfileEditButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:minHeight="@dimen/min_touch_target"
                         android:text="@string/cd_edit_bio"
-                        android:visibility="gone"
-                        app:icon="@drawable/ic_edit"
-                        app:iconPadding="@dimen/space_sm"
-                        app:iconSize="18dp" />
+                        android:visibility="gone" />
 
                     <androidx.constraintlayout.helper.widget.Flow
                         android:layout_width="0dp"
@@ -209,12 +216,11 @@
                         android:maxLines="4" />
                 </com.google.android.material.textfield.TextInputLayout>
 
-                <LinearLayout
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:id="@+id/bioActions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_sm"
-                    android:gravity="end"
                     android:visibility="gone">
 
                     <com.google.android.material.button.MaterialButton
@@ -222,7 +228,6 @@
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="@dimen/space_sm"
                         android:minHeight="@dimen/min_touch_target"
                         android:text="@string/action_cancel" />
 
@@ -232,7 +237,20 @@
                         android:layout_height="wrap_content"
                         android:minHeight="@dimen/min_touch_target"
                         android:text="@string/action_save" />
-                </LinearLayout>
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="cancelBio,saveBio"
+                        app:flow_horizontalBias="1"
+                        app:flow_horizontalGap="@dimen/space_sm"
+                        app:flow_horizontalStyle="packed"
+                        app:flow_verticalGap="@dimen/space_sm"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/nameLayout"
@@ -250,12 +268,11 @@
                         android:singleLine="true" />
                 </com.google.android.material.textfield.TextInputLayout>
 
-                <LinearLayout
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:id="@+id/nameActions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_sm"
-                    android:gravity="end"
                     android:visibility="gone">
 
                     <com.google.android.material.button.MaterialButton
@@ -263,7 +280,6 @@
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="@dimen/space_sm"
                         android:minHeight="@dimen/min_touch_target"
                         android:text="@string/action_cancel" />
 
@@ -273,31 +289,249 @@
                         android:layout_height="wrap_content"
                         android:minHeight="@dimen/min_touch_target"
                         android:text="@string/action_save" />
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="cancelName,saveName"
+                        app:flow_horizontalBias="1"
+                        app:flow_horizontalGap="@dimen/space_sm"
+                        app:flow_horizontalStyle="packed"
+                        app:flow_verticalGap="@dimen/space_sm"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
+
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Account: recovery email, sign-in methods, password -->
+        <TextView
+            style="@style/ProfileSectionTitle"
+            android:accessibilityHeading="true"
+            android:text="@string/settings_section_account" />
+
+        <com.google.android.material.card.MaterialCardView
+            style="@style/ProfileCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/recoveryEmailRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <View
+                    android:id="@+id/signInMethodGoogleDivider"
+                    style="@style/ProfileDivider"
+                    android:visibility="gone" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/googleAccountRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:visibility="gone" />
+
+                <View
+                    android:id="@+id/signInMethodPhoneDivider"
+                    style="@style/ProfileDivider" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/signInMethodPhoneRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/min_touch_target" />
+
+                <TextView
+                    android:id="@+id/signInMethodsError"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite"
+                    android:layout_marginHorizontal="@dimen/space_md"
+                    android:layout_marginBottom="@dimen/space_inset"
+                    android:background="@drawable/bg_auth_inline_error"
+                    android:drawableStart="@drawable/ic_error_outline"
+                    android:drawableTint="?attr/colorError"
+                    android:drawablePadding="@dimen/space_sm"
+                    android:padding="@dimen/space_inset"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="?attr/colorOnErrorContainer"
+                    android:visibility="gone" />
+
+                <View
+                    style="@style/ProfileDivider" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/changePassword"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Activity -->
+        <TextView
+            style="@style/ProfileSectionTitle"
+            android:accessibilityHeading="true"
+            android:text="@string/profile_section_activity" />
+
+        <com.google.android.material.card.MaterialCardView
+            style="@style/ProfileCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/starredMessagesRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <View
+                    style="@style/ProfileDivider" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/streakRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Notifications -->
+        <TextView
+            style="@style/ProfileSectionTitle"
+            android:accessibilityHeading="true"
+            android:text="@string/settings_notifications" />
+
+        <com.google.android.material.card.MaterialCardView
+            style="@style/ProfileCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/notificationRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <View
+                    style="@style/ProfileDivider" />
+
+                <LinearLayout
+                    android:id="@+id/streakRemindersRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="@string/streak_reminders_title"
+                    android:gravity="center_vertical"
+                    android:minHeight="@dimen/list_item_min_height"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/space_md"
+                    android:paddingVertical="@dimen/space_inset">
+
+                    <FrameLayout
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="@dimen/space_md"
+                        android:background="@drawable/bg_settings_tile_tint">
+
+                        <ImageView
+                            android:id="@+id/streakRemindersRowIcon"
+                            android:layout_width="@dimen/icon_size"
+                            android:layout_height="@dimen/icon_size"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_streak_flame" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_md"
+                        android:layout_weight="1"
+                        android:text="@string/streak_reminders_title"
+                        android:textAppearance="?attr/textAppearanceBodyLarge"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/streakReminders"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/cd_streak_reminders" />
                 </LinearLayout>
 
-           </LinearLayout>
+                <View
+                    style="@style/ProfileDivider" />
+
+                <LinearLayout
+                    android:id="@+id/socialNotificationsRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="@string/social_notifications_title"
+                    android:gravity="center_vertical"
+                    android:minHeight="@dimen/list_item_min_height"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/space_md"
+                    android:paddingVertical="@dimen/space_inset">
+
+                    <FrameLayout
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="@dimen/space_md"
+                        android:background="@drawable/bg_settings_tile_tint">
+
+                        <ImageView
+                            android:layout_width="@dimen/icon_size"
+                            android:layout_height="@dimen/icon_size"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_notifications"
+                            app:tint="?attr/colorPrimary" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_md"
+                        android:layout_weight="1"
+                        android:text="@string/social_notifications_title"
+                        android:textAppearance="?attr/textAppearanceBodyLarge"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/socialNotifications"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/cd_social_notifications" />
+                </LinearLayout>
+            </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Appearance: language and theme selection -->
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_xs"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="6dp"
-            android:letterSpacing="0.08"
-            android:text="@string/settings_section_appearance"
-            android:textAllCaps="true"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorSecondary" />
+            style="@style/ProfileSectionTitle"
+            android:accessibilityHeading="true"
+            android:text="@string/settings_section_appearance" />
 
         <com.google.android.material.card.MaterialCardView
+            style="@style/ProfileCard"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="@dimen/corner_xl"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
+            android:layout_height="wrap_content">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -310,10 +544,7 @@
                     android:layout_height="wrap_content" />
 
                 <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
+                    style="@style/ProfileDivider" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
                     android:id="@+id/themeRow"
@@ -355,10 +586,7 @@
                 </com.google.android.material.chip.ChipGroup>
 
                 <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
+                    style="@style/ProfileDivider" />
 
                 <!-- Pure black (AMOLED) dark theme row -->
                 <LinearLayout
@@ -421,15 +649,15 @@
                 </LinearLayout>
 
                 <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
+                    style="@style/ProfileDivider" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
                     android:id="@+id/appColorRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
+
+                <View
+                    style="@style/ProfileDivider" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
                     android:id="@+id/chatColorRow"
@@ -686,24 +914,14 @@
 
         <!-- Privacy: AI consent and presence visibility -->
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_xs"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="6dp"
-            android:letterSpacing="0.08"
-            android:text="@string/settings_section_privacy"
-            android:textAllCaps="true"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorSecondary" />
+            style="@style/ProfileSectionTitle"
+            android:accessibilityHeading="true"
+            android:text="@string/settings_section_privacy" />
 
         <com.google.android.material.card.MaterialCardView
+            style="@style/ProfileCard"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="@dimen/corner_xl"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
+            android:layout_height="wrap_content">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -756,10 +974,7 @@
                 </LinearLayout>
 
                 <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
+                    style="@style/ProfileDivider" />
 
                 <!-- Online presence row -->
                 <LinearLayout
@@ -828,10 +1043,7 @@
                     android:visibility="gone" />
 
                 <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
+                    style="@style/ProfileDivider" />
 
                 <!-- Seen privacy row -->
                 <LinearLayout
@@ -900,21 +1112,7 @@
                     android:visibility="gone" />
 
                 <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
-
-                <com.nexachat.core.ui.components.SettingsRowView
-                    android:id="@+id/starredMessagesRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
+                    style="@style/ProfileDivider" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
                     android:id="@+id/blockedUsersRow"
@@ -923,272 +1121,16 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Streak -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_xs"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="6dp"
-            android:letterSpacing="0.08"
-            android:text="@string/streak_title"
-            android:textAllCaps="true"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorSecondary" />
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="@dimen/corner_xl"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
-
-            <com.nexachat.core.ui.components.SettingsRowView
-                android:id="@+id/streakRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Notifications -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_xs"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="6dp"
-            android:letterSpacing="0.08"
-            android:text="@string/settings_notifications"
-            android:textAllCaps="true"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorSecondary" />
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="@dimen/corner_xl"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <com.nexachat.core.ui.components.SettingsRowView
-                    android:id="@+id/notificationRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
-
-                <LinearLayout
-                    android:id="@+id/streakRemindersRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="@string/streak_reminders_title"
-                    android:gravity="center_vertical"
-                    android:minHeight="@dimen/list_item_min_height"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="@dimen/space_md"
-                    android:paddingVertical="@dimen/space_inset">
-
-                    <FrameLayout
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="@dimen/space_md"
-                        android:background="@drawable/bg_settings_tile_tint">
-
-                        <ImageView
-                            android:id="@+id/streakRemindersRowIcon"
-                            android:layout_width="@dimen/icon_size"
-                            android:layout_height="@dimen/icon_size"
-                            android:layout_gravity="center"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_streak_flame" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="@dimen/space_md"
-                        android:layout_weight="1"
-                        android:text="@string/streak_reminders_title"
-                        android:textAppearance="?attr/textAppearanceBodyLarge"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/streakReminders"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:contentDescription="@string/cd_streak_reminders" />
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="@dimen/divider_height"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
-
-                <LinearLayout
-                    android:id="@+id/socialNotificationsRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="@string/social_notifications_title"
-                    android:gravity="center_vertical"
-                    android:minHeight="@dimen/list_item_min_height"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="@dimen/space_md"
-                    android:paddingVertical="@dimen/space_inset">
-
-                    <FrameLayout
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="@dimen/space_md"
-                        android:background="@drawable/bg_settings_tile_tint">
-
-                        <ImageView
-                            android:layout_width="@dimen/icon_size"
-                            android:layout_height="@dimen/icon_size"
-                            android:layout_gravity="center"
-                            android:importantForAccessibility="no"
-                            android:src="@drawable/ic_notifications"
-                            app:tint="?attr/colorPrimary" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="@dimen/space_md"
-                        android:layout_weight="1"
-                        android:text="@string/social_notifications_title"
-                        android:textAppearance="?attr/textAppearanceBodyLarge"
-                        android:textColor="?attr/colorOnSurface" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/socialNotifications"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:contentDescription="@string/cd_social_notifications" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Account: recovery email, sign-in methods, password -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_xs"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="6dp"
-            android:letterSpacing="0.08"
-            android:text="@string/settings_section_account"
-            android:textAllCaps="true"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorSecondary" />
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="@dimen/corner_xl"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <com.nexachat.core.ui.components.SettingsRowView
-                    android:id="@+id/recoveryEmailRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-
-                <View
-                    android:id="@+id/signInMethodGoogleDivider"
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest"
-                    android:visibility="gone" />
-
-                <com.nexachat.core.ui.components.SettingsRowView
-                    android:id="@+id/googleAccountRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/min_touch_target"
-                    android:visibility="gone" />
-
-                <View
-                    android:id="@+id/signInMethodPhoneDivider"
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
-
-                <com.nexachat.core.ui.components.SettingsRowView
-                    android:id="@+id/signInMethodPhoneRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/min_touch_target" />
-
-                <TextView
-                    android:id="@+id/signInMethodsError"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:accessibilityLiveRegion="polite"
-                    android:layout_marginHorizontal="@dimen/space_md"
-                    android:layout_marginBottom="@dimen/space_inset"
-                    android:background="@drawable/bg_auth_inline_error"
-                    android:drawableStart="@drawable/ic_error_outline"
-                    android:drawableTint="?attr/colorError"
-                    android:drawablePadding="@dimen/space_sm"
-                    android:padding="@dimen/space_inset"
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:textColor="?attr/colorOnErrorContainer"
-                    android:visibility="gone" />
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
-
-                <com.nexachat.core.ui.components.SettingsRowView
-                    android:id="@+id/changePassword"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
         <!-- Session: sign out actions (neutral styling) -->
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_xs"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="6dp"
-            android:letterSpacing="0.08"
-            android:text="@string/settings_section_session"
-            android:textAllCaps="true"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorSecondary" />
+            style="@style/ProfileSectionTitle"
+            android:accessibilityHeading="true"
+            android:text="@string/settings_section_session" />
 
         <com.google.android.material.card.MaterialCardView
+            style="@style/ProfileCard"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="@dimen/corner_xl"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
+            android:layout_height="wrap_content">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1201,10 +1143,7 @@
                     android:layout_height="wrap_content" />
 
                 <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="72dp"
-                    android:background="?attr/colorSurfaceContainerHighest" />
+                    style="@style/ProfileDivider" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
                     android:id="@+id/logoutAllRow"
@@ -1215,13 +1154,10 @@
 
         <!-- Destructive: delete account is the only error-styled row -->
         <com.google.android.material.card.MaterialCardView
+            style="@style/ProfileCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_lg"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="@dimen/corner_xl"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp">
+            android:layout_marginTop="@dimen/space_lg">
 
             <com.nexachat.core.ui.components.SettingsRowView
                 android:id="@+id/deleteAccountRow"

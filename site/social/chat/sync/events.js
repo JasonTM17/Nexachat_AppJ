@@ -1,6 +1,7 @@
 const TYPING_EXPIRE_MS = 4500;
 
 export function createChatEvents({
+  groupInfo,
   pins,
   state, typingByConv, readReceiptByConv, deliveredReceiptByConv, liveLocationByConv, setTimer,
   clearTimer, presenter, thread, renderInbox, renderThreadHeader, notifyUnreadCount,
@@ -28,6 +29,7 @@ export function createChatEvents({
         const inserted = applyIncomingMessage(convId, payload, true);
         if (inserted) {
           announceNewMessage(convId, payload);
+          void groupInfo?.incoming(convId, payload);
         }
         break;
       }
