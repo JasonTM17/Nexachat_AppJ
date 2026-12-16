@@ -75,33 +75,84 @@ final class InboxLastSenderStore {
     }
 
     /**
-     * Records the sender of {@code conversationId}'s message at {@code seq}.
-     * Older snapshots are ignored; an absent sender id never erases a known one.
+     * Records the sender from a live message event. Live events only move
+     * forward: a late event cannot replace a snapshot that already advanced the
+     * row, and an absent sender id never erases a known one.
      */
-    synchronized void record(
+    synchronized void recordLive(
             @Nullable String conversationId, long seq, @Nullable String senderId) {
+        record(conversationId, seq, senderId, false);
+    }
+
+    /**
+     * Records the sender from an authoritative inbox pull. A pull may
+     * legitimately move backwards when the newest message was deleted or
+     * expired, so this path is allowed to rewind the stored sequence instead of
+     * leaving the row without an identity until a newer message arrives.
+     */
+    synchronized void recordSnapshot(
+            @Nullable String conversationId, long seq, @Nullable String senderId) {
+        record(conversationId, seq, senderId, true);
+    }
+
+    private void record(
+            @Nullable String conversationId,
+            long seq,
+            @Nullable String senderId,
+            boolean authoritative) {
         ensureLoaded();
-        if (conversationId == null || conversationId.isBlank() || seq <= 0L
-                || senderId == null || senderId.isBlank()) {
+        if (conversationId == null || conversationId.isBlank()) {
+            return;
+        }
+        Entry previous = entries.get(conversationId);
+        if (!authoritative) {
+            if (seq <= 0L || senderId == null || senderId.isBlank()) {
+                return;
+            }
+            if (previous != null && previous.seq > seq) {
+                return;
+            }
+            Entry next = new Entry(seq, senderId);
+            if (!next.equals(previous)) {
+                storeEntry(conversationId, next);
+            }
+            return;
+        }
+        if (seq <= 0L) {
+            // The authoritative row has no last message; drop any stale identity.
+            removeEntry(conversationId);
+            return;
+        }
+        if (senderId == null || senderId.isBlank()) {
+            // Same sequence: keep the identity we already resolved for this message.
+            // A different sequence without a sender id cannot be validated, so clear it.
+            if (previous != null && previous.seq != seq) {
+                removeEntry(conversationId);
+            }
             return;
         }
         Entry next = new Entry(seq, senderId);
-        Entry previous = entries.get(conversationId);
-        if (previous != null && previous.seq > seq) {
-            return;
+        if (!next.equals(previous)) {
+            storeEntry(conversationId, next);
         }
-        if (next.equals(previous)) {
-            return;
-        }
+    }
+
+    private void storeEntry(@NonNull String conversationId, @NonNull Entry entry) {
         // Re-insert so eviction keeps the most recently reported conversations.
         entries.remove(conversationId);
-        entries.put(conversationId, next);
+        entries.put(conversationId, entry);
         if (preferences != null) {
             preferences.edit()
-                    .putString(KEY_PREFIX + conversationId, seq + "|" + senderId)
+                    .putString(KEY_PREFIX + conversationId, entry.seq + "|" + entry.senderId)
                     .apply();
         }
         evictOverflow();
+    }
+
+    private void removeEntry(@NonNull String conversationId) {
+        if (entries.remove(conversationId) != null && preferences != null) {
+            preferences.edit().remove(KEY_PREFIX + conversationId).apply();
+        }
     }
 
     /** Returns the sender id only when it belongs to the row's current sequence. */
@@ -113,6 +164,16 @@ final class InboxLastSenderStore {
         }
         Entry entry = entries.get(conversationId);
         return entry != null && entry.seq == seq ? entry.senderId : null;
+    }
+
+    /** Wipes every remembered identity, including the persisted sidecar (logout/account deletion). */
+    synchronized void clear() {
+        // Mark loaded so a cleared store cannot resurrect entries from disk.
+        loaded = true;
+        entries.clear();
+        if (preferences != null) {
+            preferences.edit().clear().apply();
+        }
     }
 
     private void evictOverflow() {

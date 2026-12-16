@@ -158,6 +158,8 @@ public final class ConversationRepositoryTest {
         network.seedArchiveIfUnknown("c-1", true);
         assertTrue(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
         assertTrue(queueConfirmed(network, "c-1"));
+        lastSenderStore().recordLive("c-1", 7L, "peer-1");
+        assertEquals("peer-1", lastSenderStore().senderIdFor("c-1", 7L));
 
         repository.clearForSessionBoundary();
 
@@ -177,6 +179,8 @@ public final class ConversationRepositoryTest {
         // Preference lanes and the network queue belong to the old account too.
         assertFalse(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
         assertFalse(queueConfirmed(network, "c-1"));
+        assertNull("the last-sender sidecar must be wiped at the session boundary",
+                lastSenderStore().senderIdFor("c-1", 7L));
     }
 
     @SuppressWarnings("unchecked")
@@ -1259,6 +1263,41 @@ public final class ConversationRepositoryTest {
         assertEquals("You: hello",
                 com.nexachat.feature.inbox.adapter.ConversationPreviewHelper.previewText(
                         context, summary, MY_ID));
+    }
+
+    @Test
+    public void authoritativeInboxPullRewindsLastSenderAfterDeleteWithoutStalePrefix() throws Exception {
+        buildRepository();
+        when(context.getString(eq(com.nexachat.R.string.inbox_preview_you), any()))
+                .thenAnswer(invocation -> "You: " + invocation.getArgument(1));
+        InboxLastSenderStore store = lastSenderStore();
+        // The newest message observed live was seq 11 from peer B.
+        store.recordLive("conv-rewind", 11L, "peer-b");
+        assertEquals("peer-b", store.senderIdFor("conv-rewind", 11L));
+        dao().upsert(directConversation("conv-rewind", 10)).blockingAwait();
+
+        // Message 11 was deleted/expired; the authoritative inbox row is seq 10 from the caller.
+        String json = "[{\"id\":\"conv-rewind\",\"type\":\"DIRECT\",\"lastMessageSeq\":10,"
+                + "\"lastMessage\":{\"seq\":10,\"type\":\"TEXT\",\"content\":\"from A\","
+                + "\"senderId\":\"" + MY_ID + "\",\"createdAt\":\"2026-11-03T11:00:00Z\"}}]";
+        when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
+                ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
+
+        repository.refreshInbox().blockingGet();
+        ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
+
+        assertEquals("authoritative row must rewind to seq 10", 10L, summary.getLastMessageSeq());
+        assertEquals("sender identity must resolve to the authoritative row",
+                MY_ID, summary.getLastMessageSenderId());
+        assertNull("deleted seq 11 must not keep a stale identity",
+                store.senderIdFor("conv-rewind", 11L));
+        assertEquals("You: from A",
+                com.nexachat.feature.inbox.adapter.ConversationPreviewHelper.previewText(
+                        context, summary, MY_ID));
+        assertEquals("a stale sender must never receive an own prefix",
+                "from A",
+                com.nexachat.feature.inbox.adapter.ConversationPreviewHelper.previewText(
+                        context, summary, "peer-b"));
     }
 
     @Test
@@ -2737,6 +2776,10 @@ public final class ConversationRepositoryTest {
 
     private FakeConversationDao dao() {
         return (FakeConversationDao) conversationDao;
+    }
+
+    private InboxLastSenderStore lastSenderStore() throws Exception {
+        return (InboxLastSenderStore) field("lastSenderStore").get(repository);
     }
 
     /**

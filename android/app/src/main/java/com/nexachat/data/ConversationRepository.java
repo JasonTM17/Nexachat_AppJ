@@ -1025,8 +1025,9 @@ public final class ConversationRepository implements AutoCloseable {
     /**
      * Wipes every in-memory, per-account structure so a session boundary
      * (logout or account switch) can never leak the previous account's state —
-     * removal notices, inbox paging cursors, presence observers and the
-     * preference lanes/network queue — into the new account's RAM.
+     * removal notices, inbox paging cursors, presence observers, the persisted
+     * last-sender sidecar and the preference lanes/network queue — into the new
+     * account's RAM.
      */
     public void clearForSessionBoundary() {
         synchronized (selfRemovalNoticeLock) {
@@ -1050,6 +1051,7 @@ public final class ConversationRepository implements AutoCloseable {
         }
         preferenceLanes.resetForTests();
         preferenceNetwork.resetForSessionBoundary();
+        lastSenderStore.clear();
     }
 
     /** Immediately drops queued preference mutations at session transition start. */
@@ -1163,7 +1165,7 @@ public final class ConversationRepository implements AutoCloseable {
         if (seq == null) {
             return;
         }
-        lastSenderStore.record(conversationId, seq, message.getResolvedSenderId());
+        lastSenderStore.recordLive(conversationId, seq, message.getResolvedSenderId());
     }
 
     private void applyRealtimeConversationMetadata(@NonNull ChatEvent.ConversationUpdated update) {
@@ -2192,7 +2194,8 @@ public final class ConversationRepository implements AutoCloseable {
         }
         Long lastSeq = dto.resolvedLastSeq();
         String lastAt = dto.resolvedLastAt();
-        lastSenderStore.record(dto.getId(), lastSeq == null ? 0L : lastSeq,
+        // Inbox pulls are authoritative and may rewind after a delete/expiry.
+        lastSenderStore.recordSnapshot(dto.getId(), lastSeq == null ? 0L : lastSeq,
                 dto.resolvedLastSenderId());
         List<ConversationMemberDto> members = dto.getMembers();
         String myRole = null;
