@@ -186,7 +186,7 @@ test('settings and activity panels stay on-screen below 42rem (header popover ov
   }
 });
 
-test('custom rounded scrollbars apply globally, Shorts nav lives on right side, and liked heart stays ring-only in rail', () => {
+test('custom rounded scrollbars apply globally, Shorts nav lives on right side, and reaction pills keep active tones', () => {
   for (const css of [SOCIAL_CSS, SITE_CSS]) {
     assert.match(css, /@supports selector\(::-webkit-scrollbar\)/);
     assert.match(css, /\*::-webkit-scrollbar-thumb\s*\{[^}]*border-radius:\s*999px;/);
@@ -197,5 +197,7 @@ test('custom rounded scrollbars apply globally, Shorts nav lives on right side, 
   const navIndex = socialHtml.indexOf('class="shorts-navigation"');
   const toolbarEnd = socialHtml.indexOf('</header>', socialHtml.indexOf('class="shorts-toolbar"'));
   assert.ok(navIndex > toolbarEnd, 'Shorts previous/next navigation must live in the right-side actions container outside top toolbar');
-  assert.doesNotMatch(SOCIAL_CSS, /#shorts-heart\.is-liked\s*\{[^}]*background:\s*rgb\(255 77 121/);
+  assert.doesNotMatch(SOCIAL_CSS, /#shorts-heart/);
+  assert.match(SOCIAL_CSS, /\.shorts-reactions\s*\{/);
+  assert.match(SOCIAL_CSS, /\.reaction-pill\.active\[data-reaction-tone="love"\]\s*\{/);
 });

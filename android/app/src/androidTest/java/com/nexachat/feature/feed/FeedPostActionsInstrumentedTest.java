@@ -24,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
+import com.nexachat.core.ui.ReactionPicker;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -38,12 +39,12 @@ public final class FeedPostActionsInstrumentedTest {
     public void actionsWrapWithoutBreakingLabelsAtLargeVietnameseTextSize() throws Exception {
         FutureTask<Void> check = new FutureTask<>(() -> {
             View post = measurePost(Locale.forLanguageTag("vi"), 2f, 320);
-            TextView react = post.findViewById(R.id.postReact);
+            TextView share = post.findViewById(R.id.postShare);
             TextView comments = post.findViewById(R.id.postComments);
-            assertTrue(react.getBottom() <= comments.getTop());
-            assertEquals(1, react.getLineCount());
+            assertTrue(comments.getBottom() <= share.getTop());
+            assertEquals(1, share.getLineCount());
             assertEquals(1, comments.getLineCount());
-            assertTrue(react.getHeight() >= 48);
+            assertTrue(share.getHeight() >= 48);
             assertTrue(comments.getHeight() >= 48);
             return null;
         });
@@ -55,11 +56,11 @@ public final class FeedPostActionsInstrumentedTest {
     public void actionsStayOnTheSameRowWhenLabelsFit() throws Exception {
         FutureTask<Void> check = new FutureTask<>(() -> {
             View post = measurePost(Locale.ENGLISH, 1f, 360);
-            TextView react = post.findViewById(R.id.postReact);
+            TextView share = post.findViewById(R.id.postShare);
             TextView comments = post.findViewById(R.id.postComments);
-            assertEquals(react.getTop(), comments.getTop());
-            assertTrue(react.getRight() <= comments.getLeft());
-            assertEquals(1, react.getLineCount());
+            assertEquals(share.getTop(), comments.getTop());
+            assertTrue(comments.getRight() <= share.getLeft());
+            assertEquals(1, share.getLineCount());
             assertEquals(1, comments.getLineCount());
             return null;
         });
@@ -76,7 +77,7 @@ public final class FeedPostActionsInstrumentedTest {
             List<String> people = new ArrayList<>();
             List<String> actions = new ArrayList<>();
             PostAdapter adapter = new PostAdapter(new PostAdapter.Listener() {
-                @Override public void onOpenPost(FeedRepository.Post post) { }
+                @Override public void onOpenPost(FeedRepository.Post post) { actions.add("open"); }
                 @Override public void onPostMenu(FeedRepository.Post post, View anchor) { }
                 @Override public void onReactionPeople(FeedRepository.Post post, String emoji) {
                     people.add(emoji);
@@ -109,11 +110,11 @@ public final class FeedPostActionsInstrumentedTest {
             holder.quickEdit.performClick();
             holder.quickDelete.performClick();
             assertEquals(List.of("edit", "delete"), actions);
-            assertTrue(holder.react.isSelected());
-            assertTrue(holder.react.isLongClickable());
-            assertEquals(context.getString(R.string.feed_liked), holder.react.getText().toString());
-            holder.react.performClick();
-            assertEquals(List.of("👍"), taps);
+            assertTrue(holder.itemView.isLongClickable());
+            assertTrue(holder.authorHeader.isLongClickable());
+            holder.itemView.performClick();
+            assertEquals(List.of("edit", "delete", "open"), actions);
+            assertTrue(taps.isEmpty());
 
             FeedRepository.Post noReactions = new FeedRepository.Post("post", author, "Test post",
                     null, null, 0, List.of(), false);
@@ -123,13 +124,15 @@ public final class FeedPostActionsInstrumentedTest {
             assertEquals(View.GONE, holder.quickEdit.getVisibility());
             assertEquals(View.GONE, holder.quickDelete.getVisibility());
             holder.quickDelete.performClick();
-            assertEquals(List.of("edit", "delete"), actions);
+            assertEquals(List.of("edit", "delete", "open"), actions);
             assertEquals(View.GONE, strip.getVisibility());
             assertEquals(0, reactions.getChildCount());
-            assertFalse(holder.react.isSelected());
-            assertEquals(context.getString(R.string.reaction_like), holder.react.getText().toString());
-            holder.react.performClick();
-            assertEquals(List.of("👍", "👍"), taps);
+            assertTrue(holder.itemView.isLongClickable());
+            holder.itemView.performClick();
+            assertEquals(List.of("edit", "delete", "open", "open"), actions);
+            assertTrue(taps.isEmpty());
+            adapter.onViewRecycled(holder);
+            assertFalse(holder.itemView.isLongClickable());
             return null;
         });
         InstrumentationRegistry.getInstrumentation().runOnMainSync(check);
@@ -145,15 +148,11 @@ public final class FeedPostActionsInstrumentedTest {
             scenario.onActivity(activity -> {
                 View anchor = new android.widget.Button(activity);
                 button[0] = anchor;
-                activity.addContentView(anchor, new FrameLayout.LayoutParams(200, 120,
+                int size = activity.getResources().getDimensionPixelSize(R.dimen.min_touch_target);
+                activity.addContentView(anchor, new FrameLayout.LayoutParams(size, size,
                         Gravity.CENTER_VERTICAL | Gravity.LEFT));
-                var slide = new FeedReactionPicker.Slide(anchor);
                 anchor.setOnClickListener(v -> choices.add("tap"));
-                anchor.setOnTouchListener(slide);
-                anchor.setOnLongClickListener(v -> {
-                    slide.open(List.of(), choices::add);
-                    return true;
-                });
+                ReactionPicker.bind(anchor, emoji -> false, choices::add, null);
             });
             instrumentation.waitForIdleSync();
             scenario.onActivity(activity -> button[0].getLocationOnScreen(location));
@@ -161,11 +160,11 @@ public final class FeedPostActionsInstrumentedTest {
             int target = resources.getDimensionPixelSize(R.dimen.min_touch_target);
             int gap = resources.getDimensionPixelSize(R.dimen.space_sm);
             int padding = resources.getDimensionPixelSize(R.dimen.space_xs);
-            float x = Math.max(location[0], gap) + padding + 1.5f * target;
+            float x = gap + padding + 1.5f * target;
             float y = location[1] - gap - padding - target / 2f;
             for (boolean cancel : new boolean[]{false, true}) {
                 long down = SystemClock.uptimeMillis();
-                send(down, MotionEvent.ACTION_DOWN, location[0] + 70, location[1] + 60);
+                send(down, MotionEvent.ACTION_DOWN, location[0] + target / 2f, location[1] + target / 2f);
                 SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 250);
                 instrumentation.waitForIdleSync();
                 send(down, MotionEvent.ACTION_MOVE, x, y);

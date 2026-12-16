@@ -70,9 +70,6 @@
     <string name="feed_comment_hint">Viết bình luận</string>
     <string name="feed_comment_send">Gửi</string>
     <string name="feed_react_cd">Bày tỏ cảm xúc</string>
-    <string name="feed_liked">Đã thích</string>
-    <string name="feed_like_cd">Thích. Nhấn giữ để chọn cảm xúc khác.</string>
-    <string name="feed_unlike_cd">Bỏ thích. Nhấn giữ để chọn cảm xúc khác.</string>
     <string name="feed_post_image_cd">Ảnh của bài viết</string>
     <string name="feed_post_failed">Không đăng được. Hãy thử lại</string>
     <string name="feed_comment_failed">Không gửi được. Hãy thử lại</string>
@@ -99,6 +96,7 @@
     <string name="feed_people_empty">Chưa có ai thả cảm xúc</string>
     <string name="feed_people_error">Không tải được danh sách cảm xúc</string>
     <string name="feed_people_more">Xem thêm</string>
-    <string name="feed_remove_reaction">Gỡ %1$s. Nhấn giữ để chọn cảm xúc.</string>
+    <string name="video_reactions_cd">Xem cảm xúc (%1$d)</string>
+    <string name="feed_remove_reaction">Gỡ cảm xúc %1$s</string>
     <string name="feed_people_loading">Đang tải danh sách người đã thả cảm xúc</string>
 </resources>

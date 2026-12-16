@@ -4,10 +4,8 @@ import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
 import android.text.format.DateUtils;
-import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -36,7 +34,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
-import com.nexachat.core.ui.ReactionSet;
+import com.nexachat.core.ui.ReactionPicker;
 import com.nexachat.core.ui.components.AvatarView;
 import java.util.HashMap;
 import java.util.List;
@@ -139,9 +137,17 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             holder.body.setText(body);
         }
 
-        bindImages(holder, post);
+        ReactionPicker picker = ReactionPicker.bind(holder.itemView,
+                emoji -> FeedRules.hasReaction(post.reactions(), emoji),
+                emoji -> listener.onReactionTap(post, emoji), null);
+        picker.offerRemoval(FeedRules.removalOnlyEmoji(post.reactions()));
+        picker.bindLongPress(holder.authorHeader);
+        bindImages(holder, post, picker);
         bindVideo(videoController, holder, post);
-        wireMediaDoubleTap(holder, post);
+        if (holder.videoContainer.getVisibility() == View.VISIBLE) {
+            picker.bindLongPress(holder.videoPlayPause);
+            picker.bindMedia(holder.videoContainer, () -> triggerHeartReaction(holder.videoHeart, post));
+        }
         bindReactions(holder, post);
 
         holder.comments.setText(post.commentCount() == 0
@@ -158,41 +164,11 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         holder.quickDelete.setVisibility(manage ? View.VISIBLE : View.GONE);
         holder.quickEdit.setOnClickListener(manage ? v -> listener.onEditPost(post) : null);
         holder.quickDelete.setOnClickListener(manage ? v -> listener.onDeletePost(post) : null);
-        bindLike(holder, post);
         holder.menu.setOnClickListener(anchor -> listener.onPostMenu(post, anchor));
-    }
-
-    private void bindLike(Holder holder, FeedRepository.Post post) {
-        holder.dismissPicker();
-        String primary = post.reactions().stream().filter(FeedRepository.Reaction::mine)
-                .map(FeedRepository.Reaction::emoji).findFirst().orElse("👍");
-        boolean liked = FeedReactionPicker.mine(post.reactions(), primary);
-        holder.react.setSelected(liked);
-        Context context = holder.react.getContext();
-        int index = ReactionSet.indexOf(primary);
-        if ("👍".equals(primary)) {
-            holder.react.setText(liked ? R.string.feed_liked : R.string.reaction_like);
-            holder.react.setIconResource(liked ? R.drawable.ic_feed_liked : R.drawable.ic_thumb_up_outline);
-            holder.react.setContentDescription(context.getString(
-                    liked ? R.string.feed_unlike_cd : R.string.feed_like_cd));
-        } else {
-            holder.react.setIcon(null);
-            String label = index < 0 ? primary : context.getString(ReactionSet.label(index));
-            holder.react.setText(index < 0 ? primary : android.text.TextUtils.concat(primary, " ", label));
-            holder.react.setContentDescription(context.getString(R.string.feed_remove_reaction, label));
-        }
-        holder.react.setOnClickListener(ignored -> listener.onReactionTap(post, primary));
-        holder.picker = new FeedReactionPicker.Slide(holder.react);
-        holder.react.setOnTouchListener(holder.picker);
-        holder.react.setOnLongClickListener(anchor -> {
-            holder.picker.open(post.reactions(), emoji -> listener.onReactionTap(post, emoji));
-            return true;
-        });
     }
 
     @Override
     public void onViewDetachedFromWindow(@NonNull Holder holder) {
-        holder.dismissPicker();
         if (videoController != null) {
             videoController.onRecycled(holder, holder.videoPlayer);
         } else {
@@ -203,7 +179,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
 
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
-        holder.dismissPicker();
+        ReactionPicker.clear(holder.itemView);
         // No Glide.clear() here: clearing on recycle cancels nothing that the next
         // bind does not replace, and it dropped the memory-cached bitmap so a scroll
         // back re-decoded the same image. bindImage() rebinds or hides the target on
@@ -221,52 +197,6 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         super.onViewRecycled(holder);
     }
 
-    private void wireMediaDoubleTap(@NonNull Holder holder, @NonNull FeedRepository.Post post) {
-        if (holder.imageFrame.getVisibility() == View.VISIBLE && holder.image.getVisibility() == View.VISIBLE) {
-            attachDoubleTapLike(holder.image, holder.imageHeart, post, () -> listener.onOpenPhoto(post, 0));
-        } else {
-            holder.image.setOnTouchListener(null);
-        }
-        if (holder.videoContainer.getVisibility() == View.VISIBLE) {
-            attachDoubleTapLike(holder.videoContainer, holder.videoHeart, post, null);
-        } else {
-            holder.videoContainer.setOnTouchListener(null);
-        }
-    }
-
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private void attachDoubleTapLike(
-            @NonNull View target,
-            @NonNull ImageView heart,
-            @NonNull FeedRepository.Post post,
-            @Nullable Runnable onSingleTap) {
-        GestureDetector detector = new GestureDetector(
-                target.getContext(),
-                new GestureDetector.SimpleOnGestureListener() {
-                    @Override
-                    public boolean onDown(@NonNull MotionEvent e) {
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
-                        if (onSingleTap != null) {
-                            onSingleTap.run();
-                            return true;
-                        }
-                        target.performClick();
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onDoubleTap(@NonNull MotionEvent e) {
-                        triggerHeartReaction(heart, post);
-                        return true;
-                    }
-                });
-        target.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
-    }
-
     private void triggerHeartReaction(@NonNull ImageView heart, @NonNull FeedRepository.Post post) {
         heart.animate().cancel();
         heart.setScaleX(0.4f);
@@ -276,19 +206,13 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                 .withEndAction(() -> heart.animate().alpha(0f).scaleX(1.35f)
                         .scaleY(1.35f).setStartDelay(220L).setDuration(220L).start())
                 .start();
-        boolean alreadyLiked = false;
-        for (FeedRepository.Reaction r : post.reactions()) {
-            if ("❤️".equals(r.emoji()) && r.mine()) {
-                alreadyLiked = true;
-                break;
-            }
-        }
-        if (!alreadyLiked) {
+        if (!FeedRules.hasReaction(post.reactions(), "❤️")) {
             listener.onReactionTap(post, "❤️");
         }
     }
 
-    private void bindImages(@NonNull Holder holder, @NonNull FeedRepository.Post post) {
+    private void bindImages(@NonNull Holder holder, @NonNull FeedRepository.Post post,
+                            @NonNull ReactionPicker picker) {
         List<FeedRepository.Image> resolved = post.resolvedImages();
         if (holder.pageChangeCallback != null) {
             holder.imagePager.unregisterOnPageChangeCallback(holder.pageChangeCallback);
@@ -309,6 +233,8 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             holder.imageCountBadge.setVisibility(View.GONE);
             holder.image.setVisibility(View.VISIBLE);
             bindImage(holder.imageFrame, holder.image, resolved.get(0), post.id());
+            holder.image.setOnClickListener(v -> listener.onOpenPhoto(post, 0));
+            picker.bindMedia(holder.image, () -> triggerHeartReaction(holder.imageHeart, post));
             return;
         }
         Glide.with(holder.image).clear(holder.image);
@@ -322,7 +248,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             pagerAdapter = new PostMediaPagerAdapter();
             holder.imagePager.setAdapter(pagerAdapter);
         }
-        pagerAdapter.submitImages(resolved, new PostMediaPagerAdapter.InteractionListener() {
+        pagerAdapter.submitImages(resolved, picker, new PostMediaPagerAdapter.InteractionListener() {
             @Override
             public void onPhotoTap(int position) {
                 listener.onOpenPhoto(post, Math.max(0, position));
@@ -519,19 +445,11 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final MaterialButton videoRetry;
         final View reactionStrip;
         final LinearLayout reactions;
-        final MaterialButton react;
         final MaterialButton comments;
         final MaterialButton share;
         final ImageButton quickEdit;
         final ImageButton quickDelete;
         final ImageButton menu;
-        @Nullable FeedReactionPicker.Slide picker;
-
-        void dismissPicker() {
-            if (picker != null) {
-                picker.dismiss();
-            }
-        }
 
         Holder(@NonNull View itemView) {
             super(itemView);
@@ -556,7 +474,6 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             videoRetry = itemView.findViewById(R.id.postVideoRetry);
             reactionStrip = itemView.findViewById(R.id.postReactionStrip);
             reactions = itemView.findViewById(R.id.postReactions);
-            react = itemView.findViewById(R.id.postReact);
             comments = itemView.findViewById(R.id.postComments);
             share = itemView.findViewById(R.id.postShare);
             quickEdit = itemView.findViewById(R.id.postQuickEdit);

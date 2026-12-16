@@ -10,19 +10,23 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.LocaleList;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.nexachat.MainActivity;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.ui.components.MessageGroupPosition;
@@ -230,18 +234,75 @@ public final class ChatAndInboxLayoutInstrumentedTest {
         });
     }
 
+    @Test
+    public void longPressReactionsFollowTheReboundMessageAndKeepMoreActions() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var actions = new RecordingSharedCardActions();
+        AtomicReference<View> message = new AtomicReference<>();
+        var binder = new MessageBubbleBinder(new SimpleDateFormat("HH:mm", Locale.US), null, actions);
+        try (var scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                View row = LayoutInflater.from(activity).inflate(
+                        R.layout.item_message_text_incoming, new FrameLayout(activity), false);
+                activity.addContentView(row, new FrameLayout.LayoutParams(
+                        -1, -2, android.view.Gravity.CENTER_VERTICAL));
+                binder.bindMessageRow(row, textRow("original", false));
+                message.set(row);
+            });
+            instrumentation.waitForIdleSync();
+            scenario.onActivity(activity -> assertTrue(message.get().performLongClick()));
+            assertNotNull(awaitOption("❤️", true));
+            assertNull(actions.reacted.get());
+            assertNull(actions.more.get());
+
+            scenario.onActivity(activity -> binder.bindMessageRow(message.get(), textRow("next", false)));
+            assertNull("Stale popup after recycling", awaitOption("❤️", false));
+            scenario.onActivity(activity -> assertTrue(message.get().performLongClick()));
+            var heart = awaitOption("❤️", true);
+            assertNotNull(heart);
+            assertTrue(heart.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+            instrumentation.waitForIdleSync();
+            assertEquals("next:❤️", actions.reacted.get());
+            assertNull(actions.more.get());
+
+            scenario.onActivity(activity -> assertTrue(message.get().performLongClick()));
+            var more = awaitOption(message.get().getContext().getString(R.string.message_actions_title), true);
+            assertNotNull(more);
+            assertTrue(more.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+            instrumentation.waitForIdleSync();
+            assertEquals("next", actions.more.get());
+        }
+    }
+
+    private static AccessibilityNodeInfo awaitOption(String text, boolean visible) {
+        var automation = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        long end = SystemClock.uptimeMillis() + 3500;
+        AccessibilityNodeInfo option;
+        do {
+            var window = automation.getRootInActiveWindow();
+            option = window == null ? null : window.findAccessibilityNodeInfosByText(text).stream()
+                    .filter(node -> node.isVisibleToUser() && node.isClickable() && text.contentEquals(String.valueOf(node.getText())))
+                    .findFirst().orElse(null);
+            if (window != null && (option != null) == visible) return option;
+            SystemClock.sleep(50);
+        } while (SystemClock.uptimeMillis() < end);
+        return option;
+    }
+
     private static final class RecordingSharedCardActions implements MessageActionListener {
+        private final AtomicReference<String> reacted = new AtomicReference<>();
+        private final AtomicReference<String> more = new AtomicReference<>();
         private SharedContent.Location map;
         private SharedContent.Contact message;
         private SharedContent.Contact added;
 
         @Override public void onMessageTap(@NonNull String messageId) {}
-        @Override public void onMessageLongPress(@NonNull String messageId) {}
+        @Override public void onMessageLongPress(@NonNull String messageId) { more.set(messageId); }
         @Override public void onRetryTap(@NonNull String messageId) {}
         @Override public void onReplyQuoteTap(@NonNull String replyToId) {}
         @Override public void onOpenMedia(@NonNull String messageId, @NonNull AttachmentDto attachment) {}
         @Override public void onOpenFile(@NonNull String messageId, @NonNull AttachmentDto attachment) {}
-        @Override public void onReactionTap(@NonNull String messageId, @NonNull String emoji) {}
+        @Override public void onReactionTap(@NonNull String messageId, @NonNull String emoji) { reacted.set(messageId + ":" + emoji); }
         @Override public void onOpenMap(@NonNull SharedContent.Location location, boolean encrypted) { map = location; }
         @Override public void onMessageContact(@NonNull SharedContent.Contact contact) { message = contact; }
         @Override public void onAddContact(@NonNull SharedContent.Contact contact) { added = contact; }

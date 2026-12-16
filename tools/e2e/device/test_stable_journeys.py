@@ -2522,6 +2522,20 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
             left, top, right, bottom = self.box
             return (left + right) // 2, (top + bottom) // 2
 
+    def test_sent_bubble_uses_contextual_actions_without_tapping_message_text(self):
+        for title in ("Message actions", "Thao tác với tin nhắn"):
+            with self.subTest(language=title):
+                ui = mock.Mock()
+                bubble = self.Node(text=title, rid="messageBody")
+                entry = self.Node(text=title)
+                sheet = self.Node(text=title, rid="messageActionsTitle", clickable=False)
+                states = [[bubble], [entry], [entry], [sheet]]
+                with mock.patch.object(journeys, "_ui_nodes", side_effect=states), mock.patch.object(
+                    journeys.time, "sleep"
+                ):
+                    self.assertTrue(journeys._await_action_sheet({"device": ui}))
+                ui.tap_node.assert_called_once_with(entry)
+
     class Store:
         """Server truth: conversation -> message list; STOMP event queue."""
         def __init__(self):

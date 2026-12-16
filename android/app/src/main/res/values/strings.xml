@@ -750,6 +750,7 @@
     <string name="session_expired_sign_in_again">Session expired, sign in again</string>
 
     <!-- Cluster B message interactions -->
+    <string name="message_reactions_actions">React or open message actions</string>
     <string name="message_actions_title">Message actions</string>
     <string name="reaction_like">Like</string>
     <string name="reaction_love">Love</string>
@@ -1081,8 +1082,6 @@
     <string name="feed_compose_camera">Camera</string>
     <string name="feed_share_to_chat">Send to chat</string>
     <string name="feed_double_tap_liked_cd">Double-tap photo or video to like</string>
-    <string name="short_video_like_cd">Like short video</string>
-    <string name="short_video_liked_cd">Unlike short video</string>
     <string name="short_video_comments_cd">Open comments</string>
     <string name="short_video_author_cd">Open creator profile</string>
     <string name="short_video_scrubber_cd">Seek video position</string>

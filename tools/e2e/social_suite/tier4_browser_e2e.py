@@ -260,13 +260,9 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                 )
 
                 # Like + comment + persistence across refresh + delete comment & post
-                like_btn = text_card.locator('[data-action="like"]')
-                like_btn.click()
-                page.wait_for_function(
-                    "(id) => document.querySelector(`.post-card[data-post-id='${id}'] [data-action='like']`)?.getAttribute('aria-pressed') === 'true'",
-                    arg=text_post_id,
-                    timeout=10000,
-                )
+                text_card.press("ArrowDown")
+                text_card.locator('.reaction-emoji-option[data-emoji="👍"]').click()
+                text_card.locator('.reaction-pill.active[data-emoji="👍"]').wait_for(state="visible", timeout=10000)
 
                 text_card.locator('[data-action="comments"]').click()
                 comment_input = page.locator(f"#comment-input-{text_post_id}")
@@ -462,28 +458,29 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 )
                 check(vid_info["src"].startswith("blob:") and vid_info["w"] > 0 and vid_info["t"] > 0, f"video failed: {vid_info}")
 
-                like = vid_card.locator('[data-action="like"]')
-                like.hover()
+                check(vid_card.locator('[data-action="like"]').count() == 0, "permanent Like button")
+                body = vid_card.locator(".post-body")
+                body.hover()
                 tray = vid_card.locator(".reaction-picker-tray")
                 tray.wait_for(state="visible", timeout=5000)
-                tray.locator('.reaction-emoji-option[data-emoji="🔥"]').click()
-                vid_card.locator('.reaction-pill[data-emoji="🔥"]').wait_for(state="visible", timeout=10000)
+                tray.locator('.reaction-emoji-option[data-emoji="❤️"]').click()
+                heart = vid_card.locator('.reaction-pill.active[data-emoji="❤️"]')
+                heart.wait_for(state="visible", timeout=10000)
 
-                # Emulate the touch pointer sequence on a desktop context.
+                # Holding still should open the tray without toggling the existing reaction.
                 touch = {"pointerType": "touch", "pointerId": 2, "button": 0, "isPrimary": True}
-                like.dispatch_event("pointerdown", touch)
+                body.dispatch_event("pointerdown", touch)
                 tray.wait_for(state="visible", timeout=5000)
-                like.dispatch_event("pointerup", touch)
-                like.dispatch_event("click", {"detail": 1})
-                check(tray.is_visible() and like.get_attribute("aria-pressed") == "false", "hold also sent a Like")
+                body.dispatch_event("pointerup", touch)
+                body.dispatch_event("click", {"detail": 1})
+                check(tray.is_visible() and heart.is_visible(), "hold changed the reaction")
                 tray.locator('.reaction-emoji-option[data-emoji="👍"]').click()
-                thumbs_pill = vid_card.locator('.reaction-pill[data-emoji="👍"]')
+                thumbs_pill = vid_card.locator('.reaction-pill.active[data-emoji="👍"]')
                 thumbs_pill.wait_for(state="visible", timeout=10000)
-                check(thumbs_pill.get_attribute("aria-pressed") == "true", "reaction pill not marked pressed")
-                # Reopen picker tray briefly so screenshot shows video + active pills + multi-emoji picker
-                like.press("ArrowDown")
-                tray.wait_for(state="visible", timeout=5000)
+                check(heart.count() == 0, "second selection did not replace the first")
                 vid_card.evaluate("el => el.scrollIntoView({ block: 'center' })")
+                vid_card.press("ArrowDown")
+                tray.locator('[data-emoji="👍"][aria-pressed="true"]').wait_for(state="visible", timeout=5000)
                 ctx.capture_screenshot(page, "social-video-reactions.png", full_page=False)
                 page.keyboard.press("Escape")
 
@@ -504,13 +501,11 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 # Dispatch click on refresh without stealing focus via pointer, verifying targeted DOM reconciliation
                 with page.expect_response(lambda r: "/api/social/v1/posts" in r.url and r.request.method == "GET"):
                     page.evaluate("() => document.getElementById('refresh-button').click()")
-                # The previous picker action already added a Like. A short click removes it.
-                like.click()
-                page.wait_for_function(
-                    "(id) => document.querySelector(`.post-card[data-post-id='${id}'] [data-action='like']`)?.getAttribute('aria-pressed') === 'false'",
-                    arg=author_vid_post["id"],
-                    timeout=10000,
-                )
+                page.locator("#refresh-button:enabled").wait_for(state="attached", timeout=10000)
+                # Re-selecting our emoji removes it. Summary taps open people instead.
+                vid_card.press("ArrowDown")
+                tray.locator('.reaction-emoji-option[data-emoji="👍"]').click()
+                thumbs_pill.wait_for(state="detached", timeout=10000)
                 check(c_input.input_value() == draft_text, "reaction/refresh wiped unsent comment draft")
                 dom_kept = page.evaluate(
                     """([cid, pid]) => ({

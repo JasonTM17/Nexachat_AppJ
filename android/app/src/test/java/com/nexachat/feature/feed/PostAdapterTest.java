@@ -66,7 +66,6 @@ public final class PostAdapterTest {
         when(itemView.findViewById(R.id.postVideoError)).thenReturn(videoError);
         when(itemView.findViewById(R.id.postVideoRetry)).thenReturn(videoRetry);
         when(itemView.findViewById(R.id.postReactions)).thenReturn(mock(LinearLayout.class));
-        when(itemView.findViewById(R.id.postReact)).thenReturn(mock(MaterialButton.class));
         when(itemView.findViewById(R.id.postComments)).thenReturn(mock(MaterialButton.class));
         when(itemView.findViewById(R.id.postMenu)).thenReturn(mock(ImageButton.class));
 

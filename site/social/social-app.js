@@ -1,3 +1,4 @@
+import { bindReactionTray, dismissReactions } from './reaction-tray.js';
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
 import { initSocialNotes } from './social-notes.js';
 import { initShortVideos, shortVideo } from './social-short-videos.js';
@@ -17,16 +18,14 @@ import {
 } from './social-media.js';
 
 const HEART = '❤️';
-const LIKE = '👍';
-const REACTION_META = Object.freeze({
-  [LIKE]: { labelKey: 'reactionLike', tone: 'like' },
-  [HEART]: { labelKey: 'reactionLove', tone: 'love' },
-  '😂': { labelKey: 'reactionHaha', tone: 'haha' },
-  '😮': { labelKey: 'reactionWow', tone: 'wow' },
-  '😢': { labelKey: 'reactionSad', tone: 'sad' },
-  '🙏': { labelKey: 'reactionThanks', tone: 'thanks' },
+const REACTION_TONE = Object.freeze({
+  '👍': 'like',
+  [HEART]: 'love',
+  '😂': 'haha',
+  '😮': 'wow',
+  '😢': 'sad',
+  '🙏': 'thanks',
 });
-const REACTION_EMOJIS = Object.keys(REACTION_META);
 const MAX_FEED_IMAGES = 10;
 const THEME_KEY = 'social.theme';
 const LANGUAGE_KEY = 'social.language';
@@ -120,17 +119,6 @@ const TEXT = {
     commentUnconfirmedRateLimited: 'Chưa xác nhận được bình luận. Hãy chờ rồi thử gửi lại.',
     commentValidation: 'Viết bình luận trước khi gửi.',
     commentTooLong: 'Bình luận không được vượt quá 500 ký tự.',
-    like: 'Thích',
-    reactionLike: 'Thích',
-    reactionLove: 'Yêu thích',
-    reactionHaha: 'Haha',
-    reactionWow: 'Wow',
-    reactionSad: 'Buồn',
-    reactionThanks: 'Biết ơn',
-    removeReaction: 'Bỏ cảm xúc {emoji}',
-    reactionHint: 'Nhấn giữ rồi rê để chọn cảm xúc, hoặc dùng phím mũi tên xuống.',
-    addReaction: 'Chọn cảm xúc',
-    reactWith: 'Thả cảm xúc {emoji}',
     copy: 'Sao chép',
     copied: 'Đã sao chép.',
     copyFailed: 'Không sao chép được.',
@@ -352,17 +340,6 @@ const TEXT = {
     commentUnconfirmedRateLimited: 'Could not confirm your comment. Wait before trying again.',
     commentValidation: 'Write a comment before sending.',
     commentTooLong: 'Comment cannot exceed 500 characters.',
-    like: 'Like',
-    reactionLike: 'Like',
-    reactionLove: 'Love',
-    reactionHaha: 'Haha',
-    reactionWow: 'Wow',
-    reactionSad: 'Sad',
-    reactionThanks: 'Thanks',
-    removeReaction: 'Remove reaction {emoji}',
-    reactionHint: 'Hold and slide to choose a reaction, or press Down Arrow.',
-    addReaction: 'Add reaction',
-    reactWith: 'React with {emoji}',
     copy: 'Copy',
     copied: 'Copied.',
     copyFailed: 'Could not copy.',
@@ -531,8 +508,6 @@ let cardStatuses = new Map();
 let commentFormStatuses = new Map();
 let editingPosts = new Map();
 let editingComments = new Map();
-let openReactionPickers = new Set();
-let postReactionSeq = new Map();
 let openMoreMenus = new Set();
 let feedMediaFilter = 'all';
 let lightboxReturnFocus = null;
@@ -555,6 +530,9 @@ let authorDialogReturnFocus = null;
 let authorDialogProfile = null;
 let authorDialogSeq = 0;
 let reactionPeople = null;
+// Feed cards, double-tapped photos and the short-video viewer write the same per-post choice.
+const reactionWrites = new Map();
+const reactionsDuringRefresh = new Map();
 let uiEpoch = 0;
 // Image-click timers that are still waiting out their 150ms lightbox delay.
 // They are tracked globally so a sign-in/out (clearSocialState) can cancel them.
@@ -1177,6 +1155,7 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
 }
 
 function applyLanguage() {
+  dismissReactions(env.document);
   env.document.documentElement.lang = lang;
   notesPanel.setLanguage(lang);
   shortVideos.setLanguage(lang);
@@ -1632,10 +1611,11 @@ function bindPostImageTrigger(trigger, post, objectUrl, burstContainer) {
     }
     const card = burstContainer && burstContainer.closest ? burstContainer.closest('.post-card') : null;
     const curPost = (card && card._post) || post;
+    if (reactionWrites.has(curPost.id)) return;
     triggerHeartBurst(burstContainer);
     const heart = heartSummary(curPost);
     if (!heart || !heart.mine) {
-      void toggleReaction(curPost, HEART, null);
+      void toggleReaction(curPost, HEART);
     }
   });
 }
@@ -2004,6 +1984,9 @@ function setSignedIn(user, options = {}) {
 }
 
 function clearSocialState() {
+  dismissReactions(env.document);
+  reactionWrites.clear();
+  reactionsDuringRefresh.clear();
   uiEpoch += 1;
   account = null;
   activeWorkspaceView = 'feed';
@@ -2029,8 +2012,6 @@ function clearSocialState() {
   commentFormStatuses = new Map();
   editingPosts = new Map();
   editingComments = new Map();
-  openReactionPickers = new Set();
-  postReactionSeq = new Map();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
   env.window?.clearInterval?.(activityTimer);
@@ -2222,6 +2203,7 @@ async function loadFeed(reset) {
   }
   const epoch = uiEpoch;
   const seq = ++feedRequestSeq;
+  reactionsDuringRefresh.clear();
   const countSequence = ++commentCountSequence;
   feedLoading = true;
   if (reset) {
@@ -2249,6 +2231,7 @@ async function loadFeed(reset) {
     for (const post of items) {
       // A Feed request already in flight can predate an acknowledged mutation.
       acceptCommentCount(post, countSequence);
+      if (reactionsDuringRefresh.has(post.id)) post.reactions = reactionsDuringRefresh.get(post.id);
     }
     posts = reset ? items : posts.concat(items);
     nextCursor = page.nextCursor || null;
@@ -2268,6 +2251,7 @@ async function loadFeed(reset) {
   } finally {
     if (epoch === uiEpoch && seq === feedRequestSeq) {
       feedLoading = false;
+      reactionsDuringRefresh.clear();
       els.refreshButton.disabled = false;
       els.loadMoreButton.disabled = false;
       els.loadMoreButton.hidden = !nextCursor;
@@ -2310,6 +2294,7 @@ function reconcileFeed() {
   if (reactionPeople && !wantedIds.has(reactionPeople.postId)) closeReactionPeople();
   for (const [id, node] of existingById) {
     if (!wantedIds.has(id)) {
+      dismissReactions(env.document, node);
       cancelPendingImage(node.querySelector('.post-image-wrap'));
       node.remove();
       existingById.delete(id);
@@ -2434,7 +2419,6 @@ function createPostCard(post) {
         openMoreMenus.delete(article._post.id);
       } else {
         openMoreMenus.clear();
-        openReactionPickers.clear();
         openMoreMenus.add(article._post.id);
       }
       reconcileFeed();
@@ -2459,11 +2443,21 @@ function createPostCard(post) {
   const comments = createCommentsRegion(post);
 
   article.append(header, bodyWrap, imageWrap, videoWrap, actions, cardStatus, comments);
+  article._picker = bindReactionTray({
+    doc: env.document, anchor: article, host: article, language: () => lang,
+    enabled: () => account && activeWorkspaceView === 'feed'
+      && !reactionWrites.has(article._post.id) && !openMoreMenus.size && !editingPosts.has(article._post.id),
+    reactions: () => article._post.reactions || [],
+    choose: (emoji) => void toggleReaction(article._post, emoji),
+  });
   syncPostCard(article, post);
   return article;
 }
 
 function syncPostCard(article, post) {
+  if (article._post !== post || article._reactions !== post.reactions) article._picker.close();
+  article._reactions = post.reactions;
+  article._picker.describe();
   article._post = post;
   // 1. Header metadata (avatar, author name & edited badge)
   const triggerEl = article.querySelector('.post-header .author-trigger');
@@ -2621,169 +2615,13 @@ function syncPostCard(article, post) {
     setStatus(cardStatus, saved ? saved.key : '', Boolean(saved && saved.info));
   }
 
-  // 6. Reaction picker tray
-  const pickerTray = article.querySelector('.reaction-picker-tray');
-  syncReactionPickerTray(pickerTray, article, post);
-
-  // 7. Comments region (reconciled in place; never wipes draft/focus)
+  // 6. Comments region (reconciled in place; never wipes draft/focus)
   const commentsRegion = article.querySelector('.comments-region');
   syncCommentsRegion(commentsRegion, post);
 }
 
-function bindPostLike(article, group, like, tray) {
-  let timer;
-  let press;
-  let suppressClick = false;
-  let target = null;
-
-  function highlight(option) {
-    if (target === option) return;
-    target?.classList.remove('is-target');
-    target = option;
-    target?.classList.add('is-target');
-  }
-
-  function optionAt(event) {
-    const hit = env.document.elementFromPoint?.(event.clientX, event.clientY);
-    const option = hit?.closest?.('.reaction-emoji-option');
-    return option && tray.contains(option) && !tray.hidden ? option : null;
-  }
-
-  function close() {
-    highlight(null);
-    clearTimeout(timer);
-    press = null;
-    openReactionPickers.delete(article._post.id);
-    tray.hidden = true;
-    like.setAttribute('aria-expanded', 'false');
-  }
-  function open() {
-    clearTimeout(timer);
-    if (!article.isConnected || like.disabled) return;
-    const post = article._post;
-    const previous = new Set([...openReactionPickers, ...openMoreMenus]);
-    openReactionPickers.clear();
-    openMoreMenus.clear();
-    for (const id of previous) {
-      const card = findCardForPost(id);
-      if (card) syncPostCard(card, card._post);
-    }
-    openReactionPickers.add(post.id);
-    syncReactionPickerTray(tray, article, post);
-    like.setAttribute('aria-expanded', 'true');
-    const bounds = like.getBoundingClientRect?.();
-    const header = env.document.querySelector('.social-header')?.getBoundingClientRect?.();
-    tray.classList.toggle('below', Boolean(bounds && bounds.top < (header?.bottom || 80) + tray.offsetHeight + 12));
-  }
-
-  like.addEventListener('pointerenter', (event) => {
-    if (event.pointerType !== 'mouse') return;
-    clearTimeout(timer);
-    if (tray.hidden) timer = setTimeout(open, 180);
-  });
-  tray.addEventListener('pointerenter', () => clearTimeout(timer));
-  group.addEventListener('pointerleave', (event) => {
-    if (event.pointerType !== 'mouse' || press) return;
-    clearTimeout(timer);
-    if (!tray.hidden && !tray.contains(env.document.activeElement)) timer = setTimeout(close, 220);
-  });
-  like.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || event.isPrimary === false) return;
-    clearTimeout(timer);
-    suppressClick = false;
-    like.setPointerCapture?.(event.pointerId);
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, held: false, moved: false };
-    timer = setTimeout(() => {
-      if (!press) return;
-      press.held = true;
-      suppressClick = true;
-      open();
-    }, 450);
-  });
-  // Keep ordinary scrolling until the hold has opened the tray. Pointer capture
-  // keeps the same stream on the button as the finger moves across options.
-  like.addEventListener('touchmove', (event) => {
-    if (press?.held && event.cancelable) event.preventDefault();
-  }, { passive: false });
-  like.addEventListener('pointermove', (event) => {
-    if (!press || press.id !== event.pointerId) return;
-    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
-      press.moved = true;
-      suppressClick = true;
-      if (!press.held && event.pointerType === 'mouse' && !tray.hidden) {
-        clearTimeout(timer);
-        press.held = true;
-      }
-      if (!press.held) {
-        press = null;
-        clearTimeout(timer);
-        return;
-      }
-    }
-    if (press.held) highlight(optionAt(event));
-  });
-  function endPress(event) {
-    if (!press || press.id !== event.pointerId) return;
-    const { held, moved } = press;
-    press = null;
-    clearTimeout(timer);
-    highlight(null);
-    if (event.type !== 'pointerup') {
-      suppressClick = true;
-      close();
-      return;
-    }
-    if (!held) return;
-    const option = optionAt(event);
-    if (option) option.click();
-    else if (moved) close();
-  }
-  like.addEventListener('pointerup', endPress);
-  like.addEventListener('pointercancel', endPress);
-  like.addEventListener('lostpointercapture', endPress);
-  like.addEventListener('contextmenu', (event) => {
-    if (press || event.pointerType === 'touch') event.preventDefault();
-  });
-  like.addEventListener('click', (event) => {
-    // A touch release can synthesize a click even after a long press.
-    if (suppressClick && event.detail !== 0) {
-      suppressClick = false;
-      return;
-    }
-    close();
-    void toggleReaction(article._post, like.dataset.emoji, like);
-  });
-  like.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      open();
-      tray.firstElementChild?.focus();
-    } else if (event.key === 'Escape') {
-      close();
-    }
-  });
-  tray.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-      like.focus();
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      event.preventDefault();
-      const options = Array.from(tray.children);
-      const index = options.indexOf(env.document.activeElement);
-      const delta = event.key === 'ArrowLeft' ? -1 : 1;
-      options[(index + delta + options.length) % options.length].focus();
-    }
-  });
-  group.addEventListener('focusout', (event) => {
-    if (event.relatedTarget && !group.contains(event.relatedTarget)) close();
-  });
-}
-
 function syncPostActions(actions, article, post) {
-  const primary = (post.reactions || []).find((reaction) => reaction.mine);
   const commentsOpen = Boolean(commentState(post.id).open);
-  const pickerOpen = openReactionPickers.has(post.id);
   const moreOpen = openMoreMenus.has(post.id);
   const moreBtn = article.querySelector('.post-more-trigger');
   const moreDropdown = article.querySelector('.post-more-dropdown');
@@ -2796,7 +2634,6 @@ function syncPostActions(actions, article, post) {
     moreDropdown.hidden = !moreOpen;
   }
 
-  let likeBtn = actions.querySelector('[data-action="like"]');
   let commentBtn = actions.querySelector('[data-action="comments"]');
   let reactionBar = actions.querySelector('.reaction-pills-group');
   let copyBtn = actions.querySelector('[data-action="copy"]');
@@ -2804,25 +2641,11 @@ function syncPostActions(actions, article, post) {
   let deleteBtn = article.querySelector('[data-action="delete"]');
   let reportBtn = article.querySelector('[data-action="report"]');
 
-  if (!likeBtn) {
+  if (!commentBtn) {
     actions.replaceChildren();
     reactionBar = el('span', 'reaction-pills-group');
 
     const actionRow = el('div', 'post-actions-row');
-    const reactGroup = el('div', 'post-react-group');
-
-    likeBtn = actionButton('');
-    likeBtn.dataset.action = 'like';
-    likeBtn.setAttribute('aria-keyshortcuts', 'ArrowDown ArrowUp');
-    const thumb = createSvgIcon('M8 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h4l5-8c2 0 3 1.5 2.5 4L15 9h4a2 2 0 0 1 2 2.5l-1.5 7.2A3 3 0 0 1 16.5 21H8');
-    if (thumb) likeBtn.append(thumb);
-    likeBtn.append(el('span', 'action-pill-label', t('like')));
-    const tray = el('div', 'reaction-picker-tray');
-    tray.setAttribute('role', 'group');
-    tray.hidden = true;
-    reactGroup.append(likeBtn, tray);
-    bindPostLike(article, reactGroup, likeBtn, tray);
-
     commentBtn = actionButton('');
     commentBtn.dataset.action = 'comments';
     const commentIcon = createSvgIcon('M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z');
@@ -2843,7 +2666,7 @@ function syncPostActions(actions, article, post) {
     }
     copyBtn.addEventListener('click', () => void copyPost(article._post));
 
-    actionRow.append(reactGroup, commentBtn, copyBtn);
+    actionRow.append(commentBtn, copyBtn);
     actions.append(reactionBar, actionRow);
 
     const overflowContainer = moreDropdown || actions;
@@ -2891,29 +2714,6 @@ function syncPostActions(actions, article, post) {
       overflowContainer.append(reportBtn);
     }
   }
-
-  const activeEmoji = primary?.emoji || '';
-  const emoji = activeEmoji || LIKE;
-  const reactionMeta = activeEmoji ? REACTION_META[activeEmoji] : null;
-  likeBtn.dataset.emoji = emoji;
-  if (reactionMeta) {
-    likeBtn.dataset.reactionTone = reactionMeta.tone;
-  } else {
-    likeBtn.dataset.reactionTone = '';
-    likeBtn.removeAttribute?.('data-reaction-tone');
-  }
-  const thumb = likeBtn.querySelector('.action-pill-icon');
-  if (thumb) thumb.style.display = emoji === LIKE ? '' : 'none';
-  const labelText = reactionMeta
-    ? (activeEmoji === LIKE ? t(reactionMeta.labelKey) : `${activeEmoji} ${t(reactionMeta.labelKey)}`)
-    : t('like');
-  likeBtn.querySelector('.action-pill-label').textContent = labelText;
-  likeBtn.classList.toggle('active', Boolean(primary));
-  likeBtn.setAttribute('aria-label', primary ? t('removeReaction', { emoji }) : t('like'));
-  likeBtn.setAttribute('aria-description', t('reactionHint'));
-  likeBtn.setAttribute('aria-pressed', String(Boolean(primary)));
-  likeBtn.setAttribute('aria-expanded', String(pickerOpen));
-  likeBtn.disabled = false;
 
   const commentText = commentLabel(post);
   const commentLblSpan = commentBtn.querySelector?.('.action-pill-label');
@@ -2979,6 +2779,13 @@ function syncPostActions(actions, article, post) {
     const reactionText = `${reaction.emoji} ${reaction.count}`;
     pill.textContent = reactionText;
     pill.classList.toggle('active', Boolean(reaction.mine));
+    const tone = reaction.mine ? (REACTION_TONE[reaction.emoji] || '') : '';
+    if (tone) {
+      pill.dataset.reactionTone = tone;
+    } else {
+      pill.dataset.reactionTone = '';
+      pill.removeAttribute?.('data-reaction-tone');
+    }
     pill.setAttribute('aria-haspopup', 'dialog');
     const reactionAction = t('reactionPeople', { emoji: reaction.emoji });
     pill.setAttribute('aria-label', `${reactionText}, ${reactionAction}`);
@@ -2988,48 +2795,6 @@ function syncPostActions(actions, article, post) {
     } else {
       cursorPill = cursorPill.nextElementSibling;
     }
-  }
-}
-
-function syncReactionPickerTray(tray, article, post) {
-  const open = openReactionPickers.has(post.id);
-  tray.hidden = !open;
-  if (!open) {
-    return;
-  }
-  const reactionsByEmoji = new Map((post.reactions || []).map((r) => [r.emoji, r]));
-  tray.setAttribute('aria-label', t('addReaction'));
-  if (tray.children.length !== REACTION_EMOJIS.length) {
-    tray.replaceChildren();
-    for (const emoji of REACTION_EMOJIS) {
-      const btn = el('button', 'reaction-emoji-option', emoji);
-      btn.type = 'button';
-      btn.dataset.emoji = emoji;
-      btn.addEventListener('click', () => {
-        const curPost = article._post || post;
-        const active = env.document?.activeElement;
-        const trayHadFocus = Boolean(active && (active === btn || tray.contains?.(active)));
-        openReactionPickers.delete(curPost.id);
-        tray.hidden = true;
-        const like = article.querySelector('[data-action="like"]');
-        like.setAttribute('aria-expanded', 'false');
-        if (trayHadFocus) like.focus();
-        void toggleReaction(curPost, emoji, null);
-      });
-      tray.append(btn);
-    }
-  }
-  for (const btn of Array.from(tray.children)) {
-    const emoji = btn.dataset.emoji;
-    const summary = reactionsByEmoji.get(emoji);
-    const mine = Boolean(summary && summary.mine);
-    const meta = REACTION_META[emoji];
-    const reactionName = meta ? t(meta.labelKey) : emoji;
-    btn.disabled = false;
-    btn.classList.toggle('active', mine);
-    btn.setAttribute('aria-pressed', String(mine));
-    btn.setAttribute('aria-label', t('reactWith', { emoji: `${emoji} ${reactionName}` }));
-    btn.title = reactionName;
   }
 }
 
@@ -3358,48 +3123,49 @@ function buildOptimisticReactions(reactions, emoji, remove) {
   return next;
 }
 
-async function toggleReaction(post, emoji, _button) {
-  if (!account) {
-    return;
-  }
+function syncFeedReactions(postId, reactions) {
+  if (feedLoading) reactionsDuringRefresh.set(postId, reactions);
+  const card = findCardForPost(postId);
+  const target = posts.find(item => item.id === postId) || (card?._post?.id === postId ? card._post : null);
+  if (!target) return;
+  target.reactions = reactions;
+  if (card) syncPostCard(card, target);
+}
+
+async function toggleReaction(post, emoji) {
+  if (!account || reactionWrites.has(post.id)) return;
   const epoch = uiEpoch;
-  const targetPost = posts.find((item) => item.id === post.id) || post;
-  const seq = (postReactionSeq.get(post.id) || 0) + 1;
-  postReactionSeq.set(post.id, seq);
+  const token = Symbol();
+  reactionWrites.set(post.id, token);
+  findCardForPost(post.id)?._picker.close();
+  const targetPost = posts.find(item => item.id === post.id) || post;
   const existing = (targetPost.reactions || []).find((r) => r.emoji === emoji);
   const active = Boolean(existing && existing.mine);
   const previousReactions = (targetPost.reactions || []).map((r) => ({ ...r }));
-  targetPost.reactions = buildOptimisticReactions(targetPost.reactions, emoji, active);
+  const optimisticReactions = buildOptimisticReactions(targetPost.reactions, emoji, active);
   setCardStatus(post.id, '');
-  const optimisticCard = findCardForPost(post.id);
-  if (optimisticCard) {
-    syncPostCard(optimisticCard, targetPost);
-  }
+  syncFeedReactions(post.id, optimisticReactions);
   try {
     const result = await client.request(`/posts/${encodeURIComponent(post.id)}/reactions/${encodeURIComponent(emoji)}`, {
       method: active ? 'DELETE' : 'PUT',
     });
-    if (epoch === uiEpoch && account && postReactionSeq.get(post.id) === seq) {
-      const latestPost = posts.find((item) => item.id === post.id) || targetPost;
-      latestPost.reactions = result.reactions || [];
+    if (epoch === uiEpoch && account) {
       setCardStatus(post.id, '');
-      const card = findCardForPost(post.id);
-      if (card) {
-        syncPostCard(card, latestPost);
-      }
+      syncFeedReactions(post.id, result.reactions || []);
     }
   } catch (error) {
     if (epoch === uiEpoch) {
-      if (postReactionSeq.get(post.id) === seq) {
-        const latestPost = posts.find((item) => item.id === post.id) || targetPost;
-        latestPost.reactions = previousReactions;
+      if (account) {
+        syncFeedReactions(post.id, previousReactions);
       }
       await handleCardError(error, 'reactionFailed', post.id);
       const card = findCardForPost(post.id);
       if (card && account) {
-        syncPostCard(card, posts.find((item) => item.id === post.id) || targetPost);
+        syncPostCard(card, card._post || targetPost);
       }
     }
+  } finally {
+    if (reactionWrites.get(post.id) === token) reactionWrites.delete(post.id);
   }
 }
 
@@ -3468,7 +3234,6 @@ async function deletePost(post, button, returnFocusTarget = null) {
       editingPosts.delete(post.id);
       cardStatuses.delete(post.id);
       commentFormStatuses.delete(post.id);
-      openReactionPickers.delete(post.id);
       pruneMedia();
       reconcileFeed();
       setStatus(els.feedStatus, posts.length ? 'deleted' : emptyFeedStatusKey(), true);
@@ -4567,6 +4332,8 @@ export function initSocialApp(overrides = {}) {
   chatUnreadCount = 0;
   pendingHashChat = null;
   initialRestoreAttempted = false;
+  reactionWrites.clear();
+  reactionsDuringRefresh.clear();
   surfaceState = 'loading';
   featureConfig = null;
   updateNotice = null;
@@ -4605,14 +4372,8 @@ export function initSocialApp(overrides = {}) {
         video.pause?.();
       }
     }),
-    onReactionsChanged: (postId, reactions) => {
-      const target = posts.find((item) => item.id === postId);
-      if (target) {
-        target.reactions = reactions;
-        const card = findCardForPost(postId);
-        if (card) syncPostCard(card, target);
-      }
-    },
+    reactionWrites,
+    onReactionsChanged: syncFeedReactions,
     onCommentsChanged: (postId, nextCount) => {
       const target = posts.find((item) => item.id === postId);
       if (target && Number.isInteger(nextCount) && nextCount >= 0) {
@@ -4669,6 +4430,7 @@ export function initSocialApp(overrides = {}) {
     onReportConversation: (id, onSent, trigger) => openReport('CONVERSATION', id, undefined, onSent, trigger),
     onFriendsChanged: refreshActivitySummary,
     onViewChange: (view) => {
+      dismissReactions(env.document);
       activeWorkspaceView = view;
       applyWorkspaceViewChrome();
       if (view === 'feed' && env.window?.location?.hash?.startsWith('#chat')) {
@@ -4800,8 +4562,6 @@ export function initSocialApp(overrides = {}) {
   commentFormStatuses = new Map();
   editingPosts = new Map();
   editingComments = new Map();
-  openReactionPickers = new Set();
-  postReactionSeq = new Map();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
   activityAvailable = null;
@@ -4932,16 +4692,6 @@ export function initSocialApp(overrides = {}) {
         for (const postId of closedIds) {
           const card = findCardForPost(postId);
           if (card) syncPostCard(card, card._post);
-        }
-      }
-      if (openReactionPickers.size > 0 && !event.target?.closest?.('.post-react-group')) {
-        const closedIds = [...openReactionPickers];
-        openReactionPickers.clear();
-        for (const postId of closedIds) {
-          const card = findCardForPost(postId);
-          if (card) {
-            syncPostCard(card, card._post);
-          }
         }
       }
       if (els.activityDisclosure && els.activityDisclosure.open

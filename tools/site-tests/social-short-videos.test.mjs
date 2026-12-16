@@ -10,7 +10,15 @@ const clip = { id: postId, author: { displayName: 'QA Author' }, body: 'QA capti
 
 function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button', navigator = {}, fixtures = {}) {
   const elements = new Map();
-  const document = { getElementById, activeElement: null };
+  const document = { getElementById, activeElement: null, createElement() {
+    const el = getElementById(Symbol());
+    el.children = [];
+    el.dataset = {};
+    el.append = child => el.children.push(child);
+    el.remove = () => { if (control('dialog').tray === el) control('dialog').tray = null; };
+    el.contains = node => el.children.includes(node);
+    return el;
+  } };
   function getElementById(id) {
     if (!elements.has(id)) {
       const attributes = new Map();
@@ -25,6 +33,7 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
     return elements.get(id);
   }
   const control = (name) => getElementById(`shorts-${name}`);
+  control('dialog').append = tray => { control('dialog').tray = tray; };
   Object.assign(control('link'), {
     select() { this.focus(); this.selectedText = this.value; },
   });
@@ -695,7 +704,7 @@ test('deep-link shorts step in chronological feed order and preserve user unmute
   function getElementById(id) {
     if (!elements.has(id)) {
       elements.set(id, Object.assign(new EventTarget(), {
-        setAttribute() {}, focus() {}, showModal() { this.open = true; }, close() { this.open = false; },
+        setAttribute() {}, getAttribute() { return null; }, focus() {}, showModal() { this.open = true; }, close() { this.open = false; },
       }));
     }
     return elements.get(id);
@@ -977,21 +986,29 @@ test('W-L3: switching clips resets heart/comment pending state and clears the ca
     ]),
   });
   await flush();
-  const heartBtn = h.control('heart');
+  const openTray = () => {
+    h.control('stage').dispatchEvent(Object.assign(new Event('keydown'), { key: 'ArrowDown' }));
+    return h.control('dialog').tray;
+  };
+  assert.equal(h.control('reactions').hidden, true);
+  const heartBtn = openTray().children.find(button => button.dataset.emoji === '❤️');
   const commentInput = h.control('comment-input');
   commentInput.value = 'draft note';
   heartBtn.dispatchEvent(new Event('click'));
-  assert.equal(heartBtn.disabled, true, 'heart request in flight disables the heart button');
+  assert.ok(releaseHeart);
+  assert.equal(openTray(), null, 'cannot choose another reaction while the request is pending');
 
   h.click('next'); // switch to the second clip while the heart request is still pending
   await flush();
   assert.equal(h.control('caption').textContent, second.body);
-  assert.equal(heartBtn.disabled, false, 'clip switch must reset heartPending for the new clip');
+  const secondTray = openTray();
+  assert.ok(secondTray, 'clip switch must allow reactions on the new clip');
   assert.equal(commentInput.value, '', 'clip switch must clear the carried-over comment draft');
 
   releaseHeart?.(); // stale response from the previous clip arrives late
   await flush();
-  assert.equal(heartBtn.disabled, false, 'stale heart finally must not touch the new clip');
+  assert.equal(h.control('reactions').hidden, true, 'stale heart response must not touch the new clip');
+  assert.equal(h.control('dialog').tray, secondTray);
   assert.equal(h.control('caption').textContent, second.body);
 });
 

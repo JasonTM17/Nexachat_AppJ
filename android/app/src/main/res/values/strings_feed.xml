@@ -70,9 +70,6 @@
     <string name="feed_comment_hint">Add a comment</string>
     <string name="feed_comment_send">Send</string>
     <string name="feed_react_cd">React</string>
-    <string name="feed_liked">Liked</string>
-    <string name="feed_like_cd">Like. Touch and hold for more reactions.</string>
-    <string name="feed_unlike_cd">Unlike. Touch and hold for more reactions.</string>
     <string name="feed_post_image_cd">Post photo</string>
     <string name="feed_post_failed">Couldn\'t post. Try again</string>
     <string name="feed_comment_failed">Couldn\'t send. Try again</string>
@@ -102,6 +99,7 @@
     <string name="feed_people_empty">No reactions yet</string>
     <string name="feed_people_error">Could not load reactions</string>
     <string name="feed_people_more">Show more</string>
-    <string name="feed_remove_reaction">Remove %1$s. Hold to choose a reaction.</string>
+    <string name="video_reactions_cd">View reactions (%1$d)</string>
+    <string name="feed_remove_reaction">Remove %1$s</string>
     <string name="feed_people_loading">Loading people who reacted</string>
 </resources>

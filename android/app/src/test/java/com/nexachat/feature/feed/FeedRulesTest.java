@@ -103,6 +103,21 @@ public final class FeedRulesTest {
         assertFalse(FeedRules.hasIsoBmffFtypBox(new byte[]{0, 0, 0, 1}));
     }
 
+    @Test public void nonstandardReactionsCanOnlyBeRemovedByTheirOwner() {
+        for (String emoji : List.of("🔥", "✨")) {
+            var owned = List.of(new FeedRepository.Reaction(emoji, 2, true));
+            assertEquals(emoji, FeedRules.removalOnlyEmoji(owned));
+            assertTrue(FeedRules.canToggleReaction(owned, emoji));
+            var others = FeedRules.toggle(owned, emoji, false);
+            assertEquals(List.of(new FeedRepository.Reaction(emoji, 1, false)), others);
+            assertNull(FeedRules.removalOnlyEmoji(others));
+            assertFalse(FeedRules.canToggleReaction(others, emoji));
+            assertFalse(FeedRules.canToggleReaction(List.of(), emoji));
+        }
+        assertNull(FeedRules.removalOnlyEmoji(List.of(new FeedRepository.Reaction("❤️", 1, true))));
+        assertTrue(FeedRules.canToggleReaction(List.of(), "❤️"));
+    }
+
     @Test public void hasReactionReadsOnlyTheCallersOwnReaction() {
         List<FeedRepository.Reaction> reactions = List.of(
                 new FeedRepository.Reaction("\uD83D\uDC4D", 4, false),

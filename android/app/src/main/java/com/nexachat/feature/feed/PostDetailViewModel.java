@@ -441,6 +441,7 @@ public final class PostDetailViewModel extends ViewModel {
         if (post == null || reactionInFlight) {
             return;
         }
+        if (!FeedRules.canToggleReaction(post.reactions(), emoji)) return;
         boolean active = !FeedRules.hasReaction(post.reactions(), emoji);
         reactionInFlight = true;
         FeedRepository.Post optimistic = withReactions(

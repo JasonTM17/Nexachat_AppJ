@@ -2,6 +2,7 @@ package com.nexachat.feature.feed;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.nexachat.core.ui.ReactionSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -132,6 +133,20 @@ public final class FeedRules {
                 && bytes[5] == 't'
                 && bytes[6] == 'y'
                 && bytes[7] == 'p';
+    }
+
+    /** A post may retain a reaction from a client with a different palette. */
+    @Nullable
+    static String removalOnlyEmoji(@NonNull List<FeedRepository.Reaction> reactions) {
+        for (FeedRepository.Reaction reaction : reactions) {
+            if (reaction.mine() && ReactionSet.indexOf(reaction.emoji()) < 0) return reaction.emoji();
+        }
+        return null;
+    }
+
+    /** Recheck the current tally so a stale removal tile cannot add a non-palette reaction. */
+    static boolean canToggleReaction(@NonNull List<FeedRepository.Reaction> reactions, @NonNull String emoji) {
+        return ReactionSet.indexOf(emoji) >= 0 || hasReaction(reactions, emoji);
     }
 
     public static boolean hasReaction(

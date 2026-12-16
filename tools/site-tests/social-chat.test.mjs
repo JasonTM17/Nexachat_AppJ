@@ -1061,10 +1061,12 @@ test('thread shows a day separator, local time and a collapsed, labelled action 
   const options = list.querySelector('.chat-msg-options');
   assert.equal(options.open, false);
   assert.equal(options.querySelector('.chat-msg-more').getAttribute('aria-label'), 'Message options');
+  assert.match(list.querySelector('.chat-msg-bubble').getAttribute('aria-description'), /Down Arrow/);
   const actionLabels = options.querySelectorAll('.chat-msg-action').map((btn) => btn.textContent);
-  assert.deepEqual(actionLabels, ['Reply', 'React', 'Pin message', 'Edit', 'Recall']);
+  assert.deepEqual(actionLabels, ['Reply', 'Pin message', 'Edit', 'Recall']);
   chat.setLanguage('vi');
   assert.equal(list.querySelector('.chat-msg-more').getAttribute('aria-label'), 'Tùy chọn tin nhắn');
+  assert.match(list.querySelector('.chat-msg-bubble').getAttribute('aria-description'), /mũi tên xuống/);
   chat.clear();
 });
 
@@ -3216,6 +3218,14 @@ test('inline image attachments resolve from id when url uses /api/v1/files, supp
   assert.ok(capRow.querySelector('.chat-msg-media-grid'));
   assert.equal(capRow.querySelectorAll('img.chat-msg-image').length, 2);
 
+  // A photo-only bubble is still a reaction target. A normal click remains a preview.
+  const photo = dupRow.querySelector('.chat-msg-bubble');
+  photo.dispatchEvent({ type: 'pointermove', target: firstImg, pointerType: 'mouse' });
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.ok(dupRow.querySelector('.reaction-picker-tray'));
+  env.doc.dispatchEvent({ type: 'click', target: list });
+  assert.equal(dupRow.querySelector('.reaction-picker-tray'), null);
+
   // Clicking image opens lightbox with object URL
   dupRow.querySelector('.chat-image-trigger').click();
   assert.equal(env.doc.getElementById('chat-image-lightbox-img').src, firstImg.src);
@@ -4671,20 +4681,21 @@ test('UX-polish: context-aware Ask AI suggestions, floating options/reactions, a
   assert.ok(grpSuggestions.some((s) => /Nhóm đã chốt/i.test(s)));
   env.doc.getElementById('chat-ask-close').click();
 
-  // 3. Message options state hides .chat-msg-actions while reaction picker is open and resets cleanly on outside click
-  const grpRow = env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-grp-1"]');
-  const grpActions = grpRow.querySelector('.chat-msg-actions');
-  assert.equal(grpActions.hidden, false);
-  grpRow.querySelector('[data-react-trigger-for="m-grp-1"]').click();
-  const rerenderedGrpRow = env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-grp-1"]');
-  assert.equal(rerenderedGrpRow.querySelector('.chat-msg-options').open, true);
-  assert.equal(rerenderedGrpRow.querySelector('.chat-msg-actions').hidden, true);
-  assert.ok(rerenderedGrpRow.querySelector('.chat-reaction-picker'));
-  // Simulate outside click closing the open options menu cleanly
-  env.doc.dispatchEvent({ type: 'click', target: env.doc.getElementById('chat-messages-list') });
-  assert.equal(rerenderedGrpRow.querySelector('.chat-msg-options').open, false);
-  assert.equal(rerenderedGrpRow.querySelector('.chat-reaction-picker'), null);
-  assert.equal(rerenderedGrpRow.querySelector('.chat-msg-actions').hidden, false);
+  // 3. The contextual picker leaves the options menu closed and preserves the row.
+  const list = env.doc.getElementById('chat-messages-list');
+  const grpRow = list.querySelector('[data-message-id="m-grp-1"]');
+  assert.equal(grpRow.querySelector('[data-react-trigger-for]'), null);
+  const bubble = grpRow.querySelector('.chat-msg-bubble');
+  bubble.dispatchEvent({ type: 'keydown', key: 'ArrowDown', preventDefault() {} });
+  assert.equal(list.querySelector('[data-message-id="m-grp-1"]'), grpRow);
+  assert.equal(grpRow.querySelector('.chat-msg-options').open, false);
+  const tray = grpRow.querySelector('.reaction-picker-tray');
+  assert.deepEqual(tray.children.map(b => b.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
+  assert.equal(env.doc.activeElement, tray.children[0]);
+  env.doc.dispatchEvent({ type: 'click', target: list });
+  assert.equal(grpRow.querySelector('.reaction-picker-tray'), null);
+  assert.equal(grpRow.querySelector('.chat-msg-options').open, false);
+  assert.equal(grpRow.querySelector('.chat-msg-actions').hidden, false);
 
   // 4. Create Group panel toggles cleanly, requires title + >=2 members, creates and opens group
   const groupBtn = env.doc.getElementById('chat-new-group-btn');

@@ -1,9 +1,6 @@
 package com.nexachat.feature.feed;
 
-import android.annotation.SuppressLint;
-import android.view.GestureDetector;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
@@ -23,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
+import com.nexachat.core.ui.ReactionPicker;
 
 /**
  * Vertical {@link androidx.viewpager2.widget.ViewPager2} adapter for Short Video / Reels.
@@ -32,7 +30,7 @@ import com.nexachat.core.common.AppConfig;
 final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, ShortVideoPagerAdapter.ReelPageHolder> {
 
     interface PageCallback {
-        void onDoubleTapLike(@NonNull FeedRepository.Post post);
+        void onReaction(@NonNull FeedRepository.Post post, @NonNull String emoji);
     }
 
     private static final DiffUtil.ItemCallback<FeedRepository.Post> DIFF =
@@ -113,7 +111,6 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
         return new ReelPageHolder(view);
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     @Override
     public void onBindViewHolder(@NonNull ReelPageHolder holder, int position) {
         FeedRepository.Post post = getItem(position);
@@ -151,28 +148,16 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
         } else if (activeHolder == holder) {
             activeHolder = null;
         }
-        GestureDetector detector = new GestureDetector(
-                holder.itemView.getContext(),
-                new GestureDetector.SimpleOnGestureListener() {
-                    @Override
-                    public boolean onDown(@NonNull MotionEvent e) {
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
-                        holder.playPause.performClick();
-                        return true;
-                    }
-
-                    @Override
-                    public boolean onDoubleTap(@NonNull MotionEvent e) {
-                        showHeartBurst(holder.heartBurst);
-                        pageCallback.onDoubleTapLike(post);
-                        return true;
-                    }
-                });
-        holder.itemView.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
+        ReactionPicker picker = ReactionPicker.bind(holder.itemView,
+                emoji -> FeedRules.hasReaction(post.reactions(), emoji),
+                emoji -> pageCallback.onReaction(post, emoji), null);
+        picker.offerRemoval(FeedRules.removalOnlyEmoji(post.reactions()));
+        holder.itemView.setOnClickListener(v -> holder.playPause.performClick());
+        picker.bindLongPress(holder.playPause);
+        picker.bindMedia(holder.itemView, () -> {
+            showHeartBurst(holder.heartBurst);
+            pageCallback.onReaction(post, "❤️");
+        });
     }
 
     @Override
@@ -186,7 +171,7 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
     public void onViewRecycled(@NonNull ReelPageHolder holder) {
         detachActiveHolder(holder);
         videoController.onRecycled(holder, holder.playerView);
-        holder.itemView.setOnTouchListener(null);
+        ReactionPicker.clear(holder.itemView);
         super.onViewRecycled(holder);
     }
 
