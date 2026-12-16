@@ -186,7 +186,7 @@ public class AdminOverviewService {
     }
 
     private long uploadsBytes() {
-        if ("s3".equalsIgnoreCase(storageProvider)) {
+        if ("s3".equalsIgnoreCase(storageProvider) || "azure".equalsIgnoreCase(storageProvider)) {
             if (jdbcTemplate == null) {
                 return 0L;
             }
