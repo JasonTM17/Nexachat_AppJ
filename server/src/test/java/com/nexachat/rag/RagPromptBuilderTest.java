@@ -79,4 +79,23 @@ class RagPromptBuilderTest {
         assertThat(prompt.userMessage()).doesNotContain("+84912345678");
         assertThat(prompt.systemMessage()).contains("priorTurns");
     }
+
+    @Test
+    void crossLingualQuestionDemandsAnAnswerInTheQuestionLanguage() {
+        RagContextItem item = new RagContextItem(1, List.of(UUID.randomUUID()), 1, "U1",
+                "Chốt lịch họp dự án Hoa Mai vào 9 giờ sáng thứ Năm tại phòng 402 tầng 4 nhé.");
+
+        RagPrompt english = builder.build("When is the Hoa Mai meeting?", SummaryLanguage.EN, List.of(item));
+        assertThat(english.systemMessage()).contains(
+                "Write only in English.",
+                "The question is in English.",
+                "write the whole answer as English sentences",
+                "never copy the messages' language");
+
+        RagPrompt vietnamese = builder.build("Họp lúc mấy giờ?", SummaryLanguage.VI, List.of(item));
+        assertThat(vietnamese.systemMessage()).contains(
+                "Write only in Vietnamese.",
+                "The question is in Vietnamese.",
+                "write the whole answer as Vietnamese sentences");
+    }
 }

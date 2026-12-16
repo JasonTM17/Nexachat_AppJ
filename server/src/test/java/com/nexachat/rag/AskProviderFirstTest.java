@@ -137,6 +137,23 @@ class AskProviderFirstTest {
     }
 
     @Test
+    void broadRecapAndActionItemQuestionsBypassTheProviderPrefilter() {
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(
+                        new RagLlmAnswer("Mọi người chốt lịch họp và gửi tài liệu.", List.of(meeting.id())), false));
+
+        for (String question : List.of(
+                "Tóm tắt cuộc trò chuyện",
+                "Những việc cần làm là gì?",
+                "Tóm tắt những gì mọi người vừa nói")) {
+            AskResponse response = service.ask(conversationId, userId, new AskRequest(question, null));
+            assertThat(response.mode()).as(question).isEqualTo(AskMode.LLM);
+        }
+        verify(llmAnswerService, times(3))
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void prefilterRejectsUnrelatedQuestionsWithoutProviderCall() {
         for (String question : List.of(
                 "Ai là trưởng nhóm marketing?",
@@ -337,6 +354,9 @@ class AskProviderFirstTest {
                 "Hạn gửi bản thiết kế giao diện?", SummaryLanguage.VI, recent, retrieval)).isTrue();
         assertThat(RagRetrievalService.providerPrefilterAdmits(
                 "Ai phụ trách thiết kế giao diện?", SummaryLanguage.VI, recent, retrieval)).isTrue();
+        // A valid paraphrase can miss more than two terms when a clear majority still overlaps.
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Cuộc họp dự án Hoa Mai tổ chức ở đâu?", SummaryLanguage.VI, recent, retrieval)).isTrue();
         // A salient-free question passes vacuously.
         assertThat(RagRetrievalService.providerPrefilterAdmits(
                 "Nhỉ?", SummaryLanguage.VI, recent, retrieval)).isTrue();
@@ -439,6 +459,24 @@ class AskProviderFirstTest {
         AskResponse ambiguous = service.ask(conversationId, userId,
                 new AskRequest("An mới nói gì vậy?", SummaryLanguage.VI));
         assertThat(ambiguous.mode()).isEqualTo(AskMode.NOT_FOUND);
+    }
+
+    @Test
+    void uniqueMemberMentionBindsSpeakerLookup() {
+        UUID minhId = UUID.randomUUID();
+        RagMessage designOwner = RagTestSupport.message(conversationId, UUID.randomUUID(), 20,
+                minhId, "Minh Khoa", "Mình sẽ gửi bản thiết kế giao diện trước 17 giờ thứ Tư.");
+        index.add(designOwner);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "U1 sẽ gửi bản thiết kế giao diện trước 17 giờ thứ Tư.", List.of(designOwner.id())), false));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Minh Khoa sẽ gửi gì?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isIn(AskMode.LLM, AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("bản thiết kế");
+        assertThat(response.citations()).extracting(RagCitation::messageId).contains(designOwner.id());
     }
 
     @Test

@@ -366,6 +366,28 @@ public class RagLlmAnswerService {
                 validation = candidate;
                 primaryInvalid = true;
                 primaryLanguageMismatch = candidate.languageMismatch();
+                if (primaryLanguageMismatch) {
+                    // A provider can mirror the language of the quoted messages on a
+                    // cross-lingual question. Retry the same primary once with an explicit
+                    // language reminder before spending the fallback/local tiers; some
+                    // deployments (Azure) cannot reach the configured fallback at all.
+                    RagPrompt reminder = languageReminder(prompt);
+                    try {
+                        RagOutputValidator.Validation retried = invokeAndValidate(
+                                userId, reminder, primary, deadline, outboundAllowed,
+                                attempts::markPrimaryDispatched);
+                        if (retried.status() != RagOutputValidator.Status.INVALID) {
+                            return new TieredCompletion(retried, false, true, false, false);
+                        }
+                        validation = retried;
+                        primaryLanguageMismatch = retried.languageMismatch();
+                    } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
+                        throw stop;
+                    } catch (RuntimeException retryFailure) {
+                        validation = candidate;
+                        primaryLanguageMismatch = true;
+                    }
+                }
                 if (fallback != null) {
                     try {
                         RagOutputValidator.Validation fb = invokeAndValidate(
@@ -442,6 +464,15 @@ public class RagLlmAnswerService {
                 primaryUsed || primaryInvalid,
                 (attempts.primaryDispatched && !primaryUsed && !primaryInvalid),
                 primaryLanguageMismatch);
+    }
+
+    private static RagPrompt languageReminder(RagPrompt prompt) {
+        String languageName = prompt.language() == SummaryLanguage.VI ? "Vietnamese" : "English";
+        String reminder = "REMINDER: the previous reply was in the wrong language. The answer must be written in "
+                + languageName + " sentences only, even when the source messages are in another language. "
+                + "Translate the facts and keep the same source indexes.";
+        return new RagPrompt(prompt.systemMessage() + "\n" + reminder, prompt.userMessage(),
+                prompt.messageIdsByIndex(), prompt.language(), prompt.quoteSources());
     }
 
     private RagOutputValidator.Validation invokeAndValidate(

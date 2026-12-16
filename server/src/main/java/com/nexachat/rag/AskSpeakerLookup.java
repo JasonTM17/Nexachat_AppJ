@@ -28,6 +28,18 @@ record AskSpeakerLookup(String name, String question, boolean ambiguous, boolean
             "(?iu)\\Awhat\\s+(?:did|has)\\s+(?<name>" + NAME_WORD + "(?:\\s+" + NAME_WORD + "){0,3})"
                     + "\\s+(?:just\\s+|recently\\s+|last\\s+)?(?:say|said|send|sent|write|written|message|messaged)"
                     + "(?:\\s+(?:just\\s+now|recently|last))?\\s*[?!]*\\s*\\z");
+    // A member can be named naturally instead of with an attribution phrase:
+    // "Minh Khoa sẽ gửi gì?" or "What did Minh Khoa say about the projector?".
+    // These are soft candidates: callers must confirm the name resolves to one
+    // eligible speaker and otherwise keep treating the question normally.
+    private static final Pattern VI_NAMED_FACT = Pattern.compile(
+            "(?iu)\\A" + VI_PROPER_NAME
+                    + "\\s+(?<fact>(?:(?:sẽ|đã|vừa|mới|đang|sắp|hay|thường|có|cũng)\\s+)*"
+                    + "(?:gửi|nói|nhắn|bảo|làm|viết|chọn|đặt|mua|đi|hỏi|trả lời|đề xuất|xác nhận|"
+                    + "phụ trách|đồng ý|quyết định|báo|nhắc|đổi|xoá|xóa)\\b.*)\\z");
+    private static final Pattern EN_NAMED_FACT = Pattern.compile(
+            "(?iu)\\Awhat\\s+(?:did|does|will|has|had|is|are|was|were|do|can|should)\\s+(?-i:(?<name>"
+                    + NAME_WORD + "(?:\\s+" + NAME_WORD + "){0,4}))\\s+(?<fact>.+)\\z");
     private static final Pattern PREFIX = Pattern.compile(
             "(?iu)\\A(?:according to|" + VI_ATTRIBUTION + ")\\s+" + NAME + "\\s*,\\s*(?<fact>.+)\\z");
     private static final Pattern VI_SPEAKER_CONNECTOR = Pattern.compile(
@@ -76,6 +88,23 @@ record AskSpeakerLookup(String name, String question, boolean ambiguous, boolean
         Matcher enRecent = EN_RECENT_SPEECH.matcher(normalized);
         if (enRecent.matches()) {
             return new AskSpeakerLookup(enRecent.group("name").strip(), normalized, false, true);
+        }
+        return null;
+    }
+
+    /** Soft speaker mention: callers resolve the name and ignore the candidate when it is not a member. */
+    static AskSpeakerLookup parseMention(String question) {
+        if (question == null || question.isBlank()) {
+            return null;
+        }
+        String normalized = Tokenizer.nfc(question);
+        Matcher vi = VI_NAMED_FACT.matcher(normalized);
+        if (vi.matches() && !vi.group("fact").isBlank()) {
+            return new AskSpeakerLookup(vi.group("name").strip(), vi.group("fact").strip(), false);
+        }
+        Matcher en = EN_NAMED_FACT.matcher(normalized);
+        if (en.matches() && !en.group("fact").isBlank()) {
+            return new AskSpeakerLookup(en.group("name").strip(), en.group("fact").strip(), false);
         }
         return null;
     }
