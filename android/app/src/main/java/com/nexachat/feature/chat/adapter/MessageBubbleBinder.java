@@ -69,6 +69,7 @@ import io.reactivex.rxjava3.disposables.Disposable;
 import okhttp3.HttpUrl;
 import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.core.ui.components.MessageGroupPosition;
+import com.nexachat.core.ui.ReactionPicker;
 import com.nexachat.data.ChatColor;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.ChatMessage;
@@ -655,6 +656,7 @@ public final class MessageBubbleBinder {
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void wireGestures(View root, ChatMessage message) {
+        ReactionPicker.clear(root);
         ViewCompat.removeAccessibilityAction(root, AccessibilityActionCompat.ACTION_LONG_CLICK.getId());
         if (MessageViewTypeMapper.isSystemMessage(message)) {
             root.setOnLongClickListener(null);
@@ -679,7 +681,13 @@ public final class MessageBubbleBinder {
                     root.getResources().getString(R.string.action_unsent_attachment_options),
                     (view, arguments) -> view.performLongClick());
         }
-        if (!tombstone && !retry && actionListener != null) {
+        if (!tombstone && !retry && actionListener != null && !message.isDecryptFailed()
+                && ChatBubbleRules.isMessageReplyable(message.getStatus())) {
+            ReactionPicker picker = ReactionPicker.bind(root,
+                    emoji -> message.getReactions() != null && message.getReactions().stream()
+                            .anyMatch(r -> r.getReactedByMe() && emoji.equals(r.getEmoji())),
+                    emoji -> actionListener.onReactionTap(message.getId(), emoji),
+                    () -> actionListener.onMessageLongPress(message.getId()));
             GestureDetector detector = new GestureDetector(
                     root.getContext(),
                     new GestureDetector.SimpleOnGestureListener() {
@@ -689,7 +697,10 @@ public final class MessageBubbleBinder {
                             return true;
                         }
                     });
-            root.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
+            root.setOnTouchListener((v, event) -> {
+                picker.onTouch(v, event);
+                return detector.onTouchEvent(event);
+            });
         } else {
             root.setOnTouchListener(null);
         }
@@ -713,9 +724,10 @@ public final class MessageBubbleBinder {
      * shared-contact button, translation retry, reaction chip or voice control)
      * is the touch target for its own gesture, so the row-level long-press
      * listener never sees it. Forward the long press on that child to the same
-     * message action sheet; the child keeps its ordinary tap behaviour, and a
+     * contextual picker or unsent-message sheet; the child keeps its ordinary tap behaviour, and a
      * consumed long press never also fires the click.
      */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void forwardMessageLongPress(@Nullable View target, @NonNull ChatMessage message) {
         if (target == null) {
             return;
@@ -724,10 +736,14 @@ public final class MessageBubbleBinder {
                 || MessageUiRules.isTombstone(
                         message.isDeleted(), message.getDeletedAtEpochMs())) {
             target.setOnLongClickListener(null);
+            target.setOnTouchListener(null);
             return;
         }
+        target.setOnTouchListener(ReactionPicker::trackChildTouch);
         target.setOnLongClickListener(v -> {
-            actionListener.onMessageLongPress(message.getId());
+            if (!ReactionPicker.openFromChild(v)) {
+                actionListener.onMessageLongPress(message.getId());
+            }
             return true;
         });
     }

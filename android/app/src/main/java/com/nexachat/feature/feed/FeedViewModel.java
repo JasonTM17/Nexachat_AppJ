@@ -303,6 +303,7 @@ public final class FeedViewModel extends ViewModel {
         if (post == null) {
             return;
         }
+        if (!FeedRules.canToggleReaction(post.reactions(), emoji)) return;
         boolean active = !FeedRules.hasReaction(post.reactions(), emoji);
         reactionsInFlight.add(postId);
         uiState.setValue(state.withItems(

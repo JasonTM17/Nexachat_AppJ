@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -122,9 +123,9 @@ class DesignAndA11yOracleTest(unittest.TestCase):
         bad_nodes = [
             _node(cls="android.widget.FrameLayout", bounds="[0,0][320,640]"),
             _node(
-                rid="postReact",
+                rid="postShare",
                 cls="android.widget.Button",
-                text="React",
+                text="Share",
                 bounds="[10,100][50,136]",  # 40x36dp < 48dp
                 clickable="true",
                 focusable="true",
@@ -137,10 +138,10 @@ class DesignAndA11yOracleTest(unittest.TestCase):
         good_nodes = [
             _node(cls="android.widget.FrameLayout", bounds="[0,0][320,640]"),
             _node(
-                rid="postReact",
+                rid="postShare",
                 cls="android.widget.Button",
-                text="React",
-                desc="React to post",
+                text="Share",
+                desc="Share post",
                 bounds="[10,100][90,148]",  # 80x48dp
                 clickable="true",
                 focusable="true",
@@ -151,6 +152,19 @@ class DesignAndA11yOracleTest(unittest.TestCase):
 
 
 class StateSyncAndRangeTest(unittest.TestCase):
+    def test_post_hold_selects_a_tile_instead_of_tapping_a_summary(self):
+        ui = mock.Mock()
+        runner = mock.Mock()
+        body = mock.Mock()
+        runner._wait_any_text.return_value = body
+        thumb = mock.Mock(text="👍", attrs={"selected": "true"}, clickable=True)
+        heart = mock.Mock(text="❤️", attrs={"selected": "false"}, clickable=True)
+        summary = mock.Mock(text="❤️ 2", clickable=True)
+        runner._nodes.return_value = [summary, thumb, heart]
+        see.SocialEmulatorRunner._choose_post_reaction(runner, ui, "body", "❤️", previous="👍")
+        ui.long_press.assert_called_once_with(body)
+        ui.tap_node.assert_called_once_with(heart)
+
     def test_verify_state_sync_card_en_and_vi(self):
         nodes = [
             _node(rid="postBody", text="Updated post body"),

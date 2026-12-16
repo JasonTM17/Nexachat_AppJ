@@ -109,18 +109,11 @@
                         android:contentDescription="@string/short_video_author_cd"
                         android:focusable="true" />
 
-                    <ImageButton
-                        android:id="@+id/clipLikeButton"
-                        android:layout_width="@dimen/min_touch_target"
-                        android:layout_height="@dimen/min_touch_target"
-                        android:layout_marginTop="@dimen/space_sm"
-                        android:background="@drawable/bg_media_play_button"
-                        android:contentDescription="@string/short_video_like_cd"
-                        android:src="@drawable/ic_star_outline"
-                        app:tint="@color/nexa_on_media_meta" />
-
                     <TextView
-                        android:id="@+id/clipLikeCount"
+                        android:id="@+id/clipReactionCount"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:background="@drawable/bg_message_image_meta"
+                        android:visibility="gone"
                         android:gravity="center"
                         android:minWidth="@dimen/min_touch_target"
                         android:minHeight="@dimen/min_touch_target"
