@@ -21,7 +21,9 @@ public final class ActivityModels {
         POST_REACTION,
         POST_COMMENT,
         NOTE_REPLY,
-        CONTACT_ADDED
+        CONTACT_ADDED,
+        FRIEND_REQUEST,
+        FRIEND_ACCEPTED
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

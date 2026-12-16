@@ -1,0 +1,113 @@
+package com.nexachat.friend;
+
+import com.nexachat.activity.ActivityModels.ActivityCreatedEvent;
+import com.nexachat.activity.ActivityModels.ActivityKind;
+import com.nexachat.activity.ActivityService;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.friend.dto.FriendOverview;
+import com.nexachat.user.UserBlockChangedEvent;
+import com.nexachat.user.UserBlockRepository;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+@Service
+public class FriendService {
+    private final FriendRepository repository;
+    private final UserBlockRepository blocks;
+    private final ActivityService activity;
+
+    public FriendService(FriendRepository repository, UserBlockRepository blocks, ActivityService activity) {
+        this.repository = repository;
+        this.blocks = blocks;
+        this.activity = activity;
+    }
+
+    // One snapshot prevents the same profile appearing in two lists during acceptance.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public FriendOverview overview(UUID me) {
+        return new FriendOverview(repository.suggestions(me), repository.incoming(me),
+                repository.outgoing(me), repository.friends(me));
+    }
+
+    @Transactional
+    public void request(UUID me, UUID peer) {
+        requireEligiblePair(me, peer);
+        if (repository.mutual(me, peer)) throw ApiException.of(ApiErrorCode.ALREADY_CONTACT);
+        switch (repository.state(me, peer)) {
+            case SENT -> { return; } // Retrying a successful send must not notify twice.
+            case RECEIVED -> throw ApiException.of(ApiErrorCode.FRIEND_REQUEST_PENDING);
+            case COOLDOWN -> throw ApiException.of(ApiErrorCode.RATE_LIMITED);
+            case AVAILABLE -> {
+                if (!repository.hasCapacity(me)) throw ApiException.of(ApiErrorCode.RATE_LIMITED);
+                repository.send(me, peer);
+                activity.record(peer, me, ActivityKind.FRIEND_REQUEST, me, null, null);
+            }
+        }
+    }
+
+    @Transactional
+    public void accept(UUID me, UUID sender) {
+        requireEligiblePair(me, sender);
+        requirePending(sender, me);
+        repository.connect(me, sender);
+        activity.record(sender, me, ActivityKind.FRIEND_ACCEPTED, me, null, null);
+    }
+
+    @Transactional
+    public void decline(UUID me, UUID sender) {
+        requireEligiblePair(me, sender);
+        requirePending(sender, me);
+    }
+
+    @Transactional
+    public void cancel(UUID me, UUID recipient) {
+        requireEligiblePair(me, recipient);
+        requirePending(me, recipient);
+    }
+
+    @Transactional
+    public void hide(UUID me, UUID peer) {
+        requireEligiblePair(me, peer);
+        repository.hide(me, peer);
+    }
+
+    // Synchronous listeners participate in the initiating transaction. Never restore an
+    // old invitation after unblocking or removing a legacy reciprocal contact.
+    @EventListener
+    public void onBlock(UserBlockChangedEvent event) {
+        if (event.blocked()) closeEitherWay(event.blockerId(), event.blockedId());
+    }
+
+    @EventListener
+    public void onContactAdded(ActivityCreatedEvent event) {
+        if (event.kind() == ActivityKind.CONTACT_ADDED && repository.mutual(event.actorId(), event.recipientId())) {
+            closeEitherWay(event.actorId(), event.recipientId());
+        }
+    }
+
+    private void closeEitherWay(UUID a, UUID b) {
+        if (!close(a, b)) close(b, a);
+    }
+
+    private void requirePending(UUID sender, UUID recipient) {
+        if (!close(sender, recipient)) throw ApiException.of(ApiErrorCode.NOT_FOUND);
+    }
+
+    private boolean close(UUID sender, UUID recipient) {
+        if (!repository.close(sender, recipient)) return false;
+        activity.removeFriendRequest(recipient, sender);
+        return true;
+    }
+
+    private void requireEligiblePair(UUID me, UUID peer) {
+        if (me.equals(peer)) throw ApiException.of(ApiErrorCode.VALIDATION_FAILED);
+        if (!repository.lockActivePair(me, peer) || blocks.existsBetweenEitherDirection(me, peer)) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND);
+        }
+    }
+}

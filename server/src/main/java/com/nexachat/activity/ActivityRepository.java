@@ -93,6 +93,14 @@ public class ActivityRepository {
         return count == null ? 0L : count;
     }
 
+    public void removeFriendRequest(UUID recipientId, UUID senderId) {
+        named().update("""
+                        DELETE FROM activity_notifications
+                        WHERE recipient_id = :recipientId AND actor_id = :senderId AND kind = 'FRIEND_REQUEST'
+                        """,
+                new MapSqlParameterSource("recipientId", recipientId).addValue("senderId", senderId));
+    }
+
     public int markAllRead(UUID recipientId, Instant now) {
         return named().update("""
                         UPDATE activity_notifications

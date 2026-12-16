@@ -6,6 +6,24 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.74] - 2026-12-16
+
+- Web Social now suggests people to connect with and lets you manage invitations,
+  hide suggestions and start chats from Friends. Android users can accept or
+  decline requests from Activity. Acceptance adds both people to each other's
+  contacts and can make their phone numbers visible to each other.
+- Added friend request and acceptance notifications, request limits and the
+  V67 database migration for invitations and hidden suggestions.
+- Improved Web Social tab returns, group creation and narrow layouts for
+  feed filters, account details and registration.
+- Improved Android group selection, large-text sign-in and Short Videos layouts,
+  contact heading accessibility and update cancellation when leaving a screen.
+- Separated web chat event handling, data loading and navigation. Android
+  Activity now keeps pagination and invitation state in a ViewModel and maps
+  transport data to immutable rows in a repository.
+
+See [the release notes](docs/release-notes/v1.2.74.md).
+
 ## [1.2.73] - 2026-12-16
 
 - Web Social UX polish (#581):

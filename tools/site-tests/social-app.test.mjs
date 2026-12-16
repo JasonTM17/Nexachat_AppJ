@@ -2809,7 +2809,7 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002071, latestVersionName: '1.2.71' },
+      appUpdate: { latestVersionCode: 1002074, latestVersionName: '1.2.74' },
     },
   });
   await current.ready;
@@ -2821,7 +2821,7 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002072, latestVersionName: 'not-a-version' },
+      appUpdate: { latestVersionCode: 1002075, latestVersionName: 'not-a-version' },
     },
   });
   await malformed.ready;
@@ -2833,14 +2833,14 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002074, latestVersionName: '1.2.74' },
+      appUpdate: { latestVersionCode: 1002075, latestVersionName: '1.2.75' },
     },
   });
   await newer.ready;
   assert.equal(newer.doc.getElementById('update-banner').hidden, false);
   assert.equal(
     newer.doc.getElementById('update-banner-body').textContent,
-    'Phiên bản 1.2.74 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.73.',
+    'Phiên bản 1.2.75 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.74.',
   );
 });
 

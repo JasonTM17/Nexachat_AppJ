@@ -2,35 +2,28 @@ package com.nexachat.feature.activity;
 
 import android.os.Bundle;
 import android.view.View;
+import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
-import com.nexachat.core.network.ApiResult;
 import com.nexachat.databinding.FragmentActivityBinding;
 import dagger.hilt.android.AndroidEntryPoint;
-import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
-import io.reactivex.rxjava3.disposables.CompositeDisposable;
-import io.reactivex.rxjava3.schedulers.Schedulers;
-import java.util.ArrayList;
-import java.util.List;
-import javax.inject.Inject;
 
 @AndroidEntryPoint
 public final class ActivityFragment extends Fragment {
 
-    @Inject ActivityApi activityApi;
-
-    private final CompositeDisposable disposables = new CompositeDisposable();
+    private ActivityViewModel model;
     @Nullable private FragmentActivityBinding binding;
     @Nullable private ActivityAdapter adapter;
-    @Nullable private String nextCursor;
-    private final List<ActivityDto.ActivityItem> items = new ArrayList<>();
-    private boolean loading;
+    @Nullable private AlertDialog friendDialog;
 
     public ActivityFragment() {
         super(R.layout.fragment_activity);
@@ -40,158 +33,93 @@ public final class ActivityFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         binding = FragmentActivityBinding.bind(view);
+        model = new ViewModelProvider(this).get(ActivityViewModel.class);
         adapter = new ActivityAdapter(this::openTarget);
         binding.activityToolbar.setNavigationOnClickListener(
                 ignored -> NavHostFragment.findNavController(this).navigateUp());
         binding.activityList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.activityList.setAdapter(adapter);
-        // Paginate with the server cursor when the list nears its end; the loading
-        // flag keeps overlapping scroll events from firing duplicate pages.
         binding.activityList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                if (binding == null || adapter == null || loading) {
+                if (binding == null || adapter == null || adapter.getItemCount() == 0) {
                     return;
                 }
                 LinearLayoutManager layout =
                         (LinearLayoutManager) recyclerView.getLayoutManager();
                 if (layout != null && layout.findLastVisibleItemPosition()
                         >= adapter.getItemCount() - 3) {
-                    loadNextPage();
+                    model.loadNextPage();
                 }
             }
         });
-        binding.activityRefresh.setOnRefreshListener(() -> loadFirstPage(true));
-        binding.activityMarkAllRead.setOnClickListener(ignored -> markAllRead());
+        binding.activityRefresh.setOnRefreshListener(model::refresh);
+        binding.activityMarkAllRead.setOnClickListener(ignored -> model.markAllRead());
         binding.activityError.setMessage(getString(R.string.activity_error));
-        binding.activityError.setOnRetry(() -> loadFirstPage(false));
-        loadFirstPage(false);
+        binding.activityError.setOnRetry(model::refresh);
+        model.state().observe(getViewLifecycleOwner(), this::render);
+        model.feedback().observe(getViewLifecycleOwner(), this::showFeedback);
     }
 
-    private void loadFirstPage(boolean refresh) {
-        if (loading || binding == null) return;
-        loading = true;
-        binding.activityError.setVisibility(View.GONE);
-        if (!refresh && items.isEmpty()) {
-            binding.activityEmpty.setVisibility(View.GONE);
-            binding.activityLoading.setVisibility(View.VISIBLE);
-        }
-        disposables.add(ApiResult.safeApiCall(activityApi.list(30, null))
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(res -> {
-                    loading = false;
-                    if (binding == null) return;
-                    binding.activityLoading.setVisibility(View.GONE);
-                    binding.activityRefresh.setRefreshing(false);
-                    if (res instanceof ApiResult.Success<ActivityDto.ActivityPage> ok
-                            && ok.getBody() != null) {
-                        items.clear();
-                        if (ok.getBody().items != null) {
-                            items.addAll(ok.getBody().items);
-                        }
-                        nextCursor = ok.getBody().nextCursor;
-                        if (adapter != null) {
-                            adapter.submitList(new ArrayList<>(items));
-                        }
-                        binding.activityError.setVisibility(View.GONE);
-                        binding.activityEmpty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
-                        binding.activityMarkAllRead.setVisibility(
-                                ok.getBody().unreadCount > 0 ? View.VISIBLE : View.GONE);
-                    } else {
-                        showLoadError();
-                    }
-                }, err -> {
-                    loading = false;
-                    if (binding == null) return;
-                    binding.activityLoading.setVisibility(View.GONE);
-                    binding.activityRefresh.setRefreshing(false);
-                    showLoadError();
-                }));
+    private void render(ActivityUiState state) {
+        if (binding == null || adapter == null) return;
+        adapter.submitList(state.rows());
+        binding.activityLoading.setVisibility(state.loading() && state.rows().isEmpty() ? View.VISIBLE : View.GONE);
+        if (!state.loading()) binding.activityRefresh.setRefreshing(false);
+        binding.activityEmpty.setVisibility(state.showEmpty() ? View.VISIBLE : View.GONE);
+        binding.activityError.setVisibility(state.showError() ? View.VISIBLE : View.GONE);
+        binding.activityMarkAllRead.setVisibility(state.unreadCount() > 0 ? View.VISIBLE : View.GONE);
+        binding.activityMarkAllRead.setEnabled(!state.markingAll());
     }
 
-    /** Loads the next activity page with the stored cursor; a blank cursor means exhausted. */
-    private void loadNextPage() {
-        String cursor = nextCursor;
-        if (loading || binding == null || cursor == null || cursor.isBlank()) {
-            return;
-        }
-        loading = true;
-        disposables.add(ApiResult.safeApiCall(activityApi.list(30, cursor))
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(res -> {
-                    loading = false;
-                    if (binding == null) return;
-                    if (res instanceof ApiResult.Success<ActivityDto.ActivityPage> ok
-                            && ok.getBody() != null) {
-                        nextCursor = ok.getBody().nextCursor;
-                        if (ok.getBody().items != null && !ok.getBody().items.isEmpty()) {
-                            items.addAll(ok.getBody().items);
-                            if (adapter != null) {
-                                adapter.submitList(new ArrayList<>(items));
-                            }
-                        }
-                    }
-                }, err -> {
-                    loading = false;
-                }));
+    private void showFeedback(@Nullable ActivityViewModel.Feedback feedback) {
+        if (feedback == null) return;
+        model.consumeFeedback();
+        int message = switch (feedback) {
+            case ACCEPTED -> R.string.activity_friend_connected;
+            case DECLINED -> R.string.activity_friend_declined;
+            case RESPONSE_FAILED -> R.string.activity_friend_failed;
+            case READ_FAILED -> R.string.activity_read_failed;
+            case LOAD_FAILED -> R.string.activity_error;
+        };
+        Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
     }
 
-    private void showLoadError() {
-        if (binding == null) return;
-        if (items.isEmpty()) {
-            binding.activityEmpty.setVisibility(View.GONE);
-            binding.activityError.setVisibility(View.VISIBLE);
-        } else {
-            binding.activityError.setVisibility(View.GONE);
-            binding.activityEmpty.setVisibility(View.GONE);
-        }
-    }
-
-    private void markAllRead() {
-        disposables.add(ApiResult.safeApiCall(activityApi.markRead(new ActivityDto.MarkReadRequest(null)))
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(res -> {
-                    if (binding != null) {
-                        loadFirstPage(true);
-                    }
-                }, ignored -> { }));
-    }
-
-    private void openTarget(@NonNull ActivityDto.ActivityItem item) {
-        if (item.id != null && !item.read) {
-            item.read = true;
-            // Deliberately keep read-receipt fire-and-forget outside view `disposables`
-            // so immediate navigation teardown in onDestroyView() does not cancel it.
-            ApiResult.safeApiCall(
-                            activityApi.markRead(new ActivityDto.MarkReadRequest(List.of(item.id))))
-                    .subscribeOn(Schedulers.io())
-                    .subscribe(ignored -> { }, err -> { });
-        }
+    private void openTarget(@NonNull ActivityRow item) {
+        model.markRead(item);
         NavController nav = NavHostFragment.findNavController(this);
-        String kind = item.kind == null ? "" : item.kind;
-        if (("POST_REACTION".equals(kind) || "POST_COMMENT".equals(kind)) && item.targetId != null) {
+        String kind = item.kind() == null ? "" : item.kind();
+        if (("POST_REACTION".equals(kind) || "POST_COMMENT".equals(kind)) && item.targetId() != null) {
             Bundle args = new Bundle();
-            args.putString("postId", item.targetId);
+            args.putString("postId", item.targetId());
             nav.navigate(R.id.postDetailFragment, args);
-        } else if ("NOTE_REPLY".equals(kind) && item.targetId != null) {
+        } else if ("NOTE_REPLY".equals(kind) && item.targetId() != null) {
             Bundle args = new Bundle();
-            args.putString("conversationId", item.targetId);
+            args.putString("conversationId", item.targetId());
             nav.navigate(R.id.chatFragment, args);
-        } else if ("CONTACT_ADDED".equals(kind)) {
+        } else if ("FRIEND_REQUEST".equals(kind) && item.actorId() != null) {
+            showFriendRequest(item.actorId(), item.actorName());
+        } else if ("CONTACT_ADDED".equals(kind) || "FRIEND_ACCEPTED".equals(kind)) {
             nav.navigate(R.id.contactsFragment);
         }
     }
 
+    private void showFriendRequest(@NonNull String actorId, @Nullable String name) {
+        if (friendDialog != null || !model.canRespond(actorId)) return;
+        friendDialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(getString(R.string.activity_friend_request, name == null ? "NexaChat" : name))
+                .setMessage(R.string.activity_friend_disclosure)
+                .setPositiveButton(R.string.activity_friend_accept, (dialog, which) -> model.respond(actorId, true))
+                .setNegativeButton(R.string.activity_friend_decline, (dialog, which) -> model.respond(actorId, false))
+                .setNeutralButton(android.R.string.cancel, null)
+                .setOnDismissListener(dialog -> friendDialog = null)
+                .show();
+    }
+
     @Override
     public void onDestroyView() {
-        disposables.clear();
-        // Cancelling in-flight loads must also release the loading flag, otherwise a
-        // recreated view would refuse every subsequent page with a stuck `loading`.
-        loading = false;
-        nextCursor = null;
+        if (friendDialog != null) friendDialog.dismiss();
+        friendDialog = null;
         if (binding != null) {
             binding.activityList.setAdapter(null);
         }

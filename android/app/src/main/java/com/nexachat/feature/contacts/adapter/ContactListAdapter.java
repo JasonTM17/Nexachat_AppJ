@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
@@ -134,6 +135,7 @@ public final class ContactListAdapter extends ListAdapter<ContactSections.Row, R
         HeaderHolder(@NonNull View itemView) {
             super(itemView);
             letter = itemView.findViewById(R.id.sectionLetter);
+            ViewCompat.setAccessibilityHeading(letter, true);
         }
     }
 

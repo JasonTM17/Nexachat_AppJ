@@ -504,6 +504,7 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         ("/api/social/v1/chat/attachments/:path*", "https://api.nexachat.io.vn/api/v1/attachments/:path*"),
         ("/api/social/v1/chat/users/search", "https://api.nexachat.io.vn/api/v1/users/search"),
         ("/api/social/v1/chat/contacts", "https://api.nexachat.io.vn/api/v1/contacts"),
+        ("/api/social/v1/chat/friends/:path*", "https://api.nexachat.io.vn/api/v1/friends/:path*"),
         ("/api/social/v1/chat/maps/:path*", "https://api.nexachat.io.vn/api/v1/maps/:path*"),
         ("/api/social/v1/chat/calls/:path*", "https://api.nexachat.io.vn/api/v1/calls/:path*"),
         ("/api/social/v1/presence/active-conversation", "https://api.nexachat.io.vn/api/v1/presence/active-conversation"),
@@ -794,7 +795,7 @@ def test_no_external_urls():
                         continue
                     if rel_path == os.path.join("social", "social-stomp.js") and m == "wss://api.nexachat.io.vn/ws":
                         continue
-                    if rel_path == os.path.join("social", "social-chat.js") and m.startswith("https://www.openstreetmap.org/"):
+                    if rel_path == os.path.join("social", "chat", "ui", "media.js") and m.startswith("https://www.openstreetmap.org/"):
                         continue
                     if m == SUPPORT_ISSUES_URL:
                         continue
@@ -1468,6 +1469,7 @@ def run_gate_self_tests():
         {"source": "/api/social/v1/chat/attachments/:path*", "destination": "https://api.nexachat.io.vn/api/v1/attachments/:path*"},
         {"source": "/api/social/v1/chat/users/search", "destination": "https://api.nexachat.io.vn/api/v1/users/search"},
         {"source": "/api/social/v1/chat/contacts", "destination": "https://api.nexachat.io.vn/api/v1/contacts"},
+        {"source": "/api/social/v1/chat/friends/:path*", "destination": "https://api.nexachat.io.vn/api/v1/friends/:path*"},
         {"source": "/api/social/v1/chat/maps/:path*", "destination": "https://api.nexachat.io.vn/api/v1/maps/:path*"},
         {"source": "/api/social/v1/chat/calls/:path*", "destination": "https://api.nexachat.io.vn/api/v1/calls/:path*"},
         {"source": "/api/social/v1/presence/active-conversation", "destination": "https://api.nexachat.io.vn/api/v1/presence/active-conversation"},

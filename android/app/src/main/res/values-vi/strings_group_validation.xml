@@ -6,5 +6,9 @@
     <plurals name="group_members_minimum">
         <item quantity="other">Chọn ít nhất %1$d liên hệ (%2$d người gồm bạn)</item>
     </plurals>
+    <string name="group_create_progress">Đang tạo nhóm…</string>
+    <plurals name="group_create_selection">
+        <item quantity="other">Tạo nhóm · Đã chọn %1$d</item>
+    </plurals>
 </resources>
 

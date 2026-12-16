@@ -1,0 +1,155 @@
+package com.nexachat.friend;
+
+import com.nexachat.friend.dto.FriendOverview.Person;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Repository
+public class FriendRepository {
+    private static final RowMapper<Person> PERSON = (rs, row) ->
+            new Person(rs.getObject("id", UUID.class), rs.getString("display_name"), rs.getString("avatar_url"));
+
+    private static final String VISIBLE = """
+            u.id <> :me AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM user_blocks b
+                WHERE (b.blocker_id = :me AND b.blocked_id = u.id)
+                   OR (b.blocker_id = u.id AND b.blocked_id = :me))
+            """;
+    private static final String MUTUAL = """
+            SELECT 1 FROM contacts mine JOIN contacts theirs
+              ON theirs.owner_id = mine.contact_user_id AND theirs.contact_user_id = mine.owner_id
+            WHERE mine.owner_id = :me AND mine.contact_user_id = u.id
+            """;
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public FriendRepository(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    List<Person> friends(UUID me) {
+        return jdbc.query("""
+                SELECT u.id, u.display_name, u.avatar_url FROM users u WHERE
+                """ + VISIBLE + " AND EXISTS (" + MUTUAL + ") ORDER BY u.display_name, u.id LIMIT 500",
+                Map.of("me", me), PERSON);
+    }
+
+    List<Person> incoming(UUID me) {
+        return jdbc.query("""
+                SELECT u.id, u.display_name, u.avatar_url FROM friend_requests r JOIN users u ON r.sender_id = u.id
+                WHERE r.recipient_id = :me AND r.closed_at IS NULL AND
+                """ + VISIBLE + " AND NOT EXISTS (" + MUTUAL + ") ORDER BY r.created_at DESC, u.id LIMIT 100",
+                Map.of("me", me), PERSON);
+    }
+
+    List<Person> outgoing(UUID me) {
+        return jdbc.query("""
+                SELECT u.id, u.display_name, u.avatar_url FROM friend_requests r JOIN users u ON r.recipient_id = u.id
+                WHERE r.sender_id = :me AND r.closed_at IS NULL AND
+                """ + VISIBLE + " AND NOT EXISTS (" + MUTUAL + ") ORDER BY r.created_at DESC, u.id LIMIT 100",
+                Map.of("me", me), PERSON);
+    }
+
+    /**
+     * Rank the viewer's own contacts first, then use a small fixed UUID neighbourhood
+     * so hiding suggestions cannot be used to walk the entire user directory.
+     * Do not rank by the other person's address book or last-seen time.
+     */
+    List<Person> suggestions(UUID me) {
+        return jdbc.query("""
+                WITH candidates AS (
+                    (SELECT id FROM users WHERE id > :me ORDER BY id LIMIT 32)
+                    UNION
+                    (SELECT id FROM users WHERE id < :me ORDER BY id DESC LIMIT 32)
+                    UNION
+                    (SELECT contact_user_id FROM contacts WHERE owner_id = :me ORDER BY contact_user_id LIMIT 500)
+                )
+                SELECT u.id, u.display_name, u.avatar_url
+                FROM candidates c JOIN users u ON u.id = c.id
+                LEFT JOIN contacts mine ON mine.owner_id = :me AND mine.contact_user_id = u.id
+                WHERE
+                """ + VISIBLE + " AND NOT EXISTS (" + MUTUAL + ") " + """
+                AND NOT EXISTS (SELECT 1 FROM hidden_friend_suggestions h WHERE h.viewer_id = :me AND h.peer_id = u.id)
+                AND NOT EXISTS (
+                    SELECT 1 FROM friend_requests r
+                    WHERE ((r.sender_id = :me AND r.recipient_id = u.id) OR (r.sender_id = u.id AND r.recipient_id = :me))
+                      AND (r.closed_at IS NULL OR r.closed_at > now() - interval '24 hours'))
+                ORDER BY mine.owner_id IS NULL, u.display_name, u.id LIMIT 12
+                """, Map.of("me", me), PERSON);
+    }
+
+    // Explicit FOR UPDATE conflicts with the sorted FOR KEY SHARE used by UserBlockService.
+    // Lock first, then read block edges in a fresh READ COMMITTED statement.
+    boolean lockActivePair(UUID me, UUID peer) {
+        return jdbc.queryForList("""
+                SELECT id FROM users WHERE id IN (:me, :peer) AND deleted_at IS NULL AND suspended_at IS NULL
+                ORDER BY id FOR UPDATE
+                """, pair(me, peer), UUID.class).size() == 2;
+    }
+
+    boolean mutual(UUID me, UUID peer) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = :peer AND EXISTS (" + MUTUAL + "))",
+                pair(me, peer), Boolean.class));
+    }
+
+    enum State { AVAILABLE, SENT, RECEIVED, COOLDOWN }
+
+    State state(UUID me, UUID peer) {
+        List<State> rows = jdbc.query("""
+                SELECT CASE WHEN closed_at IS NOT NULL THEN 'COOLDOWN'
+                            WHEN sender_id = :me THEN 'SENT' ELSE 'RECEIVED' END AS state
+                FROM friend_requests
+                WHERE ((sender_id = :me AND recipient_id = :peer) OR (sender_id = :peer AND recipient_id = :me))
+                  AND (closed_at IS NULL OR closed_at > now() - interval '24 hours')
+                """, pair(me, peer), (rs, row) -> State.valueOf(rs.getString("state")));
+        return rows.isEmpty() ? State.AVAILABLE : rows.getFirst();
+    }
+
+    boolean hasCapacity(UUID me) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT count(*) FILTER (WHERE created_at > now() - interval '24 hours') < 20
+                   AND count(*) FILTER (WHERE closed_at IS NULL) < 100
+                FROM friend_requests WHERE sender_id = :me
+                """, Map.of("me", me), Boolean.class));
+    }
+
+    void send(UUID sender, UUID recipient) {
+        jdbc.update("""
+                INSERT INTO friend_requests (sender_id, recipient_id) VALUES (:me, :peer)
+                ON CONFLICT ((least(sender_id, recipient_id)), (greatest(sender_id, recipient_id)))
+                DO UPDATE SET sender_id = excluded.sender_id, recipient_id = excluded.recipient_id,
+                              created_at = now(), closed_at = NULL
+                """, pair(sender, recipient));
+    }
+
+    boolean close(UUID sender, UUID recipient) {
+        return jdbc.update("""
+                UPDATE friend_requests SET closed_at = now()
+                WHERE sender_id = :me AND recipient_id = :peer AND closed_at IS NULL
+                """, pair(sender, recipient)) == 1;
+    }
+
+    void connect(UUID me, UUID peer) {
+        jdbc.update("""
+                INSERT INTO contacts (owner_id, contact_user_id) VALUES (:me, :peer), (:peer, :me)
+                ON CONFLICT (owner_id, contact_user_id) DO NOTHING
+                """, pair(me, peer));
+    }
+
+    void hide(UUID me, UUID peer) {
+        jdbc.update("""
+                INSERT INTO hidden_friend_suggestions (viewer_id, peer_id) VALUES (:me, :peer)
+                ON CONFLICT DO NOTHING
+                """, pair(me, peer));
+    }
+
+    private static Map<String, UUID> pair(UUID me, UUID peer) {
+        return Map.of("me", me, "peer", peer);
+    }
+}

@@ -13,7 +13,7 @@
     <string name="cd_signup_code">Sign-up verification code</string>
     <string name="error_login_identifier_required">Enter your email or phone number</string>
     <string name="error_login_identifier_invalid">Check your email address or phone number</string>
-    <string name="auth_phone_placeholder" translatable="false">+84 901 234 567</string>
+    <string name="auth_phone_placeholder" translatable="false">0901234567</string>
     <string name="auth_password_label">Password</string>
     <string name="auth_display_name_label">Display name</string>
     <string name="auth_confirm_password_label">Confirm password</string>
@@ -24,6 +24,7 @@
     <string name="group_change_avatar">Change group avatar</string>
     <string name="error_current_password_required">Enter your current password</string>
     <string name="action_sign_in">Sign in</string>
+    <string name="auth_mode_sign_up">Sign up</string>
     <string name="action_create_account">Create account</string>
     <string name="auth_tagline">Private messages, calls, and groups</string>
 
@@ -1083,6 +1084,7 @@
     </plurals>
     <string name="activity_empty">No recent social activity yet</string>
     <string name="activity_error">Could not load activity. Check your connection and try again.</string>
+    <string name="activity_read_failed">Could not mark as read. Please try again.</string>
     <string name="activity_mark_all_read">Mark all read</string>
     <string name="activity_post_reaction">%1$s reacted %2$s to your post</string>
     <string name="activity_post_reaction_default">%1$s reacted to your post</string>
@@ -1090,6 +1092,14 @@
     <string name="activity_post_comment_default">%1$s commented on your post</string>
     <string name="activity_note_reply">%1$s replied to your note: %2$s</string>
     <string name="activity_note_reply_default">%1$s replied to your note</string>
+    <string name="activity_friend_request">%1$s sent you a friend request</string>
+    <string name="activity_friend_accepted">%1$s accepted your friend request</string>
+    <string name="activity_friend_disclosure">Accepting adds you to each other’s contacts and may reveal your phone numbers to each other.</string>
+    <string name="activity_friend_accept">Accept</string>
+    <string name="activity_friend_decline">Decline</string>
+    <string name="activity_friend_failed">Could not respond. Check the request and try again.</string>
+    <string name="activity_friend_connected">You are now friends</string>
+    <string name="activity_friend_declined">Request declined</string>
     <string name="activity_contact_added">%1$s added you to contacts</string>
     <string name="activity_notification_channel">Social activity</string>
     <string name="activity_push_title">NexaChat Activity</string>

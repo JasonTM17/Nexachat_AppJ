@@ -204,6 +204,10 @@
       "destination": "https://api.nexachat.io.vn/api/v1/users/search"
     },
     {
+      "source": "/api/social/v1/chat/friends/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/friends/:path*"
+    },
+    {
       "source": "/api/social/v1/chat/contacts",
       "destination": "https://api.nexachat.io.vn/api/v1/contacts"
     },

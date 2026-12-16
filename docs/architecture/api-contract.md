@@ -12,6 +12,7 @@
 | Domain / Resource | Base path | Key capabilities |
 |---|---|---|
 | [Auth & Users](#auth--apiv1auth) | `/api/v1/auth`, `/api/v1/users` | Register, login, token refresh, password, profile, settings, device token |
+| [Friends](#friends) | `/api/v1/friends` | Suggestions, requests, accepted contacts and notifications |
 | [Contacts](#contacts--apiv1contacts) | `/api/v1/contacts` | Contact directory, search by phone, contact alias names |
 | [24-hour Notes](#24-hour-notes) | `/api/v1/notes`, `/api/social/v1/notes` | Reciprocal friends, directional close friends, expiry and private chat replies |
 | [Conversations & Messages](#conversations--apiv1conversations) | `/api/v1/conversations` | 1-1 chat, message sending, editing, soft-deletion, trigram search, read marks, per-member mute/archive/pin, seen privacy, per-conversation AI opt-out |
@@ -148,6 +149,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V64 | `V64__pending_storage_deletions.sql` | Durable queue of storage keys whose owning retention row was deleted; objects are removed after commit and retried on failure. |
 | V65 | `V65__pending_storage_deletion_retry_backoff.sql` | Adds `attempts` and `next_attempt_at` to `pending_storage_deletions` so repeated storage failures back off (capped at one day) instead of starving newer pending deletes; the first retry remains immediately eligible. |
 | V66 | `V66__shared_conversation_wallpaper.sql` | Adds shared `conversations.wallpaper_key`, `conversations.wallpaper_dim`, and `conversations.wallpaper_image_key` columns (backfilled from `conversation_members`) so chat wallpapers sync to both sides including uploaded custom photos. |
+| V67 | `V67__friend_requests.sql` | Adds pairwise requests, hidden suggestions and two activity kinds. |
 
 ## Operational notes
 
@@ -628,6 +630,35 @@ The alias routes `POST /devices/token` and `DELETE /devices/token` run the same 
 `POST /users/me/deletion-code` is the authenticated path for an account with no password hash. It uses the same six-digit `DELETE_ACCOUNT` code, 10-minute TTL, five-attempt cap, single use, and 60-second resend cooldown. A password hash gets `409 PASSWORD_REQUIRED` and the code is not sent. Limits are 10 requests / 5 minutes per user, 5 / 5 minutes per email address, and 30 / 5 minutes per IP.
 
 Within their rate-limit allowance, password-reset and account-deletion request responses are identical for existing, unknown, deleted, and no-verified-email accounts. Phone lookup and OTP issuance run on a bounded background executor so response timing does not depend on account or email state. OTPs are six digits, expire after 10 minutes, allow at most five wrong attempts, and have a 60-second resend cooldown per user and purpose. A newly issued code invalidates prior unconsumed codes of that purpose. Stored codes are HMAC-SHA256 digests; verification uses a constant-time comparison. Public endpoints have independent 30/5-minute IP buckets; request routes also allow 10/5 minutes and confirmation routes 20/5 minutes per normalized phone. Only the two account-deletion routes above accept browser CORS from exact origins in `NEXACHAT_CORS_ALLOWED_ORIGINS`; password-reset and authenticated routes do not enable CORS.
+
+## Friends
+
+The authenticated web client maps `/api/social/v1/chat/friends/*` to
+`/api/v1/friends/*`. The caller comes from the bearer principal. Writes use an
+empty body. The path always identifies the other person.
+
+| Route | Result |
+|---|---|
+| `GET /api/v1/friends/overview` | 200 with `suggestions` (12), `incoming` (100), `outgoing` (100) and `friends` (500) arrays at most. Each entry contains `userId`, `displayName` and optional `avatarUrl`. |
+| `POST /api/v1/friends/{userId}/request` | 204, records one FRIEND_REQUEST notification. Retrying the same pending request succeeds without another notification. |
+| `POST /api/v1/friends/{userId}/accept` | 204 for the recipient. Creates reciprocal contacts, preserves existing aliases and notifies the sender with FRIEND_ACCEPTED. |
+| `POST /api/v1/friends/{userId}/decline` | 204 for the recipient. |
+| `POST /api/v1/friends/{userId}/cancel` | 204 for the sender. |
+| `POST /api/v1/friends/{userId}/hide` | 204, hides the suggestion for this viewer only. |
+
+Suggestions prefer the viewer's existing one-way contacts and a bounded sample
+of registered users. They omit email, phone and presence. Blocked pairs, deleted
+or suspended accounts, mutual friends, invitations and recent closures are excluded.
+An accepted friendship uses the existing address book. Both people may then
+see each other's phone numbers and access friends-only Notes. Existing contact
+and direct chat APIs remain available independently.
+
+Self requests return 400. Missing credentials return 401. An unavailable peer
+or missing inbound/outbound request returns 404. Mutual contacts or a reverse
+pending invitation return 409 on send. Limits return 429, including the 24-hour
+cooldown after closing a request, 20 new requests per day and 100 outstanding
+outgoing requests. Closing a request removes its outstanding notification.
+Web checks unread counts while visible every 30 seconds and on resume.
 
 ## Contacts — `/api/v1/contacts`
 

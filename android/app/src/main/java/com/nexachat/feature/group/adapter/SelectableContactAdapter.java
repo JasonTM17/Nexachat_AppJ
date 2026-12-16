@@ -25,6 +25,14 @@ public final class SelectableContactAdapter extends ListAdapter<Contact, Selecta
     }
 
     private final ToggleListener listener;
+    private boolean selectionEnabled = true;
+
+    public void setSelectionEnabled(boolean enabled) {
+        if (selectionEnabled == enabled) return;
+        selectionEnabled = enabled;
+        notifyItemRangeChanged(0, getItemCount(), GroupContactPickerSupport.PAYLOAD_SELECTION);
+    }
+
     private Set<String> selectedIds = Set.of();
 
     public SelectableContactAdapter(@NonNull ToggleListener listener) {
@@ -67,6 +75,8 @@ public final class SelectableContactAdapter extends ListAdapter<Contact, Selecta
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         Contact contact = getItem(position);
+        holder.itemView.setEnabled(selectionEnabled);
+        holder.checkBox.setEnabled(selectionEnabled);
         holder.bind(contact, selectedIds.contains(contact.getUserId()), listener);
     }
 
@@ -74,6 +84,8 @@ public final class SelectableContactAdapter extends ListAdapter<Contact, Selecta
     public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
         if (payloads.contains(GroupContactPickerSupport.PAYLOAD_SELECTION)) {
             Contact contact = getItem(position);
+            holder.itemView.setEnabled(selectionEnabled);
+            holder.checkBox.setEnabled(selectionEnabled);
             holder.bindSelection(
                     contact,
                     selectedIds.contains(contact.getUserId()),
@@ -112,7 +124,6 @@ public final class SelectableContactAdapter extends ListAdapter<Contact, Selecta
             bindSelection(contact, selected, label);
             View.OnClickListener toggle = v -> listener.onToggle(contact.getUserId());
             itemView.setOnClickListener(toggle);
-            checkBox.setOnCheckedChangeListener((b, checked) -> listener.onToggle(contact.getUserId()));
         }
 
         void bindSelection(@NonNull Contact contact, boolean selected, @NonNull String personLabel) {

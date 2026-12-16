@@ -6,7 +6,8 @@ import {
   formatCoordinate, isE164, isStructuredWireToken, LOCATION_PREFIX,
 } from '../../site/social/social-location.js';
 
-const CHAT = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
+const CHAT = readFileSync(new URL('../../site/social/chat/compose/location.js', import.meta.url), 'utf8');
+const view = (name) => readFileSync(new URL(`../../site/social/chat/ui/${name}.js`, import.meta.url), 'utf8');
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
 
 const loc = (lat, lon, label = null) => ({ kind: 'location', latitude: lat, longitude: lon, label });
@@ -16,11 +17,11 @@ function closeTo(actual, expected) {
 }
 
 test('social-chat wires location parse, card render, humanize, and send', () => {
-  assert.match(CHAT, /from '\.\/social-location\.js'/);
-  assert.match(CHAT, /function buildLocationView\b/);
-  assert.match(CHAT, /function humanizeSharedText\b/);
+  assert.match(CHAT, /from '\.\.\/\.\.\/social-location\.js'/);
+  assert.match(view('media'), /function buildLocationView\b/);
+  assert.match(view('presenter'), /function humanizeSharedText\b/);
   assert.match(CHAT, /async function sendLocation\b/);
-  assert.match(CHAT, /shared && shared\.kind === 'location'[\s\S]*?buildLocationView\(shared\)/);
+  assert.match(view('thread'), /shared && shared\.kind === 'location'[\s\S]*?buildLocationView\(shared\)/);
   assert.match(CHAT, /encodeLocation\(latitude, longitude, label\)/);
 });
 

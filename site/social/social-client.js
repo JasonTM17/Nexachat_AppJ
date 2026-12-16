@@ -427,20 +427,42 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request(`/chat/conversations${qs ? `?${qs}` : ''}`, { method: 'GET' });
   }
 
+  async function createGroupConversation(input = {}, options = {}) {
+    // Older desktop clients pass the title and member array separately.
+    const legacy = typeof input === 'string';
+    const { title, memberIds } = legacy ? { title: input, memberIds: options } : input;
+    const signal = legacy ? undefined : options.signal;
+    const cleanTitle = typeof title === 'string' ? title.trim() : '';
+    if (!cleanTitle || cleanTitle.length > 80) {
+      throw new TypeError('Group title must be 1-80 characters');
+    }
+    const ids = Array.isArray(memberIds)
+      ? [...new Set(memberIds.map((id) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))]
+      : [];
+    if (ids.length < 2 || ids.length > 200) {
+      throw new TypeError('Group needs at least two other members');
+    }
+    return request('/chat/conversations/group', {
+      method: 'POST',
+      body: { title: cleanTitle, memberIds: ids }, signal,
+    });
+  }
+
+  async function getFriendOverview() {
+    return request('/chat/friends/overview', { method: 'GET' });
+  }
+
+  async function changeFriendship(userId, action) {
+    if (!['request', 'accept', 'decline', 'cancel', 'hide'].includes(action)) {
+      throw new TypeError('Invalid friend action');
+    }
+    return request(`/chat/friends/${safeSegment(userId, 'userId')}/${action}`, { method: 'POST' });
+  }
+
   async function openDirectConversation(peerUserId) {
     return request('/chat/conversations/direct', {
       method: 'POST',
       body: { userId: peerUserId },
-    });
-  }
-
-  async function createGroupConversation(title, memberIds) {
-    return request('/chat/conversations/group', {
-      method: 'POST',
-      body: {
-        title: String(title || '').trim(),
-        memberIds: Array.isArray(memberIds) ? memberIds : [],
-      },
     });
   }
 
@@ -882,6 +904,8 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     listConversations,
     openDirectConversation,
     createGroupConversation,
+    getFriendOverview,
+    changeFriendship,
     askConversation,
     listMessages,
     sendMessage,
