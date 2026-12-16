@@ -10,7 +10,7 @@ export function createViewController({
   const { toggleAttachMenu } = editor;
   const { closeLocationDialog } = locationShare;
 
-  function setActiveView(view, { initialConversationId = null } = {}) {
+  function setActiveView(view, { initialConversationId = null, openingDirect = false } = {}) {
     const previousView = state.activeView;
     state.activeView = view === 'chat' ? 'chat' : 'feed';
     if (state.activeView !== 'chat') {
@@ -67,7 +67,7 @@ export function createViewController({
       } else if (!state.inboxLoaded) {
         void refreshInbox();
       } else {
-        if (previousView !== 'chat' && state.activeConversationId && state.mobileView === 'thread') {
+        if (!openingDirect && previousView !== 'chat' && state.activeConversationId && state.mobileView === 'thread') {
           // Feed can receive STOMP events while the thread is hidden. The
           // cache uses copy-on-write, so unchanged rows can keep their DOM.
           renderThreadHeader();
