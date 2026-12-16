@@ -170,6 +170,22 @@ class StorageMetricsAspectTest {
                 "SUCCESS", "FAILURE", "COMPLETE", "CLOSED", ObservabilityMetrics.UNRECORDED);
     }
 
+    @Test
+    void azureProviderTagsMetricsWithAzure() {
+        SimpleMeterRegistry azureRegistry = new SimpleMeterRegistry();
+        ObservabilityMetrics azureMetrics = new ObservabilityMetrics(azureRegistry);
+        AspectJProxyFactory factory = new AspectJProxyFactory(new LocalStorageService(tempDir.toString()));
+        factory.addAspect(new StorageMetricsAspect(azureMetrics, "azure"));
+        StorageService proxied = factory.getProxy();
+        proxied.store("attachments", "pixel.png", "image/png", PNG);
+        assertThat(azureRegistry.find(ObservabilityMetrics.STORAGE_OPERATIONS)
+                .tag("provider", StorageMetricsAspect.AZURE)
+                .tag("operation", StorageMetricsAspect.STORE)
+                .tag("outcome", "SUCCESS")
+                .counter()
+                .count()).isEqualTo(1.0);
+    }
+
     private double operationCount(String operation, String outcome) {
         var counter = registry.find(ObservabilityMetrics.STORAGE_OPERATIONS)
                 .tag("operation", operation)
