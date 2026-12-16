@@ -107,11 +107,22 @@
             android:orientation="horizontal"
             android:paddingHorizontal="@dimen/space_md"
             android:paddingBottom="@dimen/space_sm"
-            android:visibility="gone"
             app:layout_scrollFlags="scroll|enterAlways|snap">
 
             <com.google.android.material.chip.Chip
+                android:id="@+id/feedMyPosts"
+                style="@style/Widget.NexaChat.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/feed_my_posts" />
+
+            <com.google.android.material.chip.Chip
                 android:id="@+id/feedAuthorFilterChip"
+                android:layout_marginStart="@dimen/space_sm"
+                android:ellipsize="end"
+                android:visibility="gone"
                 style="@style/Widget.NexaChat.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

@@ -92,6 +92,13 @@
         <item quantity="other">%d bài viết</item>
     </plurals>
     <plurals name="feed_reaction_count_cd">
-        <item quantity="other">%1$s, %2$d cảm xúc</item>
+        <item quantity="other">Xem người đã thả %1$s, %2$d lượt</item>
     </plurals>
+    <string name="feed_my_posts">Bài viết của tôi</string>
+    <string name="feed_people">Người đã thả %1$s</string>
+    <string name="feed_people_empty">Chưa có ai thả cảm xúc</string>
+    <string name="feed_people_error">Không tải được danh sách cảm xúc</string>
+    <string name="feed_people_more">Xem thêm</string>
+    <string name="feed_remove_reaction">Gỡ %1$s. Nhấn giữ để chọn cảm xúc.</string>
+    <string name="feed_people_loading">Đang tải danh sách người đã thả cảm xúc</string>
 </resources>

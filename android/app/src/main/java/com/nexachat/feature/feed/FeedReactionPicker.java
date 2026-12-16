@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -76,6 +78,105 @@ final class FeedReactionPicker {
         popup.showAtLocation(anchor, Gravity.NO_GRAVITY,
                 window[0] + left - screen[0], window[1] + top - screen[1]);
         return popup;
+    }
+
+    // The original finger remains assigned to the button even after a new window appears.
+    // Let View handle ordinary taps, keyboard clicks and its own long-press timer.
+    static final class Slide implements View.OnTouchListener {
+        private final View anchor;
+        private final int slop;
+        private final int[] location = new int[2];
+        private PopupWindow popup;
+        private View highlighted;
+        private float startX, startY;
+        private boolean held, moved;
+
+        Slide(View anchor) {
+            this.anchor = anchor;
+            slop = ViewConfiguration.get(anchor.getContext()).getScaledTouchSlop();
+        }
+
+        void open(List<FeedRepository.Reaction> reactions, Consumer<String> onPick) {
+            dismiss();
+            popup = show(anchor, reactions, onPick);
+            popup.setOnDismissListener(() -> {
+                popup = null;
+                highlight(null);
+                releaseParent();
+            });
+            if (held && anchor.getParent() != null) {
+                anchor.getParent().requestDisallowInterceptTouchEvent(true);
+            }
+        }
+
+        void dismiss() {
+            if (popup != null) popup.dismiss();
+        }
+
+        private void releaseParent() {
+            if (anchor.getParent() != null) anchor.getParent().requestDisallowInterceptTouchEvent(false);
+        }
+
+        @Override public boolean onTouch(View v, MotionEvent event) {
+            int action = event.getActionMasked();
+            float x = event.getRawX();
+            float y = event.getRawY();
+            if (action == MotionEvent.ACTION_DOWN) {
+                held = true;
+                moved = false;
+                startX = x;
+                startY = y;
+            } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+                held = false;
+                dismiss();
+            } else if (held && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
+                boolean end = action == MotionEvent.ACTION_UP;
+                if (end) held = false;
+                if (popup != null) {
+                    moved |= Math.hypot(x - startX, y - startY) > slop;
+                    View choice = tileAt(x, y);
+                    highlight(choice);
+                    if (end) {
+                        releaseParent();
+                        if (choice != null) choice.performClick();
+                        else if (moved) dismiss();
+                    }
+                }
+            }
+            return false;
+        }
+
+        private View tileAt(float x, float y) {
+            HorizontalScrollView strip = (HorizontalScrollView) popup.getContentView();
+            if (!contains(strip, x, y)) return null;
+            LinearLayout row = (LinearLayout) strip.getChildAt(0);
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View tile = row.getChildAt(i);
+                if (contains(tile, x, y)) return tile;
+            }
+            return null;
+        }
+
+        private boolean contains(View v, float x, float y) {
+            v.getLocationOnScreen(location);
+            return x >= location[0] && x < location[0] + v.getWidth()
+                    && y >= location[1] && y < location[1] + v.getHeight();
+        }
+
+        private void highlight(View next) {
+            if (highlighted == next) return;
+            if (highlighted != null) {
+                highlighted.setPressed(false);
+                highlighted.setScaleX(1f);
+                highlighted.setScaleY(1f);
+            }
+            highlighted = next;
+            if (next != null) {
+                next.setPressed(true);
+                next.setScaleX(1.16f);
+                next.setScaleY(1.16f);
+            }
+        }
     }
 
     static boolean mine(List<FeedRepository.Reaction> reactions, String emoji) {

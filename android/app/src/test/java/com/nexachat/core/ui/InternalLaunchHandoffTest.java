@@ -8,6 +8,18 @@ import org.junit.Test;
 public final class InternalLaunchHandoffTest {
 
     @Test
+    public void notificationTargetIsBoundToOneAdmissionAndCannotBeReplayed() {
+        var target = new InternalLaunchHandoff.NotificationTarget("group", 17L, true, true);
+        String nonce = InternalLaunchHandoff.prepareNotification(target);
+        org.junit.Assert.assertNull(InternalLaunchHandoff.takeNotification("forged"));
+        org.junit.Assert.assertEquals(target, InternalLaunchHandoff.takeNotification(nonce));
+        org.junit.Assert.assertNull(InternalLaunchHandoff.takeNotification(nonce));
+        String bubble = InternalLaunchHandoff.prepare("other", null);
+        org.junit.Assert.assertNull(InternalLaunchHandoff.takeNotification(bubble));
+        assertTrue(InternalLaunchHandoff.consume(bubble, "other", null));
+    }
+
+    @Test
     public void acceptsOnlyThePreparedTargetAndConsumesItOnce() {
         String nonce = InternalLaunchHandoff.prepare("conversation-1", null);
 

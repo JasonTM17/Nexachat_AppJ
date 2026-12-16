@@ -175,6 +175,21 @@ public final class RetrofitFeedRepository implements FeedRepository {
     }
 
     @Override
+    public Single<ReactionPeople> reactionPeople(
+            @NonNull String postId, @NonNull String emoji, @Nullable String cursor) {
+        return operationTracker.track(requiredBody(api.reactionPeople(postId, emoji, 20, cursor))
+                .map(page -> {
+                    List<Author> people = new ArrayList<>();
+                    for (FeedAuthorDto row : page.getItems()) {
+                        if (row != null && row.getId() != null && !row.getId().isBlank()) {
+                            people.add(toAuthor(row));
+                        }
+                    }
+                    return new ReactionPeople(List.copyOf(people), page.getNextCursor());
+                }));
+    }
+
+    @Override
     public Single<CommentPage> listComments(
             @NonNull String postId, int limit, @Nullable String cursor) {
         return operationTracker.track(

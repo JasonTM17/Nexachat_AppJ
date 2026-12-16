@@ -109,16 +109,14 @@ public final class ChatBubbleRules {
     }
 
     /**
-     * Corners of a bubble that render at the small "merged" radius instead of
-     * the main radius, in {@link android.graphics.drawable.GradientDrawable#setCornerRadii}
-     * pair order: [topLeft, topRight, bottomRight, bottomLeft]. The sender-side
-     * bottom corner always merges — on the run's last bubble that is the tail —
-     * and the sender-side top corner merges on every bubble but the run's
-     * first, so consecutive same-sender bubbles stack into one group.
+     * Only adjacent messages share the tighter sender-side corners. Exposed ends
+     * stay fully round, including the first and last edges of a group. Order is
+     * top left, top right, bottom right, bottom left (GradientDrawable).
      */
     public static boolean[] bubbleMergedCorners(MessageGroupPosition position, boolean tailOnRight) {
         boolean[] merged = new boolean[4];
-        merged[tailOnRight ? 2 : 3] = true;
+        merged[tailOnRight ? 2 : 3] =
+                position == MessageGroupPosition.FIRST || position == MessageGroupPosition.MIDDLE;
         merged[tailOnRight ? 1 : 0] =
                 position == MessageGroupPosition.MIDDLE || position == MessageGroupPosition.LAST;
         return merged;

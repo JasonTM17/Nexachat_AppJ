@@ -1,5 +1,6 @@
 package com.nexachat.feed;
 
+import com.nexachat.feed.dto.AuthorResponse;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowMapper;
@@ -435,18 +436,39 @@ class FeedStore {
 
     // --------------------------------------------------------------- reactions
 
+    // Count and name the same audience, including blocks in either direction.
+    private static final String VISIBLE_REACTORS = """
+            FROM public_post_reactions r JOIN users u ON u.id = r.user_id
+            WHERE u.deleted_at IS NULL AND u.suspended_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM user_blocks b
+                  WHERE (b.blocker_id = :viewer AND b.blocked_id = r.user_id)
+                     OR (b.blocker_id = r.user_id AND b.blocked_id = :viewer))
+            """;
+
+    List<AuthorResponse> reactionPeople(UUID viewerId, UUID postId, String emoji, UUID cursor, int limit) {
+        String after = cursor == null ? "" : " AND r.user_id > :cursor";
+        return named.query("SELECT r.user_id, u.display_name, u.avatar_url " + VISIBLE_REACTORS
+                        + " AND r.post_id = :postId AND r.emoji = :emoji" + after
+                        + " ORDER BY r.user_id LIMIT :limit",
+                new MapSqlParameterSource("viewer", viewerId).addValue("postId", postId)
+                        .addValue("emoji", emoji).addValue("cursor", cursor).addValue("limit", limit),
+                (rs, index) -> new AuthorResponse(rs.getObject("user_id", UUID.class),
+                        rs.getString("display_name"), rs.getString("avatar_url")));
+    }
+
     Map<UUID, List<ReactionRow>> reactionsFor(Collection<UUID> postIds, UUID viewerId) {
         Map<UUID, List<ReactionRow>> result = new HashMap<>();
         if (postIds.isEmpty()) {
             return result;
         }
         named.query("""
-                        SELECT post_id, emoji, count(*) AS reaction_count,
-                               bool_or(user_id = :viewer) AS mine
-                        FROM public_post_reactions
-                        WHERE post_id IN (:postIds)
-                        GROUP BY post_id, emoji
-                        ORDER BY post_id, emoji
+                        SELECT r.post_id, r.emoji, count(*) AS reaction_count,
+                               bool_or(r.user_id = :viewer) AS mine
+                        """ + VISIBLE_REACTORS + """
+                        AND r.post_id IN (:postIds)
+                        GROUP BY r.post_id, r.emoji
+                        ORDER BY r.post_id, r.emoji
                         """,
                 new MapSqlParameterSource("viewer", viewerId).addValue("postIds", postIds),
                 rs -> {

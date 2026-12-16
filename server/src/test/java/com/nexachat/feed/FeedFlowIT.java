@@ -334,6 +334,41 @@ class FeedFlowIT extends FeatureItSupport {
     // --------------------------------------------------------------- reactions
 
     @Test
+    void reactionPeoplePageByEmojiWithoutExposingBlockedUsers() throws Exception {
+        Actor author = newUser("Host");
+        Actor viewer = newUser("Reader");
+        Actor first = newUser("First");
+        Actor second = newUser("Second");
+        UUID post = createPostId(author, "people");
+        String path = "/api/v1/feed/posts/" + post + "/reactions/";
+        putAs(first, path + "❤️").andExpect(status().isOk());
+        putAs(second, path + "❤️").andExpect(status().isOk());
+        putAs(author, path + "👍").andExpect(status().isOk());
+
+        JsonNode page = json(getAs(viewer, path + "❤️?limit=1").andExpect(status().isOk()));
+        assertThat(ids(page)).hasSize(1);
+        JsonNode person = page.get("items").get(0);
+        assertThat(person.has("phone") || person.has("email")).isFalse();
+        assertThat(person.get("displayName").asText()).isIn("First", "Second");
+        JsonNode next = json(getAs(viewer, "/api/social/v1/posts/" + post
+                + "/reactions/❤️?cursor=" + page.get("nextCursor").asText()).andExpect(status().isOk()));
+        assertThat(ids(next)).hasSize(1);
+        assertThat(ids(next)).doesNotContainAnyElementsOf(ids(page));
+        assertThat(next.get("nextCursor").isNull()).isTrue();
+
+        postAs(first, "/api/v1/users/" + viewer.id() + "/block", null).andExpect(status().is2xxSuccessful());
+        assertThat(ids(json(getAs(viewer, path + "❤️").andExpect(status().isOk()))))
+                .containsExactly(second.id().toString());
+        postAs(viewer, "/api/v1/users/" + second.id() + "/block", null).andExpect(status().is2xxSuccessful());
+        assertThat(ids(json(getAs(viewer, path + "❤️").andExpect(status().isOk())))).isEmpty();
+        getAs(viewer, "/api/v1/feed/posts/" + post).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions.length()").value(1))
+                .andExpect(jsonPath("$.reactions[0].emoji").value("👍"));
+        deleteAs(author, "/api/v1/feed/posts/" + post).andExpect(status().isNoContent());
+        getAs(viewer, path + "❤️").andExpect(status().isNotFound());
+    }
+
+    @Test
     void reactionsAreIdempotentAndAggregated() throws Exception {
         Actor author = newUser("Reaction Host");
         Actor first = newUser("First Reactor");

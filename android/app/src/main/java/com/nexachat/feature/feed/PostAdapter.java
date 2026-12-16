@@ -14,7 +14,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupWindow;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
@@ -37,6 +36,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
+import com.nexachat.core.ui.ReactionSet;
 import com.nexachat.core.ui.components.AvatarView;
 import java.util.HashMap;
 import java.util.List;
@@ -55,6 +55,12 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         void onPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor);
 
         void onReactionTap(@NonNull FeedRepository.Post post, @NonNull String emoji);
+
+        void onReactionPeople(@NonNull FeedRepository.Post post, @NonNull String emoji);
+
+        default void onEditPost(@NonNull FeedRepository.Post post) { }
+
+        default void onDeletePost(@NonNull FeedRepository.Post post) { }
 
         default void onShareToChat(@NonNull FeedRepository.Post post) { }
 
@@ -81,6 +87,14 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                     return oldItem.equals(newItem);
                 }
             };
+
+    private boolean managingOwnPosts;
+
+    void setManagingOwnPosts(boolean managing) {
+        if (managingOwnPosts == managing) return;
+        managingOwnPosts = managing;
+        notifyItemRangeChanged(0, getItemCount());
+    }
 
     private final Listener listener;
     @Nullable private final FeedVideoController videoController;
@@ -139,27 +153,39 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         holder.itemView.setOnClickListener(ignored -> listener.onOpenPost(post));
         holder.authorHeader.setOnClickListener(
                 ignored -> listener.onOpenAuthor(post.author(), post.mine()));
+        boolean manage = managingOwnPosts && post.mine();
+        holder.quickEdit.setVisibility(manage ? View.VISIBLE : View.GONE);
+        holder.quickDelete.setVisibility(manage ? View.VISIBLE : View.GONE);
+        holder.quickEdit.setOnClickListener(manage ? v -> listener.onEditPost(post) : null);
+        holder.quickDelete.setOnClickListener(manage ? v -> listener.onDeletePost(post) : null);
         bindLike(holder, post);
         holder.menu.setOnClickListener(anchor -> listener.onPostMenu(post, anchor));
     }
 
     private void bindLike(Holder holder, FeedRepository.Post post) {
         holder.dismissPicker();
-        boolean liked = FeedReactionPicker.mine(post.reactions(), "👍");
+        String primary = post.reactions().stream().filter(FeedRepository.Reaction::mine)
+                .map(FeedRepository.Reaction::emoji).findFirst().orElse("👍");
+        boolean liked = FeedReactionPicker.mine(post.reactions(), primary);
         holder.react.setSelected(liked);
-        holder.react.setText(liked ? R.string.feed_liked : R.string.reaction_like);
-        holder.react.setIconResource(liked ? R.drawable.ic_feed_liked : R.drawable.ic_thumb_up_outline);
-        holder.react.setContentDescription(holder.react.getContext().getString(
-                liked ? R.string.feed_unlike_cd : R.string.feed_like_cd));
-        holder.react.setOnClickListener(ignored -> listener.onReactionTap(post, "👍"));
+        Context context = holder.react.getContext();
+        int index = ReactionSet.indexOf(primary);
+        if ("👍".equals(primary)) {
+            holder.react.setText(liked ? R.string.feed_liked : R.string.reaction_like);
+            holder.react.setIconResource(liked ? R.drawable.ic_feed_liked : R.drawable.ic_thumb_up_outline);
+            holder.react.setContentDescription(context.getString(
+                    liked ? R.string.feed_unlike_cd : R.string.feed_like_cd));
+        } else {
+            holder.react.setIcon(null);
+            String label = index < 0 ? primary : context.getString(ReactionSet.label(index));
+            holder.react.setText(index < 0 ? primary : android.text.TextUtils.concat(primary, " ", label));
+            holder.react.setContentDescription(context.getString(R.string.feed_remove_reaction, label));
+        }
+        holder.react.setOnClickListener(ignored -> listener.onReactionTap(post, primary));
+        holder.picker = new FeedReactionPicker.Slide(holder.react);
+        holder.react.setOnTouchListener(holder.picker);
         holder.react.setOnLongClickListener(anchor -> {
-            holder.dismissPicker();
-            PopupWindow picker = FeedReactionPicker.show(anchor, post.reactions(),
-                    emoji -> listener.onReactionTap(post, emoji));
-            holder.picker = picker;
-            picker.setOnDismissListener(() -> {
-                if (holder.picker == picker) holder.picker = null;
-            });
+            holder.picker.open(post.reactions(), emoji -> listener.onReactionTap(post, emoji));
             return true;
         });
     }
@@ -448,7 +474,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             pill.setBackground(new InsetDrawable(look, 0, inset, 0, inset));
             // After the background: an inset drawable reports padding that setBackground applies.
             pill.setPadding(horizontal, inset, horizontal, inset);
-            pill.setOnClickListener(ignored -> listener.onReactionTap(post, reaction.emoji()));
+            pill.setOnClickListener(ignored -> listener.onReactionPeople(post, reaction.emoji()));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (i > 0) {
@@ -496,13 +522,14 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final MaterialButton react;
         final MaterialButton comments;
         final MaterialButton share;
+        final ImageButton quickEdit;
+        final ImageButton quickDelete;
         final ImageButton menu;
-        @Nullable PopupWindow picker;
+        @Nullable FeedReactionPicker.Slide picker;
 
         void dismissPicker() {
             if (picker != null) {
                 picker.dismiss();
-                picker = null;
             }
         }
 
@@ -532,6 +559,8 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             react = itemView.findViewById(R.id.postReact);
             comments = itemView.findViewById(R.id.postComments);
             share = itemView.findViewById(R.id.postShare);
+            quickEdit = itemView.findViewById(R.id.postQuickEdit);
+            quickDelete = itemView.findViewById(R.id.postQuickDelete);
             menu = itemView.findViewById(R.id.postMenu);
         }
     }

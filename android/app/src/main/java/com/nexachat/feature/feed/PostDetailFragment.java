@@ -101,6 +101,11 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                 showPostMenu(post, anchor);
             }
 
+            @Override public void onReactionPeople(
+                    @NonNull FeedRepository.Post post, @NonNull String emoji) {
+                ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), emoji);
+            }
+
             @Override public void onReactionTap(
                     @NonNull FeedRepository.Post post, @NonNull String emoji) {
                 viewModel.toggleReaction(emoji);

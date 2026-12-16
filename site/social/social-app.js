@@ -112,7 +112,8 @@ const TEXT = {
     commentValidation: 'Viết bình luận trước khi gửi.',
     commentTooLong: 'Bình luận không được vượt quá 500 ký tự.',
     like: 'Thích',
-    reactionHint: 'Di chuột, nhấn giữ hoặc nhấn phím mũi tên xuống để chọn cảm xúc.',
+    removeReaction: 'Bỏ cảm xúc {emoji}',
+    reactionHint: 'Nhấn giữ rồi rê để chọn cảm xúc, hoặc dùng phím mũi tên xuống.',
     addReaction: 'Chọn cảm xúc',
     reactWith: 'Thả cảm xúc {emoji}',
     copy: 'Sao chép',
@@ -181,7 +182,10 @@ const TEXT = {
     filterAll: 'Tất cả',
     filterPhotos: 'Ảnh',
     filterVideos: 'Video',
-    filterMine: 'Của tôi',
+    filterMine: 'Bài viết của tôi',
+    reactionPeople: 'Người đã thả {emoji}',
+    reactionPeopleEmpty: 'Chưa có ai thả cảm xúc này.',
+    reactionPeopleError: 'Không tải được danh sách người thả cảm xúc.',
     noFilteredResults: 'Không có bài viết nào trong mục này.',
     quickPhoto: 'Ảnh',
     quickVideo: 'Video ngắn',
@@ -332,7 +336,8 @@ const TEXT = {
     commentValidation: 'Write a comment before sending.',
     commentTooLong: 'Comment cannot exceed 500 characters.',
     like: 'Like',
-    reactionHint: 'Hover, press and hold, or press Down Arrow to choose a reaction.',
+    removeReaction: 'Remove reaction {emoji}',
+    reactionHint: 'Hold and slide to choose a reaction, or press Down Arrow.',
     addReaction: 'Add reaction',
     reactWith: 'React with {emoji}',
     copy: 'Copy',
@@ -401,7 +406,10 @@ const TEXT = {
     filterAll: 'All',
     filterPhotos: 'Photos',
     filterVideos: 'Videos',
-    filterMine: 'Mine',
+    filterMine: 'My posts',
+    reactionPeople: 'People who reacted with {emoji}',
+    reactionPeopleEmpty: 'No one has used this reaction yet.',
+    reactionPeopleError: 'Could not load people who reacted.',
     noFilteredResults: 'No posts match this tab yet.',
     quickPhoto: 'Photo',
     quickVideo: 'Short video',
@@ -520,6 +528,7 @@ let reportReturnFocus = null;
 let authorDialogReturnFocus = null;
 let authorDialogProfile = null;
 let authorDialogSeq = 0;
+let reactionPeople = null;
 let uiEpoch = 0;
 // Image-click timers that are still waiting out their 150ms lightbox delay.
 // They are tracked globally so a sign-in/out (clearSocialState) can cancel them.
@@ -1212,13 +1221,13 @@ function applyLanguage() {
   if (account) {
     els.sessionUser.textContent = t('signedInAs', { name: displayName(account) });
   }
+  if (reactionPeople) {
+    els.peopleTitle.textContent = t('reactionPeople', { emoji: reactionPeople.emoji });
+    els.peopleMore.textContent = t(els.peopleStatus.dataset.statusKey === 'reactionPeopleError' ? 'retry' : 'loadMore');
+  }
   if (els.feedMediaFilters) {
     els.feedMediaFilters.setAttribute('aria-label', t('filterGroupLabel'));
-    for (const btn of Array.from(els.feedMediaFilters.querySelectorAll('.feed-filter-pill'))) {
-      const selected = btn.dataset.filter === feedMediaFilter;
-      btn.classList.toggle('is-active', selected);
-      btn.setAttribute('aria-pressed', String(selected));
-    }
+    setMediaFilter(feedMediaFilter);
   }
   renderActivityChrome();
   renderAnnouncement();
@@ -1486,6 +1495,7 @@ function pruneMedia() {
       }
     }
   }
+  for (const path of reactionPeople?.avatars || []) wantedAvatars.add(path);
   const dialogAvatar = safeAvatarFilePath(authorDialogProfile && authorDialogProfile.avatarUrl);
   if (dialogAvatar) {
     wantedAvatars.add(dialogAvatar);
@@ -2050,6 +2060,7 @@ function clearSocialState() {
   setStatus(els.feedStatus, '');
   setStatus(els.composerStatus, '');
   closeReport();
+  closeReactionPeople();
   closeAuthorDialog();
   if (els.loginIdentifier) {
     els.loginIdentifier.removeAttribute('aria-invalid');
@@ -2153,13 +2164,24 @@ function buildPostsPath(cursor) {
   if (cursor) {
     params.set('cursor', cursor);
   }
-  if (authorFilter && authorFilter.userId) {
+  if (feedMediaFilter === 'mine' && account?.id) {
+    params.set('authorId', account.id);
+  } else if (authorFilter && authorFilter.userId) {
     params.set('authorId', authorFilter.userId);
   }
   if (searchQuery) {
     params.set('q', searchQuery);
   }
   return `/posts?${params.toString()}`;
+}
+
+function setMediaFilter(filter) {
+  feedMediaFilter = filter;
+  for (const pill of els.feedMediaFilters?.querySelectorAll('.feed-filter-pill') || []) {
+    const selected = pill.dataset.filter === filter;
+    pill.classList.toggle('is-active', selected);
+    pill.setAttribute('aria-pressed', String(selected));
+  }
 }
 
 function postMatchesMediaFilter(post) {
@@ -2270,6 +2292,7 @@ function reconcileFeed() {
     }
   }
   const wantedIds = new Set(filteredPosts.map((post) => post.id));
+  if (reactionPeople && !wantedIds.has(reactionPeople.postId)) closeReactionPeople();
   for (const [id, node] of existingById) {
     if (!wantedIds.has(id)) {
       cancelPendingImage(node.querySelector('.post-image-wrap'));
@@ -2596,7 +2619,23 @@ function bindPostLike(article, group, like, tray) {
   let timer;
   let press;
   let suppressClick = false;
+  let target = null;
+
+  function highlight(option) {
+    if (target === option) return;
+    target?.classList.remove('is-target');
+    target = option;
+    target?.classList.add('is-target');
+  }
+
+  function optionAt(event) {
+    const hit = env.document.elementFromPoint?.(event.clientX, event.clientY);
+    const option = hit?.closest?.('.reaction-emoji-option');
+    return option && tray.contains(option) && !tray.hidden ? option : null;
+  }
+
   function close() {
+    highlight(null);
     clearTimeout(timer);
     press = null;
     openReactionPickers.delete(article._post.id);
@@ -2629,34 +2668,64 @@ function bindPostLike(article, group, like, tray) {
   });
   tray.addEventListener('pointerenter', () => clearTimeout(timer));
   group.addEventListener('pointerleave', (event) => {
-    if (event.pointerType !== 'mouse') return;
+    if (event.pointerType !== 'mouse' || press) return;
     clearTimeout(timer);
     if (!tray.hidden && !tray.contains(env.document.activeElement)) timer = setTimeout(close, 220);
   });
   like.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || event.isPrimary === false) return;
     clearTimeout(timer);
     suppressClick = false;
-    if (event.pointerType === 'mouse' || event.button !== 0 || event.isPrimary === false) return;
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    like.setPointerCapture?.(event.pointerId);
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, held: false, moved: false };
     timer = setTimeout(() => {
+      if (!press) return;
+      press.held = true;
       suppressClick = true;
       open();
     }, 450);
   });
+  // Keep ordinary scrolling until the hold has opened the tray. Pointer capture
+  // keeps the same stream on the button as the finger moves across options.
+  like.addEventListener('touchmove', (event) => {
+    if (press?.held && event.cancelable) event.preventDefault();
+  }, { passive: false });
   like.addEventListener('pointermove', (event) => {
-    if (press && press.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
+    if (!press || press.id !== event.pointerId) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
+      press.moved = true;
       suppressClick = true;
-      press = null;
-      clearTimeout(timer);
+      if (!press.held && event.pointerType === 'mouse' && !tray.hidden) {
+        clearTimeout(timer);
+        press.held = true;
+      }
+      if (!press.held) {
+        press = null;
+        clearTimeout(timer);
+        return;
+      }
     }
+    if (press.held) highlight(optionAt(event));
   });
   function endPress(event) {
     if (!press || press.id !== event.pointerId) return;
+    const { held, moved } = press;
     press = null;
     clearTimeout(timer);
+    highlight(null);
+    if (event.type !== 'pointerup') {
+      suppressClick = true;
+      close();
+      return;
+    }
+    if (!held) return;
+    const option = optionAt(event);
+    if (option) option.click();
+    else if (moved) close();
   }
   like.addEventListener('pointerup', endPress);
   like.addEventListener('pointercancel', endPress);
+  like.addEventListener('lostpointercapture', endPress);
   like.addEventListener('contextmenu', (event) => {
     if (press || event.pointerType === 'touch') event.preventDefault();
   });
@@ -2667,7 +2736,7 @@ function bindPostLike(article, group, like, tray) {
       return;
     }
     close();
-    void toggleReaction(article._post, LIKE, like);
+    void toggleReaction(article._post, like.dataset.emoji, like);
   });
   like.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -2697,7 +2766,7 @@ function bindPostLike(article, group, like, tray) {
 }
 
 function syncPostActions(actions, article, post) {
-  const liked = (post.reactions || []).some((reaction) => reaction.emoji === LIKE && reaction.mine);
+  const primary = (post.reactions || []).find((reaction) => reaction.mine);
   const commentsOpen = Boolean(commentState(post.id).open);
   const pickerOpen = openReactionPickers.has(post.id);
   const moreOpen = openMoreMenus.has(post.id);
@@ -2786,12 +2855,14 @@ function syncPostActions(actions, article, post) {
       deleteBtn.dataset.action = 'delete';
       if (moreDropdown) deleteBtn.setAttribute('role', 'menuitem');
       deleteBtn.addEventListener('click', () => {
-        const triggerFocus = article.querySelector('.post-more-trigger') || deleteBtn;
+        const triggerFocus = deleteBtn.closest('.post-owner-actions')
+          ? deleteBtn : article.querySelector('.post-more-trigger') || deleteBtn;
         openMoreMenus.delete(article._post.id);
         if (moreDropdown) moreDropdown.hidden = true;
         void deletePost(article._post, deleteBtn, triggerFocus);
       });
       overflowContainer.append(editBtn, deleteBtn);
+      actions.append(el('div', 'post-owner-actions'));
     } else {
       reportBtn = actionButton(t('report'), 'post-more-item');
       reportBtn.dataset.action = 'report';
@@ -2806,11 +2877,15 @@ function syncPostActions(actions, article, post) {
     }
   }
 
-  likeBtn.querySelector('.action-pill-label').textContent = t('like');
-  likeBtn.classList.toggle('active', liked);
-  likeBtn.setAttribute('aria-label', t('like'));
+  const emoji = primary?.emoji || LIKE;
+  likeBtn.dataset.emoji = emoji;
+  const thumb = likeBtn.querySelector('.action-pill-icon');
+  if (thumb) thumb.style.display = emoji === LIKE ? '' : 'none';
+  likeBtn.querySelector('.action-pill-label').textContent = emoji === LIKE ? t('like') : emoji;
+  likeBtn.classList.toggle('active', Boolean(primary));
+  likeBtn.setAttribute('aria-label', primary ? t('removeReaction', { emoji }) : t('like'));
   likeBtn.setAttribute('aria-description', t('reactionHint'));
-  likeBtn.setAttribute('aria-pressed', String(liked));
+  likeBtn.setAttribute('aria-pressed', String(Boolean(primary)));
   likeBtn.setAttribute('aria-expanded', String(pickerOpen));
   likeBtn.disabled = false;
 
@@ -2823,6 +2898,24 @@ function syncPostActions(actions, article, post) {
   const copyLblSpan = copyBtn.querySelector?.('.action-pill-label');
   if (copyLblSpan) copyLblSpan.textContent = t('copy');
   else copyBtn.textContent = t('copy');
+  if (editBtn && deleteBtn && moreDropdown) {
+    const quick = post.mine && feedMediaFilter === 'mine';
+    const row = actions.querySelector('.post-owner-actions');
+    row.hidden = !quick;
+    moreBtn.hidden = quick;
+    if (quick) {
+      openMoreMenus.delete(post.id);
+      moreDropdown.hidden = true;
+    }
+    const parent = quick ? row : moreDropdown;
+    if (editBtn.parentElement !== parent) {
+      for (const button of [editBtn, deleteBtn]) {
+        if (quick) button.removeAttribute('role');
+        else button.setAttribute('role', 'menuitem');
+        parent.append(button);
+      }
+    }
+  }
   if (editBtn) {
     editBtn.textContent = t('edit');
   }
@@ -2855,13 +2948,13 @@ function syncPostActions(actions, article, post) {
       pill.type = 'button';
       pill.dataset.emoji = reaction.emoji;
       const emojiVal = reaction.emoji;
-      pill.addEventListener('click', () => void toggleReaction(article._post, emojiVal, pill));
+      pill.addEventListener('click', () => openReactionPeople(article._post.id, emojiVal, pill));
     }
     const reactionText = `${reaction.emoji} ${reaction.count}`;
     pill.textContent = reactionText;
     pill.classList.toggle('active', Boolean(reaction.mine));
-    pill.setAttribute('aria-pressed', String(Boolean(reaction.mine)));
-    const reactionAction = t('reactWith', { emoji: reaction.emoji });
+    pill.setAttribute('aria-haspopup', 'dialog');
+    const reactionAction = t('reactionPeople', { emoji: reaction.emoji });
     pill.setAttribute('aria-label', `${reactionText}, ${reactionAction}`);
     pill.disabled = false;
     if (pill !== cursorPill) {
@@ -3128,6 +3221,81 @@ function commentDraft(postId) {
     });
   }
   return commentDrafts.get(postId);
+}
+
+function openReactionPeople(postId, emoji, trigger) {
+  if (!account || !els.peopleDialog) return;
+  reactionPeople = { postId, emoji, trigger, avatars: new Set(), cursor: null, loading: false };
+  els.peopleTitle.textContent = t('reactionPeople', { emoji });
+  els.peopleList.replaceChildren();
+  els.peopleList.scrollTop = 0;
+  els.peopleMore.hidden = true;
+  if (typeof els.peopleDialog.showModal === 'function') {
+    els.peopleDialog.showModal();
+  } else {
+    els.peopleDialog.setAttribute('open', '');
+  }
+  els.peopleClose.focus();
+  void loadReactionPeople();
+}
+
+function closeReactionPeople() {
+  if (!reactionPeople) return;
+  const { trigger } = reactionPeople;
+  reactionPeople = null;
+  if (els.peopleDialog.open && typeof els.peopleDialog.close === 'function') {
+    els.peopleDialog.close();
+  } else {
+    els.peopleDialog.removeAttribute('open');
+  }
+  els.peopleList.replaceChildren();
+  if (trigger.isConnected) trigger.focus();
+  pruneMedia();
+}
+
+async function loadReactionPeople() {
+  const target = reactionPeople;
+  if (!target || target.loading || !account) return;
+  const epoch = uiEpoch;
+  target.loading = true;
+  els.peopleMore.disabled = true;
+  setStatus(els.peopleStatus, 'loading', true);
+  const query = new URLSearchParams({ limit: '20' });
+  if (target.cursor) query.set('cursor', target.cursor);
+  const path = `/posts/${encodeURIComponent(target.postId)}/reactions/${encodeURIComponent(target.emoji)}`;
+  try {
+    const page = await client.request(`${path}?${query}`);
+    if (epoch !== uiEpoch || target !== reactionPeople || !account) return;
+    for (const person of page.items) {
+      const row = el('li', 'reaction-person');
+      const avatar = safeAvatarFilePath(person.avatarUrl);
+      if (avatar) target.avatars.add(avatar);
+      row.append(createAvatarNode(person, 'avatar-sm'), el('span', '', displayName(person)));
+      els.peopleList.append(row);
+    }
+    target.cursor = page.nextCursor;
+    setStatus(els.peopleStatus, els.peopleList.children.length ? '' : 'reactionPeopleEmpty', true);
+    els.peopleMore.textContent = t('loadMore');
+    els.peopleMore.hidden = !target.cursor;
+  } catch (error) {
+    if (epoch !== uiEpoch || target !== reactionPeople) return;
+    if (error instanceof SocialSessionError) {
+      expireSession();
+      return;
+    }
+    if ([403, 404].includes(error.status)) {
+      els.peopleList.replaceChildren();
+      target.cursor = null;
+    }
+    setStatus(els.peopleStatus, 'reactionPeopleError');
+    els.peopleMore.textContent = t('retry');
+    els.peopleMore.hidden = false;
+  } finally {
+    if (target === reactionPeople) {
+      target.loading = false;
+      els.peopleMore.disabled = false;
+    }
+  }
 }
 
 async function toggleReaction(post, emoji, button) {
@@ -3951,6 +4119,7 @@ async function applyAuthorFilter(profile) {
     return;
   }
   const leftFocusedPost = clearFocusedPost();
+  if (feedMediaFilter === 'mine') setMediaFilter('all');
   const changed = leftFocusedPost || authorFilter?.userId !== profile.userId;
   if (changed && !leftFocusedPost) clearFeedRows();
   authorFilter = {
@@ -4514,6 +4683,12 @@ export function initSocialApp(overrides = {}) {
     reportCancel: $('report-cancel'),
     reportSubmit: $('report-submit'),
     reportStatus: $('report-status'),
+    peopleDialog: $('reaction-people'),
+    peopleTitle: $('reaction-people-title'),
+    peopleList: $('reaction-people-list'),
+    peopleStatus: $('reaction-people-status'),
+    peopleMore: $('reaction-people-more'),
+    peopleClose: $('reaction-people-close'),
     authorDialog: $('author-dialog'),
     authorDialogAvatar: $('author-dialog-avatar'),
     authorDialogTitle: $('author-dialog-title'),
@@ -4578,6 +4753,7 @@ export function initSocialApp(overrides = {}) {
   authorDialogReturnFocus = null;
   authorDialogProfile = null;
   authorDialogSeq = 0;
+  reactionPeople = null;
   uiEpoch = 0;
   surfaceState = 'loading';
   featureConfig = null;
@@ -4625,14 +4801,22 @@ export function initSocialApp(overrides = {}) {
     for (const btn of filterButtons) {
       btn.addEventListener('click', () => {
         if (!btn.dataset.filter) return;
-        feedMediaFilter = btn.dataset.filter;
-        for (const pill of filterButtons) {
-          const selected = pill.dataset.filter === feedMediaFilter;
-          pill.classList.toggle('is-active', selected);
-          pill.setAttribute('aria-pressed', String(selected));
+        const mine = btn.dataset.filter === 'mine';
+        const changedScope = mine !== (feedMediaFilter === 'mine');
+        setMediaFilter(btn.dataset.filter);
+        if (mine) {
+          authorFilter = null;
+          clearFocusedPost();
+          renderAuthorFilterChip();
         }
         reconcileFeed();
-        setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
+        if (mine || changedScope) {
+          // Show already loaded rows immediately, then page the whole author's
+          // feed with a fresh cursor, even if no own post was in the viewport.
+          void loadFeed(true);
+        } else {
+          setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
+        }
       });
     }
   }
@@ -4844,6 +5028,17 @@ export function initSocialApp(overrides = {}) {
       event.preventDefault();
       closeReport();
     }
+  });
+  els.peopleClose?.addEventListener('click', closeReactionPeople);
+  els.peopleMore?.addEventListener('click', () => void loadReactionPeople());
+  els.peopleDialog?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && typeof els.peopleDialog.showModal !== 'function') {
+      event.preventDefault();
+      closeReactionPeople();
+    }
+  });
+  els.peopleDialog?.addEventListener('close', () => {
+    if (!els.peopleDialog.open) closeReactionPeople();
   });
   if (els.authorDialog) {
     els.authorDialogClose.addEventListener('click', closeAuthorDialog);

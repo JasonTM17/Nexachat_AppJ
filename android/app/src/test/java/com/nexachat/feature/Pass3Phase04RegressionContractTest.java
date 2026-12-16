@@ -15,6 +15,16 @@ import org.junit.Test;
  */
 public final class Pass3Phase04RegressionContractTest {
 
+    @Test
+    public void notificationLaunchPreservesTaskAndAdmission() throws Exception {
+        String open = read("com/nexachat/notification/NotificationOpenActivity.java");
+        String social = read("com/nexachat/notification/SocialActivityNotifications.java");
+        assertFalse(open.contains("createTaskStackBuilder"));
+        assertTrue(open.contains("admission.syncAndCheck") && open.contains("admission.runIfCurrent"));
+        assertTrue(open.contains("FLAG_ACTIVITY_SINGLE_TOP"));
+        assertTrue(social.contains("FLAG_ACTIVITY_SINGLE_TOP"));
+    }
+
     // ---------------------------------------------------------------- A-H7
 
     @Test

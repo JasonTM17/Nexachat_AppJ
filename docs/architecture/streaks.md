@@ -88,6 +88,10 @@ return the last stored state while it is off.
 
 ## Reminder push
 
+On Android, tap the flame in a direct chat to manage the same account-wide
+reminder preference as in Profile. The sheet links to system settings when
+notifications are blocked. Opening it never opts the account in.
+
 `StreakReminderJob` runs when `nexachat.streaks.reminders-enabled` is `true`
 (default) and sends a `STREAK_REMINDER` push once per day at
 `nexachat.streaks.reminder-hour` (default `20`, local to the streak zone) to

@@ -68,6 +68,7 @@ public class NexaHostActivity extends AppCompatActivity {
     /** Launch extra carrying a short-video post id to open (set by the bubble host). */
     public static final String EXTRA_OPEN_CLIP_POST_ID = "com.nexachat.extra.OPEN_CLIP_POST_ID";
 
+    @Inject com.nexachat.core.network.TokenRefresher tokenRefresher;
     @Inject RealtimeSession realtimeSession;
     @Inject AppUpdateCoordinator appUpdateCoordinator;
 
@@ -83,6 +84,7 @@ public class NexaHostActivity extends AppCompatActivity {
                         }
                     });
     private boolean pendingLogoutNavigation;
+    @Nullable private InternalLaunchHandoff.NotificationTarget pendingNotification;
     @Nullable private String pendingOpenConversationId;
     @Nullable private String pendingOpenClipPostId;
     private boolean shortVideoBars;
@@ -122,6 +124,12 @@ public class NexaHostActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             pendingOpenConversationId = savedInstanceState.getString(STATE_PENDING_OPEN_CONVERSATION_ID);
             pendingOpenClipPostId = savedInstanceState.getString(STATE_PENDING_OPEN_CLIP_POST_ID);
+            if (pendingOpenConversationId != null && savedInstanceState.containsKey("notificationEpoch")) {
+                pendingNotification = new InternalLaunchHandoff.NotificationTarget(pendingOpenConversationId,
+                        savedInstanceState.getLong("notificationEpoch"),
+                        savedInstanceState.getBoolean("notificationReminder"),
+                        savedInstanceState.getBoolean("notificationGroup"));
+            }
         }
         SettingsRepository settingsRepository =
                 EntryPointAccessors.fromApplication(
@@ -255,9 +263,18 @@ public class NexaHostActivity extends AppCompatActivity {
         intent.removeExtra(InternalLaunchHandoff.EXTRA_NONCE);
         // Activity is exported for launcher/deep links; only an in-app handoff
         // with a matching one-shot nonce may force a conversation or clip open.
+        var notification = InternalLaunchHandoff.takeNotification(nonce);
+        if (notification != null) {
+            pendingNotification = notification;
+            pendingOpenClipPostId = null;
+            pendingOpenConversationId = notification.conversationId();
+            dispatchPendingLaunchExtrasIfReady();
+            return;
+        }
         if (!InternalLaunchHandoff.consume(nonce, conversationId, clipPostId)) {
             return;
         }
+        pendingNotification = null;
         if (clipPostId != null && !clipPostId.isBlank()) {
             pendingOpenClipPostId = clipPostId;
             pendingOpenConversationId = null;
@@ -268,6 +285,10 @@ public class NexaHostActivity extends AppCompatActivity {
             return;
         }
         dispatchPendingLaunchExtrasIfReady();
+    }
+
+    public boolean hasPendingNotification() {
+        return pendingNotification != null;
     }
 
     private void dispatchPendingLaunchExtrasIfReady() {
@@ -298,8 +319,11 @@ public class NexaHostActivity extends AppCompatActivity {
                 || destId == R.id.completeProfileFragment) {
             // Private chat launches are cleared when signed out; short clip returns after sign-in.
             pendingOpenConversationId = null;
+            pendingNotification = null;
             return;
         }
+        var notification = pendingNotification;
+        pendingNotification = null;
         String clipPostId = pendingOpenClipPostId;
         String conversationId = pendingOpenConversationId;
         pendingOpenClipPostId = null;
@@ -311,9 +335,22 @@ public class NexaHostActivity extends AppCompatActivity {
                         com.nexachat.feature.feed.ShortVideoLinks.ARG_POST_ID, clipPostId);
                 nav.navigate(R.id.shortVideoFragment, args);
             } else if (conversationId != null && !conversationId.isBlank()) {
+                if (notification != null && !tokenRefresher.isSessionCurrent(notification.epoch())) return;
+                boolean board = notification != null && notification.reminder();
+                var entry = nav.getCurrentBackStackEntry();
+                Bundle current = entry == null ? null : entry.getArguments();
+                if (destId == (board ? R.id.groupBoardFragment : R.id.chatFragment)
+                        && current != null && conversationId.equals(current.getString("conversationId"))) {
+                    return;
+                }
                 Bundle args = new Bundle();
                 args.putString("conversationId", conversationId);
-                nav.navigate(R.id.chatFragment, args);
+                if (board) {
+                    args.putBoolean("isGroup", notification.group());
+                    nav.navigate(R.id.groupBoardFragment, args);
+                } else {
+                    nav.navigate(R.id.chatFragment, args);
+                }
             }
         } catch (IllegalArgumentException | IllegalStateException ignored) {
             // Graph not ready or destination unreachable; the splash flow lands on inbox.
@@ -338,6 +375,11 @@ public class NexaHostActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         if (pendingOpenConversationId != null) {
             outState.putString(STATE_PENDING_OPEN_CONVERSATION_ID, pendingOpenConversationId);
+            if (pendingNotification != null) {
+                outState.putLong("notificationEpoch", pendingNotification.epoch());
+                outState.putBoolean("notificationReminder", pendingNotification.reminder());
+                outState.putBoolean("notificationGroup", pendingNotification.group());
+            }
         }
         if (pendingOpenClipPostId != null) {
             outState.putString(STATE_PENDING_OPEN_CLIP_POST_ID, pendingOpenClipPostId);
@@ -629,6 +671,8 @@ public class NexaHostActivity extends AppCompatActivity {
         if (!(event instanceof SessionEvents.Event.LoggedOut) && !sessionExpired) {
             return;
         }
+        pendingOpenConversationId = null;
+        pendingNotification = null;
         if (getSupportFragmentManager().isStateSaved()) {
             deferLoginNavigation(sessionExpired);
             return;

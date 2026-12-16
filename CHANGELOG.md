@@ -6,6 +6,18 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.75] - 2026-12-16
+
+- Android reuses the running app when you open a message notification.
+  Web notifications open the conversation in the current session.
+- On Android and web, hold and slide to choose a reaction or tap a count
+  to see who reacted. **My posts** adds search, edit and delete shortcuts.
+- Rounded chat bubbles on both platforms. Web chat displays Android
+  stickers and separates quoted messages from replies.
+- Tap the flame in an Android direct chat to manage streak reminders.
+
+See [the release notes](docs/release-notes/v1.2.75.md).
+
 ## [1.2.74] - 2026-12-16
 
 - Added eight per-device color presets in web Settings and Android Profile.

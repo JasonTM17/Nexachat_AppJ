@@ -176,6 +176,7 @@ GET	/api/v1/feed/posts	AUTHENTICATED	authenticated_public_feed	rest-160
 POST	/api/v1/feed/posts	AUTHENTICATED	authenticated_public_feed	rest-161
 GET	/api/v1/feed/posts/{postId}	AUTHENTICATED	authenticated_public_feed	rest-162
 DELETE	/api/v1/feed/posts/{postId}	AUTHENTICATED	authenticated_public_feed	rest-163
+GET	/api/v1/feed/posts/{postId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-280
 PUT	/api/v1/feed/posts/{postId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-164
 DELETE	/api/v1/feed/posts/{postId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-165
 GET	/api/v1/feed/posts/{postId}/comments	AUTHENTICATED	authenticated_public_feed	rest-166
@@ -196,6 +197,7 @@ GET	/api/social/v1/posts	AUTHENTICATED	authenticated_public_feed	rest-187
 POST	/api/social/v1/posts	AUTHENTICATED	authenticated_public_feed	rest-188
 GET	/api/social/v1/posts/{postId}	AUTHENTICATED	authenticated_public_feed	rest-189
 DELETE	/api/social/v1/posts/{postId}	AUTHENTICATED	authenticated_public_feed	rest-190
+GET	/api/social/v1/posts/{postId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-281
 PUT	/api/social/v1/posts/{postId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-191
 DELETE	/api/social/v1/posts/{postId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-192
 GET	/api/social/v1/posts/{postId}/comments	AUTHENTICATED	authenticated_public_feed	rest-193

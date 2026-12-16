@@ -94,7 +94,14 @@
         <item quantity="other">%d posts</item>
     </plurals>
     <plurals name="feed_reaction_count_cd">
-        <item quantity="one">%1$s, %2$d reaction</item>
-        <item quantity="other">%1$s, %2$d reactions</item>
+        <item quantity="one">View people who reacted %1$s, %2$d reaction</item>
+        <item quantity="other">View people who reacted %1$s, %2$d reactions</item>
     </plurals>
+    <string name="feed_my_posts">My posts</string>
+    <string name="feed_people">People who reacted %1$s</string>
+    <string name="feed_people_empty">No reactions yet</string>
+    <string name="feed_people_error">Could not load reactions</string>
+    <string name="feed_people_more">Show more</string>
+    <string name="feed_remove_reaction">Remove %1$s. Hold to choose a reaction.</string>
+    <string name="feed_people_loading">Loading people who reacted</string>
 </resources>

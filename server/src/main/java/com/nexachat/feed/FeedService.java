@@ -17,6 +17,7 @@ import com.nexachat.feed.dto.ImageResponse;
 import com.nexachat.feed.dto.PostPageResponse;
 import com.nexachat.feed.dto.PostResponse;
 import com.nexachat.feed.dto.ReactionListResponse;
+import com.nexachat.feed.dto.ReactionPeopleResponse;
 import com.nexachat.feed.dto.ReactionSummary;
 import com.nexachat.feed.dto.VideoResponse;
 import com.nexachat.streak.StreakService;
@@ -452,6 +453,18 @@ public class FeedService {
     }
 
     // --------------------------------------------------------------- reactions
+
+    @Transactional(readOnly = true)
+    public ReactionPeopleResponse reactionPeople(UUID viewerId, UUID postId, String rawEmoji,
+                                                Integer limit, UUID cursor) {
+        requireVisiblePost(viewerId, postId);
+        int size = normalizeLimit(limit, DEFAULT_PAGE, MAX_PAGE);
+        List<AuthorResponse> rows = store.reactionPeople(viewerId, postId,
+                ReactionEmoji.normalize(rawEmoji), cursor, size + 1);
+        return rows.size() > size
+                ? new ReactionPeopleResponse(rows.subList(0, size), rows.get(size - 1).id())
+                : new ReactionPeopleResponse(rows, null);
+    }
 
     /**
      * Sets or clears the caller's single reaction; returns the post's aggregate.

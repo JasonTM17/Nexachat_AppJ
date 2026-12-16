@@ -45,7 +45,9 @@ public final class SplashFragment extends Fragment {
     private void dispatchOrDeferNav(@Nullable SplashNavEvent event) {
         if (event == null) return;
         // Let the short intro finish so a fast session check does not cut it off.
-        long wait = introEndUptime - android.os.SystemClock.uptimeMillis();
+        boolean notification = getActivity() instanceof com.nexachat.core.ui.NexaHostActivity host
+                && host.hasPendingNotification();
+        long wait = notification ? 0L : introEndUptime - android.os.SystemClock.uptimeMillis();
         if (wait > 0 && binding != null) {
             viewModel.deferNav(event);
             if (pendingNavRunnable != null) {

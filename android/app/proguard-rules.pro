@@ -92,6 +92,7 @@
 -keep class com.nexachat.feature.feed.FeedImageRefDto { *; }
 -keep class com.nexachat.feature.feed.FeedVideoRefDto { *; }
 -keep class com.nexachat.feature.feed.FeedReactionDto { *; }
+-keep class com.nexachat.feature.feed.FeedReactionPeopleDto { *; }
 -keep class com.nexachat.feature.feed.FeedPostDto { *; }
 -keep class com.nexachat.feature.feed.FeedPostPageDto { *; }
 -keep class com.nexachat.feature.feed.FeedCommentDto { *; }

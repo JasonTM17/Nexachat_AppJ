@@ -19,6 +19,9 @@ import javax.inject.Inject;
 @HiltViewModel
 public final class StreakSettingsViewModel extends ViewModel {
 
+    enum ReminderState { LOADING, READY, FETCH_FAILED, SAVING }
+
+    private final MutableLiveData<ReminderState> reminderState = new MutableLiveData<>();
     private final SettingsRepository settings;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<Boolean> reminders = new MutableLiveData<>(false);
@@ -49,7 +52,12 @@ public final class StreakSettingsViewModel extends ViewModel {
         return updateFailed;
     }
 
+    LiveData<ReminderState> getReminderState() {
+        return reminderState;
+    }
+
     public void setReminders(boolean enabled) {
+        reminderState.setValue(ReminderState.SAVING);
         disposables.add(settings.setStreakReminders(enabled)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
@@ -57,8 +65,12 @@ public final class StreakSettingsViewModel extends ViewModel {
                             if (result instanceof Result.Failure<?>) {
                                 updateFailed.postValue(true);
                             }
+                            reminderState.postValue(ReminderState.READY);
                         },
-                        error -> updateFailed.postValue(true)));
+                        error -> {
+                            updateFailed.postValue(true);
+                            reminderState.postValue(ReminderState.READY);
+                        }));
     }
 
     public void setSocialNotifications(boolean enabled) {
@@ -75,9 +87,12 @@ public final class StreakSettingsViewModel extends ViewModel {
 
     /** Re-reads the server value, for example when the profile opens. */
     public void refresh() {
+        reminderState.setValue(ReminderState.LOADING);
         disposables.add(settings.refreshSettings()
                 .subscribeOn(Schedulers.io())
-                .subscribe(result -> { }, error -> { }));
+                .subscribe(result -> reminderState.postValue(result instanceof Result.Success<?>
+                                ? ReminderState.READY : ReminderState.FETCH_FAILED),
+                        error -> reminderState.postValue(ReminderState.FETCH_FAILED)));
     }
 
     public void onUpdateFailureShown() {

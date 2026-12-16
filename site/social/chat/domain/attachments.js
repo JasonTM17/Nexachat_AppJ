@@ -3,6 +3,20 @@ import { isStructuredWireToken } from '../../social-location.js';
 const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
+// Mirror Android's StickerCatalog. Never build a request for an unlisted wire token.
+const STICKER_PACKS = new Set([
+  'gc-meo-may', 'gc-gau-bong', 'gc-cun-con', 'gc-tho-ngoc', 'gc-vit-vang', 'gc-capybara',
+]);
+const STICKER_IDS = new Set([
+  'hi', 'love', 'haha', 'wow', 'sad', 'cry', 'angry', 'shy',
+  'ok', 'yes', 'no', 'think', 'sleep', 'party', 'thanks', 'bye',
+]);
+
+export function stickerAssetPath({ packId, stickerId }) {
+  if (!STICKER_PACKS.has(packId) || !STICKER_IDS.has(stickerId)) return null;
+  return `/social/chat/stickers/${packId}/${stickerId}.webp`;
+}
+
 export function messageTypeForMime(mimeType) {
   const mime = String(mimeType || '').toLowerCase();
   if (mime.startsWith('image/')) return 'IMAGE';
@@ -53,6 +67,10 @@ export function isRedundantAttachmentFilename(msg) {
 export function resolveAttachmentPath(url) {
   const raw = String(url || '').trim();
   if (!raw) return null;
+  // Older image payloads can carry a storage URL without a separate id.
+  // Only extract the UUID. The same authenticated client still fetches the bytes.
+  const legacy = raw.match(/^\/api\/v1\/files\/attachments\/([^/]+)$/);
+  if (legacy && UUID_RE.test(legacy[1])) return `/api/social/v1/chat/attachments/${legacy[1]}`;
   if (raw.startsWith('/api/v1/attachments/')) {
     return raw.replace('/api/v1/attachments/', '/api/social/v1/chat/attachments/').replace(/\/content$/, '');
   }

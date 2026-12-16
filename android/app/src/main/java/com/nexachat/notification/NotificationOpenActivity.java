@@ -4,9 +4,8 @@ import android.content.Intent;
 import android.os.Bundle;
 import androidx.activity.ComponentActivity;
 import androidx.annotation.Nullable;
-import androidx.navigation.NavDeepLinkBuilder;
+import com.nexachat.core.ui.InternalLaunchHandoff;
 import com.nexachat.MainActivity;
-import com.nexachat.R;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Single;
@@ -57,8 +56,12 @@ public final class NotificationOpenActivity extends ComponentActivity {
      * still lands the user in the app; notification links stay silent.
      */
     private void openMainOnStaleShortcut() {
-        startActivity(new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        startActivity(mainIntent());
+    }
+
+    private Intent mainIntent() {
+        return new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     }
 
     @Override
@@ -68,19 +71,9 @@ public final class NotificationOpenActivity extends ComponentActivity {
     }
 
     private void open(NotificationWorkRequest request, boolean isGroup) {
-        Bundle arguments = new Bundle();
-        arguments.putString("conversationId", request.getConversationId());
-        int destination = R.id.chatFragment;
-        if (NotificationWorkRequest.TYPE_REMINDER.equals(request.getType())) {
-            destination = R.id.groupBoardFragment;
-            arguments.putBoolean("isGroup", isGroup);
-        }
-        new NavDeepLinkBuilder(this)
-                .setComponentName(MainActivity.class)
-                .setGraph(R.navigation.nav_main)
-                .setDestination(destination)
-                .setArguments(arguments)
-                .createTaskStackBuilder()
-                .startActivities();
+        var target = new InternalLaunchHandoff.NotificationTarget(request.getConversationId(),
+                request.getSessionEpoch(), NotificationWorkRequest.TYPE_REMINDER.equals(request.getType()), isGroup);
+        startActivity(mainIntent().putExtra(InternalLaunchHandoff.EXTRA_NONCE,
+                InternalLaunchHandoff.prepareNotification(target)));
     }
 }

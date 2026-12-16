@@ -51,6 +51,11 @@ public interface FeedApi {
     @DELETE("api/v1/feed/posts/{id}")
     Call<ResponseBody> deletePost(@Path("id") String postId);
 
+    @GET("api/v1/feed/posts/{id}/reactions/{emoji}")
+    Call<FeedReactionPeopleDto> reactionPeople(
+            @Path("id") String postId, @Path("emoji") String emoji,
+            @Query("limit") int limit, @Query("cursor") @Nullable String cursor);
+
     @PUT("api/v1/feed/posts/{id}/reactions/{emoji}")
     Call<FeedReactionsDto> addReaction(
             @Path("id") String postId, @Path("emoji") String emoji);

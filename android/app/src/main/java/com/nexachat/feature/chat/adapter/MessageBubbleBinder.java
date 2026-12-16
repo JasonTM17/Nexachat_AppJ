@@ -725,15 +725,15 @@ public final class MessageBubbleBinder {
             boolean mine,
             boolean tombstone
     ) {
-        float radius = bubble.getResources().getDimension(R.dimen.corner_xl);
-        float tailRadius = bubble.getResources().getDimension(position == MessageGroupPosition.SINGLE
-                ? R.dimen.corner_md : R.dimen.corner_xs);
+        float radius = bubble.getResources().getDimension(R.dimen.corner_bubble_outer);
+        float joinRadius = bubble.getResources().getDimension(R.dimen.corner_lg);
         boolean tailOnRight = mine != (bubble.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
         boolean[] merged = ChatBubbleRules.bubbleMergedCorners(position, tailOnRight);
         float[] radii = new float[8];
         for (int corner = 0; corner < merged.length; corner++) {
-            radii[corner * 2] = merged[corner] ? tailRadius : radius;
-            radii[corner * 2 + 1] = merged[corner] ? tailRadius : radius;
+            float cornerRadius = merged[corner] ? joinRadius : radius;
+            radii[corner * 2] = cornerRadius;
+            radii[corner * 2 + 1] = cornerRadius;
         }
         GradientDrawable drawable = new GradientDrawable();
         drawable.setShape(GradientDrawable.RECTANGLE);

@@ -111,6 +111,7 @@ import com.nexachat.feature.scheduled.ScheduledMessageText;
 import com.nexachat.feature.scheduled.ScheduledMessageUiState;
 import com.nexachat.feature.scheduled.ScheduledMessagesViewModel;
 import com.nexachat.feature.streak.StreakMilestoneSheet;
+import com.nexachat.feature.streak.StreakReminderSheet;
 import com.nexachat.feature.streak.StreakViewModel;
 import com.nexachat.notification.ForegroundConversationTracker;
 import com.nexachat.summary.SummaryResponse;
@@ -1674,10 +1675,18 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void observeStreak() {
         streakViewModel = new ViewModelProvider(this).get(StreakViewModel.class);
         StreakMilestoneSheet.bind(this, streakViewModel);
+        binding.chatStreakAction.setOnClickListener(ignored ->
+                StreakReminderSheet.showForChat(getChildFragmentManager()));
+        binding.chatStreakAction.setTooltipText(getString(R.string.streak_reminders_title));
         streakViewModel.getConversationStreak().observe(getViewLifecycleOwner(), streak -> {
             if (binding == null) return;
             binding.chatStreakBadge.setStreak(
                     streak == null ? 0 : streak.getCount(), streak != null && streak.isAtRisk());
+            binding.chatStreakAction.setVisibility(binding.chatStreakBadge.getVisibility());
+            if (binding.chatStreakBadge.getVisibility() == View.VISIBLE) {
+                binding.chatStreakAction.setContentDescription(getString(
+                        R.string.streak_reminders_badge_cd, binding.chatStreakBadge.getContentDescription()));
+            }
         });
     }
 

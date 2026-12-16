@@ -32,8 +32,9 @@ export function messageTimeline(lang, messages, offset, el) {
       marker.dateTime = iso;
       marker.setAttribute('aria-label', label);
     }
+    const adjacent = previous > 0 && ms >= previous && ms - previous < 5 * 60_000;
     previous = ms;
-    return { marker, iso, clock, label };
+    return { marker, iso, clock, label, adjacent };
   };
 }
 

@@ -22,6 +22,9 @@ public final class InternalLaunchHandoff {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Object LOCK = new Object();
 
+    public record NotificationTarget(String conversationId, long epoch, boolean reminder, boolean group) {}
+
+    private static NotificationTarget pendingNotification;
     private static byte[] pendingNonce;
     private static String pendingConversationId;
     private static String pendingClipPostId;
@@ -34,11 +37,30 @@ public final class InternalLaunchHandoff {
         byte[] nonce = new byte[NONCE_BYTES];
         RANDOM.nextBytes(nonce);
         synchronized (LOCK) {
+            pendingNotification = null;
             pendingNonce = nonce;
             pendingConversationId = normalize(conversationId);
             pendingClipPostId = normalize(clipPostId);
         }
         return Base64.getUrlEncoder().withoutPadding().encodeToString(nonce);
+    }
+
+    /** The exported host receives only a nonce. All destination data stays in this process. */
+    public static String prepareNotification(NotificationTarget target) {
+        synchronized (LOCK) {
+            String nonce = prepare(null, null);
+            pendingNotification = target;
+            return nonce;
+        }
+    }
+
+    public static NotificationTarget takeNotification(String nonce) {
+        synchronized (LOCK) {
+            if (pendingNotification == null || !consume(nonce, null, null)) return null;
+            NotificationTarget target = pendingNotification;
+            pendingNotification = null;
+            return target;
+        }
     }
 
     /**

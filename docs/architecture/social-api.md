@@ -24,7 +24,7 @@ prefixes:
 | `/api/social/v1/authors/{authorId}` | `/api/v1/feed/authors/{authorId}` | GET block-aware author profile (`userId, displayName, avatarUrl, postCount`) |
 | `/api/social/v1/posts/{postId}/comments` | `/api/v1/feed/posts/{postId}/comments` | GET oldest-first page; POST create |
 | `/api/social/v1/comments/{commentId}` | `/api/v1/feed/comments/{commentId}` | author PATCH edit; author DELETE |
-| `/api/social/v1/posts/{postId}/reactions/{emoji}` | `/api/v1/feed/posts/{postId}/reactions/{emoji}` | PUT/DELETE idempotent reaction |
+| `/api/social/v1/posts/{postId}/reactions/{emoji}` | `/api/v1/feed/posts/{postId}/reactions/{emoji}` | GET visible profiles for this emoji (limit, cursor) · PUT/DELETE idempotent reaction |
 | `/api/social/v1/images` | `/api/v1/feed/images` | authenticated single-part multipart upload |
 | `/api/social/v1/images/{imageId}` | `/api/v1/feed/images/{imageId}` | authorized image bytes |
 | `/api/social/v1/videos` | `/api/v1/feed/videos` | authenticated single-part multipart upload |

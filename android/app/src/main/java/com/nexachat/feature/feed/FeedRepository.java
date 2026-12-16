@@ -182,6 +182,11 @@ public interface FeedRepository {
 
     Completable deletePost(@NonNull String postId);
 
+    record ReactionPeople(@NonNull List<Author> items, @Nullable String nextCursor) {}
+
+    Single<ReactionPeople> reactionPeople(
+            @NonNull String postId, @NonNull String emoji, @Nullable String cursor);
+
     /** Adds or removes the caller's reaction and returns the new tally. */
     Single<List<Reaction>> setReaction(@NonNull String postId, @NonNull String emoji, boolean active);
 

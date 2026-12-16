@@ -39,8 +39,32 @@ public final class ChatSurfacePolishContractTest {
         String body = source.substring(start, end);
         assertTrue("sender-side merge must come from ChatBubbleRules",
                 body.contains("ChatBubbleRules.bubbleMergedCorners(position, tailOnRight)"));
-        assertTrue("corner radii must still honour the dimens",
-                body.contains("R.dimen.corner_xl") && body.contains("R.dimen.corner_xs"));
+        assertTrue("even grouped joins stay rounded",
+                body.contains("R.dimen.corner_bubble_outer") && body.contains("R.dimen.corner_lg"));
+        assertFalse("no square tails on grouped messages", body.contains("R.dimen.corner_xs"));
+        for (String side : new String[]{"incoming", "outgoing"}) {
+            Document doc = parse("src/main/res/drawable/bg_message_bubble_" + side + ".xml");
+            Element corners = (Element) doc.getElementsByTagName("corners").item(0);
+            assertEquals("@dimen/corner_bubble_outer", corners.getAttributeNS(ANDROID, "radius"));
+        }
+    }
+
+    @Test
+    public void streakReminderTargetPreservesCompactBadgeAndBothToolbarLayouts() throws Exception {
+        for (String folder : new String[]{"layout", "layout-land"}) {
+            Document doc = parse("src/main/res/" + folder + "/fragment_chat.xml");
+            Element action = findById(doc, "chatStreakAction");
+            assertNotNull(action);
+            assertEquals("@dimen/min_touch_target", action.getAttributeNS(ANDROID, "minWidth"));
+            assertEquals("@dimen/min_touch_target", action.getAttributeNS(ANDROID, "minHeight"));
+            assertEquals("gone", action.getAttributeNS(ANDROID, "visibility"));
+            assertEquals(action, findById(doc, "chatStreakBadge").getParentNode());
+            assertTrue(findById(doc, "chatToolbarTrailingBarrier")
+                    .getAttributeNS(APP, "constraint_referenced_ids").contains("chatStreakAction"));
+        }
+        String chat = readSource("feature/chat/ChatFragment.java");
+        assertTrue(chat.contains("chatStreakAction.setOnClickListener"));
+        assertTrue(chat.contains("StreakReminderSheet.showForChat"));
     }
 
     @Test
