@@ -145,7 +145,8 @@ public final class PostComposeFragment extends Fragment {
             return;
         }
         if (backCallback != null) {
-            backCallback.setEnabled(viewModel != null && viewModel.hasDraft());
+            backCallback.setEnabled(viewModel != null
+                    && (viewModel.hasDraft() || state.isBusy()));
         }
         binding.composeToolbar.setTitle(
                 state.isEditMode() ? R.string.feed_edit_post_title : R.string.feed_compose_title);
@@ -260,7 +261,20 @@ public final class PostComposeFragment extends Fragment {
     }
 
     private void requestClose() {
-        if (viewModel == null || !viewModel.hasDraft()) {
+        if (viewModel == null) {
+            NavHostFragment.findNavController(this).navigateUp();
+            return;
+        }
+        PostComposeViewModel.UiState state = viewModel.getUiState().getValue();
+        if (state != null && state.isBusy()) {
+            // The create/edit request is already in flight and cannot be
+            // cancelled; leaving now would hide the result and could leave a
+            // post behind unexpectedly. Keep the screen until the request
+            // resolves so the user sees success or the retryable error.
+            snackbar(R.string.feed_compose_busy_wait);
+            return;
+        }
+        if (!viewModel.hasDraft()) {
             NavHostFragment.findNavController(this).navigateUp();
             return;
         }

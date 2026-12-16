@@ -18,6 +18,7 @@
     <string name="feed_compose_discard_body">Your text and attached media will be lost.</string>
     <string name="feed_compose_keep_editing">Keep editing</string>
     <string name="feed_compose_discard">Discard</string>
+    <string name="feed_compose_busy_wait">Posting. Please wait…</string>
     <string name="feed_compose_photo_position">Photo %1$d/%2$d. Tap for the next photo.</string>
     <string name="feed_compose_remove_photo_position">Remove photo %1$d/%2$d</string>
     <string name="feed_video_badge">MP4 Video</string>
