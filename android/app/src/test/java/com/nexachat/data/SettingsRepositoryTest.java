@@ -147,6 +147,27 @@ public final class SettingsRepositoryTest {
     }
 
     @Test
+    public void accentFollowsDevicePreferencesAndPreservesExplicitBubbleChoice() {
+        Map<String, String> store = new HashMap<>();
+        build(store);
+        assertEquals(ChatColor.PLUM, repository.currentAppColor());
+        repository.setAppColor(ChatColor.BLUE);
+        assertEquals("BLUE", store.get("app_color"));
+        assertEquals(ChatColor.BLUE, repository.getChatColor().blockingFirst());
+        repository.setChatColor(ChatColor.AMBER);
+        repository.setAppColor(ChatColor.GREEN);
+        assertEquals(ChatColor.AMBER, repository.getChatColor().blockingFirst());
+        assertEquals(ChatColor.GREEN, repository.currentAppColor());
+    }
+
+    @Test
+    public void accentRestoresAcrossColdStart() {
+        build(new HashMap<>(Map.of("app_color", "SLATE")));
+        assertEquals(ChatColor.SLATE, repository.currentAppColor());
+        assertEquals(ChatColor.SLATE, repository.getChatColor().blockingFirst());
+    }
+
+    @Test
     public void chatColorDefaultsToPlumAndPersistsSelection() {
         Map<String, String> store = new HashMap<>();
         build(store);

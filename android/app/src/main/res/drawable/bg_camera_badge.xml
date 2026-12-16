@@ -6,7 +6,7 @@
         android:right="6dp"
         android:top="6dp">
         <shape android:shape="oval">
-            <solid android:color="@color/brand_fill" />
+            <solid android:color="?attr/nexaAccentFill" />
             <stroke
                 android:width="@dimen/focus_stroke_width"
                 android:color="?attr/colorSurfaceContainer" />

@@ -46,7 +46,7 @@
         android:layout_gravity="bottom|end"
         android:layout_margin="@dimen/space_md"
         android:contentDescription="@string/reminder_add"
-        app:backgroundTint="@color/brand_fill"
+        app:backgroundTint="?attr/nexaAccentFill"
         app:srcCompat="@drawable/ic_add"
         app:tint="@color/brand_on_fill" />
 </FrameLayout>

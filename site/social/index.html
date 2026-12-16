@@ -31,7 +31,9 @@
   <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
+  <script src="/assets/app-color.js"></script>
   <link rel="stylesheet" href="/social/social.css">
+  <link rel="stylesheet" href="/assets/app-color.css">
   <link rel="modulepreload" href="/social/social-account.js">
   <link rel="modulepreload" href="/social/social-ask.js">
   <link rel="modulepreload" href="/social/social-auth.js">
@@ -165,6 +167,43 @@
                 <span class="theme-toggle-text" id="theme-toggle-label" data-i18n="themeLight">Sáng</span>
               </button>
             </div>
+            <fieldset class="app-colors" id="app-colors">
+              <legend class="settings-row-label" data-i18n="appColor">Màu chủ đạo</legend>
+              <div class="app-color-grid">
+                <label class="app-color" data-swatch="plum">
+                  <input type="radio" name="app-color" value="plum" checked>
+                  <span data-i18n="appColorPlum">Mận</span>
+                </label>
+                <label class="app-color" data-swatch="indigo">
+                  <input type="radio" name="app-color" value="indigo">
+                  <span data-i18n="appColorIndigo">Chàm</span>
+                </label>
+                <label class="app-color" data-swatch="blue">
+                  <input type="radio" name="app-color" value="blue">
+                  <span data-i18n="appColorBlue">Xanh dương</span>
+                </label>
+                <label class="app-color" data-swatch="teal">
+                  <input type="radio" name="app-color" value="teal">
+                  <span data-i18n="appColorTeal">Xanh ngọc</span>
+                </label>
+                <label class="app-color" data-swatch="green">
+                  <input type="radio" name="app-color" value="green">
+                  <span data-i18n="appColorGreen">Xanh lá</span>
+                </label>
+                <label class="app-color" data-swatch="amber">
+                  <input type="radio" name="app-color" value="amber">
+                  <span data-i18n="appColorAmber">Cam</span>
+                </label>
+                <label class="app-color" data-swatch="rose">
+                  <input type="radio" name="app-color" value="rose">
+                  <span data-i18n="appColorRose">Hồng</span>
+                </label>
+                <label class="app-color" data-swatch="slate">
+                  <input type="radio" name="app-color" value="slate">
+                  <span data-i18n="appColorSlate">Xám xanh</span>
+                </label>
+              </div>
+            </fieldset>
             <section class="settings-android" aria-labelledby="companion-title">
               <h2 id="companion-title" data-account-i18n="companionTitle">NexaChat Android</h2>
               <div class="companion-actions">

@@ -60,6 +60,7 @@ public final class SettingsRepository implements AutoCloseable {
 
     private static final String PREFS = "nexachat_settings";
     private static final String KEY_THEME = "theme_mode";
+    private static final String KEY_APP_COLOR = "app_color";
     private static final String KEY_CHAT_COLOR = "chat_color";
     private static final String KEY_AMOLED_BLACK = "amoled_black";
     private static final String KEY_NOTIFICATION_PROMPT_AT = "notification_permission_prompted_at";
@@ -88,6 +89,7 @@ public final class SettingsRepository implements AutoCloseable {
     private final SharedPreferences prefs;
     private final BehaviorProcessor<ThemeMode> mutableThemeMode;
     private final Flowable<ThemeMode> themeMode;
+    private final BehaviorProcessor<ChatColor> mutableAppColor;
     private final BehaviorProcessor<ChatColor> mutableChatColor;
     private final Flowable<ChatColor> chatColor;
     private final BehaviorProcessor<Boolean> mutableAmoledBlack;
@@ -132,8 +134,10 @@ public final class SettingsRepository implements AutoCloseable {
         this.mutableThemeMode = BehaviorProcessor.createDefault(
                 ThemeMode.fromName(prefs.getString(KEY_THEME, null)));
         this.themeMode = mutableThemeMode.hide().distinctUntilChanged();
+        this.mutableAppColor = BehaviorProcessor.createDefault(
+                ChatColor.fromName(prefs.getString(KEY_APP_COLOR, null)));
         this.mutableChatColor = BehaviorProcessor.createDefault(
-                ChatColor.fromName(prefs.getString(KEY_CHAT_COLOR, null)));
+                ChatColor.fromName(prefs.getString(KEY_CHAT_COLOR, currentAppColor().name())));
         this.chatColor = mutableChatColor.hide().distinctUntilChanged();
         this.mutableAmoledBlack = BehaviorProcessor.createDefault(
                 prefs.getBoolean(KEY_AMOLED_BLACK, false));
@@ -230,6 +234,22 @@ public final class SettingsRepository implements AutoCloseable {
     public ThemeMode currentThemeMode() {
         ThemeMode value = mutableThemeMode.getValue();
         return value == null ? ThemeMode.SYSTEM : value;
+    }
+
+    @NonNull
+    public ChatColor currentAppColor() {
+        ChatColor value = mutableAppColor.getValue();
+        return value == null ? ChatColor.PLUM : value;
+    }
+
+    public Flowable<ChatColor> getAppColor() {
+        return mutableAppColor.hide().distinctUntilChanged();
+    }
+
+    public void setAppColor(@NonNull ChatColor color) {
+        prefs.edit().putString(KEY_APP_COLOR, color.name()).apply();
+        if (prefs.getString(KEY_CHAT_COLOR, null) == null) mutableChatColor.onNext(color);
+        mutableAppColor.onNext(color);
     }
 
     @NonNull

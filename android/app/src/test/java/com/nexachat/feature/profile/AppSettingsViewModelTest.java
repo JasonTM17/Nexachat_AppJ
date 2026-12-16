@@ -66,8 +66,22 @@ public final class AppSettingsViewModelTest {
         verify(repository).setAmoledBlack(true);
     }
 
+    @Test
+    public void appColorIsSeededBeforeFirstLayoutAndChangesIndependently() {
+        SettingsRepository repository = mockSettingsRepository();
+        when(repository.currentAppColor()).thenReturn(ChatColor.BLUE);
+        when(repository.getAppColor()).thenReturn(BehaviorProcessor.createDefault(ChatColor.BLUE));
+        var settings = new AppSettingsViewModel(repository);
+        assertEquals(ChatColor.BLUE, settings.getAppColor().getValue());
+        settings.setAppColor(ChatColor.TEAL);
+        verify(repository).setAppColor(ChatColor.TEAL);
+        assertEquals(ChatColor.PLUM, settings.getChatColor().getValue());
+    }
+
     private static SettingsRepository mockSettingsRepository() {
         SettingsRepository repository = mock(SettingsRepository.class);
+        when(repository.currentAppColor()).thenReturn(ChatColor.PLUM);
+        when(repository.getAppColor()).thenReturn(BehaviorProcessor.createDefault(ChatColor.PLUM));
         when(repository.getThemeMode())
                 .thenReturn(BehaviorProcessor.createDefault(ThemeMode.SYSTEM));
         when(repository.getChatColor())

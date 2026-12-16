@@ -8,6 +8,8 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [1.2.74] - 2026-12-16
 
+- Added eight per-device color presets in web Settings and Android Profile.
+  They adapt to light and dark modes and preserve custom chat colors.
 - Web and Android warn locally about possible scams and exposed credentials or
   identity details. V68 adds a separate high-risk list for administrators.
   New signals expose only the risk category and a random reference by default.

@@ -35,6 +35,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.network.dto.UserDto;
+import com.nexachat.core.ui.AppPalette;
 import com.nexachat.data.ChatColor;
 import com.nexachat.data.ThemeMode;
 import com.nexachat.databinding.FragmentProfileBinding;
@@ -207,6 +208,12 @@ public final class ProfileFragment extends Fragment {
             }
         });
         binding.amoledBlackRow.setOnClickListener(v -> binding.amoledBlackSwitch.toggle());
+        binding.appColorRow.setTitle(getString(R.string.settings_app_color));
+        binding.appColorRow.setLeadingIcon(R.drawable.ic_palette);
+        binding.appColorRow.setOnClickListener(v -> showAppColorDialog());
+        settingsViewModel.getAppColor().observe(getViewLifecycleOwner(), color -> {
+            if (color != null) binding.appColorRow.setTrailingValue(getString(AppPalette.label(color)));
+        });
         binding.chatColorRow.setTitle(getString(R.string.settings_chat_color));
         binding.chatColorRow.setLeadingIcon(R.drawable.ic_palette);
         binding.chatColorRow.setShowChevron(false);
@@ -772,6 +779,24 @@ public final class ProfileFragment extends Fragment {
             ViewCompat.setStateDescription(
                     cell, checked ? getString(R.string.forward_selected) : null);
         }
+    }
+
+    private void showAppColorDialog() {
+        ChatColor[] colors = ChatColor.values();
+        ChatColor current = settingsViewModel.getAppColor().getValue();
+        CharSequence[] labels = new CharSequence[colors.length];
+        boolean night = (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        for (ChatColor color : colors) {
+            labels[color.ordinal()] = AppPalette.preview(color, getString(AppPalette.label(color)), night);
+        }
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.settings_app_color)
+                .setSingleChoiceItems(labels, current == null ? 0 : current.ordinal(), (dialog, which) -> {
+                    dialog.dismiss();
+                    if (current != colors[which]) settingsViewModel.setAppColor(colors[which]);
+                })
+                .setNegativeButton(R.string.action_cancel, null).show());
     }
 
     private void showThemeDialog() {

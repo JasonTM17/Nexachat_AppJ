@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.NexaChat.Views" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="nexaAccentFill">@color/brand_fill</item>
+        <item name="nexaAccentPressed">@color/brand_pressed</item>
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorOnPrimary">@color/colorOnPrimary</item>
         <item name="colorPrimaryContainer">@color/colorPrimaryContainer</item>

@@ -198,6 +198,6 @@
         android:layout_margin="@dimen/space_md"
         android:contentDescription="@string/feed_compose_title"
         android:src="@drawable/ic_edit_compose"
-        app:backgroundTint="@color/stitch_fab_fill"
+        app:backgroundTint="?attr/nexaAccentFill"
         app:tint="@color/brand_on_fill" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

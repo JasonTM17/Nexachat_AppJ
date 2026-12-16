@@ -16,6 +16,7 @@ public final class AppSettingsViewModel extends ViewModel {
 
     private final SettingsRepository settingsRepository;
     private final MutableLiveData<ThemeMode> themeMode = new MutableLiveData<>(ThemeMode.SYSTEM);
+    private final MutableLiveData<ChatColor> appColor;
     private final MutableLiveData<ChatColor> chatColor = new MutableLiveData<>(ChatColor.PLUM);
     /**
      * Seeded synchronously: a FALSE placeholder would reach the host's
@@ -28,6 +29,8 @@ public final class AppSettingsViewModel extends ViewModel {
     @Inject
     public AppSettingsViewModel(SettingsRepository settingsRepository) {
         this.settingsRepository = settingsRepository;
+        this.appColor = new MutableLiveData<>(settingsRepository.currentAppColor());
+        disposables.add(settingsRepository.getAppColor().subscribe(appColor::postValue, ignored -> { }));
         this.amoledBlack = new MutableLiveData<>(settingsRepository.isAmoledBlack());
         disposables.add(
                 settingsRepository.getThemeMode()
@@ -46,6 +49,14 @@ public final class AppSettingsViewModel extends ViewModel {
 
     public void setThemeMode(ThemeMode mode) {
         settingsRepository.setThemeMode(mode);
+    }
+
+    public LiveData<ChatColor> getAppColor() {
+        return appColor;
+    }
+
+    public void setAppColor(ChatColor color) {
+        settingsRepository.setAppColor(color);
     }
 
     public LiveData<ChatColor> getChatColor() {
