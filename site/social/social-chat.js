@@ -197,6 +197,7 @@ export function initSocialChat({
     mergeMessageIntoList, applyDeletedMessage, applyReactionUpdate,
     handleChatError, acknowledgeRead, notifyUnreadCount, refreshInbox, renderMessages,
     reorderInbox() {
+      archive.sync();
       state.conversations = sortConversations(state.conversations);
       notifyUnreadCount();
       renderInbox();

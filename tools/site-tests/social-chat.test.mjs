@@ -4475,6 +4475,30 @@ test('UX-polish: context-aware Ask AI suggestions, floating options/reactions, a
   env.chat.clear();
 });
 
+test('archive changes from a second device update the action on resume without replacing messages', async (t) => {
+  let archived = false;
+  const changes = [];
+  const { chat, get } = await openMessengerFixture({
+    syncChatDelta: async () => ({ deltas: [{ conversationId: 'alice', archived }] }),
+    setConversationArchived: async (id, value) => { changes.push([id, value]); },
+  });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const row = get('chat-messages-list').querySelector('.chat-msg-options');
+  const button = get('chat-archive-btn');
+  assert.equal(button.dataset.archived, 'false');
+  chat.setForeground(false);
+  archived = true;
+  chat.setForeground(true);
+  await flush();
+  assert.equal(button.dataset.archived, 'true');
+  assert.equal(button.title, 'Unarchive');
+  assert.ok(row && row === get('chat-messages-list').querySelector('.chat-msg-options'));
+  button.click();
+  await flush();
+  assert.deepEqual(changes, [['alice', false]]);
+});
+
 test('stable return keeps inbox rows, message menu, reading position and draft across unchanged tabs', async (t) => {
   const { chat, get } = await openMessengerFixture({
     syncChatDelta: async () => ({ deltas: [{ conversationId: 'alice', pinned: false, archived: false, muted: false }] }),
