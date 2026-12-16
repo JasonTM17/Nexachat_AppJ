@@ -71,15 +71,16 @@ public final class MessageNotifications {
     }
 
     public boolean isEnabled() {
-        ensureChannel();
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false;
+        Context localized = localized();
+        ensureChannel(localized);
+        if (!NotificationManagerCompat.from(localized).areNotificationsEnabled()) return false;
         if (Build.VERSION.SDK_INT >= 33
-                && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                && ContextCompat.checkSelfPermission(localized, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            NotificationManager manager = localized.getSystemService(NotificationManager.class);
             NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(activeChannelId());
             return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
         }
@@ -102,12 +103,13 @@ public final class MessageNotifications {
 
     private boolean postConversationNotification(
             @NonNull NotificationWorkRequest request, @Nullable String appendedSelfReply) {
+        Context localized = localized();
         int notificationId = notificationId(request.getRecipientId(), request.getConversationId());
         ConversationEntity conversation = conversationDao == null
                 ? null : conversationDao.byIdSync(request.getConversationId());
         List<MessageEntity> recentTurns = loadRecentTurns(request);
 
-        String title = resolveConversationTitle(conversation);
+        String title = resolveConversationTitle(localized, conversation);
         boolean isGroup = isGroupConversation(conversation);
         String avatarUrl = resolveConversationAvatar(conversation);
         IconCompat peerIcon = shortcuts != null
@@ -119,9 +121,10 @@ public final class MessageNotifications {
                         avatarUrl,
                         isGroup)
                 : IconCompat.createWithResource(
-                        context, isGroup ? R.drawable.ic_people : R.drawable.ic_person_outline);
+                        localized, isGroup ? R.drawable.ic_people : R.drawable.ic_person_outline);
 
         Notification notification = buildMessageNotification(
+                localized,
                 request,
                 conversation,
                 recentTurns,
@@ -131,7 +134,7 @@ public final class MessageNotifications {
                 Build.VERSION.SDK_INT,
                 HardeningFlags.bubblesEnabled());
         try {
-            NotificationManagerCompat.from(context).notify(notificationId, notification);
+            NotificationManagerCompat.from(localized).notify(notificationId, notification);
             return true;
         } catch (SecurityException permissionRevoked) {
             return false;
@@ -164,7 +167,23 @@ public final class MessageNotifications {
             @Nullable String appendedSelfReply,
             int sdkInt,
             boolean bubblesFlagEnabled) {
-        String conversationTitle = resolveConversationTitle(conversation);
+        return buildMessageNotification(
+                localized(), request, conversation, chronologicalTurns, bubbleIcon,
+                notificationId, appendedSelfReply, sdkInt, bubblesFlagEnabled);
+    }
+
+    @NonNull
+    private Notification buildMessageNotification(
+            @NonNull Context context,
+            @NonNull NotificationWorkRequest request,
+            @Nullable ConversationEntity conversation,
+            @NonNull List<MessageEntity> chronologicalTurns,
+            @NonNull IconCompat bubbleIcon,
+            int notificationId,
+            @Nullable String appendedSelfReply,
+            int sdkInt,
+            boolean bubblesFlagEnabled) {
+        String conversationTitle = resolveConversationTitle(context, conversation);
         boolean isGroup = isGroupConversation(conversation);
         String channelId = activeChannelId();
 
@@ -190,7 +209,7 @@ public final class MessageNotifications {
             for (MessageEntity turn : chronologicalTurns) {
                 boolean mine = request.getRecipientId().equals(turn.getSenderId());
                 Person author = mine ? mePerson : senderPerson(turn, conversationTitle, isGroup, bubbleIcon);
-                style.addMessage(formatSnippet(turn), Math.max(0L, turn.getCreatedAt()), author);
+                style.addMessage(formatSnippet(context, turn), Math.max(0L, turn.getCreatedAt()), author);
             }
         }
         if (appendedSelfReply != null && !appendedSelfReply.isBlank()) {
@@ -275,7 +294,8 @@ public final class MessageNotifications {
                 : conversation.getOtherUserAvatar();
     }
 
-    private String resolveConversationTitle(@Nullable ConversationEntity conversation) {
+    private String resolveConversationTitle(
+            @NonNull Context context, @Nullable ConversationEntity conversation) {
         if (conversation == null) {
             return context.getString(R.string.message_notification_title);
         }
@@ -288,7 +308,8 @@ public final class MessageNotifications {
                 : display;
     }
 
-    private CharSequence formatSnippet(@NonNull MessageEntity message) {
+    private CharSequence formatSnippet(
+            @NonNull Context context, @NonNull MessageEntity message) {
         if (message.isEncrypted() && message.isDecryptFailed()) {
             return context.getString(R.string.notification_snippet_encrypted);
         }
@@ -384,7 +405,7 @@ public final class MessageNotifications {
         return result == 0 ? 1 : result;
     }
 
-    private void ensureChannel() {
+    private void ensureChannel(@NonNull Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -429,5 +450,10 @@ public final class MessageNotifications {
         if (legacy != null) {
             manager.deleteNotificationChannel(LEGACY_CHANNEL_ID);
         }
+    }
+
+    @NonNull
+    private Context localized() {
+        return NotificationChannelLabels.localizedContext(context);
     }
 }

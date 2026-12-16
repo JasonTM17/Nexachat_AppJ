@@ -35,40 +35,41 @@ public final class SocialActivityNotifications {
             @NonNull String notificationIdKey,
             @Nullable String kind,
             @Nullable String actorName) {
-        ensureChannel();
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+        Context localized = localized();
+        ensureChannel(localized);
+        if (!NotificationManagerCompat.from(localized).areNotificationsEnabled()) {
             return false;
         }
         if (Build.VERSION.SDK_INT >= 33
-                && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                && ContextCompat.checkSelfPermission(localized, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
         String safeActor = (actorName == null || actorName.isBlank()) ? "NexaChat" : actorName.trim();
         String body;
         if ("POST_REACTION".equals(kind)) {
-            body = context.getString(R.string.activity_post_reaction_default, safeActor);
+            body = localized.getString(R.string.activity_post_reaction_default, safeActor);
         } else if ("POST_COMMENT".equals(kind)) {
-            body = context.getString(R.string.activity_post_comment_default, safeActor);
+            body = localized.getString(R.string.activity_post_comment_default, safeActor);
         } else if ("NOTE_REPLY".equals(kind)) {
-            body = context.getString(R.string.activity_note_reply_default, safeActor);
+            body = localized.getString(R.string.activity_note_reply_default, safeActor);
         } else if ("FRIEND_REQUEST".equals(kind)) {
-            body = context.getString(R.string.activity_friend_request, safeActor);
+            body = localized.getString(R.string.activity_friend_request, safeActor);
         } else if ("FRIEND_ACCEPTED".equals(kind)) {
-            body = context.getString(R.string.activity_friend_accepted, safeActor);
+            body = localized.getString(R.string.activity_friend_accepted, safeActor);
         } else if ("CONTACT_ADDED".equals(kind)) {
-            body = context.getString(R.string.activity_contact_added, safeActor);
+            body = localized.getString(R.string.activity_contact_added, safeActor);
         } else {
-            body = context.getString(R.string.activity_push_body_generic, safeActor);
+            body = localized.getString(R.string.activity_push_body_generic, safeActor);
         }
         int id = MessageNotifications.stableId("activity:" + notificationIdKey);
-        Intent intent = new Intent(context, MainActivity.class)
+        Intent intent = new Intent(localized, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pending = PendingIntent.getActivity(
-                context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                localized, id, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(localized, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notifications)
-                .setContentTitle(context.getString(R.string.activity_push_title))
+                .setContentTitle(localized.getString(R.string.activity_push_title))
                 .setContentText(body)
                 .setCategory(NotificationCompat.CATEGORY_SOCIAL)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -76,7 +77,7 @@ public final class SocialActivityNotifications {
                 .setAutoCancel(true)
                 .setContentIntent(pending);
         try {
-            NotificationManagerCompat.from(context).notify(id, builder.build());
+            NotificationManagerCompat.from(localized).notify(id, builder.build());
             return true;
         } catch (SecurityException ignored) {
             return false;
@@ -105,7 +106,7 @@ public final class SocialActivityNotifications {
         }
     }
 
-    private void ensureChannel() {
+    private void ensureChannel(@NonNull Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
@@ -114,5 +115,10 @@ public final class SocialActivityNotifications {
                 context.getString(R.string.activity_notification_channel),
                 NotificationManager.IMPORTANCE_DEFAULT);
         manager.createNotificationChannel(channel);
+    }
+
+    @NonNull
+    private Context localized() {
+        return NotificationChannelLabels.localizedContext(context);
     }
 }
