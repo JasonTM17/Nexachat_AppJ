@@ -1,6 +1,7 @@
 import { SocialSessionError } from './social-client.js';
 
 const batchSize = 24;
+const snapshotLifetime = 30_000;
 const labels = {
   vi: {
     nav: 'Lối tắt', aside: 'Ghi chú và bạn bè', profile: 'Xem hồ sơ', more: 'Xem thêm', mine: 'Bài viết của tôi',
@@ -28,6 +29,9 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   const search = get('search');
   if (!rail || !get('people') || !search) return null;
   let viewer;
+  let onFeed = false;
+  let snapshot;
+  let expiry;
   let copy = labels.vi;
   let generation = 0;
   let loading = false;
@@ -105,10 +109,36 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     count.textContent = count.hidden ? '' : String(people.length);
   }
 
-  // The existing 30-second notification timer drives updates. Invalidate in-flight
-  // snapshots on account changes, tab suspension and membership changes.
+  function forget() {
+    clearTimeout(expiry);
+    snapshot = null;
+  }
+
+  function showSnapshot() {
+    online.people = snapshot.online;
+    offline.people = snapshot.offline;
+    badge('incoming', snapshot.incoming);
+    state = '';
+  }
+
+  // Restore only this session's last server result while config and presence reload.
+  function resume() {
+    if (!onFeed || doc.hidden || !snapshot || state !== 'pending') return;
+    const remaining = snapshot.until - Date.now();
+    if (remaining <= 0) return forget();
+    showSnapshot();
+    render();
+    clearTimeout(expiry);
+    expiry = setTimeout(() => {
+      forget();
+      clearRows();
+    }, remaining);
+  }
+
+  // The existing 30-second notification timer drives updates.
   async function refresh(force = false) {
-    if (!viewer || doc.hidden || (loading && !force)) return;
+    if (force) forget();
+    if (!onFeed || doc.hidden || (loading && !force)) return;
     const token = ++generation;
     loading = true;
     try {
@@ -121,13 +151,18 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
         seen.add(person.userId);
         return true;
       };
-      online.people = data.online.filter(unique);
-      // Only an explicit server snapshot can distinguish offline from hidden presence.
-      offline.people = Array.isArray(data.offline) ? data.offline.filter(unique) : null;
-      badge('incoming', data.incomingCount);
-      state = '';
+      forget();
+      snapshot = {
+        online: data.online.filter(unique),
+        // Hidden presence is never inferred to be offline.
+        offline: Array.isArray(data.offline) ? data.offline.filter(unique) : null,
+        incoming: data.incomingCount,
+        until: Date.now() + snapshotLifetime,
+      };
+      showSnapshot();
     } catch (error) {
       if (token !== generation) return;
+      forget();
       if (error instanceof SocialSessionError) {
         expireSession();
         return;
@@ -143,9 +178,20 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     }
   }
 
+  function membershipChanged() {
+    clearRows();
+    void refresh(true);
+  }
+
   function pause() {
     generation++;
+    clearTimeout(expiry);
+    if (snapshot) expiry = setTimeout(forget, Math.max(0, snapshot.until - Date.now()));
     loading = false;
+    clearRows();
+  }
+
+  function clearRows() {
     for (const section of groups) section.people = [];
     state = 'pending';
     badge('incoming', 0);
@@ -157,16 +203,22 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     get('avatar').replaceChildren(...(person && viewer ? [avatar(person)] : []));
   }
 
-  function setViewer(person) {
+  function setViewer(person, visible = true) {
     const id = person?.id || person?.userId || null;
-    if (viewer === id) return;
+    const show = Boolean(id && visible);
+    if (viewer === id && show === onFeed) return;
+    if (viewer !== id) forget();
     viewer = id;
-    get('nav').hidden = rail.hidden = !viewer;
+    onFeed = show;
+    get('nav').hidden = rail.hidden = !show;
     for (const section of groups) section.limit = batchSize;
     search.value = '';
     pause();
-    showProfile(person);
-    if (viewer) void refresh();
+    showProfile(show ? person : null);
+    if (show) {
+      resume();
+      void refresh();
+    }
   }
 
   function translate(lang) {
@@ -204,7 +256,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   }
   get('retry').addEventListener('click', () => void refresh(true));
   return {
-    translate, refresh, pause, setViewer, profile: showProfile, people: () => groups.flatMap(section => section.people || []),
+    translate, refresh, membershipChanged, pause, resume, setViewer, profile: showProfile, people: () => groups.flatMap(section => section.people || []),
     unread: count => badge('unread', count),
     mine: on => get('mine').setAttribute('aria-pressed', String(on)),
   };

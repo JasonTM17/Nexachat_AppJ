@@ -78,9 +78,8 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
     get('hint').textContent = copy.hints[tab];
     filters.replaceChildren();
     list.replaceChildren();
-    if (!data) return;
     for (const key of Object.keys(actions)) {
-      const count = data[key].length;
+      const count = data?.[key].length || 0;
       const filter = button(copy[key] + (key === 'incoming' && count ? ' (' + count + ')' : ''), 'chat-filter-tab', () => {
         if (busy) return;
         tab = key;
@@ -88,11 +87,13 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
         render();
         filters.querySelector('.is-active')?.focus();
       });
+      filter.disabled = !data;
       filter.classList.toggle('is-active', tab === key);
       filter.setAttribute('aria-pressed', String(tab === key));
       filter.dataset.tab = key;
       filters.append(filter);
     }
+    if (!data) return;
     const people = data[tab];
     if (!people.length) list.append(el('p', 'subtle', copy.empty[tab]));
     const first = people.find(person => person.userId === highlightId);
