@@ -52,7 +52,14 @@ public final class RagContextBuilder {
     static ContextResult buildProviderContext(List<ScoredMessage> ranked, List<RagMessage> recentMessages,
                                               RagMessageIndex index, RagProperties.Retrieval config,
                                               Instant admittedFrom) {
-        return build(ranked, recentMessages, index, config, admittedFrom, Format.PER_MESSAGE);
+        return buildProviderContext(ranked, recentMessages, index, config, admittedFrom,
+                config.getMaxContextChars());
+    }
+
+    static ContextResult buildProviderContext(List<ScoredMessage> ranked, List<RagMessage> recentMessages,
+                                              RagMessageIndex index, RagProperties.Retrieval config,
+                                              Instant admittedFrom, int maxContextChars) {
+        return build(ranked, recentMessages, index, config, admittedFrom, Format.PER_MESSAGE, maxContextChars);
     }
 
     static ContextResult buildSpeakerContext(List<ScoredMessage> ranked, List<RagMessage> recentMessages,
@@ -63,6 +70,13 @@ public final class RagContextBuilder {
     private static ContextResult build(List<ScoredMessage> ranked, List<RagMessage> recentMessages,
                                        RagMessageIndex index, RagProperties.Retrieval config,
                                        Instant admittedFrom, Format format) {
+        return build(ranked, recentMessages, index, config, admittedFrom, format,
+                config.getMaxContextChars());
+    }
+
+    private static ContextResult build(List<ScoredMessage> ranked, List<RagMessage> recentMessages,
+                                       RagMessageIndex index, RagProperties.Retrieval config,
+                                       Instant admittedFrom, Format format, int maxContextChars) {
         if (ranked == null || ranked.isEmpty()) {
             return new ContextResult(List.of(), 0, Map.of());
         }
@@ -78,7 +92,7 @@ public final class RagContextBuilder {
         Set<UUID> contextIds = new LinkedHashSet<>();
         Set<UUID> rankedIds = new LinkedHashSet<>();
         int radius = Math.max(0, config.getNeighborRadius());
-        int budget = Math.max(1, config.getMaxContextChars());
+        int budget = Math.max(1, maxContextChars);
         int estimatedChars = 0;
 
         // Gather candidates per rank cluster first so lower-ranked older messages cannot

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -116,20 +117,66 @@ class RagQueryExpansionRetrievalTest {
     }
 
     @Test
-    void expansionNeverReceivesTermsFromRewrittenHistory() {
+    void rewrittenHistoryDoesNotInvokeQueryExpansion() {
         properties.getRetrieval().setMaxContextChars(300);
         for (int i = 0; i < 20; i++) {
             add(i + 1, FILLERS[i % FILLERS.length]);
         }
-        AtomicReference<String> sent = new AtomicReference<>();
+        AtomicBoolean called = new AtomicBoolean();
         RagQueryExpansion expander = (uid, question, language, target, deadline) -> {
-            sent.set(question);
+            called.set(true);
             return Optional.empty();
         };
         retrieval(expander).retrieveForProvider(conversationId, userId, "Where is it? prior-answer",
                 SummaryLanguage.EN, null, AskDeadline.start(30_000), false, "Where is it?");
 
-        assertThat(sent.get()).isEqualTo("Where is it?");
+        assertThat(called.get()).isFalse();
+    }
+
+    @Test
+    void broadAggregationUsesTheLargerBudgetAndSkipsExpansion() {
+        properties.getRetrieval().setMaxContextChars(300);
+        properties.getRetrieval().setBroadMaxContextChars(10_000);
+        properties.getRetrieval().setVectorCandidateLimit(0);
+        RagMessage early = add(1, "Chốt lịch họp dự án Sao Biển lúc 14 giờ 30 thứ Sáu.");
+        for (int i = 0; i < 40; i++) {
+            add(2 + i, FILLERS[i % FILLERS.length] + " Ghi chú " + i + ".");
+        }
+        AtomicBoolean called = new AtomicBoolean();
+        RagQueryExpansion expander = (uid, question, language, target, deadline) -> {
+            called.set(true);
+            return Optional.of(new RagQueryExpansion.Expansion("tóm tắt", List.of("tóm tắt")));
+        };
+
+        RetrievalResult result = retrieval(expander).retrieveForProvider(
+                conversationId, userId, "Tóm tắt cuộc trò chuyện.", SummaryLanguage.VI,
+                null, AskDeadline.start(30_000), true);
+
+        assertThat(called.get()).isFalse();
+        assertThat(result.messages()).containsKey(early.id());
+        assertThat(result.context()).anySatisfy(item -> assertThat(item.text()).contains("14 giờ 30"));
+        assertThat(result.inputChars()).isGreaterThan(1_000);
+    }
+
+    @Test
+    void expandedRetrievalUsesEnoughTermsForKeywordsPastTheNormalLimit() {
+        properties.getRetrieval().setMaxContextChars(300);
+        properties.getRetrieval().setVectorCandidateLimit(0);
+        RagMessage lodging = add(1, "Cả nhóm sẽ nghỉ tại homestay Mây Xanh trên đường Trần Phú.");
+        for (int i = 0; i < 40; i++) {
+            add(2 + i, FILLERS[i % FILLERS.length] + " Ghi chú " + i + ".");
+        }
+        RagQueryExpansion expander = (uid, question, language, target, deadline) ->
+                Optional.of(new RagQueryExpansion.Expansion("Mọi người ngủ ở đâu?",
+                        List.of("ngủ", "chỗ ngủ", "nơi ngủ", "phòng ngủ", "khách sạn", "nhà nghỉ",
+                                "chỗ ở", "lưu trú")));
+
+        RetrievalResult result = retrieval(expander).retrieveForProvider(
+                conversationId, userId, "Mọi người ngủ ở đâu?", SummaryLanguage.VI,
+                null, AskDeadline.start(30_000));
+
+        assertThat(result.messages()).containsKey(lodging.id());
+        assertThat(result.context()).anySatisfy(item -> assertThat(item.text()).contains("homestay"));
     }
 
     private RagMessage add(long seq, String content) {

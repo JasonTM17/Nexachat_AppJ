@@ -245,14 +245,17 @@ public class RagRetrievalService {
                 conversationId, config.getMaxCandidateMessages(), admittedFrom);
         SummaryLanguage conversationLanguage = providerConversationLanguage(recent);
         boolean crossLanguage = conversationLanguage != null && conversationLanguage != language;
-        int budget = Math.max(1, config.getMaxContextChars());
+        int budget = broadAggregation
+                ? Math.max(1, Math.max(config.getMaxContextChars(), config.getBroadMaxContextChars()))
+                : Math.max(1, config.getMaxContextChars());
+        boolean followUpRewrite = currentQuestion != null && !question.equals(currentQuestion);
         boolean longConversation = recent.stream()
                 .mapToLong(message -> codePoints(message.content())).sum() > budget;
         String retrievalQuestion = question;
         SummaryLanguage retrievalLanguage = language;
         boolean expansionTried = false;
         boolean expansionApplied = false;
-        if (queryExpansion != null && longConversation) {
+        if (queryExpansion != null && longConversation && !broadAggregation && !followUpRewrite) {
             expansionTried = true;
             RagQueryExpansion.Expansion expansion = expandQuery(
                     userId, currentQuestion, language, conversationLanguage, deadline);
@@ -262,15 +265,18 @@ public class RagRetrievalService {
                 expansionApplied = true;
             }
         }
+        int termLimit = expansionApplied
+                ? Math.max(config.getLexicalTermLimit(), 16)
+                : config.getLexicalTermLimit();
         RetrievalResult open = retrieve(conversationId, userId, retrievalQuestion, retrievalLanguage, true,
-                admittedFrom, false, deadline);
+                admittedFrom, false, deadline, null, termLimit);
         if (open.isEmpty() && recent.isEmpty()) {
             return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
         }
         boolean prefilterApplies = !broadAggregation && !expansionApplied
                 && (conversationLanguage == null || conversationLanguage == language);
         if (prefilterApplies && !providerPrefilterAdmits(question, language, recent, open)
-                && queryExpansion != null && !expansionTried) {
+                && queryExpansion != null && !expansionTried && !followUpRewrite) {
             expansionTried = true;
             RagQueryExpansion.Expansion expansion = expandQuery(
                     userId, currentQuestion, language, conversationLanguage, deadline);
@@ -281,7 +287,7 @@ public class RagRetrievalService {
                 // The first pass already had the per-ask external embedding allowance.
                 // Re-rank the expanded terms with the local provider only.
                 open = retrieve(conversationId, userId, retrievalQuestion, retrievalLanguage, false,
-                        admittedFrom, false, deadline);
+                        admittedFrom, false, deadline, null, Math.max(config.getLexicalTermLimit(), 16));
                 if (open.isEmpty() && recent.isEmpty()) {
                     return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
                 }
@@ -355,7 +361,7 @@ public class RagRetrievalService {
             }
         }
         RagContextBuilder.ContextResult contextResult = RagContextBuilder.buildProviderContext(
-                primaries, unionRecent, index, config, admittedFrom);
+                primaries, unionRecent, index, config, admittedFrom, budget);
         return new RetrievalResult(primaries, open.topMessage() != null ? open.topMessage()
                 : unionRecent.isEmpty() ? null : unionRecent.get(unionRecent.size() - 1),
                 contextResult.context(), open.bestScore(), contextResult.inputChars(),
@@ -450,12 +456,19 @@ public class RagRetrievalService {
     private RetrievalResult retrieve(
             UUID conversationId, UUID userId, String question, SummaryLanguage language, boolean consented,
             Instant admittedFrom, boolean requireAnswerEvidence, AskDeadline deadline, UUID senderId) {
+        return retrieve(conversationId, userId, question, language, consented, admittedFrom,
+                requireAnswerEvidence, deadline, senderId, properties.getRetrieval().getLexicalTermLimit());
+    }
+
+    private RetrievalResult retrieve(
+            UUID conversationId, UUID userId, String question, SummaryLanguage language, boolean consented,
+            Instant admittedFrom, boolean requireAnswerEvidence, AskDeadline deadline, UUID senderId,
+            int lexicalTermLimit) {
         check(deadline);
         RagProperties.Retrieval config = properties.getRetrieval();
         List<RagMessage> recent = senderId == null
                 ? index.recentMessages(conversationId, config.getMaxCandidateMessages(), admittedFrom)
                 : index.recentMessagesBySpeaker(conversationId, senderId, config.getMaxCandidateMessages(), admittedFrom);
-        int lexicalTermLimit = config.getLexicalTermLimit();
         List<String> terms = requireAnswerEvidence
                 ? RagQuestionTerms.answerTerms(question, language, lexicalTermLimit, senderId != null)
                 : RagQuestionTerms.extract(question, language, lexicalTermLimit);

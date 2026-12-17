@@ -141,6 +141,7 @@ public class RagProperties {
         private int vectorCandidateLimit = 200;
         private int neighborRadius = 2;
         private int maxContextChars = 3_000;
+        private int broadMaxContextChars = 12_000;
         private int mmrLimit = 12;
         private double mmrLambda = 0.72;
         private int rrfK = 60;
@@ -197,6 +198,14 @@ public class RagProperties {
 
         public void setMaxContextChars(int maxContextChars) {
             this.maxContextChars = maxContextChars;
+        }
+
+        public int getBroadMaxContextChars() {
+            return broadMaxContextChars;
+        }
+
+        public void setBroadMaxContextChars(int broadMaxContextChars) {
+            this.broadMaxContextChars = broadMaxContextChars;
         }
 
         public int getMmrLimit() {
