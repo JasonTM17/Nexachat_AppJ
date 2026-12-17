@@ -131,11 +131,6 @@ public class RagQueryExpansionService implements RagQueryExpansion {
             stats.recordQueryExpansionFailure();
             return Optional.empty();
         }
-        LlmClient.TargetConfig primaryTarget = capped(primary, deadline);
-        LlmClient.TargetConfig fallbackTarget = fallback == null ? null : capped(fallback, deadline);
-        if (primaryTarget == null) {
-            return Optional.empty();
-        }
         boolean permitAcquired = false;
         LlmBulkhead.Permit permit = null;
         try {
@@ -146,6 +141,15 @@ public class RagQueryExpansionService implements RagQueryExpansion {
             if (deadline != null) {
                 deadline.check();
             }
+            long remaining = deadline == null ? MAX_EXPANSION_TIMEOUT_MS
+                    : Math.min(MAX_EXPANSION_TIMEOUT_MS, deadline.remainingMs() - 1_000L);
+            if (remaining < MIN_REMAINING_MS - 1_000L) {
+                return Optional.empty();
+            }
+            // Each target owns a separate retry clock. Share one expansion budget.
+            int targetMs = (int) (fallback == null ? remaining : remaining / 2);
+            LlmClient.TargetConfig primaryTarget = capped(primary, targetMs);
+            LlmClient.TargetConfig fallbackTarget = fallback == null ? null : capped(fallback, targetMs);
             String targetName = targetLanguage == SummaryLanguage.VI ? "Vietnamese" : "English";
             String system = SYSTEM_PROMPT.formatted(targetName);
             String user = objectMapper.writeValueAsString(java.util.Map.of(
@@ -158,13 +162,13 @@ public class RagQueryExpansionService implements RagQueryExpansion {
             };
             LlmClient.LlmCallResult result = llmClient.completeTextWithFallback(
                     system, user, primaryTarget, fallbackTarget, outboundAllowed);
+            if (tokenBudget != null) {
+                tokenBudget.recordUsage(userId, result.promptTokens(), result.completionTokens());
+            }
             Optional<Expansion> expansion = parse(result.content());
             if (expansion.isEmpty()) {
                 stats.recordQueryExpansionFailure();
                 return Optional.empty();
-            }
-            if (tokenBudget != null) {
-                tokenBudget.recordUsage(userId, result.promptTokens(), result.completionTokens());
             }
             stats.recordQueryExpansionCall();
             return expansion;
@@ -178,18 +182,10 @@ public class RagQueryExpansionService implements RagQueryExpansion {
         }
     }
 
-    private static LlmClient.TargetConfig capped(
-            LlmClient.TargetConfig target, AskDeadline deadline) {
-        long limit = MAX_EXPANSION_TIMEOUT_MS;
-        if (deadline != null) {
-            limit = Math.min(limit, Math.max(0, deadline.remainingMs() - 1_000L));
-        }
-        if (limit < 500L) {
-            return null;
-        }
+    private static LlmClient.TargetConfig capped(LlmClient.TargetConfig target, int limit) {
         return new LlmClient.TargetConfig(
                 target.endpoint(), target.apiKey(), target.model(),
-                (int) Math.min(target.timeoutMs(), limit),
+                Math.min(target.timeoutMs(), limit),
                 Math.min(target.maxOutputTokens(), MAX_OUTPUT_TOKENS),
                 target.tier());
     }

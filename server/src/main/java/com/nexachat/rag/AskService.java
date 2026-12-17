@@ -613,7 +613,7 @@ public class AskService {
         check(deadline);
         RetrievalResult retrieval = retrievalService.retrieveForProvider(
                 conversationId, userId, retrievalQuestion, language, admittedFrom, deadline,
-                isBroadAggregationQuestion(question));
+                isBroadAggregationQuestion(question), question);
         if (retrievedChunks != null && retrievedChunks.length > 0 && retrieval.context() != null) {
             retrievedChunks[0] += retrieval.context().size();
         }

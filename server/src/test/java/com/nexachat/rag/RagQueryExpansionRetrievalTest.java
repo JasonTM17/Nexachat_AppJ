@@ -11,6 +11,11 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 class RagQueryExpansionRetrievalTest {
 
@@ -93,6 +98,38 @@ class RagQueryExpansionRetrievalTest {
         assertThat(target.get()).isEqualTo(SummaryLanguage.VI);
         assertThat(expanded.messages()).containsKey(lodging.id());
         assertThat(expanded.context()).anySatisfy(item -> assertThat(item.text()).contains("Homestay"));
+    }
+
+    @Test
+    void prefilterRescueCannotSpendASecondExternalEmbeddingAllowance() {
+        add(1, "Homestay Mây Xanh có 4 phòng.");
+        add(2, "Chuyến đi khởi hành lúc 6 giờ sáng.");
+        RagEmbeddingService observed = spy(embeddings);
+        RagQueryExpansion expansion = (uid, question, language, target, deadline) ->
+                Optional.of(new RagQueryExpansion.Expansion("Chỗ nghỉ", List.of("homestay")));
+        var service = new RagRetrievalService(index, observed, properties, null, null, expansion);
+        service.retrieveForProvider(conversationId, userId, "Chỗ ngủ của nhóm ở đâu?",
+                SummaryLanguage.VI, null, AskDeadline.start(30_000));
+
+        verify(observed).embedForRetrieval(eq(userId), any(), any(), anyInt(), eq(true), any());
+        verify(observed).embedForRetrieval(eq(userId), any(), any(), anyInt(), eq(false), any());
+    }
+
+    @Test
+    void expansionNeverReceivesTermsFromRewrittenHistory() {
+        properties.getRetrieval().setMaxContextChars(300);
+        for (int i = 0; i < 20; i++) {
+            add(i + 1, FILLERS[i % FILLERS.length]);
+        }
+        AtomicReference<String> sent = new AtomicReference<>();
+        RagQueryExpansion expander = (uid, question, language, target, deadline) -> {
+            sent.set(question);
+            return Optional.empty();
+        };
+        retrieval(expander).retrieveForProvider(conversationId, userId, "Where is it? prior-answer",
+                SummaryLanguage.EN, null, AskDeadline.start(30_000), false, "Where is it?");
+
+        assertThat(sent.get()).isEqualTo("Where is it?");
     }
 
     private RagMessage add(long seq, String content) {

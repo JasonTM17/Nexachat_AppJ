@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.FakeOpenAiServer;
 import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.summary.llm.AiTokenBudgetTracker;
 import com.nexachat.summary.llm.LlmClient;
 import com.nexachat.summary.llm.LlmFallbackProperties;
 import com.nexachat.summary.llm.LlmProperties;
@@ -17,6 +18,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class RagQueryExpansionServiceTest {
@@ -101,6 +103,33 @@ class RagQueryExpansionServiceTest {
                 SummaryLanguage.VI, AskDeadline.start(30_000))).isEmpty();
         assertThat(stats.snapshot().queryExpansionCalls()).isZero();
         assertThat(stats.snapshot().queryExpansionFailures()).isEqualTo(1);
+    }
+
+    @Test
+    void countsBilledTokensEvenWhenExpansionIsMalformed() throws Exception {
+        AiTokenBudgetTracker budget = mock(AiTokenBudgetTracker.class);
+        RagQueryExpansionService tracked = new RagQueryExpansionService(
+                client, consentRepository, new Redactor(), new ObjectMapper(), new RagProperties(), stats,
+                null, budget);
+        primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200, """
+                {"choices":[{"message":{"content":"not json"}}],
+                 "usage":{"prompt_tokens":34,"completion_tokens":7}}
+                """));
+
+        assertThat(tracked.expand(userId, "Which room?", SummaryLanguage.EN,
+                SummaryLanguage.VI, AskDeadline.start(30_000))).isEmpty();
+        verify(budget).recordUsage(userId, 34, 7);
+        assertThat(stats.snapshot().queryExpansionFailures()).isEqualTo(1);
+    }
+
+    @Test
+    void preservesTheOriginalQuestionWhenTheExpansionFillsTheLimit() {
+        String question = "Which room is reserved for the team?";
+        var expansion = new RagQueryExpansion.Expansion("x".repeat(400),
+                java.util.Collections.nCopies(8, "y".repeat(80)));
+        assertThat(expansion.retrievalText(question)).hasSizeLessThanOrEqualTo(800).endsWith(question);
+        String rewritten = question + " " + "x".repeat(798 - question.length()) + "😀tail";
+        assertThat(expansion.retrievalText(rewritten)).isEqualTo(rewritten.substring(0, 799));
     }
 
     @Test

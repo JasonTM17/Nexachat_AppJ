@@ -9,8 +9,8 @@ import java.util.UUID;
 /**
  * Optional retrieval-side query expansion. A model translates/paraphrases the question and
  * proposes likely in-conversation keywords; the result is used only to broaden lexical
- * retrieval. The original question is always appended so the expansion can only add
- * recall and never removes the terms the caller already searched with.
+ * retrieval. The original question takes priority over generated terms within
+ * the character budget.
  */
 @FunctionalInterface
 interface RagQueryExpansion {
@@ -29,11 +29,22 @@ interface RagQueryExpansion {
             for (String keyword : keywords) {
                 append(text, keyword);
             }
-            append(text, originalQuestion);
-            if (text.length() > 800) {
-                return text.substring(0, 800);
-            }
+            String original = originalQuestion == null ? "" : originalQuestion.strip();
+            int room = Math.max(0, 800 - original.length() - 1);
+            truncate(text, room);
+            append(text, original);
+            // A rewritten question can include long history terms after the user's input.
+            truncate(text, 800);
             return text.toString().strip();
+        }
+
+        private static void truncate(StringBuilder text, int limit) {
+            if (text.length() > limit) {
+                if (limit > 0 && Character.isHighSurrogate(text.charAt(limit - 1))) {
+                    limit--;
+                }
+                text.setLength(limit);
+            }
         }
 
         private static void append(StringBuilder target, String value) {

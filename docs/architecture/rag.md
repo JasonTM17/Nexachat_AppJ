@@ -186,8 +186,10 @@ server may ask the same consented LLM tier for a retrieval-only query expansion
 before answering. `RagQueryExpansionService` receives only the redacted
 question and target language; it returns a translation/paraphrase plus 4–8
 in-conversation keywords (capped at 400 output tokens / 8 s, behind the shared
-outbound bulkhead and daily token budget). The original question is appended
-so retrieval recall can only grow. The expansion never enters the answer
+outbound bulkhead and daily token budget). Only the current question is sent
+for expansion, excluding terms from earlier turns. Generated terms are trimmed
+first to preserve the original question. A second retrieval pass uses local
+embeddings only. Reported token usage counts even for malformed expansions. The expansion never enters the answer
 prompt, is skipped without consent or when the deadline is short, and any
 provider/parse failure silently falls back to the ordinary retrieval path.
 Accepted and failed expansions are counted as `queryExpansionCalls` /

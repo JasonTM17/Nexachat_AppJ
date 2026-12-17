@@ -231,6 +231,15 @@ public class RagRetrievalService {
     public RetrievalResult retrieveForProvider(
             UUID conversationId, UUID userId, String question, SummaryLanguage language,
             Instant admittedFrom, AskDeadline deadline, boolean broadAggregation) {
+        return retrieveForProvider(conversationId, userId, question, language, admittedFrom,
+                deadline, broadAggregation, question);
+    }
+
+    // Only the current question may go to the expansion model. The retrieval query
+    // can include terms from prior turns whose receipts may no longer be valid.
+    RetrievalResult retrieveForProvider(
+            UUID conversationId, UUID userId, String question, SummaryLanguage language,
+            Instant admittedFrom, AskDeadline deadline, boolean broadAggregation, String currentQuestion) {
         RagProperties.Retrieval config = properties.getRetrieval();
         List<RagMessage> recent = index.recentMessages(
                 conversationId, config.getMaxCandidateMessages(), admittedFrom);
@@ -246,7 +255,7 @@ public class RagRetrievalService {
         if (queryExpansion != null && longConversation) {
             expansionTried = true;
             RagQueryExpansion.Expansion expansion = expandQuery(
-                    userId, question, language, conversationLanguage, deadline);
+                    userId, currentQuestion, language, conversationLanguage, deadline);
             if (expansion != null) {
                 retrievalQuestion = expansion.retrievalText(question);
                 retrievalLanguage = conversationLanguage != null ? conversationLanguage : language;
@@ -264,12 +273,14 @@ public class RagRetrievalService {
                 && queryExpansion != null && !expansionTried) {
             expansionTried = true;
             RagQueryExpansion.Expansion expansion = expandQuery(
-                    userId, question, language, conversationLanguage, deadline);
+                    userId, currentQuestion, language, conversationLanguage, deadline);
             if (expansion != null) {
                 retrievalQuestion = expansion.retrievalText(question);
                 retrievalLanguage = conversationLanguage != null ? conversationLanguage : language;
                 expansionApplied = true;
-                open = retrieve(conversationId, userId, retrievalQuestion, retrievalLanguage, true,
+                // The first pass already had the per-ask external embedding allowance.
+                // Re-rank the expanded terms with the local provider only.
+                open = retrieve(conversationId, userId, retrievalQuestion, retrievalLanguage, false,
                         admittedFrom, false, deadline);
                 if (open.isEmpty() && recent.isEmpty()) {
                     return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
