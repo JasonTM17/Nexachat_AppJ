@@ -206,6 +206,11 @@ plaintext. Server logs mask `content` fields regardless.
 - The server does not independently verify Ed25519 signatures; tests cover
   client verification. Existing v1 conversations cannot upgrade in place if
   they already contain `E2EE_V1` rows — start a new direct chat for v2.
+- Once a conversation is v2, every active member device must keep a signing
+  key. Registering a v1-only device (or one without a signing key) later makes
+  v2 sends fail closed (`E2EE_STALE_DEVICES` / `E2EE_KEYSET_INVALID`) until that
+  device is updated or removed. QR payloads remain reserved/v1-only; v2 uses
+  the `NC1` safety code over the `/2` transcript.
 - No encrypted media: attachments, voice, and polls are refused while E2EE is
   on.
 - No history for devices added later; no key backup.
