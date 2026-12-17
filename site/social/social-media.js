@@ -56,3 +56,24 @@ export function videoUuid(url) {
   }
   return decodeURIComponent(path.slice('/videos/'.length));
 }
+
+// A tiny still fills unused space around portrait or landscape clips. Never duplicate
+// playback, retain a frame after source changes, or send pixels off the device.
+export function addVideoBackdrop(video) {
+  const clear = () => video.parentElement?.querySelector('.video-backdrop')?.remove();
+  video.addEventListener('emptied', clear);
+  video.addEventListener('loadeddata', () => {
+    clear();
+    if (!video.isConnected || !video.videoWidth || !video.videoHeight) return;
+    const canvas = video.ownerDocument.createElement('canvas');
+    canvas.className = 'video-backdrop';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.width = 40;
+    canvas.height = 40;
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) return;
+    context.drawImage(video, 0, 0, 40, 40);
+    video.before(canvas);
+  });
+  return clear;
+}

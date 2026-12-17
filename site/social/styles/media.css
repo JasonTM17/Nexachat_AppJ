@@ -54,6 +54,12 @@
 }
 
 .shorts-comments-drawer {
+  color-scheme: dark;
+  --muted: #d3c6d0;
+  --ink: #f5eff3;
+  --danger: #ffb4ab;
+  --input-bg: #211d24;
+  --surface-high: #383337;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -131,6 +137,7 @@
 }
 
 .shorts-comment-meta strong {
+  overflow-wrap: anywhere;
   font-size: 0.8125rem;
   color: #f5eff3;
 }
@@ -172,12 +179,19 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 47.99rem) {
+@media (width < 48rem), (height < 30rem), (orientation: portrait) {
+  .shorts-dialog[data-comments-open="true"] :is(.shorts-actions, .shorts-meta, .shorts-progress-bar) {
+    visibility: hidden;
+  }
+
   .shorts-comments-drawer {
     position: fixed;
     inset-inline: 0;
     inset-block-end: 0;
     z-index: 20;
+    inline-size: min(100%, 36rem);
+    margin-inline: auto;
+    overflow-y: auto;
     min-block-size: min(44dvh, 21rem);
     max-block-size: 64dvh;
     background: #18161d;

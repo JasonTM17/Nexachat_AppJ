@@ -62,6 +62,7 @@ const TEXT = {
     uploading: 'Đang tải lên…',
     uploadFailed: 'Không tải được tệp lên. Thử lại khi bạn sẵn sàng.',
     loadVideo: 'Tải video',
+    moreCaption: 'Xem thêm', lessCaption: 'Thu gọn',
     videoLoading: 'Đang tải video…',
     videoUnavailable: 'Không tải được video.',
     videoPlaybackFailed: 'Chưa phát được video này. Hãy thử lại.',
@@ -92,6 +93,7 @@ const TEXT = {
     commentsError: 'Không tải được bình luận.',
     retry: 'Thử lại',
     sessionExpired: 'Phiên đã hết hạn. Đăng nhập lại để tiếp tục.',
+    like: 'Thích', liked: 'Đã thích',
     comments: '{count} bình luận',
     commentsOne: '1 bình luận',
     commentsZero: 'Bình luận',
@@ -283,6 +285,7 @@ const TEXT = {
     uploading: 'Uploading…',
     uploadFailed: 'Could not upload the file. Try again when ready.',
     loadVideo: 'Load video',
+    moreCaption: 'Show more', lessCaption: 'Show less',
     videoLoading: 'Loading video…',
     videoUnavailable: 'Could not load the video.',
     videoPlaybackFailed: 'Could not play this video. Try again.',
@@ -313,6 +316,7 @@ const TEXT = {
     commentsError: 'Could not load comments.',
     retry: 'Retry',
     sessionExpired: 'The session expired. Sign in again to continue.',
+    like: 'Like', liked: 'Liked',
     comments: '{count} comments',
     commentsOne: '1 comment',
     commentsZero: 'Comments',
@@ -1406,6 +1410,7 @@ function visiblePostsStatusKey() {
 function reconcileFeed() {
   if (!account) {
     media.resetImageObserver();
+    media.resetVideos();
     els.feedList.replaceChildren();
     els.loadMoreButton.hidden = true;
     return;
@@ -1424,6 +1429,7 @@ function reconcileFeed() {
     if (!wantedIds.has(id)) {
       dismissReactions(env.document, node);
       media.cancelPendingImage(node.querySelector('.post-image-wrap'));
+      media.forgetVideo(node.querySelector('.post-video-wrap'));
       node.remove();
       existingById.delete(id);
     }
@@ -1594,10 +1600,36 @@ function createPostCard(post) {
   return article;
 }
 
+// Keep the clip near its author. Only shorten text if we can measure overflow.
+function syncVideoCaption(wrap, body, post) {
+  let toggle = wrap.querySelector('.post-caption-toggle');
+  if (!toggle) {
+    toggle = el('button', 'post-caption-toggle');
+    toggle.type = 'button';
+    toggle.hidden = true;
+    body.id = 'video-caption-' + post.id;
+    toggle.setAttribute('aria-controls', body.id);
+    toggle.setAttribute('aria-expanded', 'false');
+    body.dataset.collapsed = 'true';
+    toggle.addEventListener('click', () => {
+      const expanding = body.dataset.collapsed === 'true';
+      body.dataset.collapsed = String(!expanding);
+      toggle.setAttribute('aria-expanded', String(expanding));
+      toggle.textContent = t(expanding ? 'lessCaption' : 'moreCaption');
+      if (!expanding) toggle.scrollIntoView({ block: 'nearest' });
+    });
+    wrap.append(toggle);
+    new ResizeObserver(() => {
+      toggle.hidden = body.dataset.collapsed === 'true' && body.scrollHeight <= body.clientHeight + 1;
+    }).observe(body);
+  }
+  toggle.textContent = t(body.dataset.collapsed === 'true' ? 'moreCaption' : 'lessCaption');
+}
+
 function syncLike(button, post) {
   const mine = post.reactions?.find(r => r.mine);
   const emoji = mine?.emoji || '👍';
-  const label = reactionName(emoji, lang);
+  const label = emoji === '👍' ? t(mine ? 'liked' : 'like') : reactionName(emoji, lang);
   const pressed = String(Boolean(mine));
   if (button.dataset.emoji === emoji && button.getAttribute('aria-label') === label
       && button.getAttribute('aria-pressed') === pressed) return;
@@ -1605,8 +1637,7 @@ function syncLike(button, post) {
   button.setAttribute('aria-pressed', pressed);
   button.setAttribute('aria-label', label);
   const icon = emoji === '👍' ? createSvgIcon(
-    'M9 21h9a2 2 0 0 0 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2a2 2 0 0 0-2-2h-6.31l.95-4.57a1.5 1.5 0 0 0-.41-1.38L14.17 1 7.58 7.59A2 2 0 0 0 7 9v10a2 2 0 0 0 2 2zM1 9h4v12H1z'
-      + (mine ? '' : 'M9 9l4.34-4.34L12 10h9v2l-3 7H9z')) : el('span', 'post-like-emoji', emoji);
+    'M7 10H3v11h4zm0 0 5-8c2 0 3 1.5 2.5 4L14 9h5a2 2 0 0 1 2 2.5l-1.8 7.8A2.2 2.2 0 0 1 17 21H7Z') : el('span', 'post-like-emoji', emoji);
   button.replaceChildren();
   if (icon) {
     icon.setAttribute('aria-hidden', 'true');
@@ -1670,13 +1701,12 @@ function syncPostCard(article, post) {
     }
   } else if (post.body) {
     let bodyP = bodyWrap.querySelector('.post-body');
-    if (!bodyP) {
-      bodyP = el('p', 'post-body');
+    const preview = Boolean(post.video) && typeof ResizeObserver === 'function';
+    if (!bodyP || bodyP.textContent !== post.body || preview !== Boolean(bodyP.dataset.collapsed)) {
+      bodyP = el('p', 'post-body', post.body);
       bodyWrap.replaceChildren(bodyP);
     }
-    if (bodyP.textContent !== post.body) {
-      bodyP.textContent = post.body;
-    }
+    if (preview) syncVideoCaption(bodyWrap, bodyP, post);
   } else {
     bodyWrap.replaceChildren();
   }
@@ -1727,7 +1757,7 @@ function syncPostActions(actions, article, post) {
     const actionRow = el('div', 'post-actions-row');
     commentBtn = actionButton('');
     commentBtn.dataset.action = 'comments';
-    const commentIcon = createSvgIcon('M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z');
+    const commentIcon = createSvgIcon('M3 4h18v13H8l-5 4V4Z');
     if (commentIcon) {
       commentBtn.append(commentIcon, el('span', 'action-pill-label', comments.label(post)));
     } else {
@@ -1737,7 +1767,7 @@ function syncPostActions(actions, article, post) {
 
     copyBtn = actionButton('');
     copyBtn.dataset.action = 'copy';
-    const copyIcon = createSvgIcon('M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z');
+    const copyIcon = createSvgIcon('M9 3h12v14H9zM5 7H3v14h13v-1');
     if (copyIcon) {
       copyBtn.append(copyIcon, el('span', 'action-pill-label', t('copy')));
     } else {
@@ -1794,6 +1824,7 @@ function syncPostActions(actions, article, post) {
     }
   }
 
+  article._like.disabled = editingPosts.has(post.id);
   syncLike(article._like, post);
   const commentText = comments.label(post);
   const commentLblSpan = commentBtn.querySelector?.('.action-pill-label');
@@ -2610,11 +2641,14 @@ export function initSocialApp(overrides = {}) {
     window: env.window,
     client,
     openOriginal: (postId) => void openShortVideoPost(postId),
-    beforeOpen: () => env.document.querySelectorAll('video').forEach((video) => {
-      if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
-        video.pause?.();
-      }
-    }),
+    beforeOpen: () => {
+      media.suspendPlayback();
+      env.document.querySelectorAll('video').forEach((video) => {
+        if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
+          video.pause?.();
+        }
+      });
+    },
     reactionWrites: reactions.writes,
     onReactionsChanged: reactions.sync,
     onCommentsChanged: comments.onCommentsChanged,

@@ -76,7 +76,24 @@ function position(tray, anchor, host, pane, point, alignStart) {
   tray.classList.toggle('below', !placeAbove);
 }
 
-export function bindReactionTray({
+export function bindReactionTray({ quickLike, ...options }) {
+  const main = bindAnchor(options);
+  if (!quickLike) return main;
+  // The button and content share one document picker. A hold consumes the
+  // synthetic click, while a short tap uses the same write as the thumbs-up.
+  const quick = bindAnchor({ ...options, anchor: quickLike, trigger: quickLike });
+  quickLike.addEventListener('click', () => {
+    if (quickLike.disabled || (options.enabled && !options.enabled())) return;
+    quick.close();
+    options.choose('👍');
+  });
+  return {
+    close() { main.close(); quick.close(); },
+    describe() { main.describe(); quick.describe(); },
+  };
+}
+
+function bindAnchor({
   doc, anchor, host, pane, language, reactions, choose, enabled = () => true, onOpen, trigger,
 }) {
   const session = sessionFor(doc);
@@ -219,7 +236,7 @@ export function bindReactionTray({
       && !control.classList.contains('chat-image-trigger');
   }
   trigger?.addEventListener('focus', () => {
-    if (!restoring && trigger.matches(':focus-visible')) open({}, trigger);
+    if (!restoring && trigger.matches?.(':focus-visible')) open({}, trigger);
   });
   trigger?.addEventListener('blur', event => {
     if (origin === trigger && event.relatedTarget && !owns(event.relatedTarget)) close();
@@ -239,6 +256,8 @@ export function bindReactionTray({
     if (event.button !== 0 || event.isPrimary === false || event.pointerType === 'mouse' || ignored(event)) return;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY };
     schedule(() => {
+      // A blocked picker (e.g. text selection) must never turn a hold into a tap.
+      if (fromTrigger(event) && press) suppressClick = true;
       open(event);
       if (press && tray) {
         press.held = true;

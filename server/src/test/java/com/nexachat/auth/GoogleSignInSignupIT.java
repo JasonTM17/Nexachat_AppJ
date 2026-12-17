@@ -80,6 +80,9 @@ class GoogleSignInSignupIT extends SecurityITBase {
                         Map.of("idToken", tokenForNewSubject(againNonce), "nonce", againNonce))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.newAccount").doesNotExist());
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT registration FROM account_login_events WHERE method = 'GOOGLE' ORDER BY occurred_at",
+                Boolean.class)).containsExactly(true, false);
     }
 
     @Test

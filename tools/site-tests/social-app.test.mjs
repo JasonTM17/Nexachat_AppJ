@@ -840,6 +840,8 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   const card2 = h.doc.getElementById(`post-${otherPostId}`);
   assert.ok(card1 && card2);
   const like = card1.querySelector('[data-action="like"]');
+  assert.equal(like.getAttribute('aria-pressed'), 'false');
+  assert.equal(like.querySelector('.action-pill-label').textContent, 'Like');
   assert.equal(card1.querySelector('.post-actions-row').firstElementChild, like);
   assert.equal(like.getAttribute('aria-label'), 'Like');
   assert.equal(like.getAttribute('aria-keyshortcuts'), 'ArrowDown');
