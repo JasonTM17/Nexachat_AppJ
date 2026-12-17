@@ -12,6 +12,7 @@ import androidx.annotation.Nullable;
 /** Lets brief clip details wrap and gives longer details their own scroll area. */
 public final class ShortVideoDetailsView extends ScrollView {
     private int heightLimit;
+    private boolean expanded;
 
     public ShortVideoDetailsView(@NonNull Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
@@ -19,6 +20,12 @@ public final class ShortVideoDetailsView extends ScrollView {
 
     void setHeightLimit(int heightLimit) {
         this.heightLimit = heightLimit;
+        requestLayout();
+    }
+
+    void setCaptionExpanded(boolean expanded) {
+        this.expanded = expanded;
+        scrollTo(0, 0);
         requestLayout();
     }
 
@@ -39,9 +46,15 @@ public final class ShortVideoDetailsView extends ScrollView {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int mode = MeasureSpec.getMode(heightMeasureSpec);
-        if (heightLimit > 0 && mode != MeasureSpec.EXACTLY) {
-            int size = mode == MeasureSpec.UNSPECIFIED ? heightLimit
-                    : Math.min(heightLimit, MeasureSpec.getSize(heightMeasureSpec));
+        int limit = heightLimit;
+        if (expanded && limit > 0) {
+            int viewport = Math.round(getResources().getConfiguration().screenHeightDp
+                    * getResources().getDisplayMetrics().density);
+            limit = Math.max(limit, viewport / 3);
+        }
+        if (limit > 0 && mode != MeasureSpec.EXACTLY) {
+            int size = mode == MeasureSpec.UNSPECIFIED ? limit
+                    : Math.min(limit, MeasureSpec.getSize(heightMeasureSpec));
             heightMeasureSpec = MeasureSpec.makeMeasureSpec(size, MeasureSpec.AT_MOST);
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
