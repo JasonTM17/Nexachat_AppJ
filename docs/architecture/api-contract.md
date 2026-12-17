@@ -84,6 +84,7 @@ Android client can consume the API but no dedicated screen is merged into
 | Group info & call session signaling | V70 | Shipped — Web and Android group-info settings plus group-call join/poll/signal/leave (Android `GroupCallActivity` hosts the shared signaling screen; no ringing, invite events, host controls or call history) | `GroupInfoIT`, `CallFlowIT`, `GroupCallRateLimitIT`, `CallGroupExclusionIT`, `AuthorizationRouteMatrixIT`, `MembershipGuardMatrixIT`, Android `ChatCallRouterTest`, site-tests `group-call.test.mjs` |
 | Account sign-in audit trail | V71 | Shipped — ADMIN-only login history and shared-IP checks | `AdminLoginAuditIT`, `AccountDeletionScrubIT` |
 | Directional user follows & profile connections | V72 | Web + server; Android partial — Web ships follow/unfollow, followers/following lists, the following feed/Shorts filter and `USER_FOLLOWED` alerts. Android has no follow/unfollow, followers/following or `following=true` API/UI; it only renders `USER_FOLLOWED` activity alerts and the author profile sheet (whose "Add Friend" calls `POST /contacts`) | `FollowFlowIT`, `FollowServiceTest`, `AccountDeletionScrubIT` |
+| Coalesced Social Activity notifications and stale-target cleanup | V74 | n/a (server-side) — existing Android and Web Activity Center consumes the same API; no new client control | `ActivityAndNotesMediaIT`, `FollowServiceTest`, `NotesFlowIT` |
 
 ## Migration history
 
@@ -161,6 +162,9 @@ Android client can consume the API but no dedicated screen is merged into
 | V70 | `V70__group_info_and_call_sessions.sql` | Adds group info settings and call session records. |
 | V71 | `V71__account_login_events.sql` | Adds `account_login_events` sign-in audit table and indexes. |
 | V72 | `V72__user_follows.sql` | Adds directional `user_follows` edges, indexes, and `USER_FOLLOWED` in `activity_notifications`. |
+| V73 | `V73__e2ee_v2_signing.sql` | Adds per-device Ed25519 signing keys, `conversations.e2ee_version` (`1` or `2`), and the `E2EE_V2` ciphertext constraints. |
+| V74 | `V74__activity_coalesce_and_cleanup.sql` | Preserves existing rows. Partial unique indexes coalesce future activity without overwriting superseded history. |
+| V75 | `V75__presigned_upload_replay.sql` | Adds nullable unique upload IDs to chat and feed media. Each finalization attempt uses a fresh storage key. |
 
 ## Operational notes
 
@@ -349,14 +353,14 @@ These keys are Spring properties; override them with the matching
 | `E2EE_DEVICE_CONFLICT` | 409 | Device id reused with a different key/owner, or the id was revoked |
 | `E2EE_DEVICE_LIMIT` | 409 | User already has 10 active devices |
 | `E2EE_UNSUPPORTED_CONVERSATION` | 409 | E2EE state read/toggle attempted on a non-DIRECT conversation |
-| `E2EE_PEER_NOT_READY` | 409 | Enabling E2EE while some member has no active device |
+| `E2EE_PEER_NOT_READY` | 409 | Enabling E2EE, or a new encrypted send, while any current member has zero active E2EE devices; the send is refused before persistence or push |
 | `E2EE_V1_ACTIVATION_DISABLED` | 409 | New E2EE activation while the experimental rollout flag is off — only false→true; reads and disabling stay allowed |
 | `SCHEDULED_LIMIT` | 409 | Sender already has 50 PENDING scheduled messages in the conversation (`details.limit = 50`) |
 | `SCHEDULED_INVALID` | 409 | Scheduled-message `clientMessageId` replayed after the row reached a terminal state (`details.status`) |
 | `DISPATCHING` | 409 | Scheduled message cannot be canceled — a dispatch claim is in flight or the row already terminated (`details.status`) |
-| `E2EE_REQUIRED` | 409 | Send to an `e2ee_enabled` conversation without an `encryption` scheme (`E2EE_V1` for version 1, `E2EE_V2` for version 2) |
+| `E2EE_REQUIRED` | 409 | Plaintext write refused in an `e2ee_enabled` conversation: a send without `encryption` (`E2EE_V1` for version 1, `E2EE_V2` for version 2), or create/update of a reminder or scheduled message |
 | `E2EE_NOT_ENABLED` | 409 | `encryption` sent to a conversation that is not `e2ee_enabled` |
-| `E2EE_STALE_DEVICES` | 409 | An envelope targets a revoked, unknown, or non-member device — client refetches `GET /conversations/{id}/e2ee` and retries |
+| `E2EE_STALE_DEVICES` | 409 | The envelope set differs from the active devices of all current members (missing, extra, revoked or unknown deviceId), or a v2 send lacks signing keys — client refetches `GET /conversations/{id}/e2ee` and retries |
 | `E2EE_MEDIA_UNSUPPORTED` | 409 | Non-TEXT message in an `e2ee_enabled` conversation |
 | `E2EE_EDIT_UNSUPPORTED` | 409 | Edit attempted on an encrypted message |
 | `E2EE_AI_UNAVAILABLE` | 409 | Summary/ask/translate invoked on an `e2ee_enabled` conversation |
@@ -386,10 +390,15 @@ These keys are Spring properties; override them with the matching
   `nexachat.security.max-json-body-bytes` (default 1 MiB) before
   authentication. Multipart uploads are exempt and use the 25 MB multipart
   ceiling; an over-size upload is `413 FILE_TOO_LARGE`.
-- `429 RATE_LIMITED` carries `details.retryAfterSeconds` and mirrors it into the
-  `Retry-After` header. Buckets are per user when authenticated, otherwise per
-  client IP. Friend cooldown/capacity refusals and group-call rate-limit or
-  mailbox-full refusals follow the same shape.
+- `429 RATE_LIMITED` buckets are per user when authenticated, otherwise per
+  client IP. Rate-limit refusals that return a retry hint carry
+  `details.retryAfterSeconds` and mirror it into the `Retry-After` header —
+  Friend cooldown/capacity, group-call rate-limit and mailbox-full, reminder
+  creation, login-audit and report limits, for example. Some capacity refusals
+  (admin message-monitor limits, admin alert-reveal limits, live-location
+  start/update, pending-upload and unattached-media ceilings) return
+  `429 RATE_LIMITED` without `details.retryAfterSeconds` or `Retry-After`; a
+  route row states a retry hint only where the endpoint supplies one.
 - `429 SIGN_IN_LOCKED` carries `details.retryAfterSeconds` and
   `details.scope=account`: the one shared failed-sign-in budget for that
   account (both identifier paths, any source address) is exhausted. Below the
@@ -750,20 +759,33 @@ revokes session credentials. Before calling it, Android separately attempts
 access token is still valid. Logout proceeds even if that request fails, so the
 device may remain active on the server.
 
-Encrypted sends additionally obey: TEXT only (`E2EE_MEDIA_UNSUPPORTED`),
+Encrypted sends additionally obey: TEXT only (`E2EE_MEDIA_UNSUPPORTED`);
 `encryption` must match the conversation version — `E2EE_V1`/`e2ee1:` for v1,
 `E2EE_V2`/`e2ee2:` for v2 (`E2EE_REQUIRED` when absent in an enabled chat,
 `E2EE_NOT_ENABLED` in a plaintext chat, `VALIDATION_FAILED` for a mismatched
-prefix/scheme or any other scheme), no mentions, 1–20 envelopes
-(`E2EE_STALE_DEVICES` when a deviceId is not an active member device). The
-server validates the scheme/prefix but Ed25519 verification and sender-key
-pinning are performed by clients (see `e2ee.md`). Edits of encrypted messages return
+prefix/scheme or any other scheme); no mentions; 1–20 unique envelopes. Every
+current member must own at least one active E2EE device: a new send while any
+member has zero active devices fails with `409 E2EE_PEER_NOT_READY` before the
+row is stored, the change version is allocated, or any push is emitted. The
+envelope device set must equal the active devices of all current members
+(`E2EE_STALE_DEVICES` for a missing or extra deviceId, and at v2 every active
+device must also carry a signing key). The server validates the scheme/prefix
+but Ed25519 verification and sender-key pinning are performed by clients (see
+`e2ee.md`). An idempotent replay of an already-stored `clientMessageId` still
+returns the stored row unchanged. Edits of encrypted messages return
 `E2EE_EDIT_UNSUPPORTED`; delete/recall is unchanged. Summary and ask return
 `E2EE_AI_UNAVAILABLE` on `e2ee_enabled` conversations, and encrypted rows are
 excluded from message/archive search, summary windows, and RAG indexing.
 `InboxEntry` gains `e2eeEnabled` and `lastMessageEncrypted` (the last-message
 snippet is `null` for encrypted rows); `ReplyRefResponse` gains `encrypted`
 with `content: null` for encrypted quote targets.
+
+Reminder creation and editing are plaintext surfaces: in an `e2ee_enabled`
+conversation, `POST /conversations/{id}/reminders` and
+`PATCH /conversations/{id}/reminders/{reminderId}` return `409 E2EE_REQUIRED`.
+Existing reminders created before encryption was enabled remain listable and
+deletable (their stored plaintext titles stay visible to members, and their
+pointer-only scheduled delivery is unchanged).
 
 ## Conversations — `/api/v1/conversations`
 
@@ -786,8 +808,8 @@ uses the server-authorized message DELETE.
 | `POST /conversations/direct` | Bearer | `{phone}` **or** `{userId}` — exactly one (XOR); `phone` ≤32 chars | `201` created / `200` existing — same `ConversationResponse` either way (idempotent) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
 | `GET /conversations` | Bearer | Optional `limit?` (clamped to 1–100), stable opaque `cursor?`, `archived?`, and caller-owned `labelId?`; repeat `labelId` on each cursor page. Omit `limit`/`cursor` for the full filtered list | `200` `InboxEntry[]`, pinned conversations first, then `lastMessageSeq DESC` (no-message chats last), each with the caller's `labels: [uuid]` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
 | `GET /conversations/{conversationId}/messages` | Bearer | Query `beforeSeq?`, `afterSeq?` (mutually exclusive), `limit?` (default 30, clamped to 1–100) | `200` `MessagePageResponse` — `beforeSeq` newest-first; `afterSeq` oldest-first | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
-| `POST /conversations/{conversationId}/messages` | Bearer | `{clientMessageId, type, content?, replyToId?, attachmentIds?, mentions?, mentionAll?}` — content ≤10,000 characters; at most 10 attachment IDs and 20 mentions | `201` created / `200` dedup hit — `MessageResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `CONVERSATION_NOT_FOUND` 404 · `MESSAGE_NOT_FOUND` 404 · `FILE_NOT_FOUND` 404 |
-| `PATCH /conversations/{conversationId}/messages/{messageId}` | Bearer, message author | `{content, mentions?, mentionAll?}` — trimmed, non-blank, ≤10,000 chars; TEXT only | `200` current `MessageResponse`; unchanged content and mention state is a no-op | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_MESSAGE_AUTHOR` 403 · `MESSAGE_NOT_FOUND` 404 · `MESSAGE_DELETED` 409 · `RATE_LIMITED` 429 (30/min per user, shared with delete) |
+| `POST /conversations/{conversationId}/messages` | Bearer | `{clientMessageId, type, content?, replyToId?, attachmentIds?, mentions?, mentionAll?}` — content ≤10,000 characters; at most 10 attachment IDs and 20 mentions; E2EE sends add `encryption` and `e2eeEnvelopes` | `201` created / `200` dedup hit — `MessageResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `CONVERSATION_NOT_FOUND` 404 · `MESSAGE_NOT_FOUND` 404 · `FILE_NOT_FOUND` 404 · `E2EE_REQUIRED` 409 · `E2EE_NOT_ENABLED` 409 · `E2EE_MEDIA_UNSUPPORTED` 409 · `E2EE_PEER_NOT_READY` 409 · `E2EE_STALE_DEVICES` 409 |
+| `PATCH /conversations/{conversationId}/messages/{messageId}` | Bearer, message author | `{content, mentions?, mentionAll?}` — trimmed, non-blank, ≤10,000 chars; TEXT only | `200` current `MessageResponse`; unchanged content and mention state is a no-op | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_MESSAGE_AUTHOR` 403 · `MESSAGE_NOT_FOUND` 404 · `MESSAGE_DELETED` 409 · `E2EE_EDIT_UNSUPPORTED` 409 · `RATE_LIMITED` 429 (30/min per user, shared with delete) |
 | `DELETE /conversations/{conversationId}/messages/{messageId}` | Bearer, message author; a current group admin may moderate any group message | — | `204` (idempotent recall; author may recall through the inclusive `createdAt + recallWindow` boundary; tombstone retains seq, clears content and mentions, hides attachments, and removes reactions and pin; attachment reads return `ATTACHMENT_NOT_FOUND`) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_MESSAGE_AUTHOR` 403 · `MESSAGE_NOT_FOUND` 404 · `RECALL_WINDOW_EXPIRED` 409 · `RATE_LIMITED` 429 (30/min per user, shared with edit) |
 | `GET /conversations/{conversationId}/messages/search` | Bearer member | `q` (trimmed, 2–100 chars), optional `limit` (1–50, default 20), `beforeSeq?` | `200` `MessagePageResponse`, newest-first; literal, case- and accent-insensitive TEXT substring match | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min per user) |
 | `POST /conversations/{conversationId}/read` | Bearer | `{upToSeq}` — non-negative seq no greater than that conversation's latest; watermark is monotonic | `204` empty (also advances the delivered watermark to the same seq; broadcasts the persisted `MESSAGE_READ` watermark unless the caller has `showSeen=false`) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
@@ -866,11 +888,21 @@ into a `mentions` array. The existing per-user message send limit also covers
 `mentionAll` (30 sends per 10 seconds by default); it has no separate quota.
 `MessageResponse` always includes `mentions` (empty when absent) and
 `mentionAll` (false when absent).
-On edit, omitted `mentions` and `mentionAll` fields preserve their stored state;
-`mentions: []` clears explicit targets and `mentionAll: false` clears the group
-flag. Preserved ranges are validated against the new normalized content, so an
-edit that makes a stored range invalid must send updated mention data or fail
-with `VALIDATION_FAILED`. Deleting a message clears both forms of mention data.
+On edit, omitted `mentions` and `mentionAll` fields preserve their stored state,
+with one content-change rule: when the normalized content changes, `mentions` is
+omitted, and at least one stored mention targets a current member, the edit is
+refused with `400 VALIDATION_FAILED` (`mentions must be resent when editing
+content with member mentions`) because the stored UTF-16 offsets point into the
+old text; the client must resend complete mention ranges for the new content.
+If every stored mention targets a member who has since left, the content-only
+edit is allowed and those old mentions are stripped. A supplied `mentions`
+array replaces the stored set and is validated against the new normalized
+content; `mentions: []` clears explicit targets and `mentionAll: false` clears
+the group flag. Echoing an old mention entry (same user, offset and length) for
+a member who has since left is stripped rather than rejected, while any new or
+changed range for a non-member is `VALIDATION_FAILED`; stored departed-member
+mentions are likewise stripped whenever an edit revalidates them. Deleting a
+message clears both forms of mention data.
 History, search, delta sync and STOMP message frames expose these fields only to
 current conversation members. Archive items and AI opt-out state responses do
 not include structured mention metadata.
@@ -1202,10 +1234,10 @@ reminder.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /conversations/{conversationId}/reminders` | Bearer member | — | `200` `ReminderResponse[]`, `remindAt` ascending (future active rows only) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
-| `POST /conversations/{conversationId}/reminders` | Bearer member | `{title, remindAt, repeat?}` — title trimmed 1–200 chars; `remindAt` future and ≤365 days ahead; `repeat` `NONE\|DAILY\|WEEKLY\|MONTHLY` (default `NONE`); optional `Idempotency-Key` (UUID) | `201` created / `200` idempotent replay — `ReminderResponse` | `VALIDATION_FAILED` 400 (including the 50-active ceiling) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `IDEMPOTENCY_KEY_REUSED` 409 · `RATE_LIMITED` 429 (30/min per user) |
-| `PATCH /conversations/{conversationId}/reminders/{reminderId}` | Bearer; creator or GROUP admin | `{title?, remindAt?, repeat?}` — at least one field; each supplied field follows the create rules | `200` `ReminderResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 (GROUP) · `FORBIDDEN` 403 (DIRECT) · `CONVERSATION_NOT_FOUND` 404 · `NOT_FOUND` 404 |
-| `DELETE /conversations/{conversationId}/reminders/{reminderId}` | Bearer; creator or GROUP admin | — | `204` empty | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 (GROUP) · `FORBIDDEN` 403 (DIRECT) · `CONVERSATION_NOT_FOUND` 404 · `NOT_FOUND` 404 |
+| `GET /conversations/{conversationId}/reminders` | Bearer member | — | `200` `ReminderResponse[]`, `remindAt` ascending (future active rows only); existing rows stay listable when the conversation is `e2ee_enabled` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
+| `POST /conversations/{conversationId}/reminders` | Bearer member | `{title, remindAt, repeat?}` — title trimmed 1–200 chars; `remindAt` future and ≤365 days ahead; `repeat` `NONE\|DAILY\|WEEKLY\|MONTHLY` (default `NONE`); optional `Idempotency-Key` (UUID) | `201` created / `200` idempotent replay — `ReminderResponse` | `VALIDATION_FAILED` 400 (including the 50-active ceiling) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_REQUIRED` 409 (conversation is `e2ee_enabled`) · `IDEMPOTENCY_KEY_REUSED` 409 · `RATE_LIMITED` 429 (30/min per user) |
+| `PATCH /conversations/{conversationId}/reminders/{reminderId}` | Bearer; creator or GROUP admin | `{title?, remindAt?, repeat?}` — at least one field; each supplied field follows the create rules | `200` `ReminderResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 (GROUP) · `FORBIDDEN` 403 (DIRECT) · `CONVERSATION_NOT_FOUND` 404 · `NOT_FOUND` 404 · `E2EE_REQUIRED` 409 (conversation is `e2ee_enabled`) |
+| `DELETE /conversations/{conversationId}/reminders/{reminderId}` | Bearer; creator or GROUP admin | — | `204` empty; also allowed for existing rows when the conversation is `e2ee_enabled` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 (GROUP) · `FORBIDDEN` 403 (DIRECT) · `CONVERSATION_NOT_FOUND` 404 · `NOT_FOUND` 404 |
 
 `ReminderResponse`:
 
@@ -1237,6 +1269,11 @@ reminder.
 - An unknown conversation is `404 CONVERSATION_NOT_FOUND`; a non-member is
   `403 NOT_MEMBER` on every verb. A missing, deleted, or already-fired
   reminder id is `404 NOT_FOUND`.
+- Reminder titles are plaintext. In an `e2ee_enabled` conversation, `POST` and
+  `PATCH` are refused with `409 E2EE_REQUIRED` (new plaintext reminders and
+  edits are not stored); `GET` and `DELETE` stay available for rows created
+  before encryption was enabled. Those older rows keep their plaintext titles
+  visible to members and keep their pointer-only scheduled delivery.
 - `POST` accepts an optional `Idempotency-Key` (UUID, 24-hour cache). The first
   request returns `201`; a replay of the same endpoint and payload returns
   `200` with the original reminder without creating a second row. Reusing the
@@ -2064,7 +2101,7 @@ keyset-paginate newest first.
 | `PATCH /api/v1/feed/posts/{postId}` | Bearer author | `{body}` — non-blank, ≤1000 chars | `200` `PostResponse` (with `editedAt`) | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
 | `DELETE /api/v1/feed/posts/{postId}` | Bearer author | — | `204` empty | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 |
 | `GET /api/v1/feed/authors/{authorId}` | Bearer | — | `200` `AuthorProfileResponse` `{userId, displayName, avatarUrl, bio, postCount, followerCount, followingCount, following, followedBy, friendshipStatus}` | `USER_NOT_FOUND` 404 (missing, deleted, or blocked in either direction) |
-| `PUT /api/v1/feed/authors/{authorId}/follow` | Bearer | — | `200` `FollowStatusResponse` `{following, followerCount, followingCount}` (idempotent; creates `USER_FOLLOWED` activity notification once) | `VALIDATION_FAILED` 400 (self-follow) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min) |
+| `PUT /api/v1/feed/authors/{authorId}/follow` | Bearer | — | `200` `FollowStatusResponse` `{following, followerCount, followingCount}` (idempotent; a new follow records `USER_FOLLOWED` subject to the 10-minute per-pair notification cooldown described under [Activity Center](#activity-center--link-previews)) | `VALIDATION_FAILED` 400 (self-follow) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min) |
 | `DELETE /api/v1/feed/authors/{authorId}/follow` | Bearer | — | `200` `FollowStatusResponse` `{following, followerCount, followingCount}` (idempotent) | `VALIDATION_FAILED` 400 (self-unfollow) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min) |
 | `GET /api/v1/feed/authors/{authorId}/followers` | Bearer | `?limit=` `?cursor=` | `200` `FollowListResponse` `{items, nextCursor}` (block-aware keyset page of visible followers) | `USER_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
 | `GET /api/v1/feed/authors/{authorId}/following` | Bearer | `?limit=` `?cursor=` | `200` `FollowListResponse` `{items, nextCursor}` (block-aware keyset page of visible accounts followed by `authorId`) | `USER_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
@@ -2260,7 +2297,72 @@ Both authenticated aliases use the same [Notes policy and payloads](notes.md).
 
 | Android route | Web Social route | Auth & Behavior |
 |---|---|---|
-| `GET /api/v1/activity` | `GET /api/social/v1/activity` | Bearer keyset page of social activity notifications (`POST_REACTION`, `POST_COMMENT`, `NOTE_REPLY`, `CONTACT_ADDED`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED`, `USER_FOLLOWED`) |
-| `GET /api/v1/activity/unread-count` | `GET /api/social/v1/activity/unread-count` | Bearer `{count}` unread social notifications |
-| `POST /api/v1/activity/read` | `POST /api/social/v1/activity/read` | Bearer `{ids?}` marks specified or all notifications read, returns updated `{count}` |
+| `GET /api/v1/activity` | `GET /api/social/v1/activity` | Bearer keyset page of social activity notifications. Query `limit?` (default 30, clamped 1–50) and opaque `cursor?`; `200` `{items, nextCursor, unreadCount}`, newest first. Each item is `{id, kind, actorId, actorName, actorAvatarUrl?, targetId, secondaryId?, snippet?, read, createdAt}` and `kind` is `POST_REACTION`, `POST_COMMENT`, `NOTE_REPLY`, `CONTACT_ADDED`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED` or `USER_FOLLOWED`. Stale targets and invisible actors are filtered from both `items` and `unreadCount`; an invalid cursor is `400 VALIDATION_FAILED`. Responses are `Cache-Control: no-store`. |
+| `GET /api/v1/activity/unread-count` | `GET /api/social/v1/activity/unread-count` | Bearer `{count}` unread social notifications, using the same visibility filters as the list. |
+| `POST /api/v1/activity/read` | `POST /api/social/v1/activity/read` | Bearer `{ids?}` (≤200 UUIDs) marks the specified notifications read, or all unread notifications when `ids` is absent/empty, and returns the updated `{count}`. |
 | `POST /api/v1/links/preview` | — | Bearer SSRF-safe OpenGraph metadata unfurl (`{url}` → `{url, title, description, siteName, imageUrl}`) |
+
+### Activity coalescing and stale-target cleanup (V74)
+
+V74 preserves all earlier IDs, timestamps and read states. Only the newest
+reaction or follow for each key participates in the upserts described below.
+Older rows remain subject to the same visibility and removal rules.
+
+`POST_REACTION`, `USER_FOLLOWED` and `NOTE_REPLY` are coalesced; `POST_COMMENT`,
+`CONTACT_ADDED`, `FRIEND_REQUEST` and `FRIEND_ACCEPTED` are inserted per event.
+Self-actions and either-direction blocked pairs are not recorded.
+
+- `POST_REACTION` — one row per `(recipient = post author, actor, target = post)`.
+  The snippet always follows the latest emoji. The row's `createdAt` and unread
+  state refresh, and a new event/push is published, only when the existing row
+  is at least **5 minutes** old; inside that window the snippet updates in place
+  and the row keeps its `createdAt` and read state. Removing the reaction
+  deletes the row, so a later re-add starts a fresh row (and push).
+- `USER_FOLLOWED` — one row per follower/followee pair (`targetId` is the
+  follower). It refreshes and pushes at most once per **10 minutes**.
+  Unfollowing or blocking deletes the row; follow → unfollow → follow is
+  additionally gated per pair by a 10-minute
+  `feed:follow:notify:<follower>:<followee>` budget, so the follow edge still
+  succeeds while the notification is suppressed inside the window.
+- `NOTE_REPLY` — one row per `(recipient = note author, actor, target =
+  conversation, secondaryId = note id)`. The snippet is the latest reply
+  (whitespace-collapsed, ≤140 characters, UTF-16-safe ellipsis). A reply is
+  recorded only when the message is newly created; an idempotent
+  `clientMessageId` replay records nothing. It refreshes and pushes at most once
+  per **5 minutes**.
+
+The coalescing upserts keep the existing row `id`; `ActivityCreatedEvent` (and
+the opt-in, pointer-only `SOCIAL_ACTIVITY` FCM push) reuses that id and is
+emitted only for an insert or a post-cooldown refresh. A refresh moves
+`createdAt` to now, clears `read`, and moves the row to the top of the keyset
+order.
+
+Cleanup is both eager and defensive:
+
+- Removing the matching reaction deletes its `POST_REACTION` row; deleting or
+  hiding a post deletes its `POST_REACTION` and `POST_COMMENT` rows; deleting or
+  hiding a comment deletes its `POST_COMMENT` row. Unhiding does not recreate a
+  removed notification.
+- Deleting or moderation-hiding a note deletes its `NOTE_REPLY` rows; the notes
+  expiry job removes reply activity for expired or hidden notes before purging
+  them. `unreadCount` and list queries also apply the target predicate below, so
+  stale rows are invisible even before a cleanup run.
+- Unfollowing or blocking removes `USER_FOLLOWED` rows (blocking removes both
+  directions); closing a friend request removes its `FRIEND_REQUEST` row;
+  account deletion removes activity rows where the account is recipient or
+  actor.
+
+`GET /activity` and `GET /activity/unread-count` only count rows whose actor is
+not deleted or suspended and has no block with the recipient, and whose target
+is still live: the post for `POST_REACTION`; the post and comment for
+`POST_COMMENT`; a non-expired, non-hidden note authored by the recipient for
+`NOTE_REPLY`; an existing follow edge for `USER_FOLLOWED`. `CONTACT_ADDED`,
+`FRIEND_REQUEST` and `FRIEND_ACCEPTED` have no target predicate.
+
+**Legacy note replies** stored a message ID in `secondary_id`. V74 preserves
+these records and marks them as superseded. They are excluded from `items`,
+`unreadCount`, note cleanup and per-note upserts even if a message ID
+happens to equal a note ID.
+
+Regression coverage: `ActivityAndNotesMediaIT`, `FollowServiceTest`,
+`NotesFlowIT`, `ActivityServiceTest`.

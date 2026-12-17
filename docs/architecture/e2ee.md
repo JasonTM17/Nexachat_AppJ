@@ -158,6 +158,10 @@ device when that id is absent; the Android client sends its current device id.
   envelope device set must EQUAL
   the active devices of all current members — including every device of the
   sender, which wraps a content key for itself — else `E2EE_STALE_DEVICES`.
+  A new send also requires every current member to own at least one active
+  device: if any member has zero, it fails with `409 E2EE_PEER_NOT_READY`
+  before the row is stored or pushed. An idempotent replay of an already-stored
+  `clientMessageId` still returns the stored row unchanged.
   `content` is opaque ciphertext and may be up to 41,000 characters: the
   wire ceiling for a 10,000-character plaintext (at most 30,000 UTF-8 bytes)
   after the `e2ee1:` prefix, base64url expansion and 60-byte header/GCM tag;
@@ -174,7 +178,9 @@ device when that id is absent; the Android client sends its current device id.
   (and must be covered) or waits for the send to finish; a client on a
   stale snapshot refetches the directory and re-encrypts on this error. Enabled conversations require the field
   (`E2EE_REQUIRED`), accept TEXT only (`E2EE_MEDIA_UNSUPPORTED`), and reject
-  mentions. Idempotent replay returns the stored row unchanged.
+  mentions. Reminder creation and edits in an `e2ee_enabled` conversation return
+  `409 E2EE_REQUIRED`; listing and deleting reminders created before encryption
+  was enabled remain available (their plaintext titles stay readable).
 - `MessageResponse` carries `encryption` and `e2eeEnvelopes` on every read
   surface (history, sync delta, realtime broadcast, send result).
 - The server validates the v2 scheme and `e2ee2:` prefix but deliberately does

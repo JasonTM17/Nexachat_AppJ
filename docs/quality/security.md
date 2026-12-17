@@ -317,7 +317,9 @@ the implementing source file.
   bursting at a window boundary; at most 10,000 keys are retained and an idle
   key is evicted after 15 minutes (swept every 64 operations), so a burst of
   unique identities cannot grow the map without bound. Denials return 429
-  `RATE_LIMITED` with `retryAfterSeconds` through the standard envelope.
+  `RATE_LIMITED` through the standard envelope; a denial that carries a retry
+  hint includes `retryAfterSeconds`, while some capacity refusals raised
+  outside the bucket omit it (see `api-contract.md`).
 
 ## 6. Error hygiene
 
@@ -451,9 +453,10 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   creates are idempotent on `(author, client id)`.
 - **Rate limits.** Per user: posts 3/min and 30/day, comments 10/min and
   200/day, reactions 60/min with at most one reaction per post, image
-  uploads 10/min and 100/day plus 20 unattached images; a denial is `429
-  RATE_LIMITED` with `retryAfterSeconds` (`FeedService.java`,
-  `FeedImageService.java`, `FeedRateLimits.java`). Bodies are capped at 1000
+  uploads 10/min and 100/day plus 20 unattached images; a rate-bucket denial is
+  `429 RATE_LIMITED` with `retryAfterSeconds` (`FeedService.java`,
+  `FeedImageService.java`, `FeedRateLimits.java`), while the 20-unattached-image
+  ceiling returns `429 RATE_LIMITED` without the hint. Bodies are capped at 1000
   (post) and 500 (comment) characters. Short-burst minute buckets stay in the
   in-memory `RateLimitService`; windows of 15 minutes or longer (the daily
   quotas) route through `QuotaStore`, which persists counters in
