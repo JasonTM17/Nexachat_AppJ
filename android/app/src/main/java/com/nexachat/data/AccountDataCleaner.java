@@ -7,6 +7,7 @@ import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.database.AppDatabase;
 import com.nexachat.core.media.MediaCacheCleaner;
 import com.nexachat.core.media.VideoThumbnailLoader;
+import com.nexachat.core.telemetry.CrashReporter;
 import com.nexachat.feature.chat.live.LiveLocationSender;
 import com.nexachat.feature.chat.live.LiveLocationShareService;
 import com.nexachat.feature.chat.live.LiveLocationTracker;
@@ -252,6 +253,9 @@ public final class AccountDataCleaner {
                         }
                         clearLiveLocationForSessionBoundary();
                         VideoThumbnailLoader.clear();
+                        if (applicationContext != null) {
+                            CrashReporter.clearStoredReports(applicationContext);
+                        }
                         if (mediaCacheCleaner != null) {
                             Completable mediaWipe = clearOutbox
                                     ? mediaCacheCleaner.get().clearForAccountDeletion()

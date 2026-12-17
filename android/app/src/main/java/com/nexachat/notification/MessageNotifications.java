@@ -355,6 +355,12 @@ public final class MessageNotifications {
         return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
     }
 
+    /** Bubbles only launch ChatBubbleActivity; their fixed intent needs no mutability. */
+    @VisibleForTesting
+    public static int bubblePendingIntentFlags(int sdkInt) {
+        return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    }
+
     @VisibleForTesting
     public static boolean isBubbleEligible(int sdkInt, boolean bubblesFlagEnabled) {
         return bubblesFlagEnabled && sdkInt >= Build.VERSION_CODES.R;
@@ -404,7 +410,7 @@ public final class MessageNotifications {
                 .setAction(Intent.ACTION_VIEW);
         request.putInIntent(intent);
         return PendingIntent.getActivity(
-                context, requestCode ^ 0x40506, intent, interactivePendingIntentFlags(sdkInt));
+                context, requestCode ^ 0x40506, intent, bubblePendingIntentFlags(sdkInt));
     }
 
     static int stableId(String value) {

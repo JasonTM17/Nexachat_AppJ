@@ -79,6 +79,22 @@ File resolvedStoreFile = hasReleaseSigning ? resolveStoreFile(releaseStoreFilePa
 
 def apiBaseUrl = providers.gradleProperty('apiBaseUrl')
     .orElse(localProps.getProperty('API_BASE_URL') ?: 'http://10.0.2.2:8080')
+// Release artifacts must target HTTPS. The debug/localSmoke default loopback URL is
+// deliberately unusable in production, so fail fast instead of shipping a build that
+// cannot reach the API. Plain assemble/build/test/check/bundle invocations include
+// release variants too and therefore need an explicit HTTPS override.
+def releaseBuildRequested = gradle.startParameter.taskNames.any { rawTask ->
+    def taskName = rawTask.substring(rawTask.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT)
+    taskName.contains('release') || taskName in ['assemble', 'build', 'bundle', 'test', 'check']
+}
+if (releaseBuildRequested) {
+    def releaseApiUrl = apiBaseUrl.get().trim()
+    if (!(releaseApiUrl ==~ /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/.*)?$/)) {
+        throw new GradleException(
+                'Release builds require an HTTPS API_BASE_URL: pass -PapiBaseUrl=https://... '
+                        + 'or set API_BASE_URL in local.properties.')
+    }
+}
 def firebaseRealtimeEnabled = providers.gradleProperty('firebaseRealtimeEnabled')
     .map { it.toBoolean() }
     .orElse(false)
@@ -99,10 +115,6 @@ if (!googleWebClientId.isEmpty()
     throw new GradleException(
         'googleWebClientId must be the OAuth Web application client ID ending in .apps.googleusercontent.com.')
 }
-def crashReportingDsn = providers.gradleProperty('crashReportingDsn')
-    .orElse(providers.gradleProperty('sentryDsn'))
-    .orElse(localProps.getProperty('CRASH_REPORTING_DSN') ?: (localProps.getProperty('SENTRY_DSN') ?: ''))
-    .get().trim()
 // Host for verified App Links (Phase 1 owned domain).
 // Configured for the release build type only. Debug and localSmoke keep the host
 // empty so local developers are not tied to the owned domain.
@@ -212,7 +224,6 @@ android {
         buildConfigField 'boolean', 'FIREBASE_REALTIME_ENABLED', "${firebaseRealtimeEnabled}"
         buildConfigField 'boolean', 'FIREBASE_CALL_STATUS_ENABLED', "${firebaseCallStatusEnabled}"
         buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', "\"${googleWebClientId}\""
-        buildConfigField 'String', 'CRASH_REPORTING_DSN', "\"${crashReportingDsn}\""
         // Experimental E2EE v1 activation is off for every variant by default.
         buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', 'false'
         buildConfigField 'boolean', 'E2EE_SETTINGS_UI_ENABLED', 'false'

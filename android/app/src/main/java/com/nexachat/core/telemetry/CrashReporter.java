@@ -14,19 +14,21 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Locale;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
 /**
  * Process-wide uncaught exception hook that scrubs PII/secrets (Bearer JWTs, emails,
- * phone numbers, token query parameters) before storing local diagnostic records or
- * dispatching best-effort telemetry when configured.
+ * phone numbers, token query parameters) before storing a redacted diagnostic record.
+ *
+ * <p>Records stay in app-private {@code files/crash-reports} only: this build has no
+ * remote crash upload, so no DSN is configured or advertised. The directory is wiped
+ * on session boundaries (logout/account switch/account deletion) by
+ * {@link com.nexachat.data.AccountDataCleaner}.
  */
 public final class CrashReporter {
 
-    private static final Logger LOGGER = Logger.getLogger("CrashReporter");
     private static final int MAX_REPORT_CHARS = 32_768;
+    private static final String CRASH_REPORTS_DIR = "crash-reports";
 
     private static final Pattern BEARER_PATTERN =
             Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._-]+");
@@ -43,25 +45,17 @@ public final class CrashReporter {
 
     private CrashReporter() { }
 
-    /**
-     * Installs a chained {@link Thread.UncaughtExceptionHandler} once per process.
-     * Degrades safely to redacted local persistence only when {@code reportingDsn} is blank.
-     */
-    public static synchronized void install(
-            @NonNull Context context, @Nullable String reportingDsn) {
+    /** Installs a chained, local-only {@link Thread.UncaughtExceptionHandler} once per process. */
+    public static synchronized void install(@NonNull Context context) {
         if (installed) {
             return;
         }
         Context appContext = context.getApplicationContext();
-        String sanitizedDsn = normalizeHttpsDsn(reportingDsn);
         Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             try {
-                File reportDir = new File(appContext.getFilesDir(), "crash-reports");
+                File reportDir = new File(appContext.getFilesDir(), CRASH_REPORTS_DIR);
                 recordRedactedCrash(reportDir, thread, throwable, Instant.now().toEpochMilli());
-                if (sanitizedDsn != null) {
-                    LOGGER.log(Level.WARNING, "Crash captured; remote reporting endpoint active");
-                }
             } catch (Throwable ignored) {
                 // Never mask the primary uncaught exception during handler chaining.
             } finally {
@@ -73,16 +67,27 @@ public final class CrashReporter {
         installed = true;
     }
 
+    /** Removes all locally stored crash reports at a session boundary. */
+    public static void clearStoredReports(@NonNull Context context) {
+        deleteStoredReports(new File(
+                context.getApplicationContext().getFilesDir(), CRASH_REPORTS_DIR));
+    }
+
     @VisibleForTesting
-    static @Nullable String normalizeHttpsDsn(@Nullable String raw) {
-        if (raw == null) {
-            return null;
+    static void deleteStoredReports(@NonNull File reportDir) {
+        File[] children = reportDir.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory()) {
+                    deleteStoredReports(child);
+                } else if (!child.delete()) {
+                    child.deleteOnExit();
+                }
+            }
         }
-        String trimmed = raw.trim();
-        if (trimmed.isEmpty()) {
-            return null;
+        if (reportDir.exists() && !reportDir.delete()) {
+            reportDir.deleteOnExit();
         }
-        return trimmed.toLowerCase(Locale.ROOT).startsWith("https://") ? trimmed : null;
     }
 
     /** Formats and writes one PII-redacted crash report into {@code reportDir/last-crash.txt}. */
