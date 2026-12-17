@@ -25,6 +25,8 @@ public final class DeviceKeyStore {
     private static final String KEY_DEVICE_ID = "device_id";
     private static final String KEY_SEALED_PRIVATE = "sealed_private";
     private static final String KEY_PUBLIC = "public";
+    private static final String KEY_SEALED_SIGNING_PRIVATE = "sealed_signing_private";
+    private static final String KEY_SIGNING_PUBLIC = "signing_public";
 
     private final Context context;
     private final TokenCipher cipher;
@@ -90,7 +92,39 @@ public final class DeviceKeyStore {
                 clear(userId);
                 return null;
             }
-            return new Identity(deviceId, publicKey, privateKey);
+            byte[] signingPublic = null;
+            byte[] signingPrivate = null;
+            String signingPublicB64 = prefs.getString(KEY_SIGNING_PUBLIC, null);
+            String sealedSigningB64 = prefs.getString(KEY_SEALED_SIGNING_PRIVATE, null);
+            if (signingPublicB64 != null && sealedSigningB64 != null) {
+                try {
+                    signingPrivate = cipher.decrypt(
+                            Base64.decode(sealedSigningB64, Base64.NO_WRAP));
+                    signingPublic = Base64.decode(signingPublicB64, Base64.NO_WRAP);
+                } catch (GeneralSecurityException | java.io.IOException
+                         | RuntimeException failure) {
+                    signingPrivate = null;
+                    signingPublic = null;
+                }
+            }
+            if (signingPrivate == null || signingPublic == null
+                    || signingPrivate.length != E2eeCrypto.SIGNING_KEY_BYTES
+                    || signingPublic.length != E2eeCrypto.SIGNING_KEY_BYTES) {
+                // Upgrade an existing installation without rotating its X25519
+                // identity: mint the v2 signing pair lazily and persist it.
+                E2eeCrypto.SigningKeyPair signing =
+                        E2eeCrypto.generateSigningKeyPair();
+                signingPrivate = signing.privateKey();
+                signingPublic = signing.publicKey();
+                prefs(userId).edit()
+                        .putString(KEY_SIGNING_PUBLIC, Base64.encodeToString(
+                                signingPublic, Base64.NO_WRAP))
+                        .putString(KEY_SEALED_SIGNING_PRIVATE, Base64.encodeToString(
+                                cipher.encrypt(signingPrivate), Base64.NO_WRAP))
+                        .apply();
+            }
+            return new Identity(deviceId, publicKey, privateKey, signingPublic,
+                    signingPrivate);
         } catch (GeneralSecurityException | java.io.IOException | RuntimeException failure) {
             // Corrupt or key-store-evicted blob: drop the identity so a fresh pair is issued.
             clear(userId);
@@ -101,14 +135,28 @@ public final class DeviceKeyStore {
     /** Stores the key pair sealed; deviceId must already be assigned. */
     public void put(@NonNull String userId, @NonNull String deviceId,
             @NonNull E2eeCrypto.KeyPair keyPair) {
+        put(userId, deviceId, keyPair, null);
+    }
+
+    /** Stores both identity pairs sealed; signingPair may be null for a v1-only identity. */
+    public void put(@NonNull String userId, @NonNull String deviceId,
+            @NonNull E2eeCrypto.KeyPair keyPair,
+            @Nullable E2eeCrypto.SigningKeyPair signingPair) {
         try {
-            prefs(userId).edit()
+            SharedPreferences.Editor editor = prefs(userId).edit()
                     .putString(KEY_DEVICE_ID, deviceId)
                     .putString(KEY_PUBLIC, Base64.encodeToString(
                             keyPair.publicKey(), Base64.NO_WRAP))
                     .putString(KEY_SEALED_PRIVATE, Base64.encodeToString(
-                            cipher.encrypt(keyPair.privateKey()), Base64.NO_WRAP))
-                    .apply();
+                            cipher.encrypt(keyPair.privateKey()), Base64.NO_WRAP));
+            if (signingPair != null) {
+                editor.putString(KEY_SIGNING_PUBLIC, Base64.encodeToString(
+                                signingPair.publicKey(), Base64.NO_WRAP))
+                        .putString(KEY_SEALED_SIGNING_PRIVATE, Base64.encodeToString(
+                                cipher.encrypt(signingPair.privateKey()),
+                                Base64.NO_WRAP));
+            }
+            editor.apply();
         } catch (GeneralSecurityException | java.io.IOException failure) {
             throw new IllegalStateException("Unable to seal the E2EE private key", failure);
         }
@@ -124,21 +172,45 @@ public final class DeviceKeyStore {
         @NonNull private final String deviceId;
         private final @NonNull byte[] publicKey;
         private final @NonNull byte[] privateKey;
+        @Nullable private final byte[] signingPublicKey;
+        @Nullable private final byte[] signingPrivateKey;
 
         public Identity(@NonNull String deviceId, @NonNull byte[] publicKey,
                 @NonNull byte[] privateKey) {
+            this(deviceId, publicKey, privateKey, null, null);
+        }
+
+        public Identity(@NonNull String deviceId, @NonNull byte[] publicKey,
+                @NonNull byte[] privateKey, @Nullable byte[] signingPublicKey,
+                @Nullable byte[] signingPrivateKey) {
             this.deviceId = deviceId;
             this.publicKey = publicKey;
             this.privateKey = privateKey;
+            this.signingPublicKey = signingPublicKey;
+            this.signingPrivateKey = signingPrivateKey;
         }
 
         @NonNull public String getDeviceId() { return deviceId; }
         public @NonNull byte[] getPublicKey() { return publicKey; }
         public @NonNull byte[] getPrivateKey() { return privateKey; }
 
+        @Nullable public byte[] getSigningPublicKey() { return signingPublicKey; }
+        @Nullable public byte[] getSigningPrivateKey() { return signingPrivateKey; }
+        public boolean hasSigningKey() {
+            return signingPublicKey != null && signingPrivateKey != null
+                    && signingPublicKey.length == E2eeCrypto.SIGNING_KEY_BYTES
+                    && signingPrivateKey.length == E2eeCrypto.SIGNING_KEY_BYTES;
+        }
+
         /** Raw public key as unpadded base64url — the server registration shape. */
         @NonNull public String publicKeyBase64Url() {
             return E2eeCrypto.b64url(publicKey);
+        }
+
+        /** Raw Ed25519 public key as unpadded base64url, or null when v1-only. */
+        @Nullable public String signingPublicKeyBase64Url() {
+            return signingPublicKey == null ? null
+                    : E2eeCrypto.b64url(signingPublicKey);
         }
     }
 }

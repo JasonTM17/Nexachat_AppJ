@@ -134,6 +134,22 @@ class E2eeFlowIT {
                 .content(objectMapper.writeValueAsString(Map.of("publicKey", publicKey))));
     }
 
+    private ResultActions putDevice(TestUser user, UUID deviceId, String publicKey,
+            String signingPublicKey) throws Exception {
+        return mockMvc.perform(put("/api/v1/e2ee/devices/" + deviceId)
+                .header("Authorization", "Bearer " + user.accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                        "publicKey", publicKey,
+                        "signingPublicKey", signingPublicKey))));
+    }
+
+    private static String signingKey(int seed) {
+        byte[] key = new byte[32];
+        key[0] = (byte) seed;
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(key);
+    }
+
     /** Two fresh users, one active device each, and their direct conversation. */
     private record Pair(TestUser a, TestUser b, UUID aDevice, UUID bDevice, UUID conversationId) {
     }
@@ -175,12 +191,30 @@ class E2eeFlowIT {
                 .andExpect(jsonPath("$.enabled").value(true));
     }
 
+    private void disableE2ee(UUID conversationId, String token) throws Exception {
+        mockMvc.perform(put("/api/v1/conversations/" + conversationId + "/e2ee")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("enabled", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+    }
+
     private ResultActions send(UUID conversationId, TestUser sender, Map<String, Object> body)
             throws Exception {
         return mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/messages")
                 .header("Authorization", "Bearer " + sender.accessToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body)));
+    }
+
+    private Map<String, Object> encryptedSendV2(UUID clientMessageId, String content,
+            UUID... deviceIds) {
+        Map<String, Object> body = new java.util.HashMap<>(
+                encryptedSend(clientMessageId, deviceIds));
+        body.put("content", content);
+        body.put("encryption", "E2EE_V2");
+        return body;
     }
 
     private Map<String, Object> encryptedSend(UUID clientMessageId, UUID... deviceIds) {
@@ -330,6 +364,101 @@ class E2eeFlowIT {
     }
 
     // ---------- conversation toggle ----------
+
+    @Test
+    void deviceSigningKeyIsOptionalAddableOnceAndConflictsOnChange() throws Exception {
+        TestUser user = registerUser("v2-signing");
+        UUID device = UUID.randomUUID();
+        putDevice(user, device, publicKey(51)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.signingPublicKey").doesNotExist());
+        putDevice(user, device, publicKey(51), signingKey(52)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.signingPublicKey").value(signingKey(52)));
+        // Old v1-style retry leaves the added signing key intact.
+        putDevice(user, device, publicKey(51)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.signingPublicKey").value(signingKey(52)));
+        // Rotating only the signing key under the same device id is a conflict.
+        putDevice(user, device, publicKey(51), signingKey(53))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_DEVICE_CONFLICT"));
+    }
+
+    @Test
+    void v2ActivationRequiresSigningKeysAndRejectsV1Wire() throws Exception {
+        Pair pair = newPair("v2-signed");
+        UUID aDevice = pair.aDevice();
+        UUID bDevice = pair.bDevice();
+        // Both devices need a signing key before the conversation can pick v2.
+        putDevice(pair.a(), aDevice, publicKey(20), signingKey(55))
+                .andExpect(status().isOk());
+        enableE2ee(pair);
+        mockMvc.perform(get("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        putDevice(pair.b(), bDevice, publicKey(21), signingKey(57))
+                .andExpect(status().isOk());
+        // Already enabled: idempotent toggle stays on v1; re-enable picks v2.
+        enableE2ee(pair);
+        mockMvc.perform(get("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        disableE2ee(pair.conversationId(), pair.a().accessToken());
+        enableE2ee(pair);
+        mockMvc.perform(get("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
+
+        // A v1 wire send is refused once the conversation requires V2.
+        send(pair.conversationId(), pair.a(),
+                encryptedSend(UUID.randomUUID(), aDevice, bDevice))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        // A well-formed e2ee2: wire is accepted and persisted as E2EE_V2.
+        UUID clientMessageId = UUID.randomUUID();
+        send(pair.conversationId(), pair.a(),
+                encryptedSendV2(clientMessageId, "e2ee2:" + "A".repeat(200),
+                        aDevice, bDevice))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.encryption").value("E2EE_V2"));
+        send(pair.conversationId(), pair.a(),
+                encryptedSendV2(UUID.randomUUID(), "e2ee1:wrong-scheme",
+                        aDevice, bDevice))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        send(pair.conversationId(), pair.a(),
+                Map.of("clientMessageId", UUID.randomUUID().toString(),
+                        "type", "TEXT", "content", "plain in v2"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_REQUIRED"));
+    }
+
+    @Test
+    void legacyV1HistoryKeepsConversationOnV1AfterReenable() throws Exception {
+        Pair pair = newPair("v2-history");
+        putDevice(pair.a(), pair.aDevice(), publicKey(20), signingKey(58))
+                .andExpect(status().isOk());
+        enableE2ee(pair); // b is still v1-only, so the activation picks v1
+        send(pair.conversationId(), pair.a(),
+                encryptedSend(UUID.randomUUID(), pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.encryption").value("E2EE_V1"));
+        putDevice(pair.b(), pair.bDevice(), publicKey(21), signingKey(59))
+                .andExpect(status().isOk());
+        disableE2ee(pair.conversationId(), pair.a().accessToken());
+        enableE2ee(pair);
+        mockMvc.perform(get("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        send(pair.conversationId(), pair.a(),
+                encryptedSend(UUID.randomUUID(), pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.encryption").value("E2EE_V1"));
+    }
+
 
     @Test
     void toggleRequiresDevicesAndDirectMembership() throws Exception {

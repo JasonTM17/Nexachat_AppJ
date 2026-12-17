@@ -68,14 +68,22 @@ public class E2eeDeviceService {
         this.clock = clock;
     }
 
+    /** Compatibility overload for v1-only callers/tests without a signing key. */
     @Transactional
     public E2eeDeviceResponse register(JwtPrincipal principal, UUID deviceId, String publicKey) {
+        return register(principal, deviceId, publicKey, null);
+    }
+
+    @Transactional
+    public E2eeDeviceResponse register(JwtPrincipal principal, UUID deviceId, String publicKey,
+                                       String signingPublicKey) {
         if (principal == null || principal.userId() == null) {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
         UUID userId = principal.userId();
         consumeRegisterBudget(userId);
         byte[] key = decodePublicKey(publicKey);
+        byte[] signingKey = decodeSigningKey(signingPublicKey);
         // Lock the owner row before counting/inserting so two concurrent
         // registrations for the same user serialize on the device cap.
         User owner = userRepository.findByIdForUpdate(userId)
@@ -99,6 +107,19 @@ public class E2eeDeviceService {
                 throw ApiException.of(ApiErrorCode.E2EE_DEVICE_CONFLICT,
                         "Device id is already registered");
             }
+            // An active v1 device may add its Ed25519 signing key once without
+            // rotating its X25519 identity. A different signing key conflicts
+            // (rotation requires a fresh device id); a v1-only retry leaves the
+            // already-added signing key intact.
+            if (signingKey != null) {
+                if (device.getSigningPublicKey() == null) {
+                    device.setSigningPublicKey(signingKey);
+                    deviceRepository.save(device);
+                } else if (!Arrays.equals(device.getSigningPublicKey(), signingKey)) {
+                    throw ApiException.of(ApiErrorCode.E2EE_DEVICE_CONFLICT,
+                            "Device id is already registered with a different signing key");
+                }
+            }
             return toResponse(device);
         }
         if (deviceRepository.countByUser_IdAndRevokedAtIsNull(userId) >= MAX_ACTIVE_DEVICES) {
@@ -107,7 +128,7 @@ public class E2eeDeviceService {
         }
         try {
             E2eeDevice saved = deviceRepository.saveAndFlush(
-                    E2eeDevice.register(deviceId, owner, key));
+                    E2eeDevice.register(deviceId, owner, key, signingKey));
             return toResponse(saved);
         } catch (DataIntegrityViolationException e) {
             // The owner row lock above serializes same-user registrations, so a
@@ -155,7 +176,8 @@ public class E2eeDeviceService {
                 .findByUser_IdInAndRevokedAtIsNullOrderByUser_IdAscCreatedAtAsc(memberUserIds)
                 .stream()
                 .map(device -> new E2eeDeviceView(
-                        device.getUser().getId(), device.getId(), encodePublicKey(device)))
+                        device.getUser().getId(), device.getId(), encodePublicKey(device),
+                        encodeSigningKey(device)))
                 .toList();
     }
 
@@ -189,6 +211,29 @@ public class E2eeDeviceService {
                 .distinct()
                 .count();
         return withDevices == ids.size();
+    }
+
+    /**
+     * Whether every active device of every listed member has a published
+     * Ed25519 signing key. Only then may a new E2EE activation pick v2; a
+     * missing signing key (old app) keeps the conversation on v1.
+     */
+    @Transactional(readOnly = true)
+    public boolean allMembersHaveSigningKeys(Collection<UUID> memberUserIds) {
+        List<UUID> ids = memberUserIds == null ? List.of() : List.copyOf(memberUserIds);
+        if (ids.isEmpty()) {
+            return false;
+        }
+        var devices = deviceRepository
+                .findByUser_IdInAndRevokedAtIsNullOrderByUser_IdAscCreatedAtAsc(ids);
+        java.util.Set<UUID> withSigningKey = new java.util.HashSet<>();
+        for (E2eeDevice device : devices) {
+            if (device.getSigningPublicKey() == null) {
+                return false;
+            }
+            withSigningKey.add(device.getUser().getId());
+        }
+        return withSigningKey.size() == ids.size();
     }
 
     private E2eeDevice revokeNow(E2eeDevice device) {
@@ -227,7 +272,32 @@ public class E2eeDeviceService {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(device.getPublicKey());
     }
 
+    private static String encodeSigningKey(E2eeDevice device) {
+        return device.getSigningPublicKey() == null ? null
+                : Base64.getUrlEncoder().withoutPadding().encodeToString(
+                        device.getSigningPublicKey());
+    }
+
+    private static byte[] decodeSigningKey(String signingPublicKey) {
+        if (signingPublicKey == null || signingPublicKey.isBlank()) {
+            return null;
+        }
+        final byte[] key;
+        try {
+            key = Base64.getUrlDecoder().decode(signingPublicKey);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "signingPublicKey must be base64url encoded");
+        }
+        if (key.length != 32) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "signingPublicKey must decode to exactly 32 bytes");
+        }
+        return key;
+    }
+
     private static E2eeDeviceResponse toResponse(E2eeDevice device) {
-        return new E2eeDeviceResponse(device.getId(), encodePublicKey(device), device.getCreatedAt());
+        return new E2eeDeviceResponse(device.getId(), encodePublicKey(device),
+                device.getCreatedAt(), encodeSigningKey(device));
     }
 }

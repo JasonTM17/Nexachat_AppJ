@@ -12,8 +12,10 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -54,14 +56,26 @@ public final class KeysetCheck {
      * copied defensively; nulls are tolerated only so {@link #transcript} can
      * reject them with the typed exception.
      */
-    public record Device(@NonNull UUID id, int algorithm, @NonNull byte[] publicKey) {
+    public record Device(@NonNull UUID id, int algorithm, @NonNull byte[] publicKey,
+                         @Nullable byte[] signingPublicKey) {
         public Device {
             if (publicKey != null) publicKey = publicKey.clone();
+            if (signingPublicKey != null) signingPublicKey = signingPublicKey.clone();
+        }
+
+        /** v1 compatibility constructor (no signing key). */
+        public Device(@NonNull UUID id, int algorithm, @NonNull byte[] publicKey) {
+            this(id, algorithm, publicKey, null);
         }
 
         @Override
         public byte[] publicKey() {
             return publicKey == null ? null : publicKey.clone();
+        }
+
+        @Override
+        public byte[] signingPublicKey() {
+            return signingPublicKey == null ? null : signingPublicKey.clone();
         }
     }
 
@@ -98,9 +112,11 @@ public final class KeysetCheck {
 
     private static final int UUID_BYTES = 16;
     private static final int PUBLIC_KEY_BYTES = 32;
+    private static final int SIGNING_KEY_BYTES = 32;
     private static final int DIGEST_BYTES = 32;
     private static final int MAX_DEVICES_PER_USER = 0xFFFF;
     private static final byte[] HEADER = header();
+    private static final byte[] HEADER_V2 = headerV2();
     private static final String QR_PREFIX = "nexachat-keyset:1:";
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
     private static final Comparator<byte[]> UNSIGNED_LEX = KeysetCheck::compareUnsigned;
@@ -135,6 +151,103 @@ public final class KeysetCheck {
             }
         }
         return out.toByteArray();
+    }
+
+    /**
+     * Builds the canonical E2EE v2 transcript: same ordering as {@link #transcript}
+     * but with a {@code /2} header and, after the X25519 public key, the device's
+     * raw 32-byte Ed25519 signing key. Every device must carry a signing key.
+     */
+    @NonNull
+    public static byte[] transcriptV2(@NonNull UUID conversationId,
+            @NonNull List<UserRoster> rosters) throws InvalidKeysetException {
+        validate(conversationId, rosters);
+        for (UserRoster roster : rosters) {
+            for (Device device : roster.devices()) {
+                if (device.signingPublicKey() == null
+                        || device.signingPublicKey().length != SIGNING_KEY_BYTES) {
+                    throw new InvalidKeysetException(
+                            "v2 keyset requires a 32-byte signing key per device");
+                }
+            }
+        }
+        List<UserRoster> users = new ArrayList<>(rosters);
+        users.sort(Comparator.comparing(u -> uuidBytes(u.userId()), UNSIGNED_LEX));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        write(out, HEADER_V2);
+        write(out, uuidBytes(conversationId));
+        for (UserRoster user : users) {
+            List<Device> devices = new ArrayList<>(user.devices());
+            devices.sort(Comparator.comparing(d -> uuidBytes(d.id()), UNSIGNED_LEX));
+            write(out, uuidBytes(user.userId()));
+            out.write((devices.size() >>> 8) & 0xFF);
+            out.write(devices.size() & 0xFF);
+            for (Device device : devices) {
+                write(out, uuidBytes(device.id()));
+                out.write(ALGORITHM_X25519);
+                write(out, device.publicKey());
+                write(out, device.signingPublicKey());
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Parses a v2 transcript's per-device Ed25519 signing keys
+     * (deviceId string → 32-byte public key). Returns an empty map for v1 or
+     * malformed input; used only to enforce a pinned v2 roster at decrypt time.
+     */
+    @NonNull
+    public static Map<String, byte[]> v2SigningKeys(@Nullable byte[] transcript,
+            @Nullable UUID senderUserId) {
+        Map<String, byte[]> keys = new HashMap<>();
+        if (senderUserId == null || transcript == null
+                || transcript.length < HEADER_V2.length + UUID_BYTES
+                || !startsWith(transcript, HEADER_V2)) {
+            return keys;
+        }
+        try {
+            ByteBuffer buffer = ByteBuffer.wrap(transcript, HEADER_V2.length,
+                    transcript.length - HEADER_V2.length);
+            buffer.getLong();
+            buffer.getLong();
+            for (int u = 0; u < 2; u++) {
+                if (buffer.remaining() < UUID_BYTES + 2) {
+                    return new HashMap<>();
+                }
+                UUID userId = new UUID(buffer.getLong(), buffer.getLong());
+                int deviceCount = buffer.getShort() & 0xFFFF;
+                for (int d = 0; d < deviceCount; d++) {
+                    if (buffer.remaining() < UUID_BYTES + 1 + PUBLIC_KEY_BYTES
+                            + SIGNING_KEY_BYTES) {
+                        return new HashMap<>();
+                    }
+                    UUID deviceId = new UUID(buffer.getLong(), buffer.getLong());
+                    int algorithm = buffer.get() & 0xFF;
+                    if (algorithm != ALGORITHM_X25519) {
+                        return new HashMap<>();
+                    }
+                    byte[] x25519 = new byte[PUBLIC_KEY_BYTES];
+                    byte[] signing = new byte[SIGNING_KEY_BYTES];
+                    buffer.get(x25519);
+                    buffer.get(signing);
+                    if (userId.equals(senderUserId)) {
+                        keys.put(deviceId.toString(), signing);
+                    }
+                }
+            }
+            if (buffer.hasRemaining()) {
+                return new HashMap<>();
+            }
+            return keys;
+        } catch (RuntimeException malformed) {
+            return new HashMap<>();
+        }
+    }
+
+    /** True when {@code transcript} starts with the E2EE v2 transcript header. */
+    public static boolean isV2Transcript(@Nullable byte[] transcript) {
+        return transcript != null && startsWith(transcript, HEADER_V2);
     }
 
     /** SHA-256 over the canonical transcript. */
@@ -311,6 +424,11 @@ public final class KeysetCheck {
 
     private static byte[] header() {
         byte[] magic = "NexaChat/keyset-check/1".getBytes(StandardCharsets.US_ASCII);
+        return Arrays.copyOf(magic, magic.length + 1);
+    }
+
+    private static byte[] headerV2() {
+        byte[] magic = "NexaChat/keyset-check/2".getBytes(StandardCharsets.US_ASCII);
         return Arrays.copyOf(magic, magic.length + 1);
     }
 }
