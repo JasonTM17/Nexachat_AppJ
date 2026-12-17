@@ -1,7 +1,7 @@
 import { SocialSessionError } from '../social-client.js';
 import {
   ALLOWED_IMAGE_MIME_TYPES, ALLOWED_VIDEO_MIME_TYPES,
-  canonicalImageRequestPath, canonicalVideoRequestPath, safeAvatarFilePath,
+  addVideoBackdrop, canonicalImageRequestPath, canonicalVideoRequestPath, safeAvatarFilePath,
 } from '../social-media.js';
 import { createMediaCache } from './media-cache.js';
 
@@ -58,7 +58,7 @@ function postImageSignature(images) {
 export function createFeedMedia({
   client, env, els, session, el, actionButton, createSvgIcon, t, hasPost, onDoubleTap,
 }) {
-  const fetchPostBlob = path => client.request(path, { asBlob: true });
+  const fetchPostBlob = (path, signal) => client.request(path, { asBlob: true, signal });
   const acceptsImage = type => ALLOWED_IMAGE_MIME_TYPES.has(type);
   const avatars = createMediaCache({
     fetchBlob: path => client.requestFile(path), accepts: acceptsImage, url: env.URL,
@@ -71,12 +71,108 @@ export function createFeedMedia({
     accepts: type => ALLOWED_VIDEO_MIME_TYPES.has(String(type || '').split(';')[0].trim().toLowerCase()),
     url: env.URL,
   });
+  // Fetch just before entry. Playback is selected separately, so a prefetched
+  // clip cannot start behind the current one, in a hidden tab or under Shorts.
+  const loadTokens = new WeakMap();
+  const near = new Set();
+  const visible = new Map();
+  const observed = new Map();
+  let activeVideo = null;
+  // Keep intent on the post wrapper when rotation or large type moves it
+  // outside the preload margin and the decoder node is later recreated.
+  const manuallyPaused = new WeakSet();
+
+  function suspendPlayback() {
+    if (!activeVideo) return;
+    if (activeVideo.paused && activeVideo.parentElement) manuallyPaused.add(activeVideo.parentElement);
+    activeVideo.pause();
+    activeVideo = null;
+  }
+  const Observer = env.window?.IntersectionObserver;
+  const preload = Observer && new Observer(entries => {
+    for (const entry of entries) {
+      const wrap = entry.target;
+      const post = observed.get(wrap);
+      if (!post || !wrap.isConnected) continue;
+      if (entry.isIntersecting) {
+        near.add(wrap);
+        if (!wrap.firstElementChild && !wrap.dataset.videoLoading) void loadVideo(post, wrap);
+      } else if (near.delete(wrap)) {
+        // Bound retained blobs on long feeds. Preserve the reserved space and retry UI.
+        if (!wrap.querySelector('.video-error')) releaseVideo(wrap);
+      }
+    }
+  }, { rootMargin: '360px 0px' });
+  const playback = Observer && new Observer(entries => {
+    for (const entry of entries) {
+      if (!observed.has(entry.target)) continue;
+      if (entry.intersectionRatio >= 0.5) visible.set(entry.target, entry.intersectionRatio);
+      else visible.delete(entry.target);
+    }
+    selectVideo();
+  }, { threshold: [0, 0.5, 0.65, 0.8, 0.95, 1] });
+
+  function selectVideo() {
+    let next = null;
+    let best = 0;
+    if (!env.document.hidden && !env.document.querySelector?.('dialog[open]')) {
+      for (const [wrap, ratio] of visible) {
+        const video = wrap.querySelector('video.post-video');
+        if (wrap.isConnected && video && ratio > best) {
+          next = video;
+          best = ratio;
+        }
+      }
+    }
+    // A manual pause on the selected clip survives scroll ticks and post updates.
+    if (activeVideo === next) return;
+    suspendPlayback();
+    activeVideo = next;
+    if (next && !manuallyPaused.has(next.parentElement)) {
+      next.muted = true;
+      void next.play().catch(() => { /* Native controls remain available. */ });
+    }
+  }
+
+  function releaseVideo(wrap) {
+    visible.delete(wrap);
+    loadTokens.delete(wrap);
+    const video = wrap.querySelector('video.post-video');
+    if (video && video === activeVideo) suspendPlayback();
+    else video?.pause();
+    const id = canonicalVideoRequestPath(wrap.dataset.mediaUrl);
+    if (id && ![...near].some(other => other.dataset.mediaUrl === wrap.dataset.mediaUrl)) videos.evict(id);
+    wrap.dataset.videoLoading = '';
+    wrap.replaceChildren();
+  }
+
+  function forgetVideo(wrap) {
+    if (!observed.delete(wrap)) return;
+    preload.unobserve(wrap);
+    playback.unobserve(wrap);
+    near.delete(wrap);
+    releaseVideo(wrap);
+    manuallyPaused.delete(wrap);
+  }
+
+  function resetVideos() {
+    for (const wrap of observed.keys()) forgetVideo(wrap);
+  }
+
+  if (playback) {
+    env.document.addEventListener('visibilitychange', selectVideo);
+    const dialogObserver = new env.window.MutationObserver(selectVideo);
+    for (const dialog of env.document.querySelectorAll('dialog')) {
+      dialogObserver.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+    }
+  }
   const pendingImages = new Map();
   const pendingImageClickTimers = new Set();
   let imageObserver = null;
   let lightboxReturnFocus = null;
 
   function clear() {
+    resetVideos();
     resetImageObserver();
     closeMediaLightbox();
     for (const timerId of pendingImageClickTimers) clearTimeout(timerId);
@@ -462,7 +558,14 @@ export function createFeedMedia({
   function renderVideoArea(post, container) {
     container.replaceChildren();
     container.dataset.videoLoading = '';
+    container.style.aspectRatio = '';
     const id = canonicalVideoRequestPath(post.video && post.video.url);
+    if (preload && id) {
+      observed.set(container, post);
+      preload.observe(container);
+      playback.observe(container);
+      return;
+    }
     const cached = videos.peek(id);
     if (cached) {
       appendVideoElement(container, cached, post);
@@ -493,10 +596,24 @@ export function createFeedMedia({
     const video = env.document.createElement('video');
     video.className = 'post-video';
     video.controls = true;
+    video.muted = true;
+    video.loop = true;
+    addVideoBackdrop(video);
+    video.addEventListener('play', () => {
+      if (!playback || !video.isConnected || video.paused) return;
+      manuallyPaused.delete(container);
+      if (activeVideo !== video) suspendPlayback();
+      activeVideo = video;
+    });
     video.playsInline = true;
     video.preload = 'auto';
     video.src = objectUrl;
     video.setAttribute('aria-label', t('videoAlt'));
+    video.addEventListener('loadedmetadata', () => {
+      if (video.videoWidth && video.videoHeight && video.isConnected) {
+        container.style.aspectRatio = video.videoWidth + ' / ' + video.videoHeight;
+      }
+    });
     video.addEventListener('error', () => {
       if (!container.isConnected || !video.isConnected || video.src !== objectUrl) {
         return;
@@ -513,6 +630,7 @@ export function createFeedMedia({
       }, true);
     });
     container.replaceChildren(video);
+    if (playback) selectVideo();
   }
 
   function showVideoFailure(container, post, retry, playbackFailed) {
@@ -522,6 +640,7 @@ export function createFeedMedia({
     const errorKey = playbackFailed ? 'videoPlaybackFailed' : 'videoUnavailable';
     const message = el('p', 'video-error', t(errorKey));
     message.dataset.videoErrorKey = errorKey;
+    message.setAttribute('role', 'status');
     const retryButton = el('button', 'button button-secondary video-retry-button', t('retryVideo'));
     retryButton.type = 'button';
     retryButton.addEventListener('click', () => retry());
@@ -538,11 +657,16 @@ export function createFeedMedia({
       showVideoFailure(container, post, () => void loadVideo(post, container), false);
       return;
     }
+    const token = Symbol();
+    loadTokens.set(container, token);
     container.dataset.videoLoading = '1';
-    container.textContent = t('videoLoading');
+    const loading = el('div', 'video-loading', t('videoLoading'));
+    loading.setAttribute('role', 'status');
+    container.replaceChildren(loading);
     try {
       const objectUrl = videos.peek(id) || await videos.load(id);
-      if (epoch !== session.epoch() || !hasPost(post.id) || videos.peek(id) !== objectUrl
+      if (loadTokens.get(container) !== token || epoch !== session.epoch()
+          || !hasPost(post.id) || videos.peek(id) !== objectUrl
           || !container.isConnected || container.dataset.mediaUrl !== post.video.url) {
         return;
       }
@@ -561,7 +685,8 @@ export function createFeedMedia({
         }
         return;
       }
-      if (epoch === session.epoch() && container.isConnected && container.dataset.mediaUrl === post.video.url) {
+      if (loadTokens.get(container) === token && epoch === session.epoch()
+          && container.isConnected && container.dataset.mediaUrl === post.video.url) {
         showVideoFailure(container, post, () => void loadVideo(post, container), false);
       }
     }
@@ -620,6 +745,7 @@ export function createFeedMedia({
     if (nextVidUrl) {
       videoWrap.hidden = false;
       if (videoWrap.dataset.mediaUrl !== nextVidUrl) {
+        forgetVideo(videoWrap);
         videoWrap.dataset.mediaUrl = nextVidUrl;
         renderVideoArea(post, videoWrap);
       } else {
@@ -643,10 +769,11 @@ export function createFeedMedia({
         if (videoEl) {
           videoEl.setAttribute('aria-label', t('videoAlt'));
         } else if (videoWrap.dataset.videoLoading === '1') {
-          videoWrap.textContent = t('videoLoading');
+          videoWrap.querySelector('.video-loading').textContent = t('videoLoading');
         }
       }
     } else {
+      forgetVideo(videoWrap);
       videoWrap.hidden = true;
       videoWrap.dataset.mediaUrl = '';
       videoWrap.dataset.videoLoading = '';
@@ -666,6 +793,6 @@ export function createFeedMedia({
   }
 
   return {
-    clear, prune, createAvatarNode, syncAvatarNode, syncPostMedia, cancelPendingImage, resetImageObserver,
+    clear, prune, resetVideos, forgetVideo, suspendPlayback, createAvatarNode, syncAvatarNode, syncPostMedia, cancelPendingImage, resetImageObserver,
   };
 }

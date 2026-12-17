@@ -65,6 +65,7 @@
         <p>Khi thông báo đẩy (FCM) được cấu hình, mã đăng ký thiết bị được lưu trên máy chủ. Gói tin đẩy chỉ chứa mã định danh, tên hiển thị người gửi hoặc người gọi và siêu dữ liệu thông báo (cuộc gọi, lời nhắc, cờ nhắc đến); không chứa nội dung tin nhắn hay tệp đính kèm.</p>
 
         <h2>Phiên đăng nhập và bảo mật thiết bị</h2>
+        <p>Khi bạn đăng ký hoặc đăng nhập thành công, máy chủ ghi lại thời điểm, phương thức và địa chỉ IP nếu xác định được. Chỉ quản trị viên có quyền ADMIN mới được tra cứu và đối chiếu các tài khoản dùng chung IP để điều tra giả mạo, lừa đảo, quấy rối hoặc sự cố bảo mật. Mỗi lần tra cứu đều được ghi nhật ký. Lịch sử có thể tra cứu trong 30 ngày, được dọn theo giờ sau khi hết hạn và được xóa khi bạn xóa tài khoản.</p>
         <p>Ứng dụng dùng access token ngắn hạn và cơ chế xoay vòng refresh token một lần. Trên thiết bị Android, token phiên được lưu mã hóa bằng Android Keystore (AES-GCM). Cơ sở dữ liệu và bộ nhớ đệm đa phương tiện nằm trong vùng lưu trữ riêng của ứng dụng.</p>
         <p>Đăng xuất trên thiết bị hiện tại chỉ thu hồi phiên của thiết bị đó. Đổi mật khẩu hoặc chọn đăng xuất mọi thiết bị sẽ thu hồi toàn bộ phiên đang hoạt động.</p>
 
@@ -120,6 +121,7 @@
         <p>When push notifications (FCM) are configured, device registration tokens are stored on the server. Push payloads contain identifiers, the sender or caller display name, and notification metadata (call, reminder, mention flag) only; they never contain message text or file attachments.</p>
 
         <h2>Sessions and device security</h2>
+        <p>On successful registration or sign-in, the server records the time, method and available IP address. Only administrators with the ADMIN role can review this history and compare accounts using the same IP to investigate impersonation, fraud, harassment or security incidents. Each lookup is audited. Records are available for 30 days, purged hourly after expiry and erased on account deletion.</p>
         <p>The app uses short-lived access tokens and single-use refresh token rotation. On Android devices, session tokens are encrypted using Android Keystore (AES-GCM). The local database and media caches reside in app-private storage.</p>
         <p>Signing out on the current device revokes that device's session. Changing your password or choosing sign-out-all revokes all active sessions.</p>
 

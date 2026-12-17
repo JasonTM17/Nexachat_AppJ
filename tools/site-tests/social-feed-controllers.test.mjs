@@ -29,8 +29,9 @@ test('media URLs are shared, revoked once and never created for stale account re
   const revoked = [];
   let created = 0;
   const cache = createMediaCache({
-    fetchBlob() {
+    fetchBlob(key, signal) {
       const request = deferred();
+      request.signal = signal;
       loads.push(request);
       return request.promise;
     },
@@ -44,6 +45,7 @@ test('media URLs are shared, revoked once and never created for stale account re
   const previous = cache.load('photo');
   assert.equal(cache.load('photo'), previous);
   cache.clear();
+  assert.equal(loads[0].signal.aborted, true);
   const current = cache.load('photo');
   assert.equal(loads.length, 2);
   loads[0].resolve({ type: 'image/jpeg' });

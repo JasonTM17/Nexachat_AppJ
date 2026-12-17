@@ -166,7 +166,7 @@ public class AuthService {
             log.info("Registered new account");
             // An unverified phone registration must never claim ROLE_ADMIN from
             // the configured admin phone list (B-H2): no promotion here.
-            return issueSession(user, deviceLabel, false);
+            return issueSession(user, deviceLabel, LoginIssued.Method.PHONE, true);
         });
     }
 
@@ -201,7 +201,7 @@ public class AuthService {
             }
             eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
             log.info("Registered new account with email");
-            return issueSession(user, deviceLabel);
+            return issueSession(user, deviceLabel, LoginIssued.Method.EMAIL, true);
         });
         if (created == null) {
             throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
@@ -309,7 +309,8 @@ public class AuthService {
             if (candidate.accountBudgetKey() != null) {
                 signInFailureBudget.onSuccessfulSignIn(candidate.accountBudgetKey());
             }
-            return issueSession(user, deviceLabel);
+            return issueSession(user, deviceLabel,
+                    claimedEmail == null ? LoginIssued.Method.PHONE : LoginIssued.Method.EMAIL, false);
         });
     }
 
@@ -492,19 +493,14 @@ public class AuthService {
         log.info("Password reset");
     }
 
-    private AuthResponse issueSession(User user, String deviceLabel) {
-        return issueSession(user, deviceLabel, true);
-    }
-
-    private AuthResponse issueSession(User user, String deviceLabel, boolean promoteAdmin) {
-        // Configured admin identities promote here (idempotent, inside the caller's
-        // transaction) so admin-web works without a restart. Unverified phone
-        // registration passes promoteAdmin=false: a phone number carries no OTP
-        // proof, so it must never grant ROLE_ADMIN (B-H2).
-        if (promoteAdmin) {
+    private AuthResponse issueSession(User user, String deviceLabel, LoginIssued.Method method,
+                                      boolean registration) {
+        // Unverified phone registration carries no OTP proof and must never grant ROLE_ADMIN (B-H2).
+        if (!(registration && method == LoginIssued.Method.PHONE)) {
             adminRoleBootstrap.promoteIfConfigured(user);
         }
         String refreshToken = tokenService.issue(user, deviceLabel);
+        eventPublisher.publishEvent(new LoginIssued(user.getId(), method, registration));
         return responseFactory.create(user, refreshToken);
     }
 

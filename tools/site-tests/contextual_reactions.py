@@ -186,7 +186,19 @@ def exercise(browser, width, output):
             expect(host.locator('[data-action="like"], [data-react-trigger-for]')).to_have_count(0)
         else:
             quick_like(page, session, host, calls, mobile, output)
-            target.evaluate("el => el.scrollIntoView({block:'center'})")
+            like = host.locator('[data-action="like"]')
+            calls.clear()
+            host.locator(".post-more-trigger").click()
+            host.locator('[data-action="edit"]').click()
+            expect(like).to_be_disabled()
+            if mobile:
+                like.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+                touch(page, session, like)
+                expect(tray).to_be_hidden()
+                assert not calls, "No reaction while editing"
+            host.locator('[data-edit-action="cancel"]').click()
+            expect(like).to_be_enabled()
+            target.evaluate("el => el.scrollIntoView({block: 'center'})")
             page.wait_for_timeout(180)
         calls.clear()
         if mobile:
@@ -270,7 +282,15 @@ def exercise(browser, width, output):
     stage = page.locator("#shorts-stage")
     expect(page.locator("#shorts-player")).to_be_visible()
     page.wait_for_function("document.getElementById('shorts-player').readyState >= 2")
-    expect(page.locator("#shorts-heart")).to_have_count(0)
+    like = page.locator("#shorts-like")
+    expect(like).to_be_in_viewport()
+    calls.clear()
+    like.click()
+    expect(like).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#shorts-reactions")).to_have_text("👍 1")
+    like.click()
+    expect(like).to_have_attribute("aria-pressed", "false")
+    assert calls == [("PUT", "👍"), ("DELETE", "👍")], calls
     counts = page.locator("#shorts-reactions")
     expect(counts).to_be_hidden()
     calls.clear()

@@ -16,6 +16,17 @@ class ClientIpResolverTest {
     private static final String ORIGIN_SECRET = "s".repeat(32);
 
     @Test
+    void loginEvidenceExcludesProxyFallbackAndIgnoresSpoofedHeaders() {
+        ClientIpResolver resolver = resolverWith("10.0.0.0/8");
+        assertThat(resolver.loginClientIp(peer("10.0.0.4"))).isNull();
+        assertThat(resolver.loginClientIp(requestFrom("10.0.0.4", "X-Forwarded-For", "garbage"))).isNull();
+        assertThat(resolver.loginClientIp(requestFrom("192.0.2.1", "X-Forwarded-For", "192.0.2.7")))
+                .isEqualTo("192.0.2.1");
+        assertThat(resolver.loginClientIp(requestFrom("10.0.0.4", "X-Forwarded-For", "192.0.2.7, 192.0.2.9")))
+                .isEqualTo("192.0.2.9");
+    }
+
+    @Test
     void ignoresSpoofedForwardedAddressWhenPeerIsNotTrusted() {
         ClientIpResolver resolver = resolverWith();
         MockHttpServletRequest inner = new MockHttpServletRequest();

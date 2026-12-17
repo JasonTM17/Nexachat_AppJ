@@ -1117,7 +1117,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></svg>
         </div>
         <div class="shorts-loading-ring" id="shorts-loading-ring" aria-hidden="true" hidden></div>
-        <div class="shorts-progress-bar" id="shorts-progress-bar" role="progressbar" aria-label="Tiến độ phát video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+        <div class="shorts-progress-bar" id="shorts-progress-bar" role="slider" tabindex="0" aria-label="Tiến độ phát video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
           <div class="shorts-progress-fill" id="shorts-progress-fill"></div>
         </div>
       </div>
@@ -1132,7 +1132,8 @@
                 <span class="shorts-time" id="shorts-time" hidden></span>
               </div>
             </div>
-            <p id="shorts-caption" class="shorts-caption" role="button" tabindex="0" aria-expanded="false"></p>
+            <p id="shorts-caption" class="shorts-caption"></p>
+            <button type="button" id="shorts-caption-toggle" aria-controls="shorts-caption" aria-expanded="false" hidden>Xem thêm</button>
           </div>
           <div class="shorts-feedback">
             <p id="shorts-status" class="status-message" role="status"></p>
@@ -1150,6 +1151,12 @@
             </button>
           </div>
           <div class="shorts-post-actions">
+            <button class="button button-secondary shorts-rail-btn" id="shorts-like" type="button" aria-pressed="false" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path d="M7 10H3v11h4zm0 0 5-8c2 0 3 1.5 2.5 4L14 9h5a2 2 0 0 1 2 2.5l-1.8 7.8A2.2 2.2 0 0 1 17 21H7Z"/></svg>
+              </span>
+              <span class="shorts-btn-label">Thích</span>
+            </button>
             <button class="button button-secondary shorts-rail-btn" id="shorts-comments" type="button" aria-label="Bình luận" aria-expanded="false" disabled>
               <span class="shorts-rail-circle" aria-hidden="true">
                 <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>

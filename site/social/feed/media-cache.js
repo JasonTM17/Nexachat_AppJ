@@ -9,8 +9,8 @@ export function createMediaCache({ fetchBlob, accepts, url }) {
   function load(key) {
     const current = entries.get(key);
     if (current) return current.pending;
-    const entry = { pending: null, objectUrl: null };
-    entry.pending = fetchBlob(key).then((blob) => {
+    const entry = { pending: null, objectUrl: null, controller: new AbortController() };
+    entry.pending = fetchBlob(key, entry.controller.signal).then((blob) => {
       if (entries.get(key) !== entry) throw new Error('stale media request');
       if (!blob || !accepts(blob.type)) throw new Error('unsupported media type');
       entry.objectUrl = url.createObjectURL(blob);
@@ -26,6 +26,7 @@ export function createMediaCache({ fetchBlob, accepts, url }) {
   function evict(key) {
     const entry = entries.get(key);
     entries.delete(key);
+    if (entry && !entry.objectUrl) entry.controller.abort();
     if (entry?.objectUrl) url.revokeObjectURL(entry.objectUrl);
   }
 
