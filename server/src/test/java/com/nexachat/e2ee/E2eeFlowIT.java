@@ -755,6 +755,47 @@ class E2eeFlowIT {
                 .isEqualTo(pair.bDevice().toString());
     }
 
+    @Test
+    void encryptedSendAcceptsWorstCaseCiphertextForMaxPlaintext() throws Exception {
+        Pair pair = newEncryptedPair("long-wire");
+        // A 10,000-char Java string is at most 30,000 UTF-8 bytes; the E2EE
+        // wire form (ephemeral public + nonce + AES-GCM ciphertext/tag) is then
+        // e2ee1: + base64url of at most 30,060 bytes = 40,086 characters.
+        String content = "e2ee1:" + "A".repeat(40_080);
+        assertThat(content).hasSize(40_086);
+        MvcResult result = send(pair.conversationId(), pair.a(),
+                        encryptedSendWithContent(UUID.randomUUID(), content,
+                                pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.encryption").value("E2EE_V1"))
+                .andReturn();
+        String messageId = objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("id").asText();
+        String stored = jdbcTemplate.queryForObject(
+                "SELECT content FROM messages WHERE id = ?", String.class,
+                UUID.fromString(messageId));
+        assertThat(stored).isEqualTo(content);
+    }
+
+    @Test
+    void encryptedSendRejectsCiphertextAboveExtendedWireLimit() throws Exception {
+        Pair pair = newEncryptedPair("over-wire");
+        send(pair.conversationId(), pair.a(),
+                        encryptedSendWithContent(UUID.randomUUID(),
+                                "e2ee1:" + "A".repeat(41_000),
+                                pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+    }
+
+    private Map<String, Object> encryptedSendWithContent(UUID clientMessageId,
+            String content, UUID... deviceIds) {
+        Map<String, Object> body = new java.util.HashMap<>(
+                encryptedSend(clientMessageId, deviceIds));
+        body.put("content", content);
+        return body;
+    }
+
     // ---------- exclusions ----------
 
     @Test
