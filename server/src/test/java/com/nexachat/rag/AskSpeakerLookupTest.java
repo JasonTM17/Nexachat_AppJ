@@ -17,12 +17,8 @@ class AskSpeakerLookupTest {
     }
 
     @Test
-    void parsesEnglishWhatDidNameQuestionAsASoftCandidate() {
-        AskSpeakerLookup lookup = AskSpeakerLookup.parseMention("What did Minh Khoa say about the projector?");
-
-        assertThat(lookup).isNotNull();
-        assertThat(lookup.name()).isEqualTo("Minh Khoa");
-        assertThat(lookup.question()).isEqualTo("say about the projector?");
+    void leavesEnglishNamedQuestionsOnTheProviderFirstRoute() {
+        assertThat(AskSpeakerLookup.parseMention("What did Minh Khoa say about the projector?")).isNull();
     }
 
     @Test

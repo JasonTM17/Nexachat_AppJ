@@ -1224,6 +1224,10 @@ public class AskService {
                 || withoutPoliteness.matches("^(?:nhung |cac |moi )?viec (?:can|phai) lam(?: la gi| gi)?(\\s|$).*")
                 || withoutPoliteness.matches("^(?:what are the |what is the )?(?:action items?|tasks?|to-?dos?)(\\s|$).*")
                 || withoutPoliteness.matches("^(?:what do we need to do|what needs? to be done|co gi can lam)(\\s|$).*")
+                || withoutPoliteness.matches(
+                        "^(?:(?:moi nguoi|ca nhom|ca hai nguoi|hai nguoi|nhom|chung ta)\\s+)?"
+                                + "(?:da\\s+)?(?:thong nhat|chot|xac nhan|dong y|quyet dinh)\\s+"
+                                + "(?:duoc\\s+)?(?:(?:nhung|dieu)\\s+)?gi(\\s|$).*")
                 || withoutPoliteness.matches("^(?:what\\s+(?:was\\s+just\\s+said|did\\s+(?:we|they)\\s+just\\s+(?:say|talk\\s+about))|(?:latest|recent)\\s+messages?)(\\s|$).*");
         if (explicitAggregation) {
             return true;

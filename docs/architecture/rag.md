@@ -163,7 +163,20 @@ Mai tổ chức ở đâu?". Broad summary, recap and action-item questions bypa
 this prefilter because their subject is the whole admitted context. A member
 named naturally in the question ("Minh Khoa sẽ gửi gì?") is a soft speaker
 mention: it binds only when the name resolves to one eligible sender;
-otherwise the ordinary route runs.
+otherwise the ordinary route runs. Agreement recaps ("Mọi người đã thống nhất
+được những gì?") are broad questions, and duration/role phrasing ("kéo dài mấy
+ngày", "bao lâu", "người phụ trách") is treated as question scaffolding so the
+remaining content terms can match the messages.
+
+Provider prompts only expose sender labels such as U1/U2. When a question names
+a member whose display name is unambiguous in the prompt context, the question
+sent to the provider rewrites that name to the matching label (for example
+"What did Minh Khoa say…" becomes "What did U2 say…"); the validated answer is
+mapped back to the visible name. Duplicate display names are left untouched.
+English named questions stay on this provider-first route; only Vietnamese
+natural mention forms use the soft speaker lookup. The prompt also keeps
+24-hour clock values in their source form (17:00, not 5 p.m.) so the numeric
+grounding check does not reject a faithful translation.
 
 Exact and semantic answer caches partition by requester as well as conversation,
 grounding policy and embedding identity. This prevents a personalized “you”
