@@ -103,6 +103,61 @@ public final class EncryptionViewModelTest {
     }
 
     @Test
+    public void revokeOtherOwnDeviceCallsServerAndRefreshesRoster() {
+        MemberDeviceDto mine = device("me-1", "dev-a");
+        MemberDeviceDto other = device("me-1", "dev-b");
+        MemberDeviceDto peer = device("peer-1", "dev-p");
+        ConversationE2eeDto before = state(true, true, List.of(mine, other, peer));
+        ConversationE2eeDto after = state(true, true, List.of(mine, peer));
+        when(session.revokeOtherDevice("dev-b")).thenReturn(Completable.complete());
+        when(session.e2eeState("c1")).thenReturn(Single.just(before), Single.just(after));
+        EncryptionViewModel vm = viewModel(true);
+        vm.load("c1");
+
+        vm.revokeDevice("dev-b");
+
+        verify(session).revokeOtherDevice("dev-b");
+        EncryptionViewModel.UiState ui = vm.getUiState().getValue();
+        assertNotNull(ui);
+        assertFalse(ui.busy);
+        assertNull(ui.errorCode);
+        assertFalse(ui.devices.stream().anyMatch(d -> "dev-b".equals(d.getDeviceId())));
+    }
+
+    @Test
+    public void revokeDeviceRefusesCurrentDevicePeerDeviceAndUnknownId() {
+        when(session.e2eeState("c1")).thenReturn(Single.just(state(true, true,
+                List.of(device("me-1", "dev-a"), device("me-1", "dev-b"),
+                        device("peer-1", "dev-p")))));
+        EncryptionViewModel vm = viewModel(true);
+        vm.load("c1");
+
+        vm.revokeDevice("dev-a");
+        vm.revokeDevice("dev-p");
+        vm.revokeDevice("dev-unknown");
+
+        verify(session, never()).revokeOtherDevice(anyString());
+        assertFalse(vm.getUiState().getValue().busy);
+    }
+
+    @Test
+    public void revokeDeviceFailureSurfacesErrorAndClearsBusy() {
+        when(session.e2eeState("c1")).thenReturn(Single.just(state(true, true,
+                List.of(device("me-1", "dev-a"), device("me-1", "dev-b")))));
+        when(session.revokeOtherDevice("dev-b")).thenReturn(Completable.error(
+                new E2eeSession.E2eeException("E2EE_NETWORK")));
+        EncryptionViewModel vm = viewModel(true);
+        vm.load("c1");
+
+        vm.revokeDevice("dev-b");
+
+        EncryptionViewModel.UiState ui = vm.getUiState().getValue();
+        assertNotNull(ui);
+        assertEquals("E2EE_NETWORK", ui.errorCode);
+        assertFalse(ui.busy);
+    }
+
+    @Test
     public void blockedActivationIssuesNoNetworkCall() {
         EncryptionViewModel vm = viewModel(false);
         stubLoad(state(false, true, List.of()));
