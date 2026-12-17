@@ -301,7 +301,9 @@ html[data-lang='en'] noscript [lang='vi'] {
   width: 2rem;
   height: 2rem;
   flex-shrink: 0;
-  fill: var(--logo-mark);
+  border-radius: 38% 38% 38% 9%;
+  background: var(--logo-plate);
+  fill: var(--logo-on-brand);
 }
 
 .error-code {

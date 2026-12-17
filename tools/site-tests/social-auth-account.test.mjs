@@ -679,6 +679,7 @@ test('Email OTP 2-step registration signs in directly, shows post-signup banner,
 
   assert.equal(h.doc.getElementById('workspace').hidden, false);
   assert.equal(h.doc.getElementById('app-link-banner').hidden, false);
+  assert.equal(h.doc.getElementById('nav-profile-avatar').firstElementChild.dataset.avatarName, 'Minh Anh');
   assert.equal(h.doc.getElementById('companion-manage-btn').hidden, false);
   assert.ok(h.doc.getElementById('companion-qr-slot').querySelector('svg.qr-svg'));
 

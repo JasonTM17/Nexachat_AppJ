@@ -277,14 +277,15 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   width: 32px;
   height: 32px;
   flex: 0 0 32px;
-  border-radius: var(--space);
-  background: linear-gradient(145deg, #8a4b7d 0%, var(--brand-plate) 55%, #5c2a52 100%);
-  box-shadow: 0 2px 8px rgb(115 63 104 / 0.28);
+  border-radius: 38% 38% 38% 9%;
+  background: var(--brand-plate);
 }
 
 .brand__mark {
-  width: 20px;
-  height: 20px;
+  width: 100%;
+  height: 100%;
+  /* Optical correction for the Note monogram's offset in the 108-unit grid. */
+  transform: translate(2%, 2%);
   fill: var(--brand-on-plate);
 }
 

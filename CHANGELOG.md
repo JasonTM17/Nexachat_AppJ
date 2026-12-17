@@ -6,6 +6,15 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.80] - 2026-12-17
+
+- Enlarge the NexaChat monogram on a flat speech bubble in the selected accent.
+- Mobile web and Android now use a compact floating navigation bar with equal
+  touch targets, a highlighted current tab and a circular profile avatar.
+  All five destinations, localized accessibility names and unread counts remain.
+
+See [the release notes](docs/release-notes/v1.2.80.md).
+
 ## [1.2.79] - 2026-12-17
 
 - Keep the pink plum default on web and Android. Apply saved accents to the logo, send buttons and unread badges.

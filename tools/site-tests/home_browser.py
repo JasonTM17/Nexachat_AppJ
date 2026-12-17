@@ -81,10 +81,20 @@ def check(browser, width, theme, lang, scale, output):
     if width <= 860:
         tabs = loc("#header-nav-tabs button:visible")
         expect(tabs).to_have_count(5)
+        dock = loc("#header-nav-tabs").bounding_box()
+        assert dock["height"] == 64 and dock["x"] >= 16, dock
+        # The reserved scrollbar gutter is outside the root's content rectangle.
+        viewport = page.evaluate("document.documentElement.getBoundingClientRect().width")
+        assert abs(dock["x"] * 2 + dock["width"] - viewport) <= 1, dock
+        avatar = loc("#nav-tab-profile .avatar-initial")
+        expect(avatar).to_be_visible()
+        assert avatar.bounding_box()["width"] == avatar.bounding_box()["height"] == 30
+        widths = [button.bounding_box()["width"] for button in tabs.all()]
+        assert max(widths) - min(widths) < 1
         for tab in tabs.all():
             expect(tab).to_have_accessible_name(re.compile(r"\S"))
             box = tab.bounding_box()
-            assert box["width"] >= 44 and box["height"] >= 44, box
+            assert box["width"] >= 48 and box["height"] >= 48, box
             assert tab.evaluate("""button => [...button.querySelectorAll('.header-nav-label')]
                 .every(label => !label.offsetWidth || label.offsetWidth === 1 ||
                     (label.scrollWidth <= button.clientWidth && label.offsetHeight <
@@ -156,6 +166,7 @@ def check(browser, width, theme, lang, scale, output):
             loc("#refresh-button").click()
         loc("#logout-button").click()
         expect(loc("#login-form")).to_be_visible()
+        expect(loc("#nav-tab-profile .avatar-initial")).to_have_count(0)
         fixture.defer = False
         login(page, "friend")
         expect(loc("#home-count")).to_have_text("0")
@@ -177,7 +188,7 @@ if __name__ == "__main__":
         args.output.mkdir(exist_ok=True, parents=True)
     with sync_playwright() as engine:
         chrome = engine.chromium.launch(channel=args.channel)
-        for case in [(1440, "dark", "vi", 100), (1280, "light", "en", 100),
+        for case in [(375, "light", "vi", 100), (1440, "dark", "vi", 100), (1280, "light", "en", 100),
                      (1024, "light", "vi", 100), (390, "dark", "vi", 100), (320, "light", "en", 150),
                      (320, "dark", "vi", 200), (390, "light", "en", 200)]:
             check(chrome, *case, args.output)

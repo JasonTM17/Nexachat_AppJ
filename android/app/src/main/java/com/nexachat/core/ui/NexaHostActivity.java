@@ -99,6 +99,7 @@ public class NexaHostActivity extends AppCompatActivity {
     @Nullable private ThemeMode amoledDecisionMode;
     @Nullable private TextView connectivityBanner;
     @Nullable private BottomNavigationView bottomNav;
+    @Inject DockProfile dockProfile;
     private boolean syncingBottomNavSelection;
     @Nullable private ConnectivityManager connectivityManager;
     @Nullable private ConnectivityManager.NetworkCallback networkCallback;
@@ -162,14 +163,22 @@ public class NexaHostActivity extends AppCompatActivity {
         connectivityBanner = findViewById(R.id.connectivityBanner);
         bottomNav = findViewById(R.id.bottomNav);
         if (bottomNav != null) {
-            android.content.res.Configuration config = getResources().getConfiguration();
-            // A long localized label needs room. Keep five stable, accessible targets.
-            if (config.screenWidthDp < 360 || config.fontScale > 1.12f) {
-                bottomNav.setLabelVisibilityMode(config.fontScale > 1.5f
-                        ? com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_UNLABELED
-                        : com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_SELECTED);
-                bottomNav.setItemHorizontalTranslationEnabled(true);
-            }
+            // The root owns system insets. Material must not add them to the pill itself.
+            ViewCompat.setOnApplyWindowInsetsListener(bottomNav, (view, insets) -> insets);
+            int surface = MaterialColors.getColor(bottomNav, isConfigurationNight()
+                    ? com.google.android.material.R.attr.colorSurfaceContainer
+                    : com.google.android.material.R.attr.colorSurface);
+            bottomNav.setBackgroundTintList(ColorStateList.valueOf(surface));
+            insetTarget.addOnLayoutChangeListener((parent, l, t, r, b, ol, ot, or, ob) -> {
+                var params = (android.widget.LinearLayout.LayoutParams) bottomNav.getLayoutParams();
+                int available = r - l - parent.getPaddingLeft() - parent.getPaddingRight()
+                        - params.leftMargin - params.rightMargin;
+                int width = Math.min(available, getResources().getDimensionPixelSize(R.dimen.dock_max_width));
+                if (width > 0 && params.width != width) {
+                    params.width = width;
+                    bottomNav.setLayoutParams(params);
+                }
+            });
             disposables.add(conversations.observeUnreadMessages().distinctUntilChanged()
                     .observeOn(AndroidSchedulers.mainThread())
                     .subscribe(this::renderUnreadBadge, error -> renderUnreadBadge(0)));
@@ -177,15 +186,9 @@ public class NexaHostActivity extends AppCompatActivity {
         if (insetTarget != null) {
             ViewCompat.setOnApplyWindowInsetsListener(insetTarget, (view, windowInsets) -> {
                 if (shortVideoEdgeToEdge) {
-                    view.setPadding(0, 0, 0, 0);
-                    if (bottomNav != null) {
-                        Insets navInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
-                        bottomNav.setPadding(0, 0, 0, navInsets.bottom);
-                    }
+                    Insets navInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
+                    view.setPadding(navInsets.left, 0, navInsets.right, navInsets.bottom);
                     return windowInsets;
-                }
-                if (bottomNav != null) {
-                    bottomNav.setPadding(0, 0, 0, 0);
                 }
                 Insets insets = windowInsets.getInsets(
                         WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
@@ -625,25 +628,12 @@ public class NexaHostActivity extends AppCompatActivity {
             return;
         }
         boolean darkSurface = destinationId == R.id.shortVideoFragment;
-        int surface = darkSurface ? getColor(R.color.nexa_short_video_surface)
-                : MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorSurface);
-        int foreground = darkSurface ? getColor(R.color.nexa_on_media_meta)
-                : MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorOnSurfaceVariant);
-        // The selected glyph sits on the indicator, while its label stays on the bar.
-        int indicator = MaterialColors.getColor(bottomNav, androidx.appcompat.R.attr.colorPrimary);
-        int selected = MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorOnPrimary);
-        bottomNav.setBackgroundTintList(ColorStateList.valueOf(surface));
+        dockProfile.attach(this, bottomNav, disposables);
         View root = findViewById(R.id.hostRoot);
         if (root != null) {
-            root.setBackgroundColor(darkSurface ? surface : MaterialColors.getColor(bottomNav, android.R.attr.colorBackground));
+            root.setBackgroundColor(darkSurface ? getColor(R.color.nexa_short_video_surface)
+                    : MaterialColors.getColor(bottomNav, android.R.attr.colorBackground));
         }
-        bottomNav.setItemActiveIndicatorColor(ColorStateList.valueOf(indicator));
-        bottomNav.setItemIconTintList(new ColorStateList(
-                new int[][] {new int[] {android.R.attr.state_checked}, new int[0]},
-                new int[] {selected, foreground}));
-        bottomNav.setItemTextColor(new ColorStateList(
-                new int[][] {new int[] {android.R.attr.state_checked}, new int[0]},
-                new int[] {darkSurface ? getColor(android.R.color.white) : indicator, foreground}));
         MenuItem item = bottomNav.getMenu().findItem(destinationId);
         if (item != null && !item.isChecked()) {
             syncingBottomNavSelection = true;
