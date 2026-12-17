@@ -1,0 +1,11 @@
+# ai.txt — AI and automated-agent access policy for nexachat.io.vn
+# Effective 2026-12-17. AI crawlers, assistants, coding agents and automated
+# browsing agents are not authorized to access, scrape, index, train on, or
+# interact with this site or its content. All paths are opted out.
+# Policy details: https://nexachat.io.vn/robots.txt
+#                 https://nexachat.io.vn/llms.txt
+# Security contact: https://nexachat.io.vn/.well-known/security.txt
+# Enforcement: Vercel Firewall AI Bots managed ruleset + custom AI agent rule.
+
+User-agent: *
+Disallow: /
