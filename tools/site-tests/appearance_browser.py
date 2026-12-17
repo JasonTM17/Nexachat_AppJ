@@ -24,6 +24,8 @@ class Fixture(HomeFixture):
         req = route.request
         path = urlsplit(req.url).path.removeprefix(API)
         if path == "/account/identities":
+            if self.links is not None:
+                return self.fulfill(route, {"identities": []})
             self.links = route
             return
         if path == "/chat/friends/overview":
@@ -170,6 +172,7 @@ def check(browser, width, lang, theme, scale):
     loc("#look-save").click()
     expect(loc("#personal-wallpaper")).to_be_hidden()
     assert not errors, errors
+    context.unroute_all(behavior="wait")
     context.close()
     print("PASS", width, lang, theme, scale, flush=True)
 
