@@ -260,7 +260,9 @@ nexachat:
   hardening:
     p2:
       quota-store:
-        mode: ${HARDEN_P2_QUOTA_STORE_MODE:off}
+        # Durable V58 counters are the default so 15-minute idle LRU eviction
+        # (or a restart) cannot reset daily post/comment/image quotas (M-03).
+        mode: ${HARDEN_P2_QUOTA_STORE_MODE:enforce}
         max-entries: 50000
         flush-interval-ms: 5000
         purge-interval-ms: 3600000

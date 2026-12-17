@@ -457,9 +457,10 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   (post) and 500 (comment) characters. Short-burst minute buckets stay in the
   in-memory `RateLimitService`; windows of 15 minutes or longer (the daily
   quotas) route through `QuotaStore`, which persists counters in
-  `rate_quota_counters` (V58) when `HARDEN_P2_QUOTA_STORE_MODE=enforce` (the
-  render profile) and falls back to the in-memory service when the default
-  `mode=off`, resetting on restart and staying per node.
+  `rate_quota_counters` (V58). `HARDEN_P2_QUOTA_STORE_MODE` defaults to
+  `enforce`, so idle LRU eviction and restarts keep daily quotas; `off`
+  explicitly falls back to the in-memory, per-node service and resets on
+  restart.
 - **Image upload hardening.** The sniffed bytes decide the type
   (`MagicBytes.sniff`), never the declared `Content-Type` or filename; only
   `image/jpeg`, `image/png` and `image/webp` are accepted, anything else is `415
