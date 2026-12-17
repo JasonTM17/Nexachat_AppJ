@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -649,6 +650,51 @@ class AuthServiceTest {
         verify(tokenService).revokeAllForUserExcept(user.getId(), "rt-current");
         verify(tokenService, never()).revokeAllForUser(any());
         verify(accessTokenRevocationService).revoke(user.getId());
+    }
+
+    @Test
+    void changePassword_keepsCallerE2eeDeviceAndRevokesOtherDevices() {
+        User user = userWithId("+84912345678", "stored-hash", "Minh");
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("old-pass", "stored-hash")).thenReturn(true);
+        E2eeDeviceService devices = mock(E2eeDeviceService.class);
+        when(e2eeDeviceService.getIfAvailable()).thenReturn(devices);
+        UUID keepDevice = UUID.randomUUID();
+
+        authService.changePassword(user.getId(), new ChangePasswordRequest(
+                "old-pass", "newpass123", "rt-current", keepDevice.toString()));
+
+        verify(devices).revokeAllForUserExcept(user.getId(), keepDevice);
+        verify(devices, never()).revokeAllForUser(any());
+    }
+
+    @Test
+    void changePassword_withoutE2eeDeviceIdRevokesAllE2eeDevices() {
+        User user = userWithId("+84912345678", "stored-hash", "Minh");
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("old-pass", "stored-hash")).thenReturn(true);
+        E2eeDeviceService devices = mock(E2eeDeviceService.class);
+        when(e2eeDeviceService.getIfAvailable()).thenReturn(devices);
+
+        authService.changePassword(user.getId(),
+                new ChangePasswordRequest("old-pass", "newpass123", "rt-current"));
+
+        verify(devices).revokeAllForUser(user.getId());
+        verify(devices, never()).revokeAllForUserExcept(any(), any());
+    }
+
+    @Test
+    void resetPassword_revokesAllE2eeDevices() {
+        User user = userWithId("+84912345678", "stored-hash", "Minh");
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        E2eeDeviceService devices = mock(E2eeDeviceService.class);
+        when(e2eeDeviceService.getIfAvailable()).thenReturn(devices);
+
+        authService.resetPasswordWithEncodedHash(user.getId(), "hashed:newpass123");
+
+        verify(devices).revokeAllForUser(user.getId());
     }
 
     @Test

@@ -432,6 +432,7 @@ public class AuthService {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
         PasswordPolicy.requireRegisterable(request.newPassword());
+        UUID keepE2eeDevice = parseE2eeDeviceId(request.e2eeDeviceId());
         String newHash = passwordEncoder.encode(request.newPassword());
 
         // Phase 3: acquire revocationFence + row lock in a short transaction, verify hash unchanged, commit.
@@ -458,6 +459,18 @@ public class AuthService {
                 tokenService.revokeAllForUserExcept(userId, request.refreshToken());
             } else {
                 tokenService.revokeAllForUser(userId);
+            }
+            // Ending other sessions also ends their E2EE receiver keys. Keep
+            // only the caller's installation when it identified itself;
+            // otherwise (older clients/Web) revoke every device key, because
+            // no surviving session can prove which one is current.
+            var e2eeDevices = e2eeDeviceService.getIfAvailable();
+            if (e2eeDevices != null) {
+                if (keepE2eeDevice != null) {
+                    e2eeDevices.revokeAllForUserExcept(userId, keepE2eeDevice);
+                } else {
+                    e2eeDevices.revokeAllForUser(userId);
+                }
             }
             log.info("Password changed");
             return null;
@@ -490,7 +503,28 @@ public class AuthService {
         userRepository.save(user);
         tokenService.revokeAllForUser(userId);
         accessTokenRevocationService.revoke(userId);
+        var e2eeDevices = e2eeDeviceService.getIfAvailable();
+        if (e2eeDevices != null) {
+            e2eeDevices.revokeAllForUser(userId);
+        }
         log.info("Password reset");
+    }
+
+    /**
+     * Parses the optional E2EE device id supplied with a password change. A
+     * malformed value is a client validation error, never a reason to fall
+     * back to a wider or narrower revocation set.
+     */
+    private static UUID parseE2eeDeviceId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException e) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "e2eeDeviceId must be a UUID");
+        }
     }
 
     private AuthResponse issueSession(User user, String deviceLabel, LoginIssued.Method method,
