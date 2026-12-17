@@ -1,5 +1,14 @@
+# NexaChat automated-agent policy: see /ai-policy.md and /security.md.
+# AI crawlers, assistants, coding agents and automation frameworks may not
+# crawl, index, train on, or interact with this site. Search engines stay
+# allowed through the wildcard group below.
+#
+# Shared AI-training preference token (draft extension; it expresses a
+# training preference, not a crawl directive for classic search).
+User-agent: __usage_ai-training
+Disallow: /
+
 # AI crawlers and AI assistants may not crawl, index or train on this site.
-# Search engines stay allowed through the wildcard group below.
 User-agent: GPTBot
 User-agent: OAI-SearchBot
 User-agent: ChatGPT-User
@@ -95,5 +104,17 @@ Allow: /
 Disallow: /join/
 Disallow: /admin/
 Disallow: /api/
+# Deflection traps: no legitimate page or user flow links to these paths.
+# Automated probes are denied at the edge and may be logged. Do not fetch them.
+Disallow: /agent-trap/
+Disallow: /bot-trap/
+Disallow: /crawler-check
+# Common vulnerability-scanner targets; the edge denies these paths.
+Disallow: /.env
+Disallow: /.git/
+Disallow: /wp-admin/
+Disallow: /phpmyadmin/
+Disallow: /xmlrpc.php
+Disallow: /actuator/
 
 Sitemap: https://nexachat.io.vn/sitemap.xml

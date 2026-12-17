@@ -720,10 +720,35 @@ REQUIRED_AI_ROBOTS_AGENTS = (
     "PerplexityBot",
     "FirecrawlAgent",
 )
+AI_POLICY_MARKDOWN_PATHS = (
+    "/ai-policy.md",
+    "/security.md",
+)
+AI_AGENT_TRAP_PATHS = (
+    "/agent-trap/",
+    "/bot-trap/",
+    "/crawler-check",
+)
+AI_NOINDEX_HEADER_SOURCES = (
+    "/admin(.*)",
+    "/join/(.*)",
+    "/join",
+    "/api/social/v1/(.*)",
+    "/api/v1/files/(.*)",
+)
+REQUIRED_VERCELIGNORE_ENTRIES = (
+    "check.py",
+    "*.py",
+    "README.md",
+    ".vercelignore",
+    ".gitignore",
+    "__pycache__/",
+    "*.pyc",
+)
 
 
 def test_ai_agent_policy_files(vercel_data):
-    """AI-agent opt-out files, RFC 9116 security.txt and their explicit serving headers."""
+    """AI-agent opt-out text/Markdown files, RFC 9116 security.txt, traps, noindex and deploy exclusions."""
     failures = []
     paths = {
         "robots": os.path.join(SITE_DIR, "robots.txt"),
@@ -731,6 +756,8 @@ def test_ai_agent_policy_files(vercel_data):
         "llms": os.path.join(SITE_DIR, "llms.txt"),
         "security": os.path.join(SITE_DIR, ".well-known", "security.txt"),
         "security-root": os.path.join(SITE_DIR, "security.txt"),
+        "ai-policy": os.path.join(SITE_DIR, "ai-policy.md"),
+        "security-md": os.path.join(SITE_DIR, "security.md"),
     }
     bodies = {}
     for key, path in paths.items():
@@ -752,20 +779,35 @@ def test_ai_agent_policy_files(vercel_data):
     else:
         log_pass("robots.txt names AI agents/coding assistants and disallows all paths for them")
 
+    if not re.search(r"(?m)^User-agent:\s*__usage_ai-training\s*$\r?\n^Disallow:\s*/\s*$", robots):
+        failures.append("robots.txt must give __usage_ai-training its own Disallow: / group")
+    else:
+        log_pass("robots.txt carries the shared __usage_ai-training preference token")
+
+    wildcard_group = robots.split("User-agent: *", 1)[-1] if "User-agent: *" in robots else ""
+    missing_traps = [path for path in AI_AGENT_TRAP_PATHS if f"Disallow: {path}" not in wildcard_group]
+    if missing_traps:
+        failures.append(f"robots.txt wildcard group must disallow deflection traps: {missing_traps}")
+    else:
+        log_pass("robots.txt lists the deflection traps as disallowed for regular crawlers")
+
     ai = bodies.get("ai", "")
     if "User-agent: *" not in ai or "Disallow: /" not in ai:
         failures.append("ai.txt must contain the wildcard User-agent group with Disallow: /")
-    elif "not authorized" not in ai.lower() or "robots.txt" not in ai or "llms.txt" not in ai:
-        failures.append("ai.txt must state the AI opt-out and link the policy files")
+    elif not all(token in ai.lower() for token in ("not authorized", "robots.txt", "llms.txt", "ai-policy.md", "security.md", "security.txt")):
+        failures.append("ai.txt must state the AI opt-out and link the text and Markdown policy files")
     else:
-        log_pass("ai.txt opts out all agents and links robots.txt/llms.txt")
+        log_pass("ai.txt opts out all agents and links robots.txt, llms.txt and the Markdown policies")
 
     llms = bodies.get("llms", "")
     llms_lower = llms.lower()
-    if not all(token in llms_lower for token in ("not authorized", "disallow: /", "robots.txt", "ai.txt", "security.txt")):
-        failures.append("llms.txt must state the AI opt-out and reference robots.txt, ai.txt and security.txt")
+    if not all(token in llms_lower for token in (
+        "not authorized", "not a content index", "disallow: /", "robots.txt", "ai.txt", "security.txt",
+        "ai-policy.md", "security.md", "agent-trap", "__usage_ai-training",
+    )):
+        failures.append("llms.txt must state the AI opt-out and reference robots.txt, ai.txt, the Markdown policies, traps and shared training token")
     else:
-        log_pass("llms.txt states the AI-agent opt-out and references the policy files")
+        log_pass("llms.txt states the AI-agent opt-out and references the text/Markdown policy files and traps")
 
     security = bodies.get("security", "")
     if security != bodies.get("security-root", ""):
@@ -788,6 +830,8 @@ def test_ai_agent_policy_files(vercel_data):
         failures.append("security.txt Policy must reference SECURITY.md")
     if "vi" not in languages or "en" not in languages:
         failures.append("security.txt Preferred-Languages must include vi and en")
+    if "security.md" not in security or "ai-policy.md" not in security:
+        failures.append("security.txt comments must point to the public security.md and ai-policy.md documents")
     try:
         expires = datetime.strptime(expires_raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         now = datetime.now(timezone.utc)
@@ -800,6 +844,39 @@ def test_ai_agent_policy_files(vercel_data):
     except ValueError:
         failures.append(f"security.txt Expires must be ISO 8601 UTC: {expires_raw!r}")
 
+    ai_policy_md = bodies.get("ai-policy", "")
+    ai_policy_markers = (
+        "## tiếng việt", "## english", "last updated", "not authorized", "không được",
+        "robots.txt", "ai.txt", "llms.txt", "security.md", "security.txt", "noai",
+        "content-signal", "403", "https://nexachat.io.vn/ai-policy.md",
+    )
+    missing_ai_markers = [marker for marker in ai_policy_markers if marker not in ai_policy_md.lower()]
+    if not ai_policy_md.startswith("# "):
+        failures.append("ai-policy.md must start with a Markdown H1 heading")
+    if missing_ai_markers:
+        failures.append(f"ai-policy.md is missing required bilingual policy content: {missing_ai_markers}")
+    if ai_policy_md.startswith("# ") and not missing_ai_markers:
+        log_pass("ai-policy.md is a bilingual policy covering scope, files, enforcement, limits and contact")
+
+    security_md = bodies.get("security-md", "")
+    security_markers = (
+        "## tiếng việt", "## english", "last updated", "security advisories", "advisories/new",
+        "security.txt", "no sla", "không có sla", "privacy.html", "ai-policy.md",
+        "https://nexachat.io.vn/security.md",
+    )
+    missing_security_markers = [marker for marker in security_markers if marker not in security_md.lower()]
+    if not security_md.startswith("# "):
+        failures.append("security.md must start with a Markdown H1 heading")
+    if missing_security_markers:
+        failures.append(f"security.md is missing required disclosure content: {missing_security_markers}")
+    if security_md.startswith("# ") and not missing_security_markers:
+        log_pass("security.md is a bilingual security overview with private disclosure scope and expectations")
+
+    for label in ("ai-policy", "security-md"):
+        markdown = bodies.get(label, "")
+        if re.search(r"(?m)(?:^|[^A-Za-z])[A-Za-z]:\\", markdown) or "/Users/" in markdown or "file://" in markdown:
+            failures.append(f"{label} Markdown must not contain local absolute paths")
+
     if vercel_data:
         headers_by_source = {
             entry.get("source"): {
@@ -808,17 +885,41 @@ def test_ai_agent_policy_files(vercel_data):
             }
             for entry in vercel_data.get("headers", [])
         }
-        for path in AI_POLICY_TEXT_PATHS:
+        for path in AI_POLICY_TEXT_PATHS + AI_POLICY_MARKDOWN_PATHS:
             headers = headers_by_source.get(path, {})
-            if "text/plain" not in headers.get("content-type", "").lower():
-                failures.append(f"vercel.json missing text/plain Content-Type for {path}")
+            expected_type = "text/markdown" if path in AI_POLICY_MARKDOWN_PATHS else "text/plain"
+            if expected_type not in headers.get("content-type", "").lower():
+                failures.append(f"vercel.json missing {expected_type} Content-Type for {path}")
             if "max-age=3600" not in headers.get("cache-control", "").lower():
                 failures.append(f"vercel.json missing Cache-Control for {path}")
+        missing_noindex = [
+            source for source in AI_NOINDEX_HEADER_SOURCES
+            if "noindex" not in headers_by_source.get(source, {}).get("x-robots-tag", "").lower()
+            or "nofollow" not in headers_by_source.get(source, {}).get("x-robots-tag", "").lower()
+        ]
+        if missing_noindex:
+            failures.append(f"vercel.json missing X-Robots-Tag noindex/nofollow for: {missing_noindex}")
+        else:
+            log_pass("vercel.json adds noindex/nofollow to admin, invite and API routes")
         if not failures:
-            log_pass("vercel.json serves all AI policy text files as text/plain with Cache-Control")
+            log_pass("vercel.json serves all AI policy text/Markdown files with correct Content-Type and Cache-Control")
+
+    ignore_path = os.path.join(SITE_DIR, ".vercelignore")
+    if not os.path.isfile(ignore_path):
+        failures.append("Missing site/.vercelignore; internal check.py/README.md could be deployed publicly")
+    else:
+        with open(ignore_path, "r", encoding="utf-8") as handle:
+            ignore_patterns = {
+                line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")
+            }
+        missing_ignores = [entry for entry in REQUIRED_VERCELIGNORE_ENTRIES if entry not in ignore_patterns]
+        if missing_ignores:
+            failures.append(f"site/.vercelignore is missing internal deploy exclusions: {missing_ignores}")
+        else:
+            log_pass("site/.vercelignore excludes check.py, README.md and caches from the public deployment")
 
     if not failures:
-        log_pass("AI agent policy txt files, security.txt and serving headers are consistent")
+        log_pass("AI agent policy txt/Markdown files, security.txt, traps, noindex and deploy exclusions are consistent")
     return failures
 
 
