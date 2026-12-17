@@ -228,26 +228,25 @@ public final class AndroidImageBackend implements ImageCompressor.Backend {
             }
             ExifInterface exif = new ExifInterface(temporary.getAbsolutePath());
             boolean hasLocation = hasGpsAttributes(exif);
-            if (!hasLocation) {
-                return source;
-            }
-            for (String tag : GPS_TAGS) {
-                exif.setAttribute(tag, null);
-            }
-            exif.saveAttributes();
-            ExifInterface verified = new ExifInterface(temporary.getAbsolutePath());
-            if (hasGpsAttributes(verified)) {
-                throw new IOException("location metadata remains after cleanup");
-            }
-            byte[] clean;
-            try (FileInputStream input = new FileInputStream(temporary);
-                    ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                byte[] chunk = new byte[16 * 1024];
-                int read;
-                while ((read = input.read(chunk)) >= 0) {
-                    output.write(chunk, 0, read);
+            byte[] base = source;
+            if (hasLocation) {
+                for (String tag : GPS_TAGS) {
+                    exif.setAttribute(tag, null);
                 }
-                clean = output.toByteArray();
+                exif.saveAttributes();
+                ExifInterface verified = new ExifInterface(temporary.getAbsolutePath());
+                if (hasGpsAttributes(verified)) {
+                    throw new IOException("location metadata remains after cleanup");
+                }
+                base = readAllBytes(temporary);
+            }
+            // HEIF stores XMP in a separate mime item, which ExifInterface does not clear.
+            byte[] clean = ExifMetadataScrubber.stripXmpPayloads(base);
+            if (ExifMetadataScrubber.containsXmpMetadata(clean)) {
+                throw new IOException("XMP metadata remains after cleanup");
+            }
+            if (clean == base && !hasLocation) {
+                return source;
             }
             if (clean.length > source.length) {
                 throw new IOException("location metadata cleanup increased the image size");
@@ -256,6 +255,18 @@ public final class AndroidImageBackend implements ImageCompressor.Backend {
         } finally {
             //noinspection ResultOfMethodCallIgnored
             temporary.delete();
+        }
+    }
+
+    private static byte[] readAllBytes(File file) throws IOException {
+        try (FileInputStream input = new FileInputStream(file);
+                ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] chunk = new byte[16 * 1024];
+            int read;
+            while ((read = input.read(chunk)) >= 0) {
+                output.write(chunk, 0, read);
+            }
+            return output.toByteArray();
         }
     }
 

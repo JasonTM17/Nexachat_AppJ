@@ -2,6 +2,7 @@ package com.nexachat.feature.chat.link;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.LinkPreviewApi;
 import com.nexachat.core.network.dto.LinkPreviewDto;
@@ -141,6 +142,26 @@ public final class LinkPreviewRepository {
             return null;
         }
         return parsed.toString();
+    }
+
+    /**
+     * True only when a preview image is served from the configured API origin.
+     * Third-party {@code og:image} URLs must never be fetched automatically because
+     * that would reveal the viewer's IP address and viewing time (audit M-07).
+     */
+    public static boolean isTrustedPreviewImageUrl(@Nullable String raw) {
+        if (raw == null || raw.length() > MAX_URL_LENGTH) {
+            return false;
+        }
+        HttpUrl parsed = HttpUrl.parse(raw.trim());
+        if (parsed == null || !parsed.username().isEmpty() || !parsed.password().isEmpty()) {
+            return false;
+        }
+        String scheme = parsed.scheme().toLowerCase(Locale.ROOT);
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            return false;
+        }
+        return AppConfig.isSameOrigin(parsed, HttpUrl.parse(AppConfig.API_BASE_URL));
     }
 
     private static boolean isIpLiteral(String host) {

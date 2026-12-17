@@ -10,6 +10,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.network.LinkPreviewApi;
 import com.nexachat.core.network.dto.LinkPreviewDto;
 import com.nexachat.core.network.dto.LinkPreviewRequest;
@@ -101,5 +102,22 @@ public final class LinkPreviewRepositoryTest {
         assertFalse(first.isPresent());
         assertFalse(second.isPresent());
         verify(api, times(1)).preview(any(LinkPreviewRequest.class));
+    }
+
+    @Test
+    public void trustedPreviewImageMustShareApiOrigin() {
+        assertTrue(LinkPreviewRepository.isTrustedPreviewImageUrl(
+                AppConfig.API_BASE_URL + "/api/v1/link-preview-images/abc"));
+        assertFalse(LinkPreviewRepository.isTrustedPreviewImageUrl(
+                "https://tracker.example/pixel.png"));
+        assertFalse(LinkPreviewRepository.isTrustedPreviewImageUrl(
+                "https://tracker.example:8443/pixel.png"));
+        assertFalse(LinkPreviewRepository.isTrustedPreviewImageUrl(
+                "https://user:pass@tracker.example/pixel.png"));
+        assertFalse(LinkPreviewRepository.isTrustedPreviewImageUrl(
+                "http://127.0.0.1/pixel.png"));
+        assertFalse(LinkPreviewRepository.isTrustedPreviewImageUrl(
+                "file:///sdcard/pixel.png"));
+        assertFalse(LinkPreviewRepository.isTrustedPreviewImageUrl(null));
     }
 }
