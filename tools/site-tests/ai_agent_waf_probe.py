@@ -220,16 +220,27 @@ def main():
             pause()
 
     if "scanner" in selected:
-        print("== Scanner, secret-file and trap paths denied with 403 deny ==")
+        print("== Scanner, secret-file and trap paths blocked (403 deny or autonomous challenge) ==")
+        denied = 0
+        challenged = 0
         for method, paths in SCANNER_PATHS.items():
             for path in paths:
                 status, headers, _ = request(args.base_url, path, chrome, method=method)
                 mitigated = header(headers, "x-vercel-mitigated")
-                ok = status == 403 and mitigated == "deny"
+                ok = status == 403 and mitigated in ("deny", "challenge")
+                if mitigated == "deny":
+                    denied += 1
+                elif mitigated == "challenge":
+                    challenged += 1
                 print(("PASS" if ok else "FAIL") + f" {method:4} {path:56} status={status} mitigated={mitigated or '-'}")
                 if not ok:
-                    failures.append(f"{method} {path} expected 403/deny, got {status}/{mitigated or '-'}")
+                    failures.append(f"{method} {path} expected 403 deny or challenge, got {status}/{mitigated or '-'}")
                 pause()
+        print(f"scanner matrix: deny={denied} challenge={challenged} total={denied + challenged}")
+        if denied == 0 and challenged > 0:
+            failures.append("scanner paths were all challenged without any explicit deny; this IP is already being challenged, rerun from a fresh IP to verify the custom scanner rule")
+        elif challenged > 0:
+            print("note: after roughly 9-10 scanner-like probes Vercel's autonomous challenge can take over from the explicit deny; both block with 403. Rerun a small batch later/from a fresh IP to see explicit deny on more paths.")
 
     if "allowed" in selected:
         print("== Legitimate pages, invite/social/admin flows and API rewrites still work ==")
