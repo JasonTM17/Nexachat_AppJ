@@ -4,6 +4,9 @@ import com.nexachat.testutil.ItPhoneRanges;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.AuthService;
+import com.nexachat.auth.dto.AuthResponse;
+import com.nexachat.auth.dto.RegisterRequest;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +38,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -61,6 +65,7 @@ class ReminderFlowIT {
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
         registry.add("nexachat.reminders.enabled", () -> "false");
+        registry.add("nexachat.e2ee.v1-activation-enabled", () -> "true");
     }
 
     private static String env(String name, String fallback) {
@@ -74,6 +79,8 @@ class ReminderFlowIT {
     private ObjectMapper objectMapper;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private AuthService authService;
 
     private record TestUser(UUID id, String accessToken) {
     }
@@ -312,6 +319,51 @@ class ReminderFlowIT {
                 Integer.class, conversationId)).isZero();
     }
 
+    @Test
+    void e2eeConversationRejectsReminderCreateAndUpdateButKeepsListAndDelete() throws Exception {
+        TestUser first = registerServiceUser("E2EE Reminder A");
+        TestUser second = registerServiceUser("E2EE Reminder B");
+        UUID conversationId = openDirect(first, second);
+        UUID reminderId = createReminder(first, conversationId, "Before encryption",
+                Instant.now().plus(2, ChronoUnit.HOURS), "NONE", null)
+                .andExpect(status().isCreated())
+                .returnId();
+
+        // Both members enroll a device, then E2EE is switched on.
+        putDevice(first, UUID.randomUUID()).andExpect(status().isOk());
+        putDevice(second, UUID.randomUUID()).andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/conversations/" + conversationId + "/e2ee")
+                        .header("Authorization", "Bearer " + first.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("enabled", true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true));
+
+        // New plaintext reminder titles are refused...
+        createReminder(first, conversationId, "After encryption",
+                Instant.now().plus(3, ChronoUnit.HOURS), "NONE", null)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_REQUIRED"));
+        // ...and existing rows can no longer be edited into plaintext either.
+        patchJson(conversationId, reminderId, first, Map.of("title", "Edited in E2EE"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_REQUIRED"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT title FROM conversation_reminders WHERE id = ?", String.class, reminderId))
+                .isEqualTo("Before encryption");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM conversation_reminders WHERE conversation_id = ?",
+                Integer.class, conversationId)).isEqualTo(1);
+
+        // Reading and deleting the pre-existing row stay compatible.
+        JsonNode listed = getJson(conversationId, second).andExpect(status().isOk()).andReturnJson();
+        assertThat(titles(listed)).containsExactly("Before encryption");
+        deleteJson(conversationId, reminderId, first).andExpect(status().isNoContent());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM conversation_reminders WHERE conversation_id = ?",
+                Integer.class, conversationId)).isZero();
+    }
+
     // ------------------------------------------------------------------ limit
 
     @Test
@@ -394,6 +446,23 @@ class ReminderFlowIT {
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
         return new TestUser(UUID.fromString(body.get("user").get("id").asText()),
                 body.get("accessToken").asText());
+    }
+
+    /** Service-level registration avoids the shared-IP auth rate limit for extra fixtures. */
+    private TestUser registerServiceUser(String displayName) {
+        String phone = ItPhoneRanges.nextPhone(ReminderFlowIT.class);
+        AuthResponse response = authService.register(
+                new RegisterRequest(phone, "secret123", displayName), null);
+        return new TestUser(response.user().id(), response.accessToken());
+    }
+
+    private ResultActions putDevice(TestUser user, UUID deviceId) throws Exception {
+        String publicKey = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(new byte[32]);
+        return mockMvc.perform(put("/api/v1/e2ee/devices/" + deviceId)
+                .header("Authorization", "Bearer " + user.accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("publicKey", publicKey))));
     }
 
     private UUID createGroup(TestUser admin, String title, TestUser... members) throws Exception {

@@ -12,6 +12,7 @@ import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.e2ee.E2eeDeviceService;
 import com.nexachat.e2ee.E2eeEnvelopes;
+import com.nexachat.e2ee.dto.E2eeDeviceView;
 import com.nexachat.e2ee.dto.E2eeEnvelopeRequest;
 import com.nexachat.message.dto.AttachmentResponse;
 import com.nexachat.message.dto.EditMessageRequest;
@@ -394,7 +395,7 @@ public class MessageService {
         E2eePayload e2ee = validateE2eeSend(conversation, type, request);
         validateAttachmentsReady(senderId, type, attachmentIds, lockedAttachments);
         MentionState mentionState = validateMentions(conversationId, senderId, type, content,
-                request.mentions(), Boolean.TRUE.equals(request.mentionAll()));
+                request.mentions(), Boolean.TRUE.equals(request.mentionAll()), List.of());
         UUID replyToId = resolveReplyTo(conversationId, senderId, request.replyToId());
         allocateChangeVersion(conversationId);
 
@@ -559,14 +560,30 @@ public class MessageService {
             }
         }
         List<UUID> memberIds = memberRepository.findMemberUserIds(conversation.getId());
+        var devices = e2eeDeviceService.getObject();
+        // A member with zero active devices cannot be covered by any envelope;
+        // accepting the send would store a message that member can never
+        // decrypt. Read readiness and the required device set from the SAME
+        // active-device snapshot so the two can never disagree.
+        List<E2eeDeviceView> activeDevices =
+                devices.activeDevicesForMembers(memberIds);
+        Set<UUID> membersWithDevices = new HashSet<>();
+        Set<UUID> required = new HashSet<>();
+        for (E2eeDeviceView device : activeDevices) {
+            membersWithDevices.add(device.userId());
+            required.add(device.deviceId());
+        }
+        if (!membersWithDevices.containsAll(memberIds)) {
+            throw ApiException.of(ApiErrorCode.E2EE_PEER_NOT_READY,
+                    "Every member needs at least one active E2EE device before sending");
+        }
         // The wire set must equal the whole active device set of the members —
         // a missing device (e.g. enrolled after the sender's directory
         // snapshot) could never unwrap, and an extra one is rejected the same
         // way so the client cannot distinguish them. The member owner rows
         // were locked FOR NO KEY UPDATE before the conversation row, so this
-        // snapshot cannot interleave with an in-flight enrollment.
-        var devices = e2eeDeviceService.getObject();
-        Set<UUID> required = new HashSet<>(devices.activeDeviceIdsForMembers(memberIds));
+        // snapshot cannot interleave with an in-flight enrollment. A v2 chat
+        // additionally requires every active device to carry a signing key.
         if (!required.equals(deviceIds)
                 || (conversation.getE2eeVersion() == 2 && !devices.allMembersHaveSigningKeys(memberIds))) {
             throw ApiException.of(ApiErrorCode.E2EE_STALE_DEVICES,
@@ -664,19 +681,34 @@ public class MessageService {
                     "content must contain 1 to " + MAX_CONTENT_LENGTH + " characters");
         }
 
+        boolean contentChanged = !normalized.equals(message.getContent());
         List<MessageMentionResponse> existingMentions = mentionRepository == null
                 ? List.of() : mentionRepository.findByMessageId(messageId);
-        List<MessageMentionRequest> requestedMentions = request.mentions() == null
-                ? existingMentions.stream()
+        boolean mentionsProvided = request.mentions() != null;
+        if (contentChanged && !mentionsProvided && !existingMentions.isEmpty()) {
+            // Stored mention offsets point into the OLD text. When content
+            // moves, keep them only if every stored mention targets a member
+            // who has since left (those are stripped by validateMentions, not
+            // carried forward); otherwise the client must resend the ranges.
+            Set<UUID> currentMemberIds =
+                    new HashSet<>(memberRepository.findMemberUserIds(conversationId));
+            boolean hasCurrentMemberMention = existingMentions.stream()
+                    .anyMatch(mention -> currentMemberIds.contains(mention.userId()));
+            if (hasCurrentMemberMention) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "mentions must be resent when editing content with member mentions");
+            }
+        }
+        List<MessageMentionRequest> requestedMentions = mentionsProvided
+                ? request.mentions()
+                : existingMentions.stream()
                         .map(mention -> new MessageMentionRequest(
                                 mention.userId(), mention.offset(), mention.length()))
-                        .toList()
-                : request.mentions();
+                        .toList();
         boolean mentionAll = request.mentionAll() == null
                 ? message.isMentionAll() : request.mentionAll();
         MentionState mentionState = validateMentions(conversationId, userId, message.getType(),
-                normalized, requestedMentions, mentionAll);
-        boolean contentChanged = !normalized.equals(message.getContent());
+                normalized, requestedMentions, mentionAll, existingMentions);
         boolean mentionsChanged = !mentionState.mentions().equals(existingMentions)
                 || mentionState.mentionAll() != message.isMentionAll();
 
@@ -1656,7 +1688,8 @@ public class MessageService {
 
     private MentionState validateMentions(UUID conversationId, UUID actorId, Message.Type type,
                                           String content, List<MessageMentionRequest> rawMentions,
-                                          boolean mentionAll) {
+                                          boolean mentionAll,
+                                          List<MessageMentionResponse> existingMentions) {
         List<MessageMentionRequest> requested = rawMentions == null ? List.of() : rawMentions;
         if (requested.size() > 20) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "At most 20 members can be mentioned");
@@ -1691,6 +1724,15 @@ public class MessageService {
                     || request.length() == null || request.offset() < 0 || request.length() <= 0) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mention range is invalid");
             }
+            // A stored mention whose target has since left the group is
+            // stripped rather than treated as a new mention of a non-member:
+            // text-only edits must keep working for the remaining members.
+            // Any other non-member target (including a new range for someone
+            // who left) is still refused below.
+            if (!currentMemberIds.contains(request.userId())
+                    && isExistingMention(existingMentions, request)) {
+                continue;
+            }
             long endLong = (long) request.offset() + request.length();
             if (content == null || endLong > content.length()) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mention range is outside message content");
@@ -1700,12 +1742,12 @@ public class MessageService {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                         "Mention range cannot split a Unicode surrogate pair");
             }
-            if (!targetIds.add(request.userId())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "A member can be mentioned only once");
-            }
             if (!currentMemberIds.contains(request.userId())) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                         "Mention target must be a current group member");
+            }
+            if (!targetIds.add(request.userId())) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "A member can be mentioned only once");
             }
             ranges.add(new MentionRange(request.offset(), end,
                     new MessageMentionResponse(request.userId(), request.offset(), request.length())));
@@ -1719,6 +1761,22 @@ public class MessageService {
         }
         List<MessageMentionResponse> mentions = ranges.stream().map(MentionRange::mention).toList();
         return new MentionState(mentions, mentionAll);
+    }
+
+    private static boolean isExistingMention(List<MessageMentionResponse> existingMentions,
+                                             MessageMentionRequest request) {
+        if (existingMentions == null || existingMentions.isEmpty()) {
+            return false;
+        }
+        for (MessageMentionResponse existing : existingMentions) {
+            if (existing != null && existing.userId() != null
+                    && existing.userId().equals(request.userId())
+                    && existing.offset() == request.offset()
+                    && existing.length() == request.length()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isCodePointBoundary(String content, int index) {

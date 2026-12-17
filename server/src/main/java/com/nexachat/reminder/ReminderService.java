@@ -134,6 +134,10 @@ public class ReminderService {
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         ConversationMember member = requireMember(conversationId, userId);
         enforceDirectBlockPolicy(conversation, userId);
+        if (conversation.isE2eeEnabled()) {
+            throw ApiException.of(ApiErrorCode.E2EE_REQUIRED,
+                    "Reminders cannot be created in end-to-end encrypted conversations");
+        }
 
         String title = normalizeTitle(request == null ? null : request.title());
         ReminderRepeat repeat = parseRepeatOrDefault(request == null ? null : request.repeat());
@@ -210,6 +214,13 @@ public class ReminderService {
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         ConversationMember member = requireMember(conversationId, userId);
+        // Same refusal as create: a conversation that was turned on after the
+        // reminder was stored must not keep storing plaintext edits. Listing
+        // and deleting existing rows stay available.
+        if (conversation.isE2eeEnabled()) {
+            throw ApiException.of(ApiErrorCode.E2EE_REQUIRED,
+                    "Reminders cannot be changed in end-to-end encrypted conversations");
+        }
         ConversationReminder reminder = requireActiveReminder(conversationId, reminderId);
         requireEditRole(conversation, member, reminder, userId);
         enforceDirectBlockPolicy(conversation, userId);

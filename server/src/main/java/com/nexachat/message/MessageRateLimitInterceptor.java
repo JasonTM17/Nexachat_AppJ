@@ -118,9 +118,8 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
         long capacity;
         Duration refillPeriod;
         if ("POST".equals(method) && (MESSAGE_SEND.matcher(path).matches() || NOTE_REPLY.matcher(path).matches())) {
-            bucket = "message-send|";
-            capacity = sendPerWindow;
-            refillPeriod = Duration.ofSeconds(sendWindowSeconds);
+            return consume(MessageRateLimitKeys.send(principalKey()),
+                    sendPerWindow, Duration.ofSeconds(sendWindowSeconds));
         } else if (("PATCH".equals(method) || "DELETE".equals(method))
                 && MESSAGE_MUTATION.matcher(path).matches()) {
             bucket = "message-write|";
@@ -137,9 +136,8 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             capacity = starPerMinute;
             refillPeriod = Duration.ofMinutes(1);
         } else if ("POST".equals(method) && MESSAGE_ACK.matcher(path).matches()) {
-            bucket = "message-ack|";
-            capacity = acksPerWindow;
-            refillPeriod = Duration.ofSeconds(ackWindowSeconds);
+            return consume(MessageRateLimitKeys.ack(principalKey()),
+                    acksPerWindow, Duration.ofSeconds(ackWindowSeconds));
         } else if (("POST".equals(method) || "DELETE".equals(method))
                 && PIN_MUTATION.matcher(path).matches()) {
             bucket = "message-pin|";
@@ -190,8 +188,12 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             return true;
         }
 
+        return consume(bucket + principalKey(), capacity, refillPeriod);
+    }
+
+    private boolean consume(String bucketKey, long capacity, Duration refillPeriod) {
         RateLimitService.Consumption consumption = rateLimitService.tryConsume(
-                bucket + principalKey(), capacity, refillPeriod);
+                bucketKey, capacity, refillPeriod);
         if (!consumption.allowed()) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Rate limit exceeded, try again later",
@@ -205,6 +207,6 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
         if (authentication != null && authentication.getPrincipal() instanceof JwtPrincipal principal) {
             return "user:" + principal.userId();
         }
-        return "anonymous";
+        return MessageRateLimitKeys.ANONYMOUS;
     }
 }
