@@ -37,7 +37,7 @@ public class LoginEventStore {
         jdbc.update("DELETE FROM account_login_events WHERE user_id = ?", event.userId());
     }
 
-    @Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1M")
+    @Scheduled(fixedDelay = 3600000, initialDelay = 60000)
     public void purgeExpired() {
         jdbc.update("DELETE FROM account_login_events WHERE occurred_at < now() - ? * interval '24 hours'",
                 RETENTION_DAYS);

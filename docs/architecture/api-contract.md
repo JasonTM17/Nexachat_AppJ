@@ -1844,6 +1844,8 @@ senders who opted out of AI in that conversation.
 | `GET /api/v1/admin/users` | staff | `?search=&role=&status=&createdFrom=&createdTo=&page=&size=` | `200` page of user summaries | 401/403 |
 | `GET /api/v1/admin/users/deleted` | staff | `?limit=` | `200` list of deleted accounts | 401/403 |
 | `GET /api/v1/admin/users/{userId}` | staff | — | `200` user detail + counters | 401/403 · `USER_NOT_FOUND` 404 |
+| `POST /api/v1/admin/users/{userId}/login-history` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with event ID, time, method, registration flag and nullable IP | 400 · 401/403 · 429 |
+| `POST /api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with other accounts sharing that event's IP, counts and first/last activity | 400 · 401/403 · 429 |
 | `POST /api/v1/admin/users/{userId}/suspend` | staff | `{reason}` | `204` empty; revokes sessions | 401/403 · 404 · `FORBIDDEN` 403 (self or higher role) · `LAST_ADMIN` 409 |
 | `POST /api/v1/admin/users/{userId}/unsuspend` | staff | `{reason}` | `204` empty | 401/403 · 404 |
 | `POST /api/v1/admin/users/{userId}/revoke-sessions` | staff | `{reason}` | `204` empty; stamps token cutoff | 401/403 · 404 |
@@ -1878,6 +1880,13 @@ senders who opted out of AI in that conversation.
 | `PUT /api/v1/admin/social/settings/announcement/draft` | ADMIN | `{expectedRevision, titleVi, bodyVi, titleEn, bodyEn}` — title ≤100 chars, body ≤500 chars, both languages required | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_DRAFT_SAVE` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
 | `POST /api/v1/admin/social/settings/announcement/publish` | ADMIN | `{expectedRevision}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_PUBLISH` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 (no saved draft) |
 | `POST /api/v1/admin/social/settings/announcement/unpublish` | ADMIN | `{expectedRevision}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_UNPUBLISH` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
+
+Both login audit queries require an active ADMIN and record the purpose of access.
+Choose `FRAUD`, `IMPERSONATION`, `HARASSMENT` or `SECURITY`, specify 1–30 days
+and use zero-based pages (0–10000, 10 items each). Responses use `Cache-Control: no-store`.
+The comparison accepts an event ID from the selected user's history. An unavailable
+event, missing IP or event outside the window returns an empty page. A shared IP
+alone does not establish abuse.
 
 `SocialAdminState` =
 `{revision, webEnabled, videoUploadsEnabled, shortVideosVisible, draft, published, publishedAt}`;
