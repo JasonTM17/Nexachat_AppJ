@@ -226,7 +226,7 @@ public class AdminFeedService {
         if (hidden) {
             jdbc.update("""
                     DELETE FROM activity_notifications
-                    WHERE kind = 'NOTE_REPLY' AND secondary_id = ?
+                    WHERE kind = 'NOTE_REPLY' AND NOT superseded AND secondary_id = ?
                     """, report.targetId());
         }
         auditService.record(actorId, role, hidden ? "NOTE_REPORT_HIDE" : "NOTE_REPORT_UNHIDE",

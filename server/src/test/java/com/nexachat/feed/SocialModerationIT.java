@@ -125,7 +125,18 @@ class SocialModerationIT extends FeatureItSupport {
         String item = REVIEW + "/" + report;
         postAs(reader, item + "/note/hide", Map.of("reason", "test")).andExpect(status().isForbidden());
         postAs(moderator, item + "/note/hide", Map.of("reason", " ")).andExpect(status().isBadRequest());
+        UUID legacy = UUID.randomUUID();
+        UUID current = UUID.randomUUID();
+        for (UUID notification : List.of(legacy, current)) {
+            jdbcTemplate.update("""
+                    INSERT INTO activity_notifications
+                        (id, recipient_id, actor_id, kind, target_id, secondary_id, created_at, superseded)
+                    VALUES (?, ?, ?, 'NOTE_REPLY', ?, ?, now(), ?)
+                    """, notification, author.id(), reader.id(), UUID.randomUUID(), note, legacy.equals(notification));
+        }
         postAs(moderator, item + "/note/hide", Map.of("reason", "Abuse confirmed")).andExpect(status().isNoContent());
+        assertThat(countRows("SELECT count(*) FROM activity_notifications WHERE id = ?", legacy)).isOne();
+        assertThat(countRows("SELECT count(*) FROM activity_notifications WHERE id = ?", current)).isZero();
         getAs(reader, NOTES).andExpect(jsonPath("$.notes").isEmpty());
         getAs(reader, "/api/social/v1/notes").andExpect(jsonPath("$.notes").isEmpty());
         reportNote(reader, note, version).andExpect(status().isNotFound());

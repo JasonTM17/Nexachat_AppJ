@@ -350,48 +350,40 @@ public class FeedImageService {
                 uploadId,
                 PresignTokenService.SCOPE_FEED);
         boolean video = VIDEO_MIME.equals(claims.mimeType());
-        // Finalized media lives at a server-owned key that the presigned PUT
-        // URL never covered; replaying finalize with the same upload id finds
-        // that deterministic key, while later PUTs to the staging URL cannot
-        // change the bytes the feed serves.
-        String finalKey = StorageContentPolicy.finalStorageKey(
-                STORAGE_SUBDIR, claims.uploadId(), claims.mimeType());
-        Optional<FeedStore.ImageRow> existing = store.findImageByStorageKey(finalKey);
-        if (existing.isPresent()) {
-            FeedStore.ImageRow row = existing.get();
-            if (!ownerId.equals(row.ownerId())) {
-                throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
-            }
-            deletePendingPresign(uploadId);
-            deleteStagingObject(claims.storageKey());
-            return toFinalizeResponse(row);
-        }
-        if (video && !videoUploadsEnabled) {
-            storageService.deleteIfExists(claims.storageKey());
-            deletePendingPresign(uploadId);
-            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED,
-                    "Video uploads are currently disabled");
-        }
+        // A timed-out object-store operation may finish after the DB lock is
+        // released. Never reuse its destination, even for the same upload.
+        String finalKey = StorageContentPolicy.newStorageKey(STORAGE_SUBDIR, claims.mimeType());
         long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
         Set<String> allowed = video ? Set.of(VIDEO_MIME) : ALLOWED_MIME_TYPES;
-        return StorageTransactionCleanup.bindIfUnreferenced(
+        var response = StorageTransactionCleanup.bindIfUnreferenced(
                 storageService,
                 finalKey,
                 bindTransaction(),
-                () -> isFeedKeyReferenced(finalKey),
                 () -> {
                     store.lockUnboundImageQuota(ownerId);
-                    Optional<FeedStore.ImageRow> replay = store.findImageByStorageKey(finalKey);
+                    return store.findImageByStorageKey(finalKey).isPresent();
+                },
+                () -> {
+                    store.lockUnboundImageQuota(ownerId);
+                    // Older servers persisted the writable key itself. Never
+                    // delete that object, including when uploads are disabled.
+                    var replay = store.findImageByStorageKey(claims.storageKey())
+                            .or(() -> store.findImageByPresignUploadId(uploadId));
                     if (replay.isPresent()) {
-                        FeedStore.ImageRow row = replay.get();
+                        var row = replay.get();
                         if (!ownerId.equals(row.ownerId())) {
-                            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
+                            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Upload is owned by another user");
                         }
-                        if (pendingPresignStore != null && uploadId != null) {
-                            pendingPresignStore.deleteByUploadId(uploadId);
+                        deletePendingPresign(uploadId);
+                        if (!claims.storageKey().equals(row.storageKey())) {
+                            StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                         }
-                        StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                         return toFinalizeResponse(row);
+                    }
+                    if (video && !videoUploadsEnabled) {
+                        deletePendingPresign(uploadId);
+                        StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
+                        return null;
                     }
                     // The finalizing upload's own reservation is excluded from the count
                     // (it is about to become a public_images row) and deleted in this
@@ -419,7 +411,7 @@ public class FeedImageService {
                     Integer videoDuration = video ? verified.videoDurationMs() : null;
                     UUID mediaId = UUID.randomUUID();
                     store.insertImage(mediaId, ownerId, copied.storageKey(), verified.sniffedMimeType(),
-                            verified.sizeBytes(), width, height, videoDuration, clock.instant());
+                            verified.sizeBytes(), width, height, videoDuration, clock.instant(), uploadId);
                     StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                     log.info("Presigned feed {} {} stored for {}", video ? "video" : "image", mediaId, ownerId);
                     return video
@@ -429,16 +421,11 @@ public class FeedImageService {
                                     mediaId, FeedService.IMAGE_PATH + mediaId, width, height,
                                     verified.sniffedMimeType());
                 });
-    }
-
-    /** Best-effort removal of a finalized upload's writable staging object. */
-    private void deleteStagingObject(String stagingKey) {
-        try {
-            storageService.deleteIfExists(stagingKey);
-        } catch (RuntimeException failure) {
-            log.warn("Could not delete finalized feed staging object {} ({})",
-                    stagingKey, failure.getClass().getSimpleName());
+        if (response == null) {
+            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED,
+                    "Video uploads are currently disabled");
         }
+        return response;
     }
 
     private long unboundFeedUsage(UUID ownerId, UUID excludedUploadId) {
@@ -481,13 +468,6 @@ public class FeedImageService {
         }
     }
 
-    private boolean isFeedKeyReferenced(String storageKey) {
-        TransactionTemplate readTx = bindTransaction();
-        readTx.setReadOnly(true);
-        return Boolean.TRUE.equals(readTx.execute(
-                status -> store.findImageByStorageKey(storageKey).isPresent()));
-    }
-
     /**
      * Reserves one pending presigned upload under the per-owner quota lock:
      * the unbound feed quota is unbound {@code public_images} rows PLUS active
@@ -513,7 +493,7 @@ public class FeedImageService {
         if (pendingPresignStore == null || uploadId == null) {
             return;
         }
-        bindTransaction().executeWithoutResult(status -> pendingPresignStore.deleteByUploadId(uploadId));
+        pendingPresignStore.deleteByUploadId(uploadId);
     }
 
     /**

@@ -4,6 +4,7 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -43,6 +44,7 @@ import java.util.Map;
 public class S3StorageService implements StorageService {
 
     private final S3Client s3Client;
+    private final S3Client copyClient;
     private final S3StorageProperties properties;
     private final S3Presigner s3Presigner;
 
@@ -51,7 +53,13 @@ public class S3StorageService implements StorageService {
     }
 
     S3StorageService(S3Client s3Client, S3StorageProperties properties, S3Presigner s3Presigner) {
+        this(s3Client, properties, s3Presigner, s3Client);
+    }
+
+    private S3StorageService(S3Client s3Client, S3StorageProperties properties, S3Presigner s3Presigner,
+                             S3Client copyClient) {
         this.s3Client = s3Client;
+        this.copyClient = copyClient;
         this.properties = properties;
         this.s3Presigner = s3Presigner;
     }
@@ -59,8 +67,9 @@ public class S3StorageService implements StorageService {
     @Autowired
     public S3StorageService(S3Client s3Client,
                             S3StorageProperties properties,
-                            ObjectProvider<S3Presigner> presignerProvider) {
-        this(s3Client, properties, presignerProvider == null ? null : presignerProvider.getIfAvailable());
+                            ObjectProvider<S3Presigner> presignerProvider,
+                            @Qualifier("s3CopyClient") S3Client copyClient) {
+        this(s3Client, properties, presignerProvider == null ? null : presignerProvider.getIfAvailable(), copyClient);
     }
 
     @Override
@@ -406,7 +415,7 @@ public class S3StorageService implements StorageService {
             if (meta.contentLength() > MAX_FILE_SIZE_BYTES) {
                 throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
             }
-            s3Client.copyObject(CopyObjectRequest.builder()
+            copyClient.copyObject(CopyObjectRequest.builder()
                     .sourceBucket(properties.bucket())
                     .sourceKey(sourceKey)
                     .destinationBucket(properties.bucket())

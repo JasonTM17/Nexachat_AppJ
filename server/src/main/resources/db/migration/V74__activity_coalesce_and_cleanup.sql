@@ -1,31 +1,34 @@
--- V74: M-08 social activity coalescing.
---
--- Reactions, follows and note replies can be toggled or replayed repeatedly.
--- Coalesce them onto one row per (recipient, actor, target[, note]) so the
--- Notification Center and FCM do not accumulate one row/push per toggle.
--- Existing duplicates are collapsed to the newest row before the partial
--- unique indexes are created.
+-- V74: keep every existing notification, including its ID and read state.
+-- Only the latest row per key participates in future coalescing. Older reaction and
+-- follow rows remain available to normal visibility, read and deletion paths.
+ALTER TABLE activity_notifications
+    ADD COLUMN superseded BOOLEAN NOT NULL DEFAULT FALSE;
 
-DELETE FROM activity_notifications a
-USING activity_notifications b
-WHERE a.kind = b.kind
-  AND a.recipient_id = b.recipient_id
-  AND a.actor_id = b.actor_id
-  AND a.target_id = b.target_id
-  AND (
-      a.kind IN ('POST_REACTION', 'USER_FOLLOWED')
-      OR (a.kind = 'NOTE_REPLY' AND a.secondary_id IS NOT DISTINCT FROM b.secondary_id)
-  )
-  AND (a.created_at, a.id) < (b.created_at, b.id);
+-- Pre-V74 NOTE_REPLY.secondary_id was a message ID. No note FK was
+-- persisted, so preserve it as history without exposing unverified snippets.
+UPDATE activity_notifications SET superseded = TRUE WHERE kind = 'NOTE_REPLY';
+
+WITH ranked AS (
+    SELECT id, row_number() OVER (
+        PARTITION BY kind, recipient_id, actor_id, target_id
+        ORDER BY created_at DESC, id DESC
+    ) AS position
+    FROM activity_notifications
+    WHERE kind IN ('POST_REACTION', 'USER_FOLLOWED')
+)
+UPDATE activity_notifications n
+SET superseded = TRUE
+FROM ranked r
+WHERE r.id = n.id AND r.position > 1;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_activity_notification_reaction
     ON activity_notifications (recipient_id, actor_id, target_id)
-    WHERE kind = 'POST_REACTION';
+    WHERE kind = 'POST_REACTION' AND NOT superseded;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_activity_notification_follow
     ON activity_notifications (recipient_id, actor_id, target_id)
-    WHERE kind = 'USER_FOLLOWED';
+    WHERE kind = 'USER_FOLLOWED' AND NOT superseded;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_activity_notification_note_reply
     ON activity_notifications (recipient_id, actor_id, target_id, secondary_id)
-    WHERE kind = 'NOTE_REPLY';
+    WHERE kind = 'NOTE_REPLY' AND NOT superseded;

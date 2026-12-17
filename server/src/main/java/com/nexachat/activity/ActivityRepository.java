@@ -37,7 +37,7 @@ public class ActivityRepository {
                     SELECT 1 FROM public_comments c
                     WHERE c.id = n.secondary_id AND c.post_id = n.target_id
                       AND c.deleted_at IS NULL AND c.hidden_at IS NULL))
-                OR (n.kind = 'NOTE_REPLY' AND EXISTS (
+                OR (n.kind = 'NOTE_REPLY' AND NOT n.superseded AND EXISTS (
                     SELECT 1 FROM account_notes note
                     WHERE note.id = n.secondary_id AND note.author_id = n.recipient_id
                       AND note.expires_at > now() AND note.hidden_at IS NULL))
@@ -96,7 +96,7 @@ public class ActivityRepository {
                         INSERT INTO activity_notifications
                             (id, recipient_id, actor_id, kind, target_id, secondary_id, snippet, created_at)
                         VALUES (:id, :recipientId, :actorId, 'POST_REACTION', :targetId, NULL, :snippet, :createdAt)
-                        ON CONFLICT (recipient_id, actor_id, target_id) WHERE kind = 'POST_REACTION'
+                        ON CONFLICT (recipient_id, actor_id, target_id) WHERE kind = 'POST_REACTION' AND NOT superseded
                         DO UPDATE SET
                             snippet = EXCLUDED.snippet,
                             created_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
@@ -124,7 +124,7 @@ public class ActivityRepository {
                         INSERT INTO activity_notifications
                             (id, recipient_id, actor_id, kind, target_id, secondary_id, snippet, created_at)
                         VALUES (:id, :recipientId, :actorId, 'USER_FOLLOWED', :actorId, NULL, NULL, :createdAt)
-                        ON CONFLICT (recipient_id, actor_id, target_id) WHERE kind = 'USER_FOLLOWED'
+                        ON CONFLICT (recipient_id, actor_id, target_id) WHERE kind = 'USER_FOLLOWED' AND NOT superseded
                         DO UPDATE SET
                             created_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
                                               THEN EXCLUDED.created_at
@@ -153,7 +153,7 @@ public class ActivityRepository {
                         INSERT INTO activity_notifications
                             (id, recipient_id, actor_id, kind, target_id, secondary_id, snippet, created_at)
                         VALUES (:id, :recipientId, :actorId, 'NOTE_REPLY', :targetId, :noteId, :snippet, :createdAt)
-                        ON CONFLICT (recipient_id, actor_id, target_id, secondary_id) WHERE kind = 'NOTE_REPLY'
+                        ON CONFLICT (recipient_id, actor_id, target_id, secondary_id) WHERE kind = 'NOTE_REPLY' AND NOT superseded
                         DO UPDATE SET
                             snippet = EXCLUDED.snippet,
                             created_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
@@ -262,7 +262,7 @@ public class ActivityRepository {
     public int removeNoteReplies(UUID noteId) {
         return named().update("""
                         DELETE FROM activity_notifications
-                        WHERE kind = 'NOTE_REPLY' AND secondary_id = :noteId
+                        WHERE kind = 'NOTE_REPLY' AND NOT superseded AND secondary_id = :noteId
                         """,
                 new MapSqlParameterSource("noteId", noteId));
     }
@@ -271,7 +271,7 @@ public class ActivityRepository {
     public int removeExpiredNoteReplies(Instant now) {
         return named().update("""
                         DELETE FROM activity_notifications n
-                        WHERE n.kind = 'NOTE_REPLY'
+                        WHERE n.kind = 'NOTE_REPLY' AND NOT n.superseded
                           AND EXISTS (
                               SELECT 1 FROM account_notes note
                               WHERE note.id = n.secondary_id

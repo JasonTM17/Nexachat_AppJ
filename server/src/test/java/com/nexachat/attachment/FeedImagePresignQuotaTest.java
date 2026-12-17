@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -158,14 +159,12 @@ class FeedImagePresignQuotaTest {
         var presign = service.presignMedia(ownerId,
                 new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
 
-        String finalKey = com.nexachat.attachment.StorageContentPolicy.finalStorageKey(
-                "feed", presign.uploadId(), "image/png");
-        when(store.findImageByStorageKey(finalKey)).thenReturn(Optional.empty());
-        when(storageService.copyStoredObjectTo("feed/presigned.png", finalKey, "image/png"))
-                .thenReturn(new StorageService.StoredFile(finalKey, PNG_BYTES.length, "image/png"));
-        when(storageService.headObject(finalKey))
+        var destination = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(storageService.copyStoredObjectTo(eq("feed/presigned.png"), destination.capture(), eq("image/png")))
+                .thenAnswer(i -> new StorageService.StoredFile(i.getArgument(1), PNG_BYTES.length, "image/png"));
+        when(storageService.headObject(anyString()))
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
-        when(storageService.readPrefix(finalKey, 64 * 1024))
+        when(storageService.readPrefix(anyString(), eq(64 * 1024)))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
         when(pendingPresignStore.countOutstandingExcluding(
                 ownerId, "FEED", presign.uploadId())).thenReturn(0L);
@@ -174,10 +173,37 @@ class FeedImagePresignQuotaTest {
                 new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()), true);
 
         assertThat(finalized.mimeType()).isEqualTo("image/png");
+        String finalKey = destination.getValue();
+        assertThat(finalKey).startsWith("feed/").isNotEqualTo("feed/presigned.png");
         verify(store).insertImage(any(), eq(ownerId), eq(finalKey),
-                eq("image/png"), anyLong(), any(), any(), any(), any());
+                eq("image/png"), anyLong(), any(), any(), any(), any(), eq(presign.uploadId()));
         verify(storageService).copyStoredObjectTo("feed/presigned.png", finalKey, "image/png");
         verify(pendingPresignStore).deleteByUploadId(presign.uploadId());
+    }
+
+    @Test
+    void rollbackReacquiresFeedOwnerLockBeforeCheckingAndRemovingCopy() {
+        var upload = service.presignMedia(ownerId,
+                new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
+        var destination = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(storageService.copyStoredObjectTo(eq("feed/presigned.png"), destination.capture(), eq("image/png")))
+                .thenThrow(new IllegalStateException("copy failed"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.finalizePresignedMedia(ownerId,
+                upload.uploadId(), new PresignUploadDto.FinalizeUploadRequest(upload.uploadToken()), true))
+                .hasMessage("copy failed");
+        var order = org.mockito.Mockito.inOrder(storageService, store);
+        String key = destination.getValue();
+        order.verify(storageService).copyStoredObjectTo("feed/presigned.png", key, "image/png");
+        order.verify(store).lockUnboundImageQuota(ownerId);
+        order.verify(store).findImageByStorageKey(key);
+        order.verify(storageService).deleteIfExists(key);
+        verify(storageService, never()).deleteIfExists("feed/presigned.png");
+        // A provider can finish the first COPY or DELETE after the retry.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.finalizePresignedMedia(ownerId,
+                upload.uploadId(), new PresignUploadDto.FinalizeUploadRequest(upload.uploadToken()), true))
+                .hasMessage("copy failed");
+        assertThat(destination.getAllValues()).hasSize(2).doesNotHaveDuplicates();
     }
 
     @Test

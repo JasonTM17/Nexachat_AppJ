@@ -355,32 +355,33 @@ public class AttachmentService {
                 ownerId,
                 uploadId,
                 PresignTokenService.SCOPE_ATTACHMENT);
-        // Finalized bytes live at a server-owned key that the presigned PUT URL
-        // never covered. Deriving it from the upload id keeps finalize replay
-        // idempotent without an extra mapping table; a later PUT against the
-        // original staging URL can no longer change what the row references.
-        String finalKey = StorageContentPolicy.finalStorageKey(
-                STORAGE_SUBDIR, claims.uploadId(), claims.mimeType());
-        Optional<AttachmentResponse> existing = findExistingByStorageKey(ownerId, finalKey);
-        if (existing.isPresent()) {
-            deletePendingPresign(uploadId);
-            deleteStagingObject(claims.storageKey());
-            return existing.get();
-        }
+        // A timed-out object-store operation may finish after the DB lock is
+        // released. Never reuse its destination, even for the same upload.
+        String finalKey = StorageContentPolicy.newStorageKey(STORAGE_SUBDIR, claims.mimeType());
         return StorageTransactionCleanup.bindIfUnreferenced(
                 storageService,
                 finalKey,
                 bindTransaction(),
-                () -> isAttachmentKeyReferenced(finalKey),
+                () -> {
+                    requireActiveOwnerForUpdate(ownerId);
+                    return attachmentRepository.findByStorageKey(finalKey).isPresent();
+                },
                 () -> {
                     User owner = requireActiveOwnerForUpdate(ownerId);
-                    Optional<AttachmentResponse> replay = findExistingInCurrentTx(ownerId, finalKey);
+                    // Older servers persisted the writable key itself. Never
+                    // delete that object, including when uploads are disabled.
+                    var replay = attachmentRepository.findByStorageKey(claims.storageKey())
+                            .or(() -> attachmentRepository.findByPresignUploadId(uploadId));
                     if (replay.isPresent()) {
-                        if (pendingPresignStore != null && uploadId != null) {
-                            pendingPresignStore.deleteByUploadId(uploadId);
+                        var row = replay.get();
+                        if (!ownerId.equals(row.getOwner().getId())) {
+                            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Upload is owned by another user");
                         }
-                        StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
-                        return replay.get();
+                        deletePendingPresign(uploadId);
+                        if (!claims.storageKey().equals(row.getStorageKey())) {
+                            StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
+                        }
+                        return toResponse(row);
                     }
                     enforceUnboundQuotaForUpdate(ownerId, uploadId);
                     // Copy first, then verify the copy: an overwrite of the
@@ -414,22 +415,13 @@ public class AttachmentService {
                             claims.height(),
                             duration,
                             claims.blurHash());
+                    attachment.recordPresignedUpload(uploadId);
                     attachmentRepository.save(attachment);
                     // Drop the staging object only after the copy is durable so
                     // a rollback leaves the upload retryable.
                     StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                     return toResponse(attachment);
                 });
-    }
-
-    /** Best-effort removal of a finalized upload's writable staging object. */
-    private void deleteStagingObject(String stagingKey) {
-        try {
-            storageService.deleteIfExists(stagingKey);
-        } catch (RuntimeException failure) {
-            log.warn("Could not delete finalized presign staging object {} ({})",
-                    stagingKey, failure.getClass().getSimpleName());
-        }
     }
 
     /**
@@ -510,7 +502,7 @@ public class AttachmentService {
         if (pendingPresignStore == null || uploadId == null) {
             return;
         }
-        bindTransaction().executeWithoutResult(status -> pendingPresignStore.deleteByUploadId(uploadId));
+        pendingPresignStore.deleteByUploadId(uploadId);
     }
 
     /** Unbound attachment rows plus active pending presigns (excluding one upload when finalizing). */
@@ -580,28 +572,6 @@ public class AttachmentService {
         User owner = requireActiveOwnerForUpdate(ownerId);
         enforceUnboundQuotaForUpdate(ownerId, null);
         return owner;
-    }
-
-    private boolean isAttachmentKeyReferenced(String storageKey) {
-        TransactionTemplate readTx = bindTransaction();
-        readTx.setReadOnly(true);
-        return Boolean.TRUE.equals(readTx.execute(
-                status -> attachmentRepository.findByStorageKey(storageKey).isPresent()));
-    }
-
-    private Optional<AttachmentResponse> findExistingInCurrentTx(UUID ownerId, String storageKey) {
-        return attachmentRepository.findByStorageKey(storageKey).map(existing -> {
-            if (!ownerId.equals(existing.getOwner().getId())) {
-                throw ApiException.of(ApiErrorCode.FORBIDDEN, "Attachment is owned by another user");
-            }
-            return toResponse(existing);
-        });
-    }
-
-    private Optional<AttachmentResponse> findExistingByStorageKey(UUID ownerId, String storageKey) {
-        TransactionTemplate readTx = bindTransaction();
-        readTx.setReadOnly(true);
-        return readTx.execute(status -> findExistingInCurrentTx(ownerId, storageKey));
     }
 
     /**

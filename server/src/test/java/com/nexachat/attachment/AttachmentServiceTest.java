@@ -586,14 +586,12 @@ class AttachmentServiceTest {
         assertThat(presign.directUploadSupported()).isTrue();
         assertThat(presign.uploadToken()).isNotBlank();
 
-        String finalKey = StorageContentPolicy.finalStorageKey(
-                "attachments", presign.uploadId(), "image/png");
-        when(storageService.copyStoredObjectTo("attachments/presigned.png", finalKey, "image/png"))
-                .thenReturn(new StorageService.StoredFile(finalKey, PNG_BYTES.length, "image/png"));
-        when(attachmentRepository.findByStorageKey(finalKey)).thenReturn(Optional.empty());
-        when(storageService.headObject(finalKey))
+        var destination = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(storageService.copyStoredObjectTo(eq("attachments/presigned.png"), destination.capture(), eq("image/png")))
+                .thenAnswer(i -> new StorageService.StoredFile(i.getArgument(1), PNG_BYTES.length, "image/png"));
+        when(storageService.headObject(anyString()))
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
-        when(storageService.readPrefix(finalKey, 64 * 1024))
+        when(storageService.readPrefix(anyString(), eq(64 * 1024)))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
 
         AttachmentResponse finalized = svc.finalizeUpload(ownerId, presign.uploadId(),
@@ -603,6 +601,11 @@ class AttachmentServiceTest {
         org.mockito.ArgumentCaptor<MessageAttachment> saved =
                 org.mockito.ArgumentCaptor.forClass(MessageAttachment.class);
         verify(attachmentRepository).save(saved.capture());
+        String finalKey = destination.getValue();
+        assertThat(finalKey).startsWith("attachments/").isNotEqualTo("attachments/presigned.png");
+        verify(storageService).headObject(finalKey);
+        verify(storageService).readPrefix(finalKey, 64 * 1024);
+        assertThat(saved.getValue().getPresignUploadId()).isEqualTo(presign.uploadId());
         assertThat(saved.getValue().getStorageKey()).isEqualTo(finalKey);
     }
 
@@ -623,20 +626,18 @@ class AttachmentServiceTest {
 
         var presign = svc.presignUpload(ownerId, new PresignUploadDto.PresignAttachmentRequest(
                 "bad.png", "image/png", 10L, null, null, null, null));
-        String finalKey = StorageContentPolicy.finalStorageKey(
-                "attachments", presign.uploadId(), "image/png");
-        when(attachmentRepository.findByStorageKey(finalKey)).thenReturn(Optional.empty());
-        when(storageService.copyStoredObjectTo("attachments/bad.png", finalKey, "image/png"))
-                .thenReturn(new StorageService.StoredFile(finalKey, 10L, "image/png"));
-        when(storageService.headObject(finalKey))
+        var destination = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(storageService.copyStoredObjectTo(eq("attachments/bad.png"), destination.capture(), eq("image/png")))
+                .thenAnswer(i -> new StorageService.StoredFile(i.getArgument(1), 10L, "image/png"));
+        when(storageService.headObject(anyString()))
                 .thenReturn(new StorageService.ObjectMetadata(10L, "image/png"));
-        when(storageService.readPrefix(finalKey, 64 * 1024))
+        when(storageService.readPrefix(anyString(), eq(64 * 1024)))
                 .thenReturn(new StorageService.PrefixRead("MZexecutable".getBytes(), 10L));
 
         ApiException ex = catchThrowableOfType(ApiException.class, () -> svc.finalizeUpload(
                 ownerId, presign.uploadId(), new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken())));
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.MIME_NOT_ALLOWED);
-        verify(storageService, org.mockito.Mockito.atLeastOnce()).deleteIfExists(finalKey);
+        verify(storageService, org.mockito.Mockito.atLeastOnce()).deleteIfExists(destination.getValue());
     }
 
     @Test

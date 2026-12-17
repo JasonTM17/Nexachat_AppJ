@@ -3,7 +3,7 @@
 > Current implementation view: Android app (Java 21 LTS, XML Views + Fragments +
 > ViewBinding, ViewModel + LiveData, RxJava 3, offline-first Room v23) → REST
 > `/api/v1` + STOMP over WebSocket → Spring Boot 4 modular monolith → PostgreSQL 16
-> (Flyway V1–V20 + V22 + V24–V72; V21/V23 reserved) + local or S3-compatible file storage. Conversation RAG is available through the
+> (Flyway V1–V20 + V22 + V24–V75; V21/V23 reserved) + local or S3-compatible file storage. Conversation RAG is available through the
 > server API (`POST /api/v1/conversations/{id}/ask`) and Android Ask screen
 > ([docs/architecture/rag.md](rag.md)).
 > Call signaling shares STOMP (`server/call`,
@@ -66,7 +66,7 @@ flowchart LR
         PRESENCE["PresenceSessionRegistry<br/>(in-memory, per node)"]
     end
 
-    PG[("PostgreSQL 16<br/>Flyway V1–V20 + V22 + V24–V72 migrations<br/>seq · watermarks · idempotency · calls · rag · reactions · reminders · polls · labels · invites · mentions · pin/seen · token_cutoff · retention · refresh replay · tombstoning · otps · google_signin · sync cursors · google_signup · e2ee · activity · wallpaper · friend_requests · group_call · login_audit · user_follows")]
+    PG[("PostgreSQL 16<br/>Flyway V1–V20 + V22 + V24–V75 migrations<br/>seq · watermarks · idempotency · calls · rag · reactions · reminders · polls · labels · invites · mentions · pin/seen · token_cutoff · retention · refresh replay · tombstoning · otps · google_signin · sync cursors · google_signup · e2ee · activity · wallpaper · friend_requests · group_call · login_audit · user_follows")]
     STORAGE["File storage<br/>(StorageService: local or S3-compatible)"]
     FCM[["FCM (HTTP v1 OAuth2, GoogleHttpFcmGateway)"]]
 
@@ -160,6 +160,22 @@ sequenceDiagram
   attachments of soft-deleted messages after 30 days, provided their storage
   keys are not referenced elsewhere. The deleted message's attachments cannot
   be downloaded through the message binding.
+- **Presigned upload retries.** Both chat and feed copy staged bytes to a
+  fresh server-owned key per attempt. Late object-store operations cannot
+  rewrite a retry's destination. S3 COPY uses a single attempt, with retries
+  handled by finalization. V75 indexes nullable signed upload IDs
+  for replay. Older uploads bound to the original staging key are returned
+  without deleting it. Drain old writers before applying V74 and V75. Rollback cleanup starts a separate
+  transaction, reacquires the same owner lock as finalization, and checks
+  for a reference before deleting the copy under that lock. If the check
+  fails or the commit outcome is unknown, the object is retained. Staging
+  remains available for retry until expiry.
+- **Notification history.** Flyway V74 marks older duplicate reactions,
+  and follows as superseded. It preserves IDs, timestamps,
+  snippets and read state. Subsequent notifications update only the newest
+  row for that key. Legacy note replies carry message IDs with no reliable
+  link to a note. They remain stored but are excluded from display and
+  note-specific cleanup. New replies coalesce by note and conversation.
 - **Delta Sync:** client `SyncEngine` aggregates all conversation watermark sequences
   from Room, requests `POST /api/v1/sync`, and atomically applies new messages,
   edits, tombstones, and reaction updates in a single Room transaction, backed by

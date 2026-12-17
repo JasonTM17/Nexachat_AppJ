@@ -4,6 +4,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
@@ -24,7 +25,19 @@ public class S3StorageConfiguration {
     private static final int MAX_ATTEMPTS = 3;
 
     @Bean(destroyMethod = "close")
+    @Primary
     S3Client s3StorageClient(S3StorageProperties properties) {
+        return client(properties, MAX_ATTEMPTS);
+    }
+
+    // A timed-out COPY can finish after verification. A retry must be a new
+    // finalize attempt with a different destination, never an SDK retry.
+    @Bean(destroyMethod = "close")
+    S3Client s3CopyClient(S3StorageProperties properties) {
+        return client(properties, 1);
+    }
+
+    private S3Client client(S3StorageProperties properties, int attempts) {
         return S3Client.builder()
                 .endpointOverride(properties.endpointUri())
                 .region(Region.of(properties.region()))
@@ -37,7 +50,7 @@ public class S3StorageConfiguration {
                 .overrideConfiguration(ClientOverrideConfiguration.builder()
                         .apiCallTimeout(properties.apiCallTimeout())
                         .apiCallAttemptTimeout(properties.apiCallAttemptTimeout())
-                        .retryStrategy(StandardRetryStrategy.builder().maxAttempts(MAX_ATTEMPTS).build())
+                        .retryStrategy(StandardRetryStrategy.builder().maxAttempts(attempts).build())
                         .build())
                 .build();
     }

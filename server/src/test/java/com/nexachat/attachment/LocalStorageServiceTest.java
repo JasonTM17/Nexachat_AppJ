@@ -50,8 +50,7 @@ class LocalStorageServiceTest {
         byte[] png = hex("89504E470D0A1A0A0000000D49484452");
         StorageService service = newService();
         StorageService.StoredFile staging = service.store("attachments", "a.png", "image/png", png);
-        String finalKey = StorageContentPolicy.finalStorageKey(
-                "attachments", UUID.randomUUID(), "image/png");
+        String finalKey = StorageContentPolicy.newStorageKey("attachments", "image/png");
 
         StorageService.StoredFile copied =
                 service.copyStoredObjectTo(staging.storageKey(), finalKey, "image/png");
