@@ -22,6 +22,14 @@ All notable changes to NexaChat are documented here. The format follows
   expansion for receipt-verified follow-up rewrites, and searches expanded
   queries with a widened lexical term limit.
 
+## [1.2.82] - 2026-12-17
+
+- Match Android Shorts captions to Social web with a two-line preview and
+  inline Show more. Tap the caption to expand or collapse it. A new clip
+  starts collapsed, while reaction updates preserve the current reading position.
+
+See [the release notes](docs/release-notes/v1.2.82.md).
+
 ## [1.2.81] - 2026-12-17
 
 - Default Android and mobile Social to a white canvas. Preserve saved appearance preferences.
