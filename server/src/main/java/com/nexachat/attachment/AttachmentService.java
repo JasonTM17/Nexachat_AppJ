@@ -12,6 +12,8 @@ import com.nexachat.message.MessageAttachmentRepository;
 import com.nexachat.message.dto.AttachmentResponse;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,6 +51,8 @@ import java.util.regex.Pattern;
  */
 @Service
 public class AttachmentService {
+
+    private static final Logger log = LoggerFactory.getLogger(AttachmentService.class);
 
     /**
      * Upload ceiling — mirrors {@code spring.servlet.multipart.max-file-size}
@@ -343,42 +347,58 @@ public class AttachmentService {
                 ownerId,
                 uploadId,
                 PresignTokenService.SCOPE_ATTACHMENT);
-        Optional<AttachmentResponse> existing = findExistingByStorageKey(ownerId, claims.storageKey());
+        // Finalized bytes live at a server-owned key that the presigned PUT URL
+        // never covered. Deriving it from the upload id keeps finalize replay
+        // idempotent without an extra mapping table; a later PUT against the
+        // original staging URL can no longer change what the row references.
+        String finalKey = StorageContentPolicy.finalStorageKey(
+                STORAGE_SUBDIR, claims.uploadId(), claims.mimeType());
+        Optional<AttachmentResponse> existing = findExistingByStorageKey(ownerId, finalKey);
         if (existing.isPresent()) {
             deletePendingPresign(uploadId);
+            deleteStagingObject(claims.storageKey());
             return existing.get();
         }
-        StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
-                storageService,
-                claims.storageKey(),
-                claims.mimeType(),
-                MAX_FILE_SIZE_BYTES,
-                false,
-                MagicBytes.ALLOWED_MIMES);
-        if (claims.blurHash() != null && !verified.sniffedMimeType().startsWith("image/")) {
-            storageService.deleteIfExists(claims.storageKey());
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Only image attachments may carry a blurHash");
-        }
-        Integer duration = claims.durationMs() != null ? claims.durationMs() : verified.videoDurationMs();
         return StorageTransactionCleanup.bindIfUnreferenced(
                 storageService,
-                claims.storageKey(),
+                finalKey,
                 bindTransaction(),
-                () -> isAttachmentKeyReferenced(claims.storageKey()),
+                () -> isAttachmentKeyReferenced(finalKey),
                 () -> {
                     User owner = requireActiveOwnerForUpdate(ownerId);
-                    Optional<AttachmentResponse> replay = findExistingInCurrentTx(ownerId, claims.storageKey());
+                    Optional<AttachmentResponse> replay = findExistingInCurrentTx(ownerId, finalKey);
                     if (replay.isPresent()) {
                         if (pendingPresignStore != null && uploadId != null) {
                             pendingPresignStore.deleteByUploadId(uploadId);
                         }
+                        StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                         return replay.get();
                     }
                     enforceUnboundQuotaForUpdate(ownerId, uploadId);
+                    // Copy first, then verify the copy: an overwrite of the
+                    // staging key during verification cannot affect the bytes
+                    // this transaction binds. The owner lock above serializes
+                    // concurrent finalizes so no late copy can overwrite a
+                    // committed destination.
+                    StorageService.StoredFile copied = storageService.copyStoredObjectTo(
+                            claims.storageKey(), finalKey, claims.mimeType());
+                    StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
+                            storageService,
+                            copied.storageKey(),
+                            claims.mimeType(),
+                            MAX_FILE_SIZE_BYTES,
+                            false,
+                            MagicBytes.ALLOWED_MIMES);
+                    if (claims.blurHash() != null && !verified.sniffedMimeType().startsWith("image/")) {
+                        storageService.deleteIfExists(copied.storageKey());
+                        throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                                "Only image attachments may carry a blurHash");
+                    }
+                    Integer duration = claims.durationMs() != null
+                            ? claims.durationMs() : verified.videoDurationMs();
                     MessageAttachment attachment = MessageAttachment.upload(
                             owner,
-                            claims.storageKey(),
+                            copied.storageKey(),
                             sanitizeOriginalName(claims.originalName()),
                             verified.sniffedMimeType(),
                             verified.sizeBytes(),
@@ -387,8 +407,21 @@ public class AttachmentService {
                             duration,
                             claims.blurHash());
                     attachmentRepository.save(attachment);
+                    // Drop the staging object only after the copy is durable so
+                    // a rollback leaves the upload retryable.
+                    StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                     return toResponse(attachment);
                 });
+    }
+
+    /** Best-effort removal of a finalized upload's writable staging object. */
+    private void deleteStagingObject(String stagingKey) {
+        try {
+            storageService.deleteIfExists(stagingKey);
+        } catch (RuntimeException failure) {
+            log.warn("Could not delete finalized presign staging object {} ({})",
+                    stagingKey, failure.getClass().getSimpleName());
+        }
     }
 
     /**

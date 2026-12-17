@@ -119,10 +119,14 @@ class FeedImagePresignQuotaTest {
         var presign = service.presignMedia(ownerId,
                 new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
 
-        when(store.findImageByStorageKey("feed/presigned.png")).thenReturn(Optional.empty());
-        when(storageService.headObject("feed/presigned.png"))
+        String finalKey = com.nexachat.attachment.StorageContentPolicy.finalStorageKey(
+                "feed", presign.uploadId(), "image/png");
+        when(store.findImageByStorageKey(finalKey)).thenReturn(Optional.empty());
+        when(storageService.copyStoredObjectTo("feed/presigned.png", finalKey, "image/png"))
+                .thenReturn(new StorageService.StoredFile(finalKey, PNG_BYTES.length, "image/png"));
+        when(storageService.headObject(finalKey))
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
-        when(storageService.readPrefix("feed/presigned.png", 64 * 1024))
+        when(storageService.readPrefix(finalKey, 64 * 1024))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
         when(pendingPresignStore.countActiveExcluding(
                 eq(ownerId), eq("FEED"), eq(presign.uploadId()), any())).thenReturn(0L);
@@ -131,8 +135,9 @@ class FeedImagePresignQuotaTest {
                 new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()), true);
 
         assertThat(finalized.mimeType()).isEqualTo("image/png");
-        verify(store).insertImage(any(), eq(ownerId), eq("feed/presigned.png"),
+        verify(store).insertImage(any(), eq(ownerId), eq(finalKey),
                 eq("image/png"), anyLong(), any(), any(), any(), any());
+        verify(storageService).copyStoredObjectTo("feed/presigned.png", finalKey, "image/png");
         verify(pendingPresignStore).deleteByUploadId(presign.uploadId());
     }
 

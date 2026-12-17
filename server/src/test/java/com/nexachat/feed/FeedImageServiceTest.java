@@ -202,15 +202,20 @@ class FeedImageServiceTest {
                 "feed/published.mp4", "video/mp4", 4096L, "clip.mp4",
                 640, 360, 12000, null, NOW.plusSeconds(300).getEpochSecond());
         String publishedToken = tokens.issue(publishedClaims);
+        String publishedFinalKey = com.nexachat.attachment.StorageContentPolicy.finalStorageKey(
+                "feed", publishedUploadId, "video/mp4");
         FeedStore.ImageRow publishedRow = new FeedStore.ImageRow(
-                publishedImageId, ownerId, "feed/published.mp4", "video/mp4", 4096L, 640, 360, NOW);
-        when(store.findImageByStorageKey("feed/published.mp4")).thenReturn(Optional.of(publishedRow));
+                publishedImageId, ownerId, publishedFinalKey, "video/mp4", 4096L, 640, 360, NOW);
+        when(store.findImageByStorageKey(publishedFinalKey)).thenReturn(Optional.of(publishedRow));
 
         PresignUploadDto.FeedMediaFinalizeResponse idempotent = service.finalizePresignedMedia(
                 ownerId, publishedUploadId, new PresignUploadDto.FinalizeUploadRequest(publishedToken), false);
         assertThat(idempotent.mediaId()).isEqualTo(publishedImageId);
         verify(pendingPresigns).deleteByUploadId(publishedUploadId);
-        verify(storageService, never()).deleteIfExists("feed/published.mp4");
+        // The published row references the server-owned copy; only the unused
+        // writable staging object is cleaned up.
+        verify(storageService).deleteIfExists("feed/published.mp4");
+        verify(storageService, never()).deleteIfExists(publishedFinalKey);
 
         UUID unfinalizedUploadId = UUID.randomUUID();
         PresignTokenService.UploadClaims unfinalizedClaims = new PresignTokenService.UploadClaims(
@@ -218,7 +223,9 @@ class FeedImageServiceTest {
                 "feed/pending.mp4", "video/mp4", 4096L, "pending.mp4",
                 640, 360, 12000, null, NOW.plusSeconds(300).getEpochSecond());
         String unfinalizedToken = tokens.issue(unfinalizedClaims);
-        when(store.findImageByStorageKey("feed/pending.mp4")).thenReturn(Optional.empty());
+        String unfinalizedFinalKey = com.nexachat.attachment.StorageContentPolicy.finalStorageKey(
+                "feed", unfinalizedUploadId, "video/mp4");
+        when(store.findImageByStorageKey(unfinalizedFinalKey)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.finalizePresignedMedia(
                 ownerId, unfinalizedUploadId, new PresignUploadDto.FinalizeUploadRequest(unfinalizedToken), false))

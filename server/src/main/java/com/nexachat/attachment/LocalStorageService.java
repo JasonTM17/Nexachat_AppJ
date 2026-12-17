@@ -377,11 +377,24 @@ public class LocalStorageService implements StorageService {
 
     @Override
     public StoredFile copyStoredObject(String sourceStorageKey, String subdir, String expectedMimeType) {
+        String mime = expectedMimeType != null && com.nexachat.common.MagicBytes.ALLOWED_MIMES.contains(expectedMimeType)
+                ? expectedMimeType
+                : "application/octet-stream";
+        return copyStoredObjectTo(sourceStorageKey,
+                StorageContentPolicy.newStorageKey(subdir, mime), expectedMimeType);
+    }
+
+    @Override
+    public StoredFile copyStoredObjectTo(String sourceStorageKey, String destinationStorageKey,
+                                         String expectedMimeType) {
         Path source = resolveExactPath(sourceStorageKey);
         String mime = expectedMimeType != null && com.nexachat.common.MagicBytes.ALLOWED_MIMES.contains(expectedMimeType)
                 ? expectedMimeType
                 : "application/octet-stream";
-        String destKey = StorageContentPolicy.newStorageKey(subdir, mime);
+        if (!StorageContentPolicy.isCanonicalStorageKey(destinationStorageKey)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
+        }
+        String destKey = destinationStorageKey;
         Path target = root.resolve(destKey).normalize();
         if (!target.startsWith(root)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");

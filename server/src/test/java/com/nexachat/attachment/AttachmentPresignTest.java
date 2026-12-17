@@ -127,10 +127,15 @@ class AttachmentPresignTest {
                         "clip.png", "image/png", PNG_BYTES.length, 16, 16, null, null));
 
         String storageKey = PRESIGNED_KEY;
-        when(attachmentRepository.findByStorageKey(storageKey)).thenReturn(Optional.empty());
-        when(storageService.headObject(storageKey))
+        String finalKey = StorageContentPolicy.finalStorageKey(
+                "attachments", presign.uploadId(), "image/png");
+        assertThat(finalKey).isNotEqualTo(storageKey);
+        when(attachmentRepository.findByStorageKey(finalKey)).thenReturn(Optional.empty());
+        when(storageService.copyStoredObjectTo(storageKey, finalKey, "image/png"))
+                .thenReturn(new StorageService.StoredFile(finalKey, PNG_BYTES.length, "image/png"));
+        when(storageService.headObject(finalKey))
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
-        when(storageService.readPrefix(storageKey, 64 * 1024))
+        when(storageService.readPrefix(finalKey, 64 * 1024))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
         // The finalizing upload itself is excluded from the quota count.
         when(pendingPresignStore.countActiveExcluding(
@@ -140,7 +145,11 @@ class AttachmentPresignTest {
                 new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()));
 
         assertThat(finalized.mimeType()).isEqualTo("image/png");
-        verify(attachmentRepository).save(any(MessageAttachment.class));
+        org.mockito.ArgumentCaptor<MessageAttachment> saved =
+                org.mockito.ArgumentCaptor.forClass(MessageAttachment.class);
+        verify(attachmentRepository).save(saved.capture());
+        assertThat(saved.getValue().getStorageKey()).isEqualTo(finalKey);
+        verify(storageService).copyStoredObjectTo(storageKey, finalKey, "image/png");
         verify(pendingPresignStore).deleteByUploadId(presign.uploadId());
     }
 
@@ -153,11 +162,9 @@ class AttachmentPresignTest {
                         "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
 
         String storageKey = PRESIGNED_KEY;
-        when(attachmentRepository.findByStorageKey(storageKey)).thenReturn(Optional.empty());
-        when(storageService.headObject(storageKey))
-                .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
-        when(storageService.readPrefix(storageKey, 64 * 1024))
-                .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+        String finalKey = StorageContentPolicy.finalStorageKey(
+                "attachments", presign.uploadId(), "image/png");
+        when(attachmentRepository.findByStorageKey(finalKey)).thenReturn(Optional.empty());
         // Cap of 2 already consumed by 2 unbound rows; the finalizing upload is
         // excluded, so the count still reaches the cap.
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(2L);
@@ -180,16 +187,20 @@ class AttachmentPresignTest {
                 new PresignUploadDto.PresignAttachmentRequest(
                         "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
 
+        String finalKey = StorageContentPolicy.finalStorageKey(
+                "attachments", presign.uploadId(), "image/png");
         MessageAttachment committed = MessageAttachment.upload(
-                user(ownerId), PRESIGNED_KEY, "clip.png", "image/png", PNG_BYTES.length,
+                user(ownerId), finalKey, "clip.png", "image/png", PNG_BYTES.length,
                 null, null, null, null);
-        when(attachmentRepository.findByStorageKey(PRESIGNED_KEY))
+        when(attachmentRepository.findByStorageKey(finalKey))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(committed));
-        when(storageService.headObject(PRESIGNED_KEY))
+        when(storageService.copyStoredObjectTo(PRESIGNED_KEY, finalKey, "image/png"))
+                .thenReturn(new StorageService.StoredFile(finalKey, PNG_BYTES.length, "image/png"));
+        when(storageService.headObject(finalKey))
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
-        when(storageService.readPrefix(PRESIGNED_KEY, 64 * 1024))
+        when(storageService.readPrefix(finalKey, 64 * 1024))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
         when(pendingPresignStore.countActiveExcluding(
                 eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
@@ -200,7 +211,41 @@ class AttachmentPresignTest {
                 ownerId, presign.uploadId(),
                 new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()))))
                 .isInstanceOf(IllegalStateException.class);
-        verify(storageService, never()).deleteIfExists(PRESIGNED_KEY);
+        verify(storageService, never()).deleteIfExists(finalKey);
+    }
+
+    @Test
+    void finalizeUpload_storesServerOwnedCopySoOverwritingPresignedKeyCannotChangeServedBytes() {
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(0L);
+        PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
+                new PresignUploadDto.PresignAttachmentRequest(
+                        "clip.png", "image/png", PNG_BYTES.length, 16, 16, null, null));
+
+        String stagingKey = PRESIGNED_KEY;
+        String finalKey = StorageContentPolicy.finalStorageKey(
+                "attachments", presign.uploadId(), "image/png");
+        when(attachmentRepository.findByStorageKey(finalKey)).thenReturn(Optional.empty());
+        when(storageService.copyStoredObjectTo(stagingKey, finalKey, "image/png"))
+                .thenReturn(new StorageService.StoredFile(finalKey, PNG_BYTES.length, "image/png"));
+        when(storageService.headObject(finalKey))
+                .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
+        when(storageService.readPrefix(finalKey, 64 * 1024))
+                .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+        when(pendingPresignStore.countActiveExcluding(
+                eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
+
+        service.finalizeUpload(ownerId, presign.uploadId(),
+                new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()));
+
+        org.mockito.ArgumentCaptor<MessageAttachment> saved =
+                org.mockito.ArgumentCaptor.forClass(MessageAttachment.class);
+        verify(attachmentRepository).save(saved.capture());
+        // The row references a key the presigned PUT URL never covered, so a
+        // replay of that URL can only mutate the unserved staging object.
+        assertThat(saved.getValue().getStorageKey()).isEqualTo(finalKey);
+        assertThat(saved.getValue().getStorageKey()).isNotEqualTo(stagingKey);
+        verify(storageService).copyStoredObjectTo(stagingKey, finalKey, "image/png");
     }
 
     @SuppressWarnings("unchecked")

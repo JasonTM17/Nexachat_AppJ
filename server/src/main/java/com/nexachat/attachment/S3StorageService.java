@@ -386,11 +386,21 @@ public class S3StorageService implements StorageService {
 
     @Override
     public StoredFile copyStoredObject(String sourceStorageKey, String subdir, String expectedMimeType) {
-        String sourceKey = requireSafeKey(sourceStorageKey);
         String mime = expectedMimeType != null && com.nexachat.common.MagicBytes.ALLOWED_MIMES.contains(expectedMimeType)
                 ? expectedMimeType
                 : "application/octet-stream";
-        String destKey = StorageContentPolicy.newStorageKey(subdir, mime);
+        return copyStoredObjectTo(sourceStorageKey,
+                StorageContentPolicy.newStorageKey(subdir, mime), expectedMimeType);
+    }
+
+    @Override
+    public StoredFile copyStoredObjectTo(String sourceStorageKey, String destinationStorageKey,
+                                         String expectedMimeType) {
+        String sourceKey = requireSafeKey(sourceStorageKey);
+        String destKey = requireSafeKey(destinationStorageKey);
+        String mime = expectedMimeType != null && com.nexachat.common.MagicBytes.ALLOWED_MIMES.contains(expectedMimeType)
+                ? expectedMimeType
+                : "application/octet-stream";
         try {
             ObjectMetadata meta = headObject(sourceKey);
             if (meta.contentLength() > MAX_FILE_SIZE_BYTES) {

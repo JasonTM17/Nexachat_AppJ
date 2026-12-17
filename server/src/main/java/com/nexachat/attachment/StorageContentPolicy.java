@@ -185,6 +185,19 @@ public final class StorageContentPolicy {
         return safeSubdir(subdir) + "/" + UUID.randomUUID() + extensionFor(mimeType);
     }
 
+    /**
+     * Deterministic server-owned key for a finalized presigned upload. Deriving
+     * it from the upload id keeps finalize replay idempotent without an extra
+     * mapping table, while the presigned write credential only ever covered
+     * the separate staging key returned by {@link #newStorageKey}.
+     */
+    public static String finalStorageKey(String subdir, UUID uploadId, String mimeType) {
+        if (uploadId == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "uploadId is required");
+        }
+        return safeSubdir(subdir) + "/" + uploadId + extensionFor(mimeType);
+    }
+
     static String safeSubdir(String subdir) {
         if (subdir == null || subdir.isBlank()
                 || subdir.contains("..")

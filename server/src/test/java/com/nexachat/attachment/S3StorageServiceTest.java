@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -350,6 +351,17 @@ class S3StorageServiceTest {
                     .isNotEqualTo(put.storageKey());
             assertThat(copied.sizeBytes()).isEqualTo(1024L);
             assertThat(copied.mimeType()).isEqualTo("video/mp4");
+
+            String finalKey = StorageContentPolicy.finalStorageKey(
+                    "attachments", UUID.randomUUID(), "video/mp4");
+            StorageService.StoredFile immutable = service.copyStoredObjectTo(
+                    put.storageKey(), finalKey, "video/mp4");
+            assertThat(immutable.storageKey()).isEqualTo(finalKey);
+            ArgumentCaptor<CopyObjectRequest> copies = ArgumentCaptor.forClass(CopyObjectRequest.class);
+            verify(client, times(2)).copyObject(copies.capture());
+            CopyObjectRequest exactCopy = copies.getAllValues().get(1);
+            assertThat(exactCopy.sourceKey()).isEqualTo(put.storageKey());
+            assertThat(exactCopy.destinationKey()).isEqualTo(finalKey);
         }
     }
 

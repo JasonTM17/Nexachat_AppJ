@@ -341,13 +341,20 @@ public class FeedImageService {
                 uploadId,
                 PresignTokenService.SCOPE_FEED);
         boolean video = VIDEO_MIME.equals(claims.mimeType());
-        Optional<FeedStore.ImageRow> existing = store.findImageByStorageKey(claims.storageKey());
+        // Finalized media lives at a server-owned key that the presigned PUT
+        // URL never covered; replaying finalize with the same upload id finds
+        // that deterministic key, while later PUTs to the staging URL cannot
+        // change the bytes the feed serves.
+        String finalKey = StorageContentPolicy.finalStorageKey(
+                STORAGE_SUBDIR, claims.uploadId(), claims.mimeType());
+        Optional<FeedStore.ImageRow> existing = store.findImageByStorageKey(finalKey);
         if (existing.isPresent()) {
             FeedStore.ImageRow row = existing.get();
             if (!ownerId.equals(row.ownerId())) {
                 throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
             }
             deletePendingPresign(uploadId);
+            deleteStagingObject(claims.storageKey());
             return toFinalizeResponse(row);
         }
         if (video && !videoUploadsEnabled) {
@@ -358,23 +365,14 @@ public class FeedImageService {
         }
         long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
         Set<String> allowed = video ? Set.of(VIDEO_MIME) : ALLOWED_MIME_TYPES;
-        StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
-                storageService, claims.storageKey(), claims.mimeType(), maxBytes, video, allowed);
-        rateLimits.consume("feed:image:minute:" + ownerId, IMAGES_PER_MINUTE,
-                Duration.ofMinutes(1), "Too many image uploads");
-        rateLimits.consume("feed:image:day:" + ownerId, IMAGES_PER_DAY,
-                Duration.ofDays(1), "Daily image upload limit reached");
-        Integer width = video ? null : claims.width();
-        Integer height = video ? null : claims.height();
-        Integer videoDuration = video ? verified.videoDurationMs() : null;
         return StorageTransactionCleanup.bindIfUnreferenced(
                 storageService,
-                claims.storageKey(),
+                finalKey,
                 bindTransaction(),
-                () -> isFeedKeyReferenced(claims.storageKey()),
+                () -> isFeedKeyReferenced(finalKey),
                 () -> {
                     store.lockUnboundImageQuota(ownerId);
-                    Optional<FeedStore.ImageRow> replay = store.findImageByStorageKey(claims.storageKey());
+                    Optional<FeedStore.ImageRow> replay = store.findImageByStorageKey(finalKey);
                     if (replay.isPresent()) {
                         FeedStore.ImageRow row = replay.get();
                         if (!ownerId.equals(row.ownerId())) {
@@ -383,6 +381,7 @@ public class FeedImageService {
                         if (pendingPresignStore != null && uploadId != null) {
                             pendingPresignStore.deleteByUploadId(uploadId);
                         }
+                        StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                         return toFinalizeResponse(row);
                     }
                     // The finalizing upload's own reservation is excluded from the count
@@ -395,9 +394,24 @@ public class FeedImageService {
                     if (pendingPresignStore != null) {
                         pendingPresignStore.deleteByUploadId(uploadId);
                     }
+                    // Copy before verifying so an overwrite of the staging key
+                    // cannot change the bytes this transaction binds; the owner
+                    // lock serializes concurrent finalizes.
+                    StorageService.StoredFile copied = storageService.copyStoredObjectTo(
+                            claims.storageKey(), finalKey, claims.mimeType());
+                    StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
+                            storageService, copied.storageKey(), claims.mimeType(), maxBytes, video, allowed);
+                    rateLimits.consume("feed:image:minute:" + ownerId, IMAGES_PER_MINUTE,
+                            Duration.ofMinutes(1), "Too many image uploads");
+                    rateLimits.consume("feed:image:day:" + ownerId, IMAGES_PER_DAY,
+                            Duration.ofDays(1), "Daily image upload limit reached");
+                    Integer width = video ? null : claims.width();
+                    Integer height = video ? null : claims.height();
+                    Integer videoDuration = video ? verified.videoDurationMs() : null;
                     UUID mediaId = UUID.randomUUID();
-                    store.insertImage(mediaId, ownerId, claims.storageKey(), verified.sniffedMimeType(),
+                    store.insertImage(mediaId, ownerId, copied.storageKey(), verified.sniffedMimeType(),
                             verified.sizeBytes(), width, height, videoDuration, clock.instant());
+                    StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                     log.info("Presigned feed {} {} stored for {}", video ? "video" : "image", mediaId, ownerId);
                     return video
                             ? PresignUploadDto.FeedMediaFinalizeResponse.forVideo(
@@ -406,6 +420,16 @@ public class FeedImageService {
                                     mediaId, FeedService.IMAGE_PATH + mediaId, width, height,
                                     verified.sniffedMimeType());
                 });
+    }
+
+    /** Best-effort removal of a finalized upload's writable staging object. */
+    private void deleteStagingObject(String stagingKey) {
+        try {
+            storageService.deleteIfExists(stagingKey);
+        } catch (RuntimeException failure) {
+            log.warn("Could not delete finalized feed staging object {} ({})",
+                    stagingKey, failure.getClass().getSimpleName());
+        }
     }
 
     private long unboundFeedUsage(UUID ownerId, UUID excludedUploadId) {
