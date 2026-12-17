@@ -44,12 +44,12 @@ public final class RagQuestionTerms {
     static final Set<String> PROVIDER_FIRST_QUESTION_WORDS = Set.of(
             "ai", "khi", "dau", "may", "sao", "vay", "nhi", "nhe", "la", "co", "khong",
             "a", "ban", "da", "dang", "tung", "roi", "duoc", "voi",
-            "moi", "vua", "noi", "nhan", "bao", "nha",
+            "moi", "vua", "noi", "nhan", "bao", "nha", "nguoi",
             "who", "what", "when", "where", "which", "why", "whom", "whose",
             "is", "are", "was", "were", "the", "does", "did", "do");
     private static final List<String> VI_QUERY_SCAFFOLD_PHRASES = List.of(
             "giai thich", "tim kiem", "tim hieu", "tim cach", "bao nhieu", "chi tiet",
-            "vui long", "the nao", "khi nao", "goi y");
+            "vui long", "the nao", "khi nao", "goi y", "keo dai", "may ngay", "bao lau");
     // Match before folding to preserve words such as "ở đầu", "máy" and the name "Nhi".
     static final String VI_PLACE_VALUE = "(?:đâu|dau|(?:chỗ|cho|phòng|phong|địa điểm|dia diem)\\s+(?:nào|nao))";
     private static final Pattern VI_DIRECT_LOCATION = Pattern.compile(

@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -115,6 +116,30 @@ class RagLlmAnswerServiceFallbackTest {
         assertThat(fallback.requestCount()).isZero();
         assertThat(stats.snapshot().llmFailures()).isZero();
         assertThat(circuitBreaker.allowRequest()).isTrue();
+    }
+
+    @Test
+    void memberNameInQuestionIsRewrittenToThePromptSenderLabel() throws Exception {
+        startServers();
+        primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse(
+                        "{\"answer\":\"U1 said the server migration is scheduled for March 14.\",\"citations\":[1]}")));
+        RagMessage message = new RagMessage(messageId, conversationId, 1, senderId, "Minh Khoa",
+                "The server migration is scheduled for March 14 at 02:00.", java.time.Instant.EPOCH, null, null);
+        List<RagContextItem> context = List.of(
+                new RagContextItem(1, List.of(messageId), 1, "U1", message.content()));
+
+        RagLlmOutcome outcome = service.answerDetailed(userId, conversationId,
+                "What did Minh Khoa say about the migration?", SummaryLanguage.EN,
+                context, Map.of(messageId, message), List.of());
+
+        assertThat(outcome.status()).isEqualTo(RagLlmOutcome.Status.ANSWER);
+        assertThat(outcome.answer().answer()).contains("U1 said");
+        assertThat(primary.requestCount()).isEqualTo(1);
+        assertThat(primary.requests().getFirst().body())
+                .contains("What did U1 say about the migration?")
+                .doesNotContain("What did Minh Khoa");
+        assertThat(fallback.requestCount()).isZero();
     }
 
     @Test

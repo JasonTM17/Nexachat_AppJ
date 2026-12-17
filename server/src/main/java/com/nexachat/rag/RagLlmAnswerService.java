@@ -241,8 +241,9 @@ public class RagLlmAnswerService {
                 stats.recordLlmBulkheadRejection();
                 return RagLlmOutcome.bulkheadRejected(deadline != null && deadline.expired());
             }
-            RagPrompt prompt = speakerQuote ? promptBuilder.buildSpeakerQuote(question, language, externalContext)
-                    : promptBuilder.build(question, language, externalContext, priorTurns);
+            String promptQuestion = RagMemberLabels.rewriteMentions(question, externalContext, contextMessages);
+            RagPrompt prompt = speakerQuote ? promptBuilder.buildSpeakerQuote(promptQuestion, language, externalContext)
+                    : promptBuilder.build(promptQuestion, language, externalContext, priorTurns);
             BooleanSupplier outboundAllowed = () -> {
                 checkOutboundPermission(userId, conversationId, externalContext, contextMessages, historyCurrent);
                 if (deadline != null) {

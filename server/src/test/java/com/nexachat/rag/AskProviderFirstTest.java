@@ -145,11 +145,31 @@ class AskProviderFirstTest {
         for (String question : List.of(
                 "Tóm tắt cuộc trò chuyện",
                 "Những việc cần làm là gì?",
-                "Tóm tắt những gì mọi người vừa nói")) {
+                "Tóm tắt những gì mọi người vừa nói",
+                "Mọi người đã thống nhất được những gì?")) {
             AskResponse response = service.ask(conversationId, userId, new AskRequest(question, null));
             assertThat(response.mode()).as(question).isEqualTo(AskMode.LLM);
         }
-        verify(llmAnswerService, times(3))
+        verify(llmAnswerService, times(4))
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void durationAndItRoleQuestionsReachTheProvider() {
+        addMessage(peerId, 30,
+                "Chuyến đi Đà Lạt khởi hành lúc 6 giờ sáng thứ Bảy 21/12, 2 đêm.");
+        addMessage(peerId, 31, "Máy chiếu hỏng, mình đã báo anh Tuấn bên IT.");
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(
+                        new RagLlmAnswer("Câu trả lời.", List.of(meeting.id())), false));
+
+        for (String question : List.of(
+                "Chuyến đi Đà Lạt kéo dài mấy ngày?",
+                "Ai là người phụ trách IT?")) {
+            AskResponse response = service.ask(conversationId, userId, new AskRequest(question, null));
+            assertThat(response.mode()).as(question).isEqualTo(AskMode.LLM);
+        }
+        verify(llmAnswerService, times(2))
                 .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
     }
 

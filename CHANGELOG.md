@@ -10,6 +10,10 @@ All notable changes to NexaChat are documented here. The format follows
   action-item questions and natural member-name questions reach the provider;
   paraphrased lookups with a strong majority term overlap are no longer
   rejected by the provider-first prefilter.
+- Ask AI: hard follow-ups such as "Mọi người đã thống nhất được những gì?" and
+  "Chuyến đi Đà Lạt kéo dài mấy ngày?" now reach the LLM; member names written
+  in a question map to the prompt's sender labels so questions about a specific
+  person can be answered, and 24-hour times stay in their source form.
 
 ## [1.2.78] - 2026-12-16
 
