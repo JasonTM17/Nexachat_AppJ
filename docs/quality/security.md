@@ -550,21 +550,91 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   `vercel firewall rules add --json ...` followed by `vercel firewall publish`.
   `python tools/site-tests/ai_agent_waf_probe.py` reproduces this live matrix
   and checks that the policy text files are served.
+- Firewall configuration version 4 (active 2026-12-17T13:14:24.843Z; the
+  Hobby plan allows 3 custom rules in total, at most 1 of which may be a
+  rate-limit rule, so 2 deny rules + 1 rate-limit rule use all 3 slots) adds
+  two rules:
+  - **Block scanner and hacking probe paths**
+    (`rule_block_scanner_and_hacking_probe_paths_6qHH4M`), action `deny` for
+    every method. A root-anchored `path` regex covers `.env`, `.git`, `.svn`,
+    `.hg`, `.aws`, `.ssh`, `.htpasswd`, `.htaccess`, `wp-*`, `wordpress`,
+    `xmlrpc.php`, `phpmyadmin`, `pma`, `adminer`, `phpinfo`, `info.php`,
+    `server-status`, `server-info`, `actuator`, `backup`, `config.json/yml`,
+    `docker-compose`, `vendor/phpunit`, `cgi-bin`, `debug`, `console`, the
+    trap paths `/agent-trap`, `/bot-trap`, `/crawler-check`, and the internal
+    tool `/check.py`. A second group denies any other path ending `.sql` or
+    `.php` except under `/api/`, `/social/`, `/join/` and `/admin/`, so routes
+    such as `/api/v1/files/backup.sql` or `/social/clip/test.sql` keep
+    working. `/admin/` is allowed (staff app) while `/adminer.php` is denied;
+    `/privacy.html` is allowed while `/pma/` is denied.
+  - **Rate limit social session and credential endpoints**
+    (`rule_rate_limit_social_session_and_credential_endpoints_wk8V2V`),
+    action `rate_limit`: per-IP `fixed_window` 60 requests per 60 seconds on
+    `POST /api/social/v1/session/*` (login, register, email/password reset,
+    Google sign-in, refresh, restore, logout), returning HTTP 429 past the
+    limit. This is a looser edge backstop: the backend already enforces
+    tighter per-endpoint limits (for example 10 login attempts per 5 minutes
+    per bucket). Hobby rate-limit counters are per region. Vercel's
+    autonomous bot challenge may still challenge an IP that sends a burst of
+    scanner-like probes; such a `challenge` is separate from these explicit
+    `deny` rules. The repeatable live check is
+    `python tools/site-tests/ai_agent_waf_probe.py --delay 2`; use
+    `--groups agents,browsers,policy,scanner,allowed` to split a full matrix
+    into waves below the autonomous challenge threshold (a fresh IP starts
+    receiving `challenge` after roughly 50 rapid requests, independent of the
+    explicit rules). `--check-rate-limit` runs the 70-POST burst aligned to a
+    fixed-window boundary and requires HTTP 429 with
+    `x-vercel-mitigated: deny`. Live burst check on 2026-12-17 (~14:17Z): the
+    first 60 POSTs reached the backend (401 JSON for unauthenticated logout),
+    requests 61–70 returned HTTP 429 `{"error":{"code":"429","message":"Too
+    Many Requests",...}}` with `x-vercel-mitigated: deny`.
 - `site/robots.txt` names the main AI crawlers, assistants, coding agents and
   crawling frameworks with `Disallow: /`, and disallows `/join/`, `/admin/`
-  and `/api/` for every other crawler. `site/ai.txt` is the machine-readable
-  wildcard AI opt-out. `site/llms.txt` states that AI agents are not
-  authorized instead of publishing an LLM index. `site/.well-known/security.txt`
-  and the identical top-level `site/security.txt` publish an RFC 9116 security
-  contact (GitHub private advisories), canonical URL, policy and an `Expires`
-  field that must stay in the future. `site/vercel.json` serves all policy
-  text files as `text/plain; charset=utf-8` with `Cache-Control: public,
-  max-age=3600`, and sends `X-Robots-Tag: noai, noimageai` and
-  `Content-Signal: search=yes, ai-train=no, ai-input=no` on all pages.
-  `site/check.py` and `tools/site-tests/ai-policy.test.mjs` assert these files,
-  their cross-references, security.txt expiry and headers. robots.txt,
-  ai.txt, llms.txt and response headers are advisory opt-outs, not an
-  enforcement boundary; the Vercel managed ruleset and custom deny rule are.
+  and `/api/` for every other crawler. It also carries the shared
+  AI-training preference token `User-agent: __usage_ai-training` with
+  `Disallow: /` (a draft extension expressing a training preference, not a
+  classic crawl directive), wildcard `Disallow` entries for the deflection
+  traps `/agent-trap/`, `/bot-trap/`, `/crawler-check`, and disallows common
+  scanner targets. `site/ai.txt` is the machine-readable wildcard AI opt-out.
+  `site/llms.txt` states that AI agents are not authorized and that it is a
+  policy notice, not a content index. `site/ai-policy.md` and
+  `site/security.md` are the full bilingual Markdown policies; the edge
+  serves them as `text/markdown; charset=utf-8` with `Cache-Control: public,
+  max-age=3600`, and the text files comment-link to them.
+  `site/.well-known/security.txt` and the identical top-level
+  `site/security.txt` publish an RFC 9116 security contact (GitHub private
+  advisories), canonical URL, policy and an `Expires` field that must stay in
+  the future.
+- `site/vercel.json` serves all policy text files as `text/plain;
+  charset=utf-8` and sends `X-Robots-Tag: noai, noimageai` and
+  `Content-Signal: search=yes, ai-train=no, ai-input=no` on all pages. Admin
+  (`/admin(.*)`), invite (`/join`, `/join/(.*)`) and API response routes
+  (`/api/social/v1/(.*)`, `/api/v1/files/(.*)`) additionally carry
+  `X-Robots-Tag: noindex, nofollow, noai, noimageai`.
+- `site/.vercelignore` keeps internal tooling and repository documentation
+  out of the public static output: `check.py`, `*.py`, `README.md`,
+  `.vercelignore`, `.gitignore`, `__pycache__/`, `*.pyc` and `*.pyo`. Before
+  this it was possible to fetch `/check.py` from production (HTTP 200,
+  `application/octet-stream`); the generated firewall rule also denies
+  `/check.py` as defense in depth.
+  `site/check.py` and `tools/site-tests/ai-policy.test.mjs` assert the text
+  and Markdown files, their cross-references, security.txt expiry, noindex
+  headers and `.vercelignore` entries.
+- These edge rules apply to requests that reach the Vercel project (the apex
+  site and its `/api/*` rewrites). Direct calls to `api.nexachat.io.vn` do
+  not pass through Vercel; they are governed by the backend's authentication
+  and rate limits. The scanner regexes are root-anchored and do not try to
+  match nested lookalike paths (for example `/sub/.env`); static hosting
+  serves those as 404 because no such file or rewrite exists.
+- Deflection is defensive, not offensive: the trap paths are ordinary unused
+  paths listed as disallowed in robots.txt and denied by the scanner rule;
+  no prompt injection, cloaking or poisoned content is served, and no
+  self-hosted tarpit is used (cost/DoS, accessibility and cloaking risk).
+  robots.txt, ai.txt, llms.txt, the Markdown policies and response headers
+  are advisory opt-outs, not an enforcement boundary; the Vercel managed
+  ruleset and custom deny rules are. A trap hit is a signal, not proof of
+  malicious intent (link checkers or misconfigured tools can hit unknown
+  paths), so do not auto-ban shared IPs from it.
 - Limits: crawlers that do not advertise an AI user agent (including headless
   browsers with a normal browser UA or residential proxies) are not covered by
   the AI Bots ruleset or the custom user-agent rule. Vercel BotID / Bot
