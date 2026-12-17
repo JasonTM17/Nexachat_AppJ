@@ -505,21 +505,50 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
 - Vercel Firewall **AI Bots** managed ruleset for the site project is enabled
   with action `deny` (project-scoped firewall configuration version 1,
   2026-12-17T04:17:28Z). It blocks the AI Crawlers and AI Assistants categories
-  at the edge before static files or `/api/*` rewrites. Probes with `GPTBot`,
-  `ClaudeBot` and `ChatGPT-User` user agents receive HTTP 403
-  (`x-vercel-mitigated: deny`), while Chrome and Googlebot still receive 200.
-  This firewall state lives in Vercel, not in a repository file; verify it with
-  `vercel firewall overview` or the firewall config API after recreating the
-  project.
-- `site/robots.txt` names the main AI crawlers and assistants with
-  `Disallow: /`, and disallows `/join/`, `/admin/` and `/api/` for every other
-  crawler. `site/vercel.json` sends `X-Robots-Tag: noai, noimageai` and
-  `Content-Signal: search=yes, ai-train=no, ai-input=no` on all pages;
-  `site/check.py` asserts both. robots.txt and response headers are advisory
-  opt-outs, not an enforcement boundary; the Vercel managed ruleset is.
+  at the edge before static files or `/api/*` rewrites.
+- Firewall configuration version 2 (active 2026-12-17T11:00:29Z) adds the
+  custom rule **Block AI agents and coding assistants** with action `deny`.
+  It matches the `user_agent` header (case-insensitive regex) for agent and
+  framework user agents outside the managed ruleset: `claude-code`,
+  `claude-user`, `claude-cli`, `chatgpt-agent`, `cursor`, `codex`, `devin`,
+  `manus-user`, `operator`, `perplexity`, `crawl4ai`, `firecrawl`,
+  `gemini-cli`, `browser-use`, `browserbase`, `autogen`, `crewai`,
+  `langchain`, `llamaindex`, `smolagents`, `openhands`, `swe-agent`,
+  `aider`, `cline`, `roo-code`, `windsurf`, `opencode`, `qoder`, `trae`,
+  `amazon-q`, `kiro`, `sourcegraph`, `cody`, `scrapling`, `crawlee`, `scrapy`
+  and the related agent frameworks listed in the live rule. Vercel requires
+  inline case-insensitive groups in the scoped form `(?i:...)`; a leading
+  `(?i)` is rejected as an invalid rule. Probes after activation:
+  `Claude-Code`, `Claude-User`, `Claude-CLI`, `ChatGPT Agent`, `Cursor`,
+  `Codex`, `Devin`, `Manus-User`, `Crawl4AI`, `GeminiCLI`, `FirecrawlAgent`
+  and the managed AI bots receive HTTP 403 (`x-vercel-mitigated: deny`), while
+  Chrome, Googlebot and Bingbot still receive 200. This firewall state lives in
+  Vercel, not in a repository file; inspect or recreate it with
+  `vercel firewall overview`, the firewall config API, or
+  `vercel firewall rules add --json ...` followed by `vercel firewall publish`.
+  `python tools/site-tests/ai_agent_waf_probe.py` reproduces this live matrix
+  and checks that the policy text files are served.
+- `site/robots.txt` names the main AI crawlers, assistants, coding agents and
+  crawling frameworks with `Disallow: /`, and disallows `/join/`, `/admin/`
+  and `/api/` for every other crawler. `site/ai.txt` is the machine-readable
+  wildcard AI opt-out. `site/llms.txt` states that AI agents are not
+  authorized instead of publishing an LLM index. `site/.well-known/security.txt`
+  and the identical top-level `site/security.txt` publish an RFC 9116 security
+  contact (GitHub private advisories), canonical URL, policy and an `Expires`
+  field that must stay in the future. `site/vercel.json` serves all policy
+  text files as `text/plain; charset=utf-8` with `Cache-Control: public,
+  max-age=3600`, and sends `X-Robots-Tag: noai, noimageai` and
+  `Content-Signal: search=yes, ai-train=no, ai-input=no` on all pages.
+  `site/check.py` and `tools/site-tests/ai-policy.test.mjs` assert these files,
+  their cross-references, security.txt expiry and headers. robots.txt,
+  ai.txt, llms.txt and response headers are advisory opt-outs, not an
+  enforcement boundary; the Vercel managed ruleset and custom deny rule are.
 - Limits: crawlers that do not advertise an AI user agent (including headless
-  browsers or residential proxies) are not covered by the AI Bots ruleset.
-  Vercel BotID / Bot Protection is the next layer if that becomes a problem.
+  browsers with a normal browser UA or residential proxies) are not covered by
+  the AI Bots ruleset or the custom user-agent rule. Vercel BotID / Bot
+  Protection or a JS challenge is the next layer if that becomes a problem;
+  never use the custom rule to block generic `HeadlessChrome` because the
+  site's own browser QA and accessibility tooling also run headless.
 
 ### Prompt injection (Ask AI)
 

@@ -28,6 +28,7 @@ import threading
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 SITE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -695,6 +696,129 @@ def test_vercel_headers(vercel_data):
     else:
         failures.append("Missing /social rewrite backed by social/index.html")
 
+    return failures
+
+
+AI_POLICY_TEXT_PATHS = (
+    "/robots.txt",
+    "/ai.txt",
+    "/llms.txt",
+    "/security.txt",
+    "/.well-known/security.txt",
+)
+REQUIRED_AI_ROBOTS_AGENTS = (
+    "GPTBot",
+    "ClaudeBot",
+    "Claude-Code",
+    "ChatGPT Agent",
+    "Cursor",
+    "Codex",
+    "Devin",
+    "Manus-User",
+    "Crawl4AI",
+    "GeminiCLI",
+    "PerplexityBot",
+    "FirecrawlAgent",
+)
+
+
+def test_ai_agent_policy_files(vercel_data):
+    """AI-agent opt-out files, RFC 9116 security.txt and their explicit serving headers."""
+    failures = []
+    paths = {
+        "robots": os.path.join(SITE_DIR, "robots.txt"),
+        "ai": os.path.join(SITE_DIR, "ai.txt"),
+        "llms": os.path.join(SITE_DIR, "llms.txt"),
+        "security": os.path.join(SITE_DIR, ".well-known", "security.txt"),
+        "security-root": os.path.join(SITE_DIR, "security.txt"),
+    }
+    bodies = {}
+    for key, path in paths.items():
+        if not os.path.isfile(path):
+            failures.append(f"Missing AI policy text file: {os.path.relpath(path, REPO_DIR)}")
+            continue
+        with open(path, "r", encoding="utf-8") as handle:
+            bodies[key] = handle.read().strip()
+        if not bodies[key]:
+            failures.append(f"Empty AI policy text file: {os.path.relpath(path, REPO_DIR)}")
+
+    robots = bodies.get("robots", "")
+    robots_group = robots.split("User-agent: *", 1)[0]
+    missing_agents = [agent for agent in REQUIRED_AI_ROBOTS_AGENTS if f"User-agent: {agent}" not in robots_group]
+    if missing_agents:
+        failures.append(f"robots.txt AI group is missing agents: {missing_agents}")
+    elif "Disallow: /" not in robots_group:
+        failures.append("robots.txt AI group must Disallow: /")
+    else:
+        log_pass("robots.txt names AI agents/coding assistants and disallows all paths for them")
+
+    ai = bodies.get("ai", "")
+    if "User-agent: *" not in ai or "Disallow: /" not in ai:
+        failures.append("ai.txt must contain the wildcard User-agent group with Disallow: /")
+    elif "not authorized" not in ai.lower() or "robots.txt" not in ai or "llms.txt" not in ai:
+        failures.append("ai.txt must state the AI opt-out and link the policy files")
+    else:
+        log_pass("ai.txt opts out all agents and links robots.txt/llms.txt")
+
+    llms = bodies.get("llms", "")
+    llms_lower = llms.lower()
+    if not all(token in llms_lower for token in ("not authorized", "disallow: /", "robots.txt", "ai.txt", "security.txt")):
+        failures.append("llms.txt must state the AI opt-out and reference robots.txt, ai.txt and security.txt")
+    else:
+        log_pass("llms.txt states the AI-agent opt-out and references the policy files")
+
+    security = bodies.get("security", "")
+    if security != bodies.get("security-root", ""):
+        failures.append("security.txt and .well-known/security.txt must be identical")
+
+    def security_field(name):
+        match = re.search(rf"(?im)^{re.escape(name)}:\s*(.+?)\s*$", security)
+        return match.group(1).strip() if match else ""
+
+    contact = security_field("Contact")
+    canonical = security_field("Canonical")
+    policy = security_field("Policy")
+    languages = security_field("Preferred-Languages")
+    expires_raw = security_field("Expires")
+    if "security/advisories/new" not in contact:
+        failures.append("security.txt Contact must point to private GitHub advisories")
+    if canonical != "https://nexachat.io.vn/.well-known/security.txt":
+        failures.append("security.txt Canonical must be the .well-known URL")
+    if "SECURITY.md" not in policy:
+        failures.append("security.txt Policy must reference SECURITY.md")
+    if "vi" not in languages or "en" not in languages:
+        failures.append("security.txt Preferred-Languages must include vi and en")
+    try:
+        expires = datetime.strptime(expires_raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if expires <= now:
+            failures.append(f"security.txt Expires is in the past: {expires_raw}")
+        elif expires > now + timedelta(days=366):
+            failures.append(f"security.txt Expires should be less than one year ahead: {expires_raw}")
+        else:
+            log_pass(f"security.txt has RFC 9116 fields and a valid future Expires ({expires_raw})")
+    except ValueError:
+        failures.append(f"security.txt Expires must be ISO 8601 UTC: {expires_raw!r}")
+
+    if vercel_data:
+        headers_by_source = {
+            entry.get("source"): {
+                header.get("key", "").lower(): header.get("value", "")
+                for header in entry.get("headers", [])
+            }
+            for entry in vercel_data.get("headers", [])
+        }
+        for path in AI_POLICY_TEXT_PATHS:
+            headers = headers_by_source.get(path, {})
+            if "text/plain" not in headers.get("content-type", "").lower():
+                failures.append(f"vercel.json missing text/plain Content-Type for {path}")
+            if "max-age=3600" not in headers.get("cache-control", "").lower():
+                failures.append(f"vercel.json missing Cache-Control for {path}")
+        if not failures:
+            log_pass("vercel.json serves all AI policy text files as text/plain with Cache-Control")
+
+    if not failures:
+        log_pass("AI agent policy txt files, security.txt and serving headers are consistent")
     return failures
 
 
@@ -2322,6 +2446,9 @@ def main():
 
     f5b = test_vercel_ignore_command(vercel_data)
     all_failures.extend(f5b)
+
+    f5c = test_ai_agent_policy_files(vercel_data)
+    all_failures.extend(f5c)
 
     f_pages = test_site_pages_and_assets()
     all_failures.extend(f_pages)

@@ -1,0 +1,22 @@
+# NexaChat — AI agent policy
+
+> AI agents, assistants, crawlers, coding agents and automated browsers are not authorized to access, scrape, index, train on, or interact with this site or its content. No permission is granted for retrieval-augmented generation, model training, browsing or autonomous actions.
+
+## Opt-out and policy files
+
+- [robots.txt](https://nexachat.io.vn/robots.txt): `Disallow: /` group for AI crawlers and agents
+- [ai.txt](https://nexachat.io.vn/ai.txt): machine-readable AI access opt-out
+- [security.txt](https://nexachat.io.vn/.well-known/security.txt): security contact under RFC 9116
+- [SECURITY.md](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md): vulnerability disclosure policy
+
+## Enforcement
+
+The site uses the Vercel Firewall AI Bots managed ruleset plus a custom rule denying AI agent, coding-assistant and crawling-framework user agents. Responses also carry `X-Robots-Tag: noai, noimageai` and `Content-Signal: search=yes, ai-train=no, ai-input=no`.
+
+## Search engines
+
+Conventional search engine indexing is allowed under robots.txt. AI training, AI input, assistant browsing and agent access are not allowed.
+
+## Contact
+
+Report security issues privately through the advisory link in security.txt. Do not publish vulnerability details in a public issue.
