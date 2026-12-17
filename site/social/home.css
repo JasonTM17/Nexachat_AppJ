@@ -124,6 +124,37 @@ body:has(.workspace[data-active-view="feed"]:not([hidden])) {
 .context-panel .notes-panel { padding: 12px; box-shadow: none; }
 .context-panel .notes-heading-row h2 { font-size: 1.0625rem; }
 .context-panel .notes-heading-row .button { font-size: .875rem; padding-inline: 10px; border-radius: 24px; }
+/* Size to actual text, including when the user enlarges the page font. */
+@media (max-width: 860px) {
+  .feed-controls, .composer-card { container-type: inline-size; }
+  .search-input { text-overflow: ellipsis; }
+  #home-search, .search-field-wrap:has(#feed-search-clear[hidden]) #feed-search-input {
+    padding-inline-end: 12px;
+  }
+  @container (max-width: 22em) {
+    .feed-heading-actions .shorts-entry { display: none; }
+    .composer-card .composer-head { padding: 4px; gap: 8px; }
+    .composer-head .composer-prompt { padding: 10px 12px; }
+  }
+  @container (max-width: 16em) {
+    .composer-head .composer-avatar { display: none; }
+    .composer-quick-actions { gap: 4px; }
+    .composer-quick-btn { padding-inline: 4px; gap: 4px; overflow-wrap: anywhere; }
+    .feed-filter-pill { padding-inline: 6px; }
+    .feed-heading-actions .refresh-label {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    .feed-heading-actions .refresh-btn { width: 44px; justify-content: center; }
+    .refresh-btn .refresh-icon { width: 22px; height: 22px; }
+  }
+  @container (max-width: 11em) {
+    .composer-quick-actions { grid-template-columns: 1fr; }
+  }
+}
 @media (min-width: 38rem) {
   .workspace[data-active-view="feed"] .feed-controls {
     grid-template-columns: auto minmax(0, 1fr);
@@ -177,16 +208,38 @@ body:has(.workspace[data-active-view="feed"]:not([hidden])) {
   .home-nav { display: grid; grid-area: nav; gap: 4px; min-width: 0; padding: 3px; }
 }
 @media (max-width: 55.99rem) {
-  #home-people {
+  /* Presence data is cleared on tab suspension. Reserve the same row for
+     loading, empty, retry and live content without retaining private names. */
+  .home-results {
+    min-block-size: max(96px, calc(44px + 3.5rem));
+    display: grid;
+    align-content: center;
+    min-width: 0;
+  }
+  .home-online-head {
+    display: grid;
+    font-size: .8125rem;
+    grid-template-columns: minmax(0, 1fr) calc(3ch + 16px);
+    min-block-size: calc(1.55em + 6px);
+  }
+  #home-status { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
+  #home-retry { justify-self: start; }
+  .home-friend-strip:has(#home-people:empty) { display: none; }
+  .home-friend-strip {
     display: flex;
+    align-items: center;
+    min-width: 0;
     overflow-x: auto;
     gap: 4px;
     scrollbar-width: thin;
     scroll-snap-type: x proximity;
     padding: 3px;
   }
+  #home-people { display: contents; }
+  #home-more { flex: none; }
   .home-person {
-    width: 76px;
+    width: max(76px, 4.5rem);
+    line-height: 1.35;
     flex-shrink: 0;
     flex-direction: column;
     gap: 5px;
@@ -206,7 +259,7 @@ body:has(.workspace[data-active-view="feed"]:not([hidden])) {
   .home-online :is(button, input) { scroll-margin-block: 90px; }
   .home-online { border: 1px solid var(--hairline); }
   .home-online .search-field-wrap { margin-top: 8px; }
-  .home-online:has(#home-retry:not([hidden])) .search-field-wrap { display: none; }
+  #home-search { text-overflow: ellipsis; }
 }
 
 .home-message-icon > span {

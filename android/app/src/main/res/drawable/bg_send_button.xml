@@ -3,7 +3,7 @@
     android:color="@color/nexa_filled_button_ripple">
     <item>
         <shape android:shape="oval">
-            <solid android:color="@color/brand_fill" />
+            <solid android:color="?attr/nexaAccentFill" />
         </shape>
     </item>
 </ripple>

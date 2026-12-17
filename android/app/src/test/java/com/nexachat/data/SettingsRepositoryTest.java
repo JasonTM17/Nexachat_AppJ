@@ -161,6 +161,13 @@ public final class SettingsRepositoryTest {
     }
 
     @Test
+    public void invalidAccentFallsBackToPlumAndRetainsSeparateBubbles() {
+        build(new HashMap<>(Map.of("app_color", "UNKNOWN", "chat_color", "TEAL")));
+        assertEquals(ChatColor.PLUM, repository.currentAppColor());
+        assertEquals(ChatColor.TEAL, repository.getChatColor().blockingFirst());
+    }
+
+    @Test
     public void accentRestoresAcrossColdStart() {
         build(new HashMap<>(Map.of("app_color", "SLATE")));
         assertEquals(ChatColor.SLATE, repository.currentAppColor());

@@ -32,7 +32,7 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
     private final MessageBubbleBinder binder;
     @Nullable private String currentUserId;
     private int pausedFailReasonRes;
-    @NonNull private ChatColor chatColor = ChatColor.PLUM;
+    @NonNull private ChatColor chatColor = ChatColor.DEFAULT;
     @Nullable private String peerSeenName;
     @Nullable private String peerSeenAvatarUrl;
     private boolean groupChat;

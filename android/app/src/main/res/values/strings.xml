@@ -400,6 +400,7 @@
 
     <!-- In-Chat Search -->
     <string name="search_in_chat_placeholder">Search in conversation…</string>
+    <string name="search_in_chat_loading">Searching messages…</string>
     <string name="search_in_chat_no_results">No messages found</string>
     <string name="search_in_chat_empty_hint">Try a different name or phrase.</string>
     <string name="search_in_chat_error">Could not search messages</string>

@@ -225,6 +225,32 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void clearingConversationDisposesSearchAndTranslationWithoutLateUpdates() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        SingleSubject<Result<TranslateResponseDto>> pendingTranslation = SingleSubject.create();
+        SingleSubject<Result<MessageSearchResult>> pendingSearch = SingleSubject.create();
+        when(repository.translate(eq("m-1"), anyString())).thenReturn(pendingTranslation);
+        when(messageRepository.searchMessages(eq(CONVERSATION_ID), eq("open"), isNull(), anyInt()))
+                .thenReturn(pendingSearch);
+        ChatViewModel vm = newTranslationViewModel(repository);
+        vm.translateMessage(message("m-1", 1, false));
+        vm.search("open");
+        timerScheduler.advanceTimeBy(ChatViewModel.SEARCH_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        assertTrue(pendingSearch.hasObservers());
+        assertTrue(pendingTranslation.hasObservers());
+
+        viewModelStore.clear();
+        assertFalse(pendingSearch.hasObservers());
+        assertFalse(pendingTranslation.hasObservers());
+        pendingTranslation.onSuccess(new Result.Success<>(
+                new TranslateResponseDto("late", "en", "vi", false)));
+        pendingSearch.onSuccess(new Result.Success<>(
+                new MessageSearchResult(List.of(message("late", 2, false)), false, null)));
+        assertTrue(vm.getSearchState().getValue().getResults().isEmpty());
+        assertNull(vm.getTranslations().getValue().get("m-1").getText());
+    }
+
+    @Test
     public void manualTranslationTimeoutCanBeRetried() {
         TranslationRepository repository = Mockito.mock(TranslationRepository.class);
         when(repository.translate(eq("m-1"), anyString())).thenReturn(
@@ -1362,6 +1388,20 @@ public final class ChatViewModelTest {
 
         assertEquals(0.64f, vm.getUiState().getValue().getPendingAttachments().get(0).getProgress(), 0.001f);
         staged.onComplete();
+    }
+
+    @Test
+    public void debounceNeverFlashesAnEmptyResultBeforeTheRequest() {
+        viewModel.search("hi");
+        assertTrue(searchState().isLoading());
+        timerScheduler.advanceTimeBy(ChatViewModel.SEARCH_DEBOUNCE_MS - 1, TimeUnit.MILLISECONDS);
+        assertTrue(searchState().isLoading());
+        viewModel.search("new query");
+        assertTrue(searchState().isLoading());
+        timerScheduler.advanceTimeBy(ChatViewModel.SEARCH_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        assertFalse(searchState().isLoading());
+        assertTrue(searchState().getResults().isEmpty());
+        assertEquals("new query", searchState().getQuery());
     }
 
     @Test

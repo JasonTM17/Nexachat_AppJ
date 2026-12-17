@@ -106,7 +106,11 @@ public final class LauncherVectorContractTest {
         assertFalse(notification.contains("#"));
         assertFalse(notification.contains("@color/nexa_logo"));
         String plate = read(new File(resDir, "drawable/bg_brand_logo.xml"));
-        assertTrue(plate.contains("@color/brand_fill"));
+        assertTrue(plate.contains("?attr/nexaAccentFill"));
+        for (String file : new String[]{"bg_send_button", "bg_unread_badge"}) {
+            String drawable = read(new File(resDir, "drawable/" + file + ".xml"));
+            assertTrue(file, drawable.contains("?attr/nexaAccentFill"));
+        }
         assertFalse(plate.contains("?attr/colorPrimary"));
         String source = read(new File(appDir, "src/main/java/com/nexachat/call/service/CallNotifications.java"));
         assertTrue(source.contains("R.drawable.ic_notification"));

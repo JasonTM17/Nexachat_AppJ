@@ -17,7 +17,7 @@ public final class AppSettingsViewModel extends ViewModel {
     private final SettingsRepository settingsRepository;
     private final MutableLiveData<ThemeMode> themeMode = new MutableLiveData<>(ThemeMode.SYSTEM);
     private final MutableLiveData<ChatColor> appColor;
-    private final MutableLiveData<ChatColor> chatColor = new MutableLiveData<>(ChatColor.PLUM);
+    private final MutableLiveData<ChatColor> chatColor = new MutableLiveData<>(ChatColor.DEFAULT);
     /**
      * Seeded synchronously: a FALSE placeholder would reach the host's
      * observer before the posted stored value and force a needless recreate

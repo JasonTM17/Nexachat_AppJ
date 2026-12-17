@@ -68,7 +68,7 @@ email form layout, profile editing and logout. They do not send email.
 Use `python -B tools/site-tests/social_image_browser_smoke.py --chrome <executable> --report <path.json>`
 to check image loading and reserved space at four widths.
 `chat_header_layout.py` is an optional Playwright check for the Web chat thread
-header at 320–1024 px. It serves `site/social/index.html` and `social.css`
+header at 320–1024 px. It serves `site/social/index.html` and the Social stylesheets
 statically (JavaScript blocked), forces the normal direct-chat thread state
 (back button, 40 px avatar, call/video, archive, wallpaper and Ask controls),
 and asserts that the header never overflows, the conversation identity stays

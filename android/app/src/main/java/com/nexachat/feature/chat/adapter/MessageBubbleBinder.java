@@ -106,7 +106,7 @@ public final class MessageBubbleBinder {
     private final DateFormat timeFormat;
     @Nullable private String currentUserId;
     /** Outgoing bubble colour picked in Profile; plum until the view model pushes one. */
-    @NonNull private ChatColor chatColor = ChatColor.PLUM;
+    @NonNull private ChatColor chatColor = ChatColor.DEFAULT;
     /** While non-zero, a conversation-level send pause is in force: rows the
      *  pause itself failed show this short reason instead of the retry label
      *  and taps do not retry; ordinary FAILED rows keep their own copy. */

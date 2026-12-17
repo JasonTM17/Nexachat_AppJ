@@ -49,9 +49,16 @@ def page_content_type(path: Path) -> str:
 
 
 def write_revision_site(repo: Path, revision: str, destination: Path) -> Path:
-    """Materialize index.html + social.css for a git revision under destination/social."""
+    """Materialize index.html and Social stylesheets for a git revision under destination/social."""
     destination.mkdir(parents=True, exist_ok=True)
-    for relative in ("social/index.html", "social/social.css"):
+    files = subprocess.check_output(
+        ["git", "-C", str(repo), "ls-tree", "-r", "--name-only", revision, "site/social/"],
+        text=True,
+    ).splitlines()
+    for path in files:
+        if path != "site/social/index.html" and not path.endswith(".css"):
+            continue
+        relative = path.removeprefix("site/")
         content = subprocess.check_output(
             ["git", "-C", str(repo), "show", f"{revision}:site/{relative}"],
         )
@@ -81,9 +88,9 @@ def route_static(route, site_dir: Path):
             content_type="text/html",
         )
         return
-    if path == "/social/social.css":
+    if path.startswith("/social/") and path.endswith(".css") and ".." not in path:
         route.fulfill(
-            path=str(site_dir / "social/social.css"),
+            path=str(site_dir / path.lstrip("/")),
             content_type="text/css",
         )
         return
