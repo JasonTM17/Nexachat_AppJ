@@ -9,7 +9,7 @@ from chat_continuity import ME, PEERS, STAMP, prepare_chat
 
 def exercise(browser, width, output=None):
     mobile = width < 600
-    context = browser.new_context(viewport={"width": width, "height": 800},
+    context = browser.new_context(viewport={"width": width, "height": 610 if width == 320 else 800},
                                   has_touch=mobile, is_mobile=mobile)
     page = context.new_page()
     video = Path(__file__).resolve().parents[2] / "server/src/test/resources/fixtures/feed_video_h264_64x48.mp4"
@@ -18,16 +18,31 @@ def exercise(browser, width, output=None):
               "reactions": [], "commentCount": 0,
               "video": {"url": "/api/v1/feed/videos/" + key, "durationMs": 560, "mimeType": "video/mp4"}}
              for i, key in enumerate(ids)]
+    clips[0]["body"] = "Mọi người thường làm gì vào cuối tuần? " * 24
+    clips[0]["author"] = {**ME, "displayName": "Nguyễn Minh Anh và những người bạn thân thiết"}
     page.route("**/posts?*", lambda route: route.fulfill(json={"items": clips}))
     for clip in clips:
         page.route("**/posts/" + clip["id"], lambda route, request, item=clip: route.fulfill(json=item))
     page.route("**/videos/*", lambda route: route.fulfill(path=video, content_type="video/mp4"))
+    def react(route):
+        clip = clips[0]
+        clip["reactions"] = [] if route.request.method == "DELETE" else [{"emoji": "👍", "count": 1, "mine": True}]
+        route.fulfill(json={"reactions": clip["reactions"]})
+
+    page.route("**/reactions/*", react)
     errors, *_ = prepare_chat(context, page)
     if mobile:
         page.locator("#chat-back-btn").click()
     page.locator("#nav-tab-feed").click()
     wraps = page.locator(".post-video-wrap")
     expect(wraps).to_have_count(4)
+    button = page.locator(".post-caption-toggle").first
+    expect(button).to_be_visible()
+    expect(page.locator(".post-caption-toggle:visible")).to_have_count(1)
+    button.click()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    button.click()
+    expect(button).to_have_attribute("aria-expanded", "false")
     for index in (0, 2, 0):
         wraps.nth(index).evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
         page.wait_for_function("""i => {
@@ -38,12 +53,43 @@ def exercise(browser, width, output=None):
     expect(page.locator(".video-load-button")).to_have_count(0)
     first = wraps.first.locator("video")
     expect(wraps.first.locator("canvas.video-backdrop")).to_have_count(1)
+    row = page.locator(".post-actions-row").first
+    like = row.locator('[data-action="like"]')
+    expect(row.locator("button")).to_have_count(3)
+    assert row.evaluate("""el => el.scrollWidth <= el.clientWidth &&
+      [...el.children].every(b => b.offsetHeight >= 48 && b.offsetWidth >= 44)""")
+    original_video = first.element_handle()
+    like.click()
+    expect(like).to_have_text("Đã thích")
+    assert original_video.evaluate("el => el.isConnected && !el.paused")
+    if output:
+        page.screenshot(path=output / f"liked-{width}.png")
+    like.click()
+    expect(like).to_have_text("Thích")
     first.evaluate("el => el.pause()")
     page.mouse.wheel(0, 12)
     page.wait_for_timeout(180)
     assert first.evaluate("el => el.paused")
     page.locator("#nav-tab-shorts").click()
     page.wait_for_function("document.querySelector('#shorts-player').currentTime > 0")
+    toggle = page.locator("#shorts-caption-toggle")
+    expect(toggle).to_be_in_viewport(ratio=1)
+    toggle.press("Enter")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    caption = page.locator("#shorts-caption")
+    assert caption.evaluate("el => el.scrollHeight > el.clientHeight")
+    caption.evaluate("el => el.scrollTop = el.scrollHeight")
+    toggle.click()
+    assert caption.evaluate("el => el.scrollTop === 0")
+    original = page.locator("#shorts-original").bounding_box()
+    seek_box = page.locator("#shorts-progress-bar").bounding_box()
+    assert original["y"] + original["height"] <= seek_box["y"] or original["x"] >= seek_box["x"] + seek_box["width"]
+    if output:
+        page.screenshot(path=output / f"caption-{width}.png")
+    page.locator("#shorts-comments").click()
+    expect(page.locator("#shorts-comment-input")).to_be_in_viewport()
+    page.locator("#shorts-comments-close").click()
+    expect(page.locator("#shorts-comments")).to_be_focused()
     page.locator("#shorts-close").click()
     page.wait_for_function("!document.querySelector('#shorts-dialog').open")
     assert first.evaluate("el => el.paused"), "closing Shorts must preserve a deliberate pause"
@@ -73,6 +119,8 @@ def exercise(browser, width, output=None):
         stage.hover()
         page.mouse.wheel(0, 160)
     expect(page.locator("#shorts-counter")).to_have_text("2 / 4")
+    expect(toggle).to_be_hidden()
+    assert caption.evaluate("el => el.tabIndex < 0 && !el.hasAttribute('role') && !el.hasAttribute('aria-expanded')")
     page.wait_for_function("!document.querySelector('#shorts-player').paused")
     assert page.locator("#shorts-dialog").evaluate("el => el.scrollWidth <= el.clientWidth")
     if output:
@@ -95,6 +143,6 @@ if __name__ == "__main__":
         output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
         chrome = pw.chromium.launch(channel="chrome")
-        for viewport in (1360, 390):
+        for viewport in (1360, 390, 320):
             exercise(chrome, viewport, output)
         chrome.close()

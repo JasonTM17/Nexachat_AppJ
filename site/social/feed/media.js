@@ -637,6 +637,7 @@ export function createFeedMedia({
     const errorKey = playbackFailed ? 'videoPlaybackFailed' : 'videoUnavailable';
     const message = el('p', 'video-error', t(errorKey));
     message.dataset.videoErrorKey = errorKey;
+    message.setAttribute('role', 'status');
     const retryButton = el('button', 'button button-secondary video-retry-button', t('retryVideo'));
     retryButton.type = 'button';
     retryButton.addEventListener('click', () => retry());
@@ -656,7 +657,9 @@ export function createFeedMedia({
     const token = Symbol();
     loadTokens.set(container, token);
     container.dataset.videoLoading = '1';
-    container.replaceChildren(el('div', 'video-loading', t('videoLoading')));
+    const loading = el('div', 'video-loading', t('videoLoading'));
+    loading.setAttribute('role', 'status');
+    container.replaceChildren(loading);
     try {
       const objectUrl = videos.peek(id) || await videos.load(id);
       if (loadTokens.get(container) !== token || epoch !== session.epoch()

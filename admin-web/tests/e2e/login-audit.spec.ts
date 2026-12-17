@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 for (const role of ['ADMIN', 'MODERATOR']) {
   test(role + ' login investigation on mobile', async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 780 });
+    await page.setViewportSize({ width: role === 'ADMIN' ? 320 : 360, height: 720 });
     await page.addInitScript(() => {
       sessionStorage.setItem('admin.accessToken', 'test-access');
       sessionStorage.setItem('admin.refreshToken', 'test-refresh');
@@ -23,11 +23,17 @@ for (const role of ['ADMIN', 'MODERATOR']) {
       if (path.includes('/login-history')) {
         reads++;
         expect(req.method()).toBe('POST');
-        expect(req.postDataJSON()).toMatchObject({ purpose: 'FRAUD', days: 7, page: 0 });
+        expect(req.postDataJSON()).toMatchObject({ purpose: 'FRAUD', days: 7, page: reads === 3 ? 1 : 0 });
         if (reads === 1) return route.fulfill({ status: 503, json: {} });
         const item = path.endsWith('/e1/shared-ip')
           ? { userId: other.id, displayName: other.displayName, registeredHere: true, firstSeen: now, lastSeen: now, occurrences: 2 }
           : { id: 'e1', occurredAt: now, method: 'GOOGLE', registration: false, ip };
+        if ('method' in item && reads !== 3) {
+          const items = [item, ...Array.from({ length: 9 }, (_, i) => ({
+            ...item, id: 'event' + i, method: 'PHONE', ip: null,
+          }))];
+          return route.fulfill({ json: { items, hasMore: true } });
+        }
         return route.fulfill({ json: { items: [item], hasMore: false } });
       }
       if (path.endsWith('/other')) await switching;
@@ -51,6 +57,18 @@ for (const role of ['ADMIN', 'MODERATOR']) {
     await expect(drawer.getByText(ip)).toBeVisible();
     await expect(drawer.getByText('Google')).toBeVisible();
     expect(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+    const history = drawer.locator('.login-history');
+    const close = drawer.locator('.drawer-close');
+    await drawer.getByRole('button', { name: 'Sau', exact: true }).click();
+    await expect(history.locator('article')).toHaveCount(1);
+    await drawer.getByRole('button', { name: 'Trước', exact: true }).click();
+    await expect(history.locator('article')).toHaveCount(10);
+    await expect(history.getByRole('heading')).toBeFocused();
+    await expect(history.getByText('Trang 1')).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('history.png') });
+    await expect(history.locator('article').first()).toBeInViewport({ ratio: 0.9 });
+    await expect(close).toBeInViewport();
+    await expect(history.getByText('Tài khoản khác dùng IP này')).toHaveCount(1);
     await drawer.getByText('Tài khoản khác dùng IP này').click();
     await expect(drawer.getByText('Đăng ký từ IP này')).toBeVisible();
     await drawer.getByText('Xem tài khoản').click();
@@ -61,6 +79,6 @@ for (const role of ['ADMIN', 'MODERATOR']) {
     await expect(drawer.getByRole('heading', { name: 'Minh' })).toBeVisible();
     await expect(drawer.getByText(ip)).toHaveCount(0);
     await expect(show).toBeDisabled();
-    expect(reads).toBe(3);
+    expect(reads).toBe(5);
   });
 }

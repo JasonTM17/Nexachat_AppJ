@@ -70,8 +70,25 @@ function position(tray, anchor, host, pane, point) {
   tray.classList.toggle('below', !placeAbove);
 }
 
-export function bindReactionTray({
-  doc, anchor, host, pane, language, reactions, choose, enabled = () => true, onOpen,
+export function bindReactionTray({ quickLike, ...options }) {
+  const main = bindAnchor(options);
+  if (!quickLike) return main;
+  // The button and content share one document picker. A hold consumes the
+  // synthetic click, while a short tap uses the same write as the thumbs-up.
+  const quick = bindAnchor({ ...options, anchor: quickLike, isButton: true });
+  quickLike.addEventListener('click', () => {
+    if (quickLike.disabled || (options.enabled && !options.enabled())) return;
+    quick.close();
+    options.choose('👍');
+  });
+  return {
+    close() { main.close(); quick.close(); },
+    describe() { main.describe(); quick.describe(); },
+  };
+}
+
+function bindAnchor({
+  doc, anchor, host, pane, language, reactions, choose, enabled = () => true, onOpen, isButton,
 }) {
   const session = sessionFor(doc);
   let timer;
@@ -187,6 +204,7 @@ export function bindReactionTray({
   }
 
   function ignored(event) {
+    if (isButton) return false;
     const control = event.target?.closest?.('.reaction-picker-tray, .post-header, .post-actions, .comments-region, .inline-edit-form, a, input, textarea, audio, video[controls], #shorts-progress-bar, button');
     // Native video controls report the video as their target. Leave the
     // bottom strip to playback and seeking; ordinary taps stay native too.
@@ -211,6 +229,8 @@ export function bindReactionTray({
     if (event.button !== 0 || event.isPrimary === false || event.pointerType === 'mouse' || ignored(event)) return;
     press = { id: event.pointerId, x: event.clientX, y: event.clientY };
     schedule(() => {
+      // A blocked picker (e.g. text selection) must never turn a hold into a tap.
+      if (isButton && press) suppressClick = true;
       open(event);
       if (press && tray) {
         press.held = true;

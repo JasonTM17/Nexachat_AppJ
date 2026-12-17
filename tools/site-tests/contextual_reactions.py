@@ -110,7 +110,40 @@ def exercise(browser, width, output):
         tray = host.locator(".reaction-picker-tray")
         summary = host.locator(".chat-reaction-pill" if chat else ".reaction-pill")
         expect(summary).to_have_count(0)
-        assert host.locator('[data-action="like"], [data-react-trigger-for]').count() == 0, kind
+        expect(host.locator('[data-react-trigger-for]')).to_have_count(0)
+        like = host.locator('[data-action="like"]')
+        if chat:
+            expect(like).to_have_count(0)
+        else:
+            expect(like).to_be_visible()
+            calls.clear()
+            like.click()
+            expect(like).to_have_attribute("aria-pressed", "true")
+            expect(summary).to_have_text("👍 1")
+            like.press("Enter")
+            expect(like).to_have_attribute("aria-pressed", "false")
+            expect(summary).to_have_count(0)
+            assert calls == [("PUT", "👍"), ("DELETE", "👍")], calls
+            if mobile:
+                touch(page, session, like)
+            else:
+                like.hover()
+            expect(tray).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(tray).to_be_hidden()
+            assert len(calls) == 2, "Hold must not also send a like"
+            host.locator(".post-more-trigger").click()
+            host.locator('[data-action="edit"]').click()
+            expect(like).to_be_disabled()
+            if mobile:
+                like.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+                touch(page, session, like)
+                expect(tray).to_be_hidden()
+                assert len(calls) == 2, "No reaction while editing"
+            host.locator('[data-edit-action="cancel"]').click()
+            expect(like).to_be_enabled()
+            target.evaluate("el => el.scrollIntoView({block: 'center'})")
+            page.wait_for_timeout(180)
         calls.clear()
         if mobile:
             if chat:
@@ -191,7 +224,15 @@ def exercise(browser, width, output):
     stage = page.locator("#shorts-stage")
     expect(page.locator("#shorts-player")).to_be_visible()
     page.wait_for_function("document.getElementById('shorts-player').readyState >= 2")
-    expect(page.locator("#shorts-heart")).to_have_count(0)
+    like = page.locator("#shorts-like")
+    expect(like).to_be_in_viewport()
+    calls.clear()
+    like.click()
+    expect(like).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#shorts-reactions")).to_have_text("👍 1")
+    like.click()
+    expect(like).to_have_attribute("aria-pressed", "false")
+    assert calls == [("PUT", "👍"), ("DELETE", "👍")], calls
     counts = page.locator("#shorts-reactions")
     expect(counts).to_be_hidden()
     calls.clear()

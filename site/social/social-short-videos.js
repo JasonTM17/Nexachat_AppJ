@@ -18,7 +18,8 @@ const labels = {
     pageFailed: 'Chưa tải được danh sách video.',
     checkFailed: 'Chưa kiểm tra được video này.', end: 'Bạn đã xem đến cuối danh sách.',
     copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn', details: 'Thông tin video',
-    muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', soundOn: 'Đang bật', soundOff: 'Tắt tiếng',
+    muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', more: 'Xem thêm', less: 'Thu gọn',
+    like: 'Thích', liked: 'Đã thích',
     playAction: 'Phát video', pauseAction: 'Tạm dừng', seek: 'Tua video',
     openComments: 'Mở bình luận', closeComments: 'Đóng bình luận',
     commentsHeading: 'Bình luận', commentsLoading: 'Đang tải bình luận…',
@@ -37,7 +38,8 @@ const labels = {
     pageFailed: 'Could not load the video list.',
     checkFailed: 'Could not check this video.', end: 'You have reached the end of the list.',
     copied: 'Link copied.', link: 'Video link', playback: 'Short-video player', details: 'Video details',
-    muteAction: 'Mute audio', unmuteAction: 'Unmute audio', soundOn: 'Sound', soundOff: 'Muted',
+    muteAction: 'Mute audio', unmuteAction: 'Unmute audio', more: 'Show more', less: 'Show less',
+    like: 'Like', liked: 'Liked',
     playAction: 'Play video', pauseAction: 'Pause video', seek: 'Seek video',
     openComments: 'Open comments', closeComments: 'Close comments',
     commentsHeading: 'Comments', commentsLoading: 'Loading comments…',
@@ -96,6 +98,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const previous = byId('shorts-previous');
   const next = byId('shorts-next');
   const summary = byId('shorts-reactions');
+  const likeButton = byId('shorts-like');
   const commentsButton = byId('shorts-comments');
   const commentsDrawer = byId('shorts-comments-drawer');
   const commentsClose = byId('shorts-comments-close');
@@ -122,6 +125,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const progressFill = byId('shorts-progress-fill');
   const timeBadge = byId('shorts-time');
   const captionNode = byId('shorts-caption');
+  const captionToggle = byId('shorts-caption-toggle');
   const closeButton = byId('shorts-close');
   const hint = byId('shorts-swipe-hint');
   let language = 'vi';
@@ -199,11 +203,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     const clipName = visibleClip?.name ?? '';
     byId('shorts-author').textContent = clipName;
     avatar.textContent = authorInitial(clipName);
-    captionNode.textContent = visibleClip?.caption ?? '';
+    const caption = visibleClip?.caption ?? '';
+    if (captionNode.textContent !== caption) captionNode.textContent = caption;
     const hasCaption = Boolean(visibleClip?.caption);
     captionNode.hidden = !hasCaption;
-    captionNode.setAttribute('aria-expanded', hasCaption ? (captionExpanded ? 'true' : 'false') : 'false');
-    details.setAttribute('data-expanded', captionExpanded ? 'true' : 'false');
+    syncCaption();
     details.hidden = !visibleClip || (!visibleClip.name && !visibleClip.caption);
     details.setAttribute('aria-label', words.details);
     const totalCount = clipIds.length;
@@ -234,9 +238,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     muteButton.setAttribute('data-muted', userMuted ? 'true' : 'false');
     muteButton.setAttribute('aria-label', userMuted ? words.unmuteAction : words.muteAction);
     muteButton.setAttribute('aria-pressed', String(!userMuted));
-    setButtonLabel(muteButton, userMuted ? words.soundOff : words.soundOn);
+    setButtonLabel(muteButton, userMuted ? words.unmuteAction : words.muteAction);
     muteButton.disabled = !visibleClip || Boolean(pending);
     const counts = visibleReactions.filter(r => r?.count > 0);
+    const liked = counts.some(r => r.mine && r.emoji === '👍');
+    likeButton.disabled = !visibleClip || Boolean(pending) || commentsOpen;
+    likeButton.setAttribute('aria-pressed', String(liked));
+    likeButton.setAttribute('aria-label', liked ? words.liked : words.like);
+    setButtonLabel(likeButton, liked ? words.liked : words.like);
     summary.hidden = !counts.length || !visibleClip;
     summary.textContent = counts.map(r => r.emoji + ' ' + r.count).join('  ');
     summary.classList?.toggle('is-mine', counts.some(r => r.mine));
@@ -740,7 +749,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   next.addEventListener('click', () => step(1));
   muteButton.addEventListener('click', () => toggleMute());
   const picker = bindReactionTray({
-    doc: document, anchor: stage, host: dialog, pane: dialog, language: () => language,
+    quickLike: likeButton, doc: document, anchor: stage, host: dialog, pane: dialog, language: () => language,
     enabled: () => active && visibleClip && !pending && !reactionWrites.has(visibleClip.id) && !commentsOpen,
     reactions: () => visibleReactions,
     onOpen: () => { touchStart = null; },
@@ -826,12 +835,33 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       }
     }
   });
+  function syncCaption() {
+    details.setAttribute('data-expanded', String(captionExpanded));
+    captionToggle.setAttribute('aria-expanded', String(captionExpanded));
+    captionToggle.textContent = captionExpanded ? labels[language].less : labels[language].more;
+    // Measure after layout too, including rotation, font loading and closing comments.
+    captionToggle.hidden = !visibleClip?.caption ||
+      (!captionExpanded && captionNode.scrollHeight <= captionNode.clientHeight + 1);
+    if (captionToggle.hidden) {
+      captionNode.removeAttribute?.('role');
+      captionNode.removeAttribute?.('aria-expanded');
+      captionNode.removeAttribute?.('tabindex');
+      details.removeAttribute?.('tabindex');
+    } else {
+      captionNode.setAttribute('role', 'button');
+      captionNode.setAttribute('aria-expanded', String(captionExpanded));
+      captionNode.setAttribute('tabindex', '0');
+      details.setAttribute('tabindex', '0');
+    }
+    if (!captionExpanded) captionNode.scrollTop = 0;
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(syncCaption).observe(captionNode);
   const toggleCaption = () => {
-    if (!visibleClip?.caption) return;
+    if (!visibleClip?.caption || captionToggle.hidden) return;
     captionExpanded = !captionExpanded;
-    details.setAttribute('data-expanded', captionExpanded ? 'true' : 'false');
-    captionNode.setAttribute('aria-expanded', captionExpanded ? 'true' : 'false');
+    syncCaption();
   };
+  captionToggle.addEventListener('click', toggleCaption);
   captionNode.addEventListener('click', toggleCaption);
   captionNode.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;

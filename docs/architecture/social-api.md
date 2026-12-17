@@ -450,7 +450,9 @@ Opening the link requires an active session and applies the same block and
 moderation rules. The viewer starts muted and releases its player or object URL
 when the selected clip changes or the viewer closes. Swipe vertically or scroll
 over the player to move between clips. Drag the timeline or use its arrow keys
-to seek. Background tabs pause playback. Verify with
+to seek. Long video descriptions have a three-line preview in the feed and
+a two-line preview in the viewer. Use **Show more** to read the rest and
+**Show less** to collapse it. Background tabs pause playback. Verify with
 `python tools/site-tests/feed_video_playback.py` using local Chrome and intercepted APIs.
 
 Before opening video to production, the rollout still needs exact-SHA CI,

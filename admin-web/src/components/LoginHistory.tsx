@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
 import { useLatestRequest } from '../lib/async';
@@ -28,6 +28,7 @@ const purposes = ['FRAUD', 'IMPERSONATION', 'HARASSMENT', 'SECURITY'] as const;
 export default function LoginHistory({ userId, onOpen }: { userId: string; onOpen: (id: string) => void }) {
   const { t } = useI18n();
   const latest = useLatestRequest();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [purpose, setPurpose] = useState('');
   const [days, setDays] = useState(7);
   const [anchor, setAnchor] = useState<Login | null>(null);
@@ -47,6 +48,10 @@ export default function LoginHistory({ userId, onOpen }: { userId: string; onOpe
 
   function load(next: number, source: Login | null) {
     if (!purpose) return;
+    // Pager, retry and compare controls unmount during a read. Move focus
+    // before the request so a late response never interrupts another task.
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: 'start' });
     setAnchor(source);
     if (!source) setHistoryPage(next);
     setPage(next);
@@ -65,15 +70,17 @@ export default function LoginHistory({ userId, onOpen }: { userId: string; onOpe
 
   return (
     <section className="login-history">
-      <h3>{t('history.title')}</h3>
+      <h3 ref={heading} tabIndex={-1}>{t('history.title')}</h3>
       <p className="muted">{t('history.notice')}</p>
-      <div className="action-row">
-        <select className="select" aria-label={t('history.purpose')} value={purpose}
+      <div className="action-row login-filters">
+        <label htmlFor="login-reason">{t('history.purpose')}</label>
+        <select id="login-reason" className="select" value={purpose}
           onChange={(e) => { hide(); setPurpose(e.target.value); }}>
           <option value="">{t('history.purpose')}</option>
           {purposes.map((key) => <option key={key} value={key}>{t(`history.${key}`)}</option>)}
         </select>
-        <select className="select" aria-label={t('history.range')} value={days}
+        <label htmlFor="login-range">{t('history.range')}</label>
+        <select id="login-range" className="select" value={days}
           onChange={(e) => { hide(); setDays(Number(e.target.value)); }}>
           {[1, 7, 30].map((n) => <option key={n} value={n}>{n === 1 ? t('history.day') : t('history.days', { n })}</option>)}
         </select>
@@ -87,7 +94,7 @@ export default function LoginHistory({ userId, onOpen }: { userId: string; onOpe
         <div className="login-anchor">
           <button className="btn ghost sm" onClick={() => load(historyPage, null)}>← {t('history.title')}</button>
           <strong>{t('history.shared')}</strong>
-          <code>{anchor.ip}</code>
+          <code dir="ltr">{anchor.ip}</code>
           <span>{t('history.caution')}</span>
         </div>
       )}
@@ -98,15 +105,18 @@ export default function LoginHistory({ userId, onOpen }: { userId: string; onOpe
           {!results.items.length && <p>{t(anchor ? 'history.noMatches' : 'history.empty')}</p>}
           {results.items.map((row) => 'method' in row ? (
             <article key={row.id}>
-              <div><Chip>{t(row.registration ? 'history.registration' : 'history.login')}</Chip> <strong>{t(`history.${row.method}`)}</strong></div>
-              <time dateTime={row.occurredAt}>{fmtTime(row.occurredAt)}</time>
-              <code>{row.ip || t('history.unknown')}</code>
+              <div className="login-event">
+                <Chip tone={row.registration ? 'medium' : 'low'}>{t(row.registration ? 'history.registration' : 'history.login')}</Chip>
+                <time dateTime={row.occurredAt}>{fmtTime(row.occurredAt)}</time>
+              </div>
+              <strong>{t(`history.${row.method}`)}</strong>
+              {row.ip ? <code dir="ltr">{row.ip}</code> : <span className="muted">{t('history.unknown')}</span>}
               {row.ip && <button className="btn ghost sm" onClick={() => load(0, row)}>{t('history.shared')}</button>}
             </article>
           ) : (
             <article key={row.userId}>
-              <strong>{row.displayName}</strong>
-              <code>{row.userId}</code>
+              <strong dir="auto">{row.displayName}</strong>
+              <code dir="ltr">{row.userId}</code>
               <div>
                 {row.registeredHere && <Chip>{t('history.createdHere')}</Chip> }
                 {row.suspended && <Chip tone="high">{t('users.status.suspended')}</Chip>}
@@ -119,7 +129,7 @@ export default function LoginHistory({ userId, onOpen }: { userId: string; onOpe
           {(page > 0 || results.hasMore) && (
             <div className="pager">
               <button className="btn ghost sm" disabled={!page} onClick={() => load(page - 1, anchor)}>{t('common.page.prev')}</button>
-              {page + 1}
+              <span>{t('history.page', { n: page + 1 })}</span>
               <button className="btn ghost sm" disabled={!results.hasMore} onClick={() => load(page + 1, anchor)}>{t('common.page.next')}</button>
             </div>
           )}

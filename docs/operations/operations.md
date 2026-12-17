@@ -1433,5 +1433,8 @@ deletion. POST under `/api/v1/admin/users/{userId}/login-history` for history or
 HARASSMENT or SECURITY), days (1–30), page (zero-based), returning items (up to 10)
 and hasMore. Reads use a separate per-admin bucket at the configured reveal rate and
 log LOGIN_HISTORY_VIEW or LOGIN_IP_COMPARE with actor, purpose, target, window and
-page. Target addresses are excluded from audit details. Clear the panel before sharing
+page. Target addresses are excluded from audit details. In Users, open the account,
+choose a reason and time range, then select **View history**. Compare from a known
+IP row and use **Login history** to return to the same page. Changing either filter
+clears results and requires another explicit read. Clear the panel before sharing
 a screen. Deploy the migrated server before the matching admin bundle.

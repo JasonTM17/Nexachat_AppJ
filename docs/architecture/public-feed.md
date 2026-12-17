@@ -91,7 +91,10 @@ indistinguishable from a missing one.
 
 Android and Social use the same author filter for **My posts** and keyword
 search. Edit and confirmed delete shortcuts are restricted to owned posts.
-Hold the reaction button, slide and release over an emoji, or tap an option.
+In Social, tap **Like** on a post or short video to send a thumbs-up.
+Tap again to undo. Choosing a different reaction replaces the previous one.
+Hold the button, hover, or press Down Arrow for the full picker.
+Slide and release over an emoji, or tap an option.
 Tap a reaction count to read its people without changing your own reaction.
 
 `GET /api/v1/feed/posts/{postId}/reactions/{emoji}` requires a visible post and
