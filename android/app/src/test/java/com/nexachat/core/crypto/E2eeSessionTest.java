@@ -195,6 +195,50 @@ public final class E2eeSessionTest {
     }
 
     @Test
+    public void revokeOtherDeviceCallsServerAndKeepsCurrentIdentity() throws Exception {
+        when(keyStore.currentUserId()).thenReturn("u1");
+        when(keyStore.storedDeviceId("u1")).thenReturn("dev-current");
+        Call<Void> ok = mock(Call.class);
+        when(ok.execute()).thenReturn(Response.success(null));
+        when(api.revokeDevice("dev-other")).thenReturn(ok);
+
+        session.revokeOtherDevice("dev-other").test().awaitDone(5, TimeUnit.SECONDS)
+                .assertComplete();
+
+        verify(api).revokeDevice("dev-other");
+        verify(keyStore, never()).clear(anyString());
+        verify(keyStore, never()).forgetCurrentUser();
+    }
+
+    @Test
+    public void revokeOtherDeviceRejectsCurrentDeviceWithoutCallingServer() {
+        when(keyStore.currentUserId()).thenReturn("u1");
+        when(keyStore.storedDeviceId("u1")).thenReturn("dev-current");
+
+        session.revokeOtherDevice("dev-current").test().awaitDone(5, TimeUnit.SECONDS)
+                .assertError(error -> error instanceof E2eeSession.E2eeException
+                        && "E2EE_DEVICE_SELF".equals(error.getMessage()));
+
+        verify(api, never()).revokeDevice(anyString());
+        verify(keyStore, never()).clear(anyString());
+    }
+
+    @Test
+    public void revokeOtherDeviceSurfacesServerErrorCode() throws Exception {
+        when(keyStore.currentUserId()).thenReturn("u1");
+        when(keyStore.storedDeviceId("u1")).thenReturn("dev-current");
+        Call<Void> call = mock(Call.class);
+        when(call.execute()).thenReturn(Response.error(409, ResponseBody.create(
+                MediaType.get("application/json"),
+                "{\"error\":{\"code\":\"E2EE_DEVICE_CONFLICT\"}}")));
+        when(api.revokeDevice("dev-other")).thenReturn(call);
+
+        session.revokeOtherDevice("dev-other").test().awaitDone(5, TimeUnit.SECONDS)
+                .assertError(error -> error instanceof E2eeSession.E2eeException
+                        && "E2EE_DEVICE_CONFLICT".equals(error.getMessage()));
+    }
+
+    @Test
     public void currentDeviceIdIsReadOnly() {
         when(keyStore.currentUserId()).thenReturn("u1");
         when(keyStore.storedDeviceId("u1")).thenReturn(null);
