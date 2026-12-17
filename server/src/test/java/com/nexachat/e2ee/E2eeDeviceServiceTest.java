@@ -1,6 +1,7 @@
 package com.nexachat.e2ee;
 
 import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
@@ -71,8 +72,10 @@ class E2eeDeviceServiceTest {
         when(deviceRepository.saveAndFlush(any(E2eeDevice.class)))
                 .thenThrow(new DataIntegrityViolationException("duplicate key"));
 
+        Instant now = Instant.now();
+        JwtPrincipal principal = new JwtPrincipal(userId, now, now.plusSeconds(300), 0L);
         ApiException ex = catchThrowableOfType(
-                () -> service.register(userId, deviceId, publicKey), ApiException.class);
+                () -> service.register(principal, deviceId, publicKey), ApiException.class);
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.E2EE_DEVICE_CONFLICT);
     }
 

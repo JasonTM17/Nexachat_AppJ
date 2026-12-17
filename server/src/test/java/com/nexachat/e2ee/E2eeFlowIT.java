@@ -11,6 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import com.nexachat.auth.AuthService;
+import com.nexachat.auth.JwtService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.RegisterRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -82,6 +83,8 @@ class E2eeFlowIT {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private AuthService authService;
+    @Autowired
+    private JwtService jwtService;
     @Autowired
     private E2eeDeviceService e2eeDeviceService;
     @Autowired
@@ -246,6 +249,38 @@ class E2eeFlowIT {
                 Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[16]))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void registrationWaitingOnRevocationCannotRestoreAnOldSession() throws Exception {
+        TestUser user = registerUser("key-race");
+        UUID deviceId = UUID.randomUUID();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection gate = lockConnection()) {
+            // Model the password transaction just before commit. The JWT filter can
+            // still see the old version, but registration must wait for the row.
+            int pid;
+            try (PreparedStatement revoke = gate.prepareStatement(
+                    "UPDATE users SET access_token_version = access_token_version + 1"
+                            + " WHERE id = ? RETURNING pg_backend_pid()")) {
+                revoke.setObject(1, user.id());
+                try (var rows = revoke.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                    pid = rows.getInt(1);
+                }
+            }
+            Future<MvcResult> pending = pool.submit(() ->
+                    putDevice(user, deviceId, publicKey(44)).andReturn());
+            com.nexachat.testutil.TestWaits.until("registration waits on revocation",
+                    () -> backendsBlockedBy(pid) >= 1);
+            gate.commit();
+
+            assertThat(pending.get(30, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(401);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM e2ee_devices WHERE id = ?",
+                    Integer.class, deviceId)).isZero();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
@@ -540,7 +575,7 @@ class E2eeFlowIT {
                 new org.springframework.transaction.support.TransactionTemplate(
                         transactionManager).executeWithoutResult(status -> {
                             e2eeDeviceService.register(
-                                    pair.b().id(), bobSecondDevice, publicKey(43));
+                                    jwtService.parseAccessToken(pair.b().accessToken()), bobSecondDevice, publicKey(43));
                             registrationPid.set(jdbcTemplate.queryForObject(
                                     "SELECT pg_backend_pid()", Integer.class));
                             registered.countDown();
@@ -897,7 +932,7 @@ class E2eeFlowIT {
         jdbcTemplate.update("UPDATE users SET deleted_at = now() WHERE id = ?",
                 ghost.id());
         ApiException thrown = org.assertj.core.api.Assertions.catchThrowableOfType(
-                () -> e2eeDeviceService.register(ghost.id(), UUID.randomUUID(),
+                () -> e2eeDeviceService.register(jwtService.parseAccessToken(ghost.accessToken()), UUID.randomUUID(),
                         publicKey(50)),
                 ApiException.class);
         assertThat(thrown).isNotNull();
