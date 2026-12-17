@@ -62,8 +62,122 @@ class GroupInfoIT extends FeatureItSupport {
         postAs(guest, root + "poll", Map.of("sessionId", two)).andExpect(jsonPath("$.signals").isEmpty())
                 .andExpect(jsonPath("$.peers.length()").value(4));
         postAs(guest, root + "leave", Map.of("sessionId", two)).andExpect(status().isNoContent());
-        postAs(guest, root + "join", Map.of("video", false)).andExpect(status().isConflict());
-        join(late, root);
+        // A blocked peer (host) still holds a seat, but that must not hide the free
+        // seat: with only 5 of 6 sessions active the guest may rejoin.
+        var rejoined = json(postAs(guest, root + "join", Map.of("video", false))
+                .andExpect(status().isOk()));
+        assertThat(rejoined.get("sessionId").asText()).isNotEqualTo(two);
+        // All six seats are held again (host, a, b, c, d and the rejoined guest).
+        postAs(late, root + "join", Map.of("video", false)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void groupInfoRejectsDirectConversationsAsNotAGroupButKeepsNonMembersForbidden() throws Exception {
+        Actor a = newUser("A"), b = newUser("B"), outsider = newUser("Outsider");
+        UUID direct = openDirect(a, b);
+        String directPath = "/api/v1/conversations/" + direct + "/group-info";
+        // A member of a DIRECT conversation gets the type error, not NOT_MEMBER.
+        getAs(a, directPath).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("NOT_A_GROUP"));
+        patchAs(a, directPath, Map.of("savePhotos", "NEVER"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("NOT_A_GROUP"));
+        // Non-members keep the neutral NOT_MEMBER refusal on DIRECT and GROUP.
+        getAs(outsider, directPath).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+        patchAs(outsider, directPath, Map.of("savePhotos", "NEVER"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+        UUID group = createGroup(a, "Group", b);
+        String groupPath = "/api/v1/conversations/" + group + "/group-info";
+        getAs(outsider, groupPath).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+        // A non-admin member still gets NOT_ADMIN for a real group edit.
+        patchAs(b, groupPath, Map.of("description", "not allowed"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("NOT_ADMIN"));
+    }
+
+    @Test
+    void mediaCountMatchesArchiveMediaSemantics() throws Exception {
+        Actor owner = newUser("Owner"), member = newUser("Member");
+        UUID group = createGroup(owner, "Media group", member);
+        UUID image = seedAttachmentMessage(group, owner.id(), "IMAGE", "image/png", "photo.png");
+        seedAttachmentMessage(group, owner.id(), "VIDEO", "video/mp4", "clip.mp4");
+        seedAttachmentMessage(group, owner.id(), "FILE", "application/pdf", "document.pdf");
+        seedAttachmentMessage(group, owner.id(), "AUDIO", "audio/mp4", "voice.m4a");
+
+        getAs(owner, "/api/v1/conversations/" + group + "/group-info")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mediaCount").value(2));
+        var media = json(getAs(owner, "/api/v1/conversations/" + group + "/archive?type=MEDIA")
+                .andExpect(status().isOk()));
+        assertThat(media.get("items").size()).isEqualTo(2);
+        assertThat(media.toString()).contains(image.toString(), "video/mp4");
+        assertThat(media.toString()).doesNotContain("application/pdf", "audio/mp4");
+        var files = json(getAs(owner, "/api/v1/conversations/" + group + "/archive?type=FILE")
+                .andExpect(status().isOk()));
+        assertThat(files.get("items").size()).isEqualTo(1);
+        assertThat(files.toString()).contains("application/pdf");
+    }
+
+    @Test
+    void pollFiltersDeadAndBlockedSendersBeforeTheSignalLimit() throws Exception {
+        Actor owner = newUser("Owner"), peer = newUser("Peer"), spammer = newUser("Spammer"),
+                blockedSender = newUser("Blocked");
+        UUID group = createGroup(owner, "Signal filter", peer, spammer, blockedSender);
+        String root = "/api/v1/conversations/" + group + "/group-call/";
+        String ownerSession = join(owner, root);
+        String peerSession = join(peer, root);
+        String spammerSession = join(spammer, root);
+        String blockedSession = join(blockedSender, root);
+
+        // 32 signals from a sender whose session then expires, followed by 32 signals
+        // from a sender the recipient blocks, then one live signal. Together the dead
+        // batches have 64 lower seq values than the live one, so they would fill an
+        // unfiltered LIMIT 64 and hide it (while staying below the 128-message mailbox cap).
+        for (int i = 0; i < 32; i++) {
+            insertSignal(spammerSession, peerSession, "spam-" + i);
+        }
+        jdbcTemplate.update("UPDATE group_call_sessions SET expires_at = now() - interval '1 second' WHERE id = ?",
+                UUID.fromString(spammerSession));
+        for (int i = 0; i < 32; i++) {
+            insertSignal(blockedSession, peerSession, "blocked-" + i);
+        }
+        jdbcTemplate.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)",
+                peer.id(), blockedSender.id());
+        postAs(owner, root + "signal", Map.of("sessionId", ownerSession, "to", peerSession, "payload", "live"))
+                .andExpect(status().isNoContent());
+
+        var updates = json(postAs(peer, root + "poll", Map.of("sessionId", peerSession, "after", 0))
+                .andExpect(status().isOk()));
+        assertThat(updates.get("signals").size()).isOne();
+        assertThat(updates.at("/signals/0/from").asText()).isEqualTo(ownerSession);
+        assertThat(updates.at("/signals/0/payload").asText()).isEqualTo("live");
+        assertThat(updates.toString()).doesNotContain("spam-", "blocked-");
+        assertThat(updates.get("peers").size()).isOne();
+        assertThat(updates.at("/peers/0/displayName").asText()).isEqualTo("Owner");
+    }
+
+    private void insertSignal(String senderSession, String recipientSession, String payload) {
+        jdbcTemplate.update("INSERT INTO group_call_signals (sender, recipient, payload) VALUES (?, ?, ?)",
+                UUID.fromString(senderSession), UUID.fromString(recipientSession), payload);
+    }
+
+    private UUID seedAttachmentMessage(UUID conversationId, UUID sender, String type,
+                                       String mimeType, String fileName) {
+        UUID messageId = jdbcTemplate.queryForObject("""
+                INSERT INTO messages (conversation_id, sender_id, client_message_id,
+                                      type, content, created_at)
+                VALUES (?, ?, ?, ?, NULL, now())
+                RETURNING id
+                """, UUID.class, conversationId, sender, UUID.randomUUID(), type);
+        jdbcTemplate.update("""
+                INSERT INTO message_attachments (message_id, owner_id, storage_key,
+                                                 original_name, mime_type, size_bytes)
+                VALUES (?, ?, ?, ?, ?, 1024)
+                """, messageId, sender, "attachments/" + UUID.randomUUID(), fileName, mimeType);
+        return messageId;
     }
 
     private String join(Actor user, String root) throws Exception {
@@ -77,7 +191,11 @@ class GroupInfoIT extends FeatureItSupport {
         UUID group = createGroup(owner, "Video", peer, other);
         String root = "/api/v1/conversations/" + group + "/group-call/";
         String one = join(owner, root), two = join(peer, root);
-        postAs(owner, root + "join", Map.of("video", true)).andExpect(status().isConflict());
+        // Retrying a join whose response was lost returns the existing session
+        // (idempotent 200) so the client can poll/leave instead of being stranded.
+        var retried = json(postAs(owner, root + "join", Map.of("video", true)).andExpect(status().isOk()));
+        assertThat(retried.get("sessionId").asText()).isEqualTo(one);
+        assertThat(retried.get("peers").size()).isEqualTo(1);
         postAs(other, root + "poll", Map.of("sessionId", two)).andExpect(status().isNotFound());
         String third = join(other, "/api/v1/conversations/" + createGroup(owner, "Other group", peer, other)
                 + "/group-call/");

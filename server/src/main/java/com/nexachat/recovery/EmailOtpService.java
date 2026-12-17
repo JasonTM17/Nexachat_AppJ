@@ -74,9 +74,50 @@ public class EmailOtpService {
         this.transactionManagerProvider = transactionManagerProvider;
     }
 
+    /**
+     * Step-up re-authentication for a recovery-email change. Returns the verified
+     * password hash so {@link #beginEmailVerification(UUID, String, String)} can
+     * confirm under the user lock that the credential did not change between the
+     * synchronous check and the deferred OTP issuance.
+     *
+     * <p>An account with a password hash must present its current password; a
+     * missing or wrong password is {@code WRONG_PASSWORD}. Accounts without a
+     * password hash fail closed with {@code REAUTH_REQUIRED}: a stolen access
+     * token alone must never be enough to move the recovery address.</p>
+     */
+    public String requireEmailChangePassword(UUID userId, String password) {
+        User snapshot = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (snapshot.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        String hash = snapshot.getPasswordHash();
+        if (hash == null || hash.isBlank()) {
+            throw ApiException.of(ApiErrorCode.REAUTH_REQUIRED,
+                    "Changing the recovery email requires re-authentication; this account has no password");
+        }
+        if (passwordEncoder == null) {
+            throw new IllegalStateException("PasswordEncoder is required to verify password");
+        }
+        if (password == null || password.isBlank() || !passwordEncoder.matches(password, hash)) {
+            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+        }
+        return hash;
+    }
+
     @Transactional
-    public OtpMail beginEmailVerification(UUID userId, String rawEmail) {
+    public OtpMail beginEmailVerification(UUID userId, String rawEmail, String verifiedPasswordHash) {
         User user = lockActiveUser(userId);
+        String currentHash = user.getPasswordHash();
+        if (currentHash == null || currentHash.isBlank()) {
+            throw ApiException.of(ApiErrorCode.REAUTH_REQUIRED,
+                    "Changing the recovery email requires re-authentication; this account has no password");
+        }
+        if (verifiedPasswordHash == null || !currentHash.equals(verifiedPasswordHash)) {
+            // The password changed after the synchronous re-authentication: the old
+            // password must not authorize an OTP for the new address.
+            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+        }
         String email = normalizeEmail(rawEmail);
         if (userRepository.existsVerifiedEmailForOtherUser(email, userId)) {
             throw ApiException.of(ApiErrorCode.EMAIL_ALREADY_IN_USE, "Recovery email is already in use");

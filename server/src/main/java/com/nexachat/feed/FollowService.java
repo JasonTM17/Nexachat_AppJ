@@ -23,6 +23,8 @@ import java.util.UUID;
 public class FollowService {
 
     static final int FOLLOWS_PER_MINUTE = 60;
+    /** Minimum gap between USER_FOLLOWED notifications for one pair (M-08). */
+    static final Duration FOLLOW_NOTIFY_COOLDOWN = Duration.ofMinutes(10);
     static final int DEFAULT_LIST_LIMIT = 20;
     static final int MAX_LIST_LIMIT = 50;
 
@@ -91,7 +93,11 @@ public class FollowService {
         ActivityService activity = activityService == null ? null : activityService.getIfAvailable();
         if (follow) {
             int inserted = store.insertFollow(viewerId, targetId, clock.instant());
-            if (inserted == 1 && activity != null) {
+            // A follow -> unfollow -> follow cycle deletes/recreates the row, so
+            // the DB row cannot carry the cooldown; gate the side effect here.
+            if (inserted == 1 && activity != null
+                    && rateLimits.tryConsume("feed:follow:notify:" + viewerId + ":" + targetId,
+                            1, FOLLOW_NOTIFY_COOLDOWN)) {
                 activity.record(targetId, viewerId, ActivityModels.ActivityKind.USER_FOLLOWED,
                         viewerId, null, null);
             }

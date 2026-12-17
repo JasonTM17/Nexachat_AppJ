@@ -161,7 +161,9 @@ public final class ArchiveMediaAdapter
         }
         Glide.with(binding.archiveThumbnail)
                 .load(absoluteUrl)
-                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                // Archive attachments are decrypted private media: never write plaintext
+                // thumbnails into the Glide disk cache (audit M-06).
+                .diskCacheStrategy(DiskCacheStrategy.NONE)
                 .signature(new ObjectKey(thumbnailKey(attachment, absoluteUrl)))
                 .centerCrop()
                 .placeholder(placeholder)

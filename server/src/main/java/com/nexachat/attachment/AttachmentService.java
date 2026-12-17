@@ -12,6 +12,8 @@ import com.nexachat.message.MessageAttachmentRepository;
 import com.nexachat.message.dto.AttachmentResponse;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +25,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,6 +55,8 @@ import java.util.regex.Pattern;
 @Service
 public class AttachmentService {
 
+    private static final Logger log = LoggerFactory.getLogger(AttachmentService.class);
+
     /**
      * Upload ceiling — mirrors {@code spring.servlet.multipart.max-file-size}
      * (25MB) and {@link StorageService#MAX_FILE_SIZE_BYTES}. Enforced here
@@ -67,6 +74,9 @@ public class AttachmentService {
     static final int BLUR_HASH_MIN_LENGTH = 6;
     static final int BLUR_HASH_MAX_LENGTH = 64;
     static final int DEFAULT_MAX_UNBOUND_PER_USER = 20;
+    /** Keep expired reservations briefly for an in-flight finalize, then reclaim inline. */
+    private static final Duration PRESIGN_RECLAIM_GRACE = Duration.ofMinutes(1);
+    private static final int PRESIGN_RECLAIM_BATCH = 50;
     private static final Pattern BLUR_HASH_ALPHABET =
             Pattern.compile("^[0-9A-Za-z#$%*+,\\-.:;=?@\\[\\]^_{|}~]+$");
 
@@ -297,6 +307,7 @@ public class AttachmentService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Only image attachments may carry a blurHash");
         }
+        reclaimExpiredReservations(ownerId, PresignTokenService.SCOPE_ATTACHMENT);
         ensureActiveOwnerUnderUnboundCap(ownerId);
         if (!storageService.supportsDirectPresignedPut() || presignTokenService == null) {
             return PresignUploadDto.PresignUploadResponse.unsupported();
@@ -338,47 +349,65 @@ public class AttachmentService {
         if (presignTokenService == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Direct upload is unavailable");
         }
+        reclaimExpiredReservations(ownerId, PresignTokenService.SCOPE_ATTACHMENT);
         PresignTokenService.UploadClaims claims = presignTokenService.verify(
                 request == null ? null : request.uploadToken(),
                 ownerId,
                 uploadId,
                 PresignTokenService.SCOPE_ATTACHMENT);
-        Optional<AttachmentResponse> existing = findExistingByStorageKey(ownerId, claims.storageKey());
-        if (existing.isPresent()) {
-            deletePendingPresign(uploadId);
-            return existing.get();
-        }
-        StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
-                storageService,
-                claims.storageKey(),
-                claims.mimeType(),
-                MAX_FILE_SIZE_BYTES,
-                false,
-                MagicBytes.ALLOWED_MIMES);
-        if (claims.blurHash() != null && !verified.sniffedMimeType().startsWith("image/")) {
-            storageService.deleteIfExists(claims.storageKey());
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Only image attachments may carry a blurHash");
-        }
-        Integer duration = claims.durationMs() != null ? claims.durationMs() : verified.videoDurationMs();
+        // A timed-out object-store operation may finish after the DB lock is
+        // released. Never reuse its destination, even for the same upload.
+        String finalKey = StorageContentPolicy.newStorageKey(STORAGE_SUBDIR, claims.mimeType());
         return StorageTransactionCleanup.bindIfUnreferenced(
                 storageService,
-                claims.storageKey(),
+                finalKey,
                 bindTransaction(),
-                () -> isAttachmentKeyReferenced(claims.storageKey()),
+                () -> {
+                    requireActiveOwnerForUpdate(ownerId);
+                    return attachmentRepository.findByStorageKey(finalKey).isPresent();
+                },
                 () -> {
                     User owner = requireActiveOwnerForUpdate(ownerId);
-                    Optional<AttachmentResponse> replay = findExistingInCurrentTx(ownerId, claims.storageKey());
+                    // Older servers persisted the writable key itself. Never
+                    // delete that object, including when uploads are disabled.
+                    var replay = attachmentRepository.findByStorageKey(claims.storageKey())
+                            .or(() -> attachmentRepository.findByPresignUploadId(uploadId));
                     if (replay.isPresent()) {
-                        if (pendingPresignStore != null && uploadId != null) {
-                            pendingPresignStore.deleteByUploadId(uploadId);
+                        var row = replay.get();
+                        if (!ownerId.equals(row.getOwner().getId())) {
+                            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Upload is owned by another user");
                         }
-                        return replay.get();
+                        deletePendingPresign(uploadId);
+                        if (!claims.storageKey().equals(row.getStorageKey())) {
+                            StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
+                        }
+                        return toResponse(row);
                     }
                     enforceUnboundQuotaForUpdate(ownerId, uploadId);
+                    // Copy first, then verify the copy: an overwrite of the
+                    // staging key during verification cannot affect the bytes
+                    // this transaction binds. The owner lock above serializes
+                    // concurrent finalizes so no late copy can overwrite a
+                    // committed destination.
+                    StorageService.StoredFile copied = storageService.copyStoredObjectTo(
+                            claims.storageKey(), finalKey, claims.mimeType());
+                    StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
+                            storageService,
+                            copied.storageKey(),
+                            claims.mimeType(),
+                            MAX_FILE_SIZE_BYTES,
+                            false,
+                            MagicBytes.ALLOWED_MIMES);
+                    if (claims.blurHash() != null && !verified.sniffedMimeType().startsWith("image/")) {
+                        storageService.deleteIfExists(copied.storageKey());
+                        throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                                "Only image attachments may carry a blurHash");
+                    }
+                    Integer duration = claims.durationMs() != null
+                            ? claims.durationMs() : verified.videoDurationMs();
                     MessageAttachment attachment = MessageAttachment.upload(
                             owner,
-                            claims.storageKey(),
+                            copied.storageKey(),
                             sanitizeOriginalName(claims.originalName()),
                             verified.sniffedMimeType(),
                             verified.sizeBytes(),
@@ -386,7 +415,11 @@ public class AttachmentService {
                             claims.height(),
                             duration,
                             claims.blurHash());
+                    attachment.recordPresignedUpload(uploadId);
                     attachmentRepository.save(attachment);
+                    // Drop the staging object only after the copy is durable so
+                    // a rollback leaves the upload retryable.
+                    StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                     return toResponse(attachment);
                 });
     }
@@ -469,7 +502,7 @@ public class AttachmentService {
         if (pendingPresignStore == null || uploadId == null) {
             return;
         }
-        bindTransaction().executeWithoutResult(status -> pendingPresignStore.deleteByUploadId(uploadId));
+        pendingPresignStore.deleteByUploadId(uploadId);
     }
 
     /** Unbound attachment rows plus active pending presigns (excluding one upload when finalizing). */
@@ -477,12 +510,40 @@ public class AttachmentService {
         long attachments = attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId);
         long pending = pendingPresignStore == null ? 0L
                 : excludedUploadId == null
-                        ? pendingPresignStore.countActive(ownerId, PresignTokenService.SCOPE_ATTACHMENT,
-                                java.time.Instant.now())
-                        : pendingPresignStore.countActiveExcluding(ownerId,
-                                PresignTokenService.SCOPE_ATTACHMENT, excludedUploadId,
-                                java.time.Instant.now());
+                        ? pendingPresignStore.countOutstanding(ownerId, PresignTokenService.SCOPE_ATTACHMENT)
+                        : pendingPresignStore.countOutstandingExcluding(ownerId,
+                                PresignTokenService.SCOPE_ATTACHMENT, excludedUploadId);
         return attachments + pending;
+    }
+
+    /**
+     * M-04: reclaim expired reservations inline (oldest first) so an
+     * unfinalized upload cannot free quota merely by waiting out the presign
+     * TTL. Objects are deleted before their rows; if either step fails the row
+     * remains and keeps counting against the quota (fail closed).
+     */
+    private void reclaimExpiredReservations(UUID ownerId, String scope) {
+        if (pendingPresignStore == null) {
+            return;
+        }
+        OffsetDateTime cutoff = OffsetDateTime.ofInstant(
+                java.time.Instant.now().minus(PRESIGN_RECLAIM_GRACE), ZoneOffset.UTC);
+        List<PendingPresignStore.ExpiredReservation> expired =
+                pendingPresignStore.findExpiredByOwner(ownerId, scope, cutoff, PRESIGN_RECLAIM_BATCH);
+        if (expired == null || expired.isEmpty()) {
+            return;
+        }
+        for (PendingPresignStore.ExpiredReservation row : expired) {
+            try {
+                if (!pendingPresignStore.isStorageKeyReferenced(row.storageKey())) {
+                    storageService.deleteIfExists(row.storageKey());
+                }
+                pendingPresignStore.deleteByUploadId(row.uploadId());
+            } catch (RuntimeException failure) {
+                log.warn("Could not reclaim expired presign reservation {} ({})",
+                        row.uploadId(), failure.getClass().getSimpleName());
+            }
+        }
     }
 
     private User requireActiveOwnerForUpdate(UUID ownerId) {
@@ -511,28 +572,6 @@ public class AttachmentService {
         User owner = requireActiveOwnerForUpdate(ownerId);
         enforceUnboundQuotaForUpdate(ownerId, null);
         return owner;
-    }
-
-    private boolean isAttachmentKeyReferenced(String storageKey) {
-        TransactionTemplate readTx = bindTransaction();
-        readTx.setReadOnly(true);
-        return Boolean.TRUE.equals(readTx.execute(
-                status -> attachmentRepository.findByStorageKey(storageKey).isPresent()));
-    }
-
-    private Optional<AttachmentResponse> findExistingInCurrentTx(UUID ownerId, String storageKey) {
-        return attachmentRepository.findByStorageKey(storageKey).map(existing -> {
-            if (!ownerId.equals(existing.getOwner().getId())) {
-                throw ApiException.of(ApiErrorCode.FORBIDDEN, "Attachment is owned by another user");
-            }
-            return toResponse(existing);
-        });
-    }
-
-    private Optional<AttachmentResponse> findExistingByStorageKey(UUID ownerId, String storageKey) {
-        TransactionTemplate readTx = bindTransaction();
-        readTx.setReadOnly(true);
-        return readTx.execute(status -> findExistingInCurrentTx(ownerId, storageKey));
     }
 
     /**

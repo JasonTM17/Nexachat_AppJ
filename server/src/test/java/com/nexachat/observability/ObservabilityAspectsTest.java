@@ -220,6 +220,12 @@ class ObservabilityAspectsTest {
 
         assertThat(registry.get(ObservabilityMetrics.RATE_LIMIT_REJECTIONS)
                 .tag("reason", "message-send").counter().count()).isEqualTo(1);
+
+        // Shared REST/STOMP ack buckets keep their own bounded rule label.
+        when(joinPoint.getArgs()).thenReturn(new Object[] { "message-ack|user:" + UUID.randomUUID() });
+        aspect.recordRejection(joinPoint, new RateLimitService.Consumption(false, 5));
+        assertThat(registry.get(ObservabilityMetrics.RATE_LIMIT_REJECTIONS)
+                .tag("reason", "message-ack").counter().count()).isEqualTo(1);
     }
 
     @Test

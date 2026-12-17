@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,6 +50,48 @@ class S3StorageServiceTest {
     private static final S3StorageProperties PROPERTIES = new S3StorageProperties(
             "http://localhost:9000", "auto", BUCKET, "test-access", "test-secret",
             null, null, null, null);
+
+    @Test
+    void copyTimeoutMustNotResendToTheSameDestination() throws IOException {
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var endpoint = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        endpoint.createContext("/", exchange -> {
+            try (exchange) {
+                if (exchange.getRequestMethod().equals("HEAD")) {
+                    exchange.getResponseHeaders().set("Content-Length", "16");
+                    exchange.sendResponseHeaders(200, -1);
+                } else if (exchange.getRequestHeaders().containsKey("x-amz-copy-source")) {
+                    attempts.incrementAndGet();
+                    try {
+                        Thread.sleep(650);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    exchange.sendResponseHeaders(503, -1);
+                } else {
+                    exchange.sendResponseHeaders(400, -1);
+                }
+            }
+        });
+        endpoint.start();
+        var config = new S3StorageConfiguration();
+        var properties = new S3StorageProperties("http://127.0.0.1:" + endpoint.getAddress().getPort(),
+                "us-east-1", BUCKET, "test-access", "test-secret", Duration.ofSeconds(6),
+                Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofMillis(300));
+        try (var client = config.s3StorageClient(properties);
+             var copyClient = config.s3CopyClient(properties)) {
+            var service = new S3StorageService(client, properties,
+                    (org.springframework.beans.factory.ObjectProvider<S3Presigner>) null, copyClient);
+            String stage = StorageContentPolicy.newStorageKey("feed", "image/png");
+            String destination = StorageContentPolicy.newStorageKey("feed", "image/png");
+            var failure = catchThrowableOfType(ApiException.class,
+                    () -> service.copyStoredObjectTo(stage, destination, "image/png"));
+            assertThat(failure.getCode()).isEqualTo(ApiErrorCode.INTERNAL_ERROR);
+            assertThat(attempts.get()).isOne();
+        } finally {
+            endpoint.stop(0);
+        }
+    }
 
     @Test
     void avatarSweepListsObjectsAcrossListObjectsV2Pages() {
@@ -350,6 +393,16 @@ class S3StorageServiceTest {
                     .isNotEqualTo(put.storageKey());
             assertThat(copied.sizeBytes()).isEqualTo(1024L);
             assertThat(copied.mimeType()).isEqualTo("video/mp4");
+
+            String finalKey = StorageContentPolicy.newStorageKey("attachments", "video/mp4");
+            StorageService.StoredFile immutable = service.copyStoredObjectTo(
+                    put.storageKey(), finalKey, "video/mp4");
+            assertThat(immutable.storageKey()).isEqualTo(finalKey);
+            ArgumentCaptor<CopyObjectRequest> copies = ArgumentCaptor.forClass(CopyObjectRequest.class);
+            verify(client, times(2)).copyObject(copies.capture());
+            CopyObjectRequest exactCopy = copies.getAllValues().get(1);
+            assertThat(exactCopy.sourceKey()).isEqualTo(put.storageKey());
+            assertThat(exactCopy.destinationKey()).isEqualTo(finalKey);
         }
     }
 

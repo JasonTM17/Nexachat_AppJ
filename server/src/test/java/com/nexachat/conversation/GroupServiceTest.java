@@ -201,9 +201,9 @@ class GroupServiceTest {
         });
         when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
         when(memberRepository.findMemberViews(conversationId)).thenReturn(List.of(
-                new ConversationMemberView(adminId, "Admin Alice", "+84901110001", false),
-                new ConversationMemberView(bobId, "Bob", "+84901110002", false),
-                new ConversationMemberView(carolId, "Carol", "+84901110003", false)));
+                new ConversationMemberView(adminId, "Admin Alice", false),
+                new ConversationMemberView(bobId, "Bob", false),
+                new ConversationMemberView(carolId, "Carol", false)));
 
         ConversationResponse response = groupService.createGroup(
                 adminId, new CreateGroupRequest("  Team  ", List.of(bobId, carolId)));
@@ -643,7 +643,7 @@ class GroupServiceTest {
                 .thenReturn(Optional.of(bobMember));
         when(memberRepository.findMembers(conversationId))
                 .thenReturn(List.of(new MemberResponse(
-                        adminId, "Admin Alice", "+84901110001", null,
+                        adminId, "Admin Alice", null,
                         ConversationMember.Role.ADMIN, Instant.now())));
 
         groupService.removeMember(adminId, conversationId, bobId);

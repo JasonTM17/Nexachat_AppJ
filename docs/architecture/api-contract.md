@@ -81,9 +81,10 @@ Android client can consume the API but no dedicated screen is merged into
 | One reaction per user per public feed post | V67 | Shipped — `PUT` sets/replaces the caller's single emoji, `DELETE` removes the matching active emoji; legacy multi-reaction rows deduped before the unique `(post_id, user_id)` constraint | `FeedFlowIT`, `FeedServiceReactOrderTest` |
 | Pairwise friend requests and suggestions | V68 | Partial — Android Activity Center shows `FRIEND_REQUEST` alerts and can accept/decline them; there is no Android friends-list, request/cancel/hide or suggestions UI, and the profile sheet's "Add Friend" calls `POST /contacts` (unilateral contact add), not the friend-request API. Web ships the full suggestions/request/accept/decline/cancel/hide UI | `FriendFlowIT`, `AuthorizationRouteMatrixIT` |
 | Private safety signals | V69 | Server-side high-risk signal references | `AlertPipelineIT` |
-| Group info & call session signaling | V70 | Shipped — Web and Android group-info settings plus group-call join/poll/signal/leave (Android `GroupCallActivity` hosts the shared signaling screen; no ringing, invite events, host controls or call history) | `GroupInfoIT`, `AuthorizationRouteMatrixIT`, `MembershipGuardMatrixIT`, Android `ChatCallRouterTest`, site-tests `group-call.test.mjs` |
+| Group info & call session signaling | V70 | Shipped — Web and Android group-info settings plus group-call join/poll/signal/leave (Android `GroupCallActivity` hosts the shared signaling screen; no ringing, invite events, host controls or call history) | `GroupInfoIT`, `CallFlowIT`, `GroupCallRateLimitIT`, `CallGroupExclusionIT`, `AuthorizationRouteMatrixIT`, `MembershipGuardMatrixIT`, Android `ChatCallRouterTest`, site-tests `group-call.test.mjs` |
 | Account sign-in audit trail | V71 | Shipped — ADMIN-only login history and shared-IP checks | `AdminLoginAuditIT`, `AccountDeletionScrubIT` |
 | Directional user follows & profile connections | V72 | Web + server; Android partial — Web ships follow/unfollow, followers/following lists, the following feed/Shorts filter and `USER_FOLLOWED` alerts. Android has no follow/unfollow, followers/following or `following=true` API/UI; it only renders `USER_FOLLOWED` activity alerts and the author profile sheet (whose "Add Friend" calls `POST /contacts`) | `FollowFlowIT`, `FollowServiceTest`, `AccountDeletionScrubIT` |
+| Coalesced Social Activity notifications and stale-target cleanup | V74 | n/a (server-side) — existing Android and Web Activity Center consumes the same API; no new client control | `ActivityAndNotesMediaIT`, `FollowServiceTest`, `NotesFlowIT` |
 
 ## Migration history
 
@@ -161,6 +162,9 @@ Android client can consume the API but no dedicated screen is merged into
 | V70 | `V70__group_info_and_call_sessions.sql` | Adds group info settings and call session records. |
 | V71 | `V71__account_login_events.sql` | Adds `account_login_events` sign-in audit table and indexes. |
 | V72 | `V72__user_follows.sql` | Adds directional `user_follows` edges, indexes, and `USER_FOLLOWED` in `activity_notifications`. |
+| V73 | `V73__e2ee_v2_signing.sql` | Adds per-device Ed25519 signing keys, `conversations.e2ee_version` (`1` or `2`), and the `E2EE_V2` ciphertext constraints. |
+| V74 | `V74__activity_coalesce_and_cleanup.sql` | Preserves existing rows. Partial unique indexes coalesce future activity without overwriting superseded history. |
+| V75 | `V75__presigned_upload_replay.sql` | Adds nullable unique upload IDs to chat and feed media. Each finalization attempt uses a fresh storage key. |
 
 ## Operational notes
 
@@ -207,6 +211,11 @@ Android client can consume the API but no dedicated screen is merged into
 | `nexachat.rate-limit.messages.edit-delete-per-minute` | `30` | Shared message edit/delete budget. |
 | `nexachat.rate-limit.messages.conversation-mutation-per-minute` | `10` | Per-user budget for conversation creation/rename, disappearing-timer toggles and the E2EE toggle. |
 | `nexachat.rate-limit.messages.conversation-membership-per-minute` | `30` | Per-user budget for group membership mutations (add, remove, leave) and join-request approve/reject. |
+| `nexachat.rate-limit.group-call.join-per-minute` | `10` | Per-user budget for `POST …/group-call/join`. |
+| `nexachat.rate-limit.group-call.poll-per-minute` | `120` | Per-user budget for `POST …/group-call/poll` (the web client polls every 1–2 s). |
+| `nexachat.rate-limit.group-call.signal-per-minute` | `60` | Per-user budget for `POST …/group-call/signal`. |
+| `nexachat.rate-limit.group-call.signal-pair-per-minute` | `20` | Per-sender, per-recipient budget for `POST …/group-call/signal`. |
+| `nexachat.rate-limit.group-call.leave-per-minute` | `60` | Per-user budget for `POST …/group-call/leave`. |
 | `nexachat.rate-limit.messages.streak-check-in-per-minute` | `10` | Per-user budget for `POST /streaks/check-in`. |
 | `nexachat.rate-limit.messages.search-per-minute` | `60` | Message search budget. |
 | `nexachat.rate-limit.messages.scheduled-send-per-minute` | `60` | Per-sender smoothing for scheduled-message dispatch; a denied attempt releases the claim for the bucket's retry-after. |
@@ -297,7 +306,7 @@ These keys are Spring properties; override them with the matching
 | `REFRESH_SERVICE_UNAVAILABLE` | 503 | Replay-response encryption failed during rotation |
 | `UNAUTHORIZED` | 401 | Missing/invalid Bearer token |
 | `INVALID_OR_EXPIRED_CODE` | 400 | Recovery code is wrong, expired, consumed, or unavailable. Also returned when a passwordless account asks `POST /users/me/deletion-code` without a verified email (`EMAIL_NOT_VERIFIED` is not a code) |
-| `WRONG_PASSWORD` | 401 | `oldPassword` did not match on password change, the re-auth password did not match on link/unlink, or the password did not match on `DELETE /users/me` |
+| `WRONG_PASSWORD` | 401 | `oldPassword` did not match on password change, the re-auth password did not match on link/unlink, the password did not match on `DELETE /users/me`, or the current password was missing/wrong on `PUT /users/me/email` |
 | `GOOGLE_SIGN_IN_FAILED` | 401 | The Google ID token failed signature/issuer/audience/expiry/nonce verification |
 | `GOOGLE_ACCOUNT_NOT_LINKED` | 404 | The Google account is not linked to a NexaChat account |
 | `GOOGLE_ACCOUNT_ALREADY_LINKED` | 409 | That Google account (or another one for this user) is already linked |
@@ -305,6 +314,7 @@ These keys are Spring properties; override them with the matching
 | `GOOGLE_EMAIL_IN_USE` | 409 | Google sign-up refused because that verified email already belongs to another active account |
 | `NO_PASSWORD_SET` | 409 | Password change refused because the account has no password hash |
 | `PASSWORD_REQUIRED` | 409 | `POST /users/me/deletion-code` refused because the account has a password hash |
+| `REAUTH_REQUIRED` | 403 | `PUT /users/me/email` refused because the account has no password hash to re-authenticate with (Google-only/passwordless); no code is sent |
 | `FORBIDDEN` | 403 | Authenticated but not allowed |
 | `ACCOUNT_SUSPENDED` | 403 | Sign-in (password or Google) attempted on a suspended account |
 | `PHONE_EXISTS` | 409 | Register: phone already registered |
@@ -343,14 +353,14 @@ These keys are Spring properties; override them with the matching
 | `E2EE_DEVICE_CONFLICT` | 409 | Device id reused with a different key/owner, or the id was revoked |
 | `E2EE_DEVICE_LIMIT` | 409 | User already has 10 active devices |
 | `E2EE_UNSUPPORTED_CONVERSATION` | 409 | E2EE state read/toggle attempted on a non-DIRECT conversation |
-| `E2EE_PEER_NOT_READY` | 409 | Enabling E2EE while some member has no active device |
+| `E2EE_PEER_NOT_READY` | 409 | Enabling E2EE, or a new encrypted send, while any current member has zero active E2EE devices; the send is refused before persistence or push |
 | `E2EE_V1_ACTIVATION_DISABLED` | 409 | New E2EE activation while the experimental rollout flag is off — only false→true; reads and disabling stay allowed |
 | `SCHEDULED_LIMIT` | 409 | Sender already has 50 PENDING scheduled messages in the conversation (`details.limit = 50`) |
 | `SCHEDULED_INVALID` | 409 | Scheduled-message `clientMessageId` replayed after the row reached a terminal state (`details.status`) |
 | `DISPATCHING` | 409 | Scheduled message cannot be canceled — a dispatch claim is in flight or the row already terminated (`details.status`) |
-| `E2EE_REQUIRED` | 409 | Send to an `e2ee_enabled` conversation without an `encryption` scheme (`E2EE_V1` for version 1, `E2EE_V2` for version 2) |
+| `E2EE_REQUIRED` | 409 | Plaintext write refused in an `e2ee_enabled` conversation: a send without `encryption` (`E2EE_V1` for version 1, `E2EE_V2` for version 2), or create/update of a reminder or scheduled message |
 | `E2EE_NOT_ENABLED` | 409 | `encryption` sent to a conversation that is not `e2ee_enabled` |
-| `E2EE_STALE_DEVICES` | 409 | An envelope targets a revoked, unknown, or non-member device — client refetches `GET /conversations/{id}/e2ee` and retries |
+| `E2EE_STALE_DEVICES` | 409 | The envelope set differs from the active devices of all current members (missing, extra, revoked or unknown deviceId), or a v2 send lacks signing keys — client refetches `GET /conversations/{id}/e2ee` and retries |
 | `E2EE_MEDIA_UNSUPPORTED` | 409 | Non-TEXT message in an `e2ee_enabled` conversation |
 | `E2EE_EDIT_UNSUPPORTED` | 409 | Edit attempted on an encrypted message |
 | `E2EE_AI_UNAVAILABLE` | 409 | Summary/ask/translate invoked on an `e2ee_enabled` conversation |
@@ -380,8 +390,15 @@ These keys are Spring properties; override them with the matching
   `nexachat.security.max-json-body-bytes` (default 1 MiB) before
   authentication. Multipart uploads are exempt and use the 25 MB multipart
   ceiling; an over-size upload is `413 FILE_TOO_LARGE`.
-- `429 RATE_LIMITED` carries `details.retryAfterSeconds`. Buckets are per user
-  when authenticated, otherwise per client IP.
+- `429 RATE_LIMITED` buckets are per user when authenticated, otherwise per
+  client IP. Rate-limit refusals that return a retry hint carry
+  `details.retryAfterSeconds` and mirror it into the `Retry-After` header —
+  Friend cooldown/capacity, group-call rate-limit and mailbox-full, reminder
+  creation, login-audit and report limits, for example. Some capacity refusals
+  (admin message-monitor limits, admin alert-reveal limits, live-location
+  start/update, pending-upload and unattached-media ceilings) return
+  `429 RATE_LIMITED` without `details.retryAfterSeconds` or `Retry-After`; a
+  route row states a retry hint only where the endpoint supplies one.
 - `429 SIGN_IN_LOCKED` carries `details.retryAfterSeconds` and
   `details.scope=account`: the one shared failed-sign-in budget for that
   account (both identifier paths, any source address) is exhausted. Below the
@@ -472,7 +489,7 @@ JSON `null` values.
   "type": "DIRECT",
   "members": [
     { "userId": "22222222-2222-4222-8222-222222222222",
-      "displayName": "Binh", "phone": "+84900000002" }
+      "displayName": "Binh" }
   ],
   "createdAt": "2026-11-04T09:00:00Z",
   "aiOptOut": false
@@ -489,7 +506,7 @@ JSON `null` values.
   "avatarUrl": null,
   "members": [
     { "userId": "22222222-2222-4222-8222-222222222222",
-      "displayName": "Binh", "phone": "+84900000002", "avatarUrl": null,
+      "displayName": "Binh", "avatarUrl": null,
       "role": "MEMBER" }
   ],
   "lastMessage": {
@@ -550,7 +567,7 @@ Each item of `attachments` is an `AttachmentResponse` =
 | `POST /auth/register/email-code` | Public | `{email}` — normalized to lowercase and trimmed | `202` `{}` uniformly whether or not the address already belongs to a verified account; mails a six-digit code valid for 10 minutes to eligible addresses, one per address per 60 seconds | `VALIDATION_FAILED` 400 · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
 | `POST /auth/register/email` | Public | `{email, code, password, displayName}` — same password and name rules as `/auth/register` | `201` `AuthResponse`; the account has a verified email and no phone | `INVALID_OR_EXPIRED_CODE` 400 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 |
 | `POST /auth/password-reset/request` | Public | `{email}` for an account with a verified email, or `{phone}` | `202` `{}` for every value; sends a code only to an account with a verified recovery email | `RATE_LIMITED` 429 |
-| `POST /auth/password-reset/confirm` | Public | `{email or phone, code, newPassword}` — `newPassword` follows `PasswordPolicy`; revokes every session and every E2EE device of the account | `204` empty | `INVALID_OR_EXPIRED_CODE` 400 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 |
+| `POST /auth/password-reset/confirm` | Public | `{email or phone, code, newPassword}` — `newPassword` 8+ characters and ≤72 UTF-8 bytes, no NUL (`PasswordPolicy` + bean validation); revokes every session and every E2EE device of the account | `204` empty | `INVALID_OR_EXPIRED_CODE` 400 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 |
 | `POST /auth/google/nonce` | Public | — | `200` `{nonce, expiresInSeconds}` | `NOT_FOUND` 404 when Google sign-in is disabled · `RATE_LIMITED` 429 (30/5 min per IP, only while enabled) |
 | `POST /auth/google` | Public | `{idToken, nonce}` | `200` `AuthResponse` when the `sub` is already linked; `201` `AuthResponse` with `newAccount:true` when signup created the account | `VALIDATION_FAILED` 400 · `GOOGLE_SIGN_IN_FAILED` 401 · `GOOGLE_ACCOUNT_NOT_LINKED` 404 (unknown `sub` while signup is off) · `GOOGLE_EMAIL_IN_USE` 409 · `RATE_LIMITED` 429 |
 | `GET /auth/identities` | Bearer | — | `200` `{identities: [{provider, email, linkedAt}]}` | `UNAUTHORIZED` 401 · `NOT_FOUND` 404 when disabled |
@@ -595,9 +612,11 @@ unlink are limited per user to 10 req / 5 min. An expired refresh token answers
 and, like a reused token, commits family revocation and an access-token cutoff
 that signs the account out of all sessions.
 
-**Password limits:** register and change-password reject a secret that bcrypt cannot
-hash in full (more than 72 UTF-8 bytes, or containing NUL) with `400 VALIDATION_FAILED`;
-login treats the same input as `401 INVALID_CREDENTIALS` without comparing it to the
+**Password limits:** new passwords (register, email register, change-password and
+password-reset confirm) must be at least 8 characters and must be a secret bcrypt can
+hash in full (at most 72 UTF-8 bytes, no NUL); violations are `400 VALIDATION_FAILED`
+and a rejected reset password never consumes the reset code. Login treats an over-long
+or NUL-containing candidate as `401 INVALID_CREDENTIALS` without comparing it to the
 account hash (it still pays one dummy bcrypt compare for timing).
 
 **Access-token claims:** access tokens are HS256 JWTs with `iss=nexachat` and
@@ -619,11 +638,11 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 | `POST /users/me/deletion-code` | Bearer | no body | `202` empty; sends a `DELETE_ACCOUNT` code to the caller's own verified email | `UNAUTHORIZED` 401 · `PASSWORD_REQUIRED` 409 · `INVALID_OR_EXPIRED_CODE` 400 (no verified email) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (60s resend cooldown, 10/5 min per user, 5/5 min per email, 30/5 min per IP) |
 | `PUT /users/me/phone` | Bearer | `{phone, password?}` — local or international format, stored as E.164; not verified by SMS; `password` is required to replace an already linked phone | `200` `MyProfileResponse` | `VALIDATION_FAILED` 400 · `WRONG_PASSWORD` 401 · `PHONE_EXISTS` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `DELETE /users/me/phone` | Bearer | `{password?}` — required when a password hash exists; a verified email must remain | `200` `MyProfileResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
-| `PUT /users/me/email` | Bearer | `{email}` — normalized to lowercase and trimmed; sends a verification code | `202` empty uniformly; address ownership is checked asynchronously before a code is sent | `VALIDATION_FAILED` 400 · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
+| `PUT /users/me/email` | Bearer | `{email, password}` — `email` normalized to lowercase and trimmed; `password` is the caller's current password and is required for any account with a password hash (missing/wrong → `WRONG_PASSWORD`); sends a verification code to the new address | `202` empty; address ownership is checked asynchronously before a code is sent | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `REAUTH_REQUIRED` 403 (passwordless account; no code sent) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm; 60s resend cooldown, 10/5 min per account, 5/5 min per destination email) |
 | `POST /users/me/email/verify` | Bearer | `{code}` — six-digit code | `200` `{email, verified:true}` | `INVALID_OR_EXPIRED_CODE` 400 · `EMAIL_ALREADY_IN_USE` 409 |
 | `DELETE /users/me/email` | Bearer | `{password?}` — required when a password hash exists; a phone must remain | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
-| `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
-| `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless matched user is already in caller contacts) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
+| `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q`; `phone`/`avatarUrl` omitted on a block edge | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
+| `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless matched user is already in caller contacts and no block edge exists; a block edge hides `phone` and `avatarUrl`) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
 | `POST /api/v1/presence/active-conversation` | Bearer | `{conversationId?}` — marks account chat focus. Android receives data-only message pushes and suppresses system alerts on visible screens. Other platforms retain same-chat suppression | `204` empty | `UNAUTHORIZED` 401 |
 | `DELETE /api/v1/presence/active-conversation` | Bearer | — | `204` empty | `UNAUTHORIZED` 401 |
 | `POST /users/me/avatar` | Bearer | `multipart/form-data` field `file`; image magic bytes only | `200` `{avatarUrl}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 · `RATE_LIMITED` 429 (upload admission, shared with attachments and group avatars) |
@@ -632,7 +651,7 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 
 The alias routes `POST /devices/token` and `DELETE /devices/token` run the same handlers as the `/users/device-token` rows above, with identical bodies and responses.
 
-`UserResponse` is `{id, phone, displayName, bio, avatarUrl, deleted, passwordSet}` (`bio` omitted when unset). `passwordSet` is true when a password hash exists. Recovery email fields are returned only by the authenticated owner's `GET /users/me`; they are not included in search or other users' views. `GET /users/me` returns `MyProfileResponse`, which also carries `passwordSet`. `GET /users/search?phone=` returns `phone`; display-name (`?q=`) hits omit `phone` unless the matched user is already one of the caller's contacts. `GET /users/search?email=` never includes the caller and never returns raw email (same `UserResponse` shape as phone hits).
+`UserResponse` is `{id, phone, displayName, bio, avatarUrl, deleted, passwordSet}` (`bio` omitted when unset). `passwordSet` is true when a password hash exists. Recovery email fields are returned only by the authenticated owner's `GET /users/me`; they are not included in search or other users' views. `GET /users/me` returns `MyProfileResponse`, which also carries `passwordSet`. `GET /users/search?phone=` returns `phone`; display-name (`?q=`) hits omit `phone` unless the matched user is already one of the caller's contacts. `GET /users/search?email=` never includes the caller and never returns raw email (same `UserResponse` shape as phone hits); its `phone` follows the same contact rule. A block edge in either direction always hides `phone` and `avatarUrl` on every search lookup, `GET /users/{id}` and contact responses, even when a contact row remains.
 
 ### Public account deletion recovery
 
@@ -642,6 +661,8 @@ The alias routes `POST /devices/token` and `DELETE /devices/token` run the same 
 | `POST /account-deletion/confirm` | Public | `{phone, code}` | `204` empty; deletes through the same service as `DELETE /users/me` | `INVALID_OR_EXPIRED_CODE` 400 · `RATE_LIMITED` 429 |
 
 `POST /users/me/deletion-code` is the authenticated path for an account with no password hash. It uses the same six-digit `DELETE_ACCOUNT` code, 10-minute TTL, five-attempt cap, single use, and 60-second resend cooldown. A password hash gets `409 PASSWORD_REQUIRED` and the code is not sent. Limits are 10 requests / 5 minutes per user, 5 / 5 minutes per email address, and 30 / 5 minutes per IP.
+
+**Recovery-email change requires re-authentication.** `PUT /users/me/email` verifies the caller's current password before any cooldown, rate budget, OTP or mail work. An account with a password hash must send `password`; a missing or wrong value is `401 WRONG_PASSWORD` and creates no `email_otps` row, sends no mail and leaves the stored address untouched. Accounts without a password hash (Google-only/passwordless) fail closed with `403 REAUTH_REQUIRED`; there is no Google re-auth flow for this endpoint. The verified address changes only when `POST /users/me/email/verify` consumes the new `VERIFY_EMAIL` code, so a pending code never alters the old address and codes of another purpose (such as `RESET_PASSWORD`) are not accepted. The password hash is re-checked under the user lock when the deferred code is issued, so a password change after the request prevents the old password from authorizing a code.
 
 Within their rate-limit allowance, password-reset and account-deletion request responses are identical for existing, unknown, deleted, and no-verified-email accounts. Phone lookup and OTP issuance run on a bounded background executor so response timing does not depend on account or email state. OTPs are six digits, expire after 10 minutes, allow at most five wrong attempts, and have a 60-second resend cooldown per user and purpose. A newly issued code invalidates prior unconsumed codes of that purpose. Stored codes are HMAC-SHA256 digests; verification uses a constant-time comparison. Public endpoints have independent 30/5-minute IP buckets; request routes also allow 10/5 minutes and confirmation routes 20/5 minutes per normalized phone. Only the two account-deletion routes above accept browser CORS from exact origins in `NEXACHAT_CORS_ALLOWED_ORIGINS`; password-reset and authenticated routes do not enable CORS.
 
@@ -655,10 +676,10 @@ empty body. The path always identifies the other person.
 |---|---|---|---|---|
 | `GET /api/v1/friends/active` | Bearer | — | `200` `{online, incomingCount, offline}`. `online` and `offline` partition up to 500 presence-sharing mutual friends (`show_presence=true`), ordered by display name then id, by whether they have a live session on this node; each entry is `{userId, displayName, avatarUrl?}`. `incomingCount` is the number of visible pending incoming requests, capped at 100. No last seen or contact details. Blocked, deleted and suspended peers are excluded. | `UNAUTHORIZED` 401 |
 | `GET /api/v1/friends/overview` | Bearer | — | `200` `{suggestions, incoming, outgoing, friends}` — at most 12, 100, 100 and 500 `{userId, displayName, avatarUrl?}` entries respectively. Blocked, deleted and suspended peers are excluded from every list; `suggestions`, `incoming` and `outgoing` also exclude mutual contacts, while `friends` lists those mutual contacts. | `UNAUTHORIZED` 401 |
-| `POST /api/v1/friends/{userId}/request` | Bearer | — | `204`, records one `FRIEND_REQUEST` notification. Retrying while the caller's own request is still pending returns `204` without another notification. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `ALREADY_CONTACT` 409 (already mutual contacts) · `FRIEND_REQUEST_PENDING` 409 (the target already has a pending request to the caller) · `RATE_LIMITED` 429 (24-hour cooldown after a closed request between the pair, 20 new requests per 24 hours, or 100 outstanding outgoing requests) |
-| `POST /api/v1/friends/{userId}/accept` | Bearer, recipient of the pending request | — | `204`. Creates reciprocal contacts, preserves existing aliases and notifies the sender with `FRIEND_ACCEPTED`. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from `userId` to the caller) |
-| `POST /api/v1/friends/{userId}/decline` | Bearer, recipient of the pending request | — | `204`. Closes the request without creating contacts. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from `userId` to the caller) |
-| `POST /api/v1/friends/{userId}/cancel` | Bearer, sender of the pending request | — | `204`. Closes the caller's outgoing request. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from the caller to `userId`) |
+| `POST /api/v1/friends/{userId}/request` | Bearer | — | `204`, records one `FRIEND_REQUEST` notification. Retrying while the caller's own request is still pending returns `204` without another notification. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `ALREADY_CONTACT` 409 (already mutual contacts) · `FRIEND_REQUEST_PENDING` 409 (the target already has a pending request to the caller) · `RATE_LIMITED` 429 with `details.retryAfterSeconds` and `Retry-After` (24-hour cooldown after a closed request between the pair, 20 new requests per 24 hours, or 100 outstanding outgoing requests) |
+| `POST /api/v1/friends/{userId}/accept` | Bearer, recipient of the pending request | — | `204`. Creates reciprocal contacts, preserves existing aliases and notifies the sender with `FRIEND_ACCEPTED`. Idempotent: when the pair is already mutual contacts, a retry returns `204` without a second notification. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from `userId` to the caller and the pair is not already mutual) |
+| `POST /api/v1/friends/{userId}/decline` | Bearer, recipient of the pending request | — | `204`. Closes the request without creating contacts. Repeating after the request is already closed is an idempotent `204`. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending or already-closed request from `userId` to the caller) |
+| `POST /api/v1/friends/{userId}/cancel` | Bearer, sender of the pending request | — | `204`. Closes the caller's outgoing request. Repeating after the request is already closed is an idempotent `204`. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending or already-closed request from the caller to `userId`) |
 | `POST /api/v1/friends/{userId}/hide` | Bearer | — | `204`, hides the suggestion for this viewer only (idempotent). | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) |
 
 Suggestions prefer the viewer's existing one-way contacts and a bounded sample
@@ -671,32 +692,41 @@ and direct chat APIs remain available independently.
 A send to a pair with an incoming pending request returns
 `409 FRIEND_REQUEST_PENDING` rather than auto-accepting. The `request` route is
 idempotent only while the caller's own outgoing request is still pending; it is
-not a way to resend after a close. `accept`, `decline` and `cancel` are not
-idempotent: each requires the exact pending request in the stated direction,
-and a repeat after success returns `404 NOT_FOUND`. Closing a request removes
-its outstanding notification and starts the 24-hour cooldown between that pair.
-Limits return `429 RATE_LIMITED` (cooldown, 20 new requests per 24 hours, 100
-outstanding outgoing requests); the current Friends routes do not include
-`retryAfterSeconds` or a `Retry-After` header. Web checks unread counts while
-visible every 30 seconds and on resume.
+not a way to resend after a close. `accept`, `decline` and `cancel` are
+idempotent once their target state holds: a retry after acceptance returns `204`
+when the pair is already mutual contacts (without a second `FRIEND_ACCEPTED`),
+and repeating `decline`/`cancel` on an already-closed request returns `204`. A
+missing or wrong-direction request still returns `404 NOT_FOUND`. Closing a
+request removes its outstanding notification and starts the 24-hour cooldown
+between that pair. Limits return `429 RATE_LIMITED` with
+`details.retryAfterSeconds` and `Retry-After`: the seconds left in the cooldown,
+the seconds until the oldest counted request leaves the rolling 24-hour window,
+or a conservative 24-hour hint for the 100-outstanding cap. Web checks unread
+counts while visible every 30 seconds and on resume.
 
 ## Contacts — `/api/v1/contacts`
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `GET /contacts` | Bearer | — | `200` `ContactResponse[]` | `UNAUTHORIZED` 401 |
-| `POST /contacts` | Bearer | `{phone}`, `{email}`, or `{userId}` — exactly one; phone accepts local/international format; email is trimmed, lowercased, and must match an active user with verified email; `userId` is the QR/feed/profile add path | `201` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 · `ALREADY_CONTACT` 409 · `RATE_LIMITED` 429 (30/min) |
+| `POST /contacts` | Bearer | `{phone}`, `{email}`, or `{userId}` — exactly one; phone accepts local/international format; email is trimmed, lowercased, and must match an active user with verified email; `userId` is the QR/feed/profile add path | `201` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (unknown target, or target has blocked the caller) · `BLOCKED` 403 (caller has blocked the target) · `ALREADY_CONTACT` 409 · `RATE_LIMITED` 429 (30/min) |
 | `PATCH /contacts/{userId}` | Bearer | `{aliasName?}` — ≤60 chars; JSON `null` clears the alias | `200` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
 | `DELETE /contacts/{userId}` | Bearer | — | `204` empty (idempotent: deleting a non-contact is still 204) | `UNAUTHORIZED` 401 |
 
 `ContactResponse` = `{contactUserId, phone, displayName, aliasName, avatarUrl, createdAt}`;
 `aliasName` is the owner's override, `null` means render `displayName`.
-Adding a contact is unilateral (the target is not asked to accept). Once the
-edge exists, the target's phone is visible through `ContactResponse`, the
-contacts list and `GET /users/{id}`; `{userId}` adds must therefore only be
-triggered from intentional QR/profile flows. The Android deep-link path
-confirms before adding; blocking does not remove an existing contact row or
-hide its phone.
+Adding a contact is unilateral (the target is not asked to accept) and is
+rejected when a block edge exists in either direction: the caller's own block
+answers `403 BLOCKED` (the same typed refusal as `POST /conversations/direct`),
+while a target who blocked the caller gets the path-specific `404 USER_NOT_FOUND`
+wording (identical to an unknown phone, email or `userId`). Once the edge exists
+and no block is present, the target's phone is visible through
+`ContactResponse`, the contacts list and `GET /users/{id}`; `{userId}` adds must
+therefore only be triggered from intentional QR/profile flows. The Android
+deep-link path confirms before adding. Blocking does not remove an existing
+contact row, but it hides that row's `phone` and `avatarUrl` on the contacts
+list, alias response, public profile and search in both directions until
+unblocked.
 
 ## E2EE — `/api/v1/e2ee` and `/api/v1/conversations/{id}/e2ee`
 
@@ -729,20 +759,33 @@ revokes session credentials. Before calling it, Android separately attempts
 access token is still valid. Logout proceeds even if that request fails, so the
 device may remain active on the server.
 
-Encrypted sends additionally obey: TEXT only (`E2EE_MEDIA_UNSUPPORTED`),
+Encrypted sends additionally obey: TEXT only (`E2EE_MEDIA_UNSUPPORTED`);
 `encryption` must match the conversation version — `E2EE_V1`/`e2ee1:` for v1,
 `E2EE_V2`/`e2ee2:` for v2 (`E2EE_REQUIRED` when absent in an enabled chat,
 `E2EE_NOT_ENABLED` in a plaintext chat, `VALIDATION_FAILED` for a mismatched
-prefix/scheme or any other scheme), no mentions, 1–20 envelopes
-(`E2EE_STALE_DEVICES` when a deviceId is not an active member device). The
-server validates the scheme/prefix but Ed25519 verification and sender-key
-pinning are performed by clients (see `e2ee.md`). Edits of encrypted messages return
+prefix/scheme or any other scheme); no mentions; 1–20 unique envelopes. Every
+current member must own at least one active E2EE device: a new send while any
+member has zero active devices fails with `409 E2EE_PEER_NOT_READY` before the
+row is stored, the change version is allocated, or any push is emitted. The
+envelope device set must equal the active devices of all current members
+(`E2EE_STALE_DEVICES` for a missing or extra deviceId, and at v2 every active
+device must also carry a signing key). The server validates the scheme/prefix
+but Ed25519 verification and sender-key pinning are performed by clients (see
+`e2ee.md`). An idempotent replay of an already-stored `clientMessageId` still
+returns the stored row unchanged. Edits of encrypted messages return
 `E2EE_EDIT_UNSUPPORTED`; delete/recall is unchanged. Summary and ask return
 `E2EE_AI_UNAVAILABLE` on `e2ee_enabled` conversations, and encrypted rows are
 excluded from message/archive search, summary windows, and RAG indexing.
 `InboxEntry` gains `e2eeEnabled` and `lastMessageEncrypted` (the last-message
 snippet is `null` for encrypted rows); `ReplyRefResponse` gains `encrypted`
 with `content: null` for encrypted quote targets.
+
+Reminder creation and editing are plaintext surfaces: in an `e2ee_enabled`
+conversation, `POST /conversations/{id}/reminders` and
+`PATCH /conversations/{id}/reminders/{reminderId}` return `409 E2EE_REQUIRED`.
+Existing reminders created before encryption was enabled remain listable and
+deletable (their stored plaintext titles stay visible to members, and their
+pointer-only scheduled delivery is unchanged).
 
 ## Conversations — `/api/v1/conversations`
 
@@ -765,8 +808,8 @@ uses the server-authorized message DELETE.
 | `POST /conversations/direct` | Bearer | `{phone}` **or** `{userId}` — exactly one (XOR); `phone` ≤32 chars | `201` created / `200` existing — same `ConversationResponse` either way (idempotent) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
 | `GET /conversations` | Bearer | Optional `limit?` (clamped to 1–100), stable opaque `cursor?`, `archived?`, and caller-owned `labelId?`; repeat `labelId` on each cursor page. Omit `limit`/`cursor` for the full filtered list | `200` `InboxEntry[]`, pinned conversations first, then `lastMessageSeq DESC` (no-message chats last), each with the caller's `labels: [uuid]` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
 | `GET /conversations/{conversationId}/messages` | Bearer | Query `beforeSeq?`, `afterSeq?` (mutually exclusive), `limit?` (default 30, clamped to 1–100) | `200` `MessagePageResponse` — `beforeSeq` newest-first; `afterSeq` oldest-first | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
-| `POST /conversations/{conversationId}/messages` | Bearer | `{clientMessageId, type, content?, replyToId?, attachmentIds?, mentions?, mentionAll?}` — content ≤10,000 characters; at most 10 attachment IDs and 20 mentions | `201` created / `200` dedup hit — `MessageResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `CONVERSATION_NOT_FOUND` 404 · `MESSAGE_NOT_FOUND` 404 · `FILE_NOT_FOUND` 404 |
-| `PATCH /conversations/{conversationId}/messages/{messageId}` | Bearer, message author | `{content, mentions?, mentionAll?}` — trimmed, non-blank, ≤10,000 chars; TEXT only | `200` current `MessageResponse`; unchanged content and mention state is a no-op | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_MESSAGE_AUTHOR` 403 · `MESSAGE_NOT_FOUND` 404 · `MESSAGE_DELETED` 409 · `RATE_LIMITED` 429 (30/min per user, shared with delete) |
+| `POST /conversations/{conversationId}/messages` | Bearer | `{clientMessageId, type, content?, replyToId?, attachmentIds?, mentions?, mentionAll?}` — content ≤10,000 characters; at most 10 attachment IDs and 20 mentions; E2EE sends add `encryption` and `e2eeEnvelopes` | `201` created / `200` dedup hit — `MessageResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `CONVERSATION_NOT_FOUND` 404 · `MESSAGE_NOT_FOUND` 404 · `FILE_NOT_FOUND` 404 · `E2EE_REQUIRED` 409 · `E2EE_NOT_ENABLED` 409 · `E2EE_MEDIA_UNSUPPORTED` 409 · `E2EE_PEER_NOT_READY` 409 · `E2EE_STALE_DEVICES` 409 |
+| `PATCH /conversations/{conversationId}/messages/{messageId}` | Bearer, message author | `{content, mentions?, mentionAll?}` — trimmed, non-blank, ≤10,000 chars; TEXT only | `200` current `MessageResponse`; unchanged content and mention state is a no-op | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_MESSAGE_AUTHOR` 403 · `MESSAGE_NOT_FOUND` 404 · `MESSAGE_DELETED` 409 · `E2EE_EDIT_UNSUPPORTED` 409 · `RATE_LIMITED` 429 (30/min per user, shared with delete) |
 | `DELETE /conversations/{conversationId}/messages/{messageId}` | Bearer, message author; a current group admin may moderate any group message | — | `204` (idempotent recall; author may recall through the inclusive `createdAt + recallWindow` boundary; tombstone retains seq, clears content and mentions, hides attachments, and removes reactions and pin; attachment reads return `ATTACHMENT_NOT_FOUND`) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_MESSAGE_AUTHOR` 403 · `MESSAGE_NOT_FOUND` 404 · `RECALL_WINDOW_EXPIRED` 409 · `RATE_LIMITED` 429 (30/min per user, shared with edit) |
 | `GET /conversations/{conversationId}/messages/search` | Bearer member | `q` (trimmed, 2–100 chars), optional `limit` (1–50, default 20), `beforeSeq?` | `200` `MessagePageResponse`, newest-first; literal, case- and accent-insensitive TEXT substring match | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min per user) |
 | `POST /conversations/{conversationId}/read` | Bearer | `{upToSeq}` — non-negative seq no greater than that conversation's latest; watermark is monotonic | `204` empty (also advances the delivered watermark to the same seq; broadcasts the persisted `MESSAGE_READ` watermark unless the caller has `showSeen=false`) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
@@ -845,11 +888,21 @@ into a `mentions` array. The existing per-user message send limit also covers
 `mentionAll` (30 sends per 10 seconds by default); it has no separate quota.
 `MessageResponse` always includes `mentions` (empty when absent) and
 `mentionAll` (false when absent).
-On edit, omitted `mentions` and `mentionAll` fields preserve their stored state;
-`mentions: []` clears explicit targets and `mentionAll: false` clears the group
-flag. Preserved ranges are validated against the new normalized content, so an
-edit that makes a stored range invalid must send updated mention data or fail
-with `VALIDATION_FAILED`. Deleting a message clears both forms of mention data.
+On edit, omitted `mentions` and `mentionAll` fields preserve their stored state,
+with one content-change rule: when the normalized content changes, `mentions` is
+omitted, and at least one stored mention targets a current member, the edit is
+refused with `400 VALIDATION_FAILED` (`mentions must be resent when editing
+content with member mentions`) because the stored UTF-16 offsets point into the
+old text; the client must resend complete mention ranges for the new content.
+If every stored mention targets a member who has since left, the content-only
+edit is allowed and those old mentions are stripped. A supplied `mentions`
+array replaces the stored set and is validated against the new normalized
+content; `mentions: []` clears explicit targets and `mentionAll: false` clears
+the group flag. Echoing an old mention entry (same user, offset and length) for
+a member who has since left is stripped rather than rejected, while any new or
+changed range for a non-member is `VALIDATION_FAILED`; stored departed-member
+mentions are likewise stripped whenever an edit revalidates them. Deleting a
+message clears both forms of mention data.
 History, search, delta sync and STOMP message frames expose these fields only to
 current conversation members. Archive items and AI opt-out state responses do
 not include structured mention metadata.
@@ -944,9 +997,9 @@ single backend node.
 
 `UserResponse` = `{id, phone?, displayName, bio?, avatarUrl?, deleted}`; when `deleted` is true, `phone` is omitted and clients should localize the label from the flag instead of matching `displayName` text.
 
-`ConversationResponse` = `{id, type, members: [{userId, displayName, phone?, deleted}], createdAt, aiOptOut}`.
+`ConversationResponse` = `{id, type, members: [{userId, displayName, deleted}], createdAt, aiOptOut}`.
 `LabelResponse` = `{id, name, colorId, createdAt, updatedAt}`.
-`InboxEntry` = `{id, type, title, avatarUrl, members: [{userId, displayName, phone, avatarUrl, role}], lastMessage?{seq, type, contentSnippet, senderId, createdAt, deletedAt}, unreadCount, lastReadSeq, muted, mutedUntil?, archived, pinned, pinnedAt?, labels: [uuid], aiOptOut, peerPresence?{online, lastSeenAt}}`; `unreadCount` counts live messages with `seq > lastReadSeq` created at or after the caller's admission (`conversation_members.joined_at`) and excludes soft-deleted rows; `labels` contains only the authenticated caller's label IDs and is always an array. `lastMessage` is admission-scoped too: it is omitted when the conversation-wide newest row predates the caller's admission, while the row still ranks by that activity. Null `contentSnippet` marks a deleted last message. `muted`/`archived`/`pinned` are the **caller's own** per-member flags and are always present; `mutedUntil` is the caller's mute expiry (ISO-8601 UTC) and is omitted when the mute is forever or the conversation is not muted; `pinnedAt` is the start of the caller's current pin (ISO-8601 UTC) and is omitted when the conversation is not pinned. Null optional values may be omitted.
+`InboxEntry` = `{id, type, title, avatarUrl, members: [{userId, displayName, avatarUrl, role}], lastMessage?{seq, type, contentSnippet, senderId, createdAt, deletedAt}, unreadCount, lastReadSeq, muted, mutedUntil?, archived, pinned, pinnedAt?, labels: [uuid], aiOptOut, peerPresence?{online, lastSeenAt}}`; `unreadCount` counts live messages with `seq > lastReadSeq` created at or after the caller's admission (`conversation_members.joined_at`) and excludes soft-deleted rows; `labels` contains only the authenticated caller's label IDs and is always an array. `lastMessage` is admission-scoped too: it is omitted when the conversation-wide newest row predates the caller's admission, while the row still ranks by that activity. Null `contentSnippet` marks a deleted last message. `muted`/`archived`/`pinned` are the **caller's own** per-member flags and are always present; `mutedUntil` is the caller's mute expiry (ISO-8601 UTC) and is omitted when the mute is forever or the conversation is not muted; `pinnedAt` is the start of the caller's current pin (ISO-8601 UTC) and is omitted when the conversation is not pinned. Null optional values may be omitted. Conversation member objects in `ConversationResponse`, `InboxEntry` and `CONVERSATION_UPDATED` (`ConversationUpdatePayload.members`: `{userId, displayName, avatarUrl, role, joinedAt}`) never include `phone`.
 `aiOptOut` is the caller's own per-conversation AI opt-out state; another member's choice is never included. The same state is available directly from `GET /conversations/{id}/ai-opt-out`.
 `MessagePageResponse` = `{items: MessageResponse[], nextBeforeSeq, hasMore}`; echo `nextBeforeSeq` as `beforeSeq` for the next older page only for `beforeSeq` history/search paging. `afterSeq` pages are oldest-first and set `nextBeforeSeq` to null.
 `MessageResponse` = `{id, conversationId, seq, senderId, senderDisplayName, type, content, clientMessageId, replyToId, replyTo?, reactions[], attachments[], mentions[], mentionAll, createdAt, editedAt, deletedAt}` (`reactions`, `attachments` and `mentions` are always arrays — empty when unused — and `mentionAll` is false when unused; optional null fields are omitted; deleted `content` is explicit `null`).
@@ -1144,7 +1197,7 @@ every build. The token is 43 URL-safe base64 characters (256 bits of entropy).
 | `POST /invite-links/{token}/join` | Bearer | — | `200` `{status:"JOINED"\|"ALREADY_MEMBER", conversationId}` or `201` `{status:"PENDING", conversationId, requestId}` | `VALIDATION_FAILED` 400 (e.g. member cap) · `UNAUTHORIZED` 401 · `FORBIDDEN` 403 (banned/removed user or rejected request) · `NOT_FOUND` 404 (uniform 404) · `RATE_LIMITED` 429 |
 | `GET /conversations/{conversationId}/join-requests` | Bearer ADMIN | Optional `?status=PENDING\|APPROVED\|REJECTED` · optional `?limit=` (1–100, default 100; results ordered newest first) | `200` `JoinRequestResponse[]` (at most `limit` rows) | `VALIDATION_FAILED` 400 (`limit` &lt; 1) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `CONVERSATION_NOT_FOUND` 404 |
 | `GET /conversations/{conversationId}/join-requests/me` | Bearer | — | `200` `JoinRequestResponse` (caller's own latest request) | `UNAUTHORIZED` 401 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 · `CONVERSATION_NOT_FOUND` 404 |
-| `POST /conversations/{conversationId}/join-requests/{requestId}/approve` | Bearer ADMIN | — | `200` `JoinRequestResponse` (adds member, posts SYSTEM message, updates `status="APPROVED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. member cap or already rejected) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 (inactive/expired/used-up invite link) · `RATE_LIMITED` 429 (shared 30/min conversation-membership bucket) |
+| `POST /conversations/{conversationId}/join-requests/{requestId}/approve` | Bearer ADMIN | — | `200` `JoinRequestResponse` (adds member, posts SYSTEM message, updates `status="APPROVED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. member cap or already rejected) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 (used-up invite link with no valid replacement link) · `RATE_LIMITED` 429 (shared 30/min conversation-membership bucket) |
 | `POST /conversations/{conversationId}/join-requests/{requestId}/reject` | Bearer ADMIN | — | `200` `JoinRequestResponse` (`status="REJECTED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. already approved) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 · `RATE_LIMITED` 429 (shared 30/min conversation-membership bucket) |
 
 `InviteLinkResponse` = `{id, conversationId, token, requiresApproval, expiresAt?, maxUses?, useCount, createdAt}`.
@@ -1165,6 +1218,8 @@ a new `PENDING` request (`201`) from an existing one (`200`).
 - **Safe Preview:** `GET /invite-links/{token}` returns only `conversationId`, `title`, `avatarUrl`, `memberCount`, `requiresApproval`, and `isMember`. Member rosters are never exposed.
 - **Banned/Removed Users:** If a member was removed by an admin (`MEMBER_REMOVED`), they are recorded in `group_invite_bans` and cannot rejoin via the same invite link (`403 FORBIDDEN`) unless an admin explicitly re-invites them (`POST /conversations/{id}/members`).
 - **Member Cap & Concurrency:** Groups enforce a maximum member capacity (`nexachat.group.max-members`, default 100). Joins and approvals serialize on the conversation row with `SELECT ... FOR UPDATE` so racing joiners cannot exceed the cap. Exceeding the cap returns `400 VALIDATION_FAILED` with `details.limit`.
+- **Concurrent link changes.** If revocation, rotation or expiry wins while an approval waits for the review locks, that approval returns `404 NOT_FOUND`. No membership or use is added. The request stays pending for a fresh admin decision.
+- **Pending Approvals Across Link Life:** A `PENDING` request stays approvable if its invite link is rotated, revoked, or expires while it waits: the approval is still counted against that link's `maxUses`. When the original link is already used up, the approval is charged to the group's current valid link instead — so rotating/creating a new link lets the admin admit the remaining pending requests — and with no valid replacement link the approval returns `404 NOT_FOUND` ("Invite link is used up; create a new invite link to approve pending requests") while the request stays `PENDING`. `maxUses` is never waived.
 - **Rate Limiting:** Link preview and join actions are rate limited per user (default 60 resolves/min, 20 joins/min) and per client IP bucket to prevent token brute-forcing (`429 RATE_LIMITED`).
 - **Idempotency:** Repeated join requests while already a member return `200 ALREADY_MEMBER`; repeated join requests while approval is pending return `200 PENDING` with the existing request ID without duplicating rows. Repeated approval or rejection by admin is an idempotent 200 no-op.
 
@@ -1179,10 +1234,10 @@ reminder.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /conversations/{conversationId}/reminders` | Bearer member | — | `200` `ReminderResponse[]`, `remindAt` ascending (future active rows only) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
-| `POST /conversations/{conversationId}/reminders` | Bearer member | `{title, remindAt, repeat?}` — title trimmed 1–200 chars; `remindAt` future and ≤365 days ahead; `repeat` `NONE\|DAILY\|WEEKLY\|MONTHLY` (default `NONE`); optional `Idempotency-Key` (UUID) | `201` created / `200` idempotent replay — `ReminderResponse` | `VALIDATION_FAILED` 400 (including the 50-active ceiling) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `IDEMPOTENCY_KEY_REUSED` 409 · `RATE_LIMITED` 429 (30/min per user) |
-| `PATCH /conversations/{conversationId}/reminders/{reminderId}` | Bearer; creator or GROUP admin | `{title?, remindAt?, repeat?}` — at least one field; each supplied field follows the create rules | `200` `ReminderResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 (GROUP) · `FORBIDDEN` 403 (DIRECT) · `CONVERSATION_NOT_FOUND` 404 · `NOT_FOUND` 404 |
-| `DELETE /conversations/{conversationId}/reminders/{reminderId}` | Bearer; creator or GROUP admin | — | `204` empty | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 (GROUP) · `FORBIDDEN` 403 (DIRECT) · `CONVERSATION_NOT_FOUND` 404 · `NOT_FOUND` 404 |
+| `GET /conversations/{conversationId}/reminders` | Bearer member | — | `200` `ReminderResponse[]`, `remindAt` ascending (future active rows only); existing rows stay listable when the conversation is `e2ee_enabled` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
+| `POST /conversations/{conversationId}/reminders` | Bearer member | `{title, remindAt, repeat?}` — title trimmed 1–200 chars; `remindAt` future and ≤365 days ahead; `repeat` `NONE\|DAILY\|WEEKLY\|MONTHLY` (default `NONE`); optional `Idempotency-Key` (UUID) | `201` created / `200` idempotent replay — `ReminderResponse` | `VALIDATION_FAILED` 400 (including the 50-active ceiling) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_REQUIRED` 409 (conversation is `e2ee_enabled`) · `IDEMPOTENCY_KEY_REUSED` 409 · `RATE_LIMITED` 429 (30/min per user) |
+| `PATCH /conversations/{conversationId}/reminders/{reminderId}` | Bearer; creator or GROUP admin | `{title?, remindAt?, repeat?}` — at least one field; each supplied field follows the create rules | `200` `ReminderResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 (GROUP) · `FORBIDDEN` 403 (DIRECT) · `CONVERSATION_NOT_FOUND` 404 · `NOT_FOUND` 404 · `E2EE_REQUIRED` 409 (conversation is `e2ee_enabled`) |
+| `DELETE /conversations/{conversationId}/reminders/{reminderId}` | Bearer; creator or GROUP admin | — | `204` empty; also allowed for existing rows when the conversation is `e2ee_enabled` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 (GROUP) · `FORBIDDEN` 403 (DIRECT) · `CONVERSATION_NOT_FOUND` 404 · `NOT_FOUND` 404 |
 
 `ReminderResponse`:
 
@@ -1214,6 +1269,11 @@ reminder.
 - An unknown conversation is `404 CONVERSATION_NOT_FOUND`; a non-member is
   `403 NOT_MEMBER` on every verb. A missing, deleted, or already-fired
   reminder id is `404 NOT_FOUND`.
+- Reminder titles are plaintext. In an `e2ee_enabled` conversation, `POST` and
+  `PATCH` are refused with `409 E2EE_REQUIRED` (new plaintext reminders and
+  edits are not stored); `GET` and `DELETE` stay available for rows created
+  before encryption was enabled. Those older rows keep their plaintext titles
+  visible to members and keep their pointer-only scheduled delivery.
 - `POST` accepts an optional `Idempotency-Key` (UUID, 24-hour cache). The first
   request returns `201`; a replay of the same endpoint and payload returns
   `200` with the original reminder without creating a second row. Reusing the
@@ -1250,38 +1310,62 @@ pointer (shared tokens de-duplicated), online or not.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` `{description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (also for a non-GROUP target) |
-| `PATCH /conversations/{conversationId}/group-info` | Current group member; ADMIN for `description` | `{description?, savePhotos?}` — at least one; `description` ≤512 chars after trim, no NUL; `savePhotos` is `DEFAULT`, `ALWAYS` or `NEVER` | `200` same overview as GET | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (also for a non-GROUP target) · `NOT_ADMIN` 403 (non-admin changes `description`) |
-| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` boolean | `200` `{sessionId, peers, iceServers}`. `peers` are the visible active peers `{sessionId, displayName, video}`, excluding the caller, deleted users and either-direction blocks. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_STATE_INVALID` 409 (caller already in a direct or group call, the room already holds six active sessions, or the visible-peer count differs from the active-session count — for example when a blocked member holds a seat) |
-| `POST /conversations/{conversationId}/group-call/poll` | Current group member, own session | `{sessionId, after?}` — `after` is ≥0 and defaults to 0 when omitted | `200` `{peers, signals}`. Refreshes the caller's 25-second lease, deletes the caller's signals with `seq <= after`, and returns the visible `peers` plus up to 64 unexpired signals with `seq > after` (`{seq, from, payload}`; `from` is the sending session id). Signals whose sender is not in `peers` are dropped after the 64-row cap and their slots are not refilled. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (missing, expired, foreign or other-user session) |
-| `POST /conversations/{conversationId}/group-call/signal` | Current group member; caller and recipient sessions active in this room; neither user blocks the other | `{sessionId, to, payload}` — `sessionId` is the caller's session, `to` the recipient's session; `payload` is 1–65,536 characters, non-blank and contains no NUL | `204` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (invalid, expired, foreign, blocked or non-peer session) · `RATE_LIMITED` 429 (recipient mailbox already holds 128 unexpired signals or would exceed 1 MiB / 1,048,576 UTF-8 payload bytes) |
-| `POST /conversations/{conversationId}/group-call/leave` | Current group member | `{sessionId}` | `204`. Deletes only the caller's own session; a repeat or unknown session is still `204`. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 |
+| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` `{description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) |
+| `PATCH /conversations/{conversationId}/group-info` | Current group member; ADMIN for `description` | `{description?, savePhotos?}` — at least one; `description` ≤512 chars after trim, no NUL; `savePhotos` is `DEFAULT`, `ALWAYS` or `NEVER` | `200` same overview as GET | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) · `NOT_ADMIN` 403 (non-admin changes `description`) |
+| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` boolean | `200` `{sessionId, peers, iceServers}`. `peers` are the visible active peers `{sessionId, displayName, video}`, excluding the caller, deleted users and either-direction blocks. Joining is idempotent: a retry while the caller already holds the session in this room returns the same `sessionId` and peers with a renewed lease. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_STATE_INVALID` 409 (caller already in a direct call or holds a group-call lease in another room, or the room already holds six active sessions — blocked members' seats still count) · `RATE_LIMITED` 429 (`join` budget; `details.retryAfterSeconds` + `Retry-After`) |
+| `POST /conversations/{conversationId}/group-call/poll` | Current group member, own session | `{sessionId, after?}` — `after` is ≥0 and defaults to 0 when omitted | `200` `{peers, signals}`. Refreshes the caller's 25-second lease, deletes the caller's signals with `seq <= after`, and returns the visible `peers` plus up to 64 unexpired signals with `seq > after` (`{seq, from, payload}`; `from` is the sending session id). Signals from expired, removed, deleted or blocked senders are filtered in SQL before the 64-row `LIMIT`, so dead senders cannot hide live ones. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (missing, expired, foreign or other-user session) · `RATE_LIMITED` 429 (`poll` budget; `details.retryAfterSeconds` + `Retry-After`) |
+| `POST /conversations/{conversationId}/group-call/signal` | Current group member; caller and recipient sessions active in this room; neither user blocks the other | `{sessionId, to, payload}` — `sessionId` is the caller's session, `to` the recipient's session; `payload` is 1–65,536 characters, non-blank and contains no NUL | `204` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (invalid, expired, foreign, blocked or non-peer session) · `RATE_LIMITED` 429 with `details.retryAfterSeconds` and `Retry-After` (per-user or per-pair signal budget, or the recipient mailbox already holds 128 unexpired signals, would exceed 1 MiB / 1,048,576 UTF-8 payload bytes in total, or would exceed this sender's 32-message / 256 KiB share) |
+| `POST /conversations/{conversationId}/group-call/leave` | Current group member | `{sessionId}` | `204`. Deletes only the caller's own session; a repeat or unknown session is still `204`. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `RATE_LIMITED` 429 (`leave` budget; `details.retryAfterSeconds` + `Retry-After`) |
 
 Descriptions allow 512 characters and are trimmed. Photo settings `DEFAULT`,
-`ALWAYS` and `NEVER` are private to the member. `mediaCount` includes eligible
-files and images, `starredCount` and `scheduledCount` are scoped to the caller,
-and `callParticipants` counts the unexpired group-call sessions in the group
-that are visible to the caller (blocked pairs excluded, caller included when
-present). Missing membership, or a non-GROUP target, returns `403 NOT_MEMBER`.
+`ALWAYS` and `NEVER` are private to the member. `mediaCount` counts eligible
+`image/*` and `video/*` attachments only, matching the archive `type=MEDIA`
+view; `FILE` and `AUDIO` attachments live in the archive Files tab instead.
+`starredCount` and `scheduledCount` are scoped to the caller, and
+`callParticipants` counts the unexpired group-call sessions in the group that
+are visible to the caller (blocked pairs excluded, caller included when
+present). Missing membership, or an unknown conversation, returns
+`403 NOT_MEMBER`; a member reading or patching `group-info` on a DIRECT
+conversation gets `400 NOT_A_GROUP`.
 
 Group calls are ephemeral WebRTC signaling only. `join` acquires one 25-second
-lease per account (a user can hold a lease in only one room at a time, and a
-second `join` answers `409 CALL_STATE_INVALID`); `poll` renews it, while
-`signal` and `group-info` never do. Rooms admit six active sessions in total, so
-a caller sees at most five visible peers. Signals expire 30 seconds after
-insert and are also acknowledged explicitly by `poll` (`after`); `leave` deletes
-the caller's session and cascades the signals it sent or received. Expired
-sessions and signals are invisible immediately and are swept by a scheduled
-cleanup (default every 30 seconds). Removing a member deletes their session
-through the membership foreign key.
+lease per account (a user can hold a lease in only one room at a time); `poll`
+renews it, while `signal` and `group-info` never do. Joining is idempotent:
+retrying while the caller already holds an active session in the same room
+returns that same `sessionId` and peers (`200`) with a renewed lease, so a lost
+response never strands a client without a session; a lease held in another room
+is still `409 CALL_STATE_INVALID`. Rooms admit six active sessions in total, so
+a caller sees at most five visible peers. A blocked member holding a seat still
+counts toward the six; only a genuinely full room returns 409 (blocked peers no
+longer hide a free seat). Signals expire 30 seconds after insert and are also
+acknowledged explicitly by `poll` (`after`); `leave` deletes the caller's
+session and cascades the signals it sent or received. Expired sessions and
+signals are invisible immediately and are swept by a scheduled cleanup (default
+every 30 seconds). Removing a member deletes their session through the
+membership foreign key.
+
+Direct calls and group calls are mutually exclusive. A user holding a group-call
+lease cannot send a direct `INVITE` (`409 CALL_STATE_INVALID`) or `ACCEPT` one
+(`409 CALL_STATE_INVALID`, leaving the ringing call to time out); a direct
+`INVITE` to a group-call participant ends as `ENDED(BUSY)` with a `CALL_BUSY`
+event, the same as a callee busy on another direct call. A user in a direct call
+(ringing or active) still cannot join a group call (`409`).
 
 There is no server-side ringing or invite event, no host controls (server-side
 mute, kick, raise hand, or room ownership), no recording, and no group-call
 history endpoint; clients discover participants by polling and through
-`group-info.callParticipants`. The `signal` payload cap is 65,536 characters,
-and each recipient mailbox holds at most 128 unexpired messages and 1 MiB of
-UTF-8 payload bytes; exceeding either answers `429 RATE_LIMITED` without a
-`retryAfterSeconds` or `Retry-After` hint.
+`group-info.callParticipants`. The `signal` payload cap is 65,536 characters.
+
+Group-call endpoints are rate limited per user per minute: `join` 10, `poll`
+120, `signal` 60, `leave` 60; `signal` additionally has a 20/min budget per
+sender→recipient pair. A recipient mailbox holds at most 128 unexpired messages
+/ 1 MiB of UTF-8 payload bytes, and one sender may occupy at most 32 messages /
+256 KiB of it, so a single member cannot fill a peer's mailbox. Rate-limit and
+mailbox-full refusals are `429 RATE_LIMITED` with `details.retryAfterSeconds`
+and `Retry-After`; a mailbox-full hint is the time until the next queued signal
+expires. `poll` filters signals from expired, removed, deleted or blocked
+senders in SQL before the 64-signal `LIMIT`, so dead senders cannot hide live
+signals.
 
 ## Scheduled messages — `/api/v1/conversations/{id}/scheduled-messages`
 
@@ -1475,7 +1559,7 @@ to all five mutating endpoints (see [Idempotency and retries](#idempotency-and-r
 | `DELETE /messages/{id}/star` | Bearer | — | `204` empty — idempotent | `UNAUTHORIZED` 401 |
 | `GET /messages/starred` | Bearer | optional `conversationId` filters before pagination, `?limit=` (≤100, default 50), `?cursor=` | `200` `StarredPageResponse {items: StarredMessageView[], nextCursor}` newest star first | `VALIDATION_FAILED` 400 (bad cursor) · `UNAUTHORIZED` 401 |
 
-`BlockedUserView` = `{userId, displayName, phone, avatarUrl, blockedAt}`.
+`BlockedUserView` = `{userId, displayName, avatarUrl, blockedAt}` (never includes `phone`).
 `ReportResponse` = `{id, targetType, targetId, reason, details, messageSnapshot, status, createdAt}`; `status` ∈ `OPEN | REVIEWED | DISMISSED`.
 A `NOTE` report requires a live Note the reporter can currently see and belongs
 to another account. Send the `reportVersion` UUID from that visible Note as
@@ -1485,7 +1569,7 @@ captures its text, author and revision for staff and deduplicates per revision.
 reporter's own report history. See [24-hour Notes](notes.md).
 `StarredMessageView` = `{starredAt, message: MessageResponse}`.
 
-Blocking is directed and invisible to the blocked side: nothing notifies them, and enforcement reads the `user_blocks` edges at each fan-out point — direct sends from a blocked user are accepted but stored `peer_suppressed` (the row never reaches the peer, never advances the shared inbox pointer, and unblocking does not retro-deliver it), calls refuse either direction, group creation/member adds/invite joins skip or refuse silently, presence and typing hide in both directions, push fan-out drops members who blocked the sender, and avatars are nulled on contact/inbox/member surfaces. A `MESSAGE` report on a peer-suppressed row is `MESSAGE_NOT_FOUND` to anyone but its sender. For a plaintext message the server copies ≤500 chars of content as the evidence snapshot and ignores `messageSnapshot`; for an E2EE message the reporter's `messageSnapshot` is stored and flagged reporter-provided. Stars are per-user (unlike pins) and re-check membership at both write and read time — leaving a conversation hides its starred rows without deleting the stars.
+Blocking is directed and invisible to the blocked side: nothing notifies them, and enforcement reads the `user_blocks` edges at each fan-out point — direct sends from a blocked user are accepted but stored `peer_suppressed` (the row never reaches the peer, never advances the shared inbox pointer, and unblocking does not retro-deliver it), calls refuse either direction, group creation/member adds/invite joins skip or refuse silently, presence and typing hide in both directions, push fan-out drops members who blocked the sender, and avatars are nulled on contact/inbox/member surfaces. A block edge also hides `phone` and `avatarUrl` on contacts, public profile and search, closes add-contact (typed `BLOCKED` for the caller's own block; uniform `USER_NOT_FOUND` for the other side), and the blocked list omits `phone`; conversation member payloads never carry a phone number at all. A `MESSAGE` report on a peer-suppressed row is `MESSAGE_NOT_FOUND` to anyone but its sender. For a plaintext message the server copies ≤500 chars of content as the evidence snapshot and ignores `messageSnapshot`; for an E2EE message the reporter's `messageSnapshot` is stored and flagged reporter-provided. Stars are per-user (unlike pins) and re-check membership at both write and read time — leaving a conversation hides its starred rows without deleting the stars.
 
 ## Files — `/api/v1/files`
 
@@ -1894,8 +1978,8 @@ senders who opted out of AI in that conversation.
 | `GET /api/v1/admin/users/{userId}` | staff | — | `200` user detail + counters | 401/403 · `USER_NOT_FOUND` 404 |
 | `POST /api/v1/admin/users/{userId}/messages` | ADMIN | `{purpose, before?}` | `200` metadata only, up to 25 sent messages newest first and `hasMore`. Use the last `seq` string as the exclusive cursor. | 400 · 401/403 · 429 |
 | `POST /api/v1/admin/users/{userId}/messages/{messageId}/reveal` | ADMIN | `{purpose, reason}` | `200` single eligible text `{content, expiresAt?}` after audit | 400 · 401/403 · 429 |
-| `POST /api/v1/admin/users/{userId}/login-history` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with event ID, time, method, registration flag and nullable IP | 400 · 401/403 · 429 |
-| `POST /api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with other accounts sharing that event's IP, counts and first/last activity | 400 · 401/403 · 429 |
+| `POST /api/v1/admin/users/{userId}/login-history` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with event ID, time, method, registration flag and nullable IP | 400 · 401/403 · 429 (`RATE_LIMITED` with `details.retryAfterSeconds` and `Retry-After`) |
+| `POST /api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with other accounts sharing that event's IP, counts and first/last activity | 400 · 401/403 · 429 (`RATE_LIMITED` with `details.retryAfterSeconds` and `Retry-After`) |
 | `POST /api/v1/admin/users/{userId}/suspend` | staff | `{reason}` | `204` empty; revokes sessions | 401/403 · 404 · `FORBIDDEN` 403 (self or higher role) · `LAST_ADMIN` 409 |
 | `POST /api/v1/admin/users/{userId}/unsuspend` | staff | `{reason}` | `204` empty | 401/403 · 404 |
 | `POST /api/v1/admin/users/{userId}/revoke-sessions` | staff | `{reason}` | `204` empty; stamps token cutoff | 401/403 · 404 |
@@ -2017,7 +2101,7 @@ keyset-paginate newest first.
 | `PATCH /api/v1/feed/posts/{postId}` | Bearer author | `{body}` — non-blank, ≤1000 chars | `200` `PostResponse` (with `editedAt`) | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
 | `DELETE /api/v1/feed/posts/{postId}` | Bearer author | — | `204` empty | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 |
 | `GET /api/v1/feed/authors/{authorId}` | Bearer | — | `200` `AuthorProfileResponse` `{userId, displayName, avatarUrl, bio, postCount, followerCount, followingCount, following, followedBy, friendshipStatus}` | `USER_NOT_FOUND` 404 (missing, deleted, or blocked in either direction) |
-| `PUT /api/v1/feed/authors/{authorId}/follow` | Bearer | — | `200` `FollowStatusResponse` `{following, followerCount, followingCount}` (idempotent; creates `USER_FOLLOWED` activity notification once) | `VALIDATION_FAILED` 400 (self-follow) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min) |
+| `PUT /api/v1/feed/authors/{authorId}/follow` | Bearer | — | `200` `FollowStatusResponse` `{following, followerCount, followingCount}` (idempotent; a new follow records `USER_FOLLOWED` subject to the 10-minute per-pair notification cooldown described under [Activity Center](#activity-center--link-previews)) | `VALIDATION_FAILED` 400 (self-follow) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min) |
 | `DELETE /api/v1/feed/authors/{authorId}/follow` | Bearer | — | `200` `FollowStatusResponse` `{following, followerCount, followingCount}` (idempotent) | `VALIDATION_FAILED` 400 (self-unfollow) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min) |
 | `GET /api/v1/feed/authors/{authorId}/followers` | Bearer | `?limit=` `?cursor=` | `200` `FollowListResponse` `{items, nextCursor}` (block-aware keyset page of visible followers) | `USER_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
 | `GET /api/v1/feed/authors/{authorId}/following` | Bearer | `?limit=` `?cursor=` | `200` `FollowListResponse` `{items, nextCursor}` (block-aware keyset page of visible accounts followed by `authorId`) | `USER_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
@@ -2213,7 +2297,72 @@ Both authenticated aliases use the same [Notes policy and payloads](notes.md).
 
 | Android route | Web Social route | Auth & Behavior |
 |---|---|---|
-| `GET /api/v1/activity` | `GET /api/social/v1/activity` | Bearer keyset page of social activity notifications (`POST_REACTION`, `POST_COMMENT`, `NOTE_REPLY`, `CONTACT_ADDED`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED`, `USER_FOLLOWED`) |
-| `GET /api/v1/activity/unread-count` | `GET /api/social/v1/activity/unread-count` | Bearer `{count}` unread social notifications |
-| `POST /api/v1/activity/read` | `POST /api/social/v1/activity/read` | Bearer `{ids?}` marks specified or all notifications read, returns updated `{count}` |
+| `GET /api/v1/activity` | `GET /api/social/v1/activity` | Bearer keyset page of social activity notifications. Query `limit?` (default 30, clamped 1–50) and opaque `cursor?`; `200` `{items, nextCursor, unreadCount}`, newest first. Each item is `{id, kind, actorId, actorName, actorAvatarUrl?, targetId, secondaryId?, snippet?, read, createdAt}` and `kind` is `POST_REACTION`, `POST_COMMENT`, `NOTE_REPLY`, `CONTACT_ADDED`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED` or `USER_FOLLOWED`. Stale targets and invisible actors are filtered from both `items` and `unreadCount`; an invalid cursor is `400 VALIDATION_FAILED`. Responses are `Cache-Control: no-store`. |
+| `GET /api/v1/activity/unread-count` | `GET /api/social/v1/activity/unread-count` | Bearer `{count}` unread social notifications, using the same visibility filters as the list. |
+| `POST /api/v1/activity/read` | `POST /api/social/v1/activity/read` | Bearer `{ids?}` (≤200 UUIDs) marks the specified notifications read, or all unread notifications when `ids` is absent/empty, and returns the updated `{count}`. |
 | `POST /api/v1/links/preview` | — | Bearer SSRF-safe OpenGraph metadata unfurl (`{url}` → `{url, title, description, siteName, imageUrl}`) |
+
+### Activity coalescing and stale-target cleanup (V74)
+
+V74 preserves all earlier IDs, timestamps and read states. Only the newest
+reaction or follow for each key participates in the upserts described below.
+Older rows remain subject to the same visibility and removal rules.
+
+`POST_REACTION`, `USER_FOLLOWED` and `NOTE_REPLY` are coalesced; `POST_COMMENT`,
+`CONTACT_ADDED`, `FRIEND_REQUEST` and `FRIEND_ACCEPTED` are inserted per event.
+Self-actions and either-direction blocked pairs are not recorded.
+
+- `POST_REACTION` — one row per `(recipient = post author, actor, target = post)`.
+  The snippet always follows the latest emoji. The row's `createdAt` and unread
+  state refresh, and a new event/push is published, only when the existing row
+  is at least **5 minutes** old; inside that window the snippet updates in place
+  and the row keeps its `createdAt` and read state. Removing the reaction
+  deletes the row, so a later re-add starts a fresh row (and push).
+- `USER_FOLLOWED` — one row per follower/followee pair (`targetId` is the
+  follower). It refreshes and pushes at most once per **10 minutes**.
+  Unfollowing or blocking deletes the row; follow → unfollow → follow is
+  additionally gated per pair by a 10-minute
+  `feed:follow:notify:<follower>:<followee>` budget, so the follow edge still
+  succeeds while the notification is suppressed inside the window.
+- `NOTE_REPLY` — one row per `(recipient = note author, actor, target =
+  conversation, secondaryId = note id)`. The snippet is the latest reply
+  (whitespace-collapsed, ≤140 characters, UTF-16-safe ellipsis). A reply is
+  recorded only when the message is newly created; an idempotent
+  `clientMessageId` replay records nothing. It refreshes and pushes at most once
+  per **5 minutes**.
+
+The coalescing upserts keep the existing row `id`; `ActivityCreatedEvent` (and
+the opt-in, pointer-only `SOCIAL_ACTIVITY` FCM push) reuses that id and is
+emitted only for an insert or a post-cooldown refresh. A refresh moves
+`createdAt` to now, clears `read`, and moves the row to the top of the keyset
+order.
+
+Cleanup is both eager and defensive:
+
+- Removing the matching reaction deletes its `POST_REACTION` row; deleting or
+  hiding a post deletes its `POST_REACTION` and `POST_COMMENT` rows; deleting or
+  hiding a comment deletes its `POST_COMMENT` row. Unhiding does not recreate a
+  removed notification.
+- Deleting or moderation-hiding a note deletes its `NOTE_REPLY` rows; the notes
+  expiry job removes reply activity for expired or hidden notes before purging
+  them. `unreadCount` and list queries also apply the target predicate below, so
+  stale rows are invisible even before a cleanup run.
+- Unfollowing or blocking removes `USER_FOLLOWED` rows (blocking removes both
+  directions); closing a friend request removes its `FRIEND_REQUEST` row;
+  account deletion removes activity rows where the account is recipient or
+  actor.
+
+`GET /activity` and `GET /activity/unread-count` only count rows whose actor is
+not deleted or suspended and has no block with the recipient, and whose target
+is still live: the post for `POST_REACTION`; the post and comment for
+`POST_COMMENT`; a non-expired, non-hidden note authored by the recipient for
+`NOTE_REPLY`; an existing follow edge for `USER_FOLLOWED`. `CONTACT_ADDED`,
+`FRIEND_REQUEST` and `FRIEND_ACCEPTED` have no target predicate.
+
+**Legacy note replies** stored a message ID in `secondary_id`. V74 preserves
+these records and marks them as superseded. They are excluded from `items`,
+`unreadCount`, note cleanup and per-note upserts even if a message ID
+happens to equal a note ID.
+
+Regression coverage: `ActivityAndNotesMediaIT`, `FollowServiceTest`,
+`NotesFlowIT`, `ActivityServiceTest`.

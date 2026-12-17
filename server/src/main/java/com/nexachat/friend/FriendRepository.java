@@ -143,6 +143,49 @@ public class FriendRepository {
                 """, pair(sender, recipient)) == 1;
     }
 
+    /**
+     * True when a request in this direction exists and is already closed. Combined
+     * with {@link #close}, this makes decline/cancel retry-safe: the first call closes
+     * the pending row, a replay observes the closed row and answers 204 instead of 404.
+     */
+    boolean closed(UUID sender, UUID recipient) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM friend_requests
+                WHERE sender_id = :me AND recipient_id = :peer AND closed_at IS NOT NULL)
+                """, pair(sender, recipient), Boolean.class));
+    }
+
+    /** Seconds until the 24-hour cooldown after a closed request allows a new send. */
+    long cooldownRetryAfterSeconds(UUID me, UUID peer) {
+        Long seconds = jdbc.query("""
+                SELECT GREATEST(1, CEIL(EXTRACT(EPOCH FROM (closed_at + interval '24 hours' - now()))))::bigint
+                FROM friend_requests
+                WHERE ((sender_id = :me AND recipient_id = :peer) OR (sender_id = :peer AND recipient_id = :me))
+                  AND closed_at IS NOT NULL AND closed_at > now() - interval '24 hours'
+                ORDER BY closed_at DESC LIMIT 1
+                """, pair(me, peer), rs -> rs.next() ? rs.getLong(1) : 1L);
+        return seconds == null ? 1L : Math.max(1L, seconds);
+    }
+
+    /**
+     * Seconds until the next send slot. The rolling 24-hour quota (20/day) frees up
+     * when the oldest counted request leaves the window. The 100-outstanding cap frees
+     * up only when a peer or the sender closes one, so the full day is returned as a
+     * conservative hint for that case.
+     */
+    long capacityRetryAfterSeconds(UUID me) {
+        Boolean outstandingFull = jdbc.queryForObject("""
+                SELECT count(*) FILTER (WHERE closed_at IS NULL) >= 100
+                FROM friend_requests WHERE sender_id = :me
+                """, Map.of("me", me), Boolean.class);
+        if (Boolean.TRUE.equals(outstandingFull)) return 86_400L;
+        Long seconds = jdbc.query("""
+                SELECT GREATEST(1, CEIL(EXTRACT(EPOCH FROM (min(created_at) + interval '24 hours' - now()))))::bigint
+                FROM friend_requests WHERE sender_id = :me AND created_at > now() - interval '24 hours'
+                """, Map.of("me", me), rs -> rs.next() ? rs.getLong(1) : 1L);
+        return seconds == null ? 1L : Math.max(1L, seconds);
+    }
+
     void connect(UUID me, UUID peer) {
         jdbc.update("""
                 INSERT INTO contacts (owner_id, contact_user_id) VALUES (:me, :peer), (:peer, :me)

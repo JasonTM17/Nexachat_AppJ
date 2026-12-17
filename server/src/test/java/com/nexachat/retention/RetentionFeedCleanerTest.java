@@ -5,10 +5,15 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -115,6 +120,70 @@ class RetentionFeedCleanerTest {
         RetentionJobRunner.JobRunResult result = cleaner.run(true);
 
         assertThat(result.rowsAffected()).isEqualTo(1);
+    }
+
+    @Test
+    void skippedPostDeleteRollsBackChildCommentDeletionWhenPostIsUnhidden() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        StorageService storage = mock(StorageService.class);
+        RetentionProperties props = new RetentionProperties();
+        props.setEnabled(true);
+        props.setDryRun(false);
+        props.setBatchSize(50);
+        UUID postId = UUID.randomUUID();
+
+        when(jdbc.queryForObject(contains("DELETE FROM public_comments"), eq(Integer.class),
+                any(OffsetDateTime.class), any(OffsetDateTime.class), anyInt()))
+                .thenReturn(0);
+        when(jdbc.query(contains("FROM public_posts p"), any(RowMapper.class),
+                any(OffsetDateTime.class), any(OffsetDateTime.class), anyInt()))
+                .thenReturn(List.of(newPostRow(postId, null)));
+        when(jdbc.query(contains("FROM public_post_images"), any(RowMapper.class), eq(postId)))
+                .thenReturn(List.of());
+        when(jdbc.update(contains("DELETE FROM public_comments"), eq(postId),
+                any(OffsetDateTime.class), any(OffsetDateTime.class)))
+                .thenReturn(3);
+        // Simulates the post being unhidden between the two statements: the
+        // guarded post delete no longer matches its predicate.
+        when(jdbc.update(contains("DELETE FROM public_posts"), eq(postId),
+                any(OffsetDateTime.class), any(OffsetDateTime.class)))
+                .thenReturn(0);
+        when(jdbc.query(argThat((String sql) -> sql != null
+                        && sql.contains("FROM public_images i")
+                        && sql.contains("public_post_images")),
+                any(RowMapper.class), any(OffsetDateTime.class), anyInt()))
+                .thenReturn(List.of());
+
+        AtomicBoolean rolledBack = new AtomicBoolean();
+        AbstractPlatformTransactionManager transactionManager = new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+                rolledBack.set(true);
+            }
+        };
+        RetentionFeedCleaner cleaner = new RetentionFeedCleaner(jdbc, storage, props);
+        RetentionJobRunner.JobRunResult result =
+                cleaner.run(new TransactionTemplate(transactionManager), 2000L);
+
+        assertThat(rolledBack).isTrue();
+        // A concurrent unhide is a benign skip, not a job error.
+        assertThat(result.errors()).isZero();
+        assertThat(result.rowsAffected()).isZero();
+        assertThat(result.filesDeleted()).isZero();
+        verify(storage, org.mockito.Mockito.never()).deleteIfExists(any());
     }
 
     private static Object newPostRow(UUID postId, UUID coverImageId) {

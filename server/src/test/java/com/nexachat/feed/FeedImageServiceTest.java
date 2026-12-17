@@ -202,15 +202,32 @@ class FeedImageServiceTest {
                 "feed/published.mp4", "video/mp4", 4096L, "clip.mp4",
                 640, 360, 12000, null, NOW.plusSeconds(300).getEpochSecond());
         String publishedToken = tokens.issue(publishedClaims);
+        String publishedFinalKey = com.nexachat.attachment.StorageContentPolicy.newStorageKey("feed", "video/mp4");
         FeedStore.ImageRow publishedRow = new FeedStore.ImageRow(
-                publishedImageId, ownerId, "feed/published.mp4", "video/mp4", 4096L, 640, 360, NOW);
-        when(store.findImageByStorageKey("feed/published.mp4")).thenReturn(Optional.of(publishedRow));
+                publishedImageId, ownerId, publishedFinalKey, "video/mp4", 4096L, 640, 360, NOW);
+        when(store.findImageByPresignUploadId(publishedUploadId)).thenReturn(Optional.of(publishedRow));
 
         PresignUploadDto.FeedMediaFinalizeResponse idempotent = service.finalizePresignedMedia(
                 ownerId, publishedUploadId, new PresignUploadDto.FinalizeUploadRequest(publishedToken), false);
         assertThat(idempotent.mediaId()).isEqualTo(publishedImageId);
         verify(pendingPresigns).deleteByUploadId(publishedUploadId);
-        verify(storageService, never()).deleteIfExists("feed/published.mp4");
+        // The published row references the server-owned copy; only the unused
+        // writable staging object is cleaned up.
+        verify(storageService).deleteIfExists("feed/published.mp4");
+        verify(storageService, never()).deleteIfExists(publishedFinalKey);
+
+        UUID legacyId = UUID.randomUUID();
+        var legacy = new PresignTokenService.UploadClaims(legacyId, ownerId, PresignTokenService.SCOPE_FEED,
+                "feed/legacy.mp4", "video/mp4", 4096L, "clip.mp4",
+                640, 360, 12000, null, NOW.plusSeconds(300).getEpochSecond());
+        when(store.findImageByStorageKey(legacy.storageKey())).thenReturn(Optional.of(new FeedStore.ImageRow(
+                publishedImageId, ownerId, legacy.storageKey(), "video/mp4", 4096L, 640, 360, NOW)));
+        for (boolean enabled : new boolean[] {false, true}) {
+            assertThat(service.finalizePresignedMedia(ownerId, legacyId,
+                    new PresignUploadDto.FinalizeUploadRequest(tokens.issue(legacy)), enabled).mediaId())
+                    .isEqualTo(publishedImageId);
+        }
+        verify(storageService, never()).deleteIfExists(legacy.storageKey());
 
         UUID unfinalizedUploadId = UUID.randomUUID();
         PresignTokenService.UploadClaims unfinalizedClaims = new PresignTokenService.UploadClaims(
@@ -218,8 +235,6 @@ class FeedImageServiceTest {
                 "feed/pending.mp4", "video/mp4", 4096L, "pending.mp4",
                 640, 360, 12000, null, NOW.plusSeconds(300).getEpochSecond());
         String unfinalizedToken = tokens.issue(unfinalizedClaims);
-        when(store.findImageByStorageKey("feed/pending.mp4")).thenReturn(Optional.empty());
-
         assertThatThrownBy(() -> service.finalizePresignedMedia(
                 ownerId, unfinalizedUploadId, new PresignUploadDto.FinalizeUploadRequest(unfinalizedToken), false))
                 .isInstanceOf(ApiException.class)

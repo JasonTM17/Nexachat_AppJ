@@ -19,7 +19,7 @@ import java.util.Map;
 /**
  * Per-user rate limit on credential-confirming writes: PATCH
  * {@code /api/v1/auth/password}, DELETE {@code /api/v1/users/me},
- * PUT/DELETE {@code /api/v1/users/me/phone}, and DELETE {@code /api/v1/users/me/email}.
+ * PUT/DELETE {@code /api/v1/users/me/phone}, and PUT/DELETE {@code /api/v1/users/me/email}.
  * A single budget stops brute-forcing any surface in isolation.
  */
 @Component
@@ -47,9 +47,9 @@ public class SensitiveCredentialRateLimitInterceptor implements HandlerIntercept
                 && "/api/v1/users/me".equals(uri);
         boolean phoneMutation = (HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method))
                 && "/api/v1/users/me/phone".equals(uri);
-        boolean emailRemoval = HttpMethod.DELETE.matches(method)
+        boolean emailMutation = (HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method))
                 && "/api/v1/users/me/email".equals(uri);
-        if (!passwordChange && !accountDeletion && !phoneMutation && !emailRemoval) {
+        if (!passwordChange && !accountDeletion && !phoneMutation && !emailMutation) {
             return true;
         }
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();

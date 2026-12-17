@@ -111,8 +111,11 @@ public class AdminLoginAuditController {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required");
         }
         long capacity = Math.max(1, properties.reveal().perMinute());
-        if (!limits.tryConsume("login-audit:" + actor, capacity, Duration.ofMinutes(1)).allowed()) {
-            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many login history requests");
+        RateLimitService.Consumption consumption = limits.tryConsume(
+                "login-audit:" + actor, capacity, Duration.ofMinutes(1));
+        if (!consumption.allowed()) {
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many login history requests",
+                    Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
         }
         Map<String, Object> detail = eventId == null
                 ? Map.of("days", query.days(), "page", query.page())

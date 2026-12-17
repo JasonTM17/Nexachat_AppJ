@@ -13,6 +13,7 @@ import java.util.Objects;
 public sealed interface ApiError
         permits ApiError.InvalidCredentials,
                 ApiError.WrongPassword,
+                ApiError.ReauthRequired,
                 ApiError.PhoneExists,
                 ApiError.InvalidOrExpiredCode,
                 ApiError.RateLimited,
@@ -67,6 +68,32 @@ public sealed interface ApiError
         @Override
         public String toString() {
             return "InvalidCredentials";
+        }
+    }
+
+    /**
+     * 401/403 {@code REAUTH_REQUIRED} or {@code PASSWORD_REQUIRED}: the account
+     * must re-authenticate with its current password before a sensitive change.
+     */
+    final class ReauthRequired implements ApiError {
+        public static final ReauthRequired INSTANCE = new ReauthRequired();
+
+        private ReauthRequired() {
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof ReauthRequired;
+        }
+
+        @Override
+        public int hashCode() {
+            return ReauthRequired.class.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "ReauthRequired";
         }
     }
 
@@ -325,6 +352,11 @@ public sealed interface ApiError
         }
         if ("WRONG_PASSWORD".equals(serverCode)) {
             return WrongPassword.INSTANCE;
+        }
+        if ("REAUTH_REQUIRED".equals(serverCode)
+                || "PASSWORD_REQUIRED".equals(serverCode)
+                || "REAUTHENTICATION_REQUIRED".equals(serverCode)) {
+            return ReauthRequired.INSTANCE;
         }
         if ("PHONE_EXISTS".equals(serverCode)) {
             return PhoneExists.INSTANCE;

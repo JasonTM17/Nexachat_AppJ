@@ -259,6 +259,12 @@ class RetentionFeedCleaner {
                         errors += imageCounts[2];
                     }
                 }
+            } catch (PostPurgeSkippedException skipped) {
+                // Benign race: the post was unhidden/locked after the candidate
+                // scan. The batch transaction already rolled back the child
+                // comment deletes; this is not a failure.
+                log.info("Retention feed cleanup skipped post {} because it is no longer eligible",
+                        post.id());
             } catch (RuntimeException failure) {
                 errors++;
                 log.warn("Retention feed cleanup skipped one post ({})",
@@ -314,6 +320,13 @@ class RetentionFeedCleaner {
                 selectPostImagesSql, (rs, rowNum) -> rs.getObject(1, UUID.class), postId);
         jdbcTemplate.update(deleteChildCommentsSql, postId, purgeCutoff, purgeCutoff);
         int deletedPosts = jdbcTemplate.update(deletePostSql, postId, purgeCutoff, purgeCutoff);
+        if (deletedPosts != 1) {
+            // The post was unhidden/resurrected (or another worker holds its
+            // lock) after the predicate scan. Abort the transaction so the
+            // child-comment deletes above roll back instead of committing
+            // comments for a post that survives.
+            throw new PostPurgeSkippedException(postId);
+        }
         return new PostPurgeOutcome(deletedPosts, carouselImageIds);
     }
 
@@ -364,5 +377,12 @@ class RetentionFeedCleaner {
 
     private record ImageSweep(int deletedRows, String storageKey) {
         private static final ImageSweep NONE = new ImageSweep(0, null);
+    }
+
+    /** Internal signal that the post row was not deleted; rolls back the batch. */
+    private static final class PostPurgeSkippedException extends RuntimeException {
+        private PostPurgeSkippedException(UUID postId) {
+            super("Retention feed post purge skipped " + postId);
+        }
     }
 }

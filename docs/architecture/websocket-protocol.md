@@ -247,7 +247,7 @@ uses a separate `CallEvent` payload on `/user/queue/calls`; see
 | `REACTION_UPDATED` | `{messageId, reactions:[{emoji, count, userIds}], messageCreatedAt}`; complete post-toggle reaction state for that message |
 | `PIN_UPDATED` | `{messageId, pinned, messageCreatedAt}`; conversation id is in the envelope |
 | `USER_TYPING` | `{userId}`; conversation id is in the envelope and the Android client expires the indicator after a local 5 s TTL |
-| `CONVERSATION_UPDATED` | `{conversationId, title, avatarUrl, change, members[]}` state snapshot; `change` is `CREATED`, `MEMBERS_ADDED`, `MEMBER_JOINED`, `MEMBER_REMOVED`, `MEMBER_LEFT` or `UPDATED`, and `members[]` are full member rows (`{userId, displayName, phone, avatarUrl, role, joinedAt}`); also refreshes inbox snippets when the last message is edited or deleted |
+| `CONVERSATION_UPDATED` | `{conversationId, title, avatarUrl, change, members[]}` state snapshot; `change` is `CREATED`, `MEMBERS_ADDED`, `MEMBER_JOINED`, `MEMBER_REMOVED`, `MEMBER_LEFT` or `UPDATED`, and `members[]` are full member rows (`{userId, displayName, avatarUrl, role, joinedAt}`; never `phone`); also refreshes inbox snippets when the last message is edited or deleted |
 | `USER_ONLINE` | `{userId, online:true, lastSeenAt:null}`; `conversationId` is null |
 | `USER_OFFLINE` | `{userId, online:false, lastSeenAt}`; `conversationId` is null |
 | `LOCATION_LIVE_UPDATED` | `{sessionId, userId, lat, lon, expiresAt, status}` broadcast on the conversation topic for live-location sharing; E2EE conversations refuse live sessions, updates are re-checked for membership/expiry and the outbound block gate applies (see [api-contract.md](api-contract.md#live-location--apiv1conversationsidlocation-live)) |

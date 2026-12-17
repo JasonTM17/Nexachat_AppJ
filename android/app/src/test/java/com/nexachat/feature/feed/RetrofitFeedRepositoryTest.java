@@ -18,6 +18,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
 import com.nexachat.core.media.ImageCompressor;
+import com.nexachat.core.media.UploadVideoFixture;
 import com.nexachat.core.media.VideoCompressor;
 import com.nexachat.core.network.PresignDirectUploader;
 import com.nexachat.core.network.dto.FeedMediaFinalizeDto;
@@ -526,6 +527,7 @@ public final class RetrofitFeedRepositoryTest {
     }
 
     @Test public void uploadVideoWithCompressorUsesPresignDirectPutAndReportsProgress() throws Exception {
+        byte[] video = UploadVideoFixture.original();
         File cacheDir = Files.createTempDirectory("nexa-feed-presign").toFile();
         Context mockCtx = mock(Context.class);
         when(mockCtx.getApplicationContext()).thenReturn(mockCtx);
@@ -534,7 +536,7 @@ public final class RetrofitFeedRepositoryTest {
         VideoCompressor videoCompressor = new VideoCompressor(new VideoCompressor.Backend() {
             @Override
             public VideoCompressor.VideoProbe probe(Uri sourceUri) {
-                return new VideoCompressor.VideoProbe(720, 1280, 16L, "video/mp4", 4_000L);
+                return new VideoCompressor.VideoProbe(720, 1280, video.length, "video/mp4", 4_000L);
             }
 
             @Override
@@ -546,8 +548,7 @@ public final class RetrofitFeedRepositoryTest {
             public void copyStream(Uri sourceUri, File destinationFile, long maxBytes,
                     VideoCompressor.ProgressCallback onProgress) throws IOException {
                 if (onProgress != null) onProgress.onProgress(1f);
-                byte[] mp4 = new byte[] {0, 0, 0, 20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 0, 0};
-                Files.write(destinationFile.toPath(), mp4);
+                Files.write(destinationFile.toPath(), video);
             }
         }, cacheDir);
 
@@ -576,6 +577,7 @@ public final class RetrofitFeedRepositoryTest {
 
             RecordedRequest putReq = s3Mock.takeRequest();
             assertEquals("PUT", putReq.getMethod());
+            org.junit.Assert.assertArrayEquals(UploadVideoFixture.sanitized(), putReq.getBody().readByteArray());
             assertEquals("vid-final", result.videoId());
             assertTrue(reported.stream().anyMatch(p -> p >= 0.99f));
         }

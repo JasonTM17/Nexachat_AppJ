@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
 import { useLatestRequest } from '../lib/async';
+import { expectRecord, expectRecords } from '../lib/shape';
 import { Chip, ErrorBlock, Loading, fmtTime } from './ui';
 
 type Login = {
@@ -24,6 +25,14 @@ type Match = {
 
 type Results = { items: (Login | Match)[]; hasMore: boolean };
 const purposes = ['FRAUD', 'IMPERSONATION', 'HARASSMENT', 'SECURITY'] as const;
+
+function normalizeResults(value: unknown): Results {
+  const data = expectRecord<Partial<Results>>(value, 'login history');
+  return {
+    items: expectRecords<Login | Match>(data.items, 'login history'),
+    hasMore: data.hasMore === true,
+  };
+}
 
 export default function LoginHistory({ userId, onOpen }: { userId: string; onOpen: (id: string) => void }) {
   const { t } = useI18n();
@@ -59,13 +68,16 @@ export default function LoginHistory({ userId, onOpen }: { userId: string; onOpe
     setError(null);
     setResults(null);
     const suffix = source ? '/' + source.id + '/shared-ip' : '';
-    latest(api<Results>('/api/v1/admin/users/' + userId + '/login-history' + suffix, {
-      method: 'POST', body: { purpose, days, page: next },
-    }), (data, err) => {
-      setBusy(false);
-      if (data) setResults(data);
-      else setError(err);
-    });
+    latest(
+      api<unknown>('/api/v1/admin/users/' + userId + '/login-history' + suffix, {
+        method: 'POST', body: { purpose, days, page: next },
+      }).then(normalizeResults),
+      (data, err) => {
+        setBusy(false);
+        if (data) setResults(data);
+        else setError(err);
+      },
+    );
   }
 
   return (

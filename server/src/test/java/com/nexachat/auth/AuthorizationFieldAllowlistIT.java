@@ -44,7 +44,8 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
         assertKeys(group, Set.of("id", "type", "members", "createdAt", "aiOptOut", "e2eeEnabled",
                 "disappearingSeconds"));
         for (JsonNode groupMember : group.path("members")) {
-            assertKeys(groupMember, Set.of("userId", "displayName", "phone", "deleted"));
+            assertKeys(groupMember, Set.of("userId", "displayName", "deleted"));
+            assertThat(groupMember.has("phone")).as("conversation members never expose phone").isFalse();
         }
         UUID groupId = UUID.fromString(group.path("id").asText());
 
@@ -69,7 +70,8 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
                 "e2eeEnabled", "lastMessageEncrypted", "disappearingSeconds", "streakCount",
                 "streakAtRisk", "wallpaperKey", "wallpaperDim"));
         for (JsonNode inboxMember : inboxGroup.path("members")) {
-            assertKeys(inboxMember, Set.of("userId", "displayName", "phone", "avatarUrl", "role"));
+            assertKeys(inboxMember, Set.of("userId", "displayName", "avatarUrl", "role"));
+            assertThat(inboxMember.has("phone")).as("inbox members never expose phone").isFalse();
         }
         assertNoSensitiveOtherUserFields(inboxGroup);
 
@@ -146,7 +148,7 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
     }
 
     private static void assertNoSensitiveOtherUserFields(JsonNode node) {
-        Set<String> forbidden = Set.of("email", "password", "passwordHash", "deviceToken", "deviceTokens",
+        Set<String> forbidden = Set.of("email", "phone", "password", "passwordHash", "deviceToken", "deviceTokens",
                 "tokenHash", "inviteTokenHash", "refreshToken", "readReceipts");
         if (node.isObject()) {
             Iterator<String> fields = node.fieldNames();

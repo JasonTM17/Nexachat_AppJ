@@ -43,7 +43,10 @@ public class EmailRecoveryService {
         this.rateLimitService = rateLimitService;
     }
 
-    public void requestVerification(UUID userId, String email) {
+    public void requestVerification(UUID userId, String email, String password) {
+        // Step-up re-authentication runs synchronously, before any cooldown, budget,
+        // OTP or mail work: an access token alone must not move the recovery address.
+        String verifiedPasswordHash = otpService.requireEmailChangePassword(userId, password);
         requireMailAvailable();
         String normalizedEmail = EmailOtpService.normalizeEmail(email);
         otpService.requireEmailVerificationCooldown(userId);
@@ -53,7 +56,8 @@ public class EmailRecoveryService {
                 EMAIL_REQUEST_CAPACITY);
         mailDispatcher.dispatchEmailVerification(
                 () -> addressAllowed
-                        ? Optional.of(otpService.beginEmailVerification(userId, normalizedEmail))
+                        ? Optional.of(otpService.beginEmailVerification(
+                                userId, normalizedEmail, verifiedPasswordHash))
                         : Optional.empty(),
                 mail -> otpService.cancel(mail.otpId()));
     }

@@ -1,5 +1,6 @@
 package com.nexachat.auth;
 
+import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -29,5 +30,30 @@ class PasswordPolicyTest {
         assertThat(PasswordPolicy.fitsBcrypt(prefix)).isTrue();
         assertThat(encoder.matches(prefix, encoder.encode(prefix))).isTrue();
         assertThat(PasswordPolicy.fitsBcrypt("secret123\u0000more")).isFalse();
+    }
+
+    @Test
+    void registerablePasswordsRequireEightCharactersWhileLoginCandidatesStayPermissive() {
+        // Login still compares short legacy secrets; only new passwords have a floor.
+        assertThat(PasswordPolicy.fitsBcrypt("short")).isTrue();
+
+        assertThatThrownBy(() -> PasswordPolicy.requireRegisterable("a"))
+                .isInstanceOf(ApiException.class)
+                .extracting(exception -> ((ApiException) exception).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> PasswordPolicy.requireRegisterable("1234567"))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> PasswordPolicy.requireRegisterable("é".repeat(4)))
+                .isInstanceOf(ApiException.class);
+
+        PasswordPolicy.requireRegisterable("12345678");
+        PasswordPolicy.requireRegisterable("a".repeat(72));
+
+        assertThatThrownBy(() -> PasswordPolicy.requireRegisterable("a".repeat(73)))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> PasswordPolicy.requireRegisterable("secret12\u0000"))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> PasswordPolicy.requireRegisterable(null))
+                .isInstanceOf(ApiException.class);
     }
 }

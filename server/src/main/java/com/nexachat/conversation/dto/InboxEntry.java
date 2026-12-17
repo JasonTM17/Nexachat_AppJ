@@ -98,11 +98,10 @@ public record InboxEntry(
                 lastMessageEncrypted, e2eeEnabled, 0, 0, false, null, 0);
     }
 
-    /** Member as the client needs it for headers/avatars plus admin gating. */
+    /** Member as the client needs it for headers/avatars plus admin gating; no phone. */
     public record Member(
             UUID userId,
             String displayName,
-            String phone,
             String avatarUrl,
             String role
     ) {

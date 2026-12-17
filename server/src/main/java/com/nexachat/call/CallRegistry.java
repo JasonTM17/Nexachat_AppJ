@@ -45,6 +45,18 @@ public class CallRegistry {
 
     public synchronized Invitation invite(UUID callId, UUID conversationId, UUID callerId,
                                           UUID calleeId, CallMediaType mediaType, Instant now) {
+        return invite(callId, conversationId, callerId, calleeId, mediaType, now, false);
+    }
+
+    /**
+     * @param calleeBusy the callee is already occupied outside this registry (an
+     *                   active group-call lease). The invitation is still recorded
+     *                   as a terminal BUSY call so the caller receives the same
+     *                   CALL_BUSY event and history row as a direct-call busy outcome.
+     */
+    public synchronized Invitation invite(UUID callId, UUID conversationId, UUID callerId,
+                                          UUID calleeId, CallMediaType mediaType, Instant now,
+                                          boolean calleeBusy) {
         evictExpiredTerminals(now);
         if (calls.containsKey(callId)) {
             throw CallException.invalidState();
@@ -54,7 +66,7 @@ public class CallRegistry {
         }
         CallSession ringing = CallSession.ringing(callId, conversationId, callerId, calleeId,
                 mediaType, now);
-        if (activeCallByUser.containsKey(calleeId)) {
+        if (calleeBusy || activeCallByUser.containsKey(calleeId)) {
             CallSession busy = CallStateMachine.end(ringing, CallEndReason.BUSY, now);
             calls.put(callId, busy);
             return new Invitation(busy, true);

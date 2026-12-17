@@ -1,13 +1,35 @@
 import { isMediaId } from '../social-media.js';
+import { reencodeImageForFeed } from '../social-image-compress.js';
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 const ACCEPTED_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4']);
+const STILL_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function imagePrepareErrorKey(error) {
+  const code = error && typeof error === 'object' ? error.code || error.message : '';
+  if (code === 'IMAGE_ANIMATED_UNSUPPORTED') return 'mediaAnimatedUnsupported';
+  if (code === 'IMAGE_SCRUB_TOO_LARGE') return 'mediaSizeError';
+  return 'mediaScrubFailed';
+}
+
+function validatePreparedImage(prepared) {
+  const candidate = prepared && prepared.file;
+  const mime = String(candidate?.type || '').toLowerCase();
+  if (!candidate || typeof candidate !== 'object' || !STILL_IMAGE_TYPES.has(mime)) {
+    return { ok: false, key: 'mediaScrubFailed' };
+  }
+  const size = Number(candidate.size);
+  if (!Number.isFinite(size) || size <= 0) return { ok: false, key: 'mediaScrubFailed' };
+  if (size > MAX_IMAGE_BYTES) return { ok: false, key: 'mediaSizeError' };
+  return { ok: true, file: candidate };
+}
 
 // A post owns its upload and retry key until either the attachment or caption changes.
 // Keep publication separate from feed filters and card rendering.
 export function createComposer({
   client, els, env, session, t, setStatus, handleError, videoEnabled, onPublished,
+  prepareImage = reencodeImageForFeed,
 }) {
   const newDraft = () => ({ id: env.crypto.randomUUID(), submittedBody: null, file: null });
   let postDraft = newDraft();
@@ -170,8 +192,31 @@ export function createComposer({
       if (file) {
         if (!(pendingUpload && pendingUpload.file === file && pendingUpload.assetId)) {
           setStatus(els.composerStatus, 'uploading', true);
+          let uploadFile = file;
+          if (!fileIsVideo) {
+            let prepared = null;
+            try {
+              // Feed images are public: always re-encode from decoded pixels so
+              // EXIF/GPS/XMP never leaves the browser, even for small files.
+              prepared = await prepareImage(file, { maxBytes: MAX_IMAGE_BYTES, doc: env.document });
+            } catch (error) {
+              if (epoch === session.epoch() && session.signedIn()) {
+                setStatus(els.composerStatus, imagePrepareErrorKey(error));
+              }
+              return;
+            }
+            if (epoch !== session.epoch() || !session.signedIn()) {
+              return;
+            }
+            const checked = validatePreparedImage(prepared);
+            if (!checked.ok) {
+              setStatus(els.composerStatus, checked.key);
+              return;
+            }
+            uploadFile = checked.file;
+          }
           const form = new env.FormData();
-          form.append('file', file, file.name || (fileIsVideo ? 'video.mp4' : 'image'));
+          form.append('file', uploadFile, uploadFile.name || (fileIsVideo ? 'video.mp4' : 'image'));
           const uploaded = await client.request(fileIsVideo ? '/videos' : '/images', {
             method: 'POST',
             body: form,

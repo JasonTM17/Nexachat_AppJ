@@ -2,7 +2,6 @@ package com.nexachat.core.media;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.media.MediaDataSource;
 import android.media.MediaMetadataRetriever;
 import android.os.Handler;
@@ -10,16 +9,11 @@ import android.os.Looper;
 import android.widget.ImageView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import com.bumptech.glide.load.engine.cache.DiskCache;
-import com.bumptech.glide.load.engine.cache.DiskLruCacheWrapper;
-import com.bumptech.glide.signature.ObjectKey;
 import com.nexachat.core.common.AppConfig;
 import dagger.hilt.android.EntryPointAccessors;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,19 +30,16 @@ import okhttp3.ResponseBody;
  *
  * <p>Remote videos are read through the authenticated client with HTTP range
  * requests, so only the container header and one key frame are downloaded
- * instead of the whole file. Frames are kept in a small in-memory cache keyed
- * by URL, and an extracted frame is also written to a bounded Glide disk cache
- * keyed by the video URI so a later app run — or a recycled row scrolled back —
- * shows the preview without touching the network at all. A failure leaves the
- * caller's placeholder in place.
+ * instead of the whole file. Frames are kept only in a small in-memory cache
+ * keyed by URL; the decoded preview is never written to disk (audit M-06), so a
+ * later app run or recycled row re-extracts the frame over the authenticated
+ * range connection. A failure leaves the caller's placeholder in place.
  */
 public final class VideoThumbnailLoader {
 
     private static final int MAX_CACHED_FRAMES = 24;
     private static final int MAX_FRAME_EDGE_PX = 640;
     private static final long FRAME_TIME_US = 500_000L;
-    private static final int FRAME_JPEG_QUALITY = 85;
-    private static final String FRAME_KEY_PREFIX = "video-frame|";
 
     private static final BoundedLruCache<String, Bitmap> CACHE =
             new BoundedLruCache<>(MAX_CACHED_FRAMES);
@@ -59,13 +50,10 @@ public final class VideoThumbnailLoader {
         thread.setDaemon(true);
         return thread;
     });
-    /** Lazily built Glide disk cache for extracted frames; guarded by {@link #DISK_LOCK}. */
-    private static final Object DISK_LOCK = new Object();
-    @Nullable private static DiskCache diskCache;
 
     private VideoThumbnailLoader() {}
 
-    /** Drops decrypted preview frames when the account session ends. */
+    /** Drops decrypted preview frames from memory when the account session ends. */
     public static void clear() {
         synchronized (CACHE) {
             generation++;
@@ -74,20 +62,27 @@ public final class VideoThumbnailLoader {
     }
 
     /**
-     * Session boundary: drops the in-memory frames and empties the on-disk frame cache,
-     * so a shared device never shows the previous account's video previews.
+     * Session boundary: drops the in-memory frames and sweeps the legacy plaintext frame
+     * directory left by older app versions. New previews are never written to disk.
      */
     public static void clearCachedFrames(@NonNull Context context) {
         clear();
-        DiskCache frames = frameDiskCache(context);
-        if (frames == null) {
-            return;
+        deleteLegacyDiskFrames(MediaCacheConfig.videoFrameCacheDirectory(context.getCacheDir()));
+    }
+
+    private static void deleteLegacyDiskFrames(@NonNull File directory) {
+        File[] children = directory.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory()) {
+                    deleteLegacyDiskFrames(child);
+                } else if (!child.delete()) {
+                    child.deleteOnExit();
+                }
+            }
         }
-        try {
-            frames.clear();
-        } catch (RuntimeException ignored) {
-            // A half-written entry is not worth failing logout over; the directory is
-            // still swept by the media cache cleaner on the next session boundary.
+        if (directory.exists() && !directory.delete()) {
+            directory.deleteOnExit();
         }
     }
 
@@ -98,86 +93,8 @@ public final class VideoThumbnailLoader {
      */
     public static void load(@NonNull ImageView target, @NonNull String url) {
         Context context = target.getContext().getApplicationContext();
-        load(target, url, () -> frame(context, url), EXECUTOR,
+        load(target, url, () -> extract(context, url), EXECUTOR,
                 action -> new Handler(Looper.getMainLooper()).post(action));
-    }
-
-    /**
-     * Memory, then disk, then network. The disk entry is written only after a
-     * successful extraction, so a failed range fetch caches nothing.
-     */
-    @Nullable
-    private static Bitmap frame(@NonNull Context context, @NonNull String url) {
-        DiskCache frames = frameDiskCache(context);
-        if (frames != null) {
-            Bitmap persisted = readFrame(frames, url);
-            if (persisted != null) {
-                return persisted;
-            }
-        }
-        Bitmap extracted = extract(context, url);
-        if (extracted != null && frames != null) {
-            writeFrame(frames, url, extracted);
-        }
-        return extracted;
-    }
-
-    @Nullable
-    private static DiskCache frameDiskCache(@NonNull Context context) {
-        synchronized (DISK_LOCK) {
-            if (diskCache == null) {
-                try {
-                    File directory =
-                            MediaCacheConfig.videoFrameCacheDirectory(context.getCacheDir());
-                    diskCache = DiskLruCacheWrapper.get(
-                            directory, MediaCacheConfig.GLIDE_VIDEO_FRAME_CACHE_BYTES);
-                } catch (RuntimeException ignored) {
-                    // No writable cache directory: previews stay memory-only.
-                    return null;
-                }
-            }
-            return diskCache;
-        }
-    }
-
-    /** Glide cache key for one preview: the API-origin video URL, never a bearer token. */
-    @NonNull
-    static ObjectKey frameKey(@NonNull String url) {
-        return new ObjectKey(FRAME_KEY_PREFIX + url);
-    }
-
-    @Nullable
-    private static Bitmap readFrame(@NonNull DiskCache frames, @NonNull String url) {
-        try {
-            File file = frames.get(frameKey(url));
-            if (file == null || !file.isFile()) {
-                return null;
-            }
-            Bitmap decoded = BitmapFactory.decodeFile(file.getAbsolutePath());
-            if (decoded == null) {
-                // Unreadable entry (partial write, changed format): drop and refetch.
-                frames.delete(frameKey(url));
-            }
-            return decoded;
-        } catch (RuntimeException ignored) {
-            return null;
-        }
-    }
-
-    private static void writeFrame(
-            @NonNull DiskCache frames, @NonNull String url, @NonNull Bitmap frame) {
-        try {
-            frames.put(frameKey(url), file -> {
-                try (OutputStream out = new FileOutputStream(file)) {
-                    return frame.compress(Bitmap.CompressFormat.JPEG, FRAME_JPEG_QUALITY, out);
-                } catch (IOException | RuntimeException ignored) {
-                    // Returning false makes Glide discard the half-written entry.
-                    return false;
-                }
-            });
-        } catch (RuntimeException ignored) {
-            // Cache write failures never fail the preview.
-        }
     }
 
     // Injectable scheduling and decoding allow the session boundary to be tested

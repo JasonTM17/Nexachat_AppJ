@@ -399,7 +399,7 @@ describe('api', () => {
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await revokeSession('ref-a', 'expired-access');
+    await expect(revokeSession('ref-a', 'expired-access')).resolves.toBe(true);
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/auth/logout');
@@ -412,6 +412,56 @@ describe('api', () => {
     const headers = fetchMock.mock.calls[2][1].headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer new-acc');
     expect(JSON.parse(fetchMock.mock.calls[2][1].body as string)).toEqual({ refreshToken: 'new-ref' });
+  });
+
+  it('reports unconfirmed revocation for non-401 failures, failed refresh/retry, and network errors', async () => {
+    const cases: Array<{ name: string; responses: Array<Response | Error>; expectedCalls: number }> = [
+      { name: 'logout 503', responses: [jsonResponse(503, { error: { code: 'INTERNAL_ERROR' } })], expectedCalls: 1 },
+      { name: 'logout 429', responses: [jsonResponse(429, { error: { code: 'RATE_LIMITED' } })], expectedCalls: 1 },
+      {
+        name: 'refresh rejected after expired access',
+        responses: [
+          jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }),
+          jsonResponse(401, { error: { code: 'REFRESH_TOKEN_INVALID' } }),
+        ],
+        expectedCalls: 2,
+      },
+      {
+        name: 'rotated logout retry fails',
+        responses: [
+          jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }),
+          jsonResponse(200, { accessToken: 'new-acc', refreshToken: 'new-ref' }),
+          jsonResponse(500, { error: { code: 'INTERNAL_ERROR' } }),
+        ],
+        expectedCalls: 3,
+      },
+      { name: 'network failure', responses: [new TypeError('offline')], expectedCalls: 1 },
+    ];
+    for (const entry of cases) {
+      const queue = [...entry.responses];
+      const fetchMock = vi.fn().mockImplementation(() => {
+        const next = queue.shift();
+        if (next instanceof Error) return Promise.reject(next);
+        return Promise.resolve(next);
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      await expect(revokeSession('ref-a', 'expired-access'), entry.name).resolves.toBe(false);
+      expect(fetchMock, entry.name).toHaveBeenCalledTimes(entry.expectedCalls);
+    }
+  });
+
+  it('confirms a direct 204 logout and needs no request when there is no refresh token to revoke', async () => {
+    const direct = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', direct);
+    await expect(revokeSession('ref-a', 'access-a')).resolves.toBe(true);
+    expect(direct).toHaveBeenCalledTimes(1);
+    expect(direct.mock.calls[0][0]).toBe('/api/v1/auth/logout');
+    expect((direct.mock.calls[0][1] as RequestInit).keepalive).toBe(true);
+
+    const empty = vi.fn();
+    vi.stubGlobal('fetch', empty);
+    await expect(revokeSession(null, 'access-a')).resolves.toBe(true);
+    expect(empty).not.toHaveBeenCalled();
   });
 
   it('rejects a hung request as a retryable TIMEOUT ApiException', async () => {

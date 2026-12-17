@@ -17,6 +17,9 @@ public final class ApiErrorTextTest {
         assertEquals(
                 R.string.error_wrong_password,
                 ApiErrorText.resource(ApiError.WrongPassword.INSTANCE));
+        assertEquals(
+                R.string.error_reauth_required,
+                ApiErrorText.resource(ApiError.ReauthRequired.INSTANCE));
         assertEquals(R.string.error_rate_limited, ApiErrorText.resource(ApiError.RateLimited.INSTANCE));
         assertEquals(R.string.error_network, ApiErrorText.resource(new ApiError.Network()));
         assertEquals(
@@ -66,6 +69,7 @@ public final class ApiErrorTextTest {
         ApiError[] errors = {
             ApiError.InvalidCredentials.INSTANCE,
             ApiError.WrongPassword.INSTANCE,
+            ApiError.ReauthRequired.INSTANCE,
             ApiError.PhoneExists.INSTANCE,
             ApiError.InvalidOrExpiredCode.INSTANCE,
             ApiError.RateLimited.INSTANCE,

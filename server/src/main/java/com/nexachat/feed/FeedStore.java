@@ -598,13 +598,27 @@ class FeedStore {
 
     void insertImage(UUID id, UUID ownerId, String storageKey, String mimeType, long sizeBytes,
                      Integer width, Integer height, Integer videoDurationMs, Instant createdAt) {
+        insertImage(id, ownerId, storageKey, mimeType, sizeBytes, width, height, videoDurationMs, createdAt, null);
+    }
+
+    void insertImage(UUID id, UUID ownerId, String storageKey, String mimeType, long sizeBytes,
+                     Integer width, Integer height, Integer videoDurationMs, Instant createdAt, UUID presignUploadId) {
         jdbc.update("""
                         INSERT INTO public_images
                             (id, owner_id, storage_key, mime_type, size_bytes, width, height,
-                             video_duration_ms, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                             video_duration_ms, created_at, presign_upload_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                id, ownerId, storageKey, mimeType, sizeBytes, width, height, videoDurationMs, timestamp(createdAt));
+                id, ownerId, storageKey, mimeType, sizeBytes, width, height, videoDurationMs, timestamp(createdAt),
+                presignUploadId);
+    }
+
+    Optional<ImageRow> findImageByPresignUploadId(UUID uploadId) {
+        return Optional.ofNullable(jdbc.query("""
+                        SELECT id, owner_id, storage_key, mime_type, size_bytes, width, height,
+                               bound_at
+                        FROM public_images WHERE presign_upload_id = ?
+                        """, single(imageMapper()), uploadId));
     }
 
     Optional<ImageRow> findImage(UUID imageId) {

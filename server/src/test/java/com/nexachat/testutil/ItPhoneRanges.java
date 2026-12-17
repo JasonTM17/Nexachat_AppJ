@@ -126,6 +126,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.social.SocialSettingsFlowIT", "+84713"),
             Map.entry("com.nexachat.notes.NotesFlowIT", "+84714"),
             Map.entry("com.nexachat.migration.NotesMigrationIT", "+84715"),
+            Map.entry("com.nexachat.migration.ActivityHistoryMigrationIT", "+84730"),
             Map.entry("com.nexachat.migration.FeedVideoMigrationIT", "+84716"),
             Map.entry("com.nexachat.feed.SocialModerationIT", "+84717"),
             Map.entry("com.nexachat.migration.SocialModerationMigrationIT", "+84718"),
@@ -140,6 +141,8 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.activity.ActivityAndNotesMediaIT", "+84723"),
             Map.entry("com.nexachat.conversation.GroupMemberCapBoundaryIT", "+84894"),
             Map.entry("com.nexachat.translate.TranslateTxRollbackIT", "+84895"),
+            Map.entry("com.nexachat.call.CallGroupExclusionIT", "+84727"),
+            Map.entry("com.nexachat.conversation.GroupCallRateLimitIT", "+84728"),
             Map.entry("com.nexachat.auth.AdminConsoleCorsIT", "+84377"),
             // Brief 375 owns these two suites. AskApiIT inserts "+849" + 9 digits, and
             // SearchTrigramIndexIT keeps "+8493". Neither file is edited here, so every
@@ -153,7 +156,8 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.message.ReactionEventRepositoryIT", "+84771"),
             Map.entry("com.nexachat.scheduled.ScheduledMessageLockOrderIT", "+84772"),
             Map.entry("com.nexachat.conversation.ConversationWallpaperFlowIT", "+84773"),
-            Map.entry("com.nexachat.feed.FollowFlowIT", "+84775"));
+            Map.entry("com.nexachat.feed.FollowFlowIT", "+84775"),
+            Map.entry("com.nexachat.auth.PhonePrivacyBlockIT", "+84777"));
 
     private static final Map<String, AtomicInteger> SEQUENCES = new ConcurrentHashMap<>();
     private static final Map<String, String> FIXTURE_PHONES = new ConcurrentHashMap<>();

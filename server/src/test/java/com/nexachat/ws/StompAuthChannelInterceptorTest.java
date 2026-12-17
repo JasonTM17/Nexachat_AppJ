@@ -5,8 +5,11 @@ import com.nexachat.auth.AccessTokenValidityCache;
 import com.nexachat.auth.JwtProperties;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.JwtService;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.message.MessageRateLimitInterceptor;
 import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.dto.WsErrorResponse;
@@ -16,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
@@ -26,6 +31,8 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketSession;
@@ -43,6 +50,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.ArgumentCaptor;
 import static org.mockito.Mockito.lenient;
@@ -744,6 +752,72 @@ class StompAuthChannelInterceptorTest {
         Message<?> chatMessage = sendMessage("/app/conversations/" + conversationId + "/messages",
                 userId, UUID.randomUUID());
         assertThat(interceptor.preSend(chatMessage, channel)).isSameAs(chatMessage);
+    }
+
+    @Test
+    void restAndStompShareTheSameSendAndAckBuckets() {
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+                .thenReturn(true);
+        RateLimitService sharedLimits = new RateLimitService();
+        StompAuthChannelInterceptor stomp = new StompAuthChannelInterceptor(
+                jwtService, userRepository, memberRepository, sharedLimits, messaging,
+                new ObjectMapper(), 2, 60, 3, 10, 2, 60);
+        MessageRateLimitInterceptor rest = new MessageRateLimitInterceptor(
+                sharedLimits, 2, 60, 30, 60, 60, 60, 30, 2, 60, 10, 30, 10);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        new JwtPrincipal(userId), "", List.of()));
+        try {
+            // Send budget is 2. One REST send + one STOMP send exhaust it; a
+            // third send on EITHER transport is refused (old code kept two
+            // independent buckets and allowed four in total).
+            assertThat(rest.preHandle(
+                    restRequest("POST", "/api/v1/conversations/" + conversationId + "/messages"),
+                    new MockHttpServletResponse(), new Object())).isTrue();
+            Message<?> stompSend = sendMessage(
+                    "/app/conversations/" + conversationId + "/messages", userId, UUID.randomUUID());
+            assertThat(stomp.preSend(stompSend, channel)).isSameAs(stompSend);
+
+            ApiException restSendLimited = catchThrowableOfType(ApiException.class,
+                    () -> rest.preHandle(
+                            restRequest("POST",
+                                    "/api/v1/conversations/" + conversationId + "/messages"),
+                            new MockHttpServletResponse(), new Object()));
+            assertThat(restSendLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+            UUID rejectedSendId = UUID.randomUUID();
+            assertThat(stomp.preSend(sendMessage(
+                    "/app/conversations/" + conversationId + "/messages", userId, rejectedSendId),
+                    channel)).isNull();
+            verify(messaging).convertAndSendToUser(userId.toString(), "/queue/errors",
+                    new WsErrorResponse("RATE_LIMITED", rejectedSendId));
+
+            // Ack budget is 2. A STOMP ack + a REST ack exhaust it; both the
+            // next STOMP ack and the next REST ack are refused.
+            Message<?> stompAck = sendAckMessage("/app/chat.read.ack", userId, conversationId);
+            assertThat(stomp.preSend(stompAck, channel)).isSameAs(stompAck);
+            assertThat(rest.preHandle(
+                    restRequest("POST", "/api/v1/conversations/" + conversationId + "/read"),
+                    new MockHttpServletResponse(), new Object())).isTrue();
+
+            assertThat(stomp.preSend(sendAckMessage(
+                    "/app/chat.delivery.ack", userId, conversationId), channel)).isNull();
+            verify(messaging).convertAndSendToUser(userId.toString(), "/queue/errors",
+                    new WsErrorResponse("RATE_LIMITED", null));
+            ApiException restAckLimited = catchThrowableOfType(ApiException.class,
+                    () -> rest.preHandle(
+                            restRequest("POST",
+                                    "/api/v1/conversations/" + conversationId + "/delivered"),
+                            new MockHttpServletResponse(), new Object()));
+            assertThat(restAckLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private MockHttpServletRequest restRequest(String method, String path) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        request.setRequestURI(path);
+        return request;
     }
 
     @Test

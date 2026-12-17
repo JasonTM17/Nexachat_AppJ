@@ -8,9 +8,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public final class CrashReporterTest {
@@ -39,7 +37,7 @@ public final class CrashReporterTest {
     }
 
     @Test
-    public void recordRedactedCrashWritesSanitizedDiskReportAndValidatesHttpsDsn() throws Exception {
+    public void recordRedactedCrashWritesSanitizedDiskReport() throws Exception {
         File dir = temp.newFolder("crash-reports");
         RuntimeException err = new RuntimeException("failed for bob@nexachat.io.vn (+84987654321)");
         File out = CrashReporter.recordRedactedCrash(dir, Thread.currentThread(), err, 1733800000000L);
@@ -49,11 +47,17 @@ public final class CrashReporterTest {
         assertFalse(written.contains("+84987654321"));
         assertTrue(written.contains("[REDACTED_EMAIL]"));
         assertTrue(written.contains("[REDACTED_PHONE]"));
+    }
 
-        assertNull(CrashReporter.normalizeHttpsDsn(""));
-        assertNull(CrashReporter.normalizeHttpsDsn("http://insecure.ingest.sentry.io/1"));
-        assertEquals(
-                "https://key@o1.ingest.sentry.io/1",
-                CrashReporter.normalizeHttpsDsn(" https://key@o1.ingest.sentry.io/1 "));
+    @Test
+    public void clearStoredReportsRemovesLocalCrashDirectory() throws Exception {
+        File dir = temp.newFolder("crash-reports");
+        File report = CrashReporter.recordRedactedCrash(
+                dir, Thread.currentThread(), new RuntimeException("boom"), 1733800000000L);
+        assertTrue(report.isFile());
+
+        CrashReporter.deleteStoredReports(dir);
+
+        assertFalse(dir.exists());
     }
 }

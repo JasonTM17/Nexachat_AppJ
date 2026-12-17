@@ -347,7 +347,7 @@ public class InboxService {
 
     private static InboxEntry.Member toMember(InboxMemberView view, Set<UUID> hiddenAvatars) {
         return new InboxEntry.Member(
-                view.userId(), view.displayName(), view.phone(),
+                view.userId(), view.displayName(),
                 hiddenAvatars.contains(view.userId()) ? null : view.avatarUrl(),
                 view.role().name());
     }

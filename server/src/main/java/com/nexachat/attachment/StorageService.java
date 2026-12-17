@@ -192,6 +192,22 @@ public interface StorageService {
         return store(subdir, "forwarded", expectedMimeType, bytes);
     }
 
+    /**
+     * Server-side copies an existing stored object to an exact, server-chosen
+     * destination key. Presigned finalization uses this to move verified bytes
+     * away from a key whose write credential may still be valid: no presigned
+     * URL is ever issued for the destination key, so later PUTs against the
+     * original upload URL cannot change what the database references.
+     *
+     * <p>Implementations must apply the same key-safety guards as reads and
+     * must reject oversized sources.</p>
+     */
+    default StoredFile copyStoredObjectTo(String sourceStorageKey, String destinationStorageKey,
+                                           String expectedMimeType) {
+        throw new UnsupportedOperationException(
+                "Exact-key copy is not supported by this storage backend");
+    }
+
     /** Metadata returned from an object-store HEAD probe. */
     record ObjectMetadata(long contentLength, String contentType) {
     }

@@ -366,7 +366,7 @@ function createStorage() {
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage } = {}) {
   const doc = buildDocumentFromHtml(HTML);
   const requests = [];
   const copied = [];
@@ -429,6 +429,7 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     URL: urlStub,
     crypto: globalThis.crypto,
     FormData: globalThis.FormData,
+    ...(prepareImage ? { prepareImage } : {}),
   });
 
   return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready };
@@ -736,9 +737,17 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
 
   let failCommentsOnce = true;
   let failPostOnce = true;
+  let uploadedImageName = null;
+  let uploadedImageType = null;
 
   const h = makeHarness({
     hash: '#lang-en',
+    prepareImage: async () => ({
+      file: new File(['scrubbed-webp-bytes'], 'photo.webp', { type: 'image/webp' }),
+      width: 800,
+      height: 600,
+      mime: 'image/webp',
+    }),
     handler: async (url, init) => {
       if (url === '/api/social/v1/session/login') {
         return jsonRes(200, {
@@ -804,6 +813,9 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
         return jsonRes(201, { id: 'rep-1' });
       }
       if (url === '/api/social/v1/images' && init.method === 'POST') {
+        const upload = init.body.get('file');
+        uploadedImageName = upload.name;
+        uploadedImageType = upload.type;
         return jsonRes(201, { imageId: '55555555-5555-5555-5555-555555555555' });
       }
       if (url === '/api/social/v1/posts' && init.method === 'POST') {
@@ -991,6 +1003,8 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   h.doc.getElementById('post-body').value = 'With photo';
   h.doc.getElementById('post-submit').click();
   await flush();
+  assert.equal(uploadedImageName, 'photo.webp', 'feed photo upload must use the re-encoded image, not the original');
+  assert.equal(uploadedImageType, 'image/webp');
   assert.equal(h.doc.getElementById('media-selected').hidden, false, 'media selection must remain after failed post');
   h.doc.getElementById('post-submit').click();
   await flush();
@@ -4132,4 +4146,92 @@ test('author dialog gates Shorts when disabled, supports tablist keys, preserves
   await flush();
   assert.equal(h.doc.getElementById('shorts-dialog').open, false);
   assert.ok(h.doc.activeElement === trigger, 'closing Shorts after tile launch returns focus to connected trigger');
+});
+
+test('B-10: #post-<uuid> permalinks fetch posts outside the first page, reuse loaded posts, and report unavailable targets', async () => {
+  const me = { id: '11111111-1111-4111-8111-111111111111', displayName: 'An Nguyen' };
+  const firstPagePost = {
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    author: me,
+    body: 'First page post',
+    createdAt: '2026-12-01T10:00:00Z',
+    reactions: [],
+    commentCount: 0,
+    mine: true,
+  };
+  const deepPost = {
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    author: { id: '22222222-2222-4222-8222-222222222222', displayName: 'Binh Tran' },
+    body: 'Post outside the first page',
+    createdAt: '2026-12-01T08:00:00Z',
+    reactions: [],
+    commentCount: 0,
+  };
+  const missingId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const requests = [];
+  const h = makeHarness({
+    hash: `#post-${deepPost.id}`,
+    handler: async (url) => {
+      requests.push(url);
+      if (url === '/api/social/v1/session/restore') {
+        return jsonRes(200, { user: me, accessToken: 'session-access', refreshToken: 'session-refresh', accessTokenExpiresIn: 900 });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [firstPagePost], nextCursor: null });
+      }
+      if (url === `/api/social/v1/posts/${deepPost.id}`) return jsonRes(200, deepPost);
+      if (url === `/api/social/v1/posts/${missingId}`) return jsonRes(404, { error: { code: 'NOT_FOUND' } });
+      return null;
+    },
+  });
+  await h.ready;
+  await flush();
+  await flush();
+
+  // 1) Boot permalink for a post outside the first page fetches /posts/{id}, shows and scrolls to it.
+  assert.equal(requests.filter((url) => url === `/api/social/v1/posts/${deepPost.id}`).length, 1, 'deep permalink must fetch /posts/{id}');
+  const deepCard = h.doc.getElementById(`post-${deepPost.id}`);
+  assert.ok(deepCard, 'deep-linked post card renders in the feed');
+  assert.ok(deepCard.classList.contains('is-linked-post'));
+  assert.ok(deepCard.scrolledIntoViewOpts);
+  const feedList = h.doc.getElementById('feed-list');
+  assert.equal(feedList.children.length, 2, 'fetched post is added without dropping the first page');
+  assert.equal(feedList.children[0], deepCard, 'fetched permalink target is shown first');
+  assert.equal(h.doc.getElementById(`post-${firstPagePost.id}`).parentElement, feedList);
+
+  // 2) A permalink to an already-loaded post highlights it in place with no extra request.
+  h.windowStub.location.hash = `#post-${firstPagePost.id}`;
+  h.windowStub.dispatchEvent(new Event('hashchange'));
+  await flush();
+  await flush();
+  const firstCard = h.doc.getElementById(`post-${firstPagePost.id}`);
+  assert.ok(firstCard.classList.contains('is-linked-post'));
+  assert.equal(deepCard.classList.contains('is-linked-post'), false);
+  assert.equal(
+    requests.filter((url) => url === `/api/social/v1/posts/${firstPagePost.id}`).length,
+    0,
+    'already-loaded posts use the in-memory card',
+  );
+
+  // 3) Unknown permalink: the feed stays intact and the status explains the dead link.
+  h.windowStub.location.hash = `#post-${missingId}`;
+  h.windowStub.dispatchEvent(new Event('hashchange'));
+  await flush();
+  await flush();
+  assert.equal(requests.filter((url) => url === `/api/social/v1/posts/${missingId}`).length, 1);
+  assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, 'postLinkUnavailable');
+  assert.ok(h.doc.getElementById(`post-${firstPagePost.id}`), 'existing feed stays rendered after a dead permalink');
+  assert.ok(h.doc.getElementById(`post-${deepPost.id}`));
+
+  // 4) Returning to a loaded deep permalink clears the unavailable notice without re-fetching.
+  h.windowStub.location.hash = `#post-${deepPost.id}`;
+  h.windowStub.dispatchEvent(new Event('hashchange'));
+  await flush();
+  assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, '');
+  assert.ok(h.doc.getElementById(`post-${deepPost.id}`).classList.contains('is-linked-post'));
+  assert.equal(
+    requests.filter((url) => url === `/api/social/v1/posts/${deepPost.id}`).length,
+    1,
+    'loaded deep target is highlighted without re-fetching',
+  );
 });

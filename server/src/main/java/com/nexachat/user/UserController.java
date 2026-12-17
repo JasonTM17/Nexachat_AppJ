@@ -99,7 +99,8 @@ public class UserController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public void requestEmailVerification(@AuthenticationPrincipal JwtPrincipal principal,
                                          @Valid @RequestBody RecoveryEmailRequest request) {
-        emailRecoveryService.requestVerification(requireUserId(principal), request.email());
+        emailRecoveryService.requestVerification(
+                requireUserId(principal), request.email(), request.password());
     }
 
     @PostMapping("/me/email/verify")

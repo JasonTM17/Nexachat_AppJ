@@ -350,6 +350,7 @@ public class FeedService {
     @Transactional
     public void deletePost(UUID authorId, UUID postId) {
         if (store.softDeletePost(postId, authorId, clock.instant()) == 1) {
+            removePostActivity(postId);
             log.info("Feed post {} deleted by its author", postId);
             return;
         }
@@ -457,6 +458,7 @@ public class FeedService {
             if (postId != null) {
                 store.decrementCommentCount(postId);
             }
+            removeCommentActivity(commentId);
             log.info("Feed comment {} deleted by its author", commentId);
             return;
         }
@@ -504,7 +506,13 @@ public class FeedService {
                         ActivityModels.ActivityKind.POST_REACTION, postId, null, emoji);
             }
         } else {
-            store.removeReaction(postId, userId, emoji);
+            int removed = store.removeReaction(postId, userId, emoji);
+            if (removed > 0) {
+                ActivityService activity = activity();
+                if (activity != null) {
+                    activity.removeReactionActivity(postRow.authorId(), userId, postId);
+                }
+            }
         }
         return new ReactionListResponse(store.reactionsFor(postId, userId).stream()
                 .map(row -> new ReactionSummary(row.emoji(), row.count(), row.mine()))
@@ -584,12 +592,27 @@ public class FeedService {
     private void recordActivity(UUID recipientId, UUID actorId,
                                 ActivityModels.ActivityKind kind, UUID targetId,
                                 UUID secondaryId, String snippet) {
-        if (activityService == null) {
-            return;
-        }
-        ActivityService service = activityService.getIfAvailable();
+        ActivityService service = activity();
         if (service != null) {
             service.record(recipientId, actorId, kind, targetId, secondaryId, snippet);
+        }
+    }
+
+    private ActivityService activity() {
+        return activityService == null ? null : activityService.getIfAvailable();
+    }
+
+    private void removePostActivity(UUID postId) {
+        ActivityService service = activity();
+        if (service != null) {
+            service.removePostActivity(postId);
+        }
+    }
+
+    private void removeCommentActivity(UUID commentId) {
+        ActivityService service = activity();
+        if (service != null) {
+            service.removeCommentActivity(commentId);
         }
     }
 

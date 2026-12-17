@@ -40,7 +40,7 @@ export default function App() {
         <div className="login-stage">
           <ErrorBlock error={bootError} onRetry={retryBoot} />
           <div style={{ textAlign: 'center', marginTop: 12 }}>
-            <button type="button" className="btn ghost sm" onClick={signOut}>
+            <button type="button" className="btn ghost sm" onClick={() => void signOut()}>
               {t('nav.logout')}
             </button>
           </div>

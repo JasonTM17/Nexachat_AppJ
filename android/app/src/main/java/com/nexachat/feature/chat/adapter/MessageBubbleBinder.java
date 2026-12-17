@@ -63,6 +63,7 @@ import com.nexachat.core.media.VideoThumbnailLoader;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.LinkPreviewDto;
 import com.nexachat.core.network.dto.MessageMention;
+import com.nexachat.feature.chat.link.LinkPreviewImagePolicy;
 import com.nexachat.feature.chat.link.LinkPreviewRepository;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.Disposable;
@@ -1592,7 +1593,9 @@ public final class MessageBubbleBinder {
             var request = Glide.with(image)
                     .load(remoteUrl)
                     .centerCrop()
-                    .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                    // Decrypted chat media stays in memory only; Glide disk cache would
+                    // persist plaintext attachment bytes (audit M-06).
+                    .diskCacheStrategy(DiskCacheStrategy.NONE)
                     .listener(listener);
             if (cacheSignature != null && !cacheSignature.isBlank()) {
                 request = request.signature(new ObjectKey(cacheSignature));
@@ -2038,27 +2041,15 @@ public final class MessageBubbleBinder {
         card.setBackground(background);
 
         ImageView image = card.findViewById(R.id.linkPreviewImage);
+        View imageFrame = card.findViewById(R.id.linkPreviewImageFrame);
+        TextView loadImage = card.findViewById(R.id.linkPreviewLoadImage);
         TextView site = card.findViewById(R.id.linkPreviewSite);
         TextView title = card.findViewById(R.id.linkPreviewTitle);
         TextView description = card.findViewById(R.id.linkPreviewDescription);
         TextView urlView = card.findViewById(R.id.linkPreviewUrl);
 
         String imageUrl = LinkPreviewRepository.normalizeExternalHttpUrl(preview.imageUrl);
-        if (image != null) {
-            if (imageUrl != null) {
-                image.setVisibility(View.VISIBLE);
-                image.setClipToOutline(true);
-                Glide.with(image)
-                        .load(imageUrl)
-                        .centerCrop()
-                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                        .into(image);
-            } else {
-                Glide.with(image).clear(image);
-                image.setImageDrawable(null);
-                image.setVisibility(View.GONE);
-            }
-        }
+        bindLinkPreviewImage(image, imageFrame, loadImage, imageUrl);
         if (site != null) {
             if (preview.siteName != null && !preview.siteName.isBlank()) {
                 site.setVisibility(View.VISIBLE);
@@ -2108,6 +2099,93 @@ public final class MessageBubbleBinder {
             }
         });
         forwardMessageLongPress(card, message);
+    }
+
+    /**
+     * Loads a preview image only from the API origin. Any other external image shows a
+     * tap-to-load control naming its host; the request is issued only from the click
+     * listener, so simply viewing a message leaks nothing to third-party hosts.
+     */
+    private static void bindLinkPreviewImage(
+            @Nullable ImageView image,
+            @Nullable View imageFrame,
+            @Nullable TextView loadImage,
+            @Nullable String imageUrl) {
+        if (image == null) {
+            if (imageFrame != null) imageFrame.setVisibility(View.GONE);
+            return;
+        }
+        Glide.with(image).clear(image);
+        image.setImageDrawable(null);
+        image.setVisibility(View.GONE);
+        if (loadImage != null) {
+            loadImage.setOnClickListener(null);
+            loadImage.setVisibility(View.GONE);
+        }
+        if (imageFrame != null) imageFrame.setVisibility(View.GONE);
+        if (imageUrl == null) {
+            return;
+        }
+        LinkPreviewImagePolicy.Mode mode = LinkPreviewImagePolicy.modeFor(imageUrl);
+        if (mode == LinkPreviewImagePolicy.Mode.NONE) {
+            return;
+        }
+        if (imageFrame != null) imageFrame.setVisibility(View.VISIBLE);
+        if (mode == LinkPreviewImagePolicy.Mode.AUTO) {
+            loadLinkPreviewImage(image, null, imageUrl);
+            return;
+        }
+        if (loadImage == null) {
+            // Without a tap target, never fall back to an automatic third-party request.
+            if (imageFrame != null) imageFrame.setVisibility(View.GONE);
+            return;
+        }
+        loadImage.setText(image.getContext().getString(
+                R.string.link_preview_load_image_from,
+                LinkPreviewImagePolicy.hostLabel(imageUrl)));
+        loadImage.setVisibility(View.VISIBLE);
+        loadImage.setOnClickListener(v -> {
+            loadImage.setVisibility(View.GONE);
+            loadLinkPreviewImage(image, loadImage, imageUrl);
+        });
+    }
+
+    private static void loadLinkPreviewImage(
+            @NonNull ImageView image,
+            @Nullable TextView retryButton,
+            @NonNull String imageUrl) {
+        image.setVisibility(View.VISIBLE);
+        RequestListener<Drawable> listener = new RequestListener<>() {
+            @Override
+            public boolean onLoadFailed(
+                    @Nullable GlideException exception,
+                    Object model,
+                    @NonNull Target<Drawable> requestTarget,
+                    boolean firstResource) {
+                image.setVisibility(View.GONE);
+                if (retryButton != null) {
+                    retryButton.setVisibility(View.VISIBLE);
+                }
+                return false;
+            }
+
+            @Override
+            public boolean onResourceReady(
+                    @NonNull Drawable resource,
+                    Object model,
+                    @NonNull Target<Drawable> requestTarget,
+                    @NonNull DataSource dataSource,
+                    boolean firstResource) {
+                return false;
+            }
+        };
+        Glide.with(image)
+                .load(imageUrl)
+                .centerCrop()
+                // Preview images can be unique per message; keep them out of disk cache.
+                .diskCacheStrategy(DiskCacheStrategy.NONE)
+                .listener(listener)
+                .into(image);
     }
 
     @NonNull

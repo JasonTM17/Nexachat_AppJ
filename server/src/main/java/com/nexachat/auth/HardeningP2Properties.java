@@ -17,7 +17,9 @@ public class HardeningP2Properties {
     }
 
     public static class QuotaStoreProperties {
-        private QuotaStoreMode mode = QuotaStoreMode.OFF;
+        // Durable by default: the in-memory RateLimitService evicts buckets after
+        // 15 idle minutes, which silently reset daily feed quotas (M-03).
+        private QuotaStoreMode mode = QuotaStoreMode.ENFORCE;
         private int maxEntries = 50_000;
         private long flushIntervalMs = 5_000L;
 
@@ -27,14 +29,14 @@ public class HardeningP2Properties {
 
         public void setMode(String mode) {
             if (mode == null || mode.isBlank()) {
-                this.mode = QuotaStoreMode.OFF;
+                this.mode = QuotaStoreMode.ENFORCE;
                 return;
             }
             this.mode = QuotaStoreMode.valueOf(mode.trim().toUpperCase().replace('-', '_'));
         }
 
         public void setModeEnum(QuotaStoreMode mode) {
-            this.mode = mode != null ? mode : QuotaStoreMode.OFF;
+            this.mode = mode != null ? mode : QuotaStoreMode.ENFORCE;
         }
 
         public int getMaxEntries() {

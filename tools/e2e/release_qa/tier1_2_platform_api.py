@@ -413,7 +413,7 @@ def _t2_f1_05_sign_in_locked_shared_budget(ctx: ReleaseQaContext) -> None:
             put_em = ctx.spring.put(
                 "/api/v1/users/me/email",
                 token=a["accessToken"],
-                body={"email": email},
+                body={"email": email, "password": a["password"]},
             )
             if put_em.status == 202:
                 otp = ctx.mail_sink.extract_otp(ctx.mail_sink.wait_for_message(email, timeout=30.0))
@@ -659,7 +659,11 @@ def _t1_f3_04_password_reset_otp_via_mailsink(ctx: ReleaseQaContext) -> None:
         a = accs[0]
         email = f"qa.reset.{ctx.nonce}.{uuid.uuid4().hex[:6]}@example.test"
         expect_status(
-            ctx.spring.put("/api/v1/users/me/email", token=a["accessToken"], body={"email": email}),
+            ctx.spring.put(
+                "/api/v1/users/me/email",
+                token=a["accessToken"],
+                body={"email": email, "password": a["password"]},
+            ),
             202,
             "PUT /users/me/email",
         )
@@ -695,7 +699,11 @@ def _t1_f3_05_web_deletion_otp_via_mailsink(ctx: ReleaseQaContext) -> None:
         a = accs[0]
         email = f"qa.wdel.{ctx.nonce}.{uuid.uuid4().hex[:6]}@example.test"
         expect_status(
-            ctx.spring.put("/api/v1/users/me/email", token=a["accessToken"], body={"email": email}),
+            ctx.spring.put(
+                "/api/v1/users/me/email",
+                token=a["accessToken"],
+                body={"email": email, "password": a["password"]},
+            ),
             202,
             "link recovery email",
         )

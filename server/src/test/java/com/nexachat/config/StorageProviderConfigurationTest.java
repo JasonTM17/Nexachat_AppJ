@@ -23,9 +23,12 @@ class StorageProviderConfigurationTest {
                         "nexachat.storage.s3.bucket=nexachat-test",
                         "nexachat.storage.s3.access-key-id=test-access-key",
                         "nexachat.storage.s3.secret-access-key=test-secret-key")
-                .withUserConfiguration(StorageProviderConfiguration.class, S3StorageConfiguration.class)
+                .withUserConfiguration(StorageProviderConfiguration.class, S3StorageConfiguration.class,
+                        com.nexachat.attachment.S3StorageService.class)
                 .run(context -> {
                     assertThat(context).hasNotFailed();
+                    assertThat(context).hasBean("s3CopyClient");
+                    assertThat(context).hasSingleBean(com.nexachat.attachment.S3StorageService.class);
                     assertThat(context).hasBean("s3StorageClient");
                     assertThat(context.getBean(S3StorageProperties.class).toString())
                             .doesNotContain("test-secret-key");

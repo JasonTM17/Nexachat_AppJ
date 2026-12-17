@@ -160,6 +160,15 @@ class AzureBlobStorageServiceTest {
                 .containsEntry("x-ms-blob-type", "BlockBlob")
                 .containsEntry("Content-Type", "video/mp4");
 
+        // Finalization copies the verified bytes to an exact server-owned key:
+        // no presigned SAS ever targets that destination, so overwriting the
+        // original upload key cannot change the served object.
+        blobs.put("feed/source.png", new BlobEntry(PNG, "image/png", Instant.now()));
+        StorageService.StoredFile copied =
+                service.copyStoredObjectTo("feed/source.png", "feed/server-owned.png", "image/png");
+        assertThat(copied.storageKey()).isEqualTo("feed/server-owned.png");
+        assertThat(service.read("feed/server-owned.png")).isEqualTo(PNG);
+
         AzureBlobStorageProperties props = new AzureBlobStorageProperties(null, "testacct", TEST_KEY, "nexachat-uploads");
         assertThat(props.resolvedEndpoint()).isEqualTo("https://testacct.blob.core.windows.net");
         assertThat(props.toString()).doesNotContain(TEST_KEY).contains("[REDACTED]");

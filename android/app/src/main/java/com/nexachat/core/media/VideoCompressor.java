@@ -44,6 +44,8 @@ import javax.inject.Singleton;
  * Compresses picked or recorded videos to 720p H.264 (~1.25 Mbps) + AAC on-device using Media3
  * {@link Transformer} into an app cache {@link File} with zero full-file {@code byte[]} heap buffers.
  * Already compact clips ({@code <= 2 MiB} and {@code <= 720p}) take a fast-path streaming copy.
+ * Every output, including fast-path and fallback copies, is passed through
+ * {@link Mp4MetadataScrubber} so location/metadata boxes never reach the upload.
  */
 @Singleton
 public final class VideoCompressor {
@@ -134,12 +136,13 @@ public final class VideoCompressor {
             VideoProbe probe = backend.probe(sourceUri);
             Long duration = probe != null && probe.durationMs() > 0L ? probe.durationMs() : null;
             if (shouldFastPath(probe)) {
-                backend.copyStream(sourceUri, output, maxOutputBytes, onProgress);
+                copySanitized(sourceUri, output, maxOutputBytes, onProgress);
                 keepFile = true;
                 return new Result(output, output.length(), duration, false);
             }
             try {
                 backend.transcode(sourceUri, output, onProgress);
+                Mp4MetadataScrubber.scrubInPlace(output);
                 long encodedSize = output.length();
                 if (encodedSize > 0L && encodedSize <= maxOutputBytes) {
                     if (onProgress != null) {
@@ -157,7 +160,7 @@ public final class VideoCompressor {
                 LOGGER.warning("Media3 transcode failed; checking bounded fallback copy");
                 deleteQuietly(output);
                 if (probe != null && probe.sizeBytes() > 0L && probe.sizeBytes() <= maxOutputBytes) {
-                    backend.copyStream(sourceUri, output, maxOutputBytes, onProgress);
+                    copySanitized(sourceUri, output, maxOutputBytes, onProgress);
                     keepFile = true;
                     return new Result(output, output.length(), duration, false);
                 }
@@ -192,6 +195,19 @@ public final class VideoCompressor {
         }
         String mime = probe.mimeType();
         return mime == null || "video/mp4".equals(mime.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Copies through the backend and scrubs ISO BMFF metadata boxes in place. Any malformed
+     * container or failed rewrite throws, so unsanitized bytes are never returned for upload.
+     */
+    private void copySanitized(
+            @NonNull Uri sourceUri,
+            @NonNull File destinationFile,
+            long maxBytes,
+            @Nullable ProgressCallback onProgress) throws IOException {
+        backend.copyStream(sourceUri, destinationFile, maxBytes, onProgress);
+        Mp4MetadataScrubber.scrubInPlace(destinationFile);
     }
 
     /**

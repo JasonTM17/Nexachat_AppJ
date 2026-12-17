@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.CRC32;
 
@@ -20,6 +21,23 @@ public final class ExifMetadataScrubber {
             "http://ns.adobe.com/xmp/extension/\0".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] PNG_SIGNATURE = {
         (byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10
+    };
+    private static final byte[] XMP_PACKET_START =
+            "<?xpacket begin".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] XMP_PACKET_END =
+            "<?xpacket end".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] XMP_META_START =
+            "<x:xmpmeta".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] XMP_META_END =
+            "</x:xmpmeta>".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] XML_CLOSE =
+            "?>".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[][] XMP_MARKERS = {
+        "<?xpacket".getBytes(StandardCharsets.US_ASCII),
+        "<x:xmpmeta".getBytes(StandardCharsets.US_ASCII),
+        "adobe:ns:meta/".getBytes(StandardCharsets.US_ASCII),
+        "ns.adobe.com/xap/1.0".getBytes(StandardCharsets.US_ASCII),
+        "ns.adobe.com/xmp/extension".getBytes(StandardCharsets.US_ASCII)
     };
 
     private ExifMetadataScrubber() { }
@@ -50,6 +68,83 @@ public final class ExifMetadataScrubber {
             return webpOrientation(source);
         }
         return 1;
+    }
+
+    /**
+     * True when the byte stream still contains an XMP packet or namespace. Used for HEIF
+     * (where EXIF and XMP live in separate metadata items) and as a post-scrub assertion.
+     */
+    public static boolean containsXmpMetadata(@NonNull byte[] source) {
+        for (byte[] marker : XMP_MARKERS) {
+            if (indexOf(source, marker, 0) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Zeroes complete XMP packets ({@code <?xpacket ...?>} or {@code <x:xmpmeta>...}) in place
+     * without changing the byte length or container item offsets. Throws when a packet is
+     * truncated or when XMP markers remain outside a recognized packet, so a malformed HEIC
+     * fails closed instead of being uploaded with private metadata.
+     */
+    @NonNull
+    public static byte[] stripXmpPayloads(@NonNull byte[] source) throws IOException {
+        if (!containsXmpMetadata(source)) {
+            return source;
+        }
+        byte[] cleaned = source.clone();
+        boolean changed = false;
+        int searchFrom = 0;
+        while (true) {
+            int packetStart = indexOf(cleaned, XMP_PACKET_START, searchFrom);
+            int metaStart = indexOf(cleaned, XMP_META_START, searchFrom);
+            int start;
+            if (packetStart < 0) {
+                start = metaStart;
+            } else if (metaStart < 0) {
+                start = packetStart;
+            } else {
+                start = Math.min(packetStart, metaStart);
+            }
+            if (start < 0) {
+                break;
+            }
+            int end;
+            if (start == packetStart) {
+                end = xmpPacketEnd(cleaned, start);
+            } else {
+                int metaEnd = indexOf(cleaned, XMP_META_END, start);
+                int packetEnd = indexOf(cleaned, XMP_PACKET_END, start);
+                if (metaEnd >= 0 && (packetEnd < 0 || metaEnd < packetEnd)) {
+                    end = metaEnd + XMP_META_END.length;
+                } else if (packetEnd >= 0) {
+                    end = xmpPacketEnd(cleaned, packetEnd);
+                } else {
+                    throw new IOException("XMP metadata has no closing tag");
+                }
+            }
+            Arrays.fill(cleaned, start, end, (byte) 0);
+            changed = true;
+            searchFrom = end;
+        }
+        if (containsXmpMetadata(cleaned)) {
+            throw new IOException("XMP metadata remains after cleanup");
+        }
+        return changed ? cleaned : source;
+    }
+
+    private static int xmpPacketEnd(byte[] bytes, int packetStart) throws IOException {
+        int endMarker = indexOf(bytes, XMP_PACKET_END, packetStart);
+        if (endMarker < 0) {
+            throw new IOException("XMP packet is missing its end marker");
+        }
+        int closing = indexOf(bytes, XML_CLOSE, endMarker);
+        if (closing < 0) {
+            throw new IOException("XMP packet end is truncated");
+        }
+        return closing + XML_CLOSE.length;
     }
 
     private static byte[] stripJpeg(byte[] source) throws IOException {
@@ -191,6 +286,8 @@ public final class ExifMetadataScrubber {
                     }
                     wroteOrientation = true;
                 }
+            } else if (isPngMetadataChunk(type)) {
+                removedExif = true;
             } else {
                 output.write(source, offset, chunkEnd - offset);
             }
@@ -228,6 +325,13 @@ public final class ExifMetadataScrubber {
         return 1;
     }
 
+    private static boolean isPngMetadataChunk(String type) {
+        return "tEXt".equals(type)
+                || "zTXt".equals(type)
+                || "iTXt".equals(type)
+                || "tIME".equals(type);
+    }
+
     private static byte[] stripWebp(byte[] source) throws IOException {
         if (source.length < 12 || !ascii(source, 0, 4).equals("RIFF")
                 || !ascii(source, 8, 4).equals("WEBP")) {
@@ -235,7 +339,7 @@ public final class ExifMetadataScrubber {
         }
         List<WebpChunk> chunks = new ArrayList<>();
         int offset = 12;
-        boolean removedExif = false;
+        boolean removedMetadata = false;
         int orientation = 1;
         boolean capturedOrientation = false;
         while (offset + 8 <= source.length) {
@@ -254,7 +358,7 @@ public final class ExifMetadataScrubber {
             byte[] data = new byte[length];
             System.arraycopy(source, dataStart, data, 0, length);
             if ("EXIF".equals(type)) {
-                removedExif = true;
+                removedMetadata = true;
                 if (!capturedOrientation) {
                     orientation = readTiffOrientation(data, 0, data.length);
                     capturedOrientation = true;
@@ -262,12 +366,14 @@ public final class ExifMetadataScrubber {
                         chunks.add(new WebpChunk("EXIF", minimalExifPayload(orientation)));
                     }
                 }
+            } else if ("XMP ".equals(type)) {
+                removedMetadata = true;
             } else {
                 chunks.add(new WebpChunk(type, data));
             }
             offset = chunkEnd;
         }
-        if (!removedExif) {
+        if (!removedMetadata) {
             return source;
         }
         for (WebpChunk chunk : chunks) {
@@ -277,6 +383,7 @@ public final class ExifMetadataScrubber {
                 } else {
                     chunk.data[0] = (byte) (chunk.data[0] | 0x08);
                 }
+                chunk.data[0] = (byte) (chunk.data[0] & ~0x04);
             }
         }
         ByteArrayOutputStream output = new ByteArrayOutputStream(source.length);
@@ -418,6 +525,23 @@ public final class ExifMetadataScrubber {
             return "";
         }
         return new String(bytes, offset, length, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+    private static int indexOf(byte[] haystack, byte[] needle, int from) {
+        if (needle.length == 0) {
+            return Math.max(0, from);
+        }
+        int start = Math.max(0, from);
+        outer:
+        for (int index = start; index <= haystack.length - needle.length; index++) {
+            for (int offset = 0; offset < needle.length; offset++) {
+                if (haystack[index + offset] != needle[offset]) {
+                    continue outer;
+                }
+            }
+            return index;
+        }
+        return -1;
     }
 
     private static int unsigned(byte value) {

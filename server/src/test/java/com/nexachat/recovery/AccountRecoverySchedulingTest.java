@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -66,30 +67,62 @@ class AccountRecoverySchedulingTest {
     void emailOwnershipCheckIsDeferredAndDoesNotSendOnConflict() {
         UUID userId = UUID.randomUUID();
         String email = "claimed@example.com";
+        String password = "secret123";
+        String verifiedHash = "verified-password-hash";
         EmailOtpService otpService = mock(EmailOtpService.class);
         MailSender mailSender = mock(MailSender.class);
         QueuedTaskExecutor executor = new QueuedTaskExecutor();
         when(mailSender.isAvailable()).thenReturn(true);
-        when(otpService.beginEmailVerification(userId, email)).thenThrow(
+        when(otpService.requireEmailChangePassword(userId, password)).thenReturn(verifiedHash);
+        when(otpService.beginEmailVerification(userId, email, verifiedHash)).thenThrow(
                 ApiException.of(ApiErrorCode.EMAIL_ALREADY_IN_USE, "Recovery email is already in use"));
 
         OtpMailDispatcher dispatcher = new OtpMailDispatcher(mailSender, executor);
         EmailRecoveryService service = new EmailRecoveryService(
                 otpService, mailSender, dispatcher, new RateLimitService());
 
-        service.requestVerification(userId, email);
+        service.requestVerification(userId, email, password);
 
-        verify(otpService, never()).beginEmailVerification(userId, email);
+        verify(otpService).requireEmailChangePassword(userId, password);
+        verify(otpService, never()).beginEmailVerification(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
         assertThat(executor.size()).isEqualTo(1);
         executor.runNext();
 
-        verify(otpService).beginEmailVerification(userId, email);
+        verify(otpService).beginEmailVerification(userId, email, verifiedHash);
+        verify(mailSender, never()).sendOtp(org.mockito.ArgumentMatchers.any(OtpEmail.class));
+    }
+
+    @Test
+    void wrongPasswordIsRejectedBeforeCooldownBudgetOrDispatch() {
+        UUID userId = UUID.randomUUID();
+        EmailOtpService otpService = mock(EmailOtpService.class);
+        MailSender mailSender = mock(MailSender.class);
+        QueuedTaskExecutor executor = new QueuedTaskExecutor();
+        when(mailSender.isAvailable()).thenReturn(true);
+        when(otpService.requireEmailChangePassword(userId, "wrong-password")).thenThrow(
+                ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect"));
+        EmailRecoveryService service = new EmailRecoveryService(
+                otpService, mailSender, new OtpMailDispatcher(mailSender, executor), new RateLimitService());
+
+        assertThatThrownBy(() -> service.requestVerification(userId, "new@example.com", "wrong-password"))
+                .isInstanceOf(ApiException.class)
+                .extracting(exception -> ((ApiException) exception).getCode())
+                .isEqualTo(ApiErrorCode.WRONG_PASSWORD);
+
+        assertThat(executor.size()).isZero();
+        verify(otpService, never()).requireEmailVerificationCooldown(userId);
+        verify(otpService, never()).beginEmailVerification(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
         verify(mailSender, never()).sendOtp(org.mockito.ArgumentMatchers.any(OtpEmail.class));
     }
 
     @Test
     void emailAddressRequestLimitRemainsNeutralAndSuppressesSixthDelivery() {
         String email = "shared@example.com";
+        String password = "secret123";
         EmailOtpService otpService = mock(EmailOtpService.class);
         MailSender mailSender = mock(MailSender.class);
         QueuedTaskExecutor executor = new QueuedTaskExecutor();
@@ -100,20 +133,25 @@ class AccountRecoverySchedulingTest {
         UUID overLimitUser = null;
         for (int index = 0; index < 6; index++) {
             UUID userId = UUID.randomUUID();
+            String verifiedHash = "verified-hash-" + index;
+            when(otpService.requireEmailChangePassword(userId, password)).thenReturn(verifiedHash);
             if (index < 5) {
-                when(otpService.beginEmailVerification(userId, email)).thenReturn(
+                when(otpService.beginEmailVerification(userId, email, verifiedHash)).thenReturn(
                         new OtpMail(UUID.randomUUID(), email, OtpPurpose.VERIFY_EMAIL, "123456"));
             } else {
                 overLimitUser = userId;
             }
-            service.requestVerification(userId, email);
+            service.requestVerification(userId, email, password);
             assertThat(executor.size()).isEqualTo(1);
             executor.runNext();
         }
 
         verify(otpService, times(5)).beginEmailVerification(
-                org.mockito.ArgumentMatchers.any(UUID.class), org.mockito.ArgumentMatchers.eq(email));
-        verify(otpService, never()).beginEmailVerification(overLimitUser, email);
+                org.mockito.ArgumentMatchers.any(UUID.class), org.mockito.ArgumentMatchers.eq(email),
+                org.mockito.ArgumentMatchers.any());
+        verify(otpService, never()).beginEmailVerification(
+                org.mockito.ArgumentMatchers.eq(overLimitUser), org.mockito.ArgumentMatchers.eq(email),
+                org.mockito.ArgumentMatchers.any());
         verify(mailSender, times(5)).sendOtp(org.mockito.ArgumentMatchers.argThat(sent ->
                 sent.recipient().equals(email) && sent.purpose() == OtpPurpose.VERIFY_EMAIL
                         && sent.code().equals("123456") && sent.idempotencyKey().startsWith("otp-")));

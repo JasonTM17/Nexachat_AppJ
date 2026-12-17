@@ -181,7 +181,7 @@ public final class StorageContentPolicy {
         return buffer.hasRemaining() ? null : buffer.array();
     }
 
-    static String newStorageKey(String subdir, String mimeType) {
+    public static String newStorageKey(String subdir, String mimeType) {
         return safeSubdir(subdir) + "/" + UUID.randomUUID() + extensionFor(mimeType);
     }
 

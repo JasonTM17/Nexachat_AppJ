@@ -120,6 +120,74 @@ class ActivityAndNotesMediaIT extends FeatureItSupport {
                 .andExpect(jsonPath("$.socialNotifications").value(true));
     }
 
+    @Test
+    void reactionToggleCoalescesAndRemovalClearsStaleActivity() throws Exception {
+        Actor author = newUser("Activity Author");
+        Actor peer = newUser("Activity Peer");
+        JsonNode created = json(postAs(author, "/api/v1/feed/posts", Map.of(
+                "body", "coalesce me", "clientPostId", UUID.randomUUID().toString()))
+                .andExpect(status().isCreated()));
+        String postId = created.get("id").asText();
+        String reactionPath = "/api/v1/feed/posts/" + postId + "/reactions/";
+
+        putAs(peer, reactionPath + "\u2764\uFE0F").andExpect(status().isOk());
+        putAs(peer, reactionPath + "\uD83D\uDE02").andExpect(status().isOk());
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications
+                WHERE kind = 'POST_REACTION' AND recipient_id = ? AND actor_id = ?
+                """, author.id(), peer.id())).isEqualTo(1);
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications
+                WHERE kind = 'POST_REACTION' AND snippet = ?
+                """, "\uD83D\uDE02")).isEqualTo(1);
+
+        deleteAs(peer, reactionPath + "\uD83D\uDE02").andExpect(status().isOk());
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications
+                WHERE kind = 'POST_REACTION' AND recipient_id = ?
+                """, author.id())).isZero();
+
+        JsonNode comment = json(postAs(peer, "/api/v1/feed/posts/" + postId + "/comments", Map.of(
+                "body", "stale snippet", "clientCommentId", UUID.randomUUID().toString()))
+                .andExpect(status().isCreated()));
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications
+                WHERE kind = 'POST_COMMENT' AND secondary_id = ?
+                """, UUID.fromString(comment.get("id").asText()))).isEqualTo(1);
+
+        deleteAs(peer, "/api/v1/feed/comments/" + comment.get("id").asText())
+                .andExpect(status().isNoContent());
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications
+                WHERE kind = 'POST_COMMENT' AND recipient_id = ?
+                """, author.id())).isZero();
+    }
+
+    @Test
+    void hiddenPostActivityIsHiddenFromListAndUnreadCount() throws Exception {
+        Actor author = newUser("Hidden Activity Author");
+        Actor peer = newUser("Hidden Activity Peer");
+        JsonNode created = json(postAs(author, "/api/v1/feed/posts", Map.of(
+                "body", "hide me", "clientPostId", UUID.randomUUID().toString()))
+                .andExpect(status().isCreated()));
+        String postId = created.get("id").asText();
+        putAs(peer, "/api/v1/feed/posts/" + postId + "/reactions/\uD83D\uDC4D")
+                .andExpect(status().isOk());
+        postAs(peer, "/api/v1/feed/posts/" + postId + "/comments", Map.of(
+                "body", "hidden comment snippet", "clientCommentId", UUID.randomUUID().toString()))
+                .andExpect(status().isCreated());
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications WHERE recipient_id = ?
+                """, author.id())).isEqualTo(2);
+
+        jdbcTemplate.update("UPDATE public_posts SET hidden_at = now() WHERE id = ?",
+                UUID.fromString(postId));
+
+        JsonNode page = json(getAs(author, "/api/v1/activity").andExpect(status().isOk()));
+        assertThat(page.get("items").size()).isZero();
+        assertThat(page.get("unreadCount").asLong()).isZero();
+    }
+
     private UUID uploadFeedImage(Actor owner, String name) throws Exception {
         MvcResult res = mockMvc.perform(multipart("/api/v1/feed/images")
                         .file(new MockMultipartFile("file", name, "image/png", PNG_BYTES))

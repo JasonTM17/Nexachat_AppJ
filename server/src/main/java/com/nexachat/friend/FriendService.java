@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -60,9 +61,14 @@ public class FriendService {
         switch (repository.state(me, peer)) {
             case SENT -> { return; } // Retrying a successful send must not notify twice.
             case RECEIVED -> throw ApiException.of(ApiErrorCode.FRIEND_REQUEST_PENDING);
-            case COOLDOWN -> throw ApiException.of(ApiErrorCode.RATE_LIMITED);
+            case COOLDOWN -> throw rateLimited(
+                    "Friend request paused for 24 hours after a previous request was closed",
+                    repository.cooldownRetryAfterSeconds(me, peer));
             case AVAILABLE -> {
-                if (!repository.hasCapacity(me)) throw ApiException.of(ApiErrorCode.RATE_LIMITED);
+                if (!repository.hasCapacity(me)) {
+                    throw rateLimited("Friend request limit reached, try again later",
+                            repository.capacityRetryAfterSeconds(me));
+                }
                 repository.send(me, peer);
                 activity.record(peer, me, ActivityKind.FRIEND_REQUEST, me, null, null);
             }
@@ -72,7 +78,12 @@ public class FriendService {
     @Transactional
     public void accept(UUID me, UUID sender) {
         requireEligiblePair(me, sender);
-        requirePending(sender, me);
+        // Retry after an accept committed: mutual contacts are the target state, so
+        // answer 204 without posting a second FRIEND_ACCEPTED or touching contacts.
+        if (repository.mutual(me, sender)) {
+            return;
+        }
+        if (!close(sender, me)) throw ApiException.of(ApiErrorCode.NOT_FOUND);
         repository.connect(me, sender);
         activity.record(sender, me, ActivityKind.FRIEND_ACCEPTED, me, null, null);
     }
@@ -80,13 +91,17 @@ public class FriendService {
     @Transactional
     public void decline(UUID me, UUID sender) {
         requireEligiblePair(me, sender);
-        requirePending(sender, me);
+        // First call closes + clears the notification; a replay sees the closed row
+        // and is a no-op 204. A missing inbound request is still 404.
+        if (close(sender, me) || repository.closed(sender, me)) return;
+        throw ApiException.of(ApiErrorCode.NOT_FOUND);
     }
 
     @Transactional
     public void cancel(UUID me, UUID recipient) {
         requireEligiblePair(me, recipient);
-        requirePending(me, recipient);
+        if (close(me, recipient) || repository.closed(me, recipient)) return;
+        throw ApiException.of(ApiErrorCode.NOT_FOUND);
     }
 
     @Transactional
@@ -113,14 +128,15 @@ public class FriendService {
         if (!close(a, b)) close(b, a);
     }
 
-    private void requirePending(UUID sender, UUID recipient) {
-        if (!close(sender, recipient)) throw ApiException.of(ApiErrorCode.NOT_FOUND);
-    }
-
     private boolean close(UUID sender, UUID recipient) {
         if (!repository.close(sender, recipient)) return false;
         activity.removeFriendRequest(recipient, sender);
         return true;
+    }
+
+    private static ApiException rateLimited(String message, long retryAfterSeconds) {
+        return ApiException.of(ApiErrorCode.RATE_LIMITED, message,
+                Map.of("retryAfterSeconds", Math.max(1L, retryAfterSeconds)));
     }
 
     private void requireEligiblePair(UUID me, UUID peer) {

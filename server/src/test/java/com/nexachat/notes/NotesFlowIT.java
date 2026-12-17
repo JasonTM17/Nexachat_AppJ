@@ -368,6 +368,33 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
+    void noteReplyReplayDoesNotDuplicateActivityAndDeletingTheNoteClearsIt() throws Exception {
+        Actor author = actor("Activity Note Author");
+        Actor friend = actor("Activity Note Friend");
+        becomeFriends(author, friend);
+        String noteId = publish(author, SOCIAL_NOTES, SOURCE_TEXT, FRIENDS);
+        UUID clientMessageId = UUID.randomUUID();
+
+        reply(friend, SOCIAL_NOTES, noteId, clientMessageId).andExpect(status().isOk());
+        reply(friend, SOCIAL_NOTES, noteId, clientMessageId).andExpect(status().isOk());
+
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications
+                WHERE recipient_id = ? AND kind = 'NOTE_REPLY'
+                """, author.id())).isEqualTo(1);
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications
+                WHERE recipient_id = ? AND kind = 'NOTE_REPLY' AND secondary_id = ?
+                """, author.id(), UUID.fromString(noteId))).isEqualTo(1);
+
+        deleteAs(author, SOCIAL_NOTES + "/" + noteId).andExpect(status().is2xxSuccessful());
+        assertThat(countRows("""
+                SELECT count(*) FROM activity_notifications
+                WHERE recipient_id = ? AND kind = 'NOTE_REPLY'
+                """, author.id())).isZero();
+    }
+
+    @Test
     void disabledWebSocialAliasLeavesAndroidNotesUsable() throws Exception {
         Actor author = actor("Notes Author");
         String noteId = publish(author, SOCIAL_NOTES, SOURCE_TEXT, FRIENDS);

@@ -58,6 +58,8 @@ const TEXT = {
     mediaRemove: 'Gỡ tệp',
     mediaTypeError: 'Chỉ nhận ảnh JPEG, PNG, WebP hoặc video MP4.',
     mediaSizeError: 'Ảnh phải nhỏ hơn hoặc bằng 4 MiB.',
+    mediaScrubFailed: 'Không xử lý được ảnh an toàn để đăng. Hãy chọn ảnh JPEG, PNG hoặc WebP khác.',
+    mediaAnimatedUnsupported: 'Ảnh động chưa được hỗ trợ khi đăng ảnh. Hãy chọn ảnh tĩnh.',
     videoSizeError: 'Video MP4 phải nhỏ hơn hoặc bằng 25 MiB.',
     videoNeedsCaption: 'Video cần kèm nội dung chú thích trước khi đăng.',
     uploading: 'Đang tải lên…',
@@ -86,6 +88,7 @@ const TEXT = {
     searchPlaceholder: 'Tìm bài viết',
     searchAria: 'Tìm kiếm bài viết',
     clearSearch: 'Xóa tìm kiếm',
+    postLinkUnavailable: 'Bài viết trong liên kết không còn khả dụng.',
     authorFilterLabel: 'Đang lọc theo: {name}',
     clearAuthorFilter: 'Bỏ lọc tác giả',
     originalClipPost: 'Bài đăng gốc',
@@ -311,6 +314,8 @@ const TEXT = {
     mediaRemove: 'Remove file',
     mediaTypeError: 'Only JPEG, PNG, WebP images or MP4 videos are accepted.',
     mediaSizeError: 'Image must be at most 4 MiB.',
+    mediaScrubFailed: 'This image could not be processed safely for upload. Choose another JPEG, PNG, or WebP image.',
+    mediaAnimatedUnsupported: 'Animated images are not supported for feed photos. Choose a still image.',
     videoSizeError: 'MP4 video must be at most 25 MiB.',
     videoNeedsCaption: 'A video needs a caption before posting.',
     uploading: 'Uploading…',
@@ -339,6 +344,7 @@ const TEXT = {
     searchPlaceholder: 'Search posts',
     searchAria: 'Search posts',
     clearSearch: 'Clear search',
+    postLinkUnavailable: 'The linked post is no longer available.',
     authorFilterLabel: 'Filtering by: {name}',
     clearAuthorFilter: 'Clear author filter',
     originalClipPost: 'Original post',
@@ -550,6 +556,7 @@ let searchDebounceTimer = null;
 let authorFilter = null;
 let focusedPostId = null;
 let pendingHashPostId = null;
+let pendingHashPostSeq = 0;
 let media;
 let composer;
 let activity;
@@ -740,21 +747,108 @@ function applyWorkspaceViewChrome() {
   if (els.feedPanel) els.feedPanel.hidden = !member || isChat;
 }
 
-function scrollToLinkedPost() {
-  if (!pendingHashPostId || !els.feedList) {
-    return;
-  }
-  const card = findCardForPost(pendingHashPostId);
-  if (!card) {
-    return;
-  }
+function revealLinkedPost(postId) {
+  if (!postId || !els.feedList) return false;
+  const card = findCardForPost(postId);
+  if (!card) return false;
   for (const prev of els.feedList.querySelectorAll('.post-card.is-linked-post')) {
     prev.classList.remove('is-linked-post');
   }
   card.classList.add('is-linked-post');
-  pendingHashPostId = null;
   if (typeof card.scrollIntoView === 'function') {
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  return true;
+}
+
+function resetFiltersForPermalink() {
+  let changed = false;
+  if (focusedPostId) {
+    focusedPostId = null;
+    changed = true;
+  }
+  if (authorFilter) {
+    authorFilter = null;
+    changed = true;
+  }
+  if (searchQuery) {
+    searchQuery = '';
+    if (els.feedSearchInput) els.feedSearchInput.value = '';
+    if (els.feedSearchClear) els.feedSearchClear.hidden = true;
+    changed = true;
+  }
+  if (feedMediaFilter !== 'all') {
+    setMediaFilter('all');
+    changed = true;
+  }
+  if (changed) renderAuthorFilterChip();
+  return changed;
+}
+
+async function resolvePendingHashPost() {
+  const postId = pendingHashPostId;
+  if (!postId || !account || !els.feedList) return;
+  if (revealLinkedPost(postId)) {
+    pendingHashPostId = null;
+    clearPermalinkUnavailableStatus();
+    return;
+  }
+  // The target may already be loaded but hidden by a client-side filter, a
+  // search, an author scope, or the focused Shorts clip. Clearing those keeps
+  // the loaded feed intact and makes the permalink card visible.
+  if (posts.some((post) => post && post.id === postId)) {
+    if (resetFiltersForPermalink()) {
+      reconcileFeed();
+      setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
+    }
+    if (revealLinkedPost(postId)) {
+      pendingHashPostId = null;
+      clearPermalinkUnavailableStatus();
+      return;
+    }
+  }
+  const epoch = uiEpoch;
+  const seq = ++pendingHashPostSeq;
+  try {
+    // #post-<id> links can point outside the first page or a server-side
+    // filter, so fetch the single post the same way focusedPostId does.
+    const post = await client.request(`/posts/${encodeURIComponent(postId)}`);
+    if (epoch !== uiEpoch || seq !== pendingHashPostSeq || pendingHashPostId !== postId || !account) return;
+    if (!post || typeof post !== 'object' || post.id !== postId) {
+      throw new SocialApiError(404, null);
+    }
+    if (featureConfig?.shortVideosVisible === false && shortVideo(post)) {
+      pendingHashPostId = null;
+      setStatus(els.feedStatus, 'postLinkUnavailable', true);
+      return;
+    }
+    resetFiltersForPermalink();
+    posts = posts.some((item) => item && item.id === postId)
+      ? posts.map((item) => (item.id === postId ? post : item))
+      : [post].concat(posts);
+    pruneMedia();
+    reconcileFeed();
+    setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
+    pendingHashPostId = null;
+    revealLinkedPost(postId);
+  } catch (error) {
+    if (epoch !== uiEpoch || seq !== pendingHashPostSeq || pendingHashPostId !== postId) return;
+    pendingHashPostId = null;
+    if (error instanceof SocialSessionError) {
+      expireSession();
+      return;
+    }
+    if (error instanceof SocialApiError && (error.status === 403 || error.status === 404)) {
+      setStatus(els.feedStatus, 'postLinkUnavailable', true);
+      return;
+    }
+    await handleError(error, 'feedError', els.feedStatus);
+  }
+}
+
+function clearPermalinkUnavailableStatus() {
+  if (els.feedStatus?.dataset?.statusKey === 'postLinkUnavailable') {
+    setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
   }
 }
 
@@ -1249,6 +1343,7 @@ function clearSocialState() {
   authorFilter = null;
   focusedPostId = null;
   pendingHashPostId = null;
+  pendingHashPostSeq += 1;
   comments.clear();
 
   cardStatuses = new Map();
@@ -1471,7 +1566,7 @@ async function loadFeed(reset) {
     reconcileFeed();
     setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
     if (reset) {
-      scrollToLinkedPost();
+      void resolvePendingHashPost();
     }
   } catch (error) {
     if (epoch === uiEpoch && seq === feedRequestSeq) {
@@ -1566,6 +1661,9 @@ async function openShortVideoPost(postId) {
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = null;
   }
+  // An explicit Shorts open supersedes any unresolved permalink target.
+  pendingHashPostId = null;
+  pendingHashPostSeq += 1;
   focusedPostId = postId;
   clearFeedRows();
   renderAuthorFilterChip();
@@ -3267,7 +3365,7 @@ function getElements() {
 
 // The entry point owns navigation and session changes. Each controller owns
 // its own transient state and reads current session/post identity on demand.
-function initFeedControllers() {
+function initFeedControllers(overrides = {}) {
   const session = {
     epoch: () => uiEpoch,
     signedIn: () => Boolean(account),
@@ -3295,6 +3393,7 @@ function initFeedControllers() {
   composer = createComposer({
     client, els, env, session, t, setStatus, handleError, onPublished: onPostPublished,
     videoEnabled: () => !featureConfig || featureConfig.videoUploadsEnabled,
+    ...(typeof overrides.prepareImage === 'function' ? { prepareImage: overrides.prepareImage } : {}),
   });
   activity = createActivity({
     client, session, els, el, t, setStatus, createAvatarNode: media.createAvatarNode,
@@ -3338,7 +3437,7 @@ export function initSocialApp(overrides = {}) {
 
   client = createSocialClient(env.fetch);
   els = getElements();
-  initFeedControllers();
+  initFeedControllers(overrides);
   notesPanel = initSocialNotes({
     document: env.document,
     window: env.window,
@@ -3464,6 +3563,7 @@ export function initSocialApp(overrides = {}) {
   authorFilter = null;
   focusedPostId = null;
   pendingHashPostId = postIdFromHash(env.window && env.window.location && env.window.location.hash);
+  pendingHashPostSeq += 1;
   pendingHashChat = chatTargetFromHash(env.window && env.window.location && env.window.location.hash);
 
   cardStatuses = new Map();
@@ -3603,8 +3703,8 @@ export function initSocialApp(overrides = {}) {
         if (account && activeWorkspaceView === 'chat') {
           socialChat?.setActiveView('feed');
         }
-        if (account && posts.length) {
-          scrollToLinkedPost();
+        if (account) {
+          void resolvePendingHashPost();
         }
         return;
       }

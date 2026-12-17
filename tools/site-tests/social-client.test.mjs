@@ -751,7 +751,12 @@ test('public signup, password reset, and authenticated account-linking methods t
   const linkedPhone = await client.linkPhone('0912345678', null);
   assert.equal(linkedPhone.phone, '+84912345678');
 
-  await client.requestEmailLink('linked@example.com');
+  await client.requestEmailLink('linked@example.com', 'current-link-password');
+  const emailLinkCall = calls.find((call) => call.url === '/api/social/v1/account/email');
+  assert.deepEqual(JSON.parse(emailLinkCall.init.body), {
+    email: 'linked@example.com',
+    password: 'current-link-password',
+  });
   const verifiedEmail = await client.verifyEmailLink('654321');
   assert.equal(verifiedEmail.emailVerified, true);
 
@@ -794,6 +799,58 @@ test('public signup, password reset, and authenticated account-linking methods t
     assert.equal(call.init.cache, 'no-store');
     assert.equal(call.init.redirect, 'error');
   }
+});
+
+test('requestEmailLink sends the current password only when supplied and keeps credential errors distinct from session expiry', async () => {
+  const bodies = [];
+  let refreshCalls = 0;
+  const client = await signedInClient(async (url, init) => {
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, authPayload('access-email', 'refresh-email'));
+    }
+    if (url === '/api/social/v1/session/refresh') {
+      refreshCalls += 1;
+      return jsonResponse(200, authPayload('access-email-2', 'refresh-email-2'));
+    }
+    if (url === '/api/social/v1/account/email') {
+      assert.equal(init.method, 'PUT');
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      if (body.password === 'wrong-password') {
+        return jsonResponse(401, { error: { code: 'WRONG_PASSWORD', message: 'Current password is incorrect' } });
+      }
+      if (body.email === 'passwordless@example.com') {
+        assert.equal('password' in body, false, 'passwordless email requests must omit the password field');
+        return jsonResponse(403, { error: { code: 'REAUTH_REQUIRED', message: 'Re-authentication required' } });
+      }
+      return jsonResponse(202, null);
+    }
+    throw new Error(`unexpected ${init.method} ${url}`);
+  });
+  await client.requestEmailLink('first@example.com', 'current-password-1');
+  await assert.rejects(
+    () => client.requestEmailLink('first@example.com', 'wrong-password'),
+    (error) => error instanceof SocialApiError
+      && error.status === 401
+      && error.payload?.error?.code === 'WRONG_PASSWORD',
+  );
+  await assert.rejects(
+    () => client.requestEmailLink('passwordless@example.com'),
+    (error) => error instanceof SocialApiError
+      && error.status === 403
+      && error.payload?.error?.code === 'REAUTH_REQUIRED'
+      && !(error instanceof SocialSessionError),
+  );
+  await client.requestEmailLink('second@example.com', '');
+  await client.requestEmailLink('third@example.com', null);
+  assert.equal(refreshCalls, 0, 'credential failures must not rotate the session');
+  assert.deepEqual(bodies, [
+    { email: 'first@example.com', password: 'current-password-1' },
+    { email: 'first@example.com', password: 'wrong-password' },
+    { email: 'passwordless@example.com' },
+    { email: 'second@example.com' },
+    { email: 'third@example.com' },
+  ]);
 });
 
 test('restoreSession silently ignores 204, establishes session on 200, and drops stale races', async () => {

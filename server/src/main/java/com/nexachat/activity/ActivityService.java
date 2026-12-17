@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -22,6 +23,12 @@ public class ActivityService {
     static final int DEFAULT_PAGE_SIZE = 30;
     static final int MAX_PAGE_SIZE = 50;
     private static final int MAX_SNIPPET_LENGTH = 140;
+    /** Reaction emoji changes re-notify at most once per window (M-08). */
+    static final Duration REACTION_NOTIFY_COOLDOWN = Duration.ofMinutes(5);
+    /** Reply edits/repeats on one note re-notify at most once per window (M-08). */
+    static final Duration NOTE_REPLY_NOTIFY_COOLDOWN = Duration.ofMinutes(5);
+    /** Follow rows are deleted on unfollow, so the follow caller gates its own cooldown. */
+    static final Duration FOLLOW_NOTIFY_COOLDOWN = Duration.ofMinutes(10);
 
     private final ActivityRepository repository;
     private final UserBlockRepository blockRepository;
@@ -57,10 +64,62 @@ public class ActivityService {
         UUID id = UUID.randomUUID();
         Instant now = clock.instant();
         String snippet = truncateSnippet(rawSnippet);
-        repository.insert(id, recipientId, actorId, kind, targetId, secondaryId, snippet, now);
-        if (events != null) {
-            events.publishEvent(new ActivityCreatedEvent(id, recipientId, actorId, kind, targetId));
+        UUID notificationId = id;
+        boolean refreshed = true;
+        if (kind == ActivityKind.POST_REACTION) {
+            ActivityRepository.Recorded recorded = repository.upsertReaction(
+                    id, recipientId, actorId, targetId, snippet, now,
+                    now.minus(REACTION_NOTIFY_COOLDOWN));
+            notificationId = recorded.id();
+            refreshed = recorded.refreshed();
+        } else if (kind == ActivityKind.USER_FOLLOWED) {
+            ActivityRepository.Recorded recorded = repository.upsertFollow(
+                    id, recipientId, actorId, now, now.minus(FOLLOW_NOTIFY_COOLDOWN));
+            notificationId = recorded.id();
+            refreshed = recorded.refreshed();
+        } else if (kind == ActivityKind.NOTE_REPLY && secondaryId != null) {
+            ActivityRepository.Recorded recorded = repository.upsertNoteReply(
+                    id, recipientId, actorId, targetId, secondaryId, snippet, now,
+                    now.minus(NOTE_REPLY_NOTIFY_COOLDOWN));
+            notificationId = recorded.id();
+            refreshed = recorded.refreshed();
+        } else {
+            repository.insert(id, recipientId, actorId, kind, targetId, secondaryId, snippet, now);
         }
+        if (refreshed && events != null) {
+            events.publishEvent(new ActivityCreatedEvent(
+                    notificationId, recipientId, actorId, kind, targetId));
+        }
+    }
+
+    /** Drops reaction/comment activity once its post is deleted or hidden. */
+    @Transactional
+    public void removePostActivity(UUID postId) {
+        repository.removePostActivity(postId);
+    }
+
+    /** Drops the activity row of a deleted or hidden comment. */
+    @Transactional
+    public void removeCommentActivity(UUID commentId) {
+        repository.removeCommentActivity(commentId);
+    }
+
+    /** Drops the reaction activity when its actor removes the reaction. */
+    @Transactional
+    public void removeReactionActivity(UUID recipientId, UUID actorId, UUID postId) {
+        repository.removeReactionActivity(recipientId, actorId, postId);
+    }
+
+    /** Drops note-reply activity for a deleted note. */
+    @Transactional
+    public void removeNoteReplies(UUID noteId) {
+        repository.removeNoteReplies(noteId);
+    }
+
+    /** Removes note-reply rows whose note expired or was moderation-hidden. */
+    @Transactional
+    public void removeExpiredNoteReplies(Instant now) {
+        repository.removeExpiredNoteReplies(now);
     }
 
     @Transactional

@@ -359,6 +359,52 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
+    void unhideBetweenCommentDeleteAndPostDeleteRollsBackCommentDeletion() throws Exception {
+        Actor author = newUser("Unhide Comment Author");
+        Actor moderator = withRole(newUser("Unhide Comment Moderator"), "MODERATOR");
+        UUID postId = createPost(author, "race comment post", null);
+        postAs(author, "/api/v1/feed/posts/" + postId + "/comments",
+                Map.of("body", "keep this comment", "clientCommentId", UUID.randomUUID().toString()))
+                .andExpect(status().isCreated());
+        postAs(moderator, "/api/v1/admin/feed/posts/" + postId + "/hide", Map.of("reason", "spam"))
+                .andExpect(status().isNoContent());
+        jdbcTemplate.update(
+                "UPDATE public_posts SET hidden_at = now() - interval '41 days' WHERE id = ?", postId);
+
+        // Unhide the post in the window after the cleaner deleted its child
+        // comments but before the guarded post delete runs, and make that
+        // delete match nothing (the post is no longer hidden).
+        jdbcTemplate.execute("DROP TRIGGER IF EXISTS feed_retention_unhide_race ON public_posts");
+        jdbcTemplate.execute("""
+                CREATE OR REPLACE FUNCTION feed_retention_unhide_race() RETURNS trigger
+                LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF OLD.id = '%s'::uuid THEN
+                        UPDATE public_posts SET hidden_at = NULL WHERE id = OLD.id;
+                        RETURN NULL;
+                    END IF;
+                    RETURN OLD;
+                END;
+                $$
+                """.formatted(postId));
+        jdbcTemplate.execute("CREATE TRIGGER feed_retention_unhide_race BEFORE DELETE ON public_posts "
+                + "FOR EACH ROW EXECUTE FUNCTION feed_retention_unhide_race()");
+        RetentionJobRunner.JobRunResult result;
+        try {
+            result = runFeedRetention();
+        } finally {
+            jdbcTemplate.execute("DROP TRIGGER IF EXISTS feed_retention_unhide_race ON public_posts");
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS feed_retention_unhide_race()");
+        }
+
+        assertThat(result.errors()).isZero();
+        assertThat(result.rowsAffected()).isZero();
+        assertThat(countRows("SELECT count(*) FROM public_posts WHERE id = ?", postId)).isEqualTo(1);
+        assertThat(countRows("SELECT count(*) FROM public_comments WHERE post_id = ?", postId))
+                .isEqualTo(1);
+    }
+
+    @Test
     void accountDeletionSoftDeletesFeedContentAndDropsReactions() throws Exception {
         Actor author = newUser("Leaving Author");
         Actor other = newUser("Staying Author");

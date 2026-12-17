@@ -245,6 +245,15 @@ nexachat:
       typing-window-seconds: 10
       acks-per-window: 120
       ack-window-seconds: 10
+    group-call:
+      # Web clients poll every 1-2s per participant, so poll keeps headroom at 120/min.
+      # Signals are tens per call setup; the per-pair bucket stops one member flooding
+      # another participant's mailbox. 429 responses carry retryAfterSeconds/Retry-After.
+      join-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_JOIN_PER_MINUTE:10}
+      poll-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_POLL_PER_MINUTE:120}
+      signal-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PER_MINUTE:60}
+      signal-pair-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PAIR_PER_MINUTE:20}
+      leave-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_LEAVE_PER_MINUTE:60}
   calls:
     ring-timeout-ms: ${NEXACHAT_CALLS_RING_TIMEOUT_MS:45000}
     disconnect-grace-ms: ${NEXACHAT_CALLS_DISCONNECT_GRACE_MS:15000}
@@ -260,7 +269,9 @@ nexachat:
   hardening:
     p2:
       quota-store:
-        mode: ${HARDEN_P2_QUOTA_STORE_MODE:off}
+        # Durable V58 counters are the default so 15-minute idle LRU eviction
+        # (or a restart) cannot reset daily post/comment/image quotas (M-03).
+        mode: ${HARDEN_P2_QUOTA_STORE_MODE:enforce}
         max-entries: 50000
         flush-interval-ms: 5000
         purge-interval-ms: 3600000
@@ -401,6 +412,10 @@ nexachat:
         retention-days: ${NEXACHAT_RETENTION_PUBLIC_FEED_RETENTION_DAYS:30}
         unbound-hours: ${NEXACHAT_RETENTION_PUBLIC_FEED_UNBOUND_HOURS:24}
       presigned-uploads:
+        # Opt-in background sweep of expired reservations + unreferenced
+        # staging objects. Inline reclaim in the presign path already keeps the
+        # quota honest; keep the job opt-in so it does not double-process the
+        # shared storage-delete queue with other retention jobs.
         enabled: ${NEXACHAT_RETENTION_PRESIGNED_UPLOADS_ENABLED:false}
         grace-hours: ${NEXACHAT_RETENTION_PRESIGNED_UPLOADS_GRACE_HOURS:1}
   presence:

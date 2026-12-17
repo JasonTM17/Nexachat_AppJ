@@ -241,7 +241,9 @@ negotiated by the Android client; signaling does not carry audio bytes.
   signaling, asserting bidirectional decoded audio/video frames, including
   the INVITE-embedded offer fetched over `GET /calls/{id}/offer`). Answering
   a video offer without camera permission falls back to a voice-only accept.
-  Group calls are out of scope.
+  Group calls are out of scope for this 1:1 call document; their signaling-only
+  contract is in
+  [`api-contract.md`](api-contract.md#group-information-and-calls).
 - Call delivery while offline: token registration and server high-priority
   `CALL_INVITE` FCM dispatch exist with OAuth2 service-account authentication
   (`DefaultFcmPushService.sendCallInviteNotification`, `NotificationEventListener.onCallRinging`),

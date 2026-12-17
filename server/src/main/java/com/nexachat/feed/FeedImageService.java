@@ -31,6 +31,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -81,6 +84,9 @@ public class FeedImageService {
     static final int IMAGES_PER_MINUTE = 10;
     static final int IMAGES_PER_DAY = 100;
     static final int MAX_UNBOUND_IMAGES = 20;
+    /** Keep expired reservations briefly for an in-flight finalize, then reclaim inline. */
+    private static final Duration PRESIGN_RECLAIM_GRACE = Duration.ofMinutes(1);
+    private static final int PRESIGN_RECLAIM_BATCH = 50;
     static final int MAX_IMAGE_DIMENSION = 16384;
 
     private final FeedStore store;
@@ -210,6 +216,7 @@ public class FeedImageService {
     private FeedImageResponse uploadAsset(UUID ownerId, MultipartFile file, Integer width,
                                           Integer height, boolean video) {
         long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
+        reclaimExpiredReservations(ownerId);
         if (unboundFeedUsage(ownerId, null) >= MAX_UNBOUND_IMAGES) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many unattached feed images; bind or let them expire first");
@@ -294,6 +301,7 @@ public class FeedImageService {
         }
         validateDimension("width", request.width());
         validateDimension("height", request.height());
+        reclaimExpiredReservations(ownerId);
         if (unboundFeedUsage(ownerId, null) >= MAX_UNBOUND_IMAGES) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many unattached feed images; bind or let them expire first");
@@ -335,55 +343,47 @@ public class FeedImageService {
         if (presignTokenService == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Direct upload is unavailable");
         }
+        reclaimExpiredReservations(ownerId);
         PresignTokenService.UploadClaims claims = presignTokenService.verify(
                 request == null ? null : request.uploadToken(),
                 ownerId,
                 uploadId,
                 PresignTokenService.SCOPE_FEED);
         boolean video = VIDEO_MIME.equals(claims.mimeType());
-        Optional<FeedStore.ImageRow> existing = store.findImageByStorageKey(claims.storageKey());
-        if (existing.isPresent()) {
-            FeedStore.ImageRow row = existing.get();
-            if (!ownerId.equals(row.ownerId())) {
-                throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
-            }
-            deletePendingPresign(uploadId);
-            return toFinalizeResponse(row);
-        }
-        if (video && !videoUploadsEnabled) {
-            storageService.deleteIfExists(claims.storageKey());
-            deletePendingPresign(uploadId);
-            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED,
-                    "Video uploads are currently disabled");
-        }
+        // A timed-out object-store operation may finish after the DB lock is
+        // released. Never reuse its destination, even for the same upload.
+        String finalKey = StorageContentPolicy.newStorageKey(STORAGE_SUBDIR, claims.mimeType());
         long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
         Set<String> allowed = video ? Set.of(VIDEO_MIME) : ALLOWED_MIME_TYPES;
-        StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
-                storageService, claims.storageKey(), claims.mimeType(), maxBytes, video, allowed);
-        rateLimits.consume("feed:image:minute:" + ownerId, IMAGES_PER_MINUTE,
-                Duration.ofMinutes(1), "Too many image uploads");
-        rateLimits.consume("feed:image:day:" + ownerId, IMAGES_PER_DAY,
-                Duration.ofDays(1), "Daily image upload limit reached");
-        Integer width = video ? null : claims.width();
-        Integer height = video ? null : claims.height();
-        Integer videoDuration = video ? verified.videoDurationMs() : null;
-        return StorageTransactionCleanup.bindIfUnreferenced(
+        var response = StorageTransactionCleanup.bindIfUnreferenced(
                 storageService,
-                claims.storageKey(),
+                finalKey,
                 bindTransaction(),
-                () -> isFeedKeyReferenced(claims.storageKey()),
                 () -> {
                     store.lockUnboundImageQuota(ownerId);
-                    Optional<FeedStore.ImageRow> replay = store.findImageByStorageKey(claims.storageKey());
+                    return store.findImageByStorageKey(finalKey).isPresent();
+                },
+                () -> {
+                    store.lockUnboundImageQuota(ownerId);
+                    // Older servers persisted the writable key itself. Never
+                    // delete that object, including when uploads are disabled.
+                    var replay = store.findImageByStorageKey(claims.storageKey())
+                            .or(() -> store.findImageByPresignUploadId(uploadId));
                     if (replay.isPresent()) {
-                        FeedStore.ImageRow row = replay.get();
+                        var row = replay.get();
                         if (!ownerId.equals(row.ownerId())) {
-                            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
+                            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Upload is owned by another user");
                         }
-                        if (pendingPresignStore != null && uploadId != null) {
-                            pendingPresignStore.deleteByUploadId(uploadId);
+                        deletePendingPresign(uploadId);
+                        if (!claims.storageKey().equals(row.storageKey())) {
+                            StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                         }
                         return toFinalizeResponse(row);
+                    }
+                    if (video && !videoUploadsEnabled) {
+                        deletePendingPresign(uploadId);
+                        StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
+                        return null;
                     }
                     // The finalizing upload's own reservation is excluded from the count
                     // (it is about to become a public_images row) and deleted in this
@@ -395,9 +395,24 @@ public class FeedImageService {
                     if (pendingPresignStore != null) {
                         pendingPresignStore.deleteByUploadId(uploadId);
                     }
+                    // Copy before verifying so an overwrite of the staging key
+                    // cannot change the bytes this transaction binds; the owner
+                    // lock serializes concurrent finalizes.
+                    StorageService.StoredFile copied = storageService.copyStoredObjectTo(
+                            claims.storageKey(), finalKey, claims.mimeType());
+                    StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
+                            storageService, copied.storageKey(), claims.mimeType(), maxBytes, video, allowed);
+                    rateLimits.consume("feed:image:minute:" + ownerId, IMAGES_PER_MINUTE,
+                            Duration.ofMinutes(1), "Too many image uploads");
+                    rateLimits.consume("feed:image:day:" + ownerId, IMAGES_PER_DAY,
+                            Duration.ofDays(1), "Daily image upload limit reached");
+                    Integer width = video ? null : claims.width();
+                    Integer height = video ? null : claims.height();
+                    Integer videoDuration = video ? verified.videoDurationMs() : null;
                     UUID mediaId = UUID.randomUUID();
-                    store.insertImage(mediaId, ownerId, claims.storageKey(), verified.sniffedMimeType(),
-                            verified.sizeBytes(), width, height, videoDuration, clock.instant());
+                    store.insertImage(mediaId, ownerId, copied.storageKey(), verified.sniffedMimeType(),
+                            verified.sizeBytes(), width, height, videoDuration, clock.instant(), uploadId);
+                    StorageTransactionCleanup.deleteAfterCommit(storageService, claims.storageKey());
                     log.info("Presigned feed {} {} stored for {}", video ? "video" : "image", mediaId, ownerId);
                     return video
                             ? PresignUploadDto.FeedMediaFinalizeResponse.forVideo(
@@ -406,24 +421,51 @@ public class FeedImageService {
                                     mediaId, FeedService.IMAGE_PATH + mediaId, width, height,
                                     verified.sniffedMimeType());
                 });
+        if (response == null) {
+            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED,
+                    "Video uploads are currently disabled");
+        }
+        return response;
     }
 
     private long unboundFeedUsage(UUID ownerId, UUID excludedUploadId) {
         long images = store.countUnboundImages(ownerId);
         long pending = pendingPresignStore == null ? 0L
                 : excludedUploadId == null
-                        ? pendingPresignStore.countActive(ownerId, PresignTokenService.SCOPE_FEED,
-                                clock.instant())
-                        : pendingPresignStore.countActiveExcluding(ownerId, PresignTokenService.SCOPE_FEED,
-                                excludedUploadId, clock.instant());
+                        ? pendingPresignStore.countOutstanding(ownerId, PresignTokenService.SCOPE_FEED)
+                        : pendingPresignStore.countOutstandingExcluding(ownerId,
+                                PresignTokenService.SCOPE_FEED, excludedUploadId);
         return images + pending;
     }
 
-    private boolean isFeedKeyReferenced(String storageKey) {
-        TransactionTemplate readTx = bindTransaction();
-        readTx.setReadOnly(true);
-        return Boolean.TRUE.equals(readTx.execute(
-                status -> store.findImageByStorageKey(storageKey).isPresent()));
+    /**
+     * M-04: reclaim expired feed reservations inline (oldest first) so waiting
+     * out the presign TTL cannot free unbound quota while objects linger.
+     * Objects are deleted before rows; a failure leaves the row counting.
+     */
+    private void reclaimExpiredReservations(UUID ownerId) {
+        if (pendingPresignStore == null) {
+            return;
+        }
+        OffsetDateTime cutoff = OffsetDateTime.ofInstant(
+                clock.instant().minus(PRESIGN_RECLAIM_GRACE), ZoneOffset.UTC);
+        List<PendingPresignStore.ExpiredReservation> expired =
+                pendingPresignStore.findExpiredByOwner(ownerId, PresignTokenService.SCOPE_FEED,
+                        cutoff, PRESIGN_RECLAIM_BATCH);
+        if (expired == null || expired.isEmpty()) {
+            return;
+        }
+        for (PendingPresignStore.ExpiredReservation row : expired) {
+            try {
+                if (!pendingPresignStore.isStorageKeyReferenced(row.storageKey())) {
+                    storageService.deleteIfExists(row.storageKey());
+                }
+                pendingPresignStore.deleteByUploadId(row.uploadId());
+            } catch (RuntimeException failure) {
+                log.warn("Could not reclaim expired feed presign reservation {} ({})",
+                        row.uploadId(), failure.getClass().getSimpleName());
+            }
+        }
     }
 
     /**
@@ -451,7 +493,7 @@ public class FeedImageService {
         if (pendingPresignStore == null || uploadId == null) {
             return;
         }
-        bindTransaction().executeWithoutResult(status -> pendingPresignStore.deleteByUploadId(uploadId));
+        pendingPresignStore.deleteByUploadId(uploadId);
     }
 
     /**

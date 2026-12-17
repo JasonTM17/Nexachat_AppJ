@@ -872,14 +872,16 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 "/api/v1/conversations/{conversationId}/e2ee", Map.of("enabled", false), null, null,
                 CONVERSATION_NOT_FOUND, NOT_MEMBER, NOT_MEMBER, E2EE_UNSUPPORTED, null));
 
-        // Group info and group call signaling are GROUP-only and enforce
-        // membership + c.type='GROUP' together, returning NOT_MEMBER for
-        // unknown, outsider, removed, and direct conversations alike.
-        ops.put("rest-282", groupOnlyMember("rest-282", "GET",
+        // Group info is GROUP-only. Unknown/outsider/removed cases stay NOT_MEMBER,
+        // while a member of a DIRECT conversation gets the 400 NOT_A_GROUP type error.
+        ops.put("rest-282", groupInfoMember("rest-282", "GET",
                 "/api/v1/conversations/{conversationId}/group-info", null));
-        ops.put("rest-283", groupOnlyMember("rest-283", "PATCH",
+        ops.put("rest-283", groupInfoMember("rest-283", "PATCH",
                 "/api/v1/conversations/{conversationId}/group-info",
                 Map.of("description", "membership probe")).withNonAdmin(NOT_ADMIN));
+        // Group call signaling stays GROUP-only and enforces membership + c.type
+        // together, returning NOT_MEMBER for unknown, outsider, removed and direct
+        // conversations alike.
         ops.put("rest-284", groupOnlyMember("rest-284", "POST",
                 "/api/v1/conversations/{conversationId}/group-call/join",
                 Map.of("video", false)));
@@ -914,6 +916,11 @@ class MembershipGuardMatrixIT extends SecurityITBase {
     private static Op groupOnlyMember(String probeId, String method, String path, Object body) {
         return new Op(probeId, method, path, body, null, null,
                 NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, null);
+    }
+
+    private static Op groupInfoMember(String probeId, String method, String path, Object body) {
+        return new Op(probeId, method, path, body, null, null,
+                NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, NOT_A_GROUP, null);
     }
 
     private static Op aiOracleMember(String probeId, String method, String path, Object body) {

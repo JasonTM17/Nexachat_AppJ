@@ -27,12 +27,11 @@ public final class MediaCacheConfig {
     public static final long MAX_MEDIA_FETCH_BYTES = 25L * 1024L * 1024L;
     public static final String GLIDE_DIRECTORY_NAME = "media-glide-cache";
     /**
-     * Extracted video first frames, nested inside the Glide cache directory so the
-     * existing session-boundary and account-deletion sweeps wipe them with the rest of
-     * the media cache.
+     * Legacy extracted-video-frame directory. Video first frames are memory-only since
+     * audit M-06; this path is kept so app start and session boundaries sweep plaintext
+     * frames left on disk by older app versions. Never written anymore.
      */
     public static final String GLIDE_VIDEO_FRAME_DIR_NAME = "video-frames";
-    public static final long GLIDE_VIDEO_FRAME_CACHE_BYTES = 128L * 1024L * 1024L;
     /** Legacy OkHttp media cache dir; wiped on app start and account deletion, never written. */
     public static final String OKHTTP_DIRECTORY_NAME = "media-okhttp-cache";
     /** Encrypted at-rest store for downloaded attachments (AES/GCM, keystore key). */

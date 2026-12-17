@@ -67,7 +67,7 @@ public final class NexaChatApp extends Application {
         AppCompatDelegate.setDefaultNightMode(ThemeMapper.nightMode(settings.currentThemeMode()));
         registerActivityLifecycleCallbacks(notificationVisibility);
         NotificationChannelLabels.refreshAll(this);
-        CrashReporter.install(this, BuildConfig.CRASH_REPORTING_DSN);
+        CrashReporter.install(this);
         configureMapTiles();
         Schedulers.io().scheduleDirect(() -> {
             try {

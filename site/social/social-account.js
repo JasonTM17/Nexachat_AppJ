@@ -54,6 +54,8 @@ const ACCOUNT_TEXT = {
     googleHelper: 'Đăng nhập một chạm qua Google trên thiết bị đã cấu hình.',
     emailInputLabel: 'Địa chỉ email mới',
     emailInputPlaceholder: 'ban@example.com',
+    emailPasswordLabel: 'Mật khẩu hiện tại (bắt buộc khi đổi email)',
+    emailPasswordlessHint: 'Tài khoản này không dùng mật khẩu nên chưa thể đổi email trên web. Hãy tiếp tục đăng nhập bằng phương thức hiện có.',
     sendEmailCodeBtn: 'Gửi mã xác minh',
     sending: 'Đang gửi…',
     emailOtpLabel: 'Mã xác minh 6 số',
@@ -73,6 +75,8 @@ const ACCOUNT_TEXT = {
     errInvalidCredentials: 'Mật khẩu hiện tại chưa đúng.',
     errPhoneRequired: 'Nhập số điện thoại hợp lệ.',
     errEmailRequired: 'Nhập địa chỉ email hợp lệ.',
+    errEmailPasswordRequired: 'Nhập mật khẩu hiện tại để đổi email.',
+    errEmailReauthRequired: 'Tài khoản này không dùng mật khẩu nên chưa thể đổi email trên web. Hãy tiếp tục đăng nhập bằng phương thức hiện có.',
     errCodeRequired: 'Nhập mã xác minh đã gửi tới email.',
     errPasswordRequired: 'Nhập mật khẩu hiện tại để thay đổi số điện thoại đã liên kết.',
     linkGoogleBtn: 'Liên kết Google',
@@ -135,6 +139,8 @@ const ACCOUNT_TEXT = {
     googleHelper: 'One-tap sign-in with Google on configured devices.',
     emailInputLabel: 'New email address',
     emailInputPlaceholder: 'you@example.com',
+    emailPasswordLabel: 'Current password (required to change email)',
+    emailPasswordlessHint: 'This account does not use a password, so its email cannot be changed on the web yet. Keep signing in with your current method.',
     sendEmailCodeBtn: 'Send verification code',
     sending: 'Sending…',
     emailOtpLabel: '6-digit verification code',
@@ -154,6 +160,8 @@ const ACCOUNT_TEXT = {
     errInvalidCredentials: 'Current password is incorrect.',
     errPhoneRequired: 'Enter a valid phone number.',
     errEmailRequired: 'Enter a valid email address.',
+    errEmailPasswordRequired: 'Enter your current password to change your email.',
+    errEmailReauthRequired: 'This account does not use a password, so its email cannot be changed on the web yet. Keep signing in with your current method.',
     errCodeRequired: 'Enter the verification code sent to your email.',
     errPasswordRequired: 'Enter your current password to replace an existing phone number.',
     linkGoogleBtn: 'Link Google',
@@ -251,6 +259,9 @@ export function initSocialAccount({
     emailStep1: $('account-email-step1'),
     emailStep2: $('account-email-step2'),
     emailInput: $('account-email-input'),
+    emailPasswordWrap: $('account-email-password-wrap'),
+    emailPasswordInput: $('account-email-password'),
+    emailPasswordlessHint: $('account-email-passwordless-hint'),
     emailSendBtn: $('account-email-send'),
     emailCodeInput: $('account-email-code'),
     emailVerifyBtn: $('account-email-verify'),
@@ -398,6 +409,8 @@ export function initSocialAccount({
     if (els.emailForm) els.emailForm.hidden = emailFormStep === 0;
     if (els.emailStep1) els.emailStep1.hidden = emailFormStep !== 1;
     if (els.emailStep2) els.emailStep2.hidden = emailFormStep !== 2;
+    if (els.emailPasswordWrap) els.emailPasswordWrap.hidden = !profile.passwordSet;
+    if (els.emailPasswordlessHint) els.emailPasswordlessHint.hidden = Boolean(profile.passwordSet);
 
     // Phone row
     const hasPhone = Boolean(profile.phone);
@@ -494,6 +507,7 @@ export function initSocialAccount({
     phoneFormOpen = false;
     emailFormStep = 0;
     googleFormOpen = false;
+    if (els.emailPasswordInput) els.emailPasswordInput.value = '';
     if (els.googlePasswordInput) els.googlePasswordInput.value = '';
     setMsg(els.emailStatus, '');
     setMsg(els.phoneStatus, '');
@@ -515,6 +529,7 @@ export function initSocialAccount({
     phoneFormOpen = false;
     emailFormStep = 0;
     googleFormOpen = false;
+    if (els.emailPasswordInput) els.emailPasswordInput.value = '';
     if (els.emailCodeInput) els.emailCodeInput.value = '';
     if (els.phonePasswordInput) els.phonePasswordInput.value = '';
     if (els.googlePasswordInput) els.googlePasswordInput.value = '';
@@ -559,12 +574,20 @@ export function initSocialAccount({
       els.emailInput?.focus();
       return;
     }
+    const requiresPassword = Boolean(profile?.passwordSet);
+    const password = requiresPassword ? (els.emailPasswordInput?.value || '') : '';
+    if (requiresPassword && !password) {
+      setMsg(els.emailStatus, 'errEmailPasswordRequired');
+      els.emailPasswordInput?.focus();
+      return;
+    }
     emailSending = true;
     els.emailSendBtn.disabled = true;
     els.emailSendBtn.textContent = t('sending');
     try {
-      await client.requestEmailLink(email);
+      await client.requestEmailLink(email, requiresPassword ? password : undefined);
       if (seq !== emailFlowSeq || dlg !== dialogSeq) return;
+      if (els.emailPasswordInput) els.emailPasswordInput.value = '';
       emailFormStep = 2;
       renderProfile();
       els.emailCodeInput?.focus();
@@ -573,6 +596,17 @@ export function initSocialAccount({
       if (error instanceof SocialSessionError) {
         closeDialog();
         onSessionExpired?.();
+        return;
+      }
+      const code = error instanceof SocialApiError ? error.payload?.error?.code : null;
+      if (code === 'REAUTH_REQUIRED' || code === 'PASSWORD_REQUIRED' || code === 'NO_PASSWORD_SET') {
+        if (els.emailPasswordInput) els.emailPasswordInput.value = '';
+        setMsg(els.emailStatus, 'errEmailReauthRequired', {}, 'info');
+        return;
+      }
+      if (code === 'WRONG_PASSWORD' || code === 'INVALID_CREDENTIALS') {
+        setMsg(els.emailStatus, 'errInvalidCredentials');
+        els.emailPasswordInput?.focus();
         return;
       }
       const mapped = extractAuthApiError(error);
@@ -618,6 +652,7 @@ export function initSocialAccount({
       emailFormStep = 0;
       if (els.emailInput) els.emailInput.value = '';
       if (els.emailCodeInput) els.emailCodeInput.value = '';
+      if (els.emailPasswordInput) els.emailPasswordInput.value = '';
       setMsg(els.emailStatus, 'emailLinkedSuccess', {}, 'success');
       renderProfile();
     } catch (error) {
@@ -713,6 +748,7 @@ export function initSocialAccount({
     profileError = false;
     phoneFormOpen = false;
     emailFormStep = 0;
+    if (els.emailPasswordInput) els.emailPasswordInput.value = '';
     bannerVisible = Boolean(options.justRegistered);
     if (els.appLinkBanner) {
       els.appLinkBanner.hidden = !bannerVisible;
@@ -739,6 +775,7 @@ export function initSocialAccount({
     googleFormOpen = false;
     bannerVisible = false;
     if (els.emailInput) els.emailInput.value = '';
+    if (els.emailPasswordInput) els.emailPasswordInput.value = '';
     if (els.emailCodeInput) els.emailCodeInput.value = '';
     if (els.phoneInput) els.phoneInput.value = '';
     if (els.phonePasswordInput) els.phonePasswordInput.value = '';
@@ -938,6 +975,7 @@ export function initSocialAccount({
   els.emailToggleBtn?.addEventListener('click', () => {
     setMsg(els.emailStatus, '');
     emailFormStep = emailFormStep === 0 ? 1 : 0;
+    if (els.emailPasswordInput) els.emailPasswordInput.value = '';
     if (emailFormStep === 0) {
       emailFlowSeq += 1;
       emailSending = false;
@@ -951,6 +989,7 @@ export function initSocialAccount({
     emailFlowSeq += 1;
     emailSending = false;
     emailFormStep = 0;
+    if (els.emailPasswordInput) els.emailPasswordInput.value = '';
     if (els.emailCodeInput) els.emailCodeInput.value = '';
     setMsg(els.emailStatus, '');
     renderProfile();

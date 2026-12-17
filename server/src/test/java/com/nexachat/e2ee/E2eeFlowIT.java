@@ -782,6 +782,43 @@ class E2eeFlowIT {
     }
 
     @Test
+    void sendRejectedWhenMemberHasNoActiveDevice() throws Exception {
+        Pair pair = newEncryptedPair("zero-device");
+        UUID conversationId = pair.conversationId();
+        // Baseline: both members have an active device → accepted.
+        send(conversationId, pair.a(),
+                encryptedSend(UUID.randomUUID(), pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated());
+
+        // Bob revokes his ONLY device. The chat stays E2EE-enabled, but no
+        // envelope can reach Bob anymore. A refreshed directory now lists
+        // only Alice's device; the old check compared against that shrunken
+        // set and accepted the send even though Bob could never decrypt it.
+        mockMvc.perform(delete("/api/v1/e2ee/devices/" + pair.bDevice())
+                        .header("Authorization", "Bearer " + pair.b().accessToken()))
+                .andExpect(status().isNoContent());
+        UUID rejected = UUID.randomUUID();
+        send(conversationId, pair.a(), encryptedSend(rejected, pair.aDevice()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_PEER_NOT_READY"));
+
+        // The refusal happened before persistence: no row and no pointer move.
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM messages WHERE client_message_id = ?",
+                Integer.class, rejected)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM messages WHERE conversation_id = ? AND type <> 'SYSTEM'",
+                Integer.class, conversationId)).isEqualTo(1);
+
+        // Bob enrolls a fresh device: sending works again with the new set.
+        UUID bobReplacement = UUID.randomUUID();
+        putDevice(pair.b(), bobReplacement, publicKey(44)).andExpect(status().isOk());
+        send(conversationId, pair.a(),
+                encryptedSend(UUID.randomUUID(), pair.aDevice(), bobReplacement))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void sendRacingDeviceRegistrationCannotMissCommittedDevice() throws Exception {
         Pair pair = newEncryptedPair("race");
         UUID bobSecondDevice = UUID.randomUUID();

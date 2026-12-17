@@ -24,8 +24,9 @@ interface SessionState {
   loading: boolean;
   bootError: unknown;
   isAdmin: boolean;
+  signOutWarning: boolean;
   signIn: (identifier: string, password: string) => Promise<MeResponse>;
-  signOut: () => void;
+  signOut: () => Promise<void>;
   retryBoot: () => void;
 }
 
@@ -34,10 +35,11 @@ const SessionContext = createContext<SessionState>({
   loading: true,
   bootError: null,
   isAdmin: false,
+  signOutWarning: false,
   signIn: async () => {
     throw new Error('not ready');
   },
-  signOut: () => {},
+  signOut: async () => {},
   retryBoot: () => {},
 });
 
@@ -46,6 +48,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [bootError, setBootError] = useState<unknown>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
+  const [signOutWarning, setSignOutWarning] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,6 +106,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const res = await api<MeResponse>('/api/v1/admin/me');
       requireCurrentSession(generation);
       setBootError(null);
+      setSignOutWarning(false);
       setMe(res);
       return res;
     } catch (error) {
@@ -118,17 +122,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
     const refreshToken = tokenStore.refresh;
     const accessToken = tokenStore.access;
     tokenStore.clear();
+    const generation = tokenStore.generation;
     // A deliberate sign-out must not leave a stale "session expired" notice
     // behind for the next login screen.
     sessionStorage.removeItem(SESSION_EXPIRED_KEY);
     setBootError(null);
     setMe(null);
-    if (refreshToken) {
-      void revokeSession(refreshToken, accessToken);
+    setSignOutWarning(false);
+    if (!refreshToken) return;
+    const revoked = await revokeSession(refreshToken, accessToken);
+    // A new sign-in while the revoke was in flight owns the next session and
+    // must not inherit a warning for the session the operator already left.
+    if (!revoked && generation === tokenStore.generation) {
+      setSignOutWarning(true);
     }
   }, []);
 
@@ -138,11 +148,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       loading,
       bootError,
       isAdmin: me?.role === 'ADMIN',
+      signOutWarning,
       signIn,
       signOut,
       retryBoot,
     }),
-    [me, loading, bootError, signIn, signOut, retryBoot],
+    [me, loading, bootError, signOutWarning, signIn, signOut, retryBoot],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

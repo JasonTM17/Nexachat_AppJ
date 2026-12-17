@@ -8,6 +8,7 @@ import com.nexachat.auth.JwtService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.message.MessageRateLimitKeys;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.dto.WsErrorResponse;
 import io.jsonwebtoken.JwtException;
@@ -627,8 +628,18 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
     private boolean consumeSendAllowance(StompUserPrincipal principal, String action, long capacity,
                                          long windowSeconds, @Nullable UUID clientMessageId) {
         UUID userId = principal.userId();
+        String principalKey = "user:" + userId;
+        // REST and STOMP charge the same bucket per user/action so alternating
+        // transports cannot double the send/ack budget.
+        String bucketKey = switch (action) {
+            case "messages" -> MessageRateLimitKeys.send(principalKey);
+            case "acks" -> MessageRateLimitKeys.ack(principalKey);
+            // STOMP-only bucket; keeps the original stomp:typing:<userId> key.
+            case "typing" -> MessageRateLimitKeys.typing(userId.toString());
+            default -> throw new IllegalArgumentException("Unknown rate-limit action: " + action);
+        };
         RateLimitService.Consumption consumption = rateLimitService.tryConsume(
-                "stomp:" + action + ":" + userId,
+                bucketKey,
                 capacity,
                 Duration.ofSeconds(windowSeconds));
         if (consumption.allowed()) {

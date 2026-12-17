@@ -33,6 +33,8 @@ public interface MessageAttachmentRepository extends JpaRepository<MessageAttach
      */
     Optional<MessageAttachment> findByStorageKey(String storageKey);
 
+    Optional<MessageAttachment> findByPresignUploadId(UUID uploadId);
+
     /**
      * Holds a key-share row lock while a group adopts a message-attachment URL.
      * The retention cleaner takes an UPDATE lock on the same row before it

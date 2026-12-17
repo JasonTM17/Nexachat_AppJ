@@ -63,6 +63,8 @@ public final class MediaCacheCleaner {
             // upgraded installs must shed its plaintext promptly, not only on
             // account deletion.
             deleteTree(MediaCacheConfig.okHttpDirectory(cacheDir));
+            // Legacy plaintext video preview frames; never written anymore.
+            deleteTree(MediaCacheConfig.videoFrameCacheDirectory(cacheDir));
             deleteVoiceRecordings(MediaCacheConfig.attachmentDirectory(cacheDir));
         }).subscribeOn(Schedulers.io());
     }

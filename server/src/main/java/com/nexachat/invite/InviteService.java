@@ -426,6 +426,7 @@ public class InviteService {
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
+        var inactiveAtStart = linkRepository.findInactiveLinkForReview(conversationId, requestId);
         ReviewContext review = lockReview(callerId, conversationId, requestId);
         GroupJoinRequest request = review.request();
 
@@ -482,11 +483,7 @@ public class InviteService {
         }
 
         if (inviteLinkId != null) {
-            linkRepository.findByIdForUpdate(inviteLinkId)
-                    .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link not found or inactive"));
-            if (linkRepository.tryConsumeUse(inviteLinkId) == 0) {
-                throw ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link not found or inactive");
-            }
+            consumeApprovalUse(conversationId, inviteLinkId, inactiveAtStart.filter(inviteLinkId::equals).isPresent());
         }
 
         // Add member to group
@@ -497,6 +494,60 @@ public class InviteService {
 
         log.info("Join request {} approved by admin {} for user {}", requestId, callerId, request.getUser().getId());
         return toJoinRequestResponse(request);
+    }
+
+    /**
+     * Consumes one link use for an admin-approved pending request.
+     *
+     * <p>A pending request may outlive the link it was created with. Rotation,
+     * revocation and expiry must not strand it: the admin is explicitly approving the
+     * requester, so the approval proceeds and still counts against the link's
+     * {@code maxUses} (which keeps a rotation from turning pending requests into an
+     * unbounded admission channel). When the original link is already used up, the
+     * group's current valid link is charged instead, so rotating/creating a new link
+     * is the way to admit the remaining pending requests; with no replacement link
+     * the approval returns NOT_FOUND and the request stays actionable.
+     */
+    private void consumeApprovalUse(UUID conversationId, UUID inviteLinkId, boolean inactiveAtStart) {
+        GroupInviteLink link = linkRepository.findByIdForUpdate(inviteLinkId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link not found or inactive"));
+        // Only a fresh decision may approve an already-invalid link. An
+        // in-flight decision cannot race past a revocation or expiry.
+        boolean inactive = link.isRevoked() || link.isExpired(Instant.now());
+        if (inactive && !inactiveAtStart) {
+            throw ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link changed during approval");
+        }
+        if (!link.isUsedUp()) {
+            if (inactive) {
+                countApprovedUseOnDeadLink(link);
+                return;
+            }
+            if (linkRepository.tryConsumeUse(inviteLinkId) == 1) return;
+            // Expiry between the lock and the conditional update also wins.
+            throw ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link changed during approval");
+        }
+        if (consumeReplacementLinkUse(conversationId, inviteLinkId)) return;
+        throw ApiException.of(ApiErrorCode.NOT_FOUND,
+                "Invite link is used up; create a new invite link to approve pending requests");
+    }
+
+    /** Counts an approval on a rotated/revoked/expired link so maxUses still bounds pending approvals. */
+    private void countApprovedUseOnDeadLink(GroupInviteLink link) {
+        link.incrementUseCount();
+        linkRepository.save(link);
+    }
+
+    /** Charges the group's current valid link when the original link is already used up. */
+    private boolean consumeReplacementLinkUse(UUID conversationId, UUID oldLinkId) {
+        Instant now = Instant.now();
+        GroupInviteLink replacement = linkRepository.findByConversation_IdAndRevokedAtIsNull(conversationId)
+                .filter(candidate -> !candidate.getId().equals(oldLinkId))
+                .filter(candidate -> candidate.isValid(now))
+                .orElse(null);
+        if (replacement == null) return false;
+        GroupInviteLink locked = linkRepository.findByIdForUpdate(replacement.getId()).orElse(null);
+        if (locked == null || !locked.isValid(Instant.now())) return false;
+        return linkRepository.tryConsumeUse(locked.getId()) == 1;
     }
 
     /** Locks affected accounts in UUID order and rejects missing or tombstoned users. */

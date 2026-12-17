@@ -849,11 +849,15 @@
     <string name="recovery_email_in_use">This email is already verified on another account</string>
     <string name="recovery_email_code_invalid">Wrong or expired code</string>
     <string name="recovery_email_mail_unavailable">Email service unavailable</string>
+    <string name="recovery_email_current_password_label">Current password</string>
+    <string name="recovery_email_password_required">Enter your current password</string>
+    <string name="recovery_email_resend_password_required">Go back and enter your current password to resend the code.</string>
     <string name="recovery_email_verified_status">Verified: %1$s</string>
     <string name="recovery_email_none_status">No recovery email</string>
     <string name="recovery_email_load_failed">Could not load recovery email status</string>
     <string name="cd_recovery_email_input">Recovery email address</string>
     <string name="cd_recovery_email_otp">Recovery email verification code</string>
+    <string name="cd_recovery_email_password">Current password for recovery email change</string>
     <string name="action_delete_account">Delete account</string>
     <string name="delete_account_title">Delete account</string>
     <string name="delete_account_consequences">Your account will be permanently deleted; your messages stay visible to others as from a deleted account.</string>
@@ -866,6 +870,7 @@
     <string name="cd_delete_account_code">Account deletion confirmation code</string>
     <string name="login_account_deleted_notice">Your account was deleted.</string>
     <string name="error_wrong_password">Current password is incorrect</string>
+    <string name="error_reauth_required">This account has no password. Set a password before changing your recovery email.</string>
     <!-- Sign in with Google (hidden when the build has no web client ID) -->
     <string name="action_continue_with_google">Continue with Google</string>
     <string name="settings_google_not_linked">Not linked</string>
@@ -1137,6 +1142,8 @@
     <string name="notes_remove_photo">Remove photo</string>
     <string name="notes_photo_cd">Note story background photo</string>
     <string name="link_preview_cd">Open link preview</string>
+    <string name="link_preview_load_image">Load preview image</string>
+    <string name="link_preview_load_image_from">Load preview image from %1$s</string>
     <string name="preview_show_more">Read more</string>
     <string name="preview_show_less">Show less</string>
 </resources>

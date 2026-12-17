@@ -62,11 +62,34 @@ public class NexaHostActivity extends AppCompatActivity {
     private static final long RECONNECT_BANNER_DELAY_MS = 1500L;
     private static final String STATE_PENDING_OPEN_CONVERSATION_ID = "nexachat.state.PENDING_OPEN_CONVERSATION_ID";
     private static final String STATE_PENDING_OPEN_CLIP_POST_ID = "nexachat.state.PENDING_OPEN_CLIP_POST_ID";
+    private static final String STATE_PENDING_ACTIVITY_NOTIFICATION_ID =
+            "nexachat.state.PENDING_ACTIVITY_NOTIFICATION_ID";
+    private static final String STATE_PENDING_ACTIVITY_KIND = "nexachat.state.PENDING_ACTIVITY_KIND";
+    private static final String STATE_PENDING_ACTIVITY_TARGET_ID =
+            "nexachat.state.PENDING_ACTIVITY_TARGET_ID";
+    private static final String STATE_PENDING_ACTIVITY_ACTOR_ID =
+            "nexachat.state.PENDING_ACTIVITY_ACTOR_ID";
+    private static final String STATE_PENDING_ACTIVITY_ACTOR_NAME =
+            "nexachat.state.PENDING_ACTIVITY_ACTOR_NAME";
+    private static final String STATE_PENDING_ACTIVITY_EPOCH =
+            "nexachat.state.PENDING_ACTIVITY_EPOCH";
 
     /** Launch extra carrying a conversation id to open (set by the bubble host). */
     public static final String EXTRA_OPEN_CONVERSATION_ID = "com.nexachat.extra.OPEN_CONVERSATION_ID";
     /** Launch extra carrying a short-video post id to open (set by the bubble host). */
     public static final String EXTRA_OPEN_CLIP_POST_ID = "com.nexachat.extra.OPEN_CLIP_POST_ID";
+    /** Launch extra set by a social-activity notification: open the Activity Center. */
+    public static final String EXTRA_OPEN_ACTIVITY_CENTER =
+            "com.nexachat.extra.OPEN_ACTIVITY_CENTER";
+    /** Activity row id (matches the FCM notificationId) to open through the Activity Center. */
+    public static final String EXTRA_ACTIVITY_NOTIFICATION_ID =
+            "com.nexachat.extra.ACTIVITY_NOTIFICATION_ID";
+    public static final String EXTRA_ACTIVITY_KIND = "com.nexachat.extra.ACTIVITY_KIND";
+    public static final String EXTRA_ACTIVITY_TARGET_ID = "com.nexachat.extra.ACTIVITY_TARGET_ID";
+    public static final String EXTRA_ACTIVITY_ACTOR_ID = "com.nexachat.extra.ACTIVITY_ACTOR_ID";
+    public static final String EXTRA_ACTIVITY_ACTOR_NAME = "com.nexachat.extra.ACTIVITY_ACTOR_NAME";
+    public static final String EXTRA_ACTIVITY_SESSION_EPOCH =
+            "com.nexachat.extra.ACTIVITY_SESSION_EPOCH";
 
     @Inject com.nexachat.core.network.TokenRefresher tokenRefresher;
     @Inject RealtimeSession realtimeSession;
@@ -88,6 +111,7 @@ public class NexaHostActivity extends AppCompatActivity {
     @Nullable private InternalLaunchHandoff.NotificationTarget pendingNotification;
     @Nullable private String pendingOpenConversationId;
     @Nullable private String pendingOpenClipPostId;
+    @Nullable private com.nexachat.feature.activity.ActivityNotificationTarget pendingSocialActivity;
     private boolean shortVideoBars;
     private boolean shortVideoEdgeToEdge;
     private boolean previousStatusBarContrastEnforced;
@@ -126,6 +150,24 @@ public class NexaHostActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             pendingOpenConversationId = savedInstanceState.getString(STATE_PENDING_OPEN_CONVERSATION_ID);
             pendingOpenClipPostId = savedInstanceState.getString(STATE_PENDING_OPEN_CLIP_POST_ID);
+            String savedActivityKind = savedInstanceState.getString(STATE_PENDING_ACTIVITY_KIND);
+            String savedActivityTargetId =
+                    savedInstanceState.getString(STATE_PENDING_ACTIVITY_TARGET_ID);
+            String savedActivityActorId =
+                    savedInstanceState.getString(STATE_PENDING_ACTIVITY_ACTOR_ID);
+            String savedActivityNotificationId =
+                    savedInstanceState.getString(STATE_PENDING_ACTIVITY_NOTIFICATION_ID);
+            if (savedActivityNotificationId != null || savedActivityKind != null
+                    || savedActivityTargetId != null || savedActivityActorId != null) {
+                pendingSocialActivity =
+                        new com.nexachat.feature.activity.ActivityNotificationTarget(
+                                savedActivityNotificationId,
+                                savedActivityKind,
+                                savedActivityTargetId,
+                                savedActivityActorId,
+                                savedInstanceState.getString(STATE_PENDING_ACTIVITY_ACTOR_NAME),
+                                savedInstanceState.getLong(STATE_PENDING_ACTIVITY_EPOCH, -1L));
+            }
             if (pendingOpenConversationId != null && savedInstanceState.containsKey("notificationEpoch")) {
                 pendingNotification = new InternalLaunchHandoff.NotificationTarget(pendingOpenConversationId,
                         savedInstanceState.getLong("notificationEpoch"),
@@ -275,9 +317,38 @@ public class NexaHostActivity extends AppCompatActivity {
         String clipPostId = intent.getStringExtra(EXTRA_OPEN_CLIP_POST_ID);
         String conversationId = intent.getStringExtra(EXTRA_OPEN_CONVERSATION_ID);
         String nonce = intent.getStringExtra(InternalLaunchHandoff.EXTRA_NONCE);
+        boolean openActivityCenter = intent.getBooleanExtra(EXTRA_OPEN_ACTIVITY_CENTER, false);
+        String activityNotificationId = intent.getStringExtra(EXTRA_ACTIVITY_NOTIFICATION_ID);
+        String activityKind = intent.getStringExtra(EXTRA_ACTIVITY_KIND);
+        String activityTargetId = intent.getStringExtra(EXTRA_ACTIVITY_TARGET_ID);
+        String activityActorId = intent.getStringExtra(EXTRA_ACTIVITY_ACTOR_ID);
+        String activityActorName = intent.getStringExtra(EXTRA_ACTIVITY_ACTOR_NAME);
+        long activityEpoch = intent.getLongExtra(EXTRA_ACTIVITY_SESSION_EPOCH, -1L);
         intent.removeExtra(EXTRA_OPEN_CLIP_POST_ID);
         intent.removeExtra(EXTRA_OPEN_CONVERSATION_ID);
         intent.removeExtra(InternalLaunchHandoff.EXTRA_NONCE);
+        intent.removeExtra(EXTRA_OPEN_ACTIVITY_CENTER);
+        intent.removeExtra(EXTRA_ACTIVITY_NOTIFICATION_ID);
+        intent.removeExtra(EXTRA_ACTIVITY_KIND);
+        intent.removeExtra(EXTRA_ACTIVITY_TARGET_ID);
+        intent.removeExtra(EXTRA_ACTIVITY_ACTOR_ID);
+        intent.removeExtra(EXTRA_ACTIVITY_ACTOR_NAME);
+        intent.removeExtra(EXTRA_ACTIVITY_SESSION_EPOCH);
+        if (openActivityCenter) {
+            pendingNotification = null;
+            pendingOpenClipPostId = null;
+            pendingOpenConversationId = null;
+            pendingSocialActivity =
+                    new com.nexachat.feature.activity.ActivityNotificationTarget(
+                            activityNotificationId,
+                            activityKind,
+                            activityTargetId,
+                            activityActorId,
+                            activityActorName,
+                            activityEpoch);
+            dispatchPendingLaunchExtrasIfReady();
+            return;
+        }
         // Activity is exported for launcher/deep links; only an in-app handoff
         // with a matching one-shot nonce may force a conversation or clip open.
         var notification = InternalLaunchHandoff.takeNotification(nonce);
@@ -309,8 +380,9 @@ public class NexaHostActivity extends AppCompatActivity {
     }
 
     private void dispatchPendingLaunchExtrasIfReady() {
-        if ((pendingOpenClipPostId == null || pendingOpenClipPostId.isBlank())
-                && (pendingOpenConversationId == null || pendingOpenConversationId.isBlank())) {
+        boolean hasChatTarget = (pendingOpenClipPostId != null && !pendingOpenClipPostId.isBlank())
+                || (pendingOpenConversationId != null && !pendingOpenConversationId.isBlank());
+        if (!hasChatTarget && pendingSocialActivity == null) {
             return;
         }
         NavController nav = navController;
@@ -337,6 +409,35 @@ public class NexaHostActivity extends AppCompatActivity {
             // Private chat launches are cleared when signed out; short clip returns after sign-in.
             pendingOpenConversationId = null;
             pendingNotification = null;
+            pendingSocialActivity = null;
+            return;
+        }
+        if (pendingSocialActivity != null) {
+            com.nexachat.feature.activity.ActivityNotificationTarget social = pendingSocialActivity;
+            pendingSocialActivity = null;
+            if (!tokenRefresher.isSessionCurrent(social.sessionEpoch())) {
+                return;
+            }
+            try {
+                Bundle args = new Bundle();
+                putExtraIfPresent(args,
+                        com.nexachat.feature.activity.ActivityFragment.ARG_NOTIFICATION_ID,
+                        social.notificationId());
+                putExtraIfPresent(args,
+                        com.nexachat.feature.activity.ActivityFragment.ARG_KIND, social.kind());
+                putExtraIfPresent(args,
+                        com.nexachat.feature.activity.ActivityFragment.ARG_TARGET_ID,
+                        social.targetId());
+                putExtraIfPresent(args,
+                        com.nexachat.feature.activity.ActivityFragment.ARG_ACTOR_ID,
+                        social.actorId());
+                putExtraIfPresent(args,
+                        com.nexachat.feature.activity.ActivityFragment.ARG_ACTOR_NAME,
+                        social.actorName());
+                nav.navigate(R.id.activityFragment, args);
+            } catch (IllegalArgumentException | IllegalStateException ignored) {
+                // Graph not ready; the Activity Center remains reachable from the feed.
+            }
             return;
         }
         var notification = pendingNotification;
@@ -374,6 +475,13 @@ public class NexaHostActivity extends AppCompatActivity {
         }
     }
 
+    private static void putExtraIfPresent(
+            @NonNull Bundle args, @NonNull String key, @Nullable String value) {
+        if (value != null && !value.isBlank()) {
+            args.putString(key, value.trim());
+        }
+    }
+
     @Override
     protected void onStart() {
         super.onStart();
@@ -400,6 +508,28 @@ public class NexaHostActivity extends AppCompatActivity {
         }
         if (pendingOpenClipPostId != null) {
             outState.putString(STATE_PENDING_OPEN_CLIP_POST_ID, pendingOpenClipPostId);
+        }
+        if (pendingSocialActivity != null) {
+            if (pendingSocialActivity.notificationId() != null) {
+                outState.putString(STATE_PENDING_ACTIVITY_NOTIFICATION_ID,
+                        pendingSocialActivity.notificationId());
+            }
+            if (pendingSocialActivity.kind() != null) {
+                outState.putString(STATE_PENDING_ACTIVITY_KIND, pendingSocialActivity.kind());
+            }
+            if (pendingSocialActivity.targetId() != null) {
+                outState.putString(STATE_PENDING_ACTIVITY_TARGET_ID,
+                        pendingSocialActivity.targetId());
+            }
+            if (pendingSocialActivity.actorId() != null) {
+                outState.putString(STATE_PENDING_ACTIVITY_ACTOR_ID,
+                        pendingSocialActivity.actorId());
+            }
+            if (pendingSocialActivity.actorName() != null) {
+                outState.putString(STATE_PENDING_ACTIVITY_ACTOR_NAME,
+                        pendingSocialActivity.actorName());
+            }
+            outState.putLong(STATE_PENDING_ACTIVITY_EPOCH, pendingSocialActivity.sessionEpoch());
         }
     }
 
