@@ -87,6 +87,14 @@ public class Conversation {
     private boolean e2eeEnabled;
 
     /**
+     * Wire protocol for new encrypted sends while E2EE is enabled: 1 = the
+     * original E2EE_V1 scheme, 2 = sender-signed E2EE_V2. Chosen on activation
+     * (2 only when every active member device has a signing key).
+     */
+    @Column(name = "e2ee_version", nullable = false)
+    private short e2eeVersion = 1;
+
+    /**
      * Per-conversation disappearing-message timer in seconds; {@code null}
      * means off. Only the allow-listed durations are stored (DDL CHECK).
      */
@@ -187,6 +195,17 @@ public class Conversation {
 
     public void setE2eeEnabled(boolean e2eeEnabled) {
         this.e2eeEnabled = e2eeEnabled;
+    }
+
+    public int getE2eeVersion() {
+        return e2eeVersion;
+    }
+
+    public void setE2eeVersion(int e2eeVersion) {
+        if (e2eeVersion != 1 && e2eeVersion != 2) {
+            throw new IllegalArgumentException("e2eeVersion must be 1 or 2");
+        }
+        this.e2eeVersion = (short) e2eeVersion;
     }
 
     public Integer getDisappearingSeconds() {

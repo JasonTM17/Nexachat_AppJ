@@ -127,8 +127,9 @@ flowchart TB
 
 - **Upload-first images** mirror message attachments: `POST /feed/images`
   stores an unbound image owned by the uploader; `POST /feed/posts` binds up to
-  10 images via `imageIds` (single-image clients may send `imageId`; the two
-  cannot be combined) and returns `images` for multi-photo carousels plus the
+  10 images via `imageIds` (single-image clients may send `imageId`, and
+  `imageId` may accompany `imageIds` only when it equals their first element)
+  and returns `images` for multi-photo carousels plus the
   primary `image` for older clients. Video posts use
   `POST /feed/videos` (or the presigned upload flow) and carry one `videoId`.
   An uploader may keep at most 20 unbound images; beyond that, uploads answer

@@ -25,6 +25,9 @@ import java.util.UUID;
 
 public interface MessageRepository extends JpaRepository<Message, UUID> {
 
+    /** Whether the conversation holds encrypted rows of the given scheme. */
+    boolean existsByConversation_IdAndEncryption(UUID conversationId, String encryption);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM Message m WHERE m.id = :messageId")
     Optional<Message> findByIdForUpdate(@Param("messageId") UUID messageId);

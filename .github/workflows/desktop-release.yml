@@ -17,6 +17,13 @@ permissions:
 jobs:
   build:
     name: Build Electron (${{ matrix.os }})
+    # Automatic runs are tag pushes. Manual runs are accepted only from main
+    # or a release tag; the write-enabled stage-release job below stays
+    # tag-only, so a dispatch from a feature branch cannot package or publish.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' &&
+       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')))
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Verify tag ancestry on main when triggered by tag
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash

@@ -16,13 +16,26 @@ permissions: {}
 
 jobs:
   ping:
+    # Scheduled runs stay on the default branch (main). Manual runs are only
+    # accepted from main so a dispatch cannot execute branch scripts with the
+    # issue-write token or Supabase secrets.
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main' &&
+       github.ref_type == 'branch')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out main's keep-warm tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Never run the checker from the dispatched ref.
+          ref: main
+          persist-credentials: false
       - name: Ping readiness
         id: readiness
         run: |
