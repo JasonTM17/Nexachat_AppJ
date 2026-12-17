@@ -17,6 +17,7 @@ import {
 import { useSession } from '../auth';
 import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
+import { expectPage, expectRecords } from '../lib/shape';
 import {
   Chip,
   ConfirmDialog,
@@ -109,39 +110,47 @@ export default function FeedPage() {
     if (clearBanner) setActionError(null);
     setFailed(false);
     setRefreshing(true);
-    latest(api<Page<FeedReport>>(feedReportsPath(status, page, PAGE_SIZE, content, assigneeFilter)), (res, err) => {
-      setRefreshing(false);
-      if (res) {
-        hasData.current = true;
-        setData(res);
-        setExpanded((previous) => {
-          const visible = new Set(res.items.map((item) => item.id));
-          return new Set([...previous].filter((id) => visible.has(id)));
-        });
-        setUpdatedAt(new Date());
-        setLoadError(null);
-        setStale(false);
-        // A mutation (resolve/hide) can shrink the list so the requested page
-        // no longer exists; clamp and let the effect refetch once so the
-        // pager never reads "page > total".
-        const totalPages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
-        if (page > totalPages - 1) setPage(totalPages - 1);
-      } else {
-        setLoadError(err);
-        if (hasData.current) setStale(true);
-        else setFailed(true);
-      }
-    });
+    latest(
+      api<unknown>(feedReportsPath(status, page, PAGE_SIZE, content, assigneeFilter))
+        .then((res) => expectPage<FeedReport>(res, 'feed reports')),
+      (res, err) => {
+        setRefreshing(false);
+        if (res) {
+          hasData.current = true;
+          setData(res);
+          setExpanded((previous) => {
+            const visible = new Set(res.items.map((item) => item.id));
+            return new Set([...previous].filter((id) => visible.has(id)));
+          });
+          setUpdatedAt(new Date());
+          setLoadError(null);
+          setStale(false);
+          // A mutation (resolve/hide) can shrink the list so the requested page
+          // no longer exists; clamp and let the effect refetch once so the
+          // pager never reads "page > total".
+          const totalPages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
+          if (page > totalPages - 1) setPage(totalPages - 1);
+        } else {
+          setLoadError(err);
+          if (hasData.current) setStale(true);
+          else setFailed(true);
+        }
+      },
+    );
   }, [status, page, content, assigneeFilter, latest]);
 
   const pollLoad = useCallback(() => load(false), [load]);
 
   const loadAssignees = useCallback(() => {
     setAssigneesFailed(false);
-    latestAssignees(api<FeedAssignee[]>('/api/v1/admin/feed/assignees'), (res) => {
-      if (Array.isArray(res)) setAssignees(res);
-      else setAssigneesFailed(true);
-    });
+    latestAssignees(
+      api<unknown>('/api/v1/admin/feed/assignees')
+        .then((res) => expectRecords<FeedAssignee>(res, 'feed assignees')),
+      (res) => {
+        if (res) setAssignees(res);
+        else setAssigneesFailed(true);
+      },
+    );
   }, [latestAssignees]);
 
   useEffect(() => {

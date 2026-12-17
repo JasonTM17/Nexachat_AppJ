@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../auth';
 import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
@@ -6,6 +6,7 @@ import { tokenStore } from '../api';
 import { NavIcon, type NavIconName } from './NavIcon';
 import { AdminPreferences } from './AdminPreferences';
 import { AdminBrand } from './AdminBrand';
+import { RouteErrorBoundary } from './ErrorBoundary';
 
 const NAV: { to: string; key: StringKey; icon: NavIconName; adminOnly?: boolean }[] = [
   { to: '/overview', key: 'nav.overview', icon: 'overview' },
@@ -46,9 +47,23 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const navRef = useRef<HTMLElement>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   const title = TITLES[location.pathname] ?? 'app.name';
   const blurb = BLURBS[location.pathname];
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      // Wait for the server revocation attempt before leaving the shell so a
+      // failure can be surfaced on the sign-in screen instead of swallowed.
+      await signOut();
+    } finally {
+      setSigningOut(false);
+      navigate('/login');
+    }
+  };
 
   // Per-route window title so tabs and screen readers identify the page.
   useEffect(() => {
@@ -102,15 +117,14 @@ export default function Layout() {
         </nav>
         <button
           className="navlink"
-          title={t('nav.logout')}
-          aria-label={t('nav.logout')}
-          onClick={() => {
-            signOut();
-            navigate('/login');
-          }}
+          title={signingOut ? t('nav.signingOut') : t('nav.logout')}
+          aria-label={signingOut ? t('nav.signingOut') : t('nav.logout')}
+          aria-busy={signingOut || undefined}
+          disabled={signingOut}
+          onClick={() => void handleSignOut()}
         >
           <NavIcon name="logout" />
-          <span className="label">{t('nav.logout')}</span>
+          <span className="label">{signingOut ? t('nav.signingOut') : t('nav.logout')}</span>
         </button>
       </aside>
       <main className="main" id="main" tabIndex={-1}>
@@ -129,7 +143,11 @@ export default function Layout() {
             <AdminPreferences />
           </div>
         </header>
-        {!tokenStore.access ? null : <Outlet />}
+        {!tokenStore.access ? null : (
+          <RouteErrorBoundary>
+            <Outlet />
+          </RouteErrorBoundary>
+        )}
       </main>
     </div>
   );

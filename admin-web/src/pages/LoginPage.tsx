@@ -8,7 +8,7 @@ import { useApiErrorMessage } from '../components/ui';
 
 export default function LoginPage() {
   const { t } = useI18n();
-  const { signIn } = useSession();
+  const { signIn, signOutWarning } = useSession();
   const formatError = useApiErrorMessage('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -56,6 +56,11 @@ export default function LoginPage() {
             {sessionExpired && (
               <div className="form-notice" role="status">
                 {t('login.notice.sessionExpired')}
+              </div>
+            )}
+            {signOutWarning && (
+              <div className="form-notice" role="alert">
+                {t('login.notice.revocationUnconfirmed')}
               </div>
             )}
             {error !== null && (

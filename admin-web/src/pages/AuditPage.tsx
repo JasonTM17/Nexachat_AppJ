@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type AuditEntry, type Page } from '../api';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
+import { expectPage } from '../lib/shape';
 import { Chip, Empty, ErrorBlock, Loading, Pager, fmtTime, truncateJson } from '../components/ui';
 
 const PAGE_SIZE = 25;
@@ -52,19 +53,23 @@ export default function AuditPage() {
     const requestedPage = effectivePage;
     setFailed(false);
     setRefreshing(true);
-    latest(api<Page<AuditEntry>>(`/api/v1/admin/audit?${params}`), (res, err) => {
-      setRefreshing(false);
-      if (res) {
-        setData(res);
-        setLoadError(null);
-        if (res.items.length === 0 && requestedPage > 0) {
-          setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
+    latest(
+      api<unknown>(`/api/v1/admin/audit?${params}`)
+        .then((res) => expectPage<AuditEntry>(res, 'audit events')),
+      (res, err) => {
+        setRefreshing(false);
+        if (res) {
+          setData(res);
+          setLoadError(null);
+          if (res.items.length === 0 && requestedPage > 0) {
+            setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
+          }
+        } else {
+          setLoadError(err);
+          setFailed(true);
         }
-      } else {
-        setLoadError(err);
-        setFailed(true);
-      }
-    });
+      },
+    );
   }, [params, effectivePage, latest, setPage]);
 
   useEffect(() => {

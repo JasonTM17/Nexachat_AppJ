@@ -62,6 +62,7 @@ export function useApiErrorMessage(surface: 'operation' | 'login' = 'operation')
       }
       if (error.code === 'REPORT_ASSIGNMENT_CONFLICT') return t('feed.assignment.conflict');
       if (error.code === 'LAST_ADMIN') return t('users.error.lastAdmin');
+      if (error.code === 'MALFORMED_RESPONSE') return t('common.error.malformed');
       if (error.status === 400 || error.status === 422) return t('common.error.badRequest');
       if (error.status === 401) return t('common.error.unauthorized');
       if (error.status === 403) return t('common.error.forbidden');

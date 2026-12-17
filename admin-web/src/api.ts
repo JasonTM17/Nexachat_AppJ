@@ -317,11 +317,17 @@ export async function api<T>(
   return attempt.data as T;
 }
 
+/**
+ * Ask the server to revoke the refresh-token lineage and report whether it
+ * confirmed the revocation. Sign-out awaits this so an unconfirmed logout can
+ * be surfaced instead of silently leaving a live session server-side.
+ */
 export async function revokeSession(
   refreshToken: string | null,
   accessToken: string | null,
-): Promise<void> {
-  if (!refreshToken || typeof fetch !== 'function') return;
+): Promise<boolean> {
+  if (!refreshToken) return true;
+  if (typeof fetch !== 'function') return false;
   const sendLogout = (token: string | null, refresh: string) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -334,7 +340,8 @@ export async function revokeSession(
   };
   try {
     const res = await sendLogout(accessToken, refreshToken);
-    if (res.status !== 401) return;
+    if (res.ok) return true;
+    if (res.status !== 401) return false;
     const refreshed = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -343,13 +350,16 @@ export async function revokeSession(
       // revocable by the logout below even if the page is unloaded mid-flight.
       keepalive: true,
     });
-    if (!refreshed.ok) return;
+    if (!refreshed.ok) return false;
     const body = (await refreshed.json()) as { accessToken?: string; refreshToken?: string };
     if (body.accessToken && body.refreshToken) {
-      await sendLogout(body.accessToken, body.refreshToken);
+      const retried = await sendLogout(body.accessToken, body.refreshToken);
+      return retried.ok;
     }
+    return false;
   } catch {
-    // Best-effort revocation: local sign-out must never be blocked by network.
+    // Local sign-out still proceeds; the caller reports the unconfirmed revoke.
+    return false;
   }
 }
 

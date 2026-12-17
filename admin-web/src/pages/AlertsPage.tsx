@@ -10,6 +10,13 @@ import { ALERT_CATEGORY_KEYS, SEVERITY_KEYS, labelFromMap, useI18n, type StringK
 import { useSession } from '../auth';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import {
+  expectPage,
+  expectRecord,
+  expectRecords,
+  isRecord,
+  malformedResponse,
+} from '../lib/shape';
+import {
   Chip,
   ConfirmDialog,
   Drawer,
@@ -70,6 +77,33 @@ type AlertPage = Page<AlertSummary> & {
   safetySignals?: { reference: string; category: string }[];
 };
 
+type SafetySignal = { reference: string; category: string };
+
+function normalizeAlertPage(value: unknown): AlertPage {
+  const page = expectPage<AlertSummary>(value, 'alerts');
+  const raw = (value as Record<string, unknown>).safetySignals;
+  // Older servers omit the field: preserve `undefined` so the page keeps
+  // offering the reveal fallback. A present-but-malformed value is rejected.
+  if (raw === undefined) return page;
+  if (!Array.isArray(raw)) throw malformedResponse('alerts');
+  const safetySignals = raw.filter((item): item is SafetySignal =>
+    isRecord(item) && typeof item.reference === 'string' && typeof item.category === 'string');
+  return { ...page, safetySignals };
+}
+
+function normalizeAlertDetail(value: unknown): AlertDetail {
+  const detail = expectRecord<AlertDetail>(value, 'alert detail');
+  if (!isRecord(detail.alert)) throw malformedResponse('alert detail');
+  const alert = detail.alert as AlertSummary;
+  const ruleNames = Array.isArray(alert.ruleNames)
+    ? alert.ruleNames.filter((name): name is string => typeof name === 'string')
+    : [];
+  const notes = Array.isArray(detail.notes)
+    ? (detail.notes.filter(isRecord) as AlertDetail['notes'])
+    : [];
+  return { ...detail, alert: { ...alert, ruleNames }, notes };
+}
+
 export default function AlertsPage() {
   const { t } = useI18n();
   const { me } = useSession();
@@ -116,7 +150,7 @@ export default function AlertsPage() {
   const load = useCallback(() => {
     setFailed(false);
     setRefreshing(true);
-    latest(api<AlertPage>(`/api/v1/admin/alerts?${params}`), (res, err) => {
+    latest(api<unknown>(`/api/v1/admin/alerts?${params}`).then(normalizeAlertPage), (res, err) => {
       setRefreshing(false);
       if (res) {
         hasData.current = true;
@@ -166,7 +200,7 @@ export default function AlertsPage() {
     setDetailFailed(null);
     setDetailError(null);
     setDetailBusy(id);
-    latestDetail(api<AlertDetail>(`/api/v1/admin/alerts/${id}`), (res, err) => {
+    latestDetail(api<unknown>(`/api/v1/admin/alerts/${id}`).then(normalizeAlertDetail), (res, err) => {
       setDetailBusy(null);
       if (res) setDetail(res);
       else if (sameAlert && openIdRef.current === id) {
@@ -195,11 +229,11 @@ export default function AlertsPage() {
           body: { action: pending.action, reason },
         });
       } else if (pending.kind === 'reveal' && detail) {
-        const res = await api<{ messages: RevealedMessage[] }>(
+        const res = await api<{ messages?: unknown } | null>(
           `/api/v1/admin/alerts/${detail.alert.id}/reveal`,
           { method: 'POST', body: { reason } },
         );
-        revealedMessages = res.messages;
+        revealedMessages = expectRecords<RevealedMessage>(res?.messages, 'revealed messages');
       } else if (pending.kind === 'bulk') {
         await api('/api/v1/admin/alerts/bulk-dismiss', {
           method: 'POST',

@@ -495,6 +495,7 @@ test('account email linking renders actionable errors in both languages', async 
   await flush();
   get('account-email-toggle').click();
   get('account-email-input').value = 'link@example.test';
+  get('account-email-password').value = 'fixture-password';
   get('account-email-send').click();
   await flush();
   assert.equal(get('account-email-status').textContent, 'Bạn thao tác quá nhanh. Vui lòng thử lại sau 30 giây.');
@@ -505,6 +506,136 @@ test('account email linking renders actionable errors in both languages', async 
   assert.equal(get('account-email-status').textContent, 'Could not send the email verification code. Try again later.');
   assert.equal(get('account-email-send').disabled, false);
   assert.equal(get('account-email-input').value, 'link@example.test');
+});
+
+test('account email change requires and sends the current password, maps WRONG_PASSWORD, and wipes it afterwards', async () => {
+  const emailBodies = [];
+  const user = { id: '44444444-4444-4444-4444-444444444444', displayName: 'Fixture user' };
+  let attempts = 0;
+  const { doc, ready } = makeHarness({
+    async handler(url, init) {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accessTokenExpiresIn: 300 });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, { ...user, phone: '+84912345678', email: null, emailVerified: false, passwordSet: true });
+      }
+      if (url === '/api/social/v1/account/email' && init.method === 'PUT') {
+        attempts += 1;
+        emailBodies.push(JSON.parse(init.body));
+        if (attempts === 1) {
+          return jsonRes(401, { error: { code: 'WRONG_PASSWORD', message: 'Current password is incorrect' } });
+        }
+        if (attempts === 2) {
+          return jsonRes(429, { error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 45 } } });
+        }
+        return jsonRes(202, null);
+      }
+      return null;
+    },
+  });
+  await ready;
+  const get = (id) => doc.getElementById(id);
+  get('login-identifier').value = '0912345678';
+  get('login-password').value = 'local-test-password';
+  get('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  get('session-user-pill').click();
+  await flush();
+  get('account-email-toggle').click();
+  assert.equal(get('account-email-password-wrap').hidden, false);
+  assert.equal(get('account-email-passwordless-hint').hidden, true);
+
+  // Missing password is rejected locally without sending the email request.
+  get('account-email-input').value = 'new@example.test';
+  get('account-email-send').click();
+  await flush();
+  assert.equal(emailBodies.length, 0);
+  assert.equal(get('account-email-status').dataset.accountStatusKey, 'errEmailPasswordRequired');
+  assert.equal(doc.activeElement, get('account-email-password'));
+
+  // Wrong password is sent, mapped distinctly, focused and kept for correction.
+  get('account-email-password').value = 'wrong-current-pw';
+  get('account-email-send').click();
+  await flush();
+  assert.deepEqual(emailBodies, [{ email: 'new@example.test', password: 'wrong-current-pw' }]);
+  assert.equal(get('account-email-status').textContent, 'Mật khẩu hiện tại chưa đúng.');
+  assert.equal(doc.activeElement, get('account-email-password'));
+  assert.equal(get('account-email-password').value, 'wrong-current-pw');
+  assert.equal(get('account-email-step1').hidden, false);
+  assert.equal(get('account-email-step2').hidden, true);
+  assert.equal(get('account-email-send').disabled, false);
+
+  // Rate limiting keeps the email draft and re-enables the send button.
+  get('account-email-send').click();
+  await flush();
+  assert.equal(get('account-email-status').textContent, 'Bạn thao tác quá nhanh. Vui lòng thử lại sau 45 giây.');
+  assert.equal(get('account-email-send').disabled, false);
+  assert.equal(get('account-email-input').value, 'new@example.test');
+
+  // The correct current password reaches step 2 and is wiped from the input.
+  get('account-email-password').value = 'correct-current-pw';
+  get('account-email-send').click();
+  await flush();
+  assert.deepEqual(emailBodies.at(-1), { email: 'new@example.test', password: 'correct-current-pw' });
+  assert.equal(get('account-email-step2').hidden, false);
+  assert.equal(get('account-email-password').value, '');
+  assert.equal(get('account-email-status').textContent, '');
+
+  // Back/cancel and closing the dialog both wipe a newly typed password.
+  get('account-email-password').value = 'leftover-secret';
+  get('account-email-back').click();
+  assert.equal(get('account-email-password').value, '');
+  get('account-email-toggle').click();
+  get('account-email-password').value = 'leftover-secret';
+  get('account-dialog').dispatchEvent({ type: 'close' });
+  assert.equal(get('account-email-password').value, '');
+});
+
+test('passwordless account email change hides the password field, explains REAUTH_REQUIRED, and omits password from the payload', async () => {
+  const emailBodies = [];
+  const user = { id: '66666666-6666-6666-6666-666666666666', displayName: 'Google user' };
+  const { doc, ready } = makeHarness({
+    async handler(url, init) {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accessTokenExpiresIn: 300 });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, { ...user, phone: null, email: null, emailVerified: false, passwordSet: false });
+      }
+      if (url === '/api/social/v1/account/email' && init.method === 'PUT') {
+        emailBodies.push(JSON.parse(init.body));
+        return jsonRes(403, { error: { code: 'REAUTH_REQUIRED', message: 'Re-authentication required' } });
+      }
+      return null;
+    },
+  });
+  await ready;
+  const get = (id) => doc.getElementById(id);
+  get('login-identifier').value = 'google-user@example.test';
+  get('login-password').value = 'local-test-password';
+  get('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  get('session-user-pill').click();
+  await flush();
+  get('account-email-toggle').click();
+  assert.equal(get('account-email-password-wrap').hidden, true);
+  assert.equal(get('account-email-passwordless-hint').hidden, false);
+  assert.match(get('account-email-passwordless-hint').textContent, /không dùng mật khẩu/);
+
+  get('account-email-input').value = 'new@example.test';
+  get('account-email-send').click();
+  await flush();
+  assert.deepEqual(emailBodies, [{ email: 'new@example.test' }]);
+  assert.equal(get('account-email-status').dataset.accountStatusKey, 'errEmailReauthRequired');
+  assert.match(get('account-email-status').textContent, /không dùng mật khẩu/);
+  assert.equal(get('account-email-send').disabled, false);
+  assert.equal(get('account-email-step1').hidden, false);
+  assert.equal(get('account-email-step2').hidden, true);
+
+  get('lang-en-button').click();
+  assert.match(get('account-email-status').textContent, /does not use a password/);
+  assert.match(get('account-email-passwordless-hint').textContent, /does not use a password/);
 });
 
 test('Social UI copy contains zero em-dashes and zero inline styles', () => {
@@ -1622,6 +1753,7 @@ test('W-H4: cancelling or closing the Account dialog during in-flight saves re-e
   // Email link request in flight, then the dialog is closed.
   h.doc.getElementById('account-email-toggle').click();
   h.doc.getElementById('account-email-input').value = 'minh.anh@example.com';
+  h.doc.getElementById('account-email-password').value = 'my-pass-123';
   emailSend.click();
   assert.equal(emailSend.disabled, true);
   dlg.dispatchEvent({ type: 'close' });
@@ -1756,6 +1888,7 @@ test('W4-1: duplicate Enter on email link does not double-send, inline cancel cl
   // Duplicate Enter during in-flight email link send must not fire a second request.
   h.doc.getElementById('account-email-toggle').click();
   h.doc.getElementById('account-email-input').value = 'minh@example.com';
+  h.doc.getElementById('account-email-password').value = 'my-pass-123';
   h.doc.getElementById('account-email-send').click();
   h.doc.getElementById('account-email-form').dispatchEvent({ type: 'submit', preventDefault() {} });
   assert.equal(emailReqCount, 1);

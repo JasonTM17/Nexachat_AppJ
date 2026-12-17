@@ -162,7 +162,7 @@ test('late activity counts cannot overwrite a newer response or cross into anoth
   assert.equal(els.activityDisclosure.hidden, true);
 });
 
-function composerHarness(request) {
+function composerHarness(request, { prepareImage } = {}) {
   const els = {
     postBody: new EventTarget(), postMedia: new EventTarget(), postSubmit: new EventTarget(),
     mediaRemove: new EventTarget(), mediaSelected: {}, mediaName: {}, composerStatus: {},
@@ -175,6 +175,7 @@ function composerHarness(request) {
     handleError: (_, code) => { els.composerStatus.status = code; },
     videoEnabled: () => true,
     onPublished: post => published.push(post),
+    ...(prepareImage ? { prepareImage } : {}),
   });
   return { els, session, composer, published };
 }
@@ -228,4 +229,100 @@ test('a stale publication cannot clear the next account’s draft', async () => 
   assert.equal(els.postBody.value, 'New draft');
   assert.deepEqual(published, []);
   assert.equal(els.postSubmit.disabled, false);
+});
+
+test('composer re-encodes feed images before upload, sends the processed file in FormData, and keeps the post key', async () => {
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const imageId = '55555555-5555-5555-5555-555555555555';
+  const original = new File(['original-jpeg-with-gps-exif'], 'camera.jpg', { type: 'image/jpeg' });
+  const processed = new File(['canvas-reencoded-without-metadata'], 'camera.webp', { type: 'image/webp' });
+  const requests = [];
+  let prepareCall = null;
+  const { els, published } = composerHarness(async (path, { body }) => {
+    requests.push({ path, body });
+    if (path === '/images') return { imageId };
+    return { id: 'photo-post', body: body.body, image: { url: `/api/v1/feed/images/${imageId}` } };
+  }, {
+    prepareImage: async (file, options) => {
+      prepareCall = { file, options };
+      return { file: processed, width: 800, height: 600, mime: 'image/webp' };
+    },
+  });
+
+  els.postMedia.files = [original];
+  els.postMedia.dispatchEvent(new Event('change'));
+  els.postBody.value = 'Photo caption';
+  els.postSubmit.dispatchEvent(new Event('click'));
+  await settle();
+
+  assert.equal(prepareCall.file, original, 'the selected file is decoded from its original bytes');
+  assert.equal(prepareCall.options.maxBytes, 4 * 1024 * 1024);
+  assert.deepEqual(requests.map(r => r.path), ['/images', '/posts']);
+  const upload = requests[0].body.get('file');
+  assert.ok(upload, 'FormData must carry a file part');
+  assert.equal(upload.name, 'camera.webp');
+  assert.equal(upload.type, 'image/webp');
+  assert.equal(upload.size, processed.size);
+  assert.notEqual(upload, original, 'the original file with EXIF/GPS must never be uploaded');
+  assert.equal(requests[1].body.imageId, imageId);
+  assert.equal(requests[1].body.videoId, undefined);
+  assert.deepEqual(published.map(post => post.id), ['photo-post']);
+  assert.equal(els.mediaSelected.hidden, true);
+});
+
+test('composer fails closed when a feed image cannot be safely re-encoded and keeps the selection for replacement', async () => {
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const original = new File(['original-jpeg-with-gps-exif'], 'camera.jpg', { type: 'image/jpeg' });
+  const processed = new File(['canvas-reencoded-without-metadata'], 'camera.webp', { type: 'image/webp' });
+  const requests = [];
+  let mode = 'failure';
+  const { els, published } = composerHarness(async (path, { body }) => {
+    requests.push({ path, body });
+    if (path === '/images') return { imageId: '55555555-5555-5555-5555-555555555555' };
+    return { id: 'photo-post', body: body.body };
+  }, {
+    prepareImage: async () => {
+      if (mode === 'failure') {
+        const error = new Error('decode failed');
+        error.code = 'IMAGE_SCRUB_FAILED';
+        throw error;
+      }
+      if (mode === 'animated') {
+        const error = new Error('animated');
+        error.code = 'IMAGE_ANIMATED_UNSUPPORTED';
+        throw error;
+      }
+      if (mode === 'bad-type') return { file: { name: 'x.gif', type: 'image/gif', size: 10 } };
+      if (mode === 'too-big') return { file: { name: 'x.jpg', type: 'image/jpeg', size: 4 * 1024 * 1024 + 1 } };
+      return { file: processed, width: 800, height: 600, mime: 'image/webp' };
+    },
+  });
+
+  els.postMedia.files = [original];
+  els.postMedia.dispatchEvent(new Event('change'));
+  els.postBody.value = 'Photo caption';
+
+  for (const [nextMode, expectedKey] of [
+    ['failure', 'mediaScrubFailed'],
+    ['animated', 'mediaAnimatedUnsupported'],
+    ['bad-type', 'mediaScrubFailed'],
+    ['too-big', 'mediaSizeError'],
+  ]) {
+    mode = nextMode;
+    els.postSubmit.dispatchEvent(new Event('click'));
+    await settle();
+    assert.equal(els.composerStatus.status, expectedKey, `mode ${nextMode}`);
+    assert.equal(requests.length, 0, `mode ${nextMode} must not upload`);
+    assert.equal(els.mediaSelected.hidden, false, 'selection stays so the user can replace it');
+    assert.equal(els.postSubmit.disabled, false);
+    assert.deepEqual(published, []);
+  }
+
+  // A later image that re-encodes successfully still completes the post.
+  mode = 'ok';
+  els.postSubmit.dispatchEvent(new Event('click'));
+  await settle();
+  assert.deepEqual(requests.map(r => r.path), ['/images', '/posts']);
+  assert.equal(requests[0].body.get('file').name, 'camera.webp');
+  assert.deepEqual(published.map(post => post.id), ['photo-post']);
 });

@@ -376,8 +376,15 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request('/account/phone', { method: 'PUT', body });
   }
 
-  async function requestEmailLink(email) {
-    return request('/account/email', { method: 'PUT', body: { email } });
+  async function requestEmailLink(email, password) {
+    const body = { email };
+    // The server requires the current password when the account has one and
+    // rejects passwordless accounts with REAUTH_REQUIRED; never send an empty
+    // password field so both cases stay distinguishable server-side.
+    if (typeof password === 'string' && password.length > 0) {
+      body.password = password;
+    }
+    return request('/account/email', { method: 'PUT', body });
   }
 
   async function verifyEmailLink(code) {

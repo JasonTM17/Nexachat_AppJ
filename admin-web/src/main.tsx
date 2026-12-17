@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { SessionProvider } from './auth';
 import { I18nProvider } from './i18n';
+import { RouteErrorBoundary } from './components/ErrorBoundary';
 import { initialTheme } from './lib/theme';
 import './styles.css';
 
@@ -22,9 +23,11 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter basename={routerBasename}>
       <I18nProvider>
-        <SessionProvider>
-          <App />
-        </SessionProvider>
+        <RouteErrorBoundary>
+          <SessionProvider>
+            <App />
+          </SessionProvider>
+        </RouteErrorBoundary>
       </I18nProvider>
     </BrowserRouter>
   </StrictMode>,

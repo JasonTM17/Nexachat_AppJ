@@ -9,6 +9,7 @@ import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import LoginHistory from '../components/LoginHistory';
 import { useSession } from '../auth';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
+import { expectPage, expectRecords, isRecord, malformedResponse } from '../lib/shape';
 import {
   Chip,
   ConfirmDialog,
@@ -37,6 +38,11 @@ function statusOf(u: UserSummary): StringKey {
   if (u.deletedAt) return 'users.status.deleted';
   if (u.suspendedAt) return 'users.status.suspended';
   return 'users.status.active';
+}
+
+function normalizeUserDetail(value: unknown): UserDetail {
+  if (!isRecord(value) || !isRecord(value.user)) throw malformedResponse('user detail');
+  return value as unknown as UserDetail;
 }
 
 export default function UsersPage() {
@@ -90,22 +96,26 @@ export default function UsersPage() {
     const requestedPage = effectivePage;
     setFailed(false);
     setRefreshing(true);
-    latest(api<Page<UserSummary>>(`/api/v1/admin/users?${params}`), (res, err) => {
-      setRefreshing(false);
-      if (!res) {
-        setLoadError(err);
-        setFailed(true);
-        return;
-      }
-      setLoadError(null);
-      setData(res);
-      // Acting on the last row of a page (e.g. suspending the only match of
-      // a filtered status) can leave it empty past the end of the list; step
-      // back to the last page that still has rows.
-      if (res.items.length === 0 && requestedPage > 0) {
-        setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
-      }
-    });
+    latest(
+      api<unknown>(`/api/v1/admin/users?${params}`)
+        .then((res) => expectPage<UserSummary>(res, 'users')),
+      (res, err) => {
+        setRefreshing(false);
+        if (!res) {
+          setLoadError(err);
+          setFailed(true);
+          return;
+        }
+        setLoadError(null);
+        setData(res);
+        // Acting on the last row of a page (e.g. suspending the only match of
+        // a filtered status) can leave it empty past the end of the list; step
+        // back to the last page that still has rows.
+        if (res.items.length === 0 && requestedPage > 0) {
+          setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
+        }
+      },
+    );
   }, [params, effectivePage, latest, setPage]);
 
   useEffect(() => {
@@ -121,18 +131,21 @@ export default function UsersPage() {
     setDetailFailed(null);
     setAction(null);
     setDetailBusy(id);
-    latestDetail(api<UserDetail>(`/api/v1/admin/users/${id}`), (res, err) => {
-      setDetailBusy(null);
-      if (res) {
-        setAction(null);
-        setSelected(res);
-      } else if (selectedIdRef.current) {
-        setActionError(err);
-      } else {
-        setDetailError(err);
-        setDetailFailed(id);
-      }
-    });
+    latestDetail(
+      api<unknown>(`/api/v1/admin/users/${id}`).then(normalizeUserDetail),
+      (res, err) => {
+        setDetailBusy(null);
+        if (res) {
+          setAction(null);
+          setSelected(res);
+        } else if (selectedIdRef.current) {
+          setActionError(err);
+        } else {
+          setDetailError(err);
+          setDetailFailed(id);
+        }
+      },
+    );
   };
 
   const runAction = async (reason: string) => {
@@ -192,15 +205,19 @@ export default function UsersPage() {
     }
     if (deletedBusy) return;
     setDeletedBusy(true);
-    latestDeleted(api<UserSummary[]>('/api/v1/admin/users/deleted?limit=50'), (rows, err) => {
-      setDeletedBusy(false);
-      if (rows) {
-        setDeleted(rows);
-        setShowDeleted(true);
-      } else {
-        setActionError(err);
-      }
-    });
+    latestDeleted(
+      api<unknown>('/api/v1/admin/users/deleted?limit=50')
+        .then((rows) => expectRecords<UserSummary>(rows, 'deleted users')),
+      (rows, err) => {
+        setDeletedBusy(false);
+        if (rows) {
+          setDeleted(rows);
+          setShowDeleted(true);
+        } else {
+          setActionError(err);
+        }
+      },
+    );
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
