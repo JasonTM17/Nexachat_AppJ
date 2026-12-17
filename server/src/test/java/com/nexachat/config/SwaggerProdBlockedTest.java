@@ -1,5 +1,6 @@
 package com.nexachat.config;
 
+import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminProperties;
 import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.JwtAuthFilter;
@@ -77,6 +78,8 @@ class SwaggerProdBlockedTest {
     private RateLimitService rateLimitService;
     @MockitoBean
     private ClientIpResolver clientIpResolver;
+    @MockitoBean
+    private AdminAuditService auditService;
     @MockitoBean
     private SocialSettingsService socialSettingsService;
 

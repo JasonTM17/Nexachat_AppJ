@@ -110,6 +110,20 @@ class ClientIpResolverTest {
     }
 
     @Test
+    void renderAuditAcceptsOnlyOneEdgeAddressFromConfiguredPeers() {
+        String header = "CF-Connecting-IP";
+        ClientIpResolver resolver = resolverUsingHeader(header, "10.0.0.0/8", "::1/128");
+        MockHttpServletRequest forwarded = requestFrom("0:0:0:0:0:0:0:1", header, "203.0.113.7");
+        forwarded.addHeader("X-Forwarded-For", "198.51.100.1");
+        assertThat(resolver.loginClientIp(forwarded)).isEqualTo("203.0.113.7");
+        forwarded.addHeader(header, "203.0.113.8");
+        assertThat(resolver.loginClientIp(forwarded)).isNull();
+        assertThat(resolver.loginClientIp(peer("::1"))).isNull();
+        assertThat(resolver.loginClientIp(requestFrom("192.0.2.1", header, "203.0.113.7")))
+                .isEqualTo("192.0.2.1");
+    }
+
+    @Test
     void ipv6TrustedProxyPeerCanSupplyTheClientAddress() {
         ClientIpResolver resolver = resolverWith("::1/128");
         MockHttpServletRequest request = peer("0:0:0:0:0:0:0:1");
