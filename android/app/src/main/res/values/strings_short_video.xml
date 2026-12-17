@@ -24,4 +24,6 @@
     <string name="short_video_keep_draft">Your chat draft is still here. Copy the link to add it yourself.</string>
     <string name="short_video_open_from_chat">Open short video in NexaChat</string>
     <string name="short_video_discovery_hint">Videos up to 90 seconds can appear in Short videos.</string>
+    <string name="short_video_show_more">Show more</string>
+    <string name="short_video_show_less">Show less</string>
 </resources>

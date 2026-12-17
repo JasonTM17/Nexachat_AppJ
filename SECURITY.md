@@ -1,5 +1,11 @@
 # Security Policy / Chính sách bảo mật
 
+A machine-readable RFC 9116 contact is published at
+<https://nexachat.io.vn/.well-known/security.txt> (mirrored at
+<https://nexachat.io.vn/security.txt>). / Thông tin liên hệ dạng máy đọc được
+theo RFC 9116 được công bố tại <https://nexachat.io.vn/.well-known/security.txt>
+(bản sao tại <https://nexachat.io.vn/security.txt>).
+
 ## Supported versions / Phiên bản được hỗ trợ
 
 Only the latest release receives security fixes; earlier releases are

@@ -8,6 +8,10 @@ All notable changes to NexaChat are documented here. The format follows
 
 - Block AI crawlers at the Vercel edge (AI Bots managed ruleset) and advertise
   the opt-out in robots.txt, `X-Robots-Tag` and `Content-Signal` headers.
+- Add AI-agent policy files (`ai.txt`, `llms.txt`, RFC 9116 `security.txt` and
+  its root copy), extend `robots.txt` to coding and crawling agents, serve all
+  policy text as `text/plain`, and enforce a Vercel Firewall custom rule that
+  denies additional AI agent, coding-assistant and AI-crawler user agents.
 - Ask AI blocks explicit prompt-injection questions with
   `notFoundReason=PROMPT_INJECTION` before calling the provider, rejects
   system-prompt/delimiter echoes, and counts blocked attempts in RAG stats.
@@ -17,6 +21,14 @@ All notable changes to NexaChat are documented here. The format follows
 - Ask AI gives broad recap/summary questions a larger context budget, skips
   expansion for receipt-verified follow-up rewrites, and searches expanded
   queries with a widened lexical term limit.
+
+## [1.2.82] - 2026-12-17
+
+- Match Android Shorts captions to Social web with a two-line preview and
+  inline Show more. Tap the caption to expand or collapse it. A new clip
+  starts collapsed, while reaction updates preserve the current reading position.
+
+See [the release notes](docs/release-notes/v1.2.82.md).
 
 ## [1.2.81] - 2026-12-17
 
