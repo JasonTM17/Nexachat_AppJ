@@ -238,12 +238,12 @@ body:has(.workspace[data-active-view="feed"]:not([hidden])) {
   #home-people { display: contents; }
   #home-more { flex: none; }
   .home-person {
-    width: max(76px, 4.5rem);
+    width: max(90px, 5.5rem);
     line-height: 1.35;
     flex-shrink: 0;
     flex-direction: column;
     gap: 5px;
-    padding: 6px;
+    padding: 6px 4px;
     scroll-snap-align: start;
     font-size: .8125rem;
   }

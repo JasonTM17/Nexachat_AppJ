@@ -25,7 +25,7 @@ body:has(.group-info[open]) { overflow: hidden; }
   overscroll-behavior: contain;
   margin: auto;
   padding: 0;
-  border: none;
+  border: 1px solid color-mix(in srgb, var(--hairline) 55%, transparent);
   border-radius: 26px;
   color: var(--ink);
   background: var(--gi-plate);
@@ -79,6 +79,7 @@ body:has(.group-info[open]) { overflow: hidden; }
 .gi-block,
 .group-info :is(.gi-round, .gi-tile, .gi-desc, .gi-btn, button.gi-person) {
   background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--hairline) 55%, transparent);
   border-radius: 18px;
   box-shadow: var(--card-shadow);
 }
