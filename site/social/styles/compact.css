@@ -207,7 +207,7 @@
   }
 
   .social-layout {
-    padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
 
   .messenger-workspace {
@@ -243,7 +243,8 @@
     border-radius: 0;
   }
   .chat-thread-header {
-    padding: max(8px, env(safe-area-inset-top)) 12px 8px 4px;
+    padding: max(6px, env(safe-area-inset-top)) 10px 6px 6px;
+    row-gap: 4px;
   }
   .chat-thread-header .chat-back-btn { margin-inline-end: -4px; }
 }

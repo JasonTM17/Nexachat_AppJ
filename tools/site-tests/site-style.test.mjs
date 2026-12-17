@@ -202,3 +202,14 @@ test('custom rounded scrollbars apply globally, Shorts nav lives on right side, 
   assert.match(SOCIAL_CSS, /\.shorts-reactions\s*\{/);
   assert.match(SOCIAL_CSS, /\.reaction-pill\.active\[data-reaction-tone="love"\]\s*\{/);
 });
+
+test('Stitch UI/UX polish invariants: closed disclosure hiding, desktop shorts share circle, framed single image, calm sync pill, Group Info hairlines', () => {
+  assert.match(SOCIAL_CSS, /\.activity-disclosure:not\(\[open\]\)\s*>\s*\.activity-panel\s*,\s*\.settings-disclosure:not\(\[open\]\)\s*>\s*\.settings-panel\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(SOCIAL_CSS, /\.settings-panel\s*\{[^}]*max-block-size:\s*min\(46rem,\s*calc\(100dvh - 5\.5rem\)\);/);
+  assert.match(SOCIAL_CSS, /\.post-image-trigger\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*center;/);
+  assert.match(SOCIAL_CSS, /\.post-image\s*\{[^}]*max-height:\s*clamp\(240px,\s*48dvh,\s*440px\);/);
+  assert.match(SOCIAL_CSS, /\.shorts-actions #shorts-share:not\(:disabled\)\s*\{\s*background:\s*transparent;/);
+  assert.match(SOCIAL_CSS, /\.shorts-actions #shorts-share:not\(:disabled\)\s+\.shorts-rail-circle\s*\{/);
+  assert.match(SOCIAL_CSS, /\.chat-sync-pill\[data-sync-state="fallback"\]\s*\{[^}]*background:\s*var\(--surface-container\);[^}]*color:\s*var\(--muted\);/);
+  assert.match(SOCIAL_CSS, /\.gi-block\s*,\s*\.group-info\s*:is\(\.gi-round,\s*\.gi-tile,\s*\.gi-desc,\s*\.gi-btn,\s*button\.gi-person\)\s*\{[^}]*border:\s*1px solid color-mix/);
+});
