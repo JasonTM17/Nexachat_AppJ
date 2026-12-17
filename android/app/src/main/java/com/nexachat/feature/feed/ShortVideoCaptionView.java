@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.icu.text.BreakIterator;
-import android.text.Layout;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.StaticLayout;
@@ -96,9 +95,8 @@ public final class ShortVideoCaptionView extends AppCompatTextView {
     }
 
     private StaticLayout measureText(CharSequence text, int width) {
+        // StaticLayout defaults to simple breaks without hyphenation, matching clipCaption.
         return StaticLayout.Builder.obtain(text, 0, text.length(), getPaint(), width)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
-                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .setTextDirection(android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR)
                 .setMaxLines(3).build();
     }
