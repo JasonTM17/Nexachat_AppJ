@@ -39,12 +39,14 @@ public class RagRetrievalService {
     private final RagProperties properties;
     private final HardeningP5Properties p5Properties;
     private final HybridRagRetriever hybridRetriever;
+    private final RagQueryExpansion queryExpansion;
 
     public RagRetrievalService(
             RagMessageIndex index,
             RagEmbeddingService embeddings,
             RagProperties properties) {
-        this(index, embeddings, properties, (HardeningP5Properties) null, (HybridRagRetriever) null);
+        this(index, embeddings, properties, (HardeningP5Properties) null,
+                (HybridRagRetriever) null, (RagQueryExpansion) null);
     }
 
     RagRetrievalService(
@@ -52,7 +54,7 @@ public class RagRetrievalService {
             RagEmbeddingService embeddings,
             RagProperties properties,
             HardeningP5Properties p5Properties) {
-        this(index, embeddings, properties, p5Properties, null);
+        this(index, embeddings, properties, p5Properties, null, null);
     }
 
     RagRetrievalService(
@@ -61,11 +63,22 @@ public class RagRetrievalService {
             RagProperties properties,
             HardeningP5Properties p5Properties,
             HybridRagRetriever hybridRetriever) {
+        this(index, embeddings, properties, p5Properties, hybridRetriever, null);
+    }
+
+    RagRetrievalService(
+            RagMessageIndex index,
+            RagEmbeddingService embeddings,
+            RagProperties properties,
+            HardeningP5Properties p5Properties,
+            HybridRagRetriever hybridRetriever,
+            RagQueryExpansion queryExpansion) {
         this.index = index;
         this.embeddings = embeddings;
         this.properties = properties;
         this.p5Properties = p5Properties != null ? p5Properties : new HardeningP5Properties();
         this.hybridRetriever = hybridRetriever;
+        this.queryExpansion = queryExpansion;
     }
 
     @Autowired
@@ -74,10 +87,12 @@ public class RagRetrievalService {
             RagEmbeddingService embeddings,
             RagProperties properties,
             ObjectProvider<HardeningP5Properties> p5Properties,
-            ObjectProvider<HybridRagRetriever> hybridRetrieverProvider) {
+            ObjectProvider<HybridRagRetriever> hybridRetrieverProvider,
+            ObjectProvider<RagQueryExpansion> queryExpansionProvider) {
         this(index, embeddings, properties,
                 p5Properties != null ? p5Properties.getIfAvailable(HardeningP5Properties::new) : null,
-                hybridRetrieverProvider != null ? hybridRetrieverProvider.getIfAvailable() : null);
+                hybridRetrieverProvider != null ? hybridRetrieverProvider.getIfAvailable() : null,
+                queryExpansionProvider != null ? queryExpansionProvider.getIfAvailable() : null);
     }
 
     public RetrievalResult retrieve(
@@ -216,28 +231,63 @@ public class RagRetrievalService {
     public RetrievalResult retrieveForProvider(
             UUID conversationId, UUID userId, String question, SummaryLanguage language,
             Instant admittedFrom, AskDeadline deadline, boolean broadAggregation) {
-        RetrievalResult open = retrieve(conversationId, userId, question, language, true,
-                admittedFrom, false, deadline);
+        return retrieveForProvider(conversationId, userId, question, language, admittedFrom,
+                deadline, broadAggregation, question);
+    }
+
+    // Only the current question may go to the expansion model. The retrieval query
+    // can include terms from prior turns whose receipts may no longer be valid.
+    RetrievalResult retrieveForProvider(
+            UUID conversationId, UUID userId, String question, SummaryLanguage language,
+            Instant admittedFrom, AskDeadline deadline, boolean broadAggregation, String currentQuestion) {
         RagProperties.Retrieval config = properties.getRetrieval();
         List<RagMessage> recent = index.recentMessages(
                 conversationId, config.getMaxCandidateMessages(), admittedFrom);
+        SummaryLanguage conversationLanguage = providerConversationLanguage(recent);
+        boolean crossLanguage = conversationLanguage != null && conversationLanguage != language;
+        int budget = Math.max(1, config.getMaxContextChars());
+        boolean longConversation = recent.stream()
+                .mapToLong(message -> codePoints(message.content())).sum() > budget;
+        String retrievalQuestion = question;
+        SummaryLanguage retrievalLanguage = language;
+        boolean expansionTried = false;
+        boolean expansionApplied = false;
+        if (queryExpansion != null && longConversation) {
+            expansionTried = true;
+            RagQueryExpansion.Expansion expansion = expandQuery(
+                    userId, currentQuestion, language, conversationLanguage, deadline);
+            if (expansion != null) {
+                retrievalQuestion = expansion.retrievalText(question);
+                retrievalLanguage = conversationLanguage != null ? conversationLanguage : language;
+                expansionApplied = true;
+            }
+        }
+        RetrievalResult open = retrieve(conversationId, userId, retrievalQuestion, retrievalLanguage, true,
+                admittedFrom, false, deadline);
         if (open.isEmpty() && recent.isEmpty()) {
             return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
         }
-        int languageWindow = Math.min(recent.size(), PROVIDER_CONVERSATION_LANGUAGE_WINDOW);
-        List<SummaryMessage> languageSample = new ArrayList<>(languageWindow);
-        for (int position = recent.size() - languageWindow; position < recent.size(); position++) {
-            RagMessage message = recent.get(position);
-            languageSample.add(new SummaryMessage(
-                    String.valueOf(message.id()), message.seq(),
-                    String.valueOf(message.senderId()), "", message.content()));
+        boolean prefilterApplies = !broadAggregation && !expansionApplied
+                && (conversationLanguage == null || conversationLanguage == language);
+        if (prefilterApplies && !providerPrefilterAdmits(question, language, recent, open)
+                && queryExpansion != null && !expansionTried) {
+            expansionTried = true;
+            RagQueryExpansion.Expansion expansion = expandQuery(
+                    userId, currentQuestion, language, conversationLanguage, deadline);
+            if (expansion != null) {
+                retrievalQuestion = expansion.retrievalText(question);
+                retrievalLanguage = conversationLanguage != null ? conversationLanguage : language;
+                expansionApplied = true;
+                // The first pass already had the per-ask external embedding allowance.
+                // Re-rank the expanded terms with the local provider only.
+                open = retrieve(conversationId, userId, retrievalQuestion, retrievalLanguage, false,
+                        admittedFrom, false, deadline);
+                if (open.isEmpty() && recent.isEmpty()) {
+                    return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
+                }
+            }
         }
-        com.nexachat.summary.engine.SummaryLanguage detected = languageSample.isEmpty() ? null
-                : com.nexachat.summary.engine.LanguageDetector.detect(new SummaryWindow(languageSample));
-        SummaryLanguage conversationLanguage = detected == null
-                ? null : SummaryLanguage.valueOf(detected.name());
-        if (!broadAggregation
-                && (conversationLanguage == null || conversationLanguage == language)
+        if (prefilterApplies && !expansionApplied
                 && !providerPrefilterAdmits(question, language, recent, open)) {
             return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
         }
@@ -249,13 +299,12 @@ public class RagRetrievalService {
                 union.put(message.id(), message);
             }
         }
-        int budget = Math.max(1, config.getMaxContextChars());
         int used = union.values().stream()
                 .mapToInt(message -> codePoints(message.content())).sum();
         // When query and messages use different languages, lexical matches can
         // be scarce. Keep the newest half of the remaining budget and prefer
         // distinct topics over repeated status templates for the rest.
-        boolean crossLanguage = conversationLanguage != null && conversationLanguage != language;
+        boolean crossLanguageForUnion = crossLanguage && !expansionApplied;
         int freshBudget = used + Math.max(0, budget - used) / 2;
         Set<List<String>> seen = new HashSet<>();
         List<RagMessage> deferred = new ArrayList<>();
@@ -264,7 +313,7 @@ public class RagRetrievalService {
             if (message == null || union.containsKey(message.id())) continue;
             int chars = codePoints(message.content());
             if (used + chars > budget) continue;
-            if (crossLanguage) {
+            if (crossLanguageForUnion) {
                 if (position % 64 == 0) check(deadline);
                 List<String> terms = RagQuestionTerms.contentTerms(message.content(), conversationLanguage);
                 boolean distinct = !terms.isEmpty() && seen.add(terms);
@@ -311,6 +360,34 @@ public class RagRetrievalService {
                 : unionRecent.isEmpty() ? null : unionRecent.get(unionRecent.size() - 1),
                 contextResult.context(), open.bestScore(), contextResult.inputChars(),
                 contextResult.messages(), open.optedOutEvidenceOverlap(), List.of(), List.of(), false, true);
+    }
+
+    private RagQueryExpansion.Expansion expandQuery(
+            UUID userId, String question, SummaryLanguage language,
+            SummaryLanguage conversationLanguage, AskDeadline deadline) {
+        if (queryExpansion == null) {
+            return null;
+        }
+        SummaryLanguage target = conversationLanguage != null ? conversationLanguage : language;
+        try {
+            return queryExpansion.expand(userId, question, language, target, deadline).orElse(null);
+        } catch (RuntimeException failure) {
+            return null;
+        }
+    }
+
+    private static SummaryLanguage providerConversationLanguage(List<RagMessage> recent) {
+        int languageWindow = Math.min(recent.size(), PROVIDER_CONVERSATION_LANGUAGE_WINDOW);
+        List<SummaryMessage> languageSample = new ArrayList<>(languageWindow);
+        for (int position = recent.size() - languageWindow; position < recent.size(); position++) {
+            RagMessage message = recent.get(position);
+            languageSample.add(new SummaryMessage(
+                    String.valueOf(message.id()), message.seq(),
+                    String.valueOf(message.senderId()), "", message.content()));
+        }
+        com.nexachat.summary.engine.SummaryLanguage detected = languageSample.isEmpty() ? null
+                : com.nexachat.summary.engine.LanguageDetector.detect(new SummaryWindow(languageSample));
+        return detected == null ? null : SummaryLanguage.valueOf(detected.name());
     }
 
     private static int codePoints(String content) {

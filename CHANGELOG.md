@@ -11,6 +11,9 @@ All notable changes to NexaChat are documented here. The format follows
 - Ask AI blocks explicit prompt-injection questions with
   `notFoundReason=PROMPT_INJECTION` before calling the provider, rejects
   system-prompt/delimiter echoes, and counts blocked attempts in RAG stats.
+- Ask AI adds retrieval-only LLM query expansion for long conversations and
+  same-language prefilter misses, recovering distant facts asked in another
+  language or with different words while keeping the original question.
 
 ## [1.2.81] - 2026-12-17
 

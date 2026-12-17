@@ -180,6 +180,21 @@ and asks for the surrounding words to be translated, so the numeric grounding
 check does not reject a faithful translation and the answer stays in the
 question language.
 
+When the admitted conversation is longer than the context budget, or a
+same-language question would be rejected by the provider-first prefilter, the
+server may ask the same consented LLM tier for a retrieval-only query expansion
+before answering. `RagQueryExpansionService` receives only the redacted
+question and target language; it returns a translation/paraphrase plus 4–8
+in-conversation keywords (capped at 400 output tokens / 8 s, behind the shared
+outbound bulkhead and daily token budget). Only the current question is sent
+for expansion, excluding terms from earlier turns. Generated terms are trimmed
+first to preserve the original question. A second retrieval pass uses local
+embeddings only. Reported token usage counts even for malformed expansions. The expansion never enters the answer
+prompt, is skipped without consent or when the deadline is short, and any
+provider/parse failure silently falls back to the ordinary retrieval path.
+Accepted and failed expansions are counted as `queryExpansionCalls` /
+`queryExpansionFailures` in the RAG stats snapshot.
+
 Exact and semantic answer caches partition by requester as well as conversation,
 grounding policy and embedding identity. This prevents a personalized “you”
 from being replayed to another member. After a
@@ -212,7 +227,10 @@ rename can leave the message revision unchanged.
   attempt, the LLM answer adapter rechecks requester consent, the authors of
   the prepared excerpts, and any verified follow-up dependencies. This also
   applies to retries and fallback. A failed permission check stops the
-  prepared request without recording a provider failure.
+  prepared request without recording a provider failure. The retrieval-only
+  query expansion follows the same consent, deadline, shared bulkhead and
+  daily token-budget gates and sends only the redacted question and target
+  language, never message text.
 - Without consent, retrieval and extractive answers still work using the
   offline lexical provider; no external call is made.
 - The requester’s consent is checked before reading that member’s ask-answer cache
@@ -306,6 +324,7 @@ out of shared answer caches and inherit earlier expirations. The legacy
 | Answerability gate | lookup-like questions require raw lexical or vector evidence, then fused score < 0.18 → `NOT_FOUND` |
 | Extractive gate | lookup-like question and fused score ≥ 0.62 |
 | Context budget | 3,000 characters |
+| Query expansion | Only long conversations (recent text over the context budget) or same-language prefilter misses; one consent-gated LLM call, 8 s / 400 output-token cap |
 | Lazy indexing per request | 500 candidate messages; at most 32 new external vectors per ask |
 | Background backfill | 200 messages/minute (1,800,000 ms tick on `render` profile) |
 | Ask rate limit | 20/minute, 200/day per user |
@@ -348,6 +367,7 @@ same question cache as a primary call; a cache hit never calls either provider.
 | Configuration key | Environment variable | Default |
 |---|---|---|
 | `nexachat.rag.enabled` | `NEXACHAT_RAG_ENABLED` | `true` |
+| `nexachat.rag.query-expansion-enabled` | `NEXACHAT_RAG_QUERY_EXPANSION_ENABLED` | `true` |
 | `nexachat.rag.embedding.provider` | `NEXACHAT_RAG_EMBEDDING_PROVIDER` | `lexical` |
 | `nexachat.rag.embedding.mode` | `NEXACHAT_RAG_EMBEDDING_MODE` | `openai-compatible` |
 | `nexachat.rag.embedding.base-url` | `NEXACHAT_RAG_EMBEDDING_BASE_URL` | — |

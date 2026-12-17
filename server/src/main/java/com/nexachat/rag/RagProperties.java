@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 public class RagProperties {
 
     private boolean enabled = true;
+    /** LLM-assisted lexical query expansion for long cross-lingual or low-overlap asks. */
+    private boolean queryExpansionEnabled = true;
     private final Embedding embedding = new Embedding();
     private final Retrieval retrieval = new Retrieval();
     private final Index index = new Index();
@@ -25,6 +27,14 @@ public class RagProperties {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public boolean isQueryExpansionEnabled() {
+        return queryExpansionEnabled;
+    }
+
+    public void setQueryExpansionEnabled(boolean queryExpansionEnabled) {
+        this.queryExpansionEnabled = queryExpansionEnabled;
     }
 
     public Embedding getEmbedding() {
