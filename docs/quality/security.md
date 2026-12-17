@@ -579,7 +579,7 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   `x-vercel-mitigated: deny`.
 - Live checks on 2026-12-17 after promoting production deployment
   `dpl_GGQtXcdF2BThrmbEFuqCTME689h6` (main `56542838`): browsers + policy +
-  allowed wave passed 34/34 (Chrome/Googlebot/Bingbot 200; all five text
+  allowed wave passed 33/33 (Chrome/Googlebot/Bingbot 200; all five text
   policy files `text/plain`; `ai-policy.md` and `security.md`
   `text/markdown; charset=utf-8`; `/admin/`, `/admin/test.php`,
   `/social/clip/test.sql`, `/join/test.sql` 200; `/api/v1/files/probe-backup.sql`
