@@ -1085,6 +1085,7 @@ function pruneMedia() {
 function updateUserIdentityChrome() {
   home?.profile(account);
   if (!account) {
+    els.navProfileAvatar?.replaceChildren();
     if (els.sessionAvatar) {
       els.sessionAvatar.replaceChildren();
     }
@@ -1094,6 +1095,7 @@ function updateUserIdentityChrome() {
     return;
   }
   const name = displayName(account);
+  els.navProfileAvatar?.replaceChildren(media.createAvatarNode(account, 'avatar-sm'));
   els.sessionUser.textContent = t('signedInAs', { name });
   if (els.sessionAvatar) {
     els.sessionAvatar.replaceChildren(media.createAvatarNode(account, 'avatar-sm'));
@@ -2424,6 +2426,7 @@ function getElements() {
     loginButton: $('login-button'),
     loginStatus: $('login-status'),
     sessionAvatar: $('session-avatar'),
+    navProfileAvatar: $('nav-profile-avatar'),
     sessionUser: $('session-user'),
     logoutButton: $('logout-button'),
     composerAvatar: $('composer-avatar'),

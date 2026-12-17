@@ -50,6 +50,16 @@ def run(browser, width, output):
             assert (root.get_attribute("data-app-color") or "plum") == value
             assert page.evaluate("localStorage.getItem('nexa.appColor')") == value
             assert page.locator("#settings-panel").evaluate("n => n.scrollWidth <= n.clientWidth")
+            plate = page.locator(".brand__plate")
+            expect(plate).to_have_css("background-image", "none")
+            expect(plate).to_have_css("box-shadow", "none")
+            assert plate.evaluate("""el => {
+                const mark = el.querySelector('svg');
+                return el.offsetWidth === 32 && el.offsetHeight === 32
+                    && mark.getBoundingClientRect().width === 32
+                    && getComputedStyle(el).backgroundColor ===
+                        getComputedStyle(document.querySelector('.app-color input:checked')).backgroundColor;
+            }""")
             modes.add(root.evaluate("n => getComputedStyle(n).getPropertyValue('--primary').trim()"))
         page.locator('[data-swatch="blue"] input').check()
         assert page.locator(".app-color input").first.evaluate("n => n.offsetHeight === n.offsetWidth")
