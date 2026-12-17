@@ -575,6 +575,18 @@ def test_vercel_headers(vercel_data):
     else:
         failures.append("Missing Strict-Transport-Security header")
 
+    # AI crawler policy advertised in headers too (edge enforcement is Vercel AI Bots).
+    x_robots = global_hdrs.get("x-robots-tag", "").lower()
+    if "noai" in x_robots and "noimageai" in x_robots:
+        log_pass("Header X-Robots-Tag blocks AI training and inference crawlers")
+    else:
+        failures.append("Missing X-Robots-Tag noai/noimageai header")
+    content_signal = global_hdrs.get("content-signal", "").lower()
+    if "ai-train=no" in content_signal and "ai-input=no" in content_signal:
+        log_pass("Header Content-Signal opts out of AI training and AI input")
+    else:
+        failures.append("Missing Content-Signal AI opt-out header")
+
     # Content-Security-Policy
     csp = global_hdrs.get("content-security-policy", "")
     required_csp_directives = [
@@ -1120,6 +1132,10 @@ def test_site_pages_and_assets():
             failures.append("robots.txt must disallow /join/")
         else:
             log_pass("robots.txt references sitemap and disallows /join/")
+        if "User-agent: GPTBot" not in robots_body or "User-agent: ClaudeBot" not in robots_body:
+            failures.append("robots.txt must explicitly disallow AI crawlers")
+        else:
+            log_pass("robots.txt disallows explicit AI crawler user agents")
 
     for rel_page in REQUIRED_HTML_PAGES:
         path = os.path.join(SITE_DIR, rel_page)

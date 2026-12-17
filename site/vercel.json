@@ -280,6 +280,14 @@
         {
           "key": "Strict-Transport-Security",
           "value": "max-age=63072000; includeSubDomains; preload"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noai, noimageai"
+        },
+        {
+          "key": "Content-Signal",
+          "value": "search=yes, ai-train=no, ai-input=no"
         }
       ]
     },

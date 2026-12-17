@@ -1758,9 +1758,12 @@ A failed provider attempt is preserved in `provenance.llmAttempted` rather than
 being misreported as a successful generation.
 
 For `NOT_FOUND`, `notFoundReason` is one of `NO_EVIDENCE`, `LOW_SCORE`,
-`CONSENT_REQUIRED`, `CONTEXT_SUPPRESSED`, `PROVIDER_ERROR`,
+`PROMPT_INJECTION`, `CONSENT_REQUIRED`, `CONTEXT_SUPPRESSED`, `PROVIDER_ERROR`,
 `BULKHEAD_REJECTED`, `TIMEOUT`, `SINGLE_FLIGHT_TIMEOUT`, `CONTEXT_CHANGED` or
-`RAG_DISABLED`. The first two are evidence-based non-answer outcomes. Provider,
+`RAG_DISABLED`. `PROMPT_INJECTION` means the question explicitly tried to
+override the assistant's rules or extract its hidden instructions; it is
+non-retryable and no provider call is made. `NO_EVIDENCE` and `LOW_SCORE` are
+evidence-based non-answer outcomes. Provider,
 capacity, deadline and context-race outcomes are degradations rather than proof
 that no evidence exists; they set `retryable` and, for short transient waits, a
 small `retryAfterSeconds` hint. `TIMEOUT` means the server's end-to-end ask

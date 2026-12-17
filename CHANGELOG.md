@@ -6,6 +6,12 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Block AI crawlers at the Vercel edge (AI Bots managed ruleset) and advertise
+  the opt-out in robots.txt, `X-Robots-Tag` and `Content-Signal` headers.
+- Ask AI blocks explicit prompt-injection questions with
+  `notFoundReason=PROMPT_INJECTION` before calling the provider, rejects
+  system-prompt/delimiter echoes, and counts blocked attempts in RAG stats.
+
 ## [1.2.80] - 2026-12-17
 
 - Enlarge the NexaChat monogram on a flat speech bubble in the selected accent.

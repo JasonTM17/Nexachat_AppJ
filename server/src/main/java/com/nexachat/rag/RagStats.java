@@ -32,6 +32,7 @@ public class RagStats {
     private final LongAdder providerFirstAbstained = new LongAdder();
     private final LongAdder providerFirstGroundingRejected = new LongAdder();
     private final LongAdder providerFirstDegraded = new LongAdder();
+    private final LongAdder promptInjectionBlocked = new LongAdder();
 
     public void recordRequest() {
         requests.increment();
@@ -119,6 +120,10 @@ public class RagStats {
         providerFirstDegraded.increment();
     }
 
+    public void recordPromptInjectionBlocked() {
+        promptInjectionBlocked.increment();
+    }
+
     public Snapshot snapshot() {
         long totalRequests = requests.sum();
         long calls = llmCalls.sum();
@@ -154,7 +159,8 @@ public class RagStats {
                 providerFirstRejected.sum(),
                 providerFirstAbstained.sum(),
                 providerFirstGroundingRejected.sum(),
-                providerFirstDegraded.sum());
+                providerFirstDegraded.sum(),
+                promptInjectionBlocked.sum());
     }
 
     public void reset() {
@@ -179,6 +185,7 @@ public class RagStats {
         providerFirstAbstained.reset();
         providerFirstGroundingRejected.reset();
         providerFirstDegraded.reset();
+        promptInjectionBlocked.reset();
     }
 
     public record Snapshot(
@@ -206,7 +213,8 @@ public class RagStats {
             long providerFirstRejected,
             long providerFirstAbstained,
             long providerFirstGroundingRejected,
-            long providerFirstDegraded) {
+            long providerFirstDegraded,
+            long promptInjectionBlocked) {
 
         public Snapshot(
                 long requests,
@@ -229,7 +237,7 @@ public class RagStats {
                     llmFailures, llmBulkheadRejections, inputChars, meanInputChars,
                     embeddingCalls, embeddingFailures, indexedMessages,
                     promptTokens, completionTokens, totalTokens, 0L, 0.0, 0L, 0.0,
-                    0L, 0L, 0L, 0L, 0L);
+                    0L, 0L, 0L, 0L, 0L, 0L);
         }
 
         public Snapshot(
@@ -249,7 +257,7 @@ public class RagStats {
             this(requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
                     llmFailures, llmBulkheadRejections, inputChars, meanInputChars,
                     embeddingCalls, embeddingFailures, indexedMessages, 0L, 0L, 0L, 0L, 0.0, 0L, 0.0,
-                    0L, 0L, 0L, 0L, 0L);
+                    0L, 0L, 0L, 0L, 0L, 0L);
         }
     }
 }

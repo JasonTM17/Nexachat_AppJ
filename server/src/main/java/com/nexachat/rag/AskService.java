@@ -250,6 +250,14 @@ public class AskService {
         }
         String receivedQuestion = request.question();
         String question = RagQuestionNormalizer.withoutConversationalLeadIn(receivedQuestion.strip());
+        if (RagPromptInjectionGuard.attemptsOverride(receivedQuestion)
+                || RagPromptInjectionGuard.attemptsOverride(question)) {
+            stats.recordPromptInjectionBlocked();
+            stats.recordNotFound();
+            return recordAskObservability(new AskExecution(consentSnapshot, AskResponse.notFound(
+                    contextOmitted, AskReason.PROMPT_INJECTION, false, null, false, false),
+                    conversationId, context), retrievedChunks[0], startNanos);
+        }
         Scope scope = new Scope(userId, conversationId, admittedFrom, context, consentSnapshot);
         // Legacy clients can still ask a standalone question. Their raw prior answers
         // have no evidence of current permission and never enter the model or cache.
