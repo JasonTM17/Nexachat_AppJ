@@ -8,6 +8,7 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.GroupService;
 import com.zaxxer.hikari.HikariDataSource;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -57,7 +58,7 @@ class StorageOutsideTransactionIT {
     enum PathKind { ATTACHMENT, PERSONAL_AVATAR, GROUP_AVATAR }
 
     private static final Path ROOT = temporaryRoot();
-    private static final byte[] PNG = java.util.HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452");
+    private static final byte[] PNG = FeedImageFixtures.png();
 
     private static Path temporaryRoot() {
         try { return Files.createTempDirectory("nexachat-s2-"); }

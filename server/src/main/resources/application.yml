@@ -98,7 +98,7 @@ management:
 
 nexachat:
   social:
-    protected-cookie-issuance: ${NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE:false}
+    protected-cookie-issuance: ${NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE:true}
     app-update:
       enabled: ${NEXACHAT_APP_UPDATE_ENABLED:false}
       latest-version-code: ${NEXACHAT_APP_UPDATE_LATEST_VERSION_CODE:0}

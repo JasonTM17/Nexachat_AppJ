@@ -4,18 +4,24 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
 
-/**
- * {@code PUT /api/v1/users/me/email} body.
- *
- * <p>The server requires the account's current {@code password} for
- * step-up re-authentication (H-01); passwordless accounts are rejected with
- * {@code REAUTH_REQUIRED} and the recovery email stays unchanged.
- */
+/** PUT /api/v1/users/me/email. Google credentials are single-use. */
 public final class SetRecoveryEmailRequest {
     @NonNull private final String email;
     @Nullable private final String password;
+    @Nullable private final String googleIdToken;
+    @Nullable private final String googleNonce;
 
     public SetRecoveryEmailRequest(@NonNull String email, @Nullable String password) {
+        this(email, password, null, null);
+    }
+
+    public SetRecoveryEmailRequest(String email, String idToken, String nonce) {
+        this(email, null, Objects.requireNonNull(idToken), Objects.requireNonNull(nonce));
+    }
+
+    private SetRecoveryEmailRequest(String email, String password, String idToken, String nonce) {
+        this.googleIdToken = idToken;
+        this.googleNonce = nonce;
         this.email = Objects.requireNonNull(email, "email");
         this.password = password;
     }

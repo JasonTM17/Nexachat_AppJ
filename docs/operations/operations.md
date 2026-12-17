@@ -1438,3 +1438,33 @@ choose a reason and time range, then select **View history**. Compare from a kno
 IP row and use **Login history** to return to the same page. Changing either filter
 clears results and requires another explicit read. Clear the panel before sharing
 a screen. Deploy the migrated server before the matching admin bundle.
+
+### V74 and V75 writer cutover
+
+Verify a restorable database backup and the immutable image first. Drain secondary
+instances before the last V73 writer stops. Check the live Render health path.
+If the service uses the blueprint readiness probe, record the original value
+and temporarily select /actuator/health/liveness before deploying maintenance.
+On Render set `NEXACHAT_MAINTENANCE_ONLY=true`
+for the new revision during the drain. This mode starts only the HTTP listener on
+PORT (default 8080). Only GET /actuator/health/liveness returns 200. All other routes
+return 503 with Retry-After. Verify the maintenance header and allow old requests to
+drain. Confirm that the previous Render deployment is deactivated.
+Stop the last old writer, take the final encrypted snapshot and verify it,
+then start one new primary. Require successful Flyway history through V75 and
+readiness before clearing NEXACHAT_MAINTENANCE_ONLY and deploying the same
+revision on the secondary. Verify readiness and restore the original health
+path if it was changed.
+If cutover stops before migration, restore the prior healthy revision. After migration
+use a V75-compatible image and fix forward. Keep the old upload writers offline.
+
+Set HARDEN_P2_QUOTA_STORE_MODE=enforce. Retention review uses NEXACHAT_RETENTION_ENABLED
+and NEXACHAT_RETENTION_DRY_RUN both true, with the ATTACHMENTS, PUBLIC_FEED and
+PRESIGNED_UPLOADS job switches enabled. Check dry-run metrics before considering
+any separate deletion decision. Keep E2EE v2 gated until device verification.
+
+The direct API rejects declared crawler products listed in denied-agent-products.txt.
+The parity test compares the list with site/robots.txt. Headless QA browsers remain
+supported. An ordinary browser identifier cannot establish who is using a client.
+Keep API authentication and rate limits in place. The weekly security contact
+workflow fails within 45 days of expiry so maintainers can review and renew both copies.

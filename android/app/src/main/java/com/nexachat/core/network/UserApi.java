@@ -9,6 +9,7 @@ import com.nexachat.core.network.dto.ContactEnvelopeDto;
 import com.nexachat.core.network.dto.DeleteAccountRequest;
 import com.nexachat.core.network.dto.DirectConversationRequest;
 import com.nexachat.core.network.dto.DirectConversationResponse;
+import com.nexachat.core.network.dto.GoogleNonceResponse;
 import com.nexachat.core.network.dto.LinkPhoneRequest;
 import com.nexachat.core.network.dto.UpdateContactRequest;
 import com.nexachat.core.network.dto.SetRecoveryEmailRequest;
@@ -70,6 +71,9 @@ public interface UserApi {
 
     @HTTP(method = "DELETE", path = "api/v1/users/me", hasBody = true)
     Call<Void> deleteMe(@Body DeleteAccountRequest body);
+
+    @POST("api/v1/auth/identities/google/nonce")
+    Call<GoogleNonceResponse> googleRecoveryNonce(@Body java.util.Map<String, String> target);
 
     @POST("api/v1/users/me/deletion-code")
     Call<Void> requestAccountDeletionCode();

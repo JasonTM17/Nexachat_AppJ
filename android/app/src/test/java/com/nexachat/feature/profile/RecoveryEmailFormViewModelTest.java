@@ -139,6 +139,21 @@ public final class RecoveryEmailFormViewModelTest {
     }
 
     @Test
+    public void passwordlessUsesGoogleAndClearsResidualPassword() {
+        stubProfile(new UserDto("u1", null, "Demo", null, null, null, false));
+        reauthStore.remember("old-password");
+        RecoveryEmailFormViewModel vm = createViewModel();
+        vm.onEmailChanged("user@test.com");
+        java.util.function.Function<String, Single<String>> acquire = nonce -> Single.just("fixture");
+        when(repository.requestWithGoogle("user@test.com", acquire))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        vm.sendCode(acquire);
+        assertTrue(vm.getUiState().getValue().isCodeSent());
+        assertNull(reauthStore.currentPassword());
+        verify(repository, never()).requestVerificationCode(anyString(), anyString());
+    }
+
+    @Test
     public void sendSuccessMarksCodeSentAndRemembersPasswordForResend() {
         when(repository.requestVerificationCode("user@test.com", "current-secret"))
                 .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));

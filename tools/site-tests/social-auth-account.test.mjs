@@ -592,6 +592,65 @@ test('account email change requires and sends the current password, maps WRONG_P
   assert.equal(get('account-email-password').value, '');
 });
 
+test('Google-only email change obtains a dedicated proof before asking for the mailbox code', async () => {
+  const requests = [];
+  let resolveCredential;
+  const user = { id: '66666666-6666-6666-6666-666666666666', displayName: 'Google user' };
+  const { doc, ready } = makeHarness({
+    acquireGoogleIdToken: async nonce => {
+      assert.equal(nonce, 'fresh-challenge');
+      return new Promise(resolve => { resolveCredential = resolve; });
+    },
+    async handler(url, init) {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accessTokenExpiresIn: 3600 });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, { ...user, phone: null, email: 'old@example.test', emailVerified: true, passwordSet: false });
+      }
+      if (url === '/api/social/v1/account/identities/google/nonce') {
+        requests.push(JSON.parse(init.body));
+        return jsonRes(200, { nonce: 'fresh-challenge', expiresInSeconds: 300 });
+      }
+      if (url === '/api/social/v1/account/email' && init.method === 'PUT') {
+        requests.push(JSON.parse(init.body));
+        return jsonRes(202, {});
+      }
+      return null;
+    },
+  });
+  await ready;
+  const get = id => doc.getElementById(id);
+  get('login-identifier').value = 'google-user@example.test';
+  get('login-password').value = 'local-test-password';
+  get('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  get('session-user-pill').click();
+  await flush();
+  assert.equal(get('account-email-toggle').hidden, false);
+  get('account-email-toggle').click();
+  get('account-email-input').value = 'new@example.test';
+  get('account-email-send').click();
+  await flush();
+  assert.deepEqual(requests, [{ recoveryEmail: 'new@example.test' }]);
+  get('account-email-cancel').click();
+  resolveCredential('cancelled-credential');
+  await flush();
+  assert.equal(requests.length, 1);
+  get('account-email-toggle').click();
+  assert.equal(get('account-email-input').disabled, false);
+  get('account-email-send').click();
+  await flush();
+  resolveCredential('fresh-credential');
+  await flush();
+  assert.deepEqual(requests, [
+    { recoveryEmail: 'new@example.test' },
+    { recoveryEmail: 'new@example.test' },
+    { email: 'new@example.test', googleIdToken: 'fresh-credential', googleNonce: 'fresh-challenge' },
+  ]);
+  assert.equal(get('account-email-step2').hidden, false);
+});
+
 test('passwordless account email change hides the password field, explains REAUTH_REQUIRED, and omits password from the payload', async () => {
   const emailBodies = [];
   const user = { id: '66666666-6666-6666-6666-666666666666', displayName: 'Google user' };

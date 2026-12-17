@@ -5,6 +5,7 @@ import com.nexachat.attachment.StorageService;
 import com.nexachat.attachment.UploadAdmission;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockMultipartFile;
@@ -49,13 +50,13 @@ class FeedImageServiceRaceTest {
         UUID ownerId = UUID.randomUUID();
         // First pre-check passes (19), then concurrent upload brings count to 20 before bind TX acquires lock.
         when(store.countUnboundImages(ownerId)).thenReturn(19, 20);
+        byte[] png = FeedImageFixtures.png();
         when(storage.storeStillImage(anyString(), any()))
-                .thenReturn(new StorageService.StoredFile("feed/race.png", 16L, "image/png"));
+                .thenReturn(new StorageService.StoredFile("feed/race.png", png.length, "image/png"));
 
         FeedImageService service = new FeedImageService(
                 store, rateLimits, storage, new UploadAdmission(2, 100), new MultipartTempDirectory(""),
                 Clock.fixed(Instant.parse("2026-12-10T00:00:00Z"), ZoneOffset.UTC), txProvider);
-        byte[] png = new byte[] { (byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R' };
         MockMultipartFile file = new MockMultipartFile("file", "race.png", "image/png", png);
 
         ApiException ex = catchThrowableOfType(ApiException.class, () -> service.upload(ownerId, file, 10, 10));

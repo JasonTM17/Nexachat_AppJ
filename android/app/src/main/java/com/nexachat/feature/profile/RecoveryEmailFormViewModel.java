@@ -94,6 +94,11 @@ public final class RecoveryEmailFormViewModel extends ViewModel {
     }
 
     public void sendCode() {
+        sendCode(null);
+    }
+
+    public void sendCode(@Nullable java.util.function.Function<String,
+            io.reactivex.rxjava3.core.Single<String>> acquireGoogleToken) {
         UiState state = currentState();
         if (state.isSending()) {
             return;
@@ -103,24 +108,27 @@ public final class RecoveryEmailFormViewModel extends ViewModel {
             updateState(current -> current.withEmailInvalid(true));
             return;
         }
-        if (state.isPasswordless()) {
+        if (state.isPasswordless() && acquireGoogleToken == null) {
             updateState(current -> current.withError(ApiError.ReauthRequired.INSTANCE));
             return;
         }
         String password = state.getPasswordInput();
-        if (password.isEmpty()) {
+        if (!state.isPasswordless() && password.isEmpty()) {
             updateState(current -> current.withPasswordMissing(true).withError(null));
             return;
         }
         final String submittedEmail = email.trim().toLowerCase(Locale.ROOT);
-        final String submittedPassword = password;
+        final String submittedPassword = state.isPasswordless() ? null : password;
         updateState(current -> current
                 .withSending(true)
                 .withError(null)
                 .withCodeSent(false)
                 .withEmailInvalid(false)
                 .withPasswordMissing(false));
-        disposables.add(repository.requestVerificationCode(email, password)
+        var request = state.isPasswordless()
+                ? repository.requestWithGoogle(email, acquireGoogleToken)
+                : repository.requestVerificationCode(email, password);
+        disposables.add(request
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateState(current -> {

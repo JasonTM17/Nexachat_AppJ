@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 const SITE = new URL('../../site/', import.meta.url);
@@ -204,4 +204,30 @@ test('vercel.json explicitly serves all policy text files as text/plain', () => 
     assert.match(headers.get('content-type') ?? '', /text\/plain/i, `missing Content-Type for ${path}`);
     assert.match(headers.get('cache-control') ?? '', /max-age=3600/i, `missing Cache-Control for ${path}`);
   }
+});
+
+test('static publish inputs are limited to reviewed assets and excluded tooling', () => {
+  const files = readdirSync(SITE, { recursive: true, withFileTypes: true });
+  const rules = read('.vercelignore').split(/\r?\n/).map((line) => line.trim());
+  assert.ok(!rules.some((line) => line.startsWith('!')), 'review any re-inclusions before publishing');
+  for (const entry of files) {
+    if (entry.isDirectory()) continue;
+    assert.ok(entry.isFile(), 'site cannot include links');
+    const file = entry.name;
+    if (['.gitignore', '.vercelignore', 'README.md', 'check.py'].includes(file)) {
+      assert.ok(rules.includes(file));
+      continue;
+    }
+    if (['security.md', 'ai-policy.md'].includes(file)) continue;
+    assert.match(file, /^[^.].*\.(?:css|html|js|json|png|svg|txt|webmanifest|webp|woff2|xml)$/);
+  }
+});
+
+test('direct API declared agent policy matches site product names and keeps QA browsers available', () => {
+  const products = readFileSync(new URL('../../server/src/main/resources/denied-agent-products.txt', import.meta.url), 'utf8')
+    .trim().split(/\r?\n/);
+  const declared = [...read('robots.txt').matchAll(/^User-agent: (.+)$/gm)].map((match) => match[1])
+    .filter((name) => !['*', '__usage_ai-training'].includes(name));
+  assert.deepEqual(products, declared);
+  assert.ok(!products.some((name) => /chrome|okhttp/i.test(name)));
 });

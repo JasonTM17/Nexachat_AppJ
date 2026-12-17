@@ -12,6 +12,8 @@ import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.recovery.EmailSignupService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -38,7 +40,10 @@ public class AuthController {
     private final AuthService authService;
     private final EmailSignupService emailSignupService;
 
-    public AuthController(AuthService authService, EmailSignupService emailSignupService) {
+    private final AdminBrowserSession browser;
+
+    public AuthController(AuthService authService, EmailSignupService emailSignupService, JwtProperties jwt) {
+        this.browser = new AdminBrowserSession(jwt);
         this.authService = authService;
         this.emailSignupService = emailSignupService;
     }
@@ -67,22 +72,40 @@ public class AuthController {
 
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request,
-                              @RequestHeader(name = "User-Agent", required = false) String userAgent) {
-        return authService.login(request, userAgent);
+                              @RequestHeader(name = "User-Agent", required = false) String userAgent,
+                              HttpServletRequest http, HttpServletResponse response) {
+        String proof = browser.loginProof(http);
+        AuthResponse result = authService.login(request, userAgent);
+        if (proof != null) browser.retirePrevious(http, response);
+        return browser.issue(result, proof, response);
     }
 
     @PostMapping("/refresh")
     public AuthResponse refresh(@Valid @RequestBody RefreshRequest request,
                                 @RequestHeader(name = "User-Agent", required = false) String userAgent,
-                                @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
-        return authService.refresh(request, userAgent, parseIdempotencyKey(idempotencyKey));
+                                @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+                                HttpServletRequest http, HttpServletResponse response) {
+        var session = browser.resolve(request.refreshToken(), http);
+        AuthResponse result = authService.refresh(new RefreshRequest(session.token()), userAgent,
+                parseIdempotencyKey(idempotencyKey));
+        return browser.issue(result, session.proof(), response);
     }
 
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(@AuthenticationPrincipal JwtPrincipal principal,
-                       @Valid @RequestBody LogoutRequest request) {
-        authService.logout(requireUserId(principal), request.refreshToken());
+                       @Valid @RequestBody LogoutRequest request,
+                       HttpServletRequest http, HttpServletResponse response) {
+        var session = browser.resolve(request.refreshToken(), http);
+        UUID userId = requireUserId(principal);
+        if (session.proof() == null) {
+            authService.logout(userId, session.token());
+            return;
+        }
+        if (!authService.logoutProtectedSocialSession(userId, session.token())) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Browser session not confirmed");
+        }
+        browser.expire(session, response);
     }
 
     @PostMapping("/logout-all")

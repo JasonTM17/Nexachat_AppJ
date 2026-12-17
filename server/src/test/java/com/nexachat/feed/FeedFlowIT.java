@@ -3,6 +3,7 @@ package com.nexachat.feed;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.testutil.FeatureItSupport;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,8 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class FeedFlowIT extends FeatureItSupport {
 
-    private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A"
-            + "0000000D4948445200000010000000100806000000");
+    private static final byte[] PNG_BYTES = FeedImageFixtures.png();
 
     @Autowired
     private RateLimitService rateLimitService;

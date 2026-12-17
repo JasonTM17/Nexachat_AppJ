@@ -1,5 +1,7 @@
 package com.nexachat.user;
 
+import com.nexachat.auth.JwtAuthFilter;
+import com.nexachat.auth.google.GoogleSignInService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -44,10 +47,13 @@ public class UserController {
     private final UserService userService;
     private final AccountDeletionService accountDeletionService;
     private final EmailRecoveryService emailRecoveryService;
+    private final GoogleSignInService googleSignInService;
 
     public UserController(UserService userService,
                           AccountDeletionService accountDeletionService,
-                          EmailRecoveryService emailRecoveryService) {
+                          EmailRecoveryService emailRecoveryService,
+                          GoogleSignInService googleSignInService) {
+        this.googleSignInService = googleSignInService;
         this.userService = userService;
         this.accountDeletionService = accountDeletionService;
         this.emailRecoveryService = emailRecoveryService;
@@ -97,10 +103,18 @@ public class UserController {
 
     @PutMapping("/me/email")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void requestEmailVerification(@AuthenticationPrincipal JwtPrincipal principal,
-                                         @Valid @RequestBody RecoveryEmailRequest request) {
-        emailRecoveryService.requestVerification(
-                requireUserId(principal), request.email(), request.password());
+    public void requestEmailVerification(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @RequestAttribute(name = JwtAuthFilter.ACCESS_TOKEN_ID_ATTRIBUTE, required = false) String tokenId,
+            @Valid @RequestBody RecoveryEmailRequest request) {
+        UUID userId = requireUserId(principal);
+        if (request.googleIdToken() != null || request.googleNonce() != null) {
+            var proof = googleSignInService.verifyEmailChange(
+                    userId, tokenId, request.email(), request.googleIdToken(), request.googleNonce());
+            emailRecoveryService.requestGoogleVerification(userId, request.email(), proof);
+            return;
+        }
+        emailRecoveryService.requestVerification(userId, request.email(), request.password());
     }
 
     @PostMapping("/me/email/verify")

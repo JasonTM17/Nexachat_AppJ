@@ -134,7 +134,7 @@ class UserServiceTest {
         User target = userWithId("Lan");
         target.changeBio("  Xin chào, mình là Lan  ");
         when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
-        when(contactRepository.findContactUserIdsAmong(callerId, List.of(target.getId())))
+        when(contactRepository.findMutualContactUserIdsAmong(callerId, List.of(target.getId())))
                 .thenReturn(List.of());
 
         UserResponse profile = userService.publicProfile(callerId, target.getId());
@@ -145,11 +145,11 @@ class UserServiceTest {
     }
 
     @Test
-    void publicProfile_contact_disclosesPhone() {
+    void publicProfile_mutualContact_disclosesPhone() {
         UUID callerId = UUID.randomUUID();
         User target = userWithId("Lan");
         when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
-        when(contactRepository.findContactUserIdsAmong(callerId, List.of(target.getId())))
+        when(contactRepository.findMutualContactUserIdsAmong(callerId, List.of(target.getId())))
                 .thenReturn(List.of(target.getId()));
 
         UserResponse profile = userService.publicProfile(callerId, target.getId());
@@ -163,7 +163,7 @@ class UserServiceTest {
         User target = userWithId("Lan");
         target.changeAvatarUrl("/api/v1/files/avatars/lan.png");
         when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
-        when(contactRepository.findContactUserIdsAmong(callerId, List.of(target.getId())))
+        when(contactRepository.findMutualContactUserIdsAmong(callerId, List.of(target.getId())))
                 .thenReturn(List.of(target.getId()));
         when(blockRepository.existsBetweenEitherDirection(callerId, target.getId())).thenReturn(true);
 
@@ -219,7 +219,7 @@ class UserServiceTest {
         User second = userWithId("Lan B");
         when(userRepository.searchByDisplayNamePrefix(eq("Lan"), eq(callerId), any(Pageable.class)))
                 .thenReturn(List.of(first, second));
-        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
                 .thenReturn(List.of());
 
         List<UserResponse> results = userService.search(callerId, null, null, " Lan ");
@@ -233,13 +233,13 @@ class UserServiceTest {
     }
 
     @Test
-    void search_q_disclosesPhoneOnlyForContacts() {
+    void search_q_disclosesPhoneOnlyForMutualContacts() {
         UUID callerId = UUID.randomUUID();
         User contact = userWithId("Lan Contact");
         User stranger = userWithId("Lan Stranger");
         when(userRepository.searchByDisplayNamePrefix(eq("Lan"), eq(callerId), any(Pageable.class)))
                 .thenReturn(List.of(contact, stranger));
-        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
                 .thenReturn(List.of(contact.getId()));
 
         List<UserResponse> results = userService.search(callerId, null, null, "Lan");
@@ -258,7 +258,7 @@ class UserServiceTest {
         contact.changeAvatarUrl("/api/v1/files/avatars/lan.png");
         when(userRepository.searchByDisplayNamePrefix(eq("Lan"), eq(callerId), any(Pageable.class)))
                 .thenReturn(List.of(contact));
-        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
                 .thenReturn(List.of(contact.getId()));
         when(blockRepository.findRelatedIdsEitherDirection(eq(callerId), any()))
                 .thenReturn(List.of(contact.getId()));
@@ -338,7 +338,7 @@ class UserServiceTest {
     }
 
     @Test
-    void search_email_disclosesPhoneOnlyForContacts() {
+    void search_email_disclosesPhoneOnlyForMutualContacts() {
         UUID callerId = UUID.randomUUID();
         User contact = userWithId("Lan Contact");
         contact.changeEmail("contact@example.com");
@@ -348,7 +348,7 @@ class UserServiceTest {
                 .thenReturn(Optional.of(contact));
         when(userRepository.findActiveByVerifiedEmail("stranger@example.com"))
                 .thenReturn(Optional.of(stranger));
-        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
                 .thenReturn(List.of(contact.getId()));
 
         List<UserResponse> contactHit = userService.search(callerId, null, "contact@example.com", null);
@@ -369,7 +369,7 @@ class UserServiceTest {
         contact.changeAvatarUrl("/api/v1/files/avatars/lan.png");
         when(userRepository.findActiveByVerifiedEmail("contact@example.com"))
                 .thenReturn(Optional.of(contact));
-        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
                 .thenReturn(List.of(contact.getId()));
         when(blockRepository.existsBetweenEitherDirection(callerId, contact.getId())).thenReturn(true);
 

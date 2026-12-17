@@ -50,9 +50,11 @@ USERS = {
     "admin": ("+84900000590", TAG + " Admin"),
 }
 
-# Smallest PNG prefix the server's magic-byte sniffer accepts (same bytes as FeedFlowIT).
+# Complete 16x16 image without metadata, matching FeedImageFixtures.png().
 PNG_BYTES = bytes.fromhex(
-    "89504E470D0A1A0A" "0000000D4948445200000010000000100806000000"
+    "89504e470d0a1a0a0000000d49484452000000100000001008060000001ff3ff61"
+    "0000001249444154785e63601805a360148c020800000410000166c1640b"
+    "0000000049454e44ae426082"
 )
 NOT_AN_IMAGE = b"this is plain text pretending to be a png"
 

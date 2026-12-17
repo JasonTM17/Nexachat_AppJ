@@ -831,6 +831,7 @@
     <string name="recovery_email_remove">Xóa email</string>
     <string name="recovery_email_remove_confirm">Xóa email khôi phục này?</string>
     <string name="recovery_email_field_label">Địa chỉ email</string>
+    <string name="recovery_email_google">Xác nhận bằng Google</string>
     <string name="recovery_email_send_code">Gửi mã</string>
     <string name="recovery_email_verify">Xác minh</string>
     <string name="recovery_email_resend">Gửi lại mã</string>
@@ -843,7 +844,7 @@
     <string name="recovery_email_mail_unavailable">Dịch vụ email không khả dụng</string>
     <string name="recovery_email_current_password_label">Mật khẩu hiện tại</string>
     <string name="recovery_email_password_required">Nhập mật khẩu hiện tại</string>
-    <string name="recovery_email_resend_password_required">Quay lại và nhập mật khẩu hiện tại để gửi lại mã.</string>
+    <string name="recovery_email_resend_password_required">Quay lại và xác nhận danh tính để gửi lại mã.</string>
     <string name="recovery_email_verified_status">Đã xác minh: %1$s</string>
     <string name="recovery_email_none_status">Chưa có email khôi phục</string>
     <string name="recovery_email_load_failed">Không tải được trạng thái email khôi phục</string>
@@ -862,7 +863,7 @@
     <string name="cd_delete_account_code">Mã xác nhận xóa tài khoản</string>
     <string name="login_account_deleted_notice">Tài khoản của bạn đã được xóa.</string>
     <string name="error_wrong_password">Mật khẩu hiện tại không đúng</string>
-    <string name="error_reauth_required">Tài khoản này chưa có mật khẩu. Hãy đặt mật khẩu trước rồi đổi email khôi phục.</string>
+    <string name="error_reauth_required">Hãy xác nhận bằng tài khoản Google đã liên kết.</string>
     <!-- Sign in with Google (hidden when the build has no web client ID) -->
     <string name="action_continue_with_google">Tiếp tục với Google</string>
     <string name="settings_google_not_linked">Chưa liên kết</string>
