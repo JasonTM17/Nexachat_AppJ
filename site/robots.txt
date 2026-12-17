@@ -59,6 +59,8 @@ User-agent: Codex
 User-agent: Devin
 User-agent: GeminiCLI
 User-agent: Gemini-CLI
+User-agent: Gemini-Web
+User-agent: Google-Gemini
 User-agent: Qoder
 User-agent: Trae
 User-agent: Windsurf
@@ -83,6 +85,9 @@ User-agent: Cody
 User-agent: Amazon-Q
 User-agent: Kiro
 User-agent: Continue
+User-agent: You.com
+User-agent: Phind
+User-agent: PhindBot
 Disallow: /
 
 User-agent: *

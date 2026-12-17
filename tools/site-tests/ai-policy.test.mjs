@@ -16,8 +16,22 @@ const AGENTS = [
   'Manus-User',
   'Crawl4AI',
   'GeminiCLI',
+  'Gemini-Web',
+  'Google-Gemini',
   'PerplexityBot',
   'FirecrawlAgent',
+  'DeepSeekBot',
+  'QwenBot',
+  'Kimi-User',
+  'DoubaoBot',
+  'ERNIEBot',
+  'ChatGLM-Spider',
+  'MoonshotBot',
+  'TavilyBot',
+  'ExaBot',
+  'GrokBot',
+  'You.com',
+  'Phind',
 ];
 const TXT_PATHS = ['/robots.txt', '/ai.txt', '/llms.txt', '/security.txt', '/.well-known/security.txt'];
 

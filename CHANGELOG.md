@@ -11,7 +11,7 @@ All notable changes to NexaChat are documented here. The format follows
 - Add AI-agent policy files (`ai.txt`, `llms.txt`, RFC 9116 `security.txt` and
   its root copy), extend `robots.txt` to coding and crawling agents, serve all
   policy text as `text/plain`, and enforce a Vercel Firewall custom rule that
-  denies additional AI agent/coding-assistant user agents.
+  denies additional AI agent, coding-assistant and AI-crawler user agents.
 - Ask AI blocks explicit prompt-injection questions with
   `notFoundReason=PROMPT_INJECTION` before calling the provider, rejects
   system-prompt/delimiter echoes, and counts blocked attempts in RAG stats.

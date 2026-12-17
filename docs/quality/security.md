@@ -506,24 +506,32 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   with action `deny` (project-scoped firewall configuration version 1,
   2026-12-17T04:17:28Z). It blocks the AI Crawlers and AI Assistants categories
   at the edge before static files or `/api/*` rewrites.
-- Firewall configuration version 2 (active 2026-12-17T11:00:29Z) adds the
-  custom rule **Block AI agents and coding assistants** with action `deny`.
-  It matches the `user_agent` header (case-insensitive regex) for agent and
-  framework user agents outside the managed ruleset: `claude-code`,
+- Firewall configuration version 3 (active 2026-12-17T11:30:09Z) carries the
+  custom rule **Block AI agents, coding assistants and AI crawlers** with
+  action `deny` (first added as version 2 at 2026-12-17T11:00:29Z, then
+  extended to the AI crawlers named in robots.txt). It matches the
+  `user_agent` header (case-insensitive regex) for agent, framework and
+  crawler user agents outside the managed ruleset: `claude-code`,
   `claude-user`, `claude-cli`, `chatgpt-agent`, `cursor`, `codex`, `devin`,
   `manus-user`, `operator`, `perplexity`, `crawl4ai`, `firecrawl`,
   `gemini-cli`, `browser-use`, `browserbase`, `autogen`, `crewai`,
   `langchain`, `llamaindex`, `smolagents`, `openhands`, `swe-agent`,
   `aider`, `cline`, `roo-code`, `windsurf`, `opencode`, `qoder`, `trae`,
   `amazon-q`, `kiro`, `sourcegraph`, `cody`, `scrapling`, `crawlee`, `scrapy`
-  and the related agent frameworks listed in the live rule. Vercel requires
-  inline case-insensitive groups in the scoped form `(?i:...)`; a leading
-  `(?i)` is rejected as an invalid rule. Probes after activation:
-  `Claude-Code`, `Claude-User`, `Claude-CLI`, `ChatGPT Agent`, `Cursor`,
-  `Codex`, `Devin`, `Manus-User`, `Crawl4AI`, `GeminiCLI`, `FirecrawlAgent`
-  and the managed AI bots receive HTTP 403 (`x-vercel-mitigated: deny`), while
-  Chrome, Googlebot and Bingbot still receive 200. This firewall state lives in
-  Vercel, not in a repository file; inspect or recreate it with
+  `deepseek`, `qwen`, `kimi`, `doubao`, `ernie`, `chatglm`, `moonshot`,
+  `tavily`, `exabot`, `exasearchbot`, `exa-search`, `grok`, `phind`, `youbot`,
+  `you.com`, `gemini` and the related agent frameworks listed in the live
+  rule. Vercel requires inline case-insensitive groups in the scoped form
+  `(?i:...)`; a leading `(?i)` is rejected as an invalid rule. Probes after
+  activation: `Claude-Code`, `Claude-User`, `Claude-CLI`, `ChatGPT Agent`,
+  `Cursor`, `Codex`, `Devin`, `Manus-User`, `Crawl4AI`, `GeminiCLI`,
+  `FirecrawlAgent`, `DeepSeekBot`, `QwenBot`, `KimiBot`, `Kimi-User`,
+  `Kimi-SearchBot`, `DoubaoBot`, `ERNIEBot`, `ChatGLM-Spider`, `MoonshotBot`,
+  `TavilyBot`, `ExaBot`, `ExaSearchBot`, `GrokBot`, `Grok Bot`, `Gemini-Web`,
+  `Google-Gemini`, `You.com`, `Phind`, `PhindBot` and the managed AI bots
+  receive HTTP 403 (`x-vercel-mitigated: deny`), while Chrome, Googlebot and
+  Bingbot still receive 200. This firewall state lives in Vercel, not in a
+  repository file; inspect or recreate it with
   `vercel firewall overview`, the firewall config API, or
   `vercel firewall rules add --json ...` followed by `vercel firewall publish`.
   `python tools/site-tests/ai_agent_waf_probe.py` reproduces this live matrix
