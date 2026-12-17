@@ -22,6 +22,16 @@
 - Lúc đổi tài khoản, [kết thúc phiên](../../site/social/chat/navigation/session.js) để xóa bản nháp, bộ nhớ đệm, trạng thái lần vẽ trước và URL tạm. Kiểm tra phiên trước khi áp dụng kết quả bất đồng bộ. Khi ẩn tab, [Ghi chú](../../site/social/social-notes.js) cần xóa nội dung riêng tư và giữ chiều cao khối trong lúc tải lại.
 - Nếu thêm mô-đun tải ngay, khai báo `modulepreload` ở [index.html](../../site/social/index.html). Test đồ thị import kiểm tra cả đường dẫn tương đối trong thư mục con.
 
+## Bảng tin và màu ứng dụng
+
+- [social-app.js](../../site/social/social-app.js) ghép các bộ điều khiển trong [feed](../../site/social/feed/). Đặt logic soạn bài, bình luận, cảm xúc, hoạt động, media và bộ nhớ đệm media vào từng mô-đun tương ứng. Giữ thứ tự các tệp [styles](../../site/social/styles/) trong HTML khi thay đổi quy tắc CSS dùng chung.
+- [home.js](../../site/social/home.js) xóa hàng dữ liệu riêng tư khi ẩn tab. Khung trạng thái giữ chỗ cả khi đang tải, trống hoặc gặp lỗi. Chạy `chat_native_tabs.py` sau khi thay đổi vòng đời hoặc kích thước khung.
+- [app-color.js](../../site/assets/app-color.js) khôi phục `nexa.appColor` trước khi vẽ trang. Mặc định hồng tím (Plum), giữ nguyên màu riêng người dùng đã chọn. Trên Android, `ChatColor.DEFAULT` là màu dự phòng. Màu từng hội thoại được ưu tiên trong hội thoại đó.
+
+## Tách trách nhiệm trong chat Android
+
+Trong [feature/chat](../../android/app/src/main/java/com/nexachat/feature/chat/), `ChatFragment` nối vòng đời với các lớp giao diện. `ChatSearchBinder`, `PendingAttachmentBinder` và `ChatTranslationDialogs` xử lý hiển thị. `ChatCallRouter` quyết định đường dẫn gọi. `ChatViewModel` điều phối trạng thái, dùng `ChatSearchController` cho tìm kiếm, `ChatPages` cho phân trang và `ChatTranslations` cho dịch tin.
+
 ## Thêm tính năng
 
 Với một thao tác mới trên tin nhắn, đưa quy tắc kiểm tra dữ liệu vào `domain`, phương thức gọi API vào client, trạng thái gửi và khôi phục lỗi vào `compose`, nút và nhãn vào `ui`. Chỉ nối callback trong facade. Thêm test đơn vị, test tích hợp trạng thái và kịch bản trình duyệt nếu ảnh hưởng bố cục. Xem [hướng dẫn chạy](../../tools/site-tests/README.md).

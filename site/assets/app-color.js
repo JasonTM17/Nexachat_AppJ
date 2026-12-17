@@ -9,17 +9,23 @@
   try {
     applyTheme(localStorage.getItem('social.theme'));
   } catch { applyTheme('light'); }
-  let selected = 'plum';
+  const defaultColor = 'plum';
+  let selected = defaultColor;
   function apply(value) {
-    selected = colors.has(value) ? value : 'plum';
+    selected = colors.has(value) ? value : defaultColor;
     if (selected === 'plum') root.removeAttribute('data-app-color');
     else root.setAttribute('data-app-color', selected);
     const radio = document.querySelector('#app-colors input[value="' + selected + '"]');
     if (radio) radio.checked = true;
+    const chrome = document.querySelector('meta[name="theme-color"]');
+    if (chrome && document.readyState !== 'loading') {
+      const fill = window.getComputedStyle(root).getPropertyValue('--fill').trim();
+      chrome.content = fill || '#733f68';
+    }
   }
   try {
     apply(localStorage.getItem(key));
-  } catch { /* Private browsing can deny storage. Keep the default. */ }
+  } catch { apply(defaultColor); }
   document.addEventListener('DOMContentLoaded', () => {
     apply(selected);
     document.getElementById('app-colors')?.addEventListener('change', (event) => {

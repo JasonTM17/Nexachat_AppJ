@@ -1,0 +1,245 @@
+import { isMediaId } from '../social-media.js';
+
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+const ACCEPTED_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4']);
+
+// A post owns its upload and retry key until either the attachment or caption changes.
+// Keep publication separate from feed filters and card rendering.
+export function createComposer({
+  client, els, env, session, t, setStatus, handleError, videoEnabled, onPublished,
+}) {
+  const newDraft = () => ({ id: env.crypto.randomUUID(), submittedBody: null, file: null });
+  let postDraft = newDraft();
+  let selectedFile = null;
+  let selectedPreviewUrl = null;
+  let pendingUpload = null;
+
+  function clear() {
+    postDraft = newDraft();
+    clearMediaSelection();
+    els.postBody.value = '';
+    setSending(false);
+    updatePostCounter();
+  }
+
+  function setSending(busy) {
+    els.postSubmit.disabled = busy;
+    els.postBody.disabled = busy;
+    els.postMedia.disabled = busy;
+    els.mediaRemove.disabled = busy;
+    els.postSubmit.textContent = t(busy ? 'posting' : 'postButton');
+  }
+
+  function updatePostCounter() {
+    if (els.postCounter && els.postBody) {
+      els.postCounter.textContent = `${els.postBody.value.length}/1000`;
+    }
+  }
+
+  function formatBytes(size) {
+    if (!Number.isFinite(size) || size <= 0) {
+      return '';
+    }
+    if (size < 1024) {
+      return `${size} B`;
+    }
+    if (size < 1024 * 1024) {
+      return `${(size / 1024).toFixed(1)} KiB`;
+    }
+    return `${(size / (1024 * 1024)).toFixed(2)} MiB`;
+  }
+
+  function revokeSelectedPreview() {
+    if (selectedPreviewUrl) {
+      env.URL.revokeObjectURL(selectedPreviewUrl);
+      selectedPreviewUrl = null;
+    }
+    if (els.mediaPreviewThumb) {
+      els.mediaPreviewThumb.replaceChildren();
+    }
+  }
+
+  function updateMediaSelection() {
+    const file = els.postMedia.files && els.postMedia.files[0] ? els.postMedia.files[0] : null;
+    selectedFile = null;
+    pendingUpload = null;
+    revokeSelectedPreview();
+    els.mediaSelected.hidden = true;
+    els.mediaName.textContent = '';
+    if (els.mediaSize) {
+      els.mediaSize.textContent = '';
+    }
+    if (!file) {
+      return;
+    }
+    if (!ACCEPTED_MEDIA_TYPES.has(file.type)) {
+      els.postMedia.value = '';
+      setStatus(els.composerStatus, 'mediaTypeError');
+      return;
+    }
+    const isVideo = file.type === 'video/mp4';
+    if (isVideo && !videoEnabled()) {
+      els.postMedia.value = '';
+      setStatus(els.composerStatus, 'mediaVideoDisabled');
+      return;
+    }
+    if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
+      els.postMedia.value = '';
+      setStatus(els.composerStatus, isVideo ? 'videoSizeError' : 'mediaSizeError');
+      return;
+    }
+    selectedFile = file;
+    els.mediaName.textContent = file.name || file.type;
+    if (els.mediaSize) {
+      els.mediaSize.textContent = formatBytes(file.size);
+    }
+    if (els.mediaPreviewThumb && env.URL && typeof env.URL.createObjectURL === 'function') {
+      try {
+        selectedPreviewUrl = env.URL.createObjectURL(file);
+        if (file.type === 'video/mp4') {
+          const vid = env.document.createElement('video');
+          vid.src = selectedPreviewUrl;
+          vid.muted = true;
+          vid.playsInline = true;
+          els.mediaPreviewThumb.append(vid);
+        } else {
+          const img = env.document.createElement('img');
+          img.src = selectedPreviewUrl;
+          img.alt = '';
+          els.mediaPreviewThumb.append(img);
+        }
+      } catch {
+        // Ignore object URL errors in non-browser environments.
+      }
+    }
+    els.mediaSelected.hidden = false;
+    setStatus(els.composerStatus, '');
+  }
+
+  function clearMediaSelection() {
+    selectedFile = null;
+    pendingUpload = null;
+    revokeSelectedPreview();
+    if (els.postMedia) {
+      els.postMedia.value = '';
+    }
+    if (els.mediaSelected) {
+      els.mediaSelected.hidden = true;
+    }
+    if (els.mediaName) {
+      els.mediaName.textContent = '';
+    }
+    if (els.mediaSize) {
+      els.mediaSize.textContent = '';
+    }
+  }
+
+  async function submitPost() {
+    if (els.postSubmit.disabled || !session.signedIn()) return;
+    const body = els.postBody.value.trim();
+    const file = selectedFile;
+    const fileIsVideo = Boolean(file && file.type === 'video/mp4');
+    if (!body && !file) {
+      setStatus(els.composerStatus, 'postEmpty');
+      els.postBody.focus();
+      return;
+    }
+    if (body.length > 1000) {
+      setStatus(els.composerStatus, 'postTooLong');
+      els.postBody.focus();
+      return;
+    }
+    if (fileIsVideo && !body) {
+      setStatus(els.composerStatus, 'videoNeedsCaption');
+      els.postBody.focus();
+      return;
+    }
+    // The post key survives an uncertain retry of the same caption and file;
+    // it rotates as soon as either one actually changes.
+    if (postDraft.submittedBody !== null && (postDraft.submittedBody !== body || postDraft.file !== file)) {
+      postDraft = newDraft();
+    }
+    postDraft.submittedBody = body;
+    postDraft.file = file;
+    const epoch = session.epoch();
+    let phase = 'upload';
+    setSending(true);
+    try {
+      let asset = null;
+      if (file) {
+        if (!(pendingUpload && pendingUpload.file === file && pendingUpload.assetId)) {
+          setStatus(els.composerStatus, 'uploading', true);
+          const form = new env.FormData();
+          form.append('file', file, file.name || (fileIsVideo ? 'video.mp4' : 'image'));
+          const uploaded = await client.request(fileIsVideo ? '/videos' : '/images', {
+            method: 'POST',
+            body: form,
+          });
+          if (epoch !== session.epoch() || !session.signedIn()) {
+            return;
+          }
+          const assetId = uploaded && uploaded[fileIsVideo ? 'videoId' : 'imageId'];
+          if (!isMediaId(assetId)) {
+            throw new Error('Upload response did not contain a media ID');
+          }
+          // The upload is confirmed: a later publish retry reuses this asset
+          // instead of uploading the same bytes again.
+          pendingUpload = { file, video: fileIsVideo, assetId };
+        }
+        asset = pendingUpload;
+      }
+      phase = 'post';
+      setStatus(els.composerStatus, 'posting', true);
+      const payload = { body: body || null, clientPostId: postDraft.id };
+      if (asset && asset.assetId) {
+        if (asset.video) {
+          payload.videoId = asset.assetId;
+        } else {
+          payload.imageId = asset.assetId;
+        }
+      }
+      const post = await client.request('/posts', {
+        method: 'POST',
+        body: payload,
+      });
+      if (epoch !== session.epoch() || !session.signedIn()) {
+        return;
+      }
+      postDraft = newDraft();
+      els.postBody.value = '';
+      clearMediaSelection();
+      updatePostCounter();
+      onPublished(post);
+    } catch (error) {
+      if (epoch === session.epoch()) {
+        const videoRelated = fileIsVideo || Boolean(pendingUpload && pendingUpload.video);
+        await handleError(error, phase === 'upload' ? 'uploadFailed' : 'postFailed', els.composerStatus, {
+          videoRelated,
+          onVideoDisabled: () => {
+            clearMediaSelection();
+            postDraft = newDraft();
+          },
+        });
+      }
+    } finally {
+      if (epoch === session.epoch()) setSending(false);
+    }
+  }
+
+  els.postBody.addEventListener('input', () => {
+    updatePostCounter();
+    if (els.composerStatus.dataset.statusKey === 'postPublished'
+        || els.composerStatus.dataset.statusKey === 'postPublishedFiltered') {
+      setStatus(els.composerStatus, '');
+    }
+  });
+  els.postMedia.addEventListener('change', updateMediaSelection);
+  els.mediaRemove.addEventListener('click', () => {
+    clearMediaSelection();
+    setStatus(els.composerStatus, '');
+  });
+  els.postSubmit.addEventListener('click', () => void submitPost());
+
+  return { clear, updatePostCounter, revokeSelectedPreview };
+}

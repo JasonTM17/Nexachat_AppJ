@@ -13,7 +13,6 @@ import com.nexachat.core.common.Result;
 import com.nexachat.core.common.Unit;
 import com.nexachat.core.crypto.KeysetTrustStore;
 import com.nexachat.core.media.EncryptedAttachmentStore;
-import com.nexachat.core.network.MessageApi;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.ui.ForwardFilter;
@@ -35,7 +34,6 @@ import com.nexachat.data.MessageRepository;
 import com.nexachat.data.GroupDetail;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.MessageMentionCodec;
-import com.nexachat.data.MessageSearchResult;
 import com.nexachat.data.PeerPresence;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.TranslationRepository;
@@ -99,9 +97,9 @@ public final class ChatViewModel extends ViewModel {
 
     public static final long TYPING_SEND_INTERVAL_MS = 3_000L;
     public static final long PEER_TYPING_TTL_MS = 5_000L;
-    public static final int MIN_SEARCH_CHARS = 2;
-    public static final long SEARCH_DEBOUNCE_MS = 300L;
-    public static final int SEARCH_PAGE_SIZE = MessageApi.DEFAULT_SEARCH_LIMIT;
+    public static final int MIN_SEARCH_CHARS = ChatSearchController.MIN_SEARCH_CHARS;
+    public static final long SEARCH_DEBOUNCE_MS = ChatSearchController.SEARCH_DEBOUNCE_MS;
+    public static final int SEARCH_PAGE_SIZE = ChatSearchController.SEARCH_PAGE_SIZE;
     public static final String ERROR_MESSAGE_GONE = "MESSAGE_NOT_FOUND";
     public static final String ERROR_RECALL_WINDOW_EXPIRED = "RECALL_WINDOW_EXPIRED";
     private static final String KEY_INPUT = "chat_input";
@@ -133,24 +131,9 @@ public final class ChatViewModel extends ViewModel {
             new MutableLiveData<>(new AiOptOutState());
     private final MutableLiveData<WallpaperState> wallpaperState =
             new MutableLiveData<>(new WallpaperState());
-    @Nullable private final TranslationRepository translationRepository;
+    private final ChatTranslations translations;
+    private final ChatSearchController searchController;
     @Nullable private final ComposerDraftRepository composerDraftRepository;
-    private final MutableLiveData<Map<String, TranslationUiState>> translationStates =
-            new MutableLiveData<>(java.util.Map.of());
-    private final MutableLiveData<TranslatePrefsState> translatePrefsState =
-            new MutableLiveData<>(new TranslatePrefsState());
-    /** Account-level default resolved from user settings; null until loaded. */
-    @Nullable private String accountTargetLang;
-    private final io.reactivex.rxjava3.disposables.SerialDisposable accountTargetLangSubscription =
-            new io.reactivex.rxjava3.disposables.SerialDisposable();
-    private long accountTargetLangGeneration;
-    /** Messages already submitted to auto-translate this session. */
-    private final java.util.Set<String> autoTranslateRequested = new java.util.HashSet<>();
-    private int translationGeneration;
-    private static final long TRANSLATION_CACHE_MAX_AGE_MILLIS = 30L * 24 * 60 * 60 * 1000;
-    private boolean translationSweepDone;
-    private final MutableLiveData<ChatSearchState> mutableSearchState =
-            new MutableLiveData<>(new ChatSearchState());
     private final MutableLiveData<List<GroupMember>> mutableGroupMembers =
             new MutableLiveData<>(List.of());
     private Set<String> groupTypingIds = Set.of();
@@ -168,7 +151,6 @@ public final class ChatViewModel extends ViewModel {
     private final MutableLiveData<Boolean> jumpInFlight = new MutableLiveData<>(false);
     private final AtomicLong jumpInFlightCount = new AtomicLong();
     private final CompositeDisposable disposables = new CompositeDisposable();
-    private final SerialDisposable searchDisposable = new SerialDisposable();
     private final SerialDisposable initialHistoryDisposable = new SerialDisposable();
     private final SerialDisposable draftPersistDisposable = new SerialDisposable();
     // Every composer-draft Room write is funneled through this single lane so a
@@ -187,14 +169,12 @@ public final class ChatViewModel extends ViewModel {
     /** Reply id captured when an upload batch starts, keyed by that batch's local ids. */
     private final Map<String, AttachmentSelection> attachmentSelections = new HashMap<>();
     private final Map<String, AlbumSelection> albumSelections = new HashMap<>();
-    private final AtomicLong searchGeneration = new AtomicLong();
 
     private final Map<String, Disposable> typingTtlDisposables = new LinkedHashMap<>();
     private final Map<String, String> activeTypingUsers = new LinkedHashMap<>();
     private final Map<String, Long> latestTypingVersions = new HashMap<>();
     private long typingEventVersion;
     private long typingLifecycleVersion;
-    private long searchCursor = -1L;
     private long lastTypingSentMs;
     private long lastReadSeq;
     @Nullable private Long unreadDividerReadSnapshot;
@@ -287,7 +267,6 @@ public final class ChatViewModel extends ViewModel {
                 attachmentRepository, "attachmentRepository");
         this.session = Objects.requireNonNull(session, "session");
         this.ephemeralRouter = ephemeralRouter;
-        this.translationRepository = translationRepository;
         this.composerDraftRepository = composerDraftRepository;
         if (tokenStore != null) {
             disposables.add(tokenStore.observeRecallWindowConfig()
@@ -310,7 +289,9 @@ public final class ChatViewModel extends ViewModel {
         this.mutableUiState = new MutableLiveData<>(new UiState(
                 input == null ? "" : input));
         this.editSession = new MutableLiveData<>(restoreEditSession());
-        disposables.add(searchDisposable);
+        translations = new ChatTranslations(conversationId, translationRepository,
+                settingsRepository, () -> currentUiState().getMessages());
+        searchController = new ChatSearchController(conversationId, messageRepository);
         disposables.add(initialHistoryDisposable);
         disposables.add(draftPersistDisposable);
         observeRepositoryState();
@@ -650,7 +631,7 @@ public final class ChatViewModel extends ViewModel {
     }
 
     public LiveData<ChatSearchState> getSearchState() {
-        return mutableSearchState;
+        return searchController.state();
     }
 
     public LiveData<List<GroupMember>> getGroupMembers() { return mutableGroupMembers; }
@@ -708,10 +689,10 @@ public final class ChatViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(messages -> {
-                    reconcileTranslations(currentUiState().getMessages(), messages);
+                    translations.reconcileTranslations(currentUiState().getMessages(), messages);
                     applyMessages(messages);
                     markNewestIncomingRead(messages);
-                    maybeAutoTranslate(messages);
+                    translations.maybeAutoTranslate(messages);
                 }, this::surfaceStreamFailure));
         disposables.add(conversationRepository.conversationFlow(conversationId)
                 .subscribeOn(Schedulers.io())
@@ -977,430 +958,56 @@ public final class ChatViewModel extends ViewModel {
     // Message translation
     // ------------------------------------------------------------------
 
-    /** Per-message translation UI states keyed by message id. */
     public LiveData<Map<String, TranslationUiState>> getTranslations() {
-        return translationStates;
+        return translations.getTranslations();
     }
 
-    /** Auto-translate + target-language state used by the settings dialog. */
     public LiveData<TranslatePrefsState> getTranslatePrefsState() {
-        return translatePrefsState;
+        return translations.getTranslatePrefsState();
     }
 
-    /** Loads the per-conversation translate prefs and seeds the cache pass. */
     public void loadTranslatePrefs() {
-        if (conversationId.isBlank() || translationRepository == null) return;
-        translatePrefsState.setValue(currentTranslatePrefsState().withLoading(true));
-        disposables.add(translationRepository.getPrefs(conversationId)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                        result -> {
-                            TranslatePrefsState state = currentTranslatePrefsState()
-                                    .withLoading(false);
-                            if (result instanceof Result.Success<?> success) {
-                                com.nexachat.core.network.dto.TranslatePrefsDto dto =
-                                        (com.nexachat.core.network.dto.TranslatePrefsDto)
-                                                success.getValue();
-                                translatePrefsState.setValue(state
-                                        .withAutoTranslate(dto.isAutoTranslate())
-                                        .withTargetLang(dto.getTargetLang())
-                                        .withError(null));
-                                seedCachedTranslations();
-                            } else if (result instanceof Result.Failure<?> failure) {
-                                translatePrefsState.setValue(state.withError(failure.getError()));
-                            }
-                        },
-                        error -> translatePrefsState.setValue(currentTranslatePrefsState()
-                                .withLoading(false).withError(toApiError(error)))));
-        if (settingsRepository != null) {
-            io.reactivex.rxjava3.core.Flowable<String> prefStream =
-                    settingsRepository.getTranslateTargetLang();
-            if (prefStream != null) {
-                String expectedConversationId = conversationId;
-                long token = ++accountTargetLangGeneration;
-                accountTargetLangSubscription.set(prefStream
-                        .subscribeOn(Schedulers.io())
-                        .observeOn(AndroidSchedulers.mainThread())
-                        .subscribe(lang -> {
-                            if (token != accountTargetLangGeneration
-                                    || !expectedConversationId.equals(conversationId)) {
-                                return;
-                            }
-                            String normalized = lang == null || lang.isBlank() ? null : lang;
-                            if (!java.util.Objects.equals(accountTargetLang, normalized)) {
-                                accountTargetLang = normalized;
-                                if (currentTranslatePrefsState().getTargetLang() == null) {
-                                    translationGeneration++;
-                                    translationStates.setValue(java.util.Map.of());
-                                    autoTranslateRequested.clear();
-                                    seedCachedTranslations();
-                                }
-                            }
-                        }, ignored -> { }));
-            }
-        }
+        translations.loadTranslatePrefs();
     }
 
-    /** Effective target language: conversation pref → account pref → app locale. */
     @NonNull
     public String effectiveTargetLang() {
-        TranslatePrefsState state = currentTranslatePrefsState();
-        if (state.getTargetLang() != null && !state.getTargetLang().isBlank()) {
-            return state.getTargetLang();
-        }
-        if (accountTargetLang != null && !accountTargetLang.isBlank()) {
-            return accountTargetLang;
-        }
-        String app = java.util.Locale.getDefault().getLanguage();
-        return TranslationLanguages.isSupported(app) ? app : "en";
+        return translations.effectiveTargetLang();
     }
 
-    /** Manual translate action from the message sheet. */
     public void translateMessage(@NonNull ChatMessage message) {
-        if (translationRepository == null || conversationId.isBlank()) return;
-        if (!"TEXT".equals(message.getType()) || message.isDeleted() || message.isEncrypted()
-                || message.isDecryptFailed() || message.getContent() == null
-                || message.getContent().isBlank()) {
-            return;
-        }
-        String target = effectiveTargetLang();
-        String messageId = message.getId();
-        TranslationUiState request = TranslationUiState.loading(target);
-        putTranslation(messageId, request);
-        disposables.add(translationRepository.translate(messageId, target)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                        result -> {
-                            if (isCurrentTranslationRequest(messageId, request)) {
-                                applyTranslationResult(messageId, target, result);
-                            }
-                        },
-                        error -> {
-                            if (isCurrentTranslationRequest(messageId, request)) {
-                                putTranslation(messageId, TranslationUiState.error(target, "UNAVAILABLE"));
-                            }
-                        }));
+        translations.translateMessage(message);
     }
 
-    private boolean isCurrentTranslationRequest(String messageId, TranslationUiState request) {
-        Map<String, TranslationUiState> states = translationStates.getValue();
-        return states != null && states.get(messageId) == request;
-    }
-
-    /** Show-original toggles the translation block back off for one message. */
     public void showOriginal(@NonNull ChatMessage message) {
-        putTranslation(message.getId(), null);
+        translations.showOriginal(message);
     }
 
-    /** Retry hook used by the bubble error row. */
     public void retryTranslation(@NonNull ChatMessage message) {
-        translateMessage(message);
+        translations.retryTranslation(message);
     }
 
-    /** Whether a translation block is currently visible for the message. */
     public boolean isTranslated(@NonNull String messageId) {
-        TranslationUiState state = translationStates.getValue() == null
-                ? null : translationStates.getValue().get(messageId);
-        return state != null;
+        return translations.isTranslated(messageId);
     }
 
-    private void applyTranslationResult(
-            @NonNull String messageId, @NonNull String target,
-            @NonNull Result<com.nexachat.core.network.dto.TranslateResponseDto> result) {
-        if (result instanceof Result.Success<?> success) {
-            com.nexachat.core.network.dto.TranslateResponseDto dto =
-                    (com.nexachat.core.network.dto.TranslateResponseDto) success.getValue();
-            if (dto.getText() == null) {
-                putTranslation(messageId, TranslationUiState.error(target, "UNAVAILABLE"));
-            } else {
-                putTranslation(messageId, TranslationUiState.ready(
-                        dto.getText(), dto.getSourceLang(), target));
-            }
-        } else if (result instanceof Result.Failure<?> failure) {
-            putTranslation(messageId, TranslationUiState.error(
-                    target, errorCodeOf(failure.getError())));
-        }
-    }
-
-    private void putTranslation(@NonNull String messageId, @Nullable TranslationUiState state) {
-        Map<String, TranslationUiState> current = translationStates.getValue();
-        Map<String, TranslationUiState> next = new java.util.LinkedHashMap<>(
-                current == null ? java.util.Map.of() : current);
-        if (state == null) {
-            next.remove(messageId);
-        } else {
-            next.put(messageId, state);
-        }
-        translationStates.setValue(next);
-    }
-
-    /** Toggle for the settings dialog; persists through the server. */
     public void setAutoTranslate(boolean enabled) {
-        if (translationRepository == null || conversationId.isBlank()) return;
-        TranslatePrefsState before = currentTranslatePrefsState();
-        translatePrefsState.setValue(before.withSaving(true)
-                .withAutoTranslate(enabled).withError(null));
-        disposables.add(translationRepository
-                .setPrefs(conversationId, enabled, before.getTargetLang())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                        result -> {
-                            TranslatePrefsState state = currentTranslatePrefsState()
-                                    .withSaving(false);
-                            if (result instanceof Result.Success<?>) {
-                                translatePrefsState.setValue(state.withError(null));
-                                if (enabled) seedCachedTranslations();
-                            } else if (result instanceof Result.Failure<?> failure) {
-                                translatePrefsState.setValue(state
-                                        .withAutoTranslate(before.getAutoTranslate())
-                                        .withError(failure.getError()));
-                            }
-                        },
-                        error -> translatePrefsState.setValue(currentTranslatePrefsState()
-                                .withSaving(false)
-                                .withAutoTranslate(before.getAutoTranslate())
-                                .withError(toApiError(error)))));
+        translations.setAutoTranslate(enabled);
     }
 
-    /** Persists the conversation target language override (null clears it). */
     public void setTranslateTargetLang(@Nullable String targetLang) {
-        if (translationRepository == null || conversationId.isBlank()) return;
-        TranslatePrefsState before = currentTranslatePrefsState();
-        translatePrefsState.setValue(before.withSaving(true)
-                .withTargetLang(targetLang).withError(null));
-        disposables.add(translationRepository
-                .setPrefs(conversationId, before.getAutoTranslate(), targetLang)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                        result -> {
-                            TranslatePrefsState state = currentTranslatePrefsState()
-                                    .withSaving(false);
-                            if (result instanceof Result.Success<?>) {
-                                translatePrefsState.setValue(state.withError(null));
-                                // Shown translations are in the old language: drop them and
-                                // load (or auto-translate) the new target.
-                                translationGeneration++;
-                                translationStates.setValue(java.util.Map.of());
-                                autoTranslateRequested.clear();
-                                seedCachedTranslations();
-                            } else if (result instanceof Result.Failure<?> failure) {
-                                translatePrefsState.setValue(state
-                                        .withTargetLang(before.getTargetLang())
-                                        .withError(failure.getError()));
-                            }
-                        },
-                        error -> translatePrefsState.setValue(currentTranslatePrefsState()
-                                .withSaving(false)
-                                .withTargetLang(before.getTargetLang())
-                                .withError(toApiError(error)))));
+        translations.setTranslateTargetLang(targetLang);
     }
 
-    /** Glossary read for the editor dialog. */
     @NonNull
     public Single<Result<com.nexachat.core.network.dto.TranslationGlossaryDto>> loadGlossary() {
-        if (translationRepository == null) {
-            return Single.just(Result.failure(new ApiError.Unknown("UNAVAILABLE")));
-        }
-        return translationRepository.getGlossary(conversationId);
+        return translations.loadGlossary();
     }
 
-    /** Glossary write-through for the editor dialog. */
     @NonNull
     public Single<Result<com.nexachat.core.network.dto.TranslationGlossaryDto>> saveGlossary(
             @NonNull java.util.List<com.nexachat.core.network.dto.TranslationGlossaryDto.Term> terms) {
-        if (translationRepository == null) {
-            return Single.just(Result.failure(new ApiError.Unknown("UNAVAILABLE")));
-        }
-        return translationRepository.putGlossary(conversationId, terms)
-                .observeOn(AndroidSchedulers.mainThread())
-                .doOnSuccess(result -> {
-                    if (result instanceof Result.Success<?>) {
-                        // The server keys translations by glossary, so local copies made
-                        // under the old glossary would keep serving stale wording.
-                        translationGeneration++;
-                        translationStates.setValue(java.util.Map.of());
-                        autoTranslateRequested.clear();
-                        disposables.add(translationRepository.invalidateConversation(conversationId)
-                                .subscribe(() -> { }, ignored -> { }));
-                    }
-                });
-    }
-
-    /**
-     * Seeds visible translations from Room for the current target, then
-     * auto-translates missing incoming messages when the pref is on.
-     */
-    private void seedCachedTranslations() {
-        if (translationRepository == null) return;
-        if (!translationSweepDone) {
-            translationSweepDone = true;
-            disposables.add(translationRepository.sweepExpired(TRANSLATION_CACHE_MAX_AGE_MILLIS)
-                    .subscribe(() -> { }, ignored -> { }));
-        }
-        int generation = translationGeneration;
-        String target = effectiveTargetLang();
-        UiState state = currentUiState();
-        java.util.List<ChatMessage> messages = state.getMessages();
-        java.util.List<String> ids = new java.util.ArrayList<>(messages.size());
-        for (ChatMessage message : messages) {
-            if ("TEXT".equals(message.getType()) && !message.isDeleted()
-                    && !message.isEncrypted() && !message.isDecryptFailed()) {
-                ids.add(message.getId());
-            }
-        }
-        disposables.add(translationRepository.cachedTranslations(ids, target)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(cached -> {
-                    if (generation != translationGeneration || !target.equals(effectiveTargetLang())) {
-                        return;
-                    }
-                    for (com.nexachat.core.database.MessageTranslationEntity row : cached) {
-                        TranslationUiState existing = translationStates.getValue() == null
-                                ? null : translationStates.getValue().get(row.getMessageId());
-                        if (existing == null || existing.getStatus() != TranslationUiState.Status.READY) {
-                            putTranslation(row.getMessageId(), TranslationUiState.ready(
-                                    row.getTranslatedText(), row.getSourceLang(), target));
-                        }
-                    }
-                    maybeAutoTranslate(messages);
-                }, ignored -> { }));
-    }
-
-    /**
-     * Auto-translate pass over the latest page: incoming text messages not
-     * yet translated/loading get batched (cap 20 per call, matching the API).
-     */
-    private void maybeAutoTranslate(@NonNull java.util.List<ChatMessage> messages) {
-        if (translationRepository == null || conversationId.isBlank()) return;
-        if (!currentTranslatePrefsState().getAutoTranslate()) return;
-        int generation = translationGeneration;
-        String target = effectiveTargetLang();
-        java.util.List<String> pendingIds = new java.util.ArrayList<>();
-        Map<String, TranslationUiState> states = translationStates.getValue() == null
-                ? java.util.Map.of() : translationStates.getValue();
-        for (int i = messages.size() - 1; i >= 0 && pendingIds.size() < 20; i--) {
-            ChatMessage message = messages.get(i);
-            if (message.getMine() || !"TEXT".equals(message.getType()) || message.isDeleted()
-                    || message.isEncrypted() || message.isDecryptFailed()
-                    || message.getContent() == null || message.getContent().isBlank()
-                    || states.containsKey(message.getId())
-                    || autoTranslateRequested.contains(message.getId())) {
-                continue;
-            }
-            pendingIds.add(message.getId());
-        }
-        if (pendingIds.isEmpty()) return;
-        autoTranslateRequested.addAll(pendingIds);
-        disposables.add(translationRepository
-                .translateBatch(conversationId, pendingIds, target)
-                .map(result -> {
-                    java.util.Map<String, com.nexachat.core.network.dto
-                            .TranslateBatchResponse.Item> byId = new java.util.HashMap<>();
-                    if (result instanceof Result.Success<?>) {
-                        com.nexachat.core.network.dto.TranslateBatchResponse body =
-                                (com.nexachat.core.network.dto.TranslateBatchResponse)
-                                        successValue(result);
-                        if (body != null && body.getResults() != null) {
-                            for (com.nexachat.core.network.dto.TranslateBatchResponse.Item
-                                    item : body.getResults()) {
-                                if (item.getMessageId() != null) {
-                                    byId.put(item.getMessageId(), item);
-                                }
-                            }
-                        }
-                    }
-                    return byId;
-                })
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(byId -> {
-                    if (generation != translationGeneration
-                            || !target.equals(effectiveTargetLang())) {
-                        return;
-                    }
-                    for (String id : pendingIds) {
-                        com.nexachat.core.network.dto.TranslateBatchResponse.Item item =
-                                byId.get(id);
-                        if (item != null && item.getText() != null) {
-                            putTranslation(id, TranslationUiState.ready(
-                                    item.getText(), item.getSourceLang(), target));
-                        } else if (item != null && item.getError() != null) {
-                            autoTranslateRequested.remove(id);
-                            putTranslation(id, TranslationUiState.error(target, item.getError()));
-                        } else {
-                            // Request-level failure or an omitted id: allow a later retry.
-                            autoTranslateRequested.remove(id);
-                        }
-                    }
-                }, ignored -> {
-                    if (generation == translationGeneration
-                            && target.equals(effectiveTargetLang())) {
-                        pendingIds.forEach(autoTranslateRequested::remove);
-                    }
-                }));
-    }
-
-    /**
-     * Drops translation state whose source text changed (edit), vanished
-     * (recall/delete), or became non-translatable. Room rows keyed by the old
-     * changeVersion are unreachable anyway; this keeps the in-memory map and
-     * retry dedupe consistent and sweeps the orphan rows.
-     */
-    private void reconcileTranslations(
-            @Nullable java.util.List<ChatMessage> previous,
-            @NonNull java.util.List<ChatMessage> next) {
-        Map<String, TranslationUiState> states = translationStates.getValue();
-        if (states == null || states.isEmpty()) return;
-        Map<String, ChatMessage> prevById = new java.util.HashMap<>();
-        if (previous != null) {
-            for (ChatMessage message : previous) {
-                prevById.put(message.getId(), message);
-            }
-        }
-        Map<String, ChatMessage> nextById = new java.util.HashMap<>();
-        for (ChatMessage message : next) {
-            nextById.put(message.getId(), message);
-        }
-        for (String id : new java.util.ArrayList<>(states.keySet())) {
-            ChatMessage current = nextById.get(id);
-            ChatMessage before = prevById.get(id);
-            boolean stale = current == null
-                    || current.isDeleted() || !"TEXT".equals(current.getType())
-                    || (before != null
-                            && !java.util.Objects.equals(before.getContent(), current.getContent()));
-            if (stale) {
-                putTranslation(id, null);
-                autoTranslateRequested.remove(id);
-                if (translationRepository != null) {
-                    disposables.add(translationRepository.invalidate(id)
-                            .subscribe(() -> { }, ignored -> { }));
-                }
-            }
-        }
-    }
-
-    private Object successValue(Result<?> result) {
-        return result instanceof Result.Success<?> s ? s.getValue() : null;
-    }
-
-    private String errorCodeOf(@NonNull ApiError error) {
-        if (error instanceof ApiError.RateLimited) return "RATE_LIMITED";
-        if (error instanceof ApiError.Network) return "NETWORK";
-        if (error instanceof ApiError.Timeout) return "TIMEOUT";
-        if (error instanceof ApiError.Unknown response) {
-            String code = response.getCode();
-            if ("AI_CONSENT_REQUIRED".equals(code)
-                    || "AI_OPTED_OUT".equals(code)
-                    || "E2EE_AI_UNAVAILABLE".equals(code)
-                    || "TRANSLATION_UNSUPPORTED".equals(code)) {
-                return code;
-            }
-        }
-        return "UNAVAILABLE";
-    }
-
-    private TranslatePrefsState currentTranslatePrefsState() {
-        TranslatePrefsState state = translatePrefsState.getValue();
-        return state == null ? new TranslatePrefsState() : state;
+        return translations.saveGlossary(terms);
     }
 
     /** Mutes this conversation until {@code until}, or forever when null. */
@@ -2193,103 +1800,15 @@ public final class ChatViewModel extends ViewModel {
     // ---- in-conversation search ----
 
     public void search(String query) {
-        long generation = searchGeneration.incrementAndGet();
-        searchDisposable.set(Disposable.empty());
-        searchCursor = -1L;
-        mutableSearchState.setValue(new ChatSearchState(query, false, List.of(), false, null));
-        String trimmed = query.trim();
-        if (trimmed.length() < MIN_SEARCH_CHARS) {
-            return;
-        }
-        searchDisposable.set(Flowable.timer(
-                        SEARCH_DEBOUNCE_MS, TimeUnit.MILLISECONDS, Schedulers.computation())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(ignored -> performSearch(trimmed, null, false, generation),
-                        this::setSearchError));
+        searchController.search(query);
     }
 
     public void loadMoreSearch() {
-        ChatSearchState state = currentSearchState();
-        if (state.isLoading() || !state.getHasMore() || searchCursor < 0L) {
-            return;
-        }
-        String query = state.getQuery().trim();
-        if (query.length() < MIN_SEARCH_CHARS) {
-            return;
-        }
-        long generation = searchGeneration.incrementAndGet();
-        searchDisposable.set(Disposable.empty());
-        performSearch(query, searchCursor, true, generation);
+        searchController.loadMoreSearch();
     }
 
     public void clearSearch() {
-        searchGeneration.incrementAndGet();
-        searchDisposable.set(Disposable.empty());
-        searchCursor = -1L;
-        mutableSearchState.setValue(new ChatSearchState());
-    }
-
-    private void performSearch(
-            String query, @Nullable Long beforeSeq, boolean append, long generation) {
-        updateSearchState(state -> state.withLoading(true, null));
-        Single<Result<MessageSearchResult>> request = messageRepository.searchMessages(
-                        conversationId, query, beforeSeq, SEARCH_PAGE_SIZE)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread());
-        searchDisposable.set(request.subscribe(
-                result -> {
-                    if (searchGeneration.get() != generation
-                            || !currentSearchState().getQuery().trim().equals(query)) {
-                        return;
-                    }
-                    if (result instanceof Result.Success<?> success
-                            && success.getValue() instanceof MessageSearchResult page) {
-                        ChatSearchState current = currentSearchState();
-                        List<ChatMessage> merged = append
-                                ? mergeSearchResults(current.getResults(), page.getItems())
-                                : page.getItems();
-                        updateSearchState(state -> state.withResults(merged, page.getHasMore()));
-                        Long next = page.getNextBeforeSeq();
-                        if (next == null) {
-                            next = minimumSequence(page.getItems());
-                        }
-                        searchCursor = next == null ? -1L : next;
-                    } else if (result instanceof Result.Failure<?> failure) {
-                        updateSearchState(state -> state.withError(failure.getError()));
-                    }
-                }, error -> {
-                    if (searchGeneration.get() == generation) {
-                        setSearchError(error);
-                    }
-                }));
-    }
-
-    private static List<ChatMessage> mergeSearchResults(
-            List<ChatMessage> current, List<ChatMessage> page) {
-        LinkedHashMap<String, ChatMessage> unique = new LinkedHashMap<>();
-        for (ChatMessage message : current) {
-            unique.putIfAbsent(message.getId(), message);
-        }
-        for (ChatMessage message : page) {
-            unique.putIfAbsent(message.getId(), message);
-        }
-        return new ArrayList<>(unique.values());
-    }
-
-    @Nullable
-    private static Long minimumSequence(List<ChatMessage> messages) {
-        Long minimum = null;
-        for (ChatMessage message : messages) {
-            Long sequence = message.getSeq();
-            if (sequence != null && (minimum == null || sequence < minimum)) {
-                minimum = sequence;
-            }
-        }
-        return minimum;
-    }
-
-    private void setSearchError(Throwable error) {
-        updateSearchState(state -> state.withError(toApiError(error)));
+        searchController.clearSearch();
     }
 
     // ---- reply, reactions, and pins ----
@@ -2646,7 +2165,7 @@ public final class ChatViewModel extends ViewModel {
 
     /** Loads one older page using the oldest currently rendered sequence. */
     public void loadOlder() {
-        loadOlder(minimumSequence(currentUiState().getMessages()));
+        loadOlder(ChatPages.minimumSequence(currentUiState().getMessages()));
     }
 
     private void loadOlder(@Nullable Long oldest) {
@@ -2682,17 +2201,8 @@ public final class ChatViewModel extends ViewModel {
         return state == null ? new UiState() : state;
     }
 
-    private ChatSearchState currentSearchState() {
-        ChatSearchState state = mutableSearchState.getValue();
-        return state == null ? new ChatSearchState() : state;
-    }
-
     private void updateUiState(UnaryOperator<UiState> transform) {
         mutableUiState.setValue(transform.apply(currentUiState()));
-    }
-
-    private void updateSearchState(UnaryOperator<ChatSearchState> transform) {
-        mutableSearchState.setValue(transform.apply(currentSearchState()));
     }
 
     private void surfaceStreamFailure(Throwable error) {
@@ -2774,7 +2284,8 @@ public final class ChatViewModel extends ViewModel {
         // before it terminates, so the final flush still reaches Room.
         draftWrites.onComplete();
         disposables.clear();
-        accountTargetLangSubscription.dispose();
+        translations.dispose();
+        searchController.dispose();
         uploadDisposables.clear();
         attachmentSelections.clear();
         clearTypingIndicator();
@@ -2936,23 +2447,23 @@ public final class ChatViewModel extends ViewModel {
         public boolean isBusy() { return loading || saving; }
         @Nullable public ApiError getError() { return error; }
 
-        private TranslatePrefsState withAutoTranslate(boolean next) {
+        TranslatePrefsState withAutoTranslate(boolean next) {
             return new TranslatePrefsState(next, targetLang, loading, saving, error);
         }
 
-        private TranslatePrefsState withTargetLang(@Nullable String next) {
+        TranslatePrefsState withTargetLang(@Nullable String next) {
             return new TranslatePrefsState(autoTranslate, next, loading, saving, error);
         }
 
-        private TranslatePrefsState withLoading(boolean next) {
+        TranslatePrefsState withLoading(boolean next) {
             return new TranslatePrefsState(autoTranslate, targetLang, next, saving, error);
         }
 
-        private TranslatePrefsState withSaving(boolean next) {
+        TranslatePrefsState withSaving(boolean next) {
             return new TranslatePrefsState(autoTranslate, targetLang, loading, next, error);
         }
 
-        private TranslatePrefsState withError(@Nullable ApiError next) {
+        TranslatePrefsState withError(@Nullable ApiError next) {
             return new TranslatePrefsState(autoTranslate, targetLang, loading, saving, next);
         }
     }

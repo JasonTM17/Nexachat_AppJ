@@ -6,6 +6,16 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.79] - 2026-12-17
+
+- Keep the pink plum default on web and Android. Apply saved accents to the logo, send buttons and unread badges.
+- Keep the feed in place on narrow screens while active friends refresh after a tab switch.
+  Improve navigation, search and composer spacing at large font sizes.
+- Post MP4 videos up to 25 MiB on Android and the web. Start group calls directly
+  from chat and see Ask AI prompts tailored to the conversation.
+- Separate feed controllers, Social stylesheets and Android chat search, calls,
+  attachments and translations. Let language choices wrap at large font sizes.
+
 - Ask AI: cross-lingual questions answer in the question's language; recaps,
   action-item questions and natural member-name questions reach the provider;
   paraphrased lookups with a strong majority term overlap are no longer
@@ -15,6 +25,8 @@ All notable changes to NexaChat are documented here. The format follows
   in a question map to the prompt's sender labels so questions about a specific
   person can be answered, and clock times keep their source-hour number so a
   faithful translation is not rejected by numeric grounding.
+
+See [the release notes](docs/release-notes/v1.2.79.md).
 
 ## [1.2.78] - 2026-12-16
 

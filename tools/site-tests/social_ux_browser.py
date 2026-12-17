@@ -62,6 +62,14 @@ def exercise(browser, width, lang, scheme, scale, output):
         problems = loc(scope).evaluate("""root => {
           const issues = [];
           const viewport = document.documentElement.clientWidth;
+          if (root.id === 'settings-panel') {
+            for (const label of root.querySelectorAll('.app-color span')) {
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              const words = label.textContent.trim().split(/\\s+/).length;
+              if (range.getClientRects().length > words) issues.push('split swatch ' + label.textContent);
+            }
+          }
           if (document.documentElement.scrollWidth > viewport + 1) issues.push('page overflow');
           if (root.scrollWidth > root.clientWidth + 1) issues.push('panel overflow');
           for (const el of root.querySelectorAll('button,input:not([type=hidden]),summary,textarea')) {
@@ -152,7 +160,7 @@ if __name__ == "__main__":
         try:
             results = [exercise(chrome, *case, args.output) for case in (
                 (320, "vi", "dark", 100), (390, "en", "light", 100),
-                (320, "vi", "light", 150), (768, "en", "dark", 125), (1366, "vi", "light", 100))]
+                (320, "vi", "light", 150), (320, "vi", "light", 200), (390, "en", "light", 200), (768, "en", "dark", 125), (1366, "vi", "light", 100))]
             assert not any(results), results
         finally:
             chrome.close()

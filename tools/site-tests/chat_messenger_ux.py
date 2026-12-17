@@ -144,6 +144,40 @@ def exercise(browser, width, height, output):
     print(f"PASS {width}x{height}, group avatar, local time, menus, reactions, stickers, focus")
 
 
+def check_large_type(browser, output, *, fallback=False):
+    context = browser.new_context(viewport={"width": 390, "height": 700})
+    if fallback:
+        context.add_init_script("""const supports = CSS.supports.bind(CSS);
+          CSS.supports = (...args) => args[0] === 'field-sizing' ? false : supports(...args);""")
+    page = context.new_page()
+    errors, _, _, _ = prepare_chat(context, page)
+    if fallback:
+        page.add_style_tag(content="#chat-message-input { field-sizing: fixed; }")
+    draft = page.locator("#chat-message-input")
+    draft.fill("Bản nháp")
+    page.evaluate("document.fonts.ready")
+    for width in (320, 390):
+        page.set_viewport_size({"width": width, "height": 700})
+        page.evaluate("document.documentElement.style.fontSize = '200%'")
+        page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        if output:
+            page.screenshot(path=output / f"draft-{width}-200.png")
+        expect(draft).to_have_value("Bản nháp")
+        expect(draft).to_be_focused()
+        assert draft.evaluate("e => e.scrollHeight <= e.clientHeight + 1"), "short draft clipped"
+        avatar = page.locator("#chat-thread-avatar .avatar-sm")
+        assert avatar.evaluate("""e => e.clientWidth === e.clientHeight
+            && e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight"""), "avatar distorted"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    draft.fill("Dòng dài " * 80)
+    assert draft.evaluate("e => e.scrollHeight > e.clientHeight && e.offsetHeight <= 120")
+    draft.fill("")
+    assert draft.evaluate("e => e.clientHeight >= parseFloat(getComputedStyle(e).lineHeight) + 20")
+    assert not errors, errors
+    context.close()
+    print("PASS 320/390px 200% type, scaled and reflowed draft, avatar and focus", "fallback" if fallback else "native")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path)
@@ -154,4 +188,6 @@ if __name__ == "__main__":
         chrome = pw.chromium.launch(channel="chrome")
         for viewport in ((1440, 810), (1024, 600), (320, 610), (390, 810)):
             exercise(chrome, *viewport, args.output)
+        check_large_type(chrome, args.output)
+        check_large_type(chrome, None, fallback=True)
         chrome.close()

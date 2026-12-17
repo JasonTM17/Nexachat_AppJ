@@ -41,7 +41,11 @@ public final class Pass5AndroidRegressionContractTest {
         assertTrue(chat.contains("binding.composerBar.attachButton.setAlpha(1f)"));
         assertTrue(chat.contains("SAVED_SEARCH_OPEN"));
         assertTrue(chat.contains("SAVED_SEARCH_QUERY"));
-        assertTrue(chat.contains("positive.setEnabled(glossaryLoaded[0] && !glossarySaving[0])"));
+        assertTrue(chat.contains("new ChatTranslationDialogs("));
+        assertTrue(chat.contains(".bind(content, getViewLifecycleOwner())"));
+        String dialogs = readSource("java/com/nexachat/feature/chat/ChatTranslationDialogs.java");
+        assertTrue(dialogs.contains("positive.setEnabled(glossaryLoaded[0] && !glossarySaving[0])"));
+        assertTrue(dialogs.contains("editor.setOnDismissListener(ignored -> glossarySubs.dispose())"));
         assertTrue(chat.contains("dialogTracker.dismissAll()"));
     }
 

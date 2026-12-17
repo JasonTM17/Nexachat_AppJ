@@ -239,6 +239,22 @@ public final class RetrofitFeedRepositoryTest {
         assertEquals("video/mp4", uploaded.mimeType());
     }
 
+    @Test public void feedAcceptsTheWebLimitOf25MiB() throws Exception {
+        Uri uri = mock(Uri.class);
+        byte[] clip = new byte[25 * 1024 * 1024];
+        System.arraycopy(new byte[]{0, 0, 0, 20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'},
+                0, clip, 0, 12);
+        when(resolver.openInputStream(uri)).thenReturn(new ByteArrayInputStream(clip));
+        when(resolver.getType(uri)).thenReturn("video/mp4");
+        Call<FeedVideoUploadDto> call = success(
+                new FeedVideoUploadDto("large", "/api/v1/feed/videos/large", "video/mp4"));
+        when(api.uploadVideo(any())).thenReturn(call);
+
+        assertEquals("large", repository.uploadVideo(uri).blockingGet().videoId());
+        assertEquals(clip.length, FeedRules.MAX_VIDEO_BYTES);
+        verify(api).uploadVideo(any());
+    }
+
     @Test public void uploadVideoRejectsNonMp4MimeBeforeReading() {
         Uri uri = mock(Uri.class);
         when(resolver.getType(uri)).thenReturn("video/webm");
