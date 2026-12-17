@@ -91,6 +91,10 @@ encrypted. Device registration stays available. On Android, the compiled
   `e2eeEnvelopes` (1–20 unique entries). The envelope device set must EQUAL
   the active devices of all current members — including every device of the
   sender, which wraps a content key for itself — else `E2EE_STALE_DEVICES`.
+  `content` is opaque ciphertext and may be up to 41,000 characters: the
+  wire ceiling for a 10,000-character plaintext (at most 30,000 UTF-8 bytes)
+  after the `e2ee1:` prefix, base64url expansion and 60-byte header/GCM tag.
+  Plaintext sends keep the 10,000-character cap.
   Before the conversation row lock, an encrypted send into a DIRECT
   conversation takes `FOR NO KEY UPDATE` on every member's `users` row in
   UUID order — the same lock registration holds for its whole transaction

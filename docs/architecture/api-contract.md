@@ -694,7 +694,10 @@ every member owns at least one active device. Encrypted messages carry
 `encryption: "E2EE_V1"` on send plus an `e2eeEnvelopes` array of
 `{deviceId, wrappedKey}` entries (base64url, ≤128 chars, unique deviceIds that
 must all be ACTIVE devices of current members) and echo both fields back on
-every `MessageResponse` surface. Ciphertext `content` is prefixed `e2ee1:`.
+every `MessageResponse` surface. Ciphertext `content` is prefixed `e2ee1:` and
+may be up to 41,000 characters, the wire ceiling for a 10,000-character
+plaintext after base64url/X25519/AES-GCM overhead; plaintext sends keep the
+10,000-character cap.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
@@ -705,7 +708,8 @@ every `MessageResponse` surface. Ciphertext `content` is prefixed `e2ee1:`.
 
 Toggling posts a `SYSTEM` line ("\<name\> turned on/off end-to-end encryption")
 and broadcasts the regular `CONVERSATION_UPDATED` snapshot. Logout-all and
-account deletion revoke every device of the user; plain logout does not.
+account deletion revoke every device of the user; plain logout revokes only
+the current installation's device.
 
 Encrypted sends additionally obey: TEXT only (`E2EE_MEDIA_UNSUPPORTED`),
 `encryption` must be `E2EE_V1` (`E2EE_REQUIRED` when absent in an enabled
