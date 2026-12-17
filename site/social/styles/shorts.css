@@ -160,7 +160,8 @@
   position: absolute;
   inset-inline: 0;
   inset-block-end: 0;
-  block-size: 14px;
+  block-size: 26px;
+  touch-action: none;
   display: flex;
   align-items: flex-end;
   z-index: 5;
@@ -180,7 +181,7 @@
   transition: block-size 0.14s ease;
 }
 
-.shorts-progress-bar:hover::before {
+.shorts-progress-bar:is(:hover, :focus-visible, :active)::before {
   block-size: 5px;
 }
 
@@ -194,7 +195,22 @@
   transition: block-size 0.14s ease;
 }
 
-.shorts-progress-bar:hover .shorts-progress-fill {
+.shorts-progress-bar:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+.shorts-progress-bar:is(:hover, :focus-visible, :active) .shorts-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -6px;
+  inset-block-end: 0;
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 6px rgb(0 0 0 / 60%);
+}
+.shorts-progress-bar:is(:hover, :focus-visible, :active) .shorts-progress-fill {
   block-size: 5px;
 }
 
@@ -436,8 +452,8 @@
 /* Keep short or narrow landscape windows in the scrollable single-column viewer. */
 @media (min-width: 48rem) and (min-height: 30rem) and (orientation: landscape) {
   .shorts-dialog {
-    --viewer-stage: clamp(220px, calc(100dvh - 8rem), 42rem);
-    inline-size: min(100% - 2 * var(--viewer-padding), 32rem);
+    --viewer-stage: clamp(220px, calc(100dvh - 7rem), 52rem);
+    inline-size: min(100% - 2 * var(--viewer-padding), calc(var(--viewer-stage) * 9 / 16 + 7.25rem));
     background: #111015;
     transition: inline-size 180ms ease;
   }

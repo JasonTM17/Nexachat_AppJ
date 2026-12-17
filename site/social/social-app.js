@@ -1406,6 +1406,7 @@ function visiblePostsStatusKey() {
 function reconcileFeed() {
   if (!account) {
     media.resetImageObserver();
+    media.resetVideos();
     els.feedList.replaceChildren();
     els.loadMoreButton.hidden = true;
     return;
@@ -1424,6 +1425,7 @@ function reconcileFeed() {
     if (!wantedIds.has(id)) {
       dismissReactions(env.document, node);
       media.cancelPendingImage(node.querySelector('.post-image-wrap'));
+      media.forgetVideo(node.querySelector('.post-video-wrap'));
       node.remove();
       existingById.delete(id);
     }
@@ -2576,11 +2578,14 @@ export function initSocialApp(overrides = {}) {
     window: env.window,
     client,
     openOriginal: (postId) => void openShortVideoPost(postId),
-    beforeOpen: () => env.document.querySelectorAll('video').forEach((video) => {
-      if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
-        video.pause?.();
-      }
-    }),
+    beforeOpen: () => {
+      media.suspendPlayback();
+      env.document.querySelectorAll('video').forEach((video) => {
+        if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
+          video.pause?.();
+        }
+      });
+    },
     reactionWrites: reactions.writes,
     onReactionsChanged: reactions.sync,
     onCommentsChanged: comments.onCommentsChanged,

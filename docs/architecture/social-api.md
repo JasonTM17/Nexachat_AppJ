@@ -427,11 +427,11 @@ conservative client cap; the server image contract is unchanged). Upload and
 publication are separate honest phases ('Uploading…', then 'Posting…') with no
 fake progress. A confirmed upload is reused when publishing fails and the user
 retries, so bytes are not re-uploaded; an ambiguous upload failure may be
-retried and the unbound duplicate is swept by retention. Feed rendering never
-auto-downloads video bytes: the video is fetched as an authenticated blob only
-after the reader clicks 'Load video', is validated as `video/mp4`, and plays
-in a controls-enabled, playsInline, non-autoplaying `<video>` whose object URL
-is revoked on sign-out, refresh, or post removal. Android uses the same media
+retried and the unbound duplicate is swept by retention. The web feed fetches authenticated
+MP4 blobs within 360px of the viewport. One video at least half visible plays
+muted and inline. Native controls remain available when autoplay is blocked.
+Leaving the preload area cancels unneeded downloads and releases blob URLs.
+Without IntersectionObserver, the manual load control remains available. Android uses the same media
 admission rules and authenticated byte ranges for playback.
 
 ### Short videos
@@ -448,7 +448,10 @@ The viewer rechecks the selected post and uses its existing media route.
 stages a draft containing `https://nexachat.io.vn/social/clip/{postId}`.
 Opening the link requires an active session and applies the same block and
 moderation rules. The viewer starts muted and releases its player or object URL
-when the selected clip changes or the viewer closes.
+when the selected clip changes or the viewer closes. Swipe vertically or scroll
+over the player to move between clips. Drag the timeline or use its arrow keys
+to seek. Background tabs pause playback. Verify with
+`python tools/site-tests/feed_video_playback.py` using local Chrome and intercepted APIs.
 
 Before opening video to production, the rollout still needs exact-SHA CI,
 the deployment/proxy smoke above, device validation, and capacity

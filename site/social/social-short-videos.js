@@ -1,5 +1,5 @@
 import { bindReactionTray } from './reaction-tray.js';
-import { canonicalVideoRequestPath } from './social-media.js';
+import { addVideoBackdrop, canonicalVideoRequestPath } from './social-media.js';
 
 const idPattern = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const postIdPattern = new RegExp(`^${idPattern}$`, 'i');
@@ -19,7 +19,7 @@ const labels = {
     checkFailed: 'Chưa kiểm tra được video này.', end: 'Bạn đã xem đến cuối danh sách.',
     copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn', details: 'Thông tin video',
     muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', soundOn: 'Đang bật', soundOff: 'Tắt tiếng',
-    playAction: 'Phát video', pauseAction: 'Tạm dừng',
+    playAction: 'Phát video', pauseAction: 'Tạm dừng', seek: 'Tua video',
     openComments: 'Mở bình luận', closeComments: 'Đóng bình luận',
     commentsHeading: 'Bình luận', commentsLoading: 'Đang tải bình luận…',
     commentsEmpty: 'Chưa có bình luận nào. Hãy bình luận đầu tiên!',
@@ -38,7 +38,7 @@ const labels = {
     checkFailed: 'Could not check this video.', end: 'You have reached the end of the list.',
     copied: 'Link copied.', link: 'Video link', playback: 'Short-video player', details: 'Video details',
     muteAction: 'Mute audio', unmuteAction: 'Unmute audio', soundOn: 'Sound', soundOff: 'Muted',
-    playAction: 'Play video', pauseAction: 'Pause video',
+    playAction: 'Play video', pauseAction: 'Pause video', seek: 'Seek video',
     openComments: 'Open comments', closeComments: 'Close comments',
     commentsHeading: 'Comments', commentsLoading: 'Loading comments…',
     commentsEmpty: 'No comments yet. Be the first to reply!',
@@ -91,6 +91,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const dialog = byId('shorts-dialog');
   if (!entry || !dialog) return { setEnabled() {}, setLanguage() {}, clear() {} };
   const player = byId('shorts-player');
+  const clearBackdrop = addVideoBackdrop(player);
   const stage = byId('shorts-stage');
   const previous = byId('shorts-previous');
   const next = byId('shorts-next');
@@ -162,7 +163,9 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     const hasMedia = Boolean(visibleClip && objectUrl && !player.hidden);
     const paused = hasMedia && Boolean(player.paused);
     stage.setAttribute('data-paused', paused ? 'true' : 'false');
-    playIndicator.hidden = !paused;
+    playIndicator.hidden = !paused || Boolean(pending);
+    stage.setAttribute('aria-label', paused ? labels[language].playAction : labels[language].pauseAction);
+    progressBar.setAttribute('aria-label', labels[language].seek);
     loadingRing.hidden = !pending;
     if (!hasMedia) {
       progressBar.hidden = true;
@@ -181,6 +184,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       if (progressFill?.style) progressFill.style.width = `${pct.toFixed(2)}%`;
       timeBadge.textContent = `${formatDuration(current)} / ${formatDuration(duration)}`;
       timeBadge.hidden = false;
+      progressBar.setAttribute('aria-valuetext', timeBadge.textContent);
     } else {
       progressBar.hidden = false;
       timeBadge.hidden = true;
@@ -301,6 +305,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     const previousUrl = objectUrl;
     objectUrl = null;
     player.hidden = true;
+    clearBackdrop();
     if (previousUrl) {
       player.pause();
       player.removeAttribute('src');
@@ -417,6 +422,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     pending = null;
     queuedDirection = 0;
     active = false;
+    resumeOnReturn = false;
     clipGeneration += 1;
     commentSending = false;
     if (commentInput) commentInput.value = '';
@@ -543,10 +549,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       captionExpanded = false;
       details.scrollTop = 0;
       player.muted = userMuted;
+      clearBackdrop();
       player.src = objectUrl;
       player.hidden = false;
       if (previousUrl) window.URL.revokeObjectURL(previousUrl);
-      void player.play().catch(() => { syncPlaybackUi(); });
+      playVisibleClip();
       syncPlaybackUi();
     }, 'failed', reload);
   }
@@ -676,10 +683,43 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     else if (direction > 0 && canLoadMore) loadPage(direction);
   }
 
+  let resumeOnReturn = false;
+
+  async function playVisibleClip() {
+    if (document.hidden) {
+      resumeOnReturn = true;
+      return;
+    }
+    const url = objectUrl;
+    try {
+      await player.play();
+    } catch (error) {
+      // Browsers may block sound on the next clip after an asynchronous fetch.
+      if (active && objectUrl === url && !document.hidden && !player.muted && error?.name === 'NotAllowedError') {
+        userMuted = player.muted = true;
+        render();
+        await player.play().catch(() => syncPlaybackUi());
+      } else {
+        syncPlaybackUi();
+      }
+    }
+  }
+
+  document.addEventListener?.('visibilitychange', () => {
+    if (!active || !objectUrl) return;
+    if (document.hidden) {
+      resumeOnReturn = !player.paused;
+      player.pause();
+    } else if (resumeOnReturn) {
+      resumeOnReturn = false;
+      void playVisibleClip();
+    }
+  });
+
   function togglePlay() {
     if (!active || !objectUrl || pending || player.hidden) return;
     if (player.paused) {
-      void player.play().catch(() => {});
+      playVisibleClip();
     } else {
       player.pause();
     }
@@ -810,14 +850,56 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     if (event.target?.closest?.('button, a, input, #shorts-progress-bar')) return;
     togglePlay();
   });
-  progressBar.addEventListener('click', (event) => {
-    event.stopPropagation?.();
+  // A trackpad gesture emits many wheel events. Advance once until inertia settles.
+  let wheelAt = 0;
+  let wheelDistance = 0;
+  let wheelConsumed = false;
+  stage.addEventListener('wheel', (event) => {
+    if (!active || commentsOpen || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    if (event.timeStamp - wheelAt > 200) {
+      wheelDistance = 0;
+      wheelConsumed = false;
+    }
+    wheelAt = event.timeStamp;
+    wheelDistance += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1);
+    if (!wheelConsumed && Math.abs(wheelDistance) >= 45) {
+      wheelConsumed = true;
+      step(Math.sign(wheelDistance));
+    }
+  }, { passive: false });
+
+  function seek(event) {
+    if (pending || !objectUrl) return;
     const duration = Number(player.duration);
     if (!Number.isFinite(duration) || duration <= 0) return;
     const rect = progressBar.getBoundingClientRect?.();
     if (!rect || rect.width <= 0) return;
     const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     player.currentTime = ratio * duration;
+    syncPlaybackUi();
+  }
+  progressBar.addEventListener('click', seek);
+  progressBar.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.stopPropagation();
+    progressBar.setPointerCapture(event.pointerId);
+    seek(event);
+  });
+  progressBar.addEventListener('pointermove', (event) => {
+    if (progressBar.hasPointerCapture(event.pointerId)) seek(event);
+  });
+  progressBar.addEventListener('keydown', (event) => {
+    if (!objectUrl || pending || !Number.isFinite(player.duration)) return;
+    const positions = {
+      ArrowLeft: player.currentTime - 5, ArrowDown: player.currentTime - 5,
+      ArrowRight: player.currentTime + 5, ArrowUp: player.currentTime + 5,
+      Home: 0, End: player.duration,
+    };
+    if (!Object.hasOwn(positions, event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    player.currentTime = Math.min(player.duration, Math.max(0, positions[event.key]));
     syncPlaybackUi();
   });
   dialog.addEventListener('cancel', (event) => {
@@ -858,6 +940,10 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     if (event.touches.length > 1) touchStart = null;
   }, { capture: true, passive: true });
   stage.addEventListener('touchstart', (event) => {
+    if (event.target?.closest?.('#shorts-progress-bar')) {
+      touchStart = null;
+      return;
+    }
     const touch = event.touches.length === 1 ? event.touches[0] : null;
     touchStart = touch ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null;
   }, { passive: true });
