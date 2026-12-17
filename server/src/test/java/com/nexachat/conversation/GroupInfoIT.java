@@ -121,6 +121,49 @@ class GroupInfoIT extends FeatureItSupport {
         assertThat(files.toString()).contains("application/pdf");
     }
 
+    @Test
+    void pollFiltersDeadAndBlockedSendersBeforeTheSignalLimit() throws Exception {
+        Actor owner = newUser("Owner"), peer = newUser("Peer"), spammer = newUser("Spammer"),
+                blockedSender = newUser("Blocked");
+        UUID group = createGroup(owner, "Signal filter", peer, spammer, blockedSender);
+        String root = "/api/v1/conversations/" + group + "/group-call/";
+        String ownerSession = join(owner, root);
+        String peerSession = join(peer, root);
+        String spammerSession = join(spammer, root);
+        String blockedSession = join(blockedSender, root);
+
+        // 32 signals from a sender whose session then expires, followed by 32 signals
+        // from a sender the recipient blocks, then one live signal. Together the dead
+        // batches have 64 lower seq values than the live one, so they would fill an
+        // unfiltered LIMIT 64 and hide it (while staying below the 128-message mailbox cap).
+        for (int i = 0; i < 32; i++) {
+            insertSignal(spammerSession, peerSession, "spam-" + i);
+        }
+        jdbcTemplate.update("UPDATE group_call_sessions SET expires_at = now() - interval '1 second' WHERE id = ?",
+                UUID.fromString(spammerSession));
+        for (int i = 0; i < 32; i++) {
+            insertSignal(blockedSession, peerSession, "blocked-" + i);
+        }
+        jdbcTemplate.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)",
+                peer.id(), blockedSender.id());
+        postAs(owner, root + "signal", Map.of("sessionId", ownerSession, "to", peerSession, "payload", "live"))
+                .andExpect(status().isNoContent());
+
+        var updates = json(postAs(peer, root + "poll", Map.of("sessionId", peerSession, "after", 0))
+                .andExpect(status().isOk()));
+        assertThat(updates.get("signals").size()).isOne();
+        assertThat(updates.at("/signals/0/from").asText()).isEqualTo(ownerSession);
+        assertThat(updates.at("/signals/0/payload").asText()).isEqualTo("live");
+        assertThat(updates.toString()).doesNotContain("spam-", "blocked-");
+        assertThat(updates.get("peers").size()).isOne();
+        assertThat(updates.at("/peers/0/displayName").asText()).isEqualTo("Owner");
+    }
+
+    private void insertSignal(String senderSession, String recipientSession, String payload) {
+        jdbcTemplate.update("INSERT INTO group_call_signals (sender, recipient, payload) VALUES (?, ?, ?)",
+                UUID.fromString(senderSession), UUID.fromString(recipientSession), payload);
+    }
+
     private UUID seedAttachmentMessage(UUID conversationId, UUID sender, String type,
                                        String mimeType, String fileName) {
         UUID messageId = jdbcTemplate.queryForObject("""
