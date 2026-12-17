@@ -91,7 +91,8 @@ class RagPromptBuilderTest {
                 "The question is in English.",
                 "write the whole answer as English sentences",
                 "never copy the messages' language",
-                "never convert clock values");
+                "keep the source hour as a number",
+                "translate every other word into English");
 
         RagPrompt vietnamese = builder.build("Họp lúc mấy giờ?", SummaryLanguage.VI, List.of(item));
         assertThat(vietnamese.systemMessage()).contains(

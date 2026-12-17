@@ -174,9 +174,11 @@ sent to the provider rewrites that name to the matching label (for example
 "What did Minh Khoa say…" becomes "What did U2 say…"); the validated answer is
 mapped back to the visible name. Duplicate display names are left untouched.
 English named questions stay on this provider-first route; only Vietnamese
-natural mention forms use the soft speaker lookup. The prompt also keeps
-24-hour clock values in their source form (17:00, not 5 p.m.) so the numeric
-grounding check does not reject a faithful translation.
+natural mention forms use the soft speaker lookup. For clock times the prompt
+keeps the source hour as a number (17:00 for "17 giờ", 9:00 for "9 giờ sáng")
+and asks for the surrounding words to be translated, so the numeric grounding
+check does not reject a faithful translation and the answer stays in the
+question language.
 
 Exact and semantic answer caches partition by requester as well as conversation,
 grounding policy and embedding identity. This prevents a personalized “you”

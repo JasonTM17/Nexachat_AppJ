@@ -23,7 +23,8 @@ All notable changes to NexaChat are documented here. The format follows
 - Ask AI: hard follow-ups such as "Mọi người đã thống nhất được những gì?" and
   "Chuyến đi Đà Lạt kéo dài mấy ngày?" now reach the LLM; member names written
   in a question map to the prompt's sender labels so questions about a specific
-  person can be answered, and 24-hour times stay in their source form.
+  person can be answered, and clock times keep their source-hour number so a
+  faithful translation is not rejected by numeric grounding.
 
 See [the release notes](docs/release-notes/v1.2.79.md).
 
