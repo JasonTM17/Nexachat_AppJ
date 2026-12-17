@@ -26,6 +26,26 @@ public class ActivityRepository {
                 WHERE (b.blocker_id = :recipientId AND b.blocked_id = n.actor_id)
                    OR (b.blocker_id = n.actor_id AND b.blocked_id = :recipientId)
             )
+            AND (
+                (n.kind = 'POST_REACTION' AND EXISTS (
+                    SELECT 1 FROM public_posts p
+                    WHERE p.id = n.target_id AND p.deleted_at IS NULL AND p.hidden_at IS NULL))
+                OR (n.kind = 'POST_COMMENT' AND EXISTS (
+                    SELECT 1 FROM public_posts p
+                    WHERE p.id = n.target_id AND p.deleted_at IS NULL AND p.hidden_at IS NULL)
+                    AND EXISTS (
+                    SELECT 1 FROM public_comments c
+                    WHERE c.id = n.secondary_id AND c.post_id = n.target_id
+                      AND c.deleted_at IS NULL AND c.hidden_at IS NULL))
+                OR (n.kind = 'NOTE_REPLY' AND EXISTS (
+                    SELECT 1 FROM account_notes note
+                    WHERE note.id = n.secondary_id AND note.author_id = n.recipient_id
+                      AND note.expires_at > now() AND note.hidden_at IS NULL))
+                OR (n.kind = 'USER_FOLLOWED' AND EXISTS (
+                    SELECT 1 FROM user_follows f
+                    WHERE f.follower_id = n.actor_id AND f.followee_id = n.recipient_id))
+                OR n.kind IN ('CONTACT_ADDED', 'FRIEND_REQUEST', 'FRIEND_ACCEPTED')
+            )
             """;
 
     private final ObjectProvider<NamedParameterJdbcTemplate> namedProvider;
@@ -59,6 +79,106 @@ public class ActivityRepository {
                         .addValue("secondaryId", secondaryId)
                         .addValue("snippet", snippet)
                         .addValue("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC)));
+    }
+
+    /** Result of a coalescing write: the stable row id and whether it (re)notified. */
+    public record Recorded(UUID id, boolean refreshed) {
+    }
+
+    /**
+     * Upserts the single POST_REACTION row for (recipient, actor, target). The
+     * snippet always follows the latest emoji, but created_at/read_at only move
+     * outside the notification cooldown so toggling cannot spam pushes.
+     */
+    public Recorded upsertReaction(UUID id, UUID recipientId, UUID actorId, UUID targetId,
+                                   String snippet, Instant createdAt, Instant cooldownBefore) {
+        return named().query("""
+                        INSERT INTO activity_notifications
+                            (id, recipient_id, actor_id, kind, target_id, secondary_id, snippet, created_at)
+                        VALUES (:id, :recipientId, :actorId, 'POST_REACTION', :targetId, NULL, :snippet, :createdAt)
+                        ON CONFLICT (recipient_id, actor_id, target_id) WHERE kind = 'POST_REACTION'
+                        DO UPDATE SET
+                            snippet = EXCLUDED.snippet,
+                            created_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
+                                              THEN EXCLUDED.created_at
+                                              ELSE activity_notifications.created_at END,
+                            read_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
+                                           THEN NULL ELSE activity_notifications.read_at END
+                        RETURNING id, created_at
+                        """,
+                        new MapSqlParameterSource("id", id)
+                                .addValue("recipientId", recipientId)
+                                .addValue("actorId", actorId)
+                                .addValue("targetId", targetId)
+                                .addValue("snippet", snippet)
+                                .addValue("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
+                                .addValue("cooldownBefore", OffsetDateTime.ofInstant(cooldownBefore, ZoneOffset.UTC)),
+                        (rs, rowNum) -> recorded(rs, createdAt))
+                .stream().findFirst().orElse(new Recorded(id, true));
+    }
+
+    /** Upserts the single USER_FOLLOWED row for (recipient, actor). */
+    public Recorded upsertFollow(UUID id, UUID recipientId, UUID actorId,
+                                 Instant createdAt, Instant cooldownBefore) {
+        return named().query("""
+                        INSERT INTO activity_notifications
+                            (id, recipient_id, actor_id, kind, target_id, secondary_id, snippet, created_at)
+                        VALUES (:id, :recipientId, :actorId, 'USER_FOLLOWED', :actorId, NULL, NULL, :createdAt)
+                        ON CONFLICT (recipient_id, actor_id, target_id) WHERE kind = 'USER_FOLLOWED'
+                        DO UPDATE SET
+                            created_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
+                                              THEN EXCLUDED.created_at
+                                              ELSE activity_notifications.created_at END,
+                            read_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
+                                           THEN NULL ELSE activity_notifications.read_at END
+                        RETURNING id, created_at
+                        """,
+                        new MapSqlParameterSource("id", id)
+                                .addValue("recipientId", recipientId)
+                                .addValue("actorId", actorId)
+                                .addValue("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
+                                .addValue("cooldownBefore", OffsetDateTime.ofInstant(cooldownBefore, ZoneOffset.UTC)),
+                        (rs, rowNum) -> recorded(rs, createdAt))
+                .stream().findFirst().orElse(new Recorded(id, true));
+    }
+
+    /**
+     * Upserts one NOTE_REPLY row per (recipient, actor, conversation, note).
+     * {@code secondaryId} stores the note id so stale replies can be removed
+     * when the note is deleted, hidden or expires.
+     */
+    public Recorded upsertNoteReply(UUID id, UUID recipientId, UUID actorId, UUID conversationId,
+                                    UUID noteId, String snippet, Instant createdAt, Instant cooldownBefore) {
+        return named().query("""
+                        INSERT INTO activity_notifications
+                            (id, recipient_id, actor_id, kind, target_id, secondary_id, snippet, created_at)
+                        VALUES (:id, :recipientId, :actorId, 'NOTE_REPLY', :targetId, :noteId, :snippet, :createdAt)
+                        ON CONFLICT (recipient_id, actor_id, target_id, secondary_id) WHERE kind = 'NOTE_REPLY'
+                        DO UPDATE SET
+                            snippet = EXCLUDED.snippet,
+                            created_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
+                                              THEN EXCLUDED.created_at
+                                              ELSE activity_notifications.created_at END,
+                            read_at = CASE WHEN activity_notifications.created_at <= :cooldownBefore
+                                           THEN NULL ELSE activity_notifications.read_at END
+                        RETURNING id, created_at
+                        """,
+                        new MapSqlParameterSource("id", id)
+                                .addValue("recipientId", recipientId)
+                                .addValue("actorId", actorId)
+                                .addValue("targetId", conversationId)
+                                .addValue("noteId", noteId)
+                                .addValue("snippet", snippet)
+                                .addValue("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
+                                .addValue("cooldownBefore", OffsetDateTime.ofInstant(cooldownBefore, ZoneOffset.UTC)),
+                        (rs, rowNum) -> recorded(rs, createdAt))
+                .stream().findFirst().orElse(new Recorded(id, true));
+    }
+
+    private static Recorded recorded(java.sql.ResultSet rs, Instant createdAt) throws java.sql.SQLException {
+        OffsetDateTime stored = rs.getObject("created_at", OffsetDateTime.class);
+        return new Recorded(rs.getObject("id", UUID.class),
+                stored == null || !stored.toInstant().isBefore(createdAt));
     }
 
     public List<ActivityItem> listPage(UUID recipientId, CursorPosition cursor, int limit) {
@@ -107,6 +227,58 @@ public class ActivityRepository {
                         WHERE recipient_id = :recipientId AND actor_id = :actorId AND kind = 'USER_FOLLOWED'
                         """,
                 new MapSqlParameterSource("recipientId", recipientId).addValue("actorId", actorId));
+    }
+
+    /** Drops reaction/comment activity once its post is deleted or hidden. */
+    public int removePostActivity(UUID postId) {
+        return named().update("""
+                        DELETE FROM activity_notifications
+                        WHERE target_id = :postId AND kind IN ('POST_REACTION', 'POST_COMMENT')
+                        """,
+                new MapSqlParameterSource("postId", postId));
+    }
+
+    /** Drops the activity row of a deleted or hidden comment. */
+    public int removeCommentActivity(UUID commentId) {
+        return named().update("""
+                        DELETE FROM activity_notifications
+                        WHERE kind = 'POST_COMMENT' AND secondary_id = :commentId
+                        """,
+                new MapSqlParameterSource("commentId", commentId));
+    }
+
+    /** Drops the reaction activity when its actor removes the reaction. */
+    public int removeReactionActivity(UUID recipientId, UUID actorId, UUID postId) {
+        return named().update("""
+                        DELETE FROM activity_notifications
+                        WHERE recipient_id = :recipientId AND actor_id = :actorId
+                          AND kind = 'POST_REACTION' AND target_id = :postId
+                        """,
+                new MapSqlParameterSource("recipientId", recipientId)
+                        .addValue("actorId", actorId).addValue("postId", postId));
+    }
+
+    /** Drops note-reply activity for a deleted/hidden note. */
+    public int removeNoteReplies(UUID noteId) {
+        return named().update("""
+                        DELETE FROM activity_notifications
+                        WHERE kind = 'NOTE_REPLY' AND secondary_id = :noteId
+                        """,
+                new MapSqlParameterSource("noteId", noteId));
+    }
+
+    /** Removes note-reply rows whose note expired or was moderation-hidden. */
+    public int removeExpiredNoteReplies(Instant now) {
+        return named().update("""
+                        DELETE FROM activity_notifications n
+                        WHERE n.kind = 'NOTE_REPLY'
+                          AND EXISTS (
+                              SELECT 1 FROM account_notes note
+                              WHERE note.id = n.secondary_id
+                                AND (note.expires_at <= :now OR note.hidden_at IS NOT NULL)
+                          )
+                        """,
+                new MapSqlParameterSource("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC)));
     }
 
     public int markAllRead(UUID recipientId, Instant now) {

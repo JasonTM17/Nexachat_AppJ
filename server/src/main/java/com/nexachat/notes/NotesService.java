@@ -140,6 +140,7 @@ public class NotesService {
         if (deleted.isEmpty()) {
             throw unavailable();
         }
+        removeNoteReplies(noteId);
         String imageKey = deleted.get().imageKey();
         if (imageKey != null && !imageKey.isBlank()) {
             StorageService storage = storageService == null ? null : storageService.getIfAvailable();
@@ -197,12 +198,14 @@ public class NotesService {
                         throw unavailable();
                     }
                 });
-        if (activityService != null) {
-            ActivityService activity = activityService.getIfAvailable();
-            if (activity != null) {
-                activity.record(author, viewer, ActivityModels.ActivityKind.NOTE_REPLY,
-                        conversationId, sent.message().id(), request.text());
-            }
+        // An idempotent retry (same clientMessageId) returns the stored message
+        // with created=false; it must not add another activity row or FCM push.
+        ActivityService activity = activity();
+        if (sent.created() && activity != null) {
+            // secondary_id stores the note id so replies can be removed when
+            // the note is deleted, hidden or expires (M-08).
+            activity.record(author, viewer, ActivityModels.ActivityKind.NOTE_REPLY,
+                    conversationId, noteId, request.text());
         }
         return new Reply(conversationId, sent.message().id());
     }
@@ -281,6 +284,17 @@ public class NotesService {
             StorageTransactionCleanup.deleteAfterCommit(storage, previousKey);
         }
         return repository.own(viewer, now).orElseThrow(NotesService::unavailable);
+    }
+
+    private ActivityService activity() {
+        return activityService == null ? null : activityService.getIfAvailable();
+    }
+
+    private void removeNoteReplies(UUID noteId) {
+        ActivityService activity = activity();
+        if (activity != null && noteId != null) {
+            activity.removeNoteReplies(noteId);
+        }
     }
 
     @Transactional

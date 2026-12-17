@@ -34,12 +34,24 @@ class FeedRateLimits {
     }
 
     void consume(String bucket, long capacity, Duration period, String message) {
-        RateLimitService.Consumption consumption = (quotaStore != null && period.compareTo(DURABLE_THRESHOLD) >= 0)
-                ? quotaStore.tryConsume(bucket, capacity, period)
-                : rateLimitService.tryConsume(bucket, capacity, period);
+        RateLimitService.Consumption consumption = check(bucket, capacity, period);
         if (!consumption.allowed()) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED, message,
                     Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
         }
+    }
+
+    /**
+     * Non-throwing admission used for optional side effects such as coalescing
+     * follow push notifications; the primary action must still succeed.
+     */
+    boolean tryConsume(String bucket, long capacity, Duration period) {
+        return check(bucket, capacity, period).allowed();
+    }
+
+    private RateLimitService.Consumption check(String bucket, long capacity, Duration period) {
+        return (quotaStore != null && period.compareTo(DURABLE_THRESHOLD) >= 0)
+                ? quotaStore.tryConsume(bucket, capacity, period)
+                : rateLimitService.tryConsume(bucket, capacity, period);
     }
 }

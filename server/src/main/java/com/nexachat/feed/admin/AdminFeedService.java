@@ -223,6 +223,12 @@ public class AdminFeedService {
                 UPDATE account_notes SET hidden_at = CASE WHEN ? THEN clock_timestamp() ELSE NULL END
                 WHERE id = ?
                 """, hidden, report.targetId());
+        if (hidden) {
+            jdbc.update("""
+                    DELETE FROM activity_notifications
+                    WHERE kind = 'NOTE_REPLY' AND secondary_id = ?
+                    """, report.targetId());
+        }
         auditService.record(actorId, role, hidden ? "NOTE_REPORT_HIDE" : "NOTE_REPORT_UNHIDE",
                 "NOTE", report.targetId().toString(), cleanReason, Map.of("reportId", reportId), ip);
     }
@@ -249,6 +255,10 @@ public class AdminFeedService {
                         """, actorId, cleanReason, postId);
         requireTargetExists(updated, "public_posts", postId, ApiErrorCode.POST_NOT_FOUND);
         if (updated == 1) {
+            jdbc.update("""
+                    DELETE FROM activity_notifications
+                    WHERE target_id = ? AND kind IN ('POST_REACTION', 'POST_COMMENT')
+                    """, postId);
             auditService.record(actorId, actorRole, "FEED_POST_HIDE", "POST", postId.toString(),
                     cleanReason, Map.of("reason", cleanReason), ip);
             log.info("Feed post {} hidden by {}", postId, actorId);
@@ -296,6 +306,10 @@ public class AdminFeedService {
                         SET comment_count = GREATEST(comment_count - 1, 0)
                         WHERE id = ?
                         """, changed.get(0));
+        jdbc.update("""
+                        DELETE FROM activity_notifications
+                        WHERE kind = 'POST_COMMENT' AND secondary_id = ?
+                        """, commentId);
         auditService.record(actorId, actorRole, "FEED_COMMENT_HIDE", "COMMENT",
                 commentId.toString(), cleanReason, Map.of("reason", cleanReason), ip);
         log.info("Feed comment {} hidden by {}", commentId, actorId);

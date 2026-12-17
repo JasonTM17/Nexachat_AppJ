@@ -21,8 +21,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,6 +44,7 @@ class FollowServiceTest {
     FollowServiceTest() {
         when(activityProvider.getIfAvailable()).thenReturn(activityService);
         when(store.lockActivePair(any(), any())).thenReturn(true);
+        lenient().when(rateLimits.tryConsume(anyString(), any(Long.class), any())).thenReturn(true);
         this.service = new FollowService(store, rateLimits, activityProvider, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -69,7 +72,8 @@ class FollowServiceTest {
         when(store.countsFor(viewerId, targetId)).thenReturn(
                 new FollowStore.Counts(1L, 0L, true),
                 new FollowStore.Counts(1L, 0L, true),
-                new FollowStore.Counts(0L, 0L, false));
+                new FollowStore.Counts(0L, 0L, false),
+                new FollowStore.Counts(1L, 0L, true));
 
         FollowStatusResponse first = service.follow(viewerId, targetId);
         assertThat(first.following()).isTrue();
@@ -87,6 +91,15 @@ class FollowServiceTest {
         assertThat(unfollowed.following()).isFalse();
         assertThat(unfollowed.followerCount()).isZero();
         verify(activityService).removeFollow(targetId, viewerId);
+
+        // Rapid follow -> unfollow -> follow: the edge returns, but the
+        // per-pair cooldown suppresses another notification/FCM (M-08).
+        when(rateLimits.tryConsume(eq("feed:follow:notify:" + viewerId + ":" + targetId),
+                eq(1L), any())).thenReturn(false);
+        when(store.insertFollow(viewerId, targetId, NOW)).thenReturn(1);
+        assertThat(service.follow(viewerId, targetId).following()).isTrue();
+        verify(activityService, org.mockito.Mockito.times(1))
+                .record(any(), any(), any(), any(), any(), any());
     }
 
     @Test
