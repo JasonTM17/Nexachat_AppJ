@@ -53,10 +53,10 @@ public final class LauncherVectorContractTest {
 
     @Test
     public void noteLayersKeepTheSourcePathAndSafeCircle() throws Exception {
-        assertLayer(vector("drawable/ic_launcher_foreground.xml"), "@color/nexa_logo_on_brand", true);
-        assertLayer(vector("drawable/ic_launcher_monochrome.xml"), "@android:color/black", true);
-        assertLayer(vector("drawable/ic_logo_mark.xml"), "@color/nexa_logo_mark", false);
-        assertLayer(vector("drawable/ic_notification.xml"), "@android:color/white", false);
+        assertLauncher(false);
+        assertLauncher(true);
+        assertMark(vector("drawable/ic_logo_mark.xml"), "@color/nexa_logo_mark");
+        assertMark(vector("drawable/ic_notification.xml"), "@android:color/white");
 
         Document background = vector("drawable/ic_launcher_background.xml");
         assertEquals("108", viewport(background, "viewportWidth"));
@@ -90,10 +90,14 @@ public final class LauncherVectorContractTest {
         assertEquals("#FFF4B2E2", night.get("nexa_logo_mark"));
         assertEquals("#FFFFFCFF", day.get("nexa_logo_on_brand"));
         assertEquals("#FFFFFCFF", night.get("nexa_logo_on_brand"));
-        assertEquals("#FF733F68", day.get("ic_launcher_background"));
+        assertEquals("#FFFCF8FC", day.get("ic_launcher_background"));
+        assertEquals("#FF75436D", day.get("brand_fill"));
+        assertEquals(day.get("brand_fill"), night.get("brand_fill"));
+        assertTrue(ContrastUnitTest.computeContrastRatio(
+                day.get("nexa_logo_on_brand"), day.get("brand_fill")) >= 4.5);
         assertEquals(day.get("ic_launcher_background"), night.get("ic_launcher_background"));
         assertTrue(ContrastUnitTest.computeContrastRatio(
-                day.get("nexa_logo_on_brand"), day.get("ic_launcher_background")) >= 4.5);
+                day.get("brand_fill"), day.get("ic_launcher_background")) >= 4.5);
         assertTrue(ContrastUnitTest.computeContrastRatio(
                 day.get("nexa_logo_mark"), day.get("colorPrimaryContainer")) >= 4.5);
         assertTrue(ContrastUnitTest.computeContrastRatio(
@@ -140,30 +144,64 @@ public final class LauncherVectorContractTest {
         }
     }
 
-    private void assertLayer(Document document, String fill, boolean safeCircle) {
+    @Test
+    public void splashKeepsTheLauncherBubbleAtSystemSize() throws Exception {
+        for (String file : new String[]{"values/themes.xml", "values-v31/themes_splash.xml"}) {
+            String theme = read(new File(resDir, file));
+            assertTrue(theme.contains("windowSplashScreenAnimatedIcon\">@drawable/ic_launcher_foreground"));
+            assertTrue(theme.contains("windowSplashScreenBackground\">@color/colorBackground"));
+        }
+        Element logo = (Element) vector("layout/fragment_splash.xml").getElementsByTagName("ImageView").item(0);
+        assertEquals("@drawable/bg_brand_logo", logo.getAttribute("android:background"));
+        assertEquals("@drawable/ic_logo_mark", logo.getAttribute("android:src"));
+        assertEquals("fitCenter", logo.getAttribute("android:scaleType"));
+        assertFalse(logo.hasAttribute("android:padding"));
+        assertTrue(read(new File(resDir, "values/dimens_nexachat.xml")).contains("splash_logo_size\">128dp"));
+    }
+
+    private void assertLauncher(boolean mono) throws Exception {
+        Document doc = vector(mono ? "drawable/ic_launcher_monochrome.xml" : "drawable/ic_launcher_foreground.xml");
+        assertEquals("108", viewport(doc, "viewportWidth"));
+        assertEquals("108", viewport(doc, "viewportHeight"));
+        assertNoForbiddenNodes(doc);
+        String bubble = "M40.5 0H67.5A40.5 40.5 0 0 1 108 40.5V67.5A40.5 40.5 0 0 1 67.5 108H10.125A10.125 10.125 0 0 1 0 97.875V40.5A40.5 40.5 0 0 1 40.5 0Z";
+        NodeList paths = doc.getElementsByTagName("path");
+        assertEquals(mono ? 1 : 2, paths.getLength());
+        Element plate = (Element) paths.item(0);
+        Element group = groupOf(plate);
+        assertNotNull(group);
+        if (mono) {
+            assertEquals("@android:color/black", plate.getAttribute("android:fillColor"));
+            assertEquals("evenOdd", plate.getAttribute("android:fillType"));
+            assertEquals(bubble + " " + MARK_PATH, plate.getAttribute("android:pathData"));
+        } else {
+            assertEquals("@color/brand_fill", plate.getAttribute("android:fillColor"));
+            assertEquals(bubble, plate.getAttribute("android:pathData"));
+            Element mark = (Element) paths.item(1);
+            assertEquals(group, groupOf(mark));
+            assertEquals("@color/nexa_logo_on_brand", mark.getAttribute("android:fillColor"));
+            assertEquals(MARK_PATH, mark.getAttribute("android:pathData"));
+        }
+        double scale = 48.0 / 108;
+        for (String axis : new String[]{"X", "Y"}) {
+            assertEquals("30", group.getAttribute("android:translate" + axis));
+            assertEquals(scale, Double.parseDouble(group.getAttribute("android:scale" + axis)), 1e-7);
+        }
+        // The tightest corner has its centre 13 units off each axis and radius 3 on a 32-unit grid.
+        assertTrue((Math.hypot(13, 13) + 3) * 48 / 32 <= SAFE_RADIUS);
+        for (Point point : parsePath(MARK_PATH)) {
+            assertTrue(Math.hypot(point.x - 54, point.y - 54) * scale <= SAFE_RADIUS);
+        }
+    }
+
+    private void assertMark(Document document, String fill) {
         assertEquals("108", viewport(document, "viewportWidth"));
         assertEquals("108", viewport(document, "viewportHeight"));
         assertNoForbiddenNodes(document);
         Element path = onlyPath(document.getDocumentElement());
         assertEquals(fill, path.getAttribute("android:fillColor"));
         assertEquals(MARK_PATH, path.getAttribute("android:pathData"));
-        Element group = groupOf(path);
-        List<Point> points = parsePath(MARK_PATH);
-        if (safeCircle) {
-            assertNotNull(group);
-            assertEquals("20.52", group.getAttribute("android:translateX"));
-            assertEquals("20.52", group.getAttribute("android:translateY"));
-            assertEquals("0.62", group.getAttribute("android:scaleX"));
-            assertEquals("0.62", group.getAttribute("android:scaleY"));
-            for (Point point : points) {
-                double x = point.x * 0.62 + 20.52;
-                double y = point.y * 0.62 + 20.52;
-                double radius = Math.hypot(x - 54.0, y - 54.0);
-                assertTrue("safe circle " + x + "," + y + " r=" + radius, radius <= SAFE_RADIUS);
-            }
-        } else {
-            assertTrue(group == null);
-        }
+        assertTrue(groupOf(path) == null);
     }
 
     private static Element onlyPath(Element root) {

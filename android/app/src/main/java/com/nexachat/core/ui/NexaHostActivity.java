@@ -545,15 +545,7 @@ public class NexaHostActivity extends AppCompatActivity {
 
     private void applyThemeMode(@Nullable ThemeMode mode) {
         currentThemeMode = mode;
-        int nightMode;
-        if (mode == null || mode == ThemeMode.SYSTEM) {
-            nightMode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
-        } else if (mode == ThemeMode.LIGHT) {
-            nightMode = AppCompatDelegate.MODE_NIGHT_NO;
-        } else {
-            nightMode = AppCompatDelegate.MODE_NIGHT_YES;
-        }
-        AppCompatDelegate.setDefaultNightMode(nightMode);
+        AppCompatDelegate.setDefaultNightMode(ThemeMapper.nightMode(mode));
         updateSystemBarAppearance();
     }
 

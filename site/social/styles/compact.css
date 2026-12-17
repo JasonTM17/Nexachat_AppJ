@@ -19,6 +19,17 @@
 }
 
 @media (max-width: 860px) {
+  /* Neutral mobile canvas. A saved theme, custom accent or chat wallpaper takes precedence. */
+  :root:not([data-theme="dark"]):not([data-app-color]) {
+    --canvas: #fff;
+    --header-bg: #fff;
+    --hero-glow-a: transparent;
+    --hero-glow-b: transparent;
+    --surface-container: #f0f2f5;
+    --surface-nested: #f5f6f8;
+    --hairline: #dedfe3;
+  }
+
   .header-inner {
     flex-wrap: nowrap;
     gap: 6px;

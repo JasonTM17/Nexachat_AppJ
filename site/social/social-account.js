@@ -194,6 +194,9 @@ export function initSocialAccount({
   let lang = 'vi';
   let accountUser = null;
   let profile = null;
+  // Public fields only, kept in memory for this signed-in session.
+  let profileDraft = null;
+  let backdropPress = null;
   let linkedIdentities = [];
   let loadingProfile = false;
   let profileError = false;
@@ -363,10 +366,10 @@ export function initSocialAccount({
     if (!profile) return;
 
     if (els.profileNameInput && doc.activeElement !== els.profileNameInput) {
-      els.profileNameInput.value = profile.displayName || '';
+      els.profileNameInput.value = profileDraft?.displayName ?? profile.displayName ?? '';
     }
     if (els.profileBioInput && doc.activeElement !== els.profileBioInput) {
-      els.profileBioInput.value = profile.bio || '';
+      els.profileBioInput.value = profileDraft?.bio ?? profile.bio ?? '';
     }
     if (els.profileBioCounter && els.profileBioInput) {
       els.profileBioCounter.textContent = `${els.profileBioInput.value.length}/280`;
@@ -502,11 +505,13 @@ export function initSocialAccount({
       els.dialog.open = true;
       els.dialog.setAttribute('open', '');
     }
-    els.dialogClose?.focus();
+    els.dialog.scrollTop = 0;
+    els.dialogClose?.focus({ preventScroll: true });
     void fetchProfile();
   };
 
   const resetSensitiveFields = () => {
+    backdropPress = null;
     phoneFormOpen = false;
     emailFormStep = 0;
     googleFormOpen = false;
@@ -700,6 +705,7 @@ export function initSocialAccount({
 
   function setSignedIn(user, options = {}) {
     sessionEpoch += 1;
+    profileDraft = null;
     resetDialogSaves();
     accountUser = user || null;
     profile = null;
@@ -716,6 +722,9 @@ export function initSocialAccount({
 
   function clear() {
     sessionEpoch += 1;
+    profileDraft = null;
+    if (els.profileNameInput) els.profileNameInput.value = '';
+    if (els.profileBioInput) els.profileBioInput.value = '';
     resetDialogSaves();
     profileSaving = false;
     phoneSaving = false;
@@ -887,12 +896,34 @@ export function initSocialAccount({
   });
 
   els.dialogClose?.addEventListener('click', closeDialog);
+  // Native dialogs retarget backdrop events to the dialog itself, as they
+  // do for the scrollbar. Require both ends of a click outside its bounds.
+  const onBackdrop = event => {
+    if (event.target !== els.dialog) return false;
+    const r = els.dialog.getBoundingClientRect();
+    return event.clientX < r.left || event.clientX >= r.right
+      || event.clientY < r.top || event.clientY >= r.bottom;
+  };
+  els.dialog?.addEventListener('pointerdown', event => {
+    backdropPress = event.isPrimary && event.button === 0 && onBackdrop(event) ? event : null;
+  });
+  els.dialog?.addEventListener('pointercancel', () => { backdropPress = null; });
+  els.dialog?.addEventListener('click', event => {
+    const start = backdropPress;
+    backdropPress = null;
+    if (start && onBackdrop(event)
+        && Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) <= 10) {
+      closeDialog();
+    }
+  });
   els.dialogRetryBtn?.addEventListener('click', () => void fetchProfile());
   els.dialog?.addEventListener('cancel', () => {
     resetDialogSaves();
     resetSensitiveFields();
   });
-  els.dialog?.addEventListener('close', () => {
+  els.dialog?.addEventListener('close', event => {
+    // Native close is queued. Never tear down a newly reopened session.
+    if (event.isTrusted && els.dialog.open) return;
     resetDialogSaves();
     resetSensitiveFields();
     restoreFocus();
@@ -977,6 +1008,7 @@ export function initSocialAccount({
     const seq = dialogSeq;
     const nextName = (els.profileNameInput?.value || '').trim();
     const nextBio = (els.profileBioInput?.value || '').trim();
+    const submittedDraft = profileDraft;
     if (!nextName) {
       setMsg(els.profileStatus, 'errProfileNameRequired');
       els.profileNameInput?.focus();
@@ -989,6 +1021,7 @@ export function initSocialAccount({
       const updated = await client.updateMyProfile({ displayName: nextName, bio: nextBio });
       if (epoch !== sessionEpoch || seq !== dialogSeq) return;
       profile = { ...profile, ...(updated || {}), displayName: updated?.displayName ?? nextName, bio: updated?.bio ?? (nextBio || null) };
+      if (profileDraft === submittedDraft) profileDraft = null;
       accountUser = { ...accountUser, displayName: profile.displayName };
       setMsg(els.profileStatus, 'profileSavedSuccess', {}, 'success');
       if (typeof onProfileUpdated === 'function') {
@@ -1010,7 +1043,16 @@ export function initSocialAccount({
     }
   };
 
+  const rememberProfile = () => {
+    if (!profile || !els.dialog?.open) return;
+    const displayName = els.profileNameInput.value;
+    const bio = els.profileBioInput.value;
+    profileDraft = displayName === (profile.displayName || '') && bio === (profile.bio || '')
+      ? null : { displayName, bio };
+  };
+  els.profileNameInput?.addEventListener('input', rememberProfile);
   els.profileBioInput?.addEventListener('input', () => {
+    rememberProfile();
     if (els.profileBioCounter) {
       els.profileBioCounter.textContent = `${els.profileBioInput.value.length}/280`;
     }

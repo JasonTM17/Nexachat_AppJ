@@ -284,12 +284,29 @@
             android:layout_marginTop="@dimen/space_xs">
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/postLike"
+                style="@style/Widget.NexaChat.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="@dimen/min_touch_target"
+                android:minHeight="@dimen/min_touch_target"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
+                android:text="@string/reaction_like"
+                app:icon="@drawable/ic_thumb_up_outline"
+                app:iconPadding="@dimen/space_xs"
+                app:iconSize="18dp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/postComments"
                 style="@style/Widget.NexaChat.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/min_touch_target"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
                 app:icon="@drawable/ic_chat_bubble_outline"
+                app:iconPadding="@dimen/space_xs"
                 app:iconSize="18dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -298,18 +315,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/min_touch_target"
-                android:text="@string/feed_share_to_chat"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
+                android:text="@string/action_send"
+                android:contentDescription="@string/feed_share_to_chat"
                 app:icon="@drawable/ic_send"
+                app:iconPadding="@dimen/space_xs"
                 app:iconSize="18dp" />
 
             <androidx.constraintlayout.helper.widget.Flow
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:importantForAccessibility="no"
-                app:constraint_referenced_ids="postComments,postShare"
-                app:flow_horizontalBias="0"
+                app:constraint_referenced_ids="postLike,postComments,postShare"
                 app:flow_horizontalGap="@dimen/space_xs"
-                app:flow_horizontalStyle="packed"
+                app:flow_horizontalStyle="spread"
                 app:flow_wrapMode="chain"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"

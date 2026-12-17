@@ -12,6 +12,20 @@ All notable changes to NexaChat are documented here. The format follows
   `notFoundReason=PROMPT_INJECTION` before calling the provider, rejects
   system-prompt/delimiter echoes, and counts blocked attempts in RAG stats.
 
+## [1.2.81] - 2026-12-17
+
+- Default Android and mobile Social to a white canvas. Preserve saved appearance preferences.
+- Restore Like on feed posts. Tap to react or remove your choice, hover or hold
+  to pick another reaction, or press Down Arrow on the web.
+- Show offline friends below active friends on Social home with shared search
+  and the same presence visibility rules for both groups.
+- Match Android launcher and splash artwork to the NexaChat speech bubble.
+- Improve the admin overview, navigation and narrow-screen layouts.
+- Close the account panel on backdrop clicks and keep unsaved public profile
+  text in memory for the current session.
+
+See [the release notes](docs/release-notes/v1.2.81.md).
+
 ## [1.2.80] - 2026-12-17
 
 - Enlarge the NexaChat monogram on a flat speech bubble in the selected accent.

@@ -69,7 +69,14 @@ shortcuts; these are proxy mappings, not extra Spring controller prefixes:
 
 The signed-in home view reads `GET /api/social/v1/chat/friends/active` on entry, on
 return to the foreground, after friend actions and on the 30-second activity tick.
-Only the current server’s connected, visible mutual friends are returned.
+The snapshot includes `incomingCount` and two disjoint arrays, `online` and
+`offline`, based on connections to the current server. Both lists share the
+same limit of 500 eligible mutual friends, ordered by display name then ID.
+Friends hiding presence, blocked in either direction, suspended or deleted are
+excluded from both. A single name search filters both groups. Each group has
+its own “Show more” action, and selecting a friend opens a direct conversation.
+Older servers that omit `offline` show an unavailable state for that group.
+The browser never infers offline status from the full friends list.
 A missing snapshot shows a retry state. Leaving the feed or switching accounts
 discards the old list and invalidates pending responses. Desktop shortcuts open
 the existing profile, posts, messages, friends, requests and suggestions views.

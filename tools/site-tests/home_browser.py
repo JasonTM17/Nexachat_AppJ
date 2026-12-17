@@ -17,6 +17,10 @@ class HomeFixture(UxFixture):
             {"userId": str(i) + PEERS[0]["userId"][1:], "displayName": name}
             for i, name in enumerate(["Đăng Khoa", "Hà My", "Hoàng Anh", "Thu Hương"], 6)
         ]
+        self.offline = [
+            {"userId": "a2222222-2222-4222-8222-222222222222", "displayName": "Đặng Phương"},
+            {"userId": "b2222222-2222-4222-8222-222222222222", "displayName": "Mai Chi"},
+        ]
         self.opened = []
         self.failed = False
         self.defer = False
@@ -39,7 +43,10 @@ class HomeFixture(UxFixture):
                 return
             if self.failed:
                 return self.fulfill(route, {}, 503)
-            return self.fulfill(route, {"online": self.online, "incomingCount": 2})
+            offline = self.offline
+            if offline:
+                offline = offline + self.online[:1] + [offline[0], None, {"userId": IDENTITY["owner"], "displayName": "Self"}]
+            return self.fulfill(route, {"online": self.online, "offline": offline, "incomingCount": 2})
         if path == "/chat/friends/overview":
             return self.fulfill(route, {"friends": PEERS, "suggestions": [], "incoming": [], "outgoing": []})
         if path == "/chat/conversations/direct":
@@ -69,9 +76,14 @@ def check(browser, width, theme, lang, scale, output):
     loc = page.locator
     login(page, "owner")
     rail = loc("#home-online")
-    people = loc(".home-person")
+    people = loc("#home-people .home-person")
+    offline = loc("#home-offline-people .home-person")
     expect(rail).to_be_visible()
     expect(people).to_have_count(7)
+    expect(offline).to_have_count(2)
+    expect(loc("#home-offline-count")).to_have_text("2")
+    expect(loc("#home-offline-title")).to_have_text("Offline friends" if lang == "en" else "Bạn bè ngoại tuyến")
+    assert offline.first.bounding_box()["y"] > people.last.bounding_box()["y"]
     expect(loc("html")).to_have_attribute("data-theme", theme)
     expect(loc("#home-online-title")).to_have_text("Active friends" if lang == "en" else "Bạn bè đang hoạt động")
     expect(loc("#home-incoming")).to_have_text("2")
@@ -122,18 +134,31 @@ def check(browser, width, theme, lang, scale, output):
     if width == 1280:
         fixture.online.extend({"userId": f"b0aa31fe-3ed5-41e6-aa01-{i:012d}",
                                "displayName": f"Person {i}"} for i in range(25))
+        fixture.offline.extend({"userId": f"c0aa31fe-3ed5-41e6-aa01-{i:012d}",
+                                "displayName": f"Other {i}"} for i in range(25))
         loc("#refresh-button").click()
         expect(people).to_have_count(24)
+        expect(offline).to_have_count(24)
         loc("#home-search").fill("person 24")
         expect(people).to_have_count(1)
         loc("#home-search").clear()
         loc("#home-more").click()
         expect(people).to_have_count(32)
         expect(people.nth(24)).to_be_focused()
+        expect(offline).to_have_count(24)
+        loc("#home-offline-more").click()
+        expect(offline).to_have_count(27)
+        expect(offline.nth(24)).to_be_focused()
         fixture.online = fixture.online[:7]
+        fixture.offline = fixture.offline[:2]
     search = loc("#home-search")
+    search.fill("dang")
+    expect(people).to_have_count(1)
+    expect(offline).to_have_count(1)
+    expect(offline.first).to_contain_text("Đặng Phương")
     search.fill("dang khoa")
     expect(people).to_have_count(1)
+    expect(offline).to_have_count(0)
     expect(people.first).to_contain_text("Đăng Khoa")
     search.fill("nobody")
     expect(people).to_have_count(0)
@@ -142,6 +167,7 @@ def check(browser, width, theme, lang, scale, output):
     search.clear()
     foreground(page, False)
     expect(people).to_have_count(0)
+    expect(offline).to_have_count(0)
     fixture.failed = True
     foreground(page, True)
     expect(loc("#home-retry")).to_be_visible()
@@ -150,7 +176,16 @@ def check(browser, width, theme, lang, scale, output):
     fixture.failed = False
     loc("#home-retry").click()
     expect(people).to_have_count(7)
-    people.first.click()
+    expect(offline).to_have_count(2)
+    if width in (390, 1440):
+        fixture.offline.insert(0, fixture.online.pop(0))
+        loc("#refresh-button").click()
+        expect(people).to_have_count(6)
+        expect(offline).to_have_count(3)
+        expect(offline.first).to_contain_text(PEERS[0]["displayName"])
+        offline.first.press("Enter")
+    else:
+        people.first.click()
     expect(rail).to_be_hidden()
     expect(loc("#chat-message-input")).to_be_visible()
     assert fixture.opened == [PEERS[0]["userId"]]
@@ -159,6 +194,7 @@ def check(browser, width, theme, lang, scale, output):
         loc("#chat-back-btn").click()
     loc("#nav-tab-feed").click()
     expect(loc("#home-count")).to_have_text("0")
+    expect(loc("#home-offline-count")).to_have_text(str(len(fixture.offline)))
     expect(loc("#home-retry")).to_be_hidden()
     if width == 1440:
         fixture.defer = True
@@ -167,12 +203,16 @@ def check(browser, width, theme, lang, scale, output):
         loc("#logout-button").click()
         expect(loc("#login-form")).to_be_visible()
         expect(loc("#nav-tab-profile .avatar-initial")).to_have_count(0)
+        expect(offline).to_have_count(0)
         fixture.defer = False
+        fixture.offline = []
         login(page, "friend")
         expect(loc("#home-count")).to_have_text("0")
-        fixture.fulfill(fixture.waiting.pop(), {"online": PEERS, "incomingCount": 42})
+        expect(loc("#home-offline-count")).to_have_text("0")
+        fixture.fulfill(fixture.waiting.pop(), {"online": PEERS[:1], "offline": PEERS[1:], "incomingCount": 42})
         page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         expect(people).to_have_count(0)
+        expect(offline).to_have_count(0)
         expect(loc("#home-incoming")).to_have_text("2")
     assert not errors, errors
     context.close()

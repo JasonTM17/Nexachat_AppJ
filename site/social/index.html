@@ -633,21 +633,32 @@
           <p class="status-message" id="notes-status" role="status"></p>
           <button class="button button-secondary" id="notes-retry" type="button" hidden>Thử lại</button>
         </section>
-        <section id="home-online" class="home-online" aria-labelledby="home-online-title" hidden>
+        <section id="home-online" class="home-online" aria-label="Bạn bè" hidden>
           <div class="home-online-head">
             <h2 id="home-online-title" data-home="active">Bạn bè đang hoạt động</h2>
             <span id="home-count" hidden></span>
           </div>
           <div class="search-field-wrap">
             <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
-            <input id="home-search" type="search" class="text-input search-input" maxlength="100" autocomplete="off" aria-label="Tìm bạn đang hoạt động">
+            <input id="home-search" type="search" class="text-input search-input" maxlength="100" autocomplete="off" aria-label="Tìm bạn bè" aria-controls="home-people home-offline-people">
           </div>
-          <div class="home-results">
+          <div class="home-results" role="group" aria-labelledby="home-online-title">
             <p id="home-status" role="status"></p>
             <button type="button" id="home-retry" class="inline-text-link" data-home="retry" hidden>Thử lại</button>
             <div class="home-friend-strip">
               <div id="home-people"></div>
               <button type="button" id="home-more" class="inline-text-link" data-home="more" hidden>Xem thêm</button>
+            </div>
+          </div>
+          <div class="home-online-head home-offline-head">
+            <h2 id="home-offline-title" data-home="offline">Bạn bè ngoại tuyến</h2>
+            <span id="home-offline-count" hidden></span>
+          </div>
+          <div class="home-results" role="group" aria-labelledby="home-offline-title">
+            <p id="home-offline-status" role="status"></p>
+            <div class="home-friend-strip">
+              <div id="home-offline-people"></div>
+              <button type="button" id="home-offline-more" class="inline-text-link" data-home="more" hidden>Xem thêm</button>
             </div>
           </div>
           <button type="button" id="home-all" class="inline-text-link" aria-haspopup="dialog" data-home="all">Xem tất cả bạn bè</button>

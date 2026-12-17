@@ -2,6 +2,7 @@ package com.nexachat;
 
 import android.app.Application;
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.ProcessLifecycleOwner;
@@ -12,6 +13,8 @@ import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.core.telemetry.CrashReporter;
+import com.nexachat.core.ui.ThemeMapper;
+import com.nexachat.data.SettingsRepository;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
 import com.nexachat.notification.NotificationAppVisibility;
 import com.nexachat.notification.NotificationChannelLabels;
@@ -32,6 +35,9 @@ import org.osmdroid.config.Configuration;
 public final class NexaChatApp extends Application {
 
     private static final Logger LOGGER = Logger.getLogger("NexaChatApp");
+
+    @Inject
+    SettingsRepository settings;
 
     @Inject
     RealtimeSession realtimeSession;
@@ -57,6 +63,8 @@ public final class NexaChatApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // Resolve before the first activity attaches, including notification and bubble launches.
+        AppCompatDelegate.setDefaultNightMode(ThemeMapper.nightMode(settings.currentThemeMode()));
         registerActivityLifecycleCallbacks(notificationVisibility);
         NotificationChannelLabels.refreshAll(this);
         CrashReporter.install(this, BuildConfig.CRASH_REPORTING_DSN);

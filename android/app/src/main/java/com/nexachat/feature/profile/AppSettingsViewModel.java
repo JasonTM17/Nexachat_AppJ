@@ -15,7 +15,7 @@ import javax.inject.Inject;
 public final class AppSettingsViewModel extends ViewModel {
 
     private final SettingsRepository settingsRepository;
-    private final MutableLiveData<ThemeMode> themeMode = new MutableLiveData<>(ThemeMode.SYSTEM);
+    private final MutableLiveData<ThemeMode> themeMode;
     private final MutableLiveData<ChatColor> appColor;
     private final MutableLiveData<ChatColor> chatColor = new MutableLiveData<>(ChatColor.DEFAULT);
     /**
@@ -29,6 +29,7 @@ public final class AppSettingsViewModel extends ViewModel {
     @Inject
     public AppSettingsViewModel(SettingsRepository settingsRepository) {
         this.settingsRepository = settingsRepository;
+        this.themeMode = new MutableLiveData<>(settingsRepository.currentThemeMode());
         this.appColor = new MutableLiveData<>(settingsRepository.currentAppColor());
         disposables.add(settingsRepository.getAppColor().subscribe(appColor::postValue, ignored -> { }));
         this.amoledBlack = new MutableLiveData<>(settingsRepository.isAmoledBlack());

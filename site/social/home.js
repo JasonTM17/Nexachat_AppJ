@@ -5,14 +5,16 @@ const labels = {
   vi: {
     nav: 'Lối tắt', aside: 'Ghi chú và bạn bè', profile: 'Xem hồ sơ', more: 'Xem thêm', mine: 'Bài viết của tôi',
     friends: 'Bạn bè', messages: 'Tin nhắn', requests: 'Lời mời kết bạn', discover: 'Tìm bạn mới',
-    active: 'Bạn bè đang hoạt động', search: 'Tìm bạn online', all: 'Xem tất cả bạn bè',
+    active: 'Bạn bè đang hoạt động', offline: 'Bạn bè ngoại tuyến', search: 'Tìm bạn bè', all: 'Xem tất cả bạn bè',
+    noOffline: 'Không có bạn nào ngoại tuyến.', unavailable: 'Chưa có dữ liệu ngoại tuyến.',
     pending: 'Đang tìm bạn…', retry: 'Thử lại', failed: 'Chưa tải được danh sách bạn bè.',
     empty: 'Chưa có bạn nào đang hoạt động.', missing: 'Không tìm thấy tên này.', chat: 'Nhắn tin với ',
   },
   en: {
     nav: 'Shortcuts', aside: 'Notes and friends', profile: 'View profile', more: 'Show more', mine: 'My posts',
     friends: 'Friends', messages: 'Messages', requests: 'Friend requests', discover: 'Find friends',
-    active: 'Active friends', search: 'Find friends', all: 'View all friends',
+    active: 'Active friends', offline: 'Offline friends', search: 'Find friends', all: 'View all friends',
+    noOffline: 'No friends are offline.', unavailable: 'Offline list unavailable.',
     pending: 'Finding friends…', retry: 'Try again', failed: 'Could not load friends.',
     empty: 'No friends are active right now.', missing: 'No matching names.', chat: 'Message ',
   },
@@ -24,16 +26,22 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   const get = name => $('home-' + name);
   const rail = get('online');
   const search = get('search');
-  const list = get('people');
-  if (!rail || !list || !search) return null;
+  if (!rail || !get('people') || !search) return null;
   let viewer;
   let copy = labels.vi;
-  let people = [];
-  let limit = batchSize;
   let generation = 0;
   let loading = false;
   let state = 'pending';
-  const rows = new Map();
+  const online = group('', 'empty');
+  const offline = group('offline-', 'noOffline');
+  const groups = [online, offline];
+
+  function group(prefix, empty) {
+    return {
+      list: get(prefix + 'people'), more: get(prefix + 'more'), count: get(prefix + 'count'),
+      status: get(prefix + 'status'), rows: new Map(), people: [], limit: batchSize, empty,
+    };
+  }
 
   function badge(id, count) {
     const node = get(id);
@@ -41,7 +49,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     node.textContent = node.hidden ? '' : count > 99 ? '99+' : String(count);
   }
 
-  function makeRow(person) {
+  function makeRow(person, rows) {
     const button = el('button', 'home-person');
     button.type = 'button';
     const face = el('span', 'home-face');
@@ -58,9 +66,16 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
 
   function render() {
     const query = fold(search.value || '');
+    for (const section of groups) renderGroup(section, query);
+    get('retry').hidden = state !== 'failed';
+  }
+
+  function renderGroup(section, query) {
+    const { rows, list, limit, count, status, more } = section;
+    const people = section.people || [];
     const filtered = query ? people.filter(person => fold(person.displayName).includes(query)) : people;
     const matches = filtered.slice(0, limit);
-    get('more').hidden = matches.length === filtered.length;
+    more.hidden = matches.length === filtered.length;
     const ids = new Set(matches.map(person => person.userId));
     for (const [id, row] of rows) {
       if (!ids.has(id)) {
@@ -74,7 +89,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
       if (!row || row.person.avatarUrl !== person.avatarUrl || row.person.displayName !== person.displayName) {
         const focused = row && doc.activeElement === row.button;
         row?.button.remove();
-        row = makeRow(person);
+        row = makeRow(person, rows);
         rows.set(person.userId, row);
         list.insertBefore(row.button, list.children[index] || null);
         if (focused) row.button.focus({ preventScroll: true });
@@ -83,12 +98,11 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
       }
       row.button.setAttribute('aria-label', copy.chat + person.displayName);
     });
-    const status = state || (!people.length ? 'empty' : !matches.length ? 'missing' : '');
-    const text = copy[status] || '';
-    if (get('status').textContent !== text) get('status').textContent = text;
-    get('retry').hidden = state !== 'failed';
-    get('count').hidden = Boolean(state);
-    get('count').textContent = state ? '' : String(people.length);
+    const key = state || (!section.people ? 'unavailable' : !people.length ? section.empty : !matches.length ? 'missing' : '');
+    const text = section === offline && state ? '' : copy[key] || '';
+    if (status.textContent !== text) status.textContent = text;
+    count.hidden = Boolean(state) || !section.people;
+    count.textContent = count.hidden ? '' : String(people.length);
   }
 
   // The existing 30-second notification timer drives updates. Invalidate in-flight
@@ -102,11 +116,14 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
       if (token !== generation || doc.hidden) return;
       if (!Array.isArray(data?.online)) throw new Error('Missing friends');
       const seen = new Set([viewer]);
-      people = data.online.filter(person => {
+      const unique = person => {
         if (!person?.userId || seen.has(person.userId) || typeof person.displayName !== 'string') return false;
         seen.add(person.userId);
         return true;
-      });
+      };
+      online.people = data.online.filter(unique);
+      // Only an explicit server snapshot can distinguish offline from hidden presence.
+      offline.people = Array.isArray(data.offline) ? data.offline.filter(unique) : null;
       badge('incoming', data.incomingCount);
       state = '';
     } catch (error) {
@@ -115,7 +132,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
         expireSession();
         return;
       }
-      people = [];
+      for (const section of groups) section.people = [];
       badge('incoming', 0);
       state = 'failed';
     } finally {
@@ -129,7 +146,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   function pause() {
     generation++;
     loading = false;
-    people = [];
+    for (const section of groups) section.people = [];
     state = 'pending';
     badge('incoming', 0);
     render();
@@ -145,7 +162,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     if (viewer === id) return;
     viewer = id;
     get('nav').hidden = rail.hidden = !viewer;
-    limit = batchSize;
+    for (const section of groups) section.limit = batchSize;
     search.value = '';
     pause();
     showProfile(person);
@@ -155,6 +172,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   function translate(lang) {
     copy = labels[lang] || labels.vi;
     get('nav').setAttribute('aria-label', copy.nav);
+    rail.setAttribute('aria-label', copy.friends);
     $('context-panel').setAttribute('aria-label', copy.aside);
     for (const node of doc.querySelectorAll('[data-home]')) node.textContent = copy[node.dataset.home];
     search.placeholder = copy.search;
@@ -163,15 +181,17 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   }
 
   search.addEventListener('input', () => {
-    limit = batchSize;
+    for (const section of groups) section.limit = batchSize;
     render();
   });
-  get('more').addEventListener('click', () => {
-    const start = list.children.length;
-    limit += batchSize;
-    render();
-    list.children[start]?.focus();
-  });
+  for (const section of groups) {
+    section.more.addEventListener('click', () => {
+      const start = section.list.children.length;
+      section.limit += batchSize;
+      render();
+      section.list.children[start]?.focus();
+    });
+  }
   get('profile').addEventListener('click', event => profile(event.currentTarget));
   get('messages').addEventListener('click', () => chat.setActiveView('chat'));
   get('mine').addEventListener('click', () => {
@@ -184,7 +204,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   }
   get('retry').addEventListener('click', () => void refresh(true));
   return {
-    translate, refresh, pause, setViewer, profile: showProfile, people: () => people,
+    translate, refresh, pause, setViewer, profile: showProfile, people: () => groups.flatMap(section => section.people || []),
     unread: count => badge('unread', count),
     mine: on => get('mine').setAttribute('aria-pressed', String(on)),
   };

@@ -425,7 +425,7 @@ export default function AlertsPage() {
         />
       ) : (
         <>
-          <div className="table-wrap">
+          <div className="table-wrap responsive-cards alerts-table">
             <table>
               <thead>
                 <tr>
@@ -439,6 +439,7 @@ export default function AlertsPage() {
                           checked={allSelected}
                           onChange={toggleAll}
                         />
+                        <span>{t('common.selectAll')}</span>
                       </label>
                     )}
                   </th>
@@ -466,7 +467,7 @@ export default function AlertsPage() {
                       openDetail(a.id);
                     }}
                   >
-                    <td onClick={(e) => e.stopPropagation()}>
+                    <td className="alert-select" onClick={(e) => e.stopPropagation()}>
                       <label className="check-hit">
                         <input
                           type="checkbox"
@@ -476,9 +477,10 @@ export default function AlertsPage() {
                           checked={checked.has(a.id)}
                           onChange={() => toggle(a.id)}
                         />
+                        <span>{t('common.select')}</span>
                       </label>
                     </td>
-                    <td>
+                    <td data-label={t('alerts.col.severity')}>
                       <Chip tone={a.severity.toLowerCase()}>{labelFromMap(SEVERITY_KEYS, a.severity, t)}</Chip>
                       {detailBusy === a.id && (
                         <div className="muted meta-copy">
@@ -491,8 +493,9 @@ export default function AlertsPage() {
                         </div>
                       )}
                     </td>
-                    <td className="col-lo">{categoryLabel(a.category, t)}</td>
+                    <td data-label={t('alerts.col.category')}>{categoryLabel(a.category, t)}</td>
                     <td
+                      data-label={t('alerts.col.snippet')}
                       className="truncate"
                       title={a.snippetTombstoned ? undefined : (a.snippet ?? undefined)}
                     >
@@ -505,12 +508,12 @@ export default function AlertsPage() {
                         <Chip tone="high" label={t('alerts.escalated')}>!</Chip>
                       )}
                     </td>
-                    <td>
+                    <td data-label={t('alerts.col.status')}>
                       <Chip tone={`status-${a.status.toLowerCase()}`}>
                         {t(statusKey(a.status))}
                       </Chip>
                     </td>
-                    <td className="col-lo">{fmtTime(a.createdAt)}</td>
+                    <td data-label={t('alerts.col.created')}>{fmtTime(a.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>
