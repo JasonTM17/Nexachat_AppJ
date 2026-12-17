@@ -268,17 +268,22 @@ export function createEditor({
     els.safetyHint.hidden = !warning;
   }
 
+  const nativeSizing = win?.CSS?.supports?.('field-sizing', 'content');
+
   function resizeComposer() {
     updateSafety();
     const input = els.messageInput;
-    if (!input?.style || typeof input.scrollHeight !== 'number') return;
+    // Native sizing also follows wrap changes after zoom or viewport resize.
+    if (!input?.style || nativeSizing) return;
+    if (typeof input.scrollHeight !== 'number') return;
     if (!input.value) {
       if (input.style.height !== '') input.style.height = '';
       return;
     }
     const prevHeight = input.style.height;
     input.style.height = 'auto';
-    const nextHeight = `${Math.min(120, Math.max(44, input.scrollHeight))}px`;
+    const border = (input.offsetHeight || 0) - (input.clientHeight || 0);
+    const nextHeight = `${Math.min(120, Math.max(44, input.scrollHeight + border))}px`;
     if (prevHeight !== nextHeight) {
       input.style.height = nextHeight;
     } else {
@@ -335,6 +340,21 @@ export function createEditor({
     }).observe(pane);
   }
 
+  // Older engines need a new measurement when an existing draft wraps differently.
+  // Ignore changes to our own height so the observer cannot feed itself.
+  if (!nativeSizing && els.messageInput && win?.ResizeObserver && win.getComputedStyle) {
+    const input = els.messageInput;
+    let lastWidth;
+    let lastLine;
+    new win.ResizeObserver(() => {
+      const width = input.clientWidth;
+      const line = win.getComputedStyle(input).lineHeight;
+      if (width === lastWidth && line === lastLine) return;
+      lastWidth = width;
+      lastLine = line;
+      if (width && input.value) resizeComposer();
+    }).observe(input);
+  }
   els.messageInput?.addEventListener('input', handleComposerInput);
   els.messageInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {

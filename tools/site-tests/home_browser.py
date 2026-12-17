@@ -1,5 +1,6 @@
 """Social home at desktop and narrow widths, isolated fixture and real browser."""
 import argparse
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -77,6 +78,19 @@ def check(browser, width, theme, lang, scale, output):
     if output:
         page.screenshot(path=output / f"home-{width}-{theme}-{scale}.png")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if width <= 860:
+        tabs = loc("#header-nav-tabs button:visible")
+        expect(tabs).to_have_count(5)
+        for tab in tabs.all():
+            expect(tab).to_have_accessible_name(re.compile(r"\S"))
+            box = tab.bounding_box()
+            assert box["width"] >= 44 and box["height"] >= 44, box
+            assert tab.evaluate("""button => [...button.querySelectorAll('.header-nav-label')]
+                .every(label => !label.offsetWidth || label.offsetWidth === 1 ||
+                    (label.scrollWidth <= button.clientWidth && label.offsetHeight <
+                     1.6 * parseFloat(getComputedStyle(label).fontSize)))"""), tab.inner_text()
+        top = lambda: loc("#workspace-stream").bounding_box()["y"] + page.evaluate("scrollY")
+        anchor = top()
     if width >= 1024:
         feed = loc("#feed-panel").bounding_box()
         assert rail.bounding_box()["x"] >= feed["x"] + feed["width"] - 1
@@ -113,12 +127,16 @@ def check(browser, width, theme, lang, scale, output):
     expect(people.first).to_contain_text("Đăng Khoa")
     search.fill("nobody")
     expect(people).to_have_count(0)
+    if width <= 860:
+        assert abs(top() - anchor) < 1, (top(), anchor)
     search.clear()
     foreground(page, False)
     expect(people).to_have_count(0)
     fixture.failed = True
     foreground(page, True)
     expect(loc("#home-retry")).to_be_visible()
+    if width <= 860:
+        assert abs(top() - anchor) < 1, (top(), anchor)
     fixture.failed = False
     loc("#home-retry").click()
     expect(people).to_have_count(7)
@@ -160,6 +178,7 @@ if __name__ == "__main__":
     with sync_playwright() as engine:
         chrome = engine.chromium.launch(channel=args.channel)
         for case in [(1440, "dark", "vi", 100), (1280, "light", "en", 100),
-                     (1024, "light", "vi", 100), (390, "dark", "vi", 100), (320, "light", "en", 150)]:
+                     (1024, "light", "vi", 100), (390, "dark", "vi", 100), (320, "light", "en", 150),
+                     (320, "dark", "vi", 200), (390, "light", "en", 200)]:
             check(chrome, *case, args.output)
         chrome.close()

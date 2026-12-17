@@ -24,6 +24,15 @@ public final class ChatToolbarLargeTypeLayoutContractTest {
     private static final String APP = "http://schemas.android.com/apk/res-auto";
 
     @Test
+    public void languagePickerRowsCanWrapWithoutLosingTheTouchTarget() throws Exception {
+        Element row = parse("src/main/res/layout/item_chat_language.xml").getDocumentElement();
+        assertEquals("wrap_content", row.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("@dimen/min_touch_target", row.getAttributeNS(ANDROID, "minHeight"));
+        assertFalse(row.hasAttributeNS(ANDROID, "maxLines"));
+        assertFalse(row.hasAttributeNS(ANDROID, "singleLine"));
+    }
+
+    @Test
     public void chatToolbarGrowsWithWrappedPresenceAndKeepsTouchTargets() throws Exception {
         for (String directory : new String[]{"layout", "layout-land"}) {
             Document doc = parse("src/main/res/" + directory + "/fragment_chat.xml");

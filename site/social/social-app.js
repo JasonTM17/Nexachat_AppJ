@@ -7,27 +7,14 @@ import { authRetryAfterSeconds, initSocialAuth } from './social-auth.js';
 import { initSocialAccount } from './social-account.js';
 import { initSocialChat } from './social-chat.js';
 import { officialDownloadUrl, resolveUpdateNotice, snoozeUpdateNotice } from './social-update.js';
-import {
-  ALLOWED_IMAGE_MIME_TYPES,
-  ALLOWED_VIDEO_MIME_TYPES,
-  canonicalImageRequestPath,
-  canonicalVideoRequestPath,
-  imageUuid,
-  isMediaId,
-  safeAvatarFilePath,
-  videoUuid,
-} from './social-media.js';
+import { createFeedMedia, displayName, postImageList, avatarPaletteIndex } from './feed/media.js';
+import { createComments } from './feed/comments.js';
+import { createPostReactions } from './feed/reactions.js';
+import { createComposer } from './feed/composer.js';
+import { createActivity } from './feed/activity.js';
 
-const HEART = '❤️';
-const REACTION_TONE = Object.freeze({
-  '👍': 'like',
-  [HEART]: 'love',
-  '😂': 'haha',
-  '😮': 'wow',
-  '😢': 'sad',
-  '🙏': 'thanks',
-});
-const MAX_FEED_IMAGES = 10;
+export { avatarPaletteIndex };
+
 const THEME_KEY = 'social.theme';
 const LANGUAGE_KEY = 'social.language';
 const SITE_LANGUAGE_KEY = 'nexachat-lang';
@@ -94,7 +81,7 @@ const TEXT = {
     loading: 'Đang tải…',
     empty: 'Chưa có bài viết nào. Hãy là người đầu tiên chia sẻ.',
     noSearchResults: 'Không tìm thấy bài viết phù hợp.',
-    searchPlaceholder: 'Tìm bài viết theo từ khóa…',
+    searchPlaceholder: 'Tìm bài viết',
     searchAria: 'Tìm kiếm bài viết',
     clearSearch: 'Xóa tìm kiếm',
     authorFilterLabel: 'Đang lọc theo: {name}',
@@ -315,7 +302,7 @@ const TEXT = {
     loading: 'Loading…',
     empty: 'No posts yet. Be the first to share.',
     noSearchResults: 'No matching posts found.',
-    searchPlaceholder: 'Search posts by keyword…',
+    searchPlaceholder: 'Search posts',
     searchAria: 'Search posts',
     clearSearch: 'Clear search',
     authorFilterLabel: 'Filtering by: {name}',
@@ -402,7 +389,7 @@ const TEXT = {
     themeDark: 'Dark',
     themeLight: 'Light',
     navFeed: 'Feed',
-    navMessages: 'Messages',
+    navMessages: 'Chats',
     navShorts: 'Short videos',
     navFriends: 'Friends', navProfile: 'Profile', navClips: 'Clips',
     filterAll: 'All',
@@ -477,10 +464,6 @@ const TEXT = {
   },
 };
 
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
-const ACCEPTED_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4']);
-
 let client = null;
 let notesPanel = null;
 let shortVideos = null;
@@ -503,42 +486,27 @@ let searchDebounceTimer = null;
 let authorFilter = null;
 let focusedPostId = null;
 let pendingHashPostId = null;
-let commentsState = new Map();
-let commentCountSequence = 0;
-let commentDrafts = new Map();
+let media;
+let composer;
+let activity;
+let comments;
+let reactions;
+
 let cardStatuses = new Map();
-let commentFormStatuses = new Map();
 let editingPosts = new Map();
-let editingComments = new Map();
 let openMoreMenus = new Set();
 let feedMediaFilter = 'all';
-let lightboxReturnFocus = null;
-let activityAvailable = null;
-let activityUnreadCount = 0;
-let activityItems = [];
-let activityRequestSeq = 0;
+
 let activityTimer = null;
-let imageCache = new Map();
-const pendingImages = new Map();
-let imageObserver = null;
-let videoCache = new Map();
-let avatarCache = new Map();
-let selectedFile = null;
-let selectedPreviewUrl = null;
-let pendingUpload = null;
+
 let reportTarget = null;
 let reportReturnFocus = null;
 let authorDialogReturnFocus = null;
 let authorDialogProfile = null;
 let authorDialogSeq = 0;
-let reactionPeople = null;
-// Feed cards, double-tapped photos and the short-video viewer write the same per-post choice.
-const reactionWrites = new Map();
-const reactionsDuringRefresh = new Map();
+
 let uiEpoch = 0;
-// Image-click timers that are still waiting out their 150ms lightbox delay.
-// They are tracked globally so a sign-in/out (clearSocialState) can cancel them.
-const pendingImageClickTimers = new Set();
+
 // Runtime feature state. 'loading' is the boot value: every interactive
 // panel stays hidden until the public config proves the surface enabled —
 // an unreachable or malformed config fails closed to 'unavailable'.
@@ -548,7 +516,7 @@ let updateNotice = null;
 let configRequest = 0;
 let initialRestoreAttempted = false;
 let lastBootstrapVisualSignature = null;
-let postDraft = null;
+
 let env = {};
 
 function $(id) {
@@ -587,22 +555,6 @@ function setCardStatus(postId, key, info = false) {
   }
   const card = findCardForPost(postId);
   const statusEl = card && card.querySelector('.post-card-status');
-  if (statusEl) {
-    setStatus(statusEl, key, Boolean(info));
-  }
-}
-
-function setCommentFormStatus(postId, key, info = false) {
-  if (!postId) {
-    return;
-  }
-  if (key) {
-    commentFormStatuses.set(postId, { key, info: Boolean(info) });
-  } else {
-    commentFormStatuses.delete(postId);
-  }
-  const card = findCardForPost(postId);
-  const statusEl = card && card.querySelector('.comment-form-status');
   if (statusEl) {
     setStatus(statusEl, key, Boolean(info));
   }
@@ -676,179 +628,12 @@ function focusEditReturnTarget(article) {
   }
 }
 
-function openMediaLightbox(imageSrc, caption, triggerEl) {
-  if (!els.mediaLightbox || !els.mediaLightboxImg || !imageSrc) return;
-  lightboxReturnFocus = triggerEl || env.document?.activeElement || null;
-  els.mediaLightboxImg.src = imageSrc;
-  els.mediaLightboxImg.alt = caption || t('imageAlt');
-  if (els.mediaLightboxCaption) {
-    els.mediaLightboxCaption.textContent = caption || '';
-    els.mediaLightboxCaption.hidden = !caption;
-  }
-  if (typeof els.mediaLightbox.showModal === 'function') {
-    if (!els.mediaLightbox.open) els.mediaLightbox.showModal();
-  } else {
-    els.mediaLightbox.open = true;
-    els.mediaLightbox.setAttribute('open', '');
-  }
-  els.mediaLightboxClose?.focus?.();
-}
-
-function closeMediaLightbox() {
-  if (!els.mediaLightbox) return;
-  if (els.mediaLightbox.open || els.mediaLightbox.hasAttribute('open')) {
-    if (typeof els.mediaLightbox.close === 'function') {
-      els.mediaLightbox.close();
-    } else {
-      els.mediaLightbox.open = false;
-      els.mediaLightbox.removeAttribute('open');
-    }
-  }
-  if (els.mediaLightboxImg) els.mediaLightboxImg.removeAttribute('src');
-  if (lightboxReturnFocus && lightboxReturnFocus.isConnected) {
-    lightboxReturnFocus.focus?.();
-  }
-  lightboxReturnFocus = null;
-}
-
-function triggerHeartBurst(container) {
-  if (!container || typeof env.document?.createElement !== 'function') return;
-  const existing = container.querySelector('.post-heart-burst');
-  if (existing) existing.remove();
-  const burst = el('span', 'post-heart-burst', '❤️');
-  burst.setAttribute('aria-hidden', 'true');
-  container.append(burst);
-  setTimeout(() => {
-    if (burst.isConnected) burst.remove();
-  }, 650);
-}
-
-function formatRelativeActivityTime(iso) {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.valueOf())) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - date.valueOf()) / 1000));
-  if (diffSec < 60) return t('justNow');
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return t('minutesAgo', { count: diffMin });
-  const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return t('hoursAgo', { count: diffHour });
-  return t('daysAgo', { count: Math.floor(diffHour / 24) });
-}
-
-function renderActivityChrome() {
-  const visible = Boolean(account && surfaceState === 'enabled' && activityAvailable === true);
-  if (els.activityDisclosure) {
-    els.activityDisclosure.hidden = !visible;
-    if (!visible) els.activityDisclosure.open = false;
-  }
-  if (els.activityUnreadBadge) {
-    const count = Math.max(0, Number(activityUnreadCount || 0));
-    els.activityUnreadBadge.textContent = count > 99 ? '99+' : String(count);
-    els.activityUnreadBadge.hidden = count === 0;
-  }
-  if (els.activityMarkRead) {
-    els.activityMarkRead.hidden = !activityItems.some((item) => item && !item.read);
-  }
-  if (!els.activityList) return;
-  els.activityList.replaceChildren();
-  if (!activityItems.length) return;
-  for (const item of activityItems) {
-    const row = el('button', `activity-item${item.read ? '' : ' is-unread'}`);
-    row.type = 'button';
-    row.append(createAvatarNode({ displayName: item.actorName, avatarUrl: item.actorAvatarUrl }, 'avatar-sm'));
-    const body = el('div', 'activity-item-body');
-    const name = item.actorName || 'NexaChat';
-    const textKey = item.kind === 'FRIEND_REQUEST' ? 'activityFriendRequest'
-      : item.kind === 'FRIEND_ACCEPTED' ? 'activityFriendAccepted'
-      : item.kind === 'POST_COMMENT' ? 'activityCommented'
-      : item.kind === 'NOTE_REPLY' ? 'activityRepliedNote'
-        : item.kind === 'CONTACT_ADDED' ? 'activityAddedContact'
-          : 'activityReacted';
-    body.append(el('span', 'activity-item-text', t(textKey, { name })));
-    if (item.snippet) {
-      body.append(el('span', 'activity-item-snippet', item.snippet));
-    }
-    const meta = formatRelativeActivityTime(item.createdAt);
-    if (meta) body.append(el('span', 'activity-item-time', meta));
-    row.append(body);
-    row.addEventListener('click', () => {
-      if (els.activityDisclosure) els.activityDisclosure.open = false;
-      if (!item.read && item.id && typeof client.markActivityRead === 'function') {
-        item.read = true;
-        activityUnreadCount = Math.max(0, activityUnreadCount - 1);
-        renderActivityChrome();
-        void client.markActivityRead([item.id]).catch(() => {});
-      }
-      if (item.targetId && (item.kind === 'POST_REACTION' || item.kind === 'POST_COMMENT')) {
-        void openShortVideoPost(item.targetId);
-      } else if (item.kind === 'FRIEND_REQUEST' || item.kind === 'FRIEND_ACCEPTED') {
-        socialChat?.openFriends(item.kind === 'FRIEND_REQUEST' ? 'incoming' : 'friends', item.actorId);
-      } else if (item.actorId) {
-        void openAuthorProfile(item.actorId, name, els.activityTrigger);
-      }
-    });
-    els.activityList.append(row);
-  }
-}
-
 function checkNotifications() {
   void home?.refresh();
   // Refresh relative times locally, including after a background tab resumes.
   if (!env.document.hidden && activeWorkspaceView === 'chat') socialChat?.refreshTimes?.();
-  if (!env.document.hidden && !els.activityDisclosure?.open && activityAvailable !== false) {
-    void refreshActivitySummary();
-  }
-}
+  if (!env.document.hidden) activity.poll();
 
-async function refreshActivitySummary() {
-  if (!account || surfaceState !== 'enabled' || typeof client?.getActivityUnreadCount !== 'function') {
-    return;
-  }
-  const epoch = uiEpoch;
-  const seq = ++activityRequestSeq;
-  try {
-    const res = await client.getActivityUnreadCount();
-    if (epoch !== uiEpoch || seq !== activityRequestSeq || !account) return;
-    activityAvailable = true;
-    activityUnreadCount = Number(res?.count || 0);
-    renderActivityChrome();
-  } catch (error) {
-    if (epoch !== uiEpoch || seq !== activityRequestSeq) return;
-    if (error?.status === 404 || error?.status === 403 || error?.status === 501) {
-      activityAvailable = false;
-      renderActivityChrome();
-    }
-  }
-}
-
-async function loadActivityList() {
-  if (!account || typeof client?.listActivity !== 'function') return;
-  const epoch = uiEpoch;
-  const seq = ++activityRequestSeq;
-  setStatus(els.activityStatus, 'loading', true);
-  try {
-    const page = await client.listActivity({ limit: 20 });
-    if (epoch !== uiEpoch || seq !== activityRequestSeq || !account) return;
-    activityAvailable = true;
-    activityItems = Array.isArray(page?.items) ? page.items : [];
-    if (page?.unreadCount !== undefined) {
-      activityUnreadCount = Number(page.unreadCount || 0);
-    }
-    setStatus(els.activityStatus, activityItems.length ? '' : 'activityEmpty', !activityItems.length);
-    renderActivityChrome();
-  } catch (error) {
-    if (epoch !== uiEpoch || seq !== activityRequestSeq) return;
-    if (error instanceof SocialSessionError) {
-      expireSession();
-      return;
-    }
-    if (error?.status === 404 || error?.status === 403 || error?.status === 501) {
-      activityAvailable = false;
-      renderActivityChrome();
-      return;
-    }
-    setStatus(els.activityStatus, 'activityError');
-  }
 }
 
 function applyWorkspaceViewChrome() {
@@ -925,7 +710,7 @@ function applySurfaceState() {
     if (!loading) clearLoginPassword();
     if (surfaceState === 'disabled') {
       editingPosts.clear();
-      editingComments.clear();
+      comments.cancelEdits();
     }
     setStatus(els.unavailableBody, surfaceState === 'disabled' ? 'socialDisabled'
       : surfaceState === 'unavailable' ? 'configUnavailable' : '');
@@ -1213,21 +998,19 @@ function applyLanguage() {
     els.mediaLightboxClose.setAttribute('aria-label', t('closeModal'));
   }
   updateThemeToggleUi();
-  updatePostCounter();
+  composer.updatePostCounter();
   updateReportDetailsCounter();
   renderAuthorFilterChip();
   if (account) {
     els.sessionUser.textContent = t('signedInAs', { name: displayName(account) });
   }
-  if (reactionPeople) {
-    els.peopleTitle.textContent = t('reactionPeople', { emoji: reactionPeople.emoji });
-    els.peopleMore.textContent = t(els.peopleStatus.dataset.statusKey === 'reactionPeopleError' ? 'retry' : 'loadMore');
-  }
+  reactions.translate();
+
   if (els.feedMediaFilters) {
     els.feedMediaFilters.setAttribute('aria-label', t('filterGroupLabel'));
     setMediaFilter(feedMediaFilter);
   }
-  renderActivityChrome();
+  activity.render();
   renderAnnouncement();
   renderUpdateNotice();
   reconcileFeed();
@@ -1284,664 +1067,19 @@ function actionButton(text, className = '') {
   return node;
 }
 
-function displayName(userOrAuthor) {
-  return (userOrAuthor && userOrAuthor.displayName) || 'NexaChat';
-}
-
-function initials(name) {
-  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
-  if (!words.length) {
-    return '?';
-  }
-  return (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
-}
-
-/**
- * Exact JS port of Android AvatarPalette.avatarPaletteIndex(name) (0..7).
- */
-export function avatarPaletteIndex(name) {
-  const trimmed = String(name || '').trim();
-  if (!trimmed) {
-    return 0;
-  }
-  const normalized = trimmed.toLowerCase();
-  let hash = 0;
-  for (let i = 0; i < normalized.length; i += 1) {
-    hash = (Math.imul(hash, 31) + normalized.charCodeAt(i)) | 0;
-  }
-  return (hash & 0x7fffffff) % 8;
-}
-
-function syncAvatarNode(trigger, author, sizeClass = '') {
-  if (!trigger) {
-    return;
-  }
-  const existing = trigger.querySelector('.avatar-initial');
-  const nextUrl = safeAvatarFilePath(author && author.avatarUrl) || '';
-  const nextName = displayName(author);
-  if (existing && (existing.dataset.avatarUrl || '') === nextUrl && (existing.dataset.avatarName || '') === nextName) {
-    if (!nextUrl || existing.querySelector('img.avatar-img')) {
-      return;
-    }
-    const cached = avatarCache.get(nextUrl);
-    if (cached && cached.promise && !cached.objectUrl) {
-      return;
-    }
-    void loadAvatarIntoNode(nextUrl, existing);
-    return;
-  }
-  const replacement = createAvatarNode(author, sizeClass);
-  if (existing && existing.parentElement) {
-    existing.parentElement.insertBefore(replacement, existing);
-    existing.remove();
-  } else {
-    trigger.insertBefore(replacement, trigger.firstElementChild);
-  }
-}
-
-function createAvatarNode(userOrAuthor, sizeClass = '') {
-  const name = displayName(userOrAuthor);
-  const tone = avatarPaletteIndex(name);
-  const node = el('span', `avatar-initial avatar-tone-${tone} ${sizeClass}`.trim(), initials(name));
-  node.setAttribute('aria-hidden', 'true');
-  node.dataset.avatarName = name;
-  const safePath = safeAvatarFilePath(userOrAuthor && userOrAuthor.avatarUrl);
-  if (safePath) {
-    node.dataset.avatarUrl = safePath;
-    void loadAvatarIntoNode(safePath, node);
-  }
-  return node;
-}
-
-async function loadAvatarIntoNode(filePath, container) {
-  const epoch = uiEpoch;
-  if (!client || typeof client.requestFile !== 'function') {
-    return;
-  }
-  const entry = avatarCache.get(filePath);
-  try {
-    let objectUrl = entry && entry.objectUrl;
-    let awaited = false;
-    if (!objectUrl) {
-      awaited = true;
-      if (entry && entry.promise) {
-        objectUrl = await entry.promise;
-      } else {
-        const nextEntry = { promise: null, objectUrl: null };
-        nextEntry.promise = client.requestFile(filePath)
-          .then((blob) => {
-            if (!blob || !ALLOWED_IMAGE_MIME_TYPES.has(blob.type)) {
-              throw new Error('unsupported avatar type');
-            }
-            if (avatarCache.get(filePath) !== nextEntry) {
-              throw new Error('stale avatar request');
-            }
-            nextEntry.objectUrl = env.URL.createObjectURL(blob);
-            return nextEntry.objectUrl;
-          })
-          .catch((error) => {
-            if (avatarCache.get(filePath) === nextEntry) {
-              avatarCache.delete(filePath);
-            }
-            throw error;
-          });
-        avatarCache.set(filePath, nextEntry);
-        objectUrl = await nextEntry.promise;
-      }
-    }
-    if (epoch !== uiEpoch || (awaited && !container.isConnected) || container.dataset.avatarUrl !== filePath || !objectUrl) {
-      return;
-    }
-    const existingImg = container.querySelector('img.avatar-img');
-    if (existingImg) {
-      if (existingImg.src === objectUrl) {
-        return;
-      }
-      existingImg.remove();
-    }
-    const img = el('img', 'avatar-img');
-    img.src = objectUrl;
-    img.alt = '';
-    img.addEventListener('error', () => {
-      img.remove();
-    });
-    container.append(img);
-  } catch (error) {
-    if (error instanceof SocialSessionError && epoch === uiEpoch) {
-      expireSession();
-    }
-    // Keep initials fallback silently on missing/unproxied/failed avatars.
-  }
-}
-
-function revokeAllObjectUrls() {
-  resetImageObserver();
-  for (const cache of [imageCache, videoCache, avatarCache]) {
-    for (const entry of cache.values()) {
-      if (entry.objectUrl) {
-        env.URL.revokeObjectURL(entry.objectUrl);
-      }
-    }
-  }
-  imageCache = new Map();
-  videoCache = new Map();
-  avatarCache = new Map();
-}
-
-// The server sends `images` for 2+ photo posts and keeps `image` as the
-// primary still for older payloads/clients. Only a 2+ list is rendered as a
-// gallery; a lone still always takes the existing single-image path.
-function postImageList(post) {
-  if (!post) return [];
-  const carousel = Array.isArray(post.images) ? post.images : [];
-  const validCarousel = carousel
-    .filter((image) => image && typeof image.url === 'string' && imageUuid(image.url))
-    .slice(0, MAX_FEED_IMAGES);
-  if (validCarousel.length > 1) return validCarousel;
-  if (post.image && typeof post.image.url === 'string' && imageUuid(post.image.url)) {
-    return [post.image];
-  }
-  return validCarousel;
-}
-
-function postImageSignature(images) {
-  return images.map((image) => image.url).join(' ');
-}
-
+// The app knows which surfaces are still visible. The media controller
+// manages the authenticated resources they need and revokes all others.
 function pruneMedia() {
-  const wantedImages = new Set();
+  const avatarPaths = [
+    account?.avatarUrl, authorDialogProfile?.avatarUrl,
+    ...reactions.avatarPaths(), ...(socialChat?.getActiveAvatarPaths?.() || []),
+  ];
+  for (const friend of home?.people() || []) avatarPaths.push(friend.avatarUrl);
   for (const post of posts) {
-    for (const image of postImageList(post)) {
-      const id = imageUuid(image.url);
-      if (id) wantedImages.add(id);
-    }
+    avatarPaths.push(post.author?.avatarUrl);
+    for (const path of comments.avatarPaths(post.id)) avatarPaths.push(path);
   }
-  for (const [id, entry] of imageCache) {
-    if (!wantedImages.has(id)) {
-      if (entry.objectUrl) {
-        env.URL.revokeObjectURL(entry.objectUrl);
-      }
-      imageCache.delete(id);
-    }
-  }
-  const wantedVideos = new Set(posts.map((post) => videoUuid(post.video && post.video.url)).filter(Boolean));
-  for (const [id, entry] of videoCache) {
-    if (!wantedVideos.has(id)) {
-      if (entry.objectUrl) {
-        env.URL.revokeObjectURL(entry.objectUrl);
-      }
-      videoCache.delete(id);
-    }
-  }
-  const wantedAvatars = new Set();
-  const accountAvatar = safeAvatarFilePath(account && account.avatarUrl);
-  if (accountAvatar) {
-    wantedAvatars.add(accountAvatar);
-  }
-  for (const post of posts) {
-    const pAvatar = safeAvatarFilePath(post.author && post.author.avatarUrl);
-    if (pAvatar) {
-      wantedAvatars.add(pAvatar);
-    }
-    const cState = commentsState.get(post.id);
-    if (cState && Array.isArray(cState.items)) {
-      for (const comment of cState.items) {
-        const cAvatar = safeAvatarFilePath(comment.author && comment.author.avatarUrl);
-        if (cAvatar) {
-          wantedAvatars.add(cAvatar);
-        }
-      }
-    }
-  }
-  for (const path of reactionPeople?.avatars || []) wantedAvatars.add(path);
-  const dialogAvatar = safeAvatarFilePath(authorDialogProfile && authorDialogProfile.avatarUrl);
-  if (dialogAvatar) {
-    wantedAvatars.add(dialogAvatar);
-  }
-  for (const friend of home?.people() || []) {
-    const path = safeAvatarFilePath(friend.avatarUrl);
-    if (path) wantedAvatars.add(path);
-  }
-  for (const chatAvatar of socialChat?.getActiveAvatarPaths?.() || []) {
-    const safe = safeAvatarFilePath(chatAvatar);
-    if (safe) {
-      wantedAvatars.add(safe);
-    }
-  }
-  for (const [path, entry] of avatarCache) {
-    if (!wantedAvatars.has(path)) {
-      if (entry.objectUrl) {
-        env.URL.revokeObjectURL(entry.objectUrl);
-      }
-      avatarCache.delete(path);
-    }
-  }
-}
-
-function resetImageObserver() {
-  imageObserver?.disconnect();
-  imageObserver = null;
-  pendingImages.clear();
-}
-
-function cancelPendingImage(container) {
-  if (pendingImages.delete(container)) {
-    imageObserver.unobserve(container);
-  }
-  for (const target of [...pendingImages.keys()]) {
-    if (container !== target && container.contains?.(target)) {
-      pendingImages.delete(target);
-      imageObserver?.unobserve(target);
-    }
-  }
-}
-
-function queueImage(container, load) {
-  if (typeof load !== 'function') {
-    return;
-  }
-  const Observer = env.window?.IntersectionObserver;
-  if (typeof Observer !== 'function') {
-    load();
-    return;
-  }
-  // Native image lazy loading starts after the authenticated blob request.
-  if (!imageObserver) {
-    imageObserver = new Observer((entries, observer) => {
-      if (observer !== imageObserver) return;
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        const pending = pendingImages.get(entry.target);
-        cancelPendingImage(entry.target);
-        if (pending && entry.target.isConnected) {
-          pending();
-        }
-      }
-    }, { rootMargin: '320px 0px' });
-  }
-  pendingImages.set(container, load);
-  imageObserver.observe(container);
-}
-
-async function loadImageObjectUrl(image) {
-  const id = imageUuid(image && image.url);
-  if (!id) {
-    throw new Error('invalid image url');
-  }
-  const cached = imageCache.get(id);
-  if (cached && cached.objectUrl) {
-    return cached.objectUrl;
-  }
-  const promise = cached && cached.promise;
-  if (promise) {
-    return promise;
-  }
-  const entry = { promise: null, objectUrl: null };
-  entry.promise = client.request(canonicalImageRequestPath(image.url), { asBlob: true })
-    .then((blob) => {
-      if (!ALLOWED_IMAGE_MIME_TYPES.has(blob.type)) {
-        throw new Error('unsupported image type');
-      }
-      if (imageCache.get(id) !== entry) {
-        throw new Error('stale image request');
-      }
-      entry.objectUrl = env.URL.createObjectURL(blob);
-      return entry.objectUrl;
-    })
-    .catch((error) => {
-      if (imageCache.get(id) === entry) {
-        imageCache.delete(id);
-      }
-      throw error;
-    });
-  imageCache.set(id, entry);
-  return entry.promise;
-}
-
-function bindPostImageTrigger(trigger, post, objectUrl, burstContainer) {
-  let clickTimer = null;
-  trigger.addEventListener('click', () => {
-    if (clickTimer) return;
-    const clickEpoch = uiEpoch;
-    const timerId = setTimeout(() => {
-      clickTimer = null;
-      pendingImageClickTimers.delete(timerId);
-      if (clickEpoch !== uiEpoch || !account || !trigger.isConnected) return;
-      openMediaLightbox(objectUrl, post.body || '', trigger);
-    }, 150);
-    clickTimer = timerId;
-    pendingImageClickTimers.add(timerId);
-  });
-  trigger.addEventListener('dblclick', (event) => {
-    event.preventDefault();
-    if (clickTimer) {
-      clearTimeout(clickTimer);
-      pendingImageClickTimers.delete(clickTimer);
-      clickTimer = null;
-    }
-    const card = burstContainer && burstContainer.closest ? burstContainer.closest('.post-card') : null;
-    const curPost = (card && card._post) || post;
-    if (reactionWrites.has(curPost.id)) return;
-    triggerHeartBurst(burstContainer);
-    const heart = heartSummary(curPost);
-    if (!heart || !heart.mine) {
-      void toggleReaction(curPost, HEART);
-    }
-  });
-}
-
-async function loadImage(post, container, media = post.image) {
-  const epoch = uiEpoch;
-  const mediaUrl = media && media.url;
-  const id = imageUuid(mediaUrl);
-  if (!id) {
-    container.dataset.imageError = '1';
-    container.textContent = t('imageUnavailable');
-    return;
-  }
-  container.dataset.imageError = '';
-  try {
-    const objectUrl = await loadImageObjectUrl(media);
-    if (epoch !== uiEpoch || !container.isConnected || container.dataset.mediaUrl !== mediaUrl
-        || !posts.some((item) => item.id === post.id) || imageCache.get(id)?.objectUrl !== objectUrl) {
-      return;
-    }
-    container.dataset.imageError = '';
-    container.textContent = '';
-    const trigger = el('button', 'post-image-trigger');
-    trigger.type = 'button';
-    trigger.setAttribute('aria-label', t('expandImage'));
-    const image = el('img', 'post-image');
-    image.src = objectUrl;
-    image.alt = t('imageAlt');
-    image.loading = 'lazy';
-    if (media && media.width) {
-      image.width = media.width;
-    }
-    if (media && media.height) {
-      image.height = media.height;
-    }
-    const expandBadge = el('span', 'post-image-expand');
-    expandBadge.setAttribute('aria-hidden', 'true');
-    const expandIcon = createSvgIcon('M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z', 'post-expand-icon');
-    if (expandIcon) expandBadge.append(expandIcon);
-    bindPostImageTrigger(trigger, post, objectUrl, container);
-    trigger.append(image);
-    container.append(trigger);
-    if (expandIcon) container.append(expandBadge);
-  } catch (error) {
-    if (error instanceof SocialSessionError) {
-      if (epoch === uiEpoch) {
-        expireSession();
-      }
-      return;
-    }
-    if (epoch === uiEpoch && container.isConnected && container.dataset.mediaUrl === mediaUrl) {
-      container.dataset.imageError = '1';
-      container.style.aspectRatio = '';
-      container.textContent = t('imageUnavailable');
-    }
-  }
-}
-
-function fillImageSetTile(post, imageWrap, tile, image, index, count, objectUrl) {
-  const label = t('photoAlt', { index: index + 1, count });
-  tile.disabled = false;
-  tile.classList.remove('is-loading');
-  tile.classList.add('is-loaded');
-  tile.removeAttribute('aria-busy');
-  tile.dataset.imageError = '';
-  const img = el('img', 'post-image');
-  img.src = objectUrl;
-  img.alt = label;
-  img.loading = 'lazy';
-  if (Number.isInteger(image.width) && image.width > 0) {
-    img.width = image.width;
-  }
-  if (Number.isInteger(image.height) && image.height > 0) {
-    img.height = image.height;
-  }
-  bindPostImageTrigger(tile, post, objectUrl, imageWrap);
-  tile.replaceChildren(img);
-  tile.setAttribute('aria-label', t('viewPhoto', { index: index + 1, count }));
-  tile.setAttribute('aria-haspopup', 'dialog');
-}
-
-function failImageSetTile(tile, index, count) {
-  const label = t('photoAlt', { index: index + 1, count });
-  tile.disabled = true;
-  tile.classList.remove('is-loading');
-  tile.classList.add('is-error');
-  tile.removeAttribute('aria-busy');
-  tile.dataset.imageError = '1';
-  tile.textContent = t('imageUnavailable');
-  tile.setAttribute('aria-label', `${label}, ${t('imageUnavailable')}`);
-}
-
-async function loadImageSetTile(post, imageWrap, tile, image, index, count, signature) {
-  const epoch = uiEpoch;
-  const id = imageUuid(image && image.url);
-  const mediaUrl = image && image.url;
-  if (!id) {
-    failImageSetTile(tile, index, count);
-    return;
-  }
-  try {
-    const objectUrl = await loadImageObjectUrl(image);
-    if (epoch !== uiEpoch || !tile.isConnected || !imageWrap.isConnected
-        || imageWrap.dataset.mediaUrl !== signature || tile.dataset.mediaUrl !== mediaUrl
-        || !posts.some((item) => item.id === post.id) || imageCache.get(id)?.objectUrl !== objectUrl) {
-      return;
-    }
-    fillImageSetTile(post, imageWrap, tile, image, index, count, objectUrl);
-  } catch (error) {
-    if (error instanceof SocialSessionError) {
-      if (epoch === uiEpoch) {
-        expireSession();
-      }
-      return;
-    }
-    if (epoch === uiEpoch && tile.isConnected && imageWrap.isConnected
-        && imageWrap.dataset.mediaUrl === signature && tile.dataset.mediaUrl === mediaUrl) {
-      failImageSetTile(tile, index, count);
-    }
-  }
-}
-
-function queueImageSet(post, imageWrap, images) {
-  const signature = postImageSignature(images);
-  const grid = el('div', 'post-image-grid');
-  grid.dataset.photoCount = String(images.length);
-  grid.dataset.columns = images.length > 2 ? '3' : '2';
-  grid.setAttribute('role', 'group');
-  grid.setAttribute('aria-label', t('photoSetLabel', { count: images.length }));
-  const tiles = images.map((image, index) => {
-    const tile = el('button', 'post-image-trigger post-image-tile is-loading');
-    tile.type = 'button';
-    tile.dataset.imageIndex = String(index);
-    tile.dataset.mediaUrl = image.url;
-    tile.disabled = true;
-    tile.setAttribute('aria-busy', 'true');
-    tile.setAttribute('aria-label', t('viewPhoto', { index: index + 1, count: images.length }));
-    grid.append(tile);
-    return tile;
-  });
-  imageWrap.replaceChildren(grid);
-  tiles.forEach((tile, index) => {
-    const image = images[index];
-    queueImage(tile, () => void loadImageSetTile(post, imageWrap, tile, image, index, images.length, signature));
-  });
-}
-
-function syncImageSetLabels(imageWrap, images) {
-  const grid = imageWrap.querySelector('.post-image-grid');
-  if (!grid) {
-    if (imageWrap.dataset.imageError === '1') {
-      imageWrap.style.aspectRatio = '';
-      imageWrap.textContent = t('imageUnavailable');
-    } else if (imageWrap.textContent) {
-      imageWrap.textContent = t('loading');
-    }
-    return;
-  }
-  grid.setAttribute('aria-label', t('photoSetLabel', { count: images.length }));
-  for (const tile of Array.from(grid.children)) {
-    const index = Number(tile.dataset.imageIndex);
-    if (!Number.isInteger(index) || index < 0 || index >= images.length) continue;
-    const label = t('photoAlt', { index: index + 1, count: images.length });
-    if (tile.dataset.imageError === '1') {
-      tile.textContent = t('imageUnavailable');
-      tile.setAttribute('aria-label', `${label}, ${t('imageUnavailable')}`);
-      continue;
-    }
-    const img = tile.querySelector('img.post-image');
-    if (img) img.alt = label;
-    tile.setAttribute('aria-label', t('viewPhoto', { index: index + 1, count: images.length }));
-  }
-}
-
-function renderVideoArea(post, container) {
-  container.replaceChildren();
-  container.dataset.videoLoading = '';
-  const id = videoUuid(post.video && post.video.url);
-  const cached = id ? videoCache.get(id) : null;
-  if (cached && cached.objectUrl) {
-    appendVideoElement(container, cached.objectUrl, post);
-    return;
-  }
-  const stage = el('div', 'video-poster-card');
-  const badge = el('span', 'video-poster-badge', t('videoBadge'));
-  const playGlyph = el('span', 'video-poster-play');
-  playGlyph.setAttribute('aria-hidden', 'true');
-  const playSvg = createSvgIcon('M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z', 'video-poster-play-icon');
-  if (playSvg) playGlyph.append(playSvg);
-  const loadButton = actionButton(t('loadVideo'), 'video-load-button');
-  loadButton.type = 'button';
-  loadButton.addEventListener('click', (event) => {
-    event.stopPropagation?.();
-    void loadVideo(post, container);
-  });
-  stage.addEventListener('click', (event) => {
-    if (event.target === loadButton) return;
-    loadButton.click();
-  });
-  stage.append(badge, playGlyph, loadButton);
-  container.append(stage);
-}
-
-function appendVideoElement(container, objectUrl, post) {
-  container.dataset.videoLoading = '';
-  const video = env.document.createElement('video');
-  video.className = 'post-video';
-  video.controls = true;
-  video.playsInline = true;
-  video.preload = 'auto';
-  video.src = objectUrl;
-  video.setAttribute('aria-label', t('videoAlt'));
-  video.addEventListener('error', () => {
-    if (!container.isConnected || video.src !== objectUrl) {
-      return;
-    }
-    showVideoFailure(container, post, () => {
-      if (!container.isConnected) {
-        return;
-      }
-      const card = container.closest('.post-card');
-      const curPost = (card && card._post) || post;
-      const vidId = videoUuid(curPost.video && curPost.video.url);
-      if (vidId) {
-        const cached = videoCache.get(vidId);
-        if (cached) {
-          if (cached.objectUrl) {
-            env.URL.revokeObjectURL(cached.objectUrl);
-          }
-          videoCache.delete(vidId);
-        }
-      }
-      void loadVideo(curPost, container);
-    }, true);
-  });
-  container.replaceChildren(video);
-}
-
-function showVideoFailure(container, post, retry, playbackFailed) {
-  const hadFocus = container.contains(env.document.activeElement);
-  container.dataset.videoLoading = '';
-  container.replaceChildren();
-  const errorKey = playbackFailed ? 'videoPlaybackFailed' : 'videoUnavailable';
-  const message = el('p', 'video-error', t(errorKey));
-  message.dataset.videoErrorKey = errorKey;
-  const retryButton = el('button', 'button button-secondary video-retry-button', t('retryVideo'));
-  retryButton.type = 'button';
-  retryButton.addEventListener('click', () => retry());
-  container.append(message, retryButton);
-  if (hadFocus) {
-    retryButton.focus();
-  }
-}
-
-async function loadVideo(post, container) {
-  const epoch = uiEpoch;
-  const id = videoUuid(post.video && post.video.url);
-  if (!id) {
-    showVideoFailure(container, post, () => void loadVideo(post, container), false);
-    return;
-  }
-  container.dataset.videoLoading = '1';
-  container.textContent = t('videoLoading');
-  const cached = videoCache.get(id);
-  try {
-    let objectUrl = cached && cached.objectUrl;
-    if (!objectUrl) {
-      const promise = cached && cached.promise;
-      if (promise) {
-        objectUrl = await promise;
-      } else {
-        const entry = { promise: null, objectUrl: null };
-        entry.promise = client.request(canonicalVideoRequestPath(post.video.url), { asBlob: true })
-          .then((blob) => {
-            const mimeType = String(blob.type || '').split(';')[0].trim().toLowerCase();
-            if (!ALLOWED_VIDEO_MIME_TYPES.has(mimeType)) {
-              throw new Error('unsupported video type');
-            }
-            if (videoCache.get(id) !== entry) {
-              throw new Error('stale video request');
-            }
-            entry.objectUrl = env.URL.createObjectURL(blob);
-            return entry.objectUrl;
-          })
-          .catch((error) => {
-            if (videoCache.get(id) === entry) {
-              videoCache.delete(id);
-            }
-            throw error;
-          });
-        videoCache.set(id, entry);
-        objectUrl = await entry.promise;
-      }
-    }
-    if (!posts.some((item) => item.id === post.id) || videoCache.get(id)?.objectUrl !== objectUrl || !container.isConnected) {
-      return;
-    }
-    const hadFocus = container.contains(env.document.activeElement);
-    appendVideoElement(container, objectUrl, post);
-    if (hadFocus) {
-      const video = container.querySelector('video');
-      if (video) {
-        video.focus();
-      }
-    }
-  } catch (error) {
-    if (error instanceof SocialSessionError) {
-      if (epoch === uiEpoch) {
-        expireSession();
-      }
-      return;
-    }
-    if (epoch === uiEpoch && container.isConnected) {
-      showVideoFailure(container, post, () => void loadVideo(post, container), false);
-    }
-  }
+  media.prune(posts, avatarPaths);
 }
 
 function updateUserIdentityChrome() {
@@ -1958,10 +1096,10 @@ function updateUserIdentityChrome() {
   const name = displayName(account);
   els.sessionUser.textContent = t('signedInAs', { name });
   if (els.sessionAvatar) {
-    els.sessionAvatar.replaceChildren(createAvatarNode(account, 'avatar-sm'));
+    els.sessionAvatar.replaceChildren(media.createAvatarNode(account, 'avatar-sm'));
   }
   if (els.composerAvatar) {
-    els.composerAvatar.replaceChildren(createAvatarNode(account));
+    els.composerAvatar.replaceChildren(media.createAvatarNode(account));
   }
 }
 
@@ -1985,7 +1123,7 @@ function setSignedIn(user, options = {}) {
   setStatus(els.loginStatus, '');
   setStatus(els.feedStatus, '');
   applyLanguage();
-  void refreshActivitySummary();
+  void activity.refresh();
   activityTimer = env.window?.setInterval?.(checkNotifications, 30000);
   if (pendingHashChat?.open) {
     const convId = pendingHashChat.conversationId || null;
@@ -1997,8 +1135,8 @@ function setSignedIn(user, options = {}) {
 function clearSocialState() {
   home?.setViewer(null);
   dismissReactions(env.document);
-  reactionWrites.clear();
-  reactionsDuringRefresh.clear();
+  reactions.clear();
+
   uiEpoch += 1;
   account = null;
   activeWorkspaceView = 'feed';
@@ -2018,32 +1156,22 @@ function clearSocialState() {
   authorFilter = null;
   focusedPostId = null;
   pendingHashPostId = null;
-  commentsState = new Map();
-  commentDrafts = new Map();
+  comments.clear();
+
   cardStatuses = new Map();
-  commentFormStatuses = new Map();
   editingPosts = new Map();
-  editingComments = new Map();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
   env.window?.clearInterval?.(activityTimer);
   activityTimer = null;
-  activityAvailable = null;
-  activityUnreadCount = 0;
-  activityItems = [];
-  activityRequestSeq += 1;
-  closeMediaLightbox();
-  for (const timerId of [...pendingImageClickTimers]) {
-    clearTimeout(timerId);
-  }
-  pendingImageClickTimers.clear();
-  renderActivityChrome();
+  activity.clear();
+
   if (typeof cancelPendingConfirmDialog === 'function') {
     cancelPendingConfirmDialog();
   }
-  postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
-  revokeAllObjectUrls();
-  clearMediaSelection();
+  media.clear();
+  composer.clear();
+
   if (els.feedSearchInput) {
     els.feedSearchInput.value = '';
   }
@@ -2057,18 +1185,13 @@ function clearSocialState() {
   els.refreshButton.hidden = true;
   els.loadMoreButton.hidden = true;
   els.composerDetails.open = false;
-  els.postBody.value = '';
-  els.postBody.disabled = false;
-  els.postMedia.disabled = false;
-  els.mediaRemove.disabled = false;
-  els.postSubmit.disabled = false;
-  els.postSubmit.textContent = t('postButton');
+
   els.refreshButton.disabled = false;
   els.loadMoreButton.disabled = false;
   setStatus(els.feedStatus, '');
   setStatus(els.composerStatus, '');
   closeReport();
-  closeReactionPeople();
+
   closeAuthorDialog();
   if (els.loginIdentifier) {
     els.loginIdentifier.removeAttribute('aria-invalid');
@@ -2077,7 +1200,7 @@ function clearSocialState() {
     els.loginPassword.value = '';
     els.loginPassword.removeAttribute('aria-invalid');
   }
-  updatePostCounter();
+
   applyLanguage();
 }
 
@@ -2130,12 +1253,6 @@ async function handleCardError(error, fallbackKey, postId) {
   await handleError(error, fallbackKey, els.feedStatus);
   if (account && surfaceState === 'enabled') {
     setCardStatus(postId, els.feedStatus.dataset.statusKey || fallbackKey, els.feedStatus.classList.contains('info'));
-  }
-}
-
-function updatePostCounter() {
-  if (els.postCounter && els.postBody) {
-    els.postCounter.textContent = `${els.postBody.value.length}/1000`;
   }
 }
 
@@ -2216,8 +1333,8 @@ async function loadFeed(reset) {
   }
   const epoch = uiEpoch;
   const seq = ++feedRequestSeq;
-  reactionsDuringRefresh.clear();
-  const countSequence = ++commentCountSequence;
+  reactions.clearRefresh();
+  const countSequence = comments.nextSequence();
   feedLoading = true;
   if (reset) {
     nextCursor = null;
@@ -2243,8 +1360,8 @@ async function loadFeed(reset) {
       && (reset || !posts.some((current) => current.id === post.id))) : [];
     for (const post of items) {
       // A Feed request already in flight can predate an acknowledged mutation.
-      acceptCommentCount(post, countSequence);
-      if (reactionsDuringRefresh.has(post.id)) post.reactions = reactionsDuringRefresh.get(post.id);
+      comments.acceptCommentCount(post, countSequence);
+      reactions.restoreDuringRefresh(post);
     }
     posts = reset ? items : posts.concat(items);
     nextCursor = page.nextCursor || null;
@@ -2264,16 +1381,12 @@ async function loadFeed(reset) {
   } finally {
     if (epoch === uiEpoch && seq === feedRequestSeq) {
       feedLoading = false;
-      reactionsDuringRefresh.clear();
+      reactions.clearRefresh();
       els.refreshButton.disabled = false;
       els.loadMoreButton.disabled = false;
       els.loadMoreButton.hidden = !nextCursor;
     }
   }
-}
-
-function heartSummary(post) {
-  return (post.reactions || []).find((reaction) => reaction.emoji === HEART) || null;
 }
 
 function visiblePosts() {
@@ -2290,7 +1403,7 @@ function visiblePostsStatusKey() {
 
 function reconcileFeed() {
   if (!account) {
-    resetImageObserver();
+    media.resetImageObserver();
     els.feedList.replaceChildren();
     els.loadMoreButton.hidden = true;
     return;
@@ -2304,11 +1417,11 @@ function reconcileFeed() {
     }
   }
   const wantedIds = new Set(filteredPosts.map((post) => post.id));
-  if (reactionPeople && !wantedIds.has(reactionPeople.postId)) closeReactionPeople();
+  reactions.closeIfMissing(wantedIds);
   for (const [id, node] of existingById) {
     if (!wantedIds.has(id)) {
       dismissReactions(env.document, node);
-      cancelPendingImage(node.querySelector('.post-image-wrap'));
+      media.cancelPendingImage(node.querySelector('.post-image-wrap'));
       node.remove();
       existingById.delete(id);
     }
@@ -2376,7 +1489,7 @@ function buildAuthorHeader(author, createdAt, editedAt, includeMoreMenu = false)
   const header = el('header', 'post-header');
   const trigger = el('button', 'author-trigger');
   trigger.type = 'button';
-  trigger.append(createAvatarNode(author));
+  trigger.append(media.createAvatarNode(author));
   const meta = el('div', 'author-meta');
   meta.append(el('span', 'author-name', displayName(author)));
   const metaLine = el('div', 'post-meta-line');
@@ -2453,15 +1566,15 @@ function createPostCard(post) {
   const actions = el('div', 'post-actions');
   const cardStatus = el('p', 'status-message post-card-status');
   cardStatus.setAttribute('role', 'status');
-  const comments = createCommentsRegion(post);
+  const commentsRegion = comments.createRegion(post);
 
-  article.append(header, bodyWrap, imageWrap, videoWrap, actions, cardStatus, comments);
+  article.append(header, bodyWrap, imageWrap, videoWrap, actions, cardStatus, commentsRegion);
   article._picker = bindReactionTray({
     doc: env.document, anchor: article, host: article, language: () => lang,
     enabled: () => account && activeWorkspaceView === 'feed'
-      && !reactionWrites.has(article._post.id) && !openMoreMenus.size && !editingPosts.has(article._post.id),
+      && !reactions.writes.has(article._post.id) && !openMoreMenus.size && !editingPosts.has(article._post.id),
     reactions: () => article._post.reactions || [],
-    choose: (emoji) => void toggleReaction(article._post, emoji),
+    choose: (emoji) => void reactions.toggle(article._post, emoji),
   });
   syncPostCard(article, post);
   return article;
@@ -2474,7 +1587,7 @@ function syncPostCard(article, post) {
   article._post = post;
   // 1. Header metadata (avatar, author name & edited badge)
   const triggerEl = article.querySelector('.post-header .author-trigger');
-  syncAvatarNode(triggerEl, post.author);
+  media.syncAvatarNode(triggerEl, post.author);
   const nameEl = article.querySelector('.post-header .author-name');
   if (nameEl) {
     nameEl.textContent = displayName(post.author);
@@ -2533,92 +1646,10 @@ function syncPostCard(article, post) {
     bodyWrap.replaceChildren();
   }
 
-  // 3. Images (single image preserved if URL unchanged; 2+ photos use a gallery)
-  const imageWrap = article.querySelector('.post-image-wrap');
-  const images = postImageList(post);
-  const imageSet = images.length > 1;
-  const singleImage = imageSet ? null : (images[0] || post.image || null);
-  const nextImgKey = imageSet ? postImageSignature(images) : ((singleImage && singleImage.url) || '');
-  if (nextImgKey) {
-    imageWrap.hidden = false;
-    imageWrap.classList.toggle('post-image-set', imageSet);
-    if (imageWrap.dataset.mediaUrl !== nextImgKey) {
-      cancelPendingImage(imageWrap);
-      imageWrap.dataset.mediaUrl = nextImgKey;
-      imageWrap.dataset.imageError = '';
-      if (imageSet) {
-        imageWrap.style.aspectRatio = '';
-        queueImageSet(post, imageWrap, images);
-      } else {
-        const { width, height } = singleImage;
-        imageWrap.style.aspectRatio = Number.isInteger(width) && width > 0
-          && Number.isInteger(height) && height > 0 ? `${width} / ${height}` : '';
-        imageWrap.textContent = t('loading');
-        queueImage(imageWrap, () => void loadImage(post, imageWrap, singleImage));
-      }
-    } else if (imageSet) {
-      syncImageSetLabels(imageWrap, images);
-    } else {
-      const imgEl = imageWrap.querySelector('img.post-image');
-      if (imgEl) {
-        imgEl.alt = t('imageAlt');
-      } else if (imageWrap.dataset.imageError === '1') {
-        imageWrap.style.aspectRatio = '';
-        imageWrap.textContent = t('imageUnavailable');
-      } else if (imageWrap.textContent) {
-        imageWrap.textContent = t('loading');
-      }
-    }
-  } else {
-    cancelPendingImage(imageWrap);
-    imageWrap.hidden = true;
-    imageWrap.classList.remove('post-image-set');
-    imageWrap.dataset.mediaUrl = '';
-    imageWrap.dataset.imageError = '';
-    imageWrap.style.aspectRatio = '';
-    imageWrap.replaceChildren();
-  }
+  // 3. Keep the same media nodes when refreshing unchanged posts.
+  media.syncPostMedia(article, post);
 
-  // 4. Video (preserved if URL unchanged — never interrupts playback)
-  const videoWrap = article.querySelector('.post-video-wrap');
-  const nextVidUrl = (post.video && post.video.url) || '';
-  if (nextVidUrl) {
-    videoWrap.hidden = false;
-    if (videoWrap.dataset.mediaUrl !== nextVidUrl) {
-      videoWrap.dataset.mediaUrl = nextVidUrl;
-      renderVideoArea(post, videoWrap);
-    } else {
-      const loadBtn = videoWrap.querySelector('.video-load-button');
-      if (loadBtn) {
-        loadBtn.textContent = t('loadVideo');
-      }
-      const badge = videoWrap.querySelector('.video-poster-badge');
-      if (badge) {
-        badge.textContent = t('videoBadge');
-      }
-      const errMsg = videoWrap.querySelector('.video-error');
-      if (errMsg && errMsg.dataset.videoErrorKey) {
-        errMsg.textContent = t(errMsg.dataset.videoErrorKey);
-      }
-      const retryBtn = videoWrap.querySelector('.video-retry-button');
-      if (retryBtn) {
-        retryBtn.textContent = t('retryVideo');
-      }
-      const videoEl = videoWrap.querySelector('video.post-video');
-      if (videoEl) {
-        videoEl.setAttribute('aria-label', t('videoAlt'));
-      } else if (videoWrap.dataset.videoLoading === '1') {
-        videoWrap.textContent = t('videoLoading');
-      }
-    }
-  } else {
-    videoWrap.hidden = true;
-    videoWrap.dataset.mediaUrl = '';
-    videoWrap.dataset.videoLoading = '';
-    videoWrap.replaceChildren();
-  }
-
-  // 5. Actions & Reactions
+  // 4. Actions & Reactions
   const actions = article.querySelector('.post-actions');
   syncPostActions(actions, article, post);
 
@@ -2628,13 +1659,13 @@ function syncPostCard(article, post) {
     setStatus(cardStatus, saved ? saved.key : '', Boolean(saved && saved.info));
   }
 
-  // 6. Comments region (reconciled in place; never wipes draft/focus)
+  // 5. Comments region (reconciled in place; never wipes draft/focus)
   const commentsRegion = article.querySelector('.comments-region');
-  syncCommentsRegion(commentsRegion, post);
+  comments.syncRegion(commentsRegion, post);
 }
 
 function syncPostActions(actions, article, post) {
-  const commentsOpen = Boolean(commentState(post.id).open);
+  const commentsOpen = comments.isOpen(post.id);
   const moreOpen = openMoreMenus.has(post.id);
   const moreBtn = article.querySelector('.post-more-trigger');
   const moreDropdown = article.querySelector('.post-more-dropdown');
@@ -2663,11 +1694,11 @@ function syncPostActions(actions, article, post) {
     commentBtn.dataset.action = 'comments';
     const commentIcon = createSvgIcon('M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z');
     if (commentIcon) {
-      commentBtn.append(commentIcon, el('span', 'action-pill-label', commentLabel(post)));
+      commentBtn.append(commentIcon, el('span', 'action-pill-label', comments.label(post)));
     } else {
-      commentBtn.textContent = commentLabel(post);
+      commentBtn.textContent = comments.label(post);
     }
-    commentBtn.addEventListener('click', () => void toggleComments(article._post));
+    commentBtn.addEventListener('click', () => void comments.toggle(article._post));
 
     copyBtn = actionButton('');
     copyBtn.dataset.action = 'copy';
@@ -2728,7 +1759,7 @@ function syncPostActions(actions, article, post) {
     }
   }
 
-  const commentText = commentLabel(post);
+  const commentText = comments.label(post);
   const commentLblSpan = commentBtn.querySelector?.('.action-pill-label');
   if (commentLblSpan) commentLblSpan.textContent = commentText;
   else commentBtn.textContent = commentText;
@@ -2765,50 +1796,8 @@ function syncPostActions(actions, article, post) {
     reportBtn.textContent = t('report');
   }
 
-  const countedReactions = (post.reactions || []).filter((r) => r.count > 0);
-  const existingPills = new Map();
-  for (const pill of Array.from(reactionBar.children)) {
-    if (pill.dataset && pill.dataset.emoji) {
-      existingPills.set(pill.dataset.emoji, pill);
-    }
-  }
-  const wantedEmojis = new Set(countedReactions.map((r) => r.emoji));
-  for (const [emoji, pill] of existingPills) {
-    if (!wantedEmojis.has(emoji)) {
-      pill.remove();
-      existingPills.delete(emoji);
-    }
-  }
-  let cursorPill = reactionBar.firstElementChild;
-  for (const reaction of countedReactions) {
-    let pill = existingPills.get(reaction.emoji);
-    if (!pill) {
-      pill = el('button', 'reaction-pill');
-      pill.type = 'button';
-      pill.dataset.emoji = reaction.emoji;
-      const emojiVal = reaction.emoji;
-      pill.addEventListener('click', () => openReactionPeople(article._post.id, emojiVal, pill));
-    }
-    const reactionText = `${reaction.emoji} ${reaction.count}`;
-    pill.textContent = reactionText;
-    pill.classList.toggle('active', Boolean(reaction.mine));
-    const tone = reaction.mine ? (REACTION_TONE[reaction.emoji] || '') : '';
-    if (tone) {
-      pill.dataset.reactionTone = tone;
-    } else {
-      pill.dataset.reactionTone = '';
-      pill.removeAttribute?.('data-reaction-tone');
-    }
-    pill.setAttribute('aria-haspopup', 'dialog');
-    const reactionAction = t('reactionPeople', { emoji: reaction.emoji });
-    pill.setAttribute('aria-label', `${reactionText}, ${reactionAction}`);
-    pill.disabled = false;
-    if (pill !== cursorPill) {
-      reactionBar.insertBefore(pill, cursorPill);
-    } else {
-      cursorPill = cursorPill.nextElementSibling;
-    }
-  }
+  reactions.syncPills(reactionBar, article, post);
+
 }
 
 function createInlineEditForm({ initialValue, maxLength, ariaLabel, busy, errorKey, onInput, onCancel, onSave }) {
@@ -2966,222 +1955,6 @@ function formatTime(value) {
   return new Intl.DateTimeFormat(t('locale'), { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
-function commentLabel(post) {
-  if (!post.commentCount) {
-    return t('commentsZero');
-  }
-  return post.commentCount === 1 ? t('commentsOne') : t('comments', { count: post.commentCount });
-}
-
-function commentState(postId) {
-  if (!commentsState.has(postId)) {
-    commentsState.set(postId, {
-      open: false, loaded: false, loading: false, items: [], confirmed: new Map(), nextCursor: null, error: '',
-      deletedDuringLoad: null, count: null,
-    });
-  }
-  return commentsState.get(postId);
-}
-
-function acceptCommentCount(post, sequence, value = post.commentCount) {
-  const state = commentsState.get(post.id);
-  if (state?.count && state.count.sequence > sequence) {
-    post.commentCount = state.count.value;
-    return;
-  }
-  post.commentCount = value;
-  if (state) state.count = { sequence, value };
-}
-
-function syncCommentCountAfterMutation(post, state, previousCount, delta) {
-  const current = posts.find((item) => item.id === post.id) || post;
-  const canAdjust = current === post && state.count === previousCount.snapshot && post.commentCount === previousCount.value;
-  const change = canAdjust ? delta : 0;
-  const count = Math.max((current.commentCount || 0) + change, state.items.length + state.confirmed.size);
-  const sequence = ++commentCountSequence;
-  acceptCommentCount(current, sequence, count);
-  const card = findCardForPost(current.id);
-  if (card) syncPostCard(card, current);
-  void reconcileCommentCount(current.id, state, sequence);
-}
-
-async function reconcileCommentCount(postId, state, sequence) {
-  const epoch = uiEpoch;
-  try {
-    const fresh = await client.request(`/posts/${encodeURIComponent(postId)}`);
-    if (epoch !== uiEpoch || !account || commentsState.get(postId) !== state || state.count?.sequence !== sequence
-        || fresh?.id !== postId || !Number.isInteger(fresh.commentCount) || fresh.commentCount < 0) return;
-    const current = posts.find((post) => post.id === postId);
-    if (!current) return;
-    acceptCommentCount(current, sequence, fresh.commentCount);
-    const card = findCardForPost(postId);
-    if (card) syncPostCard(card, current);
-  } catch {
-    // A metadata read does not change whether the write was acknowledged.
-  }
-}
-
-function commentDraft(postId) {
-  if (!commentDrafts.has(postId)) {
-    commentDrafts.set(postId, {
-      body: '', submittedBody: null, clientCommentId: env.crypto.randomUUID(), sending: false, unconfirmed: false,
-    });
-  }
-  return commentDrafts.get(postId);
-}
-
-function openReactionPeople(postId, emoji, trigger) {
-  if (!account || !els.peopleDialog) return;
-  reactionPeople = { postId, emoji, trigger, avatars: new Set(), cursor: null, loading: false };
-  els.peopleTitle.textContent = t('reactionPeople', { emoji });
-  els.peopleList.replaceChildren();
-  els.peopleList.scrollTop = 0;
-  els.peopleMore.hidden = true;
-  if (typeof els.peopleDialog.showModal === 'function') {
-    els.peopleDialog.showModal();
-  } else {
-    els.peopleDialog.setAttribute('open', '');
-  }
-  els.peopleClose.focus();
-  void loadReactionPeople();
-}
-
-function closeReactionPeople() {
-  if (!reactionPeople) return;
-  const { trigger } = reactionPeople;
-  reactionPeople = null;
-  if (els.peopleDialog.open && typeof els.peopleDialog.close === 'function') {
-    els.peopleDialog.close();
-  } else {
-    els.peopleDialog.removeAttribute('open');
-  }
-  els.peopleList.replaceChildren();
-  if (trigger.isConnected) trigger.focus();
-  pruneMedia();
-}
-
-async function loadReactionPeople() {
-  const target = reactionPeople;
-  if (!target || target.loading || !account) return;
-  const epoch = uiEpoch;
-  target.loading = true;
-  els.peopleMore.disabled = true;
-  setStatus(els.peopleStatus, 'loading', true);
-  const query = new URLSearchParams({ limit: '20' });
-  if (target.cursor) query.set('cursor', target.cursor);
-  const path = `/posts/${encodeURIComponent(target.postId)}/reactions/${encodeURIComponent(target.emoji)}`;
-  try {
-    const page = await client.request(`${path}?${query}`);
-    if (epoch !== uiEpoch || target !== reactionPeople || !account) return;
-    for (const person of page.items) {
-      const row = el('li', 'reaction-person');
-      const avatar = safeAvatarFilePath(person.avatarUrl);
-      if (avatar) target.avatars.add(avatar);
-      row.append(createAvatarNode(person, 'avatar-sm'), el('span', '', displayName(person)));
-      els.peopleList.append(row);
-    }
-    target.cursor = page.nextCursor;
-    setStatus(els.peopleStatus, els.peopleList.children.length ? '' : 'reactionPeopleEmpty', true);
-    els.peopleMore.textContent = t('loadMore');
-    els.peopleMore.hidden = !target.cursor;
-  } catch (error) {
-    if (epoch !== uiEpoch || target !== reactionPeople) return;
-    if (error instanceof SocialSessionError) {
-      expireSession();
-      return;
-    }
-    if ([403, 404].includes(error.status)) {
-      els.peopleList.replaceChildren();
-      target.cursor = null;
-    }
-    setStatus(els.peopleStatus, 'reactionPeopleError');
-    els.peopleMore.textContent = t('retry');
-    els.peopleMore.hidden = false;
-  } finally {
-    if (target === reactionPeople) {
-      target.loading = false;
-      els.peopleMore.disabled = false;
-    }
-  }
-}
-
-function buildOptimisticReactions(reactions, emoji, remove) {
-  const next = [];
-  let matchedTarget = false;
-  for (const item of reactions || []) {
-    if (!item || !item.emoji) continue;
-    let count = Number(item.count || 0);
-    let mine = Boolean(item.mine);
-    if (remove) {
-      if (item.emoji === emoji) {
-        if (mine) count = Math.max(0, count - 1);
-        mine = false;
-        matchedTarget = true;
-      }
-    } else if (item.emoji === emoji) {
-      if (!mine) count += 1;
-      mine = true;
-      matchedTarget = true;
-    } else if (mine) {
-      count = Math.max(0, count - 1);
-      mine = false;
-    }
-    if (count > 0) {
-      next.push({ ...item, count, mine });
-    }
-  }
-  if (!remove && !matchedTarget) {
-    next.push({ emoji, count: 1, mine: true });
-  }
-  return next;
-}
-
-function syncFeedReactions(postId, reactions) {
-  if (feedLoading) reactionsDuringRefresh.set(postId, reactions);
-  const card = findCardForPost(postId);
-  const target = posts.find(item => item.id === postId) || (card?._post?.id === postId ? card._post : null);
-  if (!target) return;
-  target.reactions = reactions;
-  if (card) syncPostCard(card, target);
-}
-
-async function toggleReaction(post, emoji) {
-  if (!account || reactionWrites.has(post.id)) return;
-  const epoch = uiEpoch;
-  const token = Symbol();
-  reactionWrites.set(post.id, token);
-  findCardForPost(post.id)?._picker.close();
-  const targetPost = posts.find(item => item.id === post.id) || post;
-  const existing = (targetPost.reactions || []).find((r) => r.emoji === emoji);
-  const active = Boolean(existing && existing.mine);
-  const previousReactions = (targetPost.reactions || []).map((r) => ({ ...r }));
-  const optimisticReactions = buildOptimisticReactions(targetPost.reactions, emoji, active);
-  setCardStatus(post.id, '');
-  syncFeedReactions(post.id, optimisticReactions);
-  try {
-    const result = await client.request(`/posts/${encodeURIComponent(post.id)}/reactions/${encodeURIComponent(emoji)}`, {
-      method: active ? 'DELETE' : 'PUT',
-    });
-    if (epoch === uiEpoch && account) {
-      setCardStatus(post.id, '');
-      syncFeedReactions(post.id, result.reactions || []);
-    }
-  } catch (error) {
-    if (epoch === uiEpoch) {
-      if (account) {
-        syncFeedReactions(post.id, previousReactions);
-      }
-      await handleCardError(error, 'reactionFailed', post.id);
-      const card = findCardForPost(post.id);
-      if (card && account) {
-        syncPostCard(card, card._post || targetPost);
-      }
-    }
-  } finally {
-    if (reactionWrites.get(post.id) === token) reactionWrites.delete(post.id);
-  }
-}
-
 let cancelPendingConfirmDialog = null;
 
 function confirmAction(message, returnFocusOverride = null) {
@@ -3246,542 +2019,10 @@ async function deletePost(post, button, returnFocusTarget = null) {
       posts = posts.filter((item) => item.id !== post.id);
       editingPosts.delete(post.id);
       cardStatuses.delete(post.id);
-      commentFormStatuses.delete(post.id);
+      comments.clearStatus(post.id);
       pruneMedia();
       reconcileFeed();
       setStatus(els.feedStatus, posts.length ? 'deleted' : emptyFeedStatusKey(), true);
-    }
-  } catch (error) {
-    if (epoch === uiEpoch) {
-      await handleCardError(error, 'deleteFailed', post.id);
-      button.disabled = false;
-    }
-  }
-}
-
-async function toggleComments(post) {
-  const state = commentState(post.id);
-  state.open = !state.open;
-  const card = findCardForPost(post.id);
-  if (card) {
-    syncPostCard(card, post);
-  }
-  if (state.open && !state.loaded && !state.loading) {
-    await loadComments(post, true);
-  }
-}
-
-async function loadComments(post, reset) {
-  const state = commentState(post.id);
-  if (state.loading) {
-    return;
-  }
-  const epoch = uiEpoch;
-  const deletedDuringLoad = new Set();
-  state.loading = true;
-  state.deletedDuringLoad = deletedDuringLoad;
-  state.error = '';
-  const cardBefore = findCardForPost(post.id);
-  if (cardBefore) {
-    syncCommentsRegion(cardBefore.querySelector('.comments-region'), cardBefore._post);
-  }
-  try {
-    const cursor = reset ? null : state.nextCursor;
-    const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
-    const page = await client.request(`/posts/${encodeURIComponent(post.id)}/comments?limit=20${suffix}`);
-    if (epoch !== uiEpoch || !account) {
-      return;
-    }
-    const items = Array.isArray(page.items) ? page.items.filter((item) => !deletedDuringLoad.has(item.id)) : [];
-    state.items = reset ? items : state.items.concat(items.filter((item) => !state.items.some((comment) => comment.id === item.id)));
-    items.forEach((item) => state.confirmed.delete(item.id));
-    state.nextCursor = page.nextCursor || null;
-    state.loaded = true;
-  } catch (error) {
-    if (epoch !== uiEpoch) {
-      return;
-    }
-    if (error instanceof SocialSessionError) {
-      expireSession();
-      return;
-    }
-    if (error instanceof SocialApiError && error.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
-      handleError(error, 'commentsError', els.feedStatus);
-      return;
-    }
-    state.error = 'commentsError';
-  } finally {
-    state.loading = false;
-    state.deletedDuringLoad = null;
-    if (epoch === uiEpoch && account) {
-      const cardAfter = findCardForPost(post.id);
-      if (cardAfter) {
-        syncCommentsRegion(cardAfter.querySelector('.comments-region'), cardAfter._post);
-      }
-    }
-  }
-}
-
-function createCommentsRegion(post) {
-  const region = el('section', 'comments-region');
-  region.hidden = !commentState(post.id).open;
-
-  const errorBanner = el('div', 'comments-error-banner');
-  errorBanner.setAttribute('role', 'alert');
-  errorBanner.hidden = true;
-  const errorText = el('span', 'comments-error-text');
-  const retryBtn = el('button', 'button button-secondary comments-retry-button', t('retry'));
-  retryBtn.type = 'button';
-  retryBtn.addEventListener('click', () => {
-    const curPost = region.closest('.post-card')._post;
-    const st = commentState(curPost.id);
-    st.error = '';
-    void loadComments(curPost, !st.loaded);
-  });
-  errorBanner.append(errorText, retryBtn);
-
-  const list = el('div', 'comment-list');
-  const emptyNotice = el('p', 'muted comments-status-text');
-  emptyNotice.hidden = true;
-
-  const moreBtn = actionButton(t('loadMore'), 'comments-load-more');
-  moreBtn.hidden = true;
-  moreBtn.addEventListener('click', () => {
-    const curPost = region.closest('.post-card')._post;
-    void loadComments(curPost, false);
-  });
-
-  const draft = commentDraft(post.id);
-  const composerWrap = el('div', 'comment-composer');
-  const label = el('label', 'field-label', t('commentLabel'));
-  const inputId = `comment-input-${post.id}`;
-  label.htmlFor = inputId;
-  const input = el('textarea', 'text-input comment-input');
-  input.id = inputId;
-  input.maxLength = 500;
-  input.rows = 2;
-  input.placeholder = t('commentPlaceholder');
-  input.value = draft.body;
-  const row = el('div', 'comment-form-row');
-  const counter = el('span', 'muted comment-counter', `${draft.body.length}/500`);
-  input.addEventListener('input', () => {
-    const curDraft = commentDraft(post.id);
-    curDraft.body = input.value;
-    counter.textContent = `${input.value.length}/500`;
-    input.removeAttribute('aria-invalid');
-    setCommentFormStatus(post.id, '');
-  });
-  const send = el('button', 'button button-primary', t('commentButton'));
-  send.type = 'button';
-  send.addEventListener('click', () => {
-    const curPost = region.closest('.post-card')._post;
-    void submitComment(curPost, input, send);
-  });
-  const formStatus = el('p', 'status-message comment-form-status');
-  formStatus.setAttribute('role', 'status');
-  row.append(counter, send);
-  composerWrap.append(label, input, row, formStatus);
-
-  region.append(errorBanner, list, emptyNotice, moreBtn, composerWrap);
-  return region;
-}
-
-function syncCommentsRegion(region, post) {
-  if (!region) {
-    return;
-  }
-  const state = commentState(post.id);
-  region.hidden = !state.open;
-  if (!state.open) {
-    return;
-  }
-
-  const errorBanner = region.querySelector('.comments-error-banner');
-  const errorText = region.querySelector('.comments-error-text');
-  const retryBtn = region.querySelector('.comments-retry-button');
-  if (state.error) {
-    errorBanner.hidden = false;
-    errorText.textContent = t(state.error);
-    retryBtn.textContent = t('retry');
-  } else {
-    errorBanner.hidden = true;
-    errorText.textContent = '';
-  }
-
-  const list = region.querySelector('.comment-list');
-  const emptyNotice = region.querySelector('.comments-status-text');
-  const visibleComments = state.items.concat([...state.confirmed.values()]);
-  if (state.loading && !visibleComments.length) {
-    list.replaceChildren();
-    emptyNotice.hidden = false;
-    emptyNotice.textContent = t('loading');
-  } else if (!visibleComments.length) {
-    list.replaceChildren();
-    emptyNotice.hidden = Boolean(state.error);
-    emptyNotice.textContent = state.error ? '' : t('commentEmpty');
-  } else {
-    emptyNotice.hidden = true;
-    reconcileCommentList(list, post, visibleComments);
-  }
-
-  const moreBtn = region.querySelector('.comments-load-more');
-  moreBtn.hidden = !state.nextCursor;
-  moreBtn.disabled = state.loading;
-  moreBtn.textContent = t('loadMore');
-
-  const draft = commentDraft(post.id);
-  const label = region.querySelector('.comment-composer .field-label');
-  const input = region.querySelector('.comment-input');
-  const counter = region.querySelector('.comment-counter');
-  const send = region.querySelector('.comment-composer .button-primary');
-  if (label) {
-    label.textContent = t('commentLabel');
-  }
-  if (input) {
-    input.placeholder = t('commentPlaceholder');
-    input.disabled = draft.sending;
-    if (input.value !== draft.body && env.document.activeElement !== input) {
-      input.value = draft.body;
-    }
-  }
-  const formStatus = region.querySelector('.comment-form-status');
-  if (formStatus) {
-    const saved = commentFormStatuses.get(post.id);
-    const key = saved?.key || '';
-    const info = Boolean(saved?.info);
-    if (formStatus.dataset.statusKey !== key || formStatus.classList.contains('info') !== info) {
-      setStatus(formStatus, key, info);
-    }
-  }
-  if (counter && input) {
-    counter.textContent = `${input.value.length}/500`;
-  }
-  if (send) {
-    send.disabled = draft.sending;
-    send.textContent = draft.sending ? t('commenting') : t('commentButton');
-  }
-}
-
-function reconcileCommentList(list, post, items) {
-  const existingById = new Map();
-  for (const child of Array.from(list.children)) {
-    if (child.dataset && child.dataset.commentId) {
-      existingById.set(child.dataset.commentId, child);
-    }
-  }
-  const wanted = new Set(items.map((c) => c.id));
-  for (const [id, node] of existingById) {
-    if (!wanted.has(id)) {
-      node.remove();
-      existingById.delete(id);
-    }
-  }
-  let cursor = list.firstElementChild;
-  for (const comment of items) {
-    let card = existingById.get(comment.id);
-    if (!card) {
-      card = createCommentCard(post, comment);
-    } else {
-      syncCommentCard(card, post, comment);
-    }
-    if (card !== cursor) {
-      list.insertBefore(card, cursor);
-    } else {
-      cursor = cursor.nextElementSibling;
-    }
-  }
-}
-
-function createCommentCard(post, comment) {
-  const card = el('article', 'comment-card');
-  card.dataset.commentId = comment.id;
-
-  const header = el('header', 'post-header');
-  const trigger = el('button', 'author-trigger');
-  trigger.type = 'button';
-  trigger.append(createAvatarNode(comment.author, 'avatar-sm'));
-  const meta = el('div', 'author-meta');
-  meta.append(el('span', 'author-name', displayName(comment.author)));
-  const metaLine = el('div', 'post-meta-line');
-  const time = el('time', 'post-time', formatTime(comment.createdAt));
-  time.dateTime = comment.createdAt || '';
-  metaLine.append(time);
-  const edited = el('span', 'edited-badge', t('edited'));
-  edited.hidden = !comment.editedAt;
-  metaLine.append(edited);
-  meta.append(metaLine);
-  trigger.append(meta);
-  if (comment.author && comment.author.id) {
-    trigger.addEventListener('click', () => void openAuthorProfile(comment.author.id, displayName(comment.author), trigger));
-  }
-  header.append(trigger);
-
-  const bodyWrap = el('div', 'comment-body-wrap');
-  const actions = el('div', 'comment-actions');
-  card.append(header, bodyWrap, actions);
-  syncCommentCard(card, post, comment);
-  return card;
-}
-
-function syncCommentCard(card, post, comment) {
-  card._post = post;
-  card._comment = comment;
-
-  const triggerEl = card.querySelector('.author-trigger');
-  syncAvatarNode(triggerEl, comment.author, 'avatar-sm');
-  const nameEl = card.querySelector('.author-name');
-  if (nameEl) {
-    nameEl.textContent = displayName(comment.author);
-  }
-  const timeEl = card.querySelector('.post-time');
-  if (timeEl) {
-    timeEl.textContent = formatTime(comment.createdAt);
-    timeEl.dateTime = comment.createdAt || '';
-  }
-  const editedEl = card.querySelector('.edited-badge');
-  if (editedEl) {
-    editedEl.hidden = !comment.editedAt;
-    editedEl.textContent = t('edited');
-    if (comment.editedAt) {
-      editedEl.title = formatTime(comment.editedAt);
-    }
-  }
-
-  const bodyWrap = card.querySelector('.comment-body-wrap');
-  const editState = editingComments.get(comment.id);
-  if (editState) {
-    let editForm = bodyWrap.querySelector('.inline-edit-form');
-    if (!editForm) {
-      editForm = createInlineEditForm({
-        initialValue: editState.draft,
-        maxLength: 500,
-        ariaLabel: t('commentLabel'),
-        busy: editState.saving,
-        errorKey: editState.error,
-        onInput: (val) => {
-          editState.draft = val;
-        },
-        onCancel: () => {
-          const curPost = card._post || post;
-          const curComment = card._comment || comment;
-          editingComments.delete(curComment.id);
-          syncCommentCard(card, curPost, curComment);
-          const editBtn = card.querySelector('[data-action="edit-comment"]');
-          if (editBtn) {
-            editBtn.focus();
-          }
-        },
-        onSave: () => void saveCommentEdit(card._post || post, card._comment || comment, card),
-      });
-      bodyWrap.replaceChildren(editForm);
-    } else {
-      syncInlineEditForm(editForm, editState, 500, t('commentLabel'));
-    }
-  } else {
-    let p = bodyWrap.querySelector('.comment-body');
-    if (!p) {
-      p = el('p', 'comment-body');
-      bodyWrap.replaceChildren(p);
-    }
-    if (p.textContent !== (comment.body || '')) {
-      p.textContent = comment.body || '';
-    }
-  }
-
-  const actions = card.querySelector('.comment-actions');
-  if (!actions.children.length) {
-    if (comment.mine) {
-      const editButton = actionButton(t('edit'));
-      editButton.dataset.action = 'edit-comment';
-      editButton.addEventListener('click', () => {
-        const cur = card._comment;
-        if (editingComments.has(cur.id)) {
-          editingComments.delete(cur.id);
-        } else {
-          editingComments.set(cur.id, { draft: cur.body || '', saving: false, error: '' });
-        }
-        syncCommentCard(card, card._post, cur);
-        const ta = card.querySelector('.comment-body-wrap textarea');
-        if (ta) {
-          ta.focus();
-        }
-      });
-      const deleteButton = actionButton(t('delete'), 'danger');
-      deleteButton.dataset.action = 'delete-comment';
-      deleteButton.addEventListener('click', () => void deleteComment(card._post, card._comment, deleteButton));
-      actions.append(editButton, deleteButton);
-    } else {
-      const reportButton = actionButton(t('report'));
-      reportButton.dataset.action = 'report-comment';
-      reportButton.addEventListener('click', () => openReport('COMMENT', card._comment.id));
-      actions.append(reportButton);
-    }
-  } else {
-    const editBtn = actions.querySelector('[data-action="edit-comment"]');
-    const deleteBtn = actions.querySelector('[data-action="delete-comment"]');
-    const reportBtn = actions.querySelector('[data-action="report-comment"]');
-    if (editBtn) editBtn.textContent = t('edit');
-    if (deleteBtn) deleteBtn.textContent = t('delete');
-    if (reportBtn) reportBtn.textContent = t('report');
-  }
-}
-
-async function saveCommentEdit(post, comment, card) {
-  const editState = editingComments.get(comment.id);
-  if (!editState || editState.saving) {
-    return;
-  }
-  const nextBody = editState.draft.trim();
-  if (!nextBody) {
-    editState.error = 'editEmpty';
-    syncCommentCard(card, post, comment);
-    const ta = card.querySelector('.comment-body-wrap textarea');
-    if (ta) {
-      ta.focus();
-    }
-    return;
-  }
-  if (nextBody.length > 500) {
-    editState.error = 'commentTooLong';
-    syncCommentCard(card, post, comment);
-    const ta = card.querySelector('.comment-body-wrap textarea');
-    if (ta) {
-      ta.focus();
-    }
-    return;
-  }
-  const epoch = uiEpoch;
-  editState.saving = true;
-  editState.error = '';
-  syncCommentCard(card, post, comment);
-  try {
-    const updated = await client.request(`/comments/${encodeURIComponent(comment.id)}`, {
-      method: 'PATCH',
-      body: { body: nextBody },
-    });
-    if (epoch !== uiEpoch || !account) {
-      return;
-    }
-    Object.assign(comment, updated);
-    editingComments.delete(comment.id);
-    syncCommentCard(card, post, comment);
-    const editBtn = card.querySelector('[data-action="edit-comment"]');
-    if (editBtn) {
-      editBtn.focus();
-    }
-  } catch (error) {
-    if (epoch !== uiEpoch) {
-      return;
-    }
-    editState.saving = false;
-    if (error instanceof SocialSessionError) {
-      expireSession();
-      return;
-    }
-    if (error instanceof SocialApiError && error.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
-      void handleError(error, 'editFailed', els.feedStatus);
-      return;
-    }
-    editState.error = 'editFailed';
-    syncCommentCard(card, post, comment);
-  }
-}
-
-async function submitComment(post, input, button) {
-  const draft = commentDraft(post.id);
-  const body = input.value.trim();
-  if (!body) {
-    input.setAttribute('aria-invalid', 'true');
-    setCommentFormStatus(post.id, 'commentValidation');
-    input.focus();
-    return;
-  }
-  if (body.length > 500) {
-    input.setAttribute('aria-invalid', 'true');
-    setCommentFormStatus(post.id, 'commentTooLong');
-    input.focus();
-    return;
-  }
-  input.removeAttribute('aria-invalid');
-  setCommentFormStatus(post.id, '');
-  if (draft.submittedBody !== null && draft.submittedBody !== body) {
-    draft.clientCommentId = env.crypto.randomUUID();
-    draft.unconfirmed = false;
-  }
-  draft.submittedBody = body;
-  const epoch = uiEpoch;
-  const state = commentState(post.id);
-  const previousCount = { snapshot: state.count, value: post.commentCount };
-  draft.sending = true;
-  button.disabled = true;
-  input.disabled = true;
-  button.textContent = t('commenting');
-  let acknowledgement;
-  try {
-    acknowledgement = await client.request(`/posts/${encodeURIComponent(post.id)}/comments`, {
-      method: 'POST',
-      body: { body, clientCommentId: draft.clientCommentId },
-      withStatus: true,
-    });
-  } catch (error) {
-    draft.sending = false;
-    if (epoch === uiEpoch) {
-      await handleError(error, 'commentFailed');
-      if (epoch === uiEpoch && account && surfaceState === 'enabled') {
-        const rejected = error instanceof SocialApiError && error.status >= 400 && error.status < 500;
-        const rateLimited = rejected && error.status === 429;
-        if (!rejected) draft.unconfirmed = true;
-        const notice = rateLimited
-          ? (draft.unconfirmed ? 'commentUnconfirmedRateLimited' : 'commentRateLimited')
-          : (rejected ? 'commentFailed' : 'commentUnconfirmed');
-        setCommentFormStatus(post.id, notice);
-        const card = findCardForPost(post.id);
-        if (card) {
-          syncCommentsRegion(card.querySelector('.comments-region'), card._post);
-        }
-      }
-    }
-    return;
-  }
-  if (epoch !== uiEpoch || !account) {
-    return;
-  }
-
-  // The POST confirms publication independently of any comments page read.
-  input.value = '';
-  commentDrafts.delete(post.id);
-  setCommentFormStatus(post.id, 'commentPosted', true);
-  const { payload: posted, status } = acknowledgement;
-  if (posted?.id && !state.items.some((item) => item.id === posted.id) && !state.confirmed.has(posted.id)) {
-    state.confirmed.set(posted.id, posted);
-  }
-  syncCommentCountAfterMutation(post, state, previousCount, status === 201 ? 1 : 0);
-  if (!state.loaded && !state.loading && state.open) {
-    void loadComments(posts.find((item) => item.id === post.id) || post, true);
-  }
-}
-
-async function deleteComment(post, comment, button) {
-  const epoch = uiEpoch;
-  const confirmed = confirmAction(t('confirmDeleteComment'));
-  if (confirmed && typeof confirmed.then === 'function' ? !(await confirmed) : !confirmed) {
-    return;
-  }
-  if (epoch !== uiEpoch || !account) {
-    return;
-  }
-  const state = commentState(post.id);
-  const previousCount = { snapshot: state.count, value: post.commentCount };
-  button.disabled = true;
-  try {
-    await client.request(`/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
-    if (epoch === uiEpoch && account) {
-      state.deletedDuringLoad?.add(comment.id);
-      state.items = state.items.filter((item) => item.id !== comment.id);
-      state.confirmed.delete(comment.id);
-      editingComments.delete(comment.id);
-      setCardStatus(post.id, '');
-      syncCommentCountAfterMutation(post, state, previousCount, -1);
     }
   } catch (error) {
     if (epoch === uiEpoch) {
@@ -3888,7 +2129,7 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl) {
   authorDialogProfile = null;
   authorDialogReturnFocus = triggerEl && typeof triggerEl.focus === 'function' ? triggerEl : null;
 
-  els.authorDialogAvatar.replaceChildren(createAvatarNode({ displayName: fallbackName }, 'avatar-lg'));
+  els.authorDialogAvatar.replaceChildren(media.createAvatarNode({ displayName: fallbackName }, 'avatar-lg'));
   els.authorDialogTitle.textContent = fallbackName;
   els.authorDialogCount.textContent = t('loading');
   if (els.authorDialogBio) {
@@ -3915,7 +2156,7 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl) {
     }
     authorDialogProfile = profile;
     const name = displayName(profile);
-    els.authorDialogAvatar.replaceChildren(createAvatarNode(profile, 'avatar-lg'));
+    els.authorDialogAvatar.replaceChildren(media.createAvatarNode(profile, 'avatar-lg'));
     els.authorDialogTitle.textContent = name;
     const count = Number(profile.postCount || 0);
     els.authorDialogCount.textContent = count === 1
@@ -3986,221 +2227,20 @@ async function applyAuthorFilter(profile) {
   }
 }
 
-function formatBytes(size) {
-  if (!Number.isFinite(size) || size <= 0) {
-    return '';
-  }
-  if (size < 1024) {
-    return `${size} B`;
-  }
-  if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(1)} KiB`;
-  }
-  return `${(size / (1024 * 1024)).toFixed(2)} MiB`;
-}
-
-function revokeSelectedPreview() {
-  if (selectedPreviewUrl) {
-    env.URL.revokeObjectURL(selectedPreviewUrl);
-    selectedPreviewUrl = null;
-  }
-  if (els.mediaPreviewThumb) {
-    els.mediaPreviewThumb.replaceChildren();
-  }
-}
-
-function updateMediaSelection() {
-  const file = els.postMedia.files && els.postMedia.files[0] ? els.postMedia.files[0] : null;
-  selectedFile = null;
-  pendingUpload = null;
-  revokeSelectedPreview();
-  els.mediaSelected.hidden = true;
-  els.mediaName.textContent = '';
-  if (els.mediaSize) {
-    els.mediaSize.textContent = '';
-  }
-  if (!file) {
-    return;
-  }
-  if (!ACCEPTED_MEDIA_TYPES.has(file.type)) {
-    els.postMedia.value = '';
-    setStatus(els.composerStatus, 'mediaTypeError');
-    return;
-  }
-  const isVideo = file.type === 'video/mp4';
-  if (isVideo && featureConfig && !featureConfig.videoUploadsEnabled) {
-    els.postMedia.value = '';
-    setStatus(els.composerStatus, 'mediaVideoDisabled');
-    return;
-  }
-  if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
-    els.postMedia.value = '';
-    setStatus(els.composerStatus, isVideo ? 'videoSizeError' : 'mediaSizeError');
-    return;
-  }
-  selectedFile = file;
-  els.mediaName.textContent = file.name || file.type;
-  if (els.mediaSize) {
-    els.mediaSize.textContent = formatBytes(file.size);
-  }
-  if (els.mediaPreviewThumb && env.URL && typeof env.URL.createObjectURL === 'function') {
-    try {
-      selectedPreviewUrl = env.URL.createObjectURL(file);
-      if (file.type === 'video/mp4') {
-        const vid = env.document.createElement('video');
-        vid.src = selectedPreviewUrl;
-        vid.muted = true;
-        vid.playsInline = true;
-        els.mediaPreviewThumb.append(vid);
-      } else {
-        const img = env.document.createElement('img');
-        img.src = selectedPreviewUrl;
-        img.alt = '';
-        els.mediaPreviewThumb.append(img);
-      }
-    } catch {
-      // Ignore object URL errors in non-browser environments.
-    }
-  }
-  els.mediaSelected.hidden = false;
-  setStatus(els.composerStatus, '');
-}
-
-function clearMediaSelection() {
-  selectedFile = null;
-  pendingUpload = null;
-  revokeSelectedPreview();
-  if (els.postMedia) {
-    els.postMedia.value = '';
-  }
-  if (els.mediaSelected) {
-    els.mediaSelected.hidden = true;
-  }
-  if (els.mediaName) {
-    els.mediaName.textContent = '';
-  }
-  if (els.mediaSize) {
-    els.mediaSize.textContent = '';
-  }
-}
-
-async function submitPost() {
-  const body = els.postBody.value.trim();
-  const file = selectedFile;
-  const fileIsVideo = Boolean(file && file.type === 'video/mp4');
-  if (!body && !file) {
-    setStatus(els.composerStatus, 'postEmpty');
-    els.postBody.focus();
-    return;
-  }
-  if (body.length > 1000) {
-    setStatus(els.composerStatus, 'postTooLong');
-    els.postBody.focus();
-    return;
-  }
-  if (fileIsVideo && !body) {
-    setStatus(els.composerStatus, 'videoNeedsCaption');
-    els.postBody.focus();
-    return;
-  }
-  // The post key survives an uncertain retry of the same caption and file;
-  // it rotates as soon as either one actually changes.
-  if (postDraft.submittedBody !== null && (postDraft.submittedBody !== body || postDraft.file !== file)) {
-    postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
-  }
-  postDraft.submittedBody = body;
-  postDraft.file = file;
-  const epoch = uiEpoch;
-  let phase = 'upload';
-  els.postSubmit.disabled = true;
-  els.postBody.disabled = true;
-  els.postMedia.disabled = true;
-  els.mediaRemove.disabled = true;
-  els.postSubmit.textContent = t('posting');
-  try {
-    let asset = null;
-    if (file) {
-      if (!(pendingUpload && pendingUpload.file === file && pendingUpload.assetId)) {
-        setStatus(els.composerStatus, 'uploading', true);
-        const form = new env.FormData();
-        form.append('file', file, file.name || (fileIsVideo ? 'video.mp4' : 'image'));
-        const uploaded = await client.request(fileIsVideo ? '/videos' : '/images', {
-          method: 'POST',
-          body: form,
-        });
-        if (epoch !== uiEpoch || !account) {
-          return;
-        }
-        const assetId = uploaded && uploaded[fileIsVideo ? 'videoId' : 'imageId'];
-        if (!isMediaId(assetId)) {
-          throw new Error('Upload response did not contain a media ID');
-        }
-        // The upload is confirmed: a later publish retry reuses this asset
-        // instead of uploading the same bytes again.
-        pendingUpload = { file, video: fileIsVideo, assetId };
-      }
-      asset = pendingUpload;
-    }
-    phase = 'post';
-    setStatus(els.composerStatus, 'posting', true);
-    const payload = { body: body || null, clientPostId: postDraft.id };
-    if (asset && asset.assetId) {
-      if (asset.video) {
-        payload.videoId = asset.assetId;
-      } else {
-        payload.imageId = asset.assetId;
-      }
-    }
-    const post = await client.request('/posts', {
-      method: 'POST',
-      body: payload,
-    });
-    if (epoch !== uiEpoch || !account) {
-      return;
-    }
-    postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
-    els.postBody.value = '';
-    clearMediaSelection();
-    if (els.loginIdentifier) {
-    els.loginIdentifier.removeAttribute('aria-invalid');
-  }
-  if (els.loginPassword) {
-    els.loginPassword.value = '';
-    els.loginPassword.removeAttribute('aria-invalid');
-  }
-  updatePostCounter();
-    const isServerFiltered = Boolean(focusedPostId || authorFilter || searchQuery);
-    const isMediaFiltered = !postMatchesMediaFilter(post);
-    const isHiddenShort = featureConfig?.shortVideosVisible === false && shortVideo(post);
-    setStatus(
-      els.composerStatus,
-      (isServerFiltered || isMediaFiltered || isHiddenShort) ? 'postPublishedFiltered' : 'postPublished',
-      true,
-    );
-    if (!isServerFiltered && !isHiddenShort) {
-      posts = [post].concat(posts.filter((item) => item.id !== post.id));
-      reconcileFeed();
-      setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
-    }
-  } catch (error) {
-    if (epoch === uiEpoch) {
-      const videoRelated = fileIsVideo || Boolean(pendingUpload && pendingUpload.video);
-      await handleError(error, phase === 'upload' ? 'uploadFailed' : 'postFailed', els.composerStatus, {
-        videoRelated,
-        onVideoDisabled: () => {
-          clearMediaSelection();
-          postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
-        },
-      });
-    }
-  } finally {
-    if (epoch === uiEpoch) {
-      els.postSubmit.disabled = false;
-      els.postBody.disabled = false;
-      els.postMedia.disabled = false;
-      els.mediaRemove.disabled = false;
-      els.postSubmit.textContent = t('postButton');
-    }
+function onPostPublished(post) {
+  clearLoginPassword();
+  const isServerFiltered = Boolean(focusedPostId || authorFilter || searchQuery);
+  const isMediaFiltered = !postMatchesMediaFilter(post);
+  const isHiddenShort = featureConfig?.shortVideosVisible === false && shortVideo(post);
+  setStatus(
+    els.composerStatus,
+    (isServerFiltered || isMediaFiltered || isHiddenShort) ? 'postPublishedFiltered' : 'postPublished',
+    true,
+  );
+  if (!isServerFiltered && !isHiddenShort) {
+    posts = [post].concat(posts.filter((item) => item.id !== post.id));
+    reconcileFeed();
+    setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
   }
 }
 
@@ -4337,127 +2377,8 @@ function clearSearch() {
   applySearchQuery('');
 }
 
-export function initSocialApp(overrides = {}) {
-  home?.setViewer(null);
-  home = null;
-  notesPanel?.setEnabled(false);
-  shortVideos?.setEnabled(false);
-  socialChat?.clear();
-  activeWorkspaceView = 'feed';
-  chatUnreadCount = 0;
-  pendingHashChat = null;
-  initialRestoreAttempted = false;
-  reactionWrites.clear();
-  reactionsDuringRefresh.clear();
-  surfaceState = 'loading';
-  featureConfig = null;
-  updateNotice = null;
-  account = null;
-  env = {
-    document: overrides.document || globalThis.document,
-    window: overrides.window || globalThis.window,
-    fetch: overrides.fetch || globalThis.fetch,
-    localStorage: 'localStorage' in overrides ? overrides.localStorage : globalThis.localStorage,
-    navigator: overrides.navigator || globalThis.navigator,
-    history: overrides.history || (globalThis.window && globalThis.window.history),
-    URL: overrides.URL || globalThis.URL,
-    crypto: overrides.crypto || globalThis.crypto,
-    FormData: overrides.FormData || globalThis.FormData,
-  };
-
-  client = createSocialClient(env.fetch);
-  notesPanel = initSocialNotes({
-    document: env.document,
-    window: env.window,
-    client,
-    url: env.URL,
-    makeAvatar: createAvatarNode,
-    makeId: () => env.crypto.randomUUID(),
-    sessionExpired: expireSession,
-    socialDisabled: (error) => void handleError(error),
-    reportNote: (id, version, onSent) => openReport('NOTE', id, version, onSent),
-  });
-  shortVideos = initShortVideos({
-    document: env.document,
-    window: env.window,
-    client,
-    openOriginal: (postId) => void openShortVideoPost(postId),
-    beforeOpen: () => env.document.querySelectorAll('video').forEach((video) => {
-      if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
-        video.pause?.();
-      }
-    }),
-    reactionWrites,
-    onReactionsChanged: syncFeedReactions,
-    onCommentsChanged: (postId, nextCount) => {
-      const target = posts.find((item) => item.id === postId);
-      if (target && Number.isInteger(nextCount) && nextCount >= 0) {
-        const state = commentState(postId);
-        acceptCommentCount(target, ++commentCountSequence, nextCount);
-        state.loaded = false;
-        const card = findCardForPost(postId);
-        if (card) syncPostCard(card, target);
-      }
-    },
-    onError: (error) => {
-      if (error instanceof SocialSessionError || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
-        void handleError(error, 'feedError', els.feedStatus);
-      }
-    },
-  });
-  const getGoogleWebClientId = () => (featureConfig && featureConfig.googleWebClientId) || '';
-  socialAuth = initSocialAuth({
-    document: env.document,
-    window: env.window,
-    client,
-    acquireGoogleIdToken: overrides.acquireGoogleIdToken,
-    getGoogleWebClientId,
-    onSignedIn: (payload, options) => completeSignIn(payload, options),
-    onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
-    getLoginStatusEl: () => els.loginStatus,
-  });
-  socialAccount = initSocialAccount({
-    document: env.document,
-    window: env.window,
-    client,
-    acquireGoogleIdToken: overrides.acquireGoogleIdToken,
-    getGoogleWebClientId,
-    createAvatarNode,
-    onSessionExpired: expireSession,
-    onProfileUpdated: (profileData) => {
-      if (account && profileData?.displayName) {
-        account = { ...account, displayName: profileData.displayName };
-        updateUserIdentityChrome();
-      }
-    },
-  });
-  socialChat = initSocialChat({
-    document: env.document,
-    window: env.window,
-    client,
-    stompFactory: overrides.stompFactory,
-    makeAvatar: createAvatarNode,
-    makeId: () => env.crypto.randomUUID(),
-    URLImpl: env.URL,
-    FormDataImpl: env.FormData,
-    WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
-    onUnreadChange: updateChatUnreadChrome,
-    onReportConversation: (id, onSent, trigger) => openReport('CONVERSATION', id, undefined, onSent, trigger),
-    onFriendsChanged: () => {
-      void refreshActivitySummary();
-      void home?.refresh(true);
-    },
-    onViewChange: (view) => {
-      dismissReactions(env.document);
-      activeWorkspaceView = view;
-      applyWorkspaceViewChrome();
-      if (view === 'feed' && env.window?.location?.hash?.startsWith('#chat')) {
-        env.window.location.hash = '#lang-' + lang;
-      }
-    },
-    onSessionExpired: expireSession,
-  });
-  els = {
+function getElements() {
+  return {
     headerNavTabs: $('header-nav-tabs'),
     navTabFeed: $('nav-tab-feed'),
     navTabChat: $('nav-tab-chat'),
@@ -4560,6 +2481,165 @@ export function initSocialApp(overrides = {}) {
     mediaHelp: $('media-help'),
     feedPanel: $('feed-panel'),
   };
+}
+
+// The entry point owns navigation and session changes. Each controller owns
+// its own transient state and reads current session/post identity on demand.
+function initFeedControllers() {
+  const session = {
+    epoch: () => uiEpoch,
+    signedIn: () => Boolean(account),
+    enabled: () => surfaceState === 'enabled',
+    expire: expireSession,
+  };
+  const ui = { el, t, actionButton, setStatus, formatTime, handleError };
+  const cards = {
+    findPost: id => posts.find(item => item.id === id),
+    findCardForPost, syncPostCard, setCardStatus, handleCardError,
+  };
+  media = createFeedMedia({
+    client, env, els, session, el, actionButton, createSvgIcon, t,
+    hasPost: id => Boolean(cards.findPost(id)),
+    onDoubleTap: post => reactions.heartOnPhoto(post),
+  });
+  comments = createComments({
+    client, session, ui, media, cards, confirmAction, openAuthorProfile, openReport,
+    createInlineEditForm, syncInlineEditForm, document: env.document,
+    makeId: () => env.crypto.randomUUID(), feedStatus: els.feedStatus,
+  });
+  reactions = createPostReactions({
+    client, session, els, ui, media, cards, pruneMedia, isRefreshing: () => feedLoading,
+  });
+  composer = createComposer({
+    client, els, env, session, t, setStatus, handleError, onPublished: onPostPublished,
+    videoEnabled: () => !featureConfig || featureConfig.videoUploadsEnabled,
+  });
+  activity = createActivity({
+    client, session, els, el, t, setStatus, createAvatarNode: media.createAvatarNode,
+    openPost: openShortVideoPost, openAuthorProfile,
+    openFriends: (tab, actorId) => socialChat?.openFriends(tab, actorId),
+  });
+}
+
+export function initSocialApp(overrides = {}) {
+  home?.setViewer(null);
+  home = null;
+  notesPanel?.setEnabled(false);
+  shortVideos?.setEnabled(false);
+  socialChat?.clear();
+  activeWorkspaceView = 'feed';
+  chatUnreadCount = 0;
+  pendingHashChat = null;
+  initialRestoreAttempted = false;
+  // Invalidate callbacks before binding a fresh client to a new document.
+  uiEpoch += 1;
+  env.window?.clearInterval?.(activityTimer);
+  activityTimer = null;
+  media?.clear();
+  composer?.revokeSelectedPreview();
+
+  surfaceState = 'loading';
+  featureConfig = null;
+  updateNotice = null;
+  account = null;
+  env = {
+    document: overrides.document || globalThis.document,
+    window: overrides.window || globalThis.window,
+    fetch: overrides.fetch || globalThis.fetch,
+    localStorage: 'localStorage' in overrides ? overrides.localStorage : globalThis.localStorage,
+    navigator: overrides.navigator || globalThis.navigator,
+    history: overrides.history || (globalThis.window && globalThis.window.history),
+    URL: overrides.URL || globalThis.URL,
+    crypto: overrides.crypto || globalThis.crypto,
+    FormData: overrides.FormData || globalThis.FormData,
+  };
+
+  client = createSocialClient(env.fetch);
+  els = getElements();
+  initFeedControllers();
+  notesPanel = initSocialNotes({
+    document: env.document,
+    window: env.window,
+    client,
+    url: env.URL,
+    makeAvatar: media.createAvatarNode,
+    makeId: () => env.crypto.randomUUID(),
+    sessionExpired: expireSession,
+    socialDisabled: (error) => void handleError(error),
+    reportNote: (id, version, onSent) => openReport('NOTE', id, version, onSent),
+  });
+  shortVideos = initShortVideos({
+    document: env.document,
+    window: env.window,
+    client,
+    openOriginal: (postId) => void openShortVideoPost(postId),
+    beforeOpen: () => env.document.querySelectorAll('video').forEach((video) => {
+      if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
+        video.pause?.();
+      }
+    }),
+    reactionWrites: reactions.writes,
+    onReactionsChanged: reactions.sync,
+    onCommentsChanged: comments.onCommentsChanged,
+
+    onError: (error) => {
+      if (error instanceof SocialSessionError || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
+        void handleError(error, 'feedError', els.feedStatus);
+      }
+    },
+  });
+  const getGoogleWebClientId = () => (featureConfig && featureConfig.googleWebClientId) || '';
+  socialAuth = initSocialAuth({
+    document: env.document,
+    window: env.window,
+    client,
+    acquireGoogleIdToken: overrides.acquireGoogleIdToken,
+    getGoogleWebClientId,
+    onSignedIn: (payload, options) => completeSignIn(payload, options),
+    onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
+    getLoginStatusEl: () => els.loginStatus,
+  });
+  socialAccount = initSocialAccount({
+    document: env.document,
+    window: env.window,
+    client,
+    acquireGoogleIdToken: overrides.acquireGoogleIdToken,
+    getGoogleWebClientId,
+    createAvatarNode: media.createAvatarNode,
+    onSessionExpired: expireSession,
+    onProfileUpdated: (profileData) => {
+      if (account && profileData?.displayName) {
+        account = { ...account, displayName: profileData.displayName };
+        updateUserIdentityChrome();
+      }
+    },
+  });
+  socialChat = initSocialChat({
+    document: env.document,
+    window: env.window,
+    client,
+    stompFactory: overrides.stompFactory,
+    makeAvatar: media.createAvatarNode,
+    makeId: () => env.crypto.randomUUID(),
+    URLImpl: env.URL,
+    FormDataImpl: env.FormData,
+    WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
+    onUnreadChange: updateChatUnreadChrome,
+    onReportConversation: (id, onSent, trigger) => openReport('CONVERSATION', id, undefined, onSent, trigger),
+    onFriendsChanged: () => {
+      void activity.refresh();
+      void home?.refresh(true);
+    },
+    onViewChange: (view) => {
+      dismissReactions(env.document);
+      activeWorkspaceView = view;
+      applyWorkspaceViewChrome();
+      if (view === 'feed' && env.window?.location?.hash?.startsWith('#chat')) {
+        env.window.location.hash = '#lang-' + lang;
+      }
+    },
+    onSessionExpired: expireSession,
+  });
 
   lang = preferredLanguage(env.window?.location?.hash);
   account = null;
@@ -4573,43 +2653,27 @@ export function initSocialApp(overrides = {}) {
   focusedPostId = null;
   pendingHashPostId = postIdFromHash(env.window && env.window.location && env.window.location.hash);
   pendingHashChat = chatTargetFromHash(env.window && env.window.location && env.window.location.hash);
-  commentsState = new Map();
-  commentCountSequence = 0;
-  commentDrafts = new Map();
+
   cardStatuses = new Map();
-  commentFormStatuses = new Map();
   editingPosts = new Map();
-  editingComments = new Map();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
-  activityAvailable = null;
-  activityUnreadCount = 0;
-  activityItems = [];
-  activityRequestSeq += 1;
-  closeMediaLightbox();
-  renderActivityChrome();
+  activity.render();
+
   if (typeof cancelPendingConfirmDialog === 'function') {
     cancelPendingConfirmDialog();
   }
-  resetImageObserver();
-  imageCache = new Map();
-  videoCache = new Map();
-  avatarCache = new Map();
-  selectedFile = null;
-  selectedPreviewUrl = null;
-  pendingUpload = null;
+
   reportTarget = null;
   reportReturnFocus = null;
   authorDialogReturnFocus = null;
   authorDialogProfile = null;
   authorDialogSeq = 0;
-  reactionPeople = null;
-  uiEpoch = 0;
+
   surfaceState = 'loading';
   featureConfig = null;
   updateNotice = null;
   configRequest = 0;
-  postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
 
   els.viButton.addEventListener('click', () => setLanguage('vi'));
   els.enButton.addEventListener('click', () => setLanguage('en'));
@@ -4628,29 +2692,9 @@ export function initSocialApp(overrides = {}) {
       }
     });
   }
-  if (els.activityDisclosure && typeof els.activityDisclosure.addEventListener === 'function') {
-    els.activityDisclosure.addEventListener('toggle', () => {
-      if (els.activityDisclosure.open) {
-        void loadActivityList();
-      }
-    });
-    els.activityDisclosure.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && els.activityDisclosure.open) {
-        event.preventDefault();
-        els.activityDisclosure.open = false;
-        els.activityTrigger?.focus?.();
-      }
-    });
-  }
-  els.activityMarkRead?.addEventListener('click', () => {
-    if (!activityItems.length || typeof client.markActivityRead !== 'function') return;
-    activityItems = activityItems.map((item) => ({ ...item, read: true }));
-    activityUnreadCount = 0;
-    renderActivityChrome();
-    void client.markActivityRead(null).catch(() => {});
-  });
+
   home = initHome({
-    $, el, doc: env.document, client, avatar: createAvatarNode,
+    $, el, doc: env.document, client, avatar: media.createAvatarNode,
     chat: socialChat, profile: trigger => socialAccount?.openDialog(trigger), expireSession,
   });
   if (els.feedMediaFilters) {
@@ -4696,16 +2740,7 @@ export function initSocialApp(overrides = {}) {
   els.composerDetails?.querySelector?.('.media-picker-pill')?.addEventListener('click', () => {
     applyVideoGate();
   });
-  if (els.mediaLightbox) {
-    els.mediaLightboxClose?.addEventListener('click', closeMediaLightbox);
-    els.mediaLightbox.addEventListener('click', (event) => {
-      if (event.target === els.mediaLightbox) closeMediaLightbox();
-    });
-    els.mediaLightbox.addEventListener('cancel', (event) => {
-      event.preventDefault();
-      closeMediaLightbox();
-    });
-  }
+
   if (env.document && typeof env.document.addEventListener === 'function') {
     env.document.addEventListener('click', (event) => {
       if (openMoreMenus.size > 0 && !event.target?.closest?.('.post-more-menu')) {
@@ -4770,13 +2805,7 @@ export function initSocialApp(overrides = {}) {
     env.window.addEventListener('pageshow', (event) => {
       if (!event.persisted) return;
       clearLoginPassword();
-      if (!env.document.hidden) {
-        void bootstrapConfig().then(() => {
-          notesPanel.setForeground(true);
-          socialChat?.setForeground(true);
-          checkNotifications();
-        });
-      }
+      if (!env.document.hidden) void resumeWorkspace();
     });
   }
   $('activity-find-friends')?.addEventListener('click', () => {
@@ -4818,24 +2847,12 @@ export function initSocialApp(overrides = {}) {
       navigateToOfficialDownload();
     }
   });
-  els.postBody.addEventListener('input', () => {
-    updatePostCounter();
-    if (els.composerStatus.dataset.statusKey === 'postPublished'
-        || els.composerStatus.dataset.statusKey === 'postPublishedFiltered') {
-      setStatus(els.composerStatus, '');
-    }
-  });
-  els.postMedia.addEventListener('change', updateMediaSelection);
-  els.mediaRemove.addEventListener('click', () => {
-    clearMediaSelection();
-    setStatus(els.composerStatus, '');
-  });
-  els.postSubmit.addEventListener('click', () => void submitPost());
+
   els.refreshButton.addEventListener('click', () => {
     void loadFeed(true);
     void notesPanel.refresh();
     void home?.refresh(true);
-    void refreshActivitySummary();
+    void activity.refresh();
   });
   els.loadMoreButton.addEventListener('click', () => void loadFeed(false));
   if (els.feedSearchInput) {
@@ -4879,17 +2896,7 @@ export function initSocialApp(overrides = {}) {
       closeReport();
     }
   });
-  els.peopleClose?.addEventListener('click', closeReactionPeople);
-  els.peopleMore?.addEventListener('click', () => void loadReactionPeople());
-  els.peopleDialog?.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && typeof els.peopleDialog.showModal !== 'function') {
-      event.preventDefault();
-      closeReactionPeople();
-    }
-  });
-  els.peopleDialog?.addEventListener('close', () => {
-    if (!els.peopleDialog.open) closeReactionPeople();
-  });
+
   if (els.authorDialog) {
     els.authorDialogClose.addEventListener('click', closeAuthorDialog);
     els.authorDialogMessage?.addEventListener('click', () => {
@@ -4920,6 +2927,15 @@ export function initSocialApp(overrides = {}) {
     });
   }
 
+  async function resumeWorkspace() {
+    await bootstrapConfig();
+    // A restored page can return to the background while configuration loads.
+    if (env.document.hidden) return;
+    notesPanel.setForeground(true);
+    socialChat?.setForeground(true);
+    checkNotifications();
+  }
+
   env.document.addEventListener('visibilitychange', () => {
     if (env.document.hidden) {
       home?.pause();
@@ -4927,13 +2943,7 @@ export function initSocialApp(overrides = {}) {
       shortVideos.pause();
       socialChat?.setForeground(false);
     } else {
-      void bootstrapConfig().then(() => {
-        if (!env.document.hidden) {
-          notesPanel.setForeground(true);
-          socialChat?.setForeground(true);
-          checkNotifications();
-        }
-      });
+      void resumeWorkspace();
     }
   });
 

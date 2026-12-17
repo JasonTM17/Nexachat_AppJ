@@ -1,10 +1,11 @@
+import { socialStyles } from './social-styles.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { avatarPaletteIndex, initSocialApp } from '../../site/social/social-app.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
-const CSS = readFileSync(new URL('../../site/social/social.css', import.meta.url), 'utf8');
+const CSS = socialStyles();
 
 function openReactions(card) {
   card.focus();
@@ -3595,4 +3596,41 @@ test('feed reactions update optimistically with reaction-pill tones and rollback
   mediaInput.files = [{ name: 'big.jpg', type: 'image/jpeg', size: 4 * 1024 * 1024 + 1 }];
   mediaInput.dispatchEvent({ type: 'change' });
   assert.equal(composerStatus.dataset.statusKey, 'mediaSizeError');
+});
+
+test('a delayed pageshow restore cannot reload private notes after hiding the tab', async () => {
+  let resume;
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh' };
+  const h = makeHarness({
+    handler(url) {
+      if (url.endsWith('/config') && resume !== undefined) {
+        return new Promise(resolve => { resume = () => resolve(jsonRes(200, { webEnabled: true })); });
+      }
+      if (url.endsWith('/session/restore')) {
+        return jsonRes(200, { user, accessToken: 'access', refreshToken: 'refresh', accessTokenExpiresIn: 900 });
+      }
+      if (url.endsWith('/account/me')) return jsonRes(200, user);
+      if (url.endsWith('/notes')) return jsonRes(200, { notesEnabled: true, selfNote: null, notes: [] });
+      if (url.includes('/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+    },
+  });
+  await h.ready;
+  await flush();
+  const noteLoads = () => h.requests.filter(r => r.url.endsWith('/notes')).length;
+  const before = noteLoads();
+  assert.ok(before > 0);
+  h.windowStub.dispatchEvent(new Event('pagehide'));
+  resume = null;
+  h.windowStub.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  await flush();
+  h.doc.hidden = true;
+  h.doc.dispatchEvent({ type: 'visibilitychange' });
+  resume();
+  resume = undefined;
+  await flush();
+  assert.equal(noteLoads(), before, 'no refresh in the background');
+  h.doc.hidden = false;
+  h.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  assert.ok(noteLoads() > before, 'refresh when visible');
 });

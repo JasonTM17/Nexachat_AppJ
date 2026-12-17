@@ -124,17 +124,35 @@ def exercise(context, width):
       };
       requestAnimationFrame(sampleFeed);
     }""")
-    other.bring_to_front()
-    expect_hidden(page)
-    assert page.locator("#notes-list button").count() == 0
-    page.evaluate("feedFrames.length = 0")
-    with page.expect_response(lambda r: r.url.endswith("/notes")):
-        page.bring_to_front()
-    expect(page.locator("#notes-list button")).to_have_count(1)
-    page.wait_for_function("feedFrames.length >= 8")
-    start, frames = page.evaluate("[feedStart, feedFrames]")
-    assert all(rect == start for rect in frames), (start, frames[:8])
-    print(f"PASS {width}px feed anchor and hidden note removal")
+    # The initial fixture returns no data for presence (retry state). Then
+    # delay each snapshot across actual tab changes, including recovery.
+    expect(page.locator("#home-retry")).to_be_visible()
+    waiting = []
+    context.route("**/chat/friends/active", lambda route: waiting.append(route))
+    for mode in ("error", "online", "unchanged", "empty", "recover"):
+        other.bring_to_front()
+        expect_hidden(page)
+        assert page.locator("#notes-list button").count() == 0
+        assert page.locator(".home-person").count() == 0
+        page.evaluate("feedFrames.length = 0")
+        with page.expect_response(lambda r: r.url.endswith("/notes")):
+            page.bring_to_front()
+        expect(page.locator("#notes-list button")).to_have_count(1)
+        page.wait_for_function("feedFrames.length >= 8")
+        assert len(waiting) == 1, (mode, len(waiting))
+        pending = waiting.pop()
+        if mode == "error":
+            pending.fulfill(status=503, json={})
+            expect(page.locator("#home-retry")).to_be_visible()
+        else:
+            online = [] if mode == "empty" else PEERS
+            pending.fulfill(json={"online": online, "incomingCount": 2})
+            expect(page.locator("#home-count")).to_have_text(str(len(online)))
+            expect(page.locator(".home-person")).to_have_count(len(online))
+        page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        start, frames = page.evaluate("[feedStart, feedFrames]")
+        assert all(rect == start for rect in frames), (mode, start, frames[:3], frames[-3:])
+        print(f"PASS {width}px feed {mode}, anchor and private row removal")
     assert not errors, errors
     other.close()
 

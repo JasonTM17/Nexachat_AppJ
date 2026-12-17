@@ -397,6 +397,7 @@
 
     <!-- In-Chat Search -->
     <string name="search_in_chat_placeholder">Tìm trong trò chuyện…</string>
+    <string name="search_in_chat_loading">Đang tìm tin nhắn…</string>
     <string name="search_in_chat_no_results">Không tìm thấy tin nhắn</string>
     <string name="search_in_chat_empty_hint">Thử tên hoặc cụm từ khác.</string>
     <string name="search_in_chat_error">Không tìm kiếm được. Hãy thử lại.</string>

@@ -5,6 +5,26 @@ from playwright.sync_api import expect, sync_playwright
 from chat_continuity import prepare_chat, ORIGIN
 
 
+def check_default_pages(context):
+    page = context.new_page()
+    for mode in ("light", "dark"):
+        if mode == "dark":
+            page.evaluate("localStorage.setItem('social.theme', 'dark')")
+        for path in ("/", "/social/", "/404.html", "/download.html", "/join/",
+                     "/privacy.html", "/terms.html", "/delete-account.html"):
+            page.goto(ORIGIN + path)
+            root = page.locator("html")
+            assert root.get_attribute("data-app-color") is None
+            expect(root).to_have_attribute("data-theme", mode)
+            expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content", "#733f68")
+            actual = root.evaluate("n => getComputedStyle(n).getPropertyValue('--primary').trim()")
+            primary = "#f4b2e2" if mode == "dark" else ("#75436d" if path == "/social/" else "#733f68")
+            assert actual == primary, (path, mode, actual)
+    page.evaluate("localStorage.removeItem('social.theme')")
+    page.close()
+    print("PASS default pink plum on eight pages, light and dark")
+
+
 def run(browser, width, output):
     context = browser.new_context(viewport={"width": width, "height": 840}, color_scheme="dark")
     page = context.new_page()
@@ -15,6 +35,11 @@ def run(browser, width, output):
     root = page.locator("html")
     colors = page.locator("#app-colors input")
     expect(colors).to_have_count(8)
+    assert root.get_attribute("data-app-color") is None
+    expect(page.locator('[data-swatch="plum"] input')).to_be_checked()
+    assert page.evaluate("localStorage.getItem('nexa.appColor')") is None
+    expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content", "#733f68")
+    expect(root).to_have_css("background-color", "rgb(252, 248, 252)")
     modes = set()
     for mode in ("light", "dark"):
         expect(root).to_have_attribute("data-theme", mode)
@@ -34,6 +59,7 @@ def run(browser, width, output):
     assert len(modes) == 16, modes
     page.reload()
     expect(root).to_have_attribute("data-app-color", "blue")
+    expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content", "#1565c0")
     home = context.new_page()
     home.goto(ORIGIN + "/")
     expect(home.locator("html")).to_have_attribute("data-app-color", "blue")
@@ -46,6 +72,16 @@ def run(browser, width, output):
     expect(root).to_have_attribute("data-app-color", "teal")
     home.evaluate("localStorage.setItem('nexa.appColor','invalid')")
     expect(page.locator('[data-swatch="plum"] input')).to_be_checked()
+    home.evaluate("localStorage.setItem('nexa.appColor','plum')")
+    expect(page.locator('[data-swatch="plum"] input')).to_be_checked()
+    page.reload()
+    expect(page.locator('[data-swatch="plum"] input')).to_be_checked()
+    expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content", "#733f68")
+    home.evaluate("localStorage.removeItem('nexa.appColor')")
+    assert root.get_attribute("data-app-color") is None
+    if width == 390:
+        home.evaluate("localStorage.removeItem('social.theme')")
+        check_default_pages(context)
     assert not errors, errors
     context.close()
     print(f"PASS {width}px, 8 colors x 2 modes, persistence, cross-tab and fallback")

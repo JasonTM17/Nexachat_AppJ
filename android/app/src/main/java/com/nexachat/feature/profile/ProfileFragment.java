@@ -768,7 +768,7 @@ public final class ProfileFragment extends Fragment {
     }
 
     private void renderChatColorSelection(@Nullable ChatColor selected) {
-        ChatColor active = selected != null ? selected : ChatColor.PLUM;
+        ChatColor active = selected != null ? selected : ChatColor.DEFAULT;
         ChatColor[] colors = ChatColor.values();
         for (int i = 0; i < CHAT_COLOR_CELLS.length; i++) {
             View cell = requireView().findViewById(CHAT_COLOR_CELLS[i]);

@@ -1,8 +1,9 @@
+import { socialStyles } from './social-styles.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const SOCIAL_CSS = readFileSync(new URL('../../site/social/social.css', import.meta.url), 'utf8');
+const SOCIAL_CSS = socialStyles();
 const SITE_CSS = readFileSync(new URL('../../site/style.css', import.meta.url), 'utf8');
 
 test('social.css enforces responsive modal/filter wrapping, search cancel suppression, and outline input border', () => {

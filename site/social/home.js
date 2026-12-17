@@ -5,14 +5,14 @@ const labels = {
   vi: {
     nav: 'Lối tắt', aside: 'Ghi chú và bạn bè', profile: 'Xem hồ sơ', more: 'Xem thêm', mine: 'Bài viết của tôi',
     friends: 'Bạn bè', messages: 'Tin nhắn', requests: 'Lời mời kết bạn', discover: 'Tìm bạn mới',
-    active: 'Bạn bè đang hoạt động', search: 'Tìm bạn đang hoạt động', all: 'Xem tất cả bạn bè',
+    active: 'Bạn bè đang hoạt động', search: 'Tìm bạn online', all: 'Xem tất cả bạn bè',
     pending: 'Đang tìm bạn…', retry: 'Thử lại', failed: 'Chưa tải được danh sách bạn bè.',
     empty: 'Chưa có bạn nào đang hoạt động.', missing: 'Không tìm thấy tên này.', chat: 'Nhắn tin với ',
   },
   en: {
     nav: 'Shortcuts', aside: 'Notes and friends', profile: 'View profile', more: 'Show more', mine: 'My posts',
     friends: 'Friends', messages: 'Messages', requests: 'Friend requests', discover: 'Find friends',
-    active: 'Active friends', search: 'Search active friends', all: 'View all friends',
+    active: 'Active friends', search: 'Find friends', all: 'View all friends',
     pending: 'Finding friends…', retry: 'Try again', failed: 'Could not load friends.',
     empty: 'No friends are active right now.', missing: 'No matching names.', chat: 'Message ',
   },
@@ -64,7 +64,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     const ids = new Set(matches.map(person => person.userId));
     for (const [id, row] of rows) {
       if (!ids.has(id)) {
-        if (doc.activeElement === row.button) search.focus();
+        if (doc.activeElement === row.button) search.focus({ preventScroll: true });
         row.button.remove();
         rows.delete(id);
       }
@@ -77,7 +77,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
         row = makeRow(person);
         rows.set(person.userId, row);
         list.insertBefore(row.button, list.children[index] || null);
-        if (focused) row.button.focus();
+        if (focused) row.button.focus({ preventScroll: true });
       } else if (list.children[index] !== row.button) {
         list.insertBefore(row.button, list.children[index] || null);
       }

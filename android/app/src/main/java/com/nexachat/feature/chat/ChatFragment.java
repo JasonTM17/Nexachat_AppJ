@@ -63,7 +63,6 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.BuildConfig;
 import com.nexachat.R;
 import com.nexachat.feature.group.GroupPhotoViewModel;
-import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallMediaType;
 import com.nexachat.core.common.PhoneNormalizer;
 import com.nexachat.core.common.Result;
@@ -85,13 +84,11 @@ import com.nexachat.data.GroupMember;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.MessageJump;
 import com.nexachat.databinding.FragmentChatBinding;
-import com.nexachat.databinding.ItemPendingAttachmentBinding;
 import com.nexachat.feature.auth.ApiErrorText;
 import com.nexachat.feature.chat.sticker.StickerCatalog;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
 import com.nexachat.feature.media.MediaViewerItem;
-import com.bumptech.glide.Glide;
 import java.io.File;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
@@ -102,7 +99,6 @@ import com.nexachat.feature.chat.adapter.MessageListMapper;
 import com.nexachat.feature.ask.AskBottomSheetFragment;
 import com.nexachat.feature.ask.AskCitationJump;
 import com.nexachat.feature.feed.ShortVideoLinks;
-import com.nexachat.feature.groupcall.GroupCallActivity;
 import com.nexachat.feature.inbox.InboxUiState;
 import com.nexachat.feature.inbox.InboxViewModel;
 import com.nexachat.feature.inbox.ConversationPreferenceMenu;
@@ -540,8 +536,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         // a11y sweep's flat dump (#254).
         com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
                 binding.chatToolbarActions);
-        binding.callButton.setOnClickListener(v -> startVoiceCall());
-        binding.videoCallButton.setOnClickListener(v -> startVideoCall());
+        binding.callButton.setOnClickListener(v -> startCall(CallMediaType.AUDIO));
+        binding.videoCallButton.setOnClickListener(v -> startCall(CallMediaType.VIDEO));
         binding.askButton.setTooltipText(getString(R.string.chat_ask_ai));
         binding.askButton.setOnClickListener(v -> showAsk(v.getId()));
         binding.disappearingChip.setOnClickListener(v -> {
@@ -563,48 +559,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         });
     }
 
-    private void startVoiceCall() {
-        if (state == null) return;
-        if (state.isGroup()) {
-            GroupCallActivity.start(requireContext(), conversationId, false);
-            return;
-        }
-        String peerId = state.getOtherUserId();
-        if (peerId == null) {
-            peerId = state.getMessages().stream()
-                    .filter(m -> !m.getMine())
-                    .map(ChatMessage::getSenderId)
-                    .findFirst()
-                    .orElse("");
-        }
-        CallLauncher.start(
-                requireContext(),
-                conversationId,
-                peerId,
-                state.getPeerName() == null ? "" : state.getPeerName());
-    }
-
-    private void startVideoCall() {
-        if (state == null) return;
-        if (state.isGroup()) {
-            GroupCallActivity.start(requireContext(), conversationId, true);
-            return;
-        }
-        String peerId = state.getOtherUserId();
-        if (peerId == null) {
-            peerId = state.getMessages().stream()
-                    .filter(m -> !m.getMine())
-                    .map(ChatMessage::getSenderId)
-                    .findFirst()
-                    .orElse("");
-        }
-        CallLauncher.start(
-                requireContext(),
-                conversationId,
-                peerId,
-                state.getPeerName() == null ? "" : state.getPeerName(),
-                null,
-                CallMediaType.VIDEO);
+    private void startCall(CallMediaType media) {
+        ChatCallRouter.launch(requireContext(), conversationId, state, media);
     }
 
     /**
@@ -1476,15 +1432,6 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     /** Anchored feedback for composer-scoped events (voice, attachment open). */
     /** The glossary editor is a dialog, so its error is anchored to the dialog's own content. */
-    private void showGlossaryError(@NonNull AlertDialog editor) {
-        View content = editor.isShowing() ? editor.findViewById(android.R.id.content) : null;
-        if (content != null) {
-            Snackbar.make(content, R.string.translation_error_generic, Snackbar.LENGTH_SHORT).show();
-        } else {
-            showComposerSnackbar(R.string.translation_error_generic);
-        }
-    }
-
     private void showComposerSnackbar(int messageId) {
         if (binding == null || !isAdded()) {
             return;
@@ -2089,64 +2036,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void renderAttachments() {
-        List<com.nexachat.feature.media.PendingAttachment> pending = state.getPendingAttachments();
-        binding.pendingAttachments.removeAllViews();
-        if (pending.isEmpty()) {
-            binding.pendingAttachments.setVisibility(View.GONE);
-            return;
-        }
-        LayoutInflater inflater = LayoutInflater.from(requireContext());
-        for (com.nexachat.feature.media.PendingAttachment item : pending) {
-            ItemPendingAttachmentBinding row = ItemPendingAttachmentBinding.inflate(
-                    inflater, binding.pendingAttachments, false);
-            String attachmentLabel = item.getDisplayName() != null
-                    ? item.getDisplayName()
-                    : item.getType();
-            String mime = item.getMimeType();
-            boolean isVisual = com.nexachat.core.network.dto.MessageDto.TYPE_IMAGE.equals(item.getType())
-                    || com.nexachat.core.network.dto.MessageDto.TYPE_VIDEO.equals(item.getType())
-                    || (mime != null && (mime.startsWith("image/") || mime.startsWith("video/")));
-            if (isVisual) {
-                row.pendingThumb.setImageTintList(null);
-                Glide.with(this).load(item.getUri()).centerCrop().into(row.pendingThumb);
-            } else {
-                int icon = com.nexachat.core.network.dto.MessageDto.TYPE_AUDIO.equals(item.getType())
-                        ? R.drawable.ic_mic : R.drawable.ic_description;
-                row.pendingThumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
-                row.pendingThumb.setImageTintList(android.content.res.ColorStateList.valueOf(
-                        com.google.android.material.color.MaterialColors.getColor(
-                                row.pendingThumb, com.google.android.material.R.attr.colorOnSurfaceVariant)));
-                row.pendingThumb.setImageResource(icon);
-            }
-            if (item.getState() == com.nexachat.feature.media.PendingAttachment.PendingState.FAILED) {
-                int reasonRes = item.getError() != null
-                        ? ChatErrorIds.messageId(item.getError())
-                        : R.string.error_generic;
-                row.pendingName.setText(getString(R.string.a11y_attachment_pending_failed,
-                        attachmentLabel, getString(reasonRes)));
-                row.pendingProgress.setVisibility(View.GONE);
-                row.pendingPercent.setVisibility(View.GONE);
-            } else {
-                row.pendingName.setText(attachmentLabel);
-                int pct = Math.max(0, Math.min(100, Math.round(item.getProgress() * 100f)));
-                row.pendingProgress.setVisibility(View.VISIBLE);
-                if (pct > 0) {
-                    row.pendingProgress.setIndeterminate(false);
-                    row.pendingProgress.setProgressCompat(pct, true);
-                    row.pendingPercent.setText(getString(R.string.attachment_upload_progress_pct, pct));
-                    row.pendingPercent.setVisibility(View.VISIBLE);
-                } else {
-                    row.pendingProgress.setIndeterminate(true);
-                    row.pendingPercent.setVisibility(View.GONE);
-                }
-            }
-            boolean canRetry = ChatViewModel.canRetryPendingAttachment(item);
-            row.pendingRetry.setVisibility(canRetry ? View.VISIBLE : View.GONE);
-            row.pendingRetry.setOnClickListener(v -> viewModel.retryPendingAttachment(item.getLocalId()));
-            row.pendingRemove.setOnClickListener(v -> viewModel.removePendingAttachment(item.getLocalId()));
-            binding.pendingAttachments.addView(row.getRoot());
-        }
-        binding.pendingAttachments.setVisibility(View.VISIBLE);
+        PendingAttachmentBinder.render(this, binding.pendingAttachments, state.getPendingAttachments(),
+                viewModel::retryPendingAttachment, viewModel::removePendingAttachment);
     }
 
     private void renderUnread(InboxUiState inbox) {
@@ -2374,65 +2265,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         } else {
             binding.chatSearchInput.setText("");
             viewModel.clearSearch();
-            clearSearchPresentation();
+            ChatSearchBinder.clear(binding);
             submitMessages(state.getMessages());
             renderConversationState();
         }
     }
 
-    private void clearSearchPresentation() {
-        binding.chatError.setVisibility(View.GONE);
-        binding.emptyState.setVisibility(View.GONE);
-        binding.errorState.setVisibility(View.GONE);
-        binding.loadingState.setVisibility(View.GONE);
-        binding.loadingState.setLabel(getString(R.string.chat_loading_messages));
-    }
-
     private void renderSearchResults() {
         if (!searchOpen || binding == null) return;
-        List<ChatMessage> results = searchState.getResults();
-        String trimmedQuery = searchState.getQuery().trim();
-        boolean queryReady = trimmedQuery.length() >= ChatViewModel.MIN_SEARCH_CHARS;
-        boolean loading = searchState.isLoading();
-        boolean hasError = searchState.getError() != null;
-        boolean hasResults = !results.isEmpty();
-        boolean showLoading = queryReady && loading && !hasResults;
-        boolean showEmpty = queryReady && !loading && !hasError && !hasResults;
-        boolean showError = queryReady && hasError && !hasResults;
-
-        binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
-        if (showLoading) {
-            binding.loadingState.setLabel(getString(R.string.ask_loading));
-        } else if (!searchOpen) {
-            binding.loadingState.setLabel(null);
-        }
-
-        binding.emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
-        if (showEmpty) {
-            binding.emptyState.setTitle(getString(R.string.search_in_chat_no_results));
-            binding.emptyState.setMessage(getString(R.string.search_in_chat_empty_hint));
-            binding.emptyState.clearAction();
-        }
-
-        binding.errorState.setVisibility(showError ? View.VISIBLE : View.GONE);
-        binding.chatError.setVisibility(View.GONE);
-        if (showError) {
-            binding.errorState.setMessage(getString(R.string.search_in_chat_error));
-            String retryQuery = searchState.getQuery();
-            binding.errorState.setOnRetry(
-                    retryQuery.trim().length() >= ChatViewModel.MIN_SEARCH_CHARS
-                            ? () -> viewModel.search(retryQuery)
-                            : null);
-        }
-
-        List<MessageListItem> rows = new ArrayList<>();
-        for (ChatMessage message : results) rows.add(MessageListItem.message(message,
-                com.nexachat.core.ui.components.MessageGroupPosition.SINGLE, false, false, false));
-        adapter.submitList(rows);
-        // The adapter no longer holds the memoed rows; restoring them must not
-        // be skipped as a duplicate render.
+        adapter.submitList(ChatSearchBinder.render(binding, searchState, viewModel::search));
+        // Restoring the history after a search must resubmit rows even if the data didn't change.
         rowRenderInputs.invalidate();
-        binding.messageList.setVisibility(showLoading || showEmpty || showError ? View.GONE : View.VISIBLE);
     }
 
     /**
@@ -2769,7 +2612,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         } else if (action == MENU_REPORT) {
             openPeerReport();
         } else if (action == MENU_VIDEO_CALL) {
-            startVideoCall();
+            startCall(CallMediaType.VIDEO);
         } else if (action == MENU_SCHEDULED) {
             openScheduledMessages();
         }
@@ -3109,7 +2952,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         };
         viewModel.getAiOptOutState().observe(getViewLifecycleOwner(), observer);
         androidx.lifecycle.Observer<ChatViewModel.TranslatePrefsState> translateObserver =
-                bindTranslateSettings(content);
+                new ChatTranslationDialogs(requireContext(), viewModel, dialogTracker,
+                        () -> showComposerSnackbar(R.string.translation_error_generic))
+                        .bind(content, getViewLifecycleOwner());
         androidx.lifecycle.Observer<ChatViewModel.WallpaperState> wallpaperObserver =
                 bindWallpaperSettings(content);
         dialog.setOnDismissListener(ignored -> {
@@ -3130,212 +2975,6 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             return;
         }
         ChatWallpaperBinder.render(this, binding, adapter, conversationId, wp);
-    }
-
-    @NonNull
-    private androidx.lifecycle.Observer<ChatViewModel.TranslatePrefsState> bindTranslateSettings(
-            @NonNull View content) {
-        com.google.android.material.materialswitch.MaterialSwitch autoSwitch =
-                content.findViewById(R.id.autoTranslateSwitch);
-        TextView translateStatus = content.findViewById(R.id.translateStatus);
-        TextView langValue = content.findViewById(R.id.translateLangValue);
-        View autoRow = content.findViewById(R.id.autoTranslateRow);
-        View langRow = content.findViewById(R.id.translateLangRow);
-        View glossaryRow = content.findViewById(R.id.glossaryRow);
-
-        androidx.lifecycle.Observer<ChatViewModel.TranslatePrefsState> observer = state -> {
-            autoSwitch.setOnCheckedChangeListener(null);
-            autoSwitch.setChecked(state.getAutoTranslate());
-            autoSwitch.setEnabled(!state.isBusy());
-            langRow.setEnabled(!state.isBusy());
-            String langName;
-            if (state.getTargetLang() != null) {
-                int res = TranslationLanguages.nameRes(state.getTargetLang());
-                langName = res == 0 ? state.getTargetLang() : getString(res);
-            } else {
-                int res = TranslationLanguages.nameRes(viewModel.effectiveTargetLang());
-                langName = getString(R.string.translate_target_default,
-                        res == 0 ? viewModel.effectiveTargetLang() : getString(res));
-            }
-            langValue.setText(langName);
-            translateStatus.setVisibility(state.getError() == null ? View.GONE : View.VISIBLE);
-            if (state.getError() != null) {
-                translateStatus.setText(ChatErrorText.messageId(state.getError()));
-            }
-            autoSwitch.setOnCheckedChangeListener((button, checked) -> {
-                viewModel.setAutoTranslate(checked);
-            });
-        };
-        viewModel.getTranslatePrefsState().observe(getViewLifecycleOwner(), observer);
-        autoRow.setOnClickListener(v -> {
-            if (autoSwitch.isEnabled()) viewModel.setAutoTranslate(!autoSwitch.isChecked());
-        });
-        langRow.setOnClickListener(v -> showTranslateLanguagePicker());
-        glossaryRow.setOnClickListener(v -> showGlossaryEditor());
-        return observer;
-    }
-
-    /** Searchable target-language picker backed by the supported catalog. */
-    private void showTranslateLanguagePicker() {
-        View content = getLayoutInflater().inflate(R.layout.dialog_language_picker, null);
-        android.widget.EditText search = content.findViewById(R.id.languageSearchInput);
-        android.widget.ListView list = content.findViewById(R.id.languageList);
-        java.util.List<LanguageRow> rows = new java.util.ArrayList<>();
-        rows.add(new LanguageRow(null, getString(R.string.translate_target_default_plain)));
-        for (TranslationLanguages.Entry entry : TranslationLanguages.SUPPORTED) {
-            rows.add(new LanguageRow(entry.code(), getString(entry.nameRes())));
-        }
-        android.widget.ArrayAdapter<LanguageRow> items = new android.widget.ArrayAdapter<>(
-                requireContext(), android.R.layout.simple_list_item_1, rows);
-        list.setAdapter(items);
-        AlertDialog picker = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.translate_target_language_title)
-                .setView(content)
-                .setNegativeButton(R.string.action_close, null)
-                .create();
-        list.setOnItemClickListener((parent, view, position, id) -> {
-            LanguageRow row = items.getItem(position);
-            if (row != null) {
-                viewModel.setTranslateTargetLang(row.code());
-            }
-            picker.dismiss();
-        });
-        search.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) { }
-            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {
-                items.getFilter().filter(s);
-            }
-            @Override public void afterTextChanged(android.text.Editable s) { }
-        });
-        dialogTracker.track(picker);
-        picker.show();
-    }
-
-    /**
-     * Picker row that carries the language code, so a tap resolves by code instead of by the
-     * localized display name — two entries sharing a name in one locale would otherwise both
-     * map to the first entry's code. {@code code} is null for the "device default" row.
-     */
-    private record LanguageRow(@Nullable String code, @NonNull String label) {
-        @NonNull
-        @Override
-        public String toString() {
-            return label;
-        }
-    }
-
-    /** Glossary editor: add/remove term rows with client-side validation. */
-    private void showGlossaryEditor() {
-        View content = getLayoutInflater().inflate(R.layout.dialog_translation_glossary, null);
-        android.widget.LinearLayout termList = content.findViewById(R.id.glossaryTermList);
-        View empty = content.findViewById(R.id.glossaryEmpty);
-        View addButton = content.findViewById(R.id.glossaryAddButton);
-        java.util.List<View> rows = new java.util.ArrayList<>();
-
-        Runnable refreshEmpty = () -> empty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
-        java.util.function.Consumer<com.nexachat.core.network.dto.TranslationGlossaryDto.Term>
-                addRow = term -> {
-            View rowView = getLayoutInflater().inflate(R.layout.item_glossary_term, termList, false);
-            android.widget.EditText termInput = rowView.findViewById(R.id.glossaryTermInput);
-            android.widget.EditText replacementInput = rowView.findViewById(R.id.glossaryReplacementInput);
-            if (term != null) {
-                if (term.getTerm() != null) termInput.setText(term.getTerm());
-                if (term.getReplacement() != null) replacementInput.setText(term.getReplacement());
-            }
-            rowView.findViewById(R.id.glossaryRemoveButton).setOnClickListener(v -> {
-                termList.removeView(rowView);
-                rows.remove(rowView);
-                refreshEmpty.run();
-            });
-            termList.addView(rowView);
-            rows.add(rowView);
-            refreshEmpty.run();
-        };
-        addButton.setOnClickListener(v -> addRow.accept(null));
-
-        AlertDialog editor = dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.translate_glossary_title)
-                .setView(content)
-                .setPositiveButton(R.string.action_save, null)
-                .setNegativeButton(R.string.action_close, null)
-                .create());
-        CompositeDisposable glossarySubs = new CompositeDisposable();
-        boolean[] glossaryLoaded = new boolean[] { false };
-        boolean[] glossarySaving = new boolean[] { false };
-        editor.setOnDismissListener(ignored -> glossarySubs.dispose());
-        editor.setOnShowListener(ignored -> {
-            android.widget.Button positive = editor.getButton(AlertDialog.BUTTON_POSITIVE);
-            positive.setEnabled(glossaryLoaded[0] && !glossarySaving[0]);
-            positive.setOnClickListener(v -> {
-                if (!glossaryLoaded[0] || glossarySaving[0]) {
-                    return;
-                }
-                java.util.List<com.nexachat.core.network.dto.TranslationGlossaryDto.Term> terms =
-                        new java.util.ArrayList<>();
-                for (View rowView : rows) {
-                    android.widget.EditText termField =
-                            rowView.findViewById(R.id.glossaryTermInput);
-                    String term = termField.getText().toString().trim();
-                    String replacement = ((android.widget.EditText)
-                            rowView.findViewById(R.id.glossaryReplacementInput)).getText().toString().trim();
-                    if (term.isEmpty()) {
-                        if (!replacement.isEmpty()) {
-                            termField.setError(getString(R.string.translate_glossary_term_hint));
-                            return;
-                        }
-                        continue;
-                    }
-                    termField.setError(null);
-                    terms.add(new com.nexachat.core.network.dto.TranslationGlossaryDto.Term(
-                            term, replacement.isEmpty() ? null : replacement));
-                }
-                glossarySaving[0] = true;
-                positive.setEnabled(false);
-                com.nexachat.core.network.dto.TranslationGlossaryDto.Term[] array =
-                        terms.toArray(new com.nexachat.core.network.dto.TranslationGlossaryDto.Term[0]);
-                glossarySubs.add(viewModel.saveGlossary(java.util.Arrays.asList(array))
-                        .observeOn(io.reactivex.rxjava3.android.schedulers.AndroidSchedulers.mainThread())
-                        .subscribe(result -> {
-                            glossarySaving[0] = false;
-                            if (result instanceof com.nexachat.core.common.Result.Success<?>) {
-                                editor.dismiss();
-                            } else {
-                                positive.setEnabled(glossaryLoaded[0]);
-                                showGlossaryError(editor);
-                            }
-                        }, error -> {
-                            glossarySaving[0] = false;
-                            positive.setEnabled(glossaryLoaded[0]);
-                            showGlossaryError(editor);
-                        }));
-            });
-        });
-        editor.show();
-        glossarySubs.add(viewModel.loadGlossary()
-                .observeOn(io.reactivex.rxjava3.android.schedulers.AndroidSchedulers.mainThread())
-                .subscribe(result -> {
-                    if (result instanceof com.nexachat.core.common.Result.Success<?> success) {
-                        glossaryLoaded[0] = true;
-                        com.nexachat.core.network.dto.TranslationGlossaryDto dto =
-                                (com.nexachat.core.network.dto.TranslationGlossaryDto) success.getValue();
-                        if (dto.getTerms() != null) {
-                            for (com.nexachat.core.network.dto.TranslationGlossaryDto.Term term
-                                    : dto.getTerms()) {
-                                addRow.accept(term);
-                            }
-                        }
-                        android.widget.Button positive = editor.getButton(AlertDialog.BUTTON_POSITIVE);
-                        if (positive != null && !glossarySaving[0]) {
-                            positive.setEnabled(true);
-                        }
-                    } else {
-                        showGlossaryError(editor);
-                    }
-                    refreshEmpty.run();
-                }, ignored -> {
-                    showGlossaryError(editor);
-                    refreshEmpty.run();
-                }));
     }
 
     private static int preferenceMessage(@NonNull ChatActionEvent.PreferenceChanged.Kind kind) {

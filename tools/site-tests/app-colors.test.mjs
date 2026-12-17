@@ -19,12 +19,30 @@ test('app color ignores unknown stored values and still works without writable s
     localStorage: { getItem: () => 'invalid', setItem: () => { throw Error('restricted'); } },
   };
   vm.runInNewContext(read('site/assets/app-color.js'), context);
+  assert.equal(root['data-app-color'], undefined, 'apply before DOMContentLoaded');
   listeners.DOMContentLoaded();
   assert.equal(root['data-app-color'], undefined);
   listeners.change({ target: { name: 'app-color', value: 'teal', checked: true } });
   assert.equal(root['data-app-color'], 'teal');
+  listeners.storage({ key: 'nexa.appColor', newValue: 'plum' });
+  assert.equal(root['data-app-color'], undefined, 'keep explicit plum');
   listeners.storage({ key: 'nexa.appColor', newValue: 'unknown' });
   assert.equal(root['data-app-color'], undefined);
+  root['data-app-color'] = 'teal';
+  context.localStorage.getItem = () => { throw Error('blocked'); };
+  vm.runInNewContext(read('site/assets/app-color.js'), context);
+  assert.equal(root['data-app-color'], undefined, 'blocked reads still apply plum before paint');
+  assert.equal(root['data-theme'], 'light');
+});
+
+test('public pages and install manifest share the first-paint plum before restoring preferences', () => {
+  const manifest = JSON.parse(read('site/manifest.webmanifest'));
+  assert.equal(manifest.theme_color, '#733f68');
+  for (const name of ['index', 'social/index', '404', 'download', 'join/index', 'privacy', 'terms', 'delete-account']) {
+    const html = read('site/' + name + '.html');
+    assert.ok(html.includes(`<meta name="theme-color" content="${manifest.theme_color}">`), name);
+    assert.match(html, /<script src="\/assets\/app-color\.js"><\/script>[\s\S]*href="\/assets\/app-color\.css"/);
+  }
 });
 
 function luminance(hex) {

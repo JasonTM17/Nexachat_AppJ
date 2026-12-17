@@ -239,7 +239,7 @@ public final class SettingsRepository implements AutoCloseable {
     @NonNull
     public ChatColor currentAppColor() {
         ChatColor value = mutableAppColor.getValue();
-        return value == null ? ChatColor.PLUM : value;
+        return value == null ? ChatColor.DEFAULT : value;
     }
 
     public Flowable<ChatColor> getAppColor() {

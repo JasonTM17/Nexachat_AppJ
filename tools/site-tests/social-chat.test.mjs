@@ -1,3 +1,4 @@
+import { socialStyles } from './social-styles.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -4593,7 +4594,7 @@ function chatCssRule(css, selector, { last = false } = {}) {
 }
 
 test('thread header and group-chip CSS keep identity readable with the archive control and a 44px remove target', () => {
-  const css = readFileSync(new URL('../../site/social/social.css', import.meta.url), 'utf8');
+  const css = socialStyles();
   const askRule = chatCssRule(css, '.chat-ask-open {', { last: true });
   assert.match(askRule, /position:\s*relative;/);
   assert.match(askRule, /display:\s*inline-grid;/);

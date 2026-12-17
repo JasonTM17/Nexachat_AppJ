@@ -32,9 +32,24 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
   <script src="/assets/app-color.js"></script>
+  <link rel="stylesheet" href="/social/styles/shorts.css">
   <link rel="stylesheet" href="/social/social.css">
+  <link rel="stylesheet" href="/social/styles/feed.css">
+  <link rel="stylesheet" href="/social/styles/dialogs.css">
+  <link rel="stylesheet" href="/social/styles/navigation.css">
+  <link rel="stylesheet" href="/social/styles/thread.css">
+  <link rel="stylesheet" href="/social/styles/compact.css">
+  <link rel="stylesheet" href="/social/styles/media.css">
+  <link rel="stylesheet" href="/social/styles/conversation.css">
+  <link rel="stylesheet" href="/social/styles/groups.css">
   <link rel="stylesheet" href="/social/home.css">
   <link rel="modulepreload" href="/social/home.js">
+  <link rel="modulepreload" href="/social/feed/activity.js">
+  <link rel="modulepreload" href="/social/feed/comments.js">
+  <link rel="modulepreload" href="/social/feed/composer.js">
+  <link rel="modulepreload" href="/social/feed/media.js">
+  <link rel="modulepreload" href="/social/feed/media-cache.js">
+  <link rel="modulepreload" href="/social/feed/reactions.js">
   <link rel="stylesheet" href="/social/group-info.css">
   <link rel="stylesheet" href="/social/group-call.css">
   <link rel="stylesheet" href="/assets/app-color.css">
@@ -626,10 +641,14 @@
             <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
             <input id="home-search" type="search" class="text-input search-input" maxlength="100" autocomplete="off" aria-label="Tìm bạn đang hoạt động">
           </div>
-          <p id="home-status" role="status"></p>
-          <button type="button" id="home-retry" class="inline-text-link" data-home="retry" hidden>Thử lại</button>
-          <div id="home-people"></div>
-          <button type="button" id="home-more" class="inline-text-link" data-home="more" hidden>Xem thêm</button>
+          <div class="home-results">
+            <p id="home-status" role="status"></p>
+            <button type="button" id="home-retry" class="inline-text-link" data-home="retry" hidden>Thử lại</button>
+            <div class="home-friend-strip">
+              <div id="home-people"></div>
+              <button type="button" id="home-more" class="inline-text-link" data-home="more" hidden>Xem thêm</button>
+            </div>
+          </div>
           <button type="button" id="home-all" class="inline-text-link" aria-haspopup="dialog" data-home="all">Xem tất cả bạn bè</button>
         </section>
       </aside>
