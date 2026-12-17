@@ -79,11 +79,11 @@ Android client can consume the API but no dedicated screen is merged into
 | Retention storage-delete retry fairness | V65 | n/a (server-side) | `RetentionJobsIT`, `RetentionDryRunTest` |
 | Shared two-sided conversation wallpaper | V66 | Shipped — synced preset & custom photo upload on Android and Web Social | `ConversationWallpaperServiceTest`, `ConversationWallpaperFlowIT`, Web `social-wallpaper.test.mjs` |
 | One reaction per user per public feed post | V67 | Shipped — `PUT` sets/replaces the caller's single emoji, `DELETE` removes the matching active emoji; legacy multi-reaction rows deduped before the unique `(post_id, user_id)` constraint | `FeedFlowIT`, `FeedServiceReactOrderTest` |
-| Pairwise friend requests and suggestions | V68 | Shipped — request/accept/decline/cancel/hide endpoints and activity notifications | `FriendFlowIT`, `AuthorizationRouteMatrixIT` |
+| Pairwise friend requests and suggestions | V68 | Partial — Android Activity Center shows `FRIEND_REQUEST` alerts and can accept/decline them; there is no Android friends-list, request/cancel/hide or suggestions UI, and the profile sheet's "Add Friend" calls `POST /contacts` (unilateral contact add), not the friend-request API. Web ships the full suggestions/request/accept/decline/cancel/hide UI | `FriendFlowIT`, `AuthorizationRouteMatrixIT` |
 | Private safety signals | V69 | Server-side high-risk signal references | `AlertPipelineIT` |
-| Group info & call session signaling | V70 | Shipped — group info settings and group-call join/poll/signal/leave endpoints | `GroupFlowIT`, `CallFlowIT` |
+| Group info & call session signaling | V70 | Shipped — Web and Android group-info settings plus group-call join/poll/signal/leave (Android `GroupCallActivity` hosts the shared signaling screen; no ringing, invite events, host controls or call history) | `GroupInfoIT`, `AuthorizationRouteMatrixIT`, `MembershipGuardMatrixIT`, Android `ChatCallRouterTest`, site-tests `group-call.test.mjs` |
 | Account sign-in audit trail | V71 | Shipped — ADMIN-only login history and shared-IP checks | `AdminLoginAuditIT`, `AccountDeletionScrubIT` |
-| Directional user follows & profile connections | V72 | Shipped — follow/unfollow, followers/following lists, following feed/Shorts filter, and `USER_FOLLOWED` activity | `FollowFlowIT`, `FollowServiceTest`, `AccountDeletionScrubIT` |
+| Directional user follows & profile connections | V72 | Web + server; Android partial — Web ships follow/unfollow, followers/following lists, the following feed/Shorts filter and `USER_FOLLOWED` alerts. Android has no follow/unfollow, followers/following or `following=true` API/UI; it only renders `USER_FOLLOWED` activity alerts and the author profile sheet (whose "Add Friend" calls `POST /contacts`) | `FollowFlowIT`, `FollowServiceTest`, `AccountDeletionScrubIT` |
 
 ## Migration history
 
@@ -279,10 +279,10 @@ These keys are Spring properties; override them with the matching
   ```
 
   `details` is omitted when empty. Codes come from
-  `common/error/ApiErrorCode.java`; endpoint-specific codes also exist
-  (`CALL_NOT_FOUND` / `CALL_STATE_INVALID` on call routes and
-  `TOO_FEW_MESSAGES` on the conversation summary route) and are documented in
-  their sections.
+  `common/error/ApiErrorCode.java`, including `CALL_NOT_FOUND` (404) and
+  `CALL_STATE_INVALID` (409), which are shared by the direct-call and
+  group-call routes. `TOO_FEW_MESSAGES` on the conversation summary route is an
+  endpoint-specific code documented in its section.
 
 ### Error code reference
 
@@ -313,6 +313,7 @@ These keys are Spring properties; override them with the matching
 | `USER_NOT_FOUND` | 404 | Target user does not exist |
 | `NOTICE_NOT_FOUND` | 404 | Unknown moderation notice on `POST /users/me/notices/{noticeId}/read` |
 | `ALREADY_CONTACT` | 409 | Contact already present |
+| `FRIEND_REQUEST_PENDING` | 409 | Friend-request send refused because the target already has a pending request to the caller; the caller must accept or decline it instead |
 | `CONVERSATION_NOT_FOUND` | 404 | Conversation id does not exist |
 | `NOT_MEMBER` | 403 | Caller is not a member of the conversation |
 | `NOT_ADMIN` | 403 | Group role check failed (member ops, group pin, poll close/delete, `mentionAll`) |
@@ -337,6 +338,8 @@ These keys are Spring properties; override them with the matching
 | `PAYLOAD_TOO_LARGE` | 413 | JSON request body exceeds `nexachat.security.max-json-body-bytes` (default 1 MiB) |
 | `RATE_LIMITED` | 429 | Per-user/IP rate limit exceeded |
 | `SIGN_IN_LOCKED` | 429 | The account's shared failed-sign-in budget is exhausted (`details.retryAfterSeconds`, `details.scope=account`); only possible for an account that exists |
+| `CALL_NOT_FOUND` | 404 | Direct-call id unknown or expired, or a group-call session/signal target is missing, expired, foreign or (for signaling) blocked |
+| `CALL_STATE_INVALID` | 409 | Direct-call frame incompatible with the current call state, or a group-call join refused because the caller is busy, the room already holds six active sessions, or the visible-peer count disagrees with the active-session count |
 | `E2EE_DEVICE_CONFLICT` | 409 | Device id reused with a different key/owner, or the id was revoked |
 | `E2EE_DEVICE_LIMIT` | 409 | User already has 10 active devices |
 | `E2EE_UNSUPPORTED_CONVERSATION` | 409 | E2EE state read/toggle attempted on a non-DIRECT conversation |
@@ -648,15 +651,15 @@ The authenticated web client maps `/api/social/v1/chat/friends/*` to
 `/api/v1/friends/*`. The caller comes from the bearer principal. Writes use an
 empty body. The path always identifies the other person.
 
-| Route | Result |
-|---|---|
-| `GET /api/v1/friends/active` | 200 with `online` (visible mutual friends with live sessions on this node, selected from up to 500 presence-sharing contacts) and `incomingCount` (up to 100). No last seen or contact details. Blocked, deleted and suspended peers are excluded. |
-| `GET /api/v1/friends/overview` | 200 with `suggestions` (12), `incoming` (100), `outgoing` (100) and `friends` (500) arrays at most. Each entry contains `userId`, `displayName` and optional `avatarUrl`. |
-| `POST /api/v1/friends/{userId}/request` | 204, records one FRIEND_REQUEST notification. Retrying the same pending request succeeds without another notification. |
-| `POST /api/v1/friends/{userId}/accept` | 204 for the recipient. Creates reciprocal contacts, preserves existing aliases and notifies the sender with FRIEND_ACCEPTED. |
-| `POST /api/v1/friends/{userId}/decline` | 204 for the recipient. |
-| `POST /api/v1/friends/{userId}/cancel` | 204 for the sender. |
-| `POST /api/v1/friends/{userId}/hide` | 204, hides the suggestion for this viewer only. |
+| Method & path | Auth | Request | Success | Errors |
+|---|---|---|---|---|
+| `GET /api/v1/friends/active` | Bearer | — | `200` `{online, incomingCount, offline}`. `online` and `offline` partition up to 500 presence-sharing mutual friends (`show_presence=true`), ordered by display name then id, by whether they have a live session on this node; each entry is `{userId, displayName, avatarUrl?}`. `incomingCount` is the number of visible pending incoming requests, capped at 100. No last seen or contact details. Blocked, deleted and suspended peers are excluded. | `UNAUTHORIZED` 401 |
+| `GET /api/v1/friends/overview` | Bearer | — | `200` `{suggestions, incoming, outgoing, friends}` — at most 12, 100, 100 and 500 `{userId, displayName, avatarUrl?}` entries respectively. Blocked, deleted and suspended peers are excluded from every list; `suggestions`, `incoming` and `outgoing` also exclude mutual contacts, while `friends` lists those mutual contacts. | `UNAUTHORIZED` 401 |
+| `POST /api/v1/friends/{userId}/request` | Bearer | — | `204`, records one `FRIEND_REQUEST` notification. Retrying while the caller's own request is still pending returns `204` without another notification. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `ALREADY_CONTACT` 409 (already mutual contacts) · `FRIEND_REQUEST_PENDING` 409 (the target already has a pending request to the caller) · `RATE_LIMITED` 429 (24-hour cooldown after a closed request between the pair, 20 new requests per 24 hours, or 100 outstanding outgoing requests) |
+| `POST /api/v1/friends/{userId}/accept` | Bearer, recipient of the pending request | — | `204`. Creates reciprocal contacts, preserves existing aliases and notifies the sender with `FRIEND_ACCEPTED`. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from `userId` to the caller) |
+| `POST /api/v1/friends/{userId}/decline` | Bearer, recipient of the pending request | — | `204`. Closes the request without creating contacts. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from `userId` to the caller) |
+| `POST /api/v1/friends/{userId}/cancel` | Bearer, sender of the pending request | — | `204`. Closes the caller's outgoing request. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from the caller to `userId`) |
+| `POST /api/v1/friends/{userId}/hide` | Bearer | — | `204`, hides the suggestion for this viewer only (idempotent). | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) |
 
 Suggestions prefer the viewer's existing one-way contacts and a bounded sample
 of registered users. They omit email, phone and presence. Blocked pairs, deleted
@@ -665,12 +668,17 @@ An accepted friendship uses the existing address book. Both people may then
 see each other's phone numbers and access friends-only Notes. Existing contact
 and direct chat APIs remain available independently.
 
-Self requests return 400. Missing credentials return 401. An unavailable peer
-or missing inbound/outbound request returns 404. Mutual contacts or a reverse
-pending invitation return 409 on send. Limits return 429, including the 24-hour
-cooldown after closing a request, 20 new requests per day and 100 outstanding
-outgoing requests. Closing a request removes its outstanding notification.
-Web checks unread counts while visible every 30 seconds and on resume.
+A send to a pair with an incoming pending request returns
+`409 FRIEND_REQUEST_PENDING` rather than auto-accepting. The `request` route is
+idempotent only while the caller's own outgoing request is still pending; it is
+not a way to resend after a close. `accept`, `decline` and `cancel` are not
+idempotent: each requires the exact pending request in the stated direction,
+and a repeat after success returns `404 NOT_FOUND`. Closing a request removes
+its outstanding notification and starts the 24-hour cooldown between that pair.
+Limits return `429 RATE_LIMITED` (cooldown, 20 new requests per 24 hours, 100
+outstanding outgoing requests); the current Friends routes do not include
+`retryAfterSeconds` or a `Retry-After` header. Web checks unread counts while
+visible every 30 seconds and on resume.
 
 ## Contacts — `/api/v1/contacts`
 
@@ -1235,23 +1243,40 @@ pointer (shared tokens de-duplicated), online or not.
 
 ## Group information and calls
 
-| Endpoint | Authorization | Body | Result |
-|---|---|---|---|
-| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants |
-| `PATCH /conversations/{conversationId}/group-info` | Current member, admin for description | `{description?,savePhotos?}` | `200` same overview |
-| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` | `200` sessionId, peers, iceServers |
-| `POST /conversations/{conversationId}/group-call/poll` | Session owner | `{sessionId,after}` | `200` peers, signals |
-| `POST /conversations/{conversationId}/group-call/signal` | Session owner, recipient in same room | `{sessionId,to,payload}` | `204` |
-| `POST /conversations/{conversationId}/group-call/leave` | Current group member | `{sessionId}` | `204` own session only |
+| Method & path | Auth | Request | Success | Errors |
+|---|---|---|---|---|
+| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` `{description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (also for a non-GROUP target) |
+| `PATCH /conversations/{conversationId}/group-info` | Current group member; ADMIN for `description` | `{description?, savePhotos?}` — at least one; `description` ≤512 chars after trim, no NUL; `savePhotos` is `DEFAULT`, `ALWAYS` or `NEVER` | `200` same overview as GET | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (also for a non-GROUP target) · `NOT_ADMIN` 403 (non-admin changes `description`) |
+| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` boolean | `200` `{sessionId, peers, iceServers}`. `peers` are the visible active peers `{sessionId, displayName, video}`, excluding the caller, deleted users and either-direction blocks. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_STATE_INVALID` 409 (caller already in a direct or group call, the room already holds six active sessions, or the visible-peer count differs from the active-session count — for example when a blocked member holds a seat) |
+| `POST /conversations/{conversationId}/group-call/poll` | Current group member, own session | `{sessionId, after?}` — `after` is ≥0 and defaults to 0 when omitted | `200` `{peers, signals}`. Refreshes the caller's 25-second lease, deletes the caller's signals with `seq <= after`, and returns the visible `peers` plus up to 64 unexpired signals with `seq > after` (`{seq, from, payload}`; `from` is the sending session id). Signals whose sender is not in `peers` are dropped after the 64-row cap and their slots are not refilled. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (missing, expired, foreign or other-user session) |
+| `POST /conversations/{conversationId}/group-call/signal` | Current group member; caller and recipient sessions active in this room; neither user blocks the other | `{sessionId, to, payload}` — `sessionId` is the caller's session, `to` the recipient's session; `payload` is 1–65,536 characters, non-blank and contains no NUL | `204` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (invalid, expired, foreign, blocked or non-peer session) · `RATE_LIMITED` 429 (recipient mailbox already holds 128 unexpired signals or would exceed 1 MiB / 1,048,576 UTF-8 payload bytes) |
+| `POST /conversations/{conversationId}/group-call/leave` | Current group member | `{sessionId}` | `204`. Deletes only the caller's own session; a repeat or unknown session is still `204`. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 |
 
-Descriptions allow 512 characters. Photo settings DEFAULT, ALWAYS and NEVER
-are private to the member. Media counts include eligible files and images.
-Stars and pending scheduled sends are scoped to the caller. Missing membership
-returns 403. Session IDs are random and bound to the authenticated account.
-Each user has one group call lease. Rooms admit six peers. Poll refreshes a
-25-second lease and acknowledges sequence numbers through `after`. Signals
-expire after 30 seconds. The server exchanges WebRTC signaling and ICE credentials.
-A full room or busy account returns 409. Expired sessions return 404.
+Descriptions allow 512 characters and are trimmed. Photo settings `DEFAULT`,
+`ALWAYS` and `NEVER` are private to the member. `mediaCount` includes eligible
+files and images, `starredCount` and `scheduledCount` are scoped to the caller,
+and `callParticipants` counts the unexpired group-call sessions in the group
+that are visible to the caller (blocked pairs excluded, caller included when
+present). Missing membership, or a non-GROUP target, returns `403 NOT_MEMBER`.
+
+Group calls are ephemeral WebRTC signaling only. `join` acquires one 25-second
+lease per account (a user can hold a lease in only one room at a time, and a
+second `join` answers `409 CALL_STATE_INVALID`); `poll` renews it, while
+`signal` and `group-info` never do. Rooms admit six active sessions in total, so
+a caller sees at most five visible peers. Signals expire 30 seconds after
+insert and are also acknowledged explicitly by `poll` (`after`); `leave` deletes
+the caller's session and cascades the signals it sent or received. Expired
+sessions and signals are invisible immediately and are swept by a scheduled
+cleanup (default every 30 seconds). Removing a member deletes their session
+through the membership foreign key.
+
+There is no server-side ringing or invite event, no host controls (server-side
+mute, kick, raise hand, or room ownership), no recording, and no group-call
+history endpoint; clients discover participants by polling and through
+`group-info.callParticipants`. The `signal` payload cap is 65,536 characters,
+and each recipient mailbox holds at most 128 unexpired messages and 1 MiB of
+UTF-8 payload bytes; exceeding either answers `429 RATE_LIMITED` without a
+`retryAfterSeconds` or `Retry-After` hint.
 
 ## Scheduled messages — `/api/v1/conversations/{id}/scheduled-messages`
 
@@ -1618,9 +1643,10 @@ SDP/ICE relay holds a read lock for the same transaction span (see limitations i
 
 ### STOMP error codes (`/user/queue/errors`)
 
-The call-specific strings `CALL_NOT_FOUND` and `CALL_STATE_INVALID` are **not**
-entries in `ApiErrorCode`; the other three reuse the shared names. All are
-returned as `WsErrorResponse.code` from `CallController` / validation:
+`CALL_NOT_FOUND` (404) and `CALL_STATE_INVALID` (409) are entries in
+`ApiErrorCode` and are shared with the group-call REST routes; the other three
+reuse the shared names. All are returned as `WsErrorResponse.code` from
+`CallController` / validation:
 
 | Code | When |
 |---|---|
@@ -1971,8 +1997,8 @@ keyset-paginate newest first.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /api/v1/feed/posts` | Bearer | `?limit=` `?cursor=` `?authorId=` `?q=` (trimmed, ≤100 chars) `?media=SHORT_VIDEO` `?following=true` | `200` `PostPageResponse` `{items, nextCursor}` | `UNAUTHORIZED` 401 · `VALIDATION_FAILED` 400 (bad cursor or `q` >100 chars) |
-| `POST /api/v1/feed/posts` | Bearer | `{body?, imageId?, imageIds?, videoId?, clientPostId}` — `clientPostId` required; `body` required unless an image is set (≤1000 chars); `imageIds` accepts ≤10 images (single-image legacy alias `imageId`; the two cannot be combined); a `videoId` post requires a non-blank caption and cannot carry images | `201` `PostResponse` created; `200` `PostResponse` on a `clientPostId` replay (returns the stored row) | `VALIDATION_FAILED` 400 · `POST_NOT_FOUND` 404 (replayed deleted/hidden post) · `RATE_LIMITED` 429 (3/min, 30/day) |
+| `GET /api/v1/feed/posts` | Bearer | `?limit=` `?cursor=` `?authorId=` `?q=` (trimmed, ≤64 chars, no NUL) `?media=SHORT_VIDEO` `?following=true` | `200` `PostPageResponse` `{items, nextCursor}` | `UNAUTHORIZED` 401 · `VALIDATION_FAILED` 400 (bad cursor, `q` >64 chars, or `q` containing NUL) |
+| `POST /api/v1/feed/posts` | Bearer | `{body?, imageId?, imageIds?, videoId?, clientPostId}` — `clientPostId` required; `body` required unless an image is set (≤1000 chars); `imageIds` accepts ≤10 images after order-preserving de-duplication; the legacy single-image alias `imageId` may accompany `imageIds` only when it equals the first element (a conflict is `400 VALIDATION_FAILED`) and may be sent alone; a `videoId` post requires a non-blank caption and cannot carry images | `201` `PostResponse` created; `200` `PostResponse` on a `clientPostId` replay (returns the stored row) | `VALIDATION_FAILED` 400 · `POST_NOT_FOUND` 404 (replayed deleted/hidden post) · `RATE_LIMITED` 429 (3/min, 30/day) |
 | `GET /api/v1/feed/posts/{postId}` | Bearer | — | `200` `PostResponse` | `POST_NOT_FOUND` 404 |
 | `PATCH /api/v1/feed/posts/{postId}` | Bearer author | `{body}` — non-blank, ≤1000 chars | `200` `PostResponse` (with `editedAt`) | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
 | `DELETE /api/v1/feed/posts/{postId}` | Bearer author | — | `204` empty | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 |
@@ -1988,12 +2014,12 @@ keyset-paginate newest first.
 | `POST /api/v1/feed/posts/{postId}/comments` | Bearer | `{body, clientCommentId}` — both required; `body` ≤500 chars | `201` `CommentResponse` created; `200` `CommentResponse` on a `clientCommentId` replay | `POST_NOT_FOUND` 404 · `COMMENT_NOT_FOUND` 404 (replayed deleted/hidden/cross-post comment) · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (10/min, 200/day) |
 | `PATCH /api/v1/feed/comments/{commentId}` | Bearer author | `{body}` — non-blank, ≤500 chars | `200` `CommentResponse` (with `editedAt`) | `COMMENT_NOT_FOUND` 404 (including hidden/deleted/blocked parent post) · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
 | `DELETE /api/v1/feed/comments/{commentId}` | Bearer author | — | `204` empty | `COMMENT_NOT_FOUND` 404 · `FORBIDDEN` 403 |
-| `POST /api/v1/feed/images` | Bearer | `multipart/form-data` single `file` part, `width?`, `height?` | `201` `FeedImageResponse` `{imageId, url, width, height, mimeType}` | `VALIDATION_FAILED` 400 (missing/duplicate `file` part, negative or >16384 dimensions) · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 · `RATE_LIMITED` 429 (10/min, 100/day, ≤20 unbound) |
+| `POST /api/v1/feed/images` | Bearer | `multipart/form-data` single `file` part, `width?`, `height?` | `201` `FeedImageResponse` `{imageId, url, width, height, mimeType}` | `VALIDATION_FAILED` 400 (missing/duplicate `file` part, negative or >16384 dimensions) · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 (over 25 MiB) · `RATE_LIMITED` 429 (10/min, 100/day, ≤20 unbound) |
 | `GET /api/v1/feed/images/{imageId}` | Bearer | — | `200` image bytes (bound assets denied if post hidden/deleted) | `FILE_NOT_FOUND` 404 |
-| `POST /api/v1/feed/videos` | Bearer | `multipart/form-data` single `file` part | `201` `FeedVideoResponse` `{videoId, url, mimeType}` | `VALIDATION_FAILED` 400 (missing/duplicate `file` part) · `MIME_NOT_ALLOWED` 415 (box tree proves no MP4 video track) · `FILE_TOO_LARGE` 413 (over 4 MiB) · `RATE_LIMITED` 429 (shared with image uploads) |
+| `POST /api/v1/feed/videos` | Bearer | `multipart/form-data` single `file` part | `201` `FeedVideoResponse` `{videoId, url, mimeType}` | `VALIDATION_FAILED` 400 (missing/duplicate `file` part) · `MIME_NOT_ALLOWED` 415 (box tree proves no MP4 video track) · `FILE_TOO_LARGE` 413 (over 25 MiB) · `RATE_LIMITED` 429 (shared with image uploads) |
 | `POST /api/v1/feed/media/presign` | Bearer | `{mimeType, sizeBytes, width?, height?}` | `200` `PresignUploadResponse` | `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 (video disabled) · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
 | `POST /api/v1/feed/media/{mediaId}/finalize` | Bearer | `{uploadToken}` | `200` `FeedMediaFinalizeResponse` | `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 · `FILE_NOT_FOUND` 404 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
-| `GET /api/v1/feed/videos/{videoId}` | Bearer | optional `Range: bytes=…` | `200` `video/mp4` bytes (`Accept-Ranges: bytes`, `no-store` private) or `206` Partial Content with `Content-Range` | `FILE_NOT_FOUND` 404 (bound assets denied if post hidden/deleted) · `RANGE_NOT_SATISFIABLE` 416 |
+| `GET /api/v1/feed/videos/{videoId}` | Bearer | optional `Range: bytes=…`, `If-None-Match` | `200` `video/mp4` bytes (`Accept-Ranges: bytes`, `Cache-Control: private, max-age=3600, immutable`, `ETag`) or `206` Partial Content with `Content-Range`; `304` Not Modified for a matching `If-None-Match` on a non-range request | `FILE_NOT_FOUND` 404 (bound assets denied if post hidden/deleted) · `RANGE_NOT_SATISFIABLE` 416 |
 
 `PostResponse` = `{id, author:{id, displayName, avatarUrl}, body, image:{url, width, height, mimeType}?, images?:[{url, width, height, mimeType}], video:{url, mimeType}?, createdAt, editedAt, commentCount, reactions:[{emoji, count, mine}], mine}` —
 `body` is null on an image-only post, `image` is null on a text-only or video

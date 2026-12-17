@@ -276,7 +276,7 @@ curl 'https://nexachat.io.vn/api/social/v1/posts?limit=20&cursor=<opaque-cursor>
 Returns `{ "items": [PostResponse], "nextCursor": string|null }`, newest first.
 `nextCursor` is opaque and must be URL-encoded by clients. `authorId` filters to
 a single author's live posts (returning an empty page if the author is missing,
-deleted, or blocked); `q` (trimmed, up to 100 chars) filters `body`
+deleted, or blocked); `q` (trimmed, up to 64 chars, no NUL) filters `body`
 case- and accent-insensitively. Each `PostResponse` includes `editedAt`
 (`Instant | null`).
 
@@ -362,8 +362,9 @@ creating another report.
 ### Images
 
 The backend accepts JPEG, PNG and WebP feed images, up to 10 attachments per
-post (`imageIds` on create; single-image clients may send `imageId`). The Web
-Social composer currently uploads a single image per post; the Web feed renders
+post (`imageIds` on create; single-image clients may send `imageId`, and
+`imageId` may accompany `imageIds` only when it equals their first element).
+The Web Social composer currently uploads a single image per post; the Web feed renders
 all `images` of multi-photo posts created elsewhere (with the primary `image`
 retained for older payloads), while multi-photo composition remains Android-only
 (see `docs/quality/known-limitations.md`).
@@ -389,14 +390,15 @@ sources and does not fetch third-party or storage-key URLs.
 ### Videos
 
 One video per post, in the same storage slot and visibility/retention model as
-images. Uploads are capped at 4 MiB (well below the storage ceiling) and the
-server validates the actual bytes structurally: the ISO-BMFF box tree must
+images. Uploads are capped at 25 MiB — the same limit as the storage and
+multipart ceilings — and the server validates the actual bytes structurally:
+the ISO-BMFF box tree must
 contain a complete `moov` box with at least one video track
 (`MagicBytes.hasMp4VideoTrack`). This is structural identification, not a
 codec scan — an audio-only MP4 or a bare `ftyp` brand is rejected, but a
 passing file is not guaranteed to use H.264/AAC or to play on every device.
 There is no transcoding, thumbnailing, or adaptive bitrate in this slice. The
-client filename and declared MIME are never trusted. The 4 MiB cap is a byte
+client filename and declared MIME are never trusted. The 25 MiB cap is a byte
 cap, not a duration limit — clip length depends on the encoding. Timed
 subtitle/text tracks are not supported: the structural check only requires a
 video track and the player renders no captions track. Image and video uploads
@@ -422,9 +424,11 @@ so older Android builds without video support still show useful text (they see
 the caption; the legacy `image` field stays `null` and the video appears only
 in the additive `video` field, which is omitted on non-video posts).
 `GET /videos/{id}` serves the bytes only under the same feed visibility rule
-as images, always as `video/mp4` with `Cache-Control: no-store` + private,
-`nosniff`, `Accept-Ranges: bytes`, and an exact Content-Length (supporting
-`Range: bytes=…` `206 Partial Content` and `416 Range Not Satisfiable`).
+as images, always as `video/mp4` with
+`Cache-Control: private, max-age=3600, immutable`, a strong `ETag`, `nosniff`,
+`Accept-Ranges: bytes`, and an exact Content-Length (supporting
+`Range: bytes=…` `206 Partial Content`, `416 Range Not Satisfiable` and
+`304 Not Modified` for a matching `If-None-Match` on a non-range read).
 Unbound uploads remain readable only by their owner; once bound to a post,
 both images and videos follow the post's visibility (hidden or soft-deleted
 posts deny even the owner). The image and video routes are mutually
@@ -432,9 +436,10 @@ exclusive: an image id on the video route (and vice versa) is a 404. Reads of
 the raw storage key through `/api/v1/files/**` stay behind the same feed
 guard.
 
-The browser composer accepts JPEG/PNG/WebP/MP4 up to 4 MiB (the image cap is a
-conservative client cap; the server image contract is unchanged). Upload and
-publication are separate honest phases ('Uploading…', then 'Posting…') with no
+The browser composer accepts JPEG/PNG/WebP up to 4 MiB and MP4 up to 25 MiB
+(the image limit is a conservative client cap; the server accepts images up to
+25 MiB). Upload and publication are separate honest phases ('Uploading…', then
+'Posting…') with no
 fake progress. A confirmed upload is reused when publishing fails and the user
 retries, so bytes are not re-uploaded; an ambiguous upload failure may be
 retried and the unbound duplicate is swept by retention. The web feed fetches authenticated
@@ -488,7 +493,7 @@ public or general-purpose media route:
   bearer dies at latest with the cache TTL or token expiry — the same
   revocation model as every other admin route, not a preview-specific one.
 - Eligibility: the report must target a `POST` whose single media slot holds
-  a bound, undeleted MP4 within the 4 MiB cap, joined by the exact same
+  a bound, undeleted MP4 within the 25 MiB cap, joined by the exact same
   `POST_VIDEO_JOIN` predicate the report queue uses for its `targetHasVideo`
   flag. Hidden and already-reviewed reports stay eligible (triage often needs
   the video exactly then); a post the author deleted, a comment report, and
@@ -513,7 +518,7 @@ residual that audit proves release, not viewing); information disclosure is
 limited to staff who already moderate the report queue, with no-store
 responses and no key leakage — the residual is that bytes legitimately sit in
 staff browser memory like any moderation content; denial of service is capped
-by the per-staff rate limit and the 4 MiB bounded read; elevation of privilege
+by the per-staff rate limit and the 25 MiB bounded read; elevation of privilege
 is blocked at both the filter chain and `AdminGuard.requireStaff`, with no
 path for a plain reporter to reach it.
 
