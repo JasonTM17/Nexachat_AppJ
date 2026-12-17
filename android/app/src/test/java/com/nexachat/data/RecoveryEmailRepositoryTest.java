@@ -28,7 +28,7 @@ public final class RecoveryEmailRepositoryTest {
         when(userApi.requestRecoveryEmailVerification(any()))
                 .thenReturn(successVoid(202));
 
-        Result<Unit> result = repository.requestVerificationCode("  User@Example.COM ")
+        Result<Unit> result = repository.requestVerificationCode("  User@Example.COM ", "s3cret-pass")
                 .blockingGet();
 
         assertTrue(result instanceof Result.Success<?>);
@@ -36,6 +36,7 @@ public final class RecoveryEmailRepositoryTest {
                 ArgumentCaptor.forClass(SetRecoveryEmailRequest.class);
         verify(userApi).requestRecoveryEmailVerification(captor.capture());
         assertEquals("user@example.com", captor.getValue().getEmail());
+        assertEquals("s3cret-pass", captor.getValue().getPassword());
     }
 
     @Test
@@ -59,7 +60,7 @@ public final class RecoveryEmailRepositoryTest {
         when(userApi.requestRecoveryEmailVerification(any()))
                 .thenReturn(errorCall(409, "{\"error\":{\"code\":\"EMAIL_ALREADY_IN_USE\"}}"));
 
-        Result<Unit> result = repository.requestVerificationCode("a@b.c").blockingGet();
+        Result<Unit> result = repository.requestVerificationCode("a@b.c", "pw").blockingGet();
 
         assertTrue(result instanceof Result.Failure<?>);
         assertEquals(
@@ -73,7 +74,7 @@ public final class RecoveryEmailRepositoryTest {
         when(userApi.requestRecoveryEmailVerification(any()))
                 .thenReturn(errorCall(400, "{\"error\":{\"code\":\"VALIDATION_FAILED\"}}"));
 
-        Result<Unit> result = repository.requestVerificationCode("a@b.c").blockingGet();
+        Result<Unit> result = repository.requestVerificationCode("a@b.c", "pw").blockingGet();
 
         assertTrue(result instanceof Result.Failure<?>);
         assertEquals(
@@ -87,7 +88,7 @@ public final class RecoveryEmailRepositoryTest {
         when(userApi.requestRecoveryEmailVerification(any()))
                 .thenReturn(errorCall(503, "{}"));
 
-        Result<Unit> result = repository.requestVerificationCode("a@b.c").blockingGet();
+        Result<Unit> result = repository.requestVerificationCode("a@b.c", "pw").blockingGet();
 
         assertTrue(result instanceof Result.Failure<?>);
         assertTrue(((Result.Failure<?>) result).getError() instanceof ApiError.Unknown);
@@ -99,7 +100,7 @@ public final class RecoveryEmailRepositoryTest {
         when(userApi.requestRecoveryEmailVerification(any()))
                 .thenReturn(errorCall(503, "{\"error\":{\"code\":\"MAIL_UNAVAILABLE\"}}"));
 
-        Result<Unit> result = repository.requestVerificationCode("a@b.c").blockingGet();
+        Result<Unit> result = repository.requestVerificationCode("a@b.c", "pw").blockingGet();
 
         assertTrue(result instanceof Result.Failure<?>);
         assertEquals(
@@ -148,6 +149,54 @@ public final class RecoveryEmailRepositoryTest {
                 ArgumentCaptor.forClass(VerifyRecoveryEmailRequest.class);
         verify(userApi).verifyRecoveryEmail(captor.capture());
         assertEquals("654321", captor.getValue().getCode());
+    }
+
+    @Test
+    public void requestMapsReauthRequiredAndPasswordRequired() {
+        RecoveryEmailRepository repository = new RecoveryEmailRepository(userApi);
+        when(userApi.requestRecoveryEmailVerification(any()))
+                .thenReturn(errorCall(401, "{\"error\":{\"code\":\"REAUTH_REQUIRED\"}}"))
+                .thenReturn(errorCall(401, "{\"error\":{\"code\":\"PASSWORD_REQUIRED\"}}"));
+
+        Result<Unit> reauth = repository.requestVerificationCode("a@b.c", "pw").blockingGet();
+        Result<Unit> password = repository.requestVerificationCode("a@b.c", "pw").blockingGet();
+
+        assertTrue(reauth instanceof Result.Failure<?>);
+        assertEquals(
+                ApiError.ReauthRequired.INSTANCE,
+                ((Result.Failure<?>) reauth).getError());
+        assertTrue(password instanceof Result.Failure<?>);
+        assertEquals(
+                ApiError.ReauthRequired.INSTANCE,
+                ((Result.Failure<?>) password).getError());
+    }
+
+    @Test
+    public void requestMapsWrongPassword() {
+        RecoveryEmailRepository repository = new RecoveryEmailRepository(userApi);
+        when(userApi.requestRecoveryEmailVerification(any()))
+                .thenReturn(errorCall(401, "{\"error\":{\"code\":\"WRONG_PASSWORD\"}}"));
+
+        Result<Unit> result = repository.requestVerificationCode("a@b.c", "wrong").blockingGet();
+
+        assertTrue(result instanceof Result.Failure<?>);
+        assertEquals(
+                ApiError.WrongPassword.INSTANCE,
+                ((Result.Failure<?>) result).getError());
+    }
+
+    @Test
+    public void requestPasswordIsSentVerbatim() {
+        RecoveryEmailRepository repository = new RecoveryEmailRepository(userApi);
+        when(userApi.requestRecoveryEmailVerification(any()))
+                .thenReturn(successVoid(202));
+
+        repository.requestVerificationCode("a@b.c", "  padded secret  ").blockingGet();
+
+        ArgumentCaptor<SetRecoveryEmailRequest> captor =
+                ArgumentCaptor.forClass(SetRecoveryEmailRequest.class);
+        verify(userApi).requestRecoveryEmailVerification(captor.capture());
+        assertEquals("  padded secret  ", captor.getValue().getPassword());
     }
 
     private static Call<Void> successVoid(int code) {

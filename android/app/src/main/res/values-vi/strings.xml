@@ -841,11 +841,15 @@
     <string name="recovery_email_in_use">Email này đã được xác minh trên tài khoản khác</string>
     <string name="recovery_email_code_invalid">Mã không đúng hoặc đã hết hạn</string>
     <string name="recovery_email_mail_unavailable">Dịch vụ email không khả dụng</string>
+    <string name="recovery_email_current_password_label">Mật khẩu hiện tại</string>
+    <string name="recovery_email_password_required">Nhập mật khẩu hiện tại</string>
+    <string name="recovery_email_resend_password_required">Quay lại và nhập mật khẩu hiện tại để gửi lại mã.</string>
     <string name="recovery_email_verified_status">Đã xác minh: %1$s</string>
     <string name="recovery_email_none_status">Chưa có email khôi phục</string>
     <string name="recovery_email_load_failed">Không tải được trạng thái email khôi phục</string>
     <string name="cd_recovery_email_input">Địa chỉ email khôi phục</string>
     <string name="cd_recovery_email_otp">Mã xác minh email khôi phục</string>
+    <string name="cd_recovery_email_password">Mật khẩu hiện tại để đổi email khôi phục</string>
     <string name="action_delete_account">Xóa tài khoản</string>
     <string name="delete_account_title">Xóa tài khoản</string>
     <string name="delete_account_consequences">Tài khoản của bạn sẽ bị xóa vĩnh viễn; tin nhắn vẫn hiển thị với người khác như từ tài khoản đã xóa.</string>
@@ -858,6 +862,7 @@
     <string name="cd_delete_account_code">Mã xác nhận xóa tài khoản</string>
     <string name="login_account_deleted_notice">Tài khoản của bạn đã được xóa.</string>
     <string name="error_wrong_password">Mật khẩu hiện tại không đúng</string>
+    <string name="error_reauth_required">Tài khoản này chưa có mật khẩu. Hãy đặt mật khẩu trước rồi đổi email khôi phục.</string>
     <!-- Sign in with Google (hidden when the build has no web client ID) -->
     <string name="action_continue_with_google">Tiếp tục với Google</string>
     <string name="settings_google_not_linked">Chưa liên kết</string>
@@ -1127,6 +1132,8 @@
     <string name="notes_remove_photo">Xóa ảnh</string>
     <string name="notes_photo_cd">Ảnh nền của ghi chú</string>
     <string name="link_preview_cd">Mở xem trước liên kết</string>
+    <string name="link_preview_load_image">Tải ảnh xem trước</string>
+    <string name="link_preview_load_image_from">Tải ảnh xem trước từ %1$s</string>
     <string name="preview_show_more">Xem thêm</string>
     <string name="preview_show_less">Thu gọn</string>
 </resources>

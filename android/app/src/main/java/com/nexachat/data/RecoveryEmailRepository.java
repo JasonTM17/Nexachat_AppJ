@@ -30,9 +30,11 @@ public final class RecoveryEmailRepository {
     }
 
     @NonNull
-    public Single<Result<Unit>> requestVerificationCode(@NonNull String email) {
+    public Single<Result<Unit>> requestVerificationCode(
+            @NonNull String email, @NonNull String password) {
         String normalized = normalizeEmail(email);
-        return callAccepted(userApi.requestRecoveryEmailVerification(new SetRecoveryEmailRequest(normalized)));
+        return callAccepted(userApi.requestRecoveryEmailVerification(
+                new SetRecoveryEmailRequest(normalized, Objects.requireNonNull(password, "password"))));
     }
 
     @NonNull
@@ -118,6 +120,11 @@ public final class RecoveryEmailRepository {
         }
         if ("EMAIL_ALREADY_IN_USE".equals(code)) {
             return ApiError.EmailAlreadyInUse.INSTANCE;
+        }
+        if ("REAUTH_REQUIRED".equals(code)
+                || "PASSWORD_REQUIRED".equals(code)
+                || "REAUTHENTICATION_REQUIRED".equals(code)) {
+            return ApiError.ReauthRequired.INSTANCE;
         }
         if ("VALIDATION_FAILED".equals(code)) {
             return ApiError.RecoveryEmailInvalid.INSTANCE;

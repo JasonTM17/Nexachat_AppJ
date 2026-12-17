@@ -100,7 +100,10 @@ public final class RecoveryEmailOtpFragment extends Fragment {
             binding.recoveryOtpResend.setText(R.string.recovery_email_resend);
         }
         ApiError error = state.getError();
-        if (error != null && !state.isCodeError()) {
+        if (state.isReauthPasswordMissing()) {
+            binding.recoveryOtpError.setVisibility(View.VISIBLE);
+            binding.recoveryOtpError.setText(R.string.recovery_email_resend_password_required);
+        } else if (error != null && !state.isCodeError()) {
             binding.recoveryOtpError.setVisibility(View.VISIBLE);
             binding.recoveryOtpError.setText(ApiErrorText.text(requireContext(), error));
         } else {

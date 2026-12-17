@@ -43,6 +43,19 @@ public final class RecoveryEmailFormFragment extends Fragment {
                 v -> NavHostFragment.findNavController(this).navigateUp());
         binding.recoveryFormEmailInput.addTextChangedListener(new EmailTextWatcher());
         binding.recoveryFormEmailInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_NEXT
+                    && binding.recoveryFormPasswordLayout.getVisibility() == View.VISIBLE) {
+                binding.recoveryFormPasswordInput.requestFocus();
+                return true;
+            }
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                viewModel.sendCode();
+                return true;
+            }
+            return false;
+        });
+        binding.recoveryFormPasswordInput.addTextChangedListener(new PasswordTextWatcher());
+        binding.recoveryFormPasswordInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 viewModel.sendCode();
                 return true;
@@ -63,15 +76,31 @@ public final class RecoveryEmailFormFragment extends Fragment {
             binding.recoveryFormEmailInput.setText(state.getEmailInput());
             binding.recoveryFormEmailInput.setSelection(state.getEmailInput().length());
         }
+        if (!binding.recoveryFormPasswordInput.getText().toString().equals(state.getPasswordInput())) {
+            binding.recoveryFormPasswordInput.setText(state.getPasswordInput());
+            binding.recoveryFormPasswordInput.setSelection(state.getPasswordInput().length());
+        }
+        boolean passwordless = state.isPasswordless();
+        binding.recoveryFormPasswordLayout.setVisibility(passwordless ? View.GONE : View.VISIBLE);
+        binding.recoveryFormEmailInput.setImeOptions(passwordless
+                ? EditorInfo.IME_ACTION_DONE
+                : EditorInfo.IME_ACTION_NEXT);
         binding.recoveryFormEmailLayout.setError(state.isEmailInvalid()
                 ? getString(R.string.recovery_email_invalid)
                 : null);
+        binding.recoveryFormPasswordLayout.setError(state.isPasswordMissing()
+                ? getString(R.string.recovery_email_password_required)
+                : null);
         binding.recoveryFormEmailInput.setEnabled(!state.isSending());
-        binding.recoveryFormSend.setEnabled(!state.isSending());
+        binding.recoveryFormPasswordInput.setEnabled(!state.isSending() && !passwordless);
+        binding.recoveryFormSend.setEnabled(!state.isSending() && !passwordless);
         ApiError error = state.getError();
         if (error != null) {
             binding.recoveryFormError.setVisibility(View.VISIBLE);
             binding.recoveryFormError.setText(ApiErrorText.text(requireContext(), error));
+        } else if (passwordless) {
+            binding.recoveryFormError.setVisibility(View.VISIBLE);
+            binding.recoveryFormError.setText(R.string.error_reauth_required);
         } else {
             binding.recoveryFormError.setVisibility(View.GONE);
         }
@@ -102,6 +131,23 @@ public final class RecoveryEmailFormFragment extends Fragment {
         public void onTextChanged(CharSequence s, int start, int before, int count) {
             if (!rendering) {
                 viewModel.onEmailChanged(s.toString());
+            }
+        }
+
+        @Override
+        public void afterTextChanged(Editable e) {
+        }
+    }
+
+    private final class PasswordTextWatcher implements TextWatcher {
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {
+            if (!rendering) {
+                viewModel.onPasswordChanged(s.toString());
             }
         }
 

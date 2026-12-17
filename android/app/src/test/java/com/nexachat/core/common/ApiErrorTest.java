@@ -14,6 +14,13 @@ public final class ApiErrorTest {
     }
 
     @Test
+    public void mapsReauthRequiredCodes() {
+        assertEquals(ApiError.ReauthRequired.INSTANCE, ApiError.from(401, "REAUTH_REQUIRED"));
+        assertEquals(ApiError.ReauthRequired.INSTANCE, ApiError.from(401, "PASSWORD_REQUIRED"));
+        assertEquals(ApiError.ReauthRequired.INSTANCE, ApiError.from(403, "REAUTHENTICATION_REQUIRED"));
+    }
+
+    @Test
     public void mapsPhoneExistsAndRateLimitCodes() {
         assertEquals(ApiError.PhoneExists.INSTANCE, ApiError.from(409, "PHONE_EXISTS"));
         assertEquals(ApiError.RateLimited.INSTANCE, ApiError.from(400, "RATE_LIMITED"));
