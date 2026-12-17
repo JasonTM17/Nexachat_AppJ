@@ -1113,6 +1113,7 @@
     <string name="activity_note_reply_default">%1$s replied to your note</string>
     <string name="activity_friend_request">%1$s sent you a friend request</string>
     <string name="activity_friend_accepted">%1$s accepted your friend request</string>
+    <string name="activity_user_followed">%1$s started following you</string>
     <string name="activity_friend_disclosure">Accepting adds you to each other’s contacts and may reveal your phone numbers to each other.</string>
     <string name="activity_friend_accept">Accept</string>
     <string name="activity_friend_decline">Decline</string>

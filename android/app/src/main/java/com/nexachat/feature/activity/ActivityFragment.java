@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
@@ -15,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
 import com.nexachat.databinding.FragmentActivityBinding;
+import com.nexachat.feature.feed.AuthorProfileSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 
 @AndroidEntryPoint
@@ -99,6 +101,14 @@ public final class ActivityFragment extends Fragment {
             nav.navigate(R.id.chatFragment, args);
         } else if ("FRIEND_REQUEST".equals(kind) && item.actorId() != null) {
             showFriendRequest(item.actorId(), item.actorName());
+        } else if ("USER_FOLLOWED".equals(kind)
+                && item.actorId() != null && !item.actorId().isBlank() && isAdded()) {
+            FragmentManager fm = getChildFragmentManager();
+            if (!fm.isStateSaved() && fm.findFragmentByTag(AuthorProfileSheetFragment.TAG) == null) {
+                AuthorProfileSheetFragment.newInstance(
+                                item.actorId(), item.actorName(), item.actorAvatarUrl(), false, false)
+                        .show(fm, AuthorProfileSheetFragment.TAG);
+            }
         } else if ("CONTACT_ADDED".equals(kind) || "FRIEND_ACCEPTED".equals(kind)) {
             nav.navigate(R.id.contactsFragment);
         }

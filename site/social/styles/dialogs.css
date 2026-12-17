@@ -239,7 +239,7 @@ html:has(#account-dialog[open]) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
+  min-height: 40px;
   padding: 6px 12px 6px 8px;
   border-radius: 999px;
 }
@@ -247,9 +247,9 @@ html:has(#account-dialog[open]) {
 .author-close-btn {
   display: grid;
   place-items: center;
-  inline-size: 36px;
-  min-inline-size: 36px;
-  min-block-size: 36px;
+  inline-size: 40px;
+  min-inline-size: 40px;
+  min-block-size: 40px;
   padding: 0;
   border-radius: 999px;
 }
@@ -393,14 +393,16 @@ html:has(#account-dialog[open]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  width: 100%;
 }
 
 .author-profile-actions .button {
   margin-top: 0;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 40px;
-  padding: 8px 15px;
+  padding: 8px 13px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .author-action-btn {
@@ -428,12 +430,6 @@ html:has(#account-dialog[open]) {
 
 .author-action-filter {
   background: var(--surface-nested);
-}
-
-@media (min-width: 34rem) {
-  .author-action-filter {
-    margin-inline-start: auto;
-  }
 }
 
 .author-profile-tabs {
@@ -527,6 +523,11 @@ html:has(#account-dialog[open]) {
   min-height: 34px;
   border-radius: 999px;
   font-size: 0.8125rem;
+}
+
+.author-connection-follow[aria-busy="true"] {
+  opacity: 0.72;
+  cursor: wait;
 }
 
 .author-post-card:hover,

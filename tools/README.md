@@ -35,7 +35,10 @@ Run commands from the repository root unless a package README says otherwise. Th
 | `ops/prod-smoke.sh` | Read-only API deployment smoke; `bash tools/ops/prod-smoke.sh https://<api-host>`. Use `--write` only for an explicitly intended disposable-account check; `--self-test` is offline. | No | Git Bash |
 | `ops/prod-smoke-self-test.py` | Offline stub-server scenarios: `python tools/ops/prod-smoke-self-test.py` or `bash tools/ops/prod-smoke.sh --self-test`. | No | Python command works in PowerShell |
 | `demo/seed_demo_chat.py` | Seed repeat-safe demo chat data against the configured local API. | No | Python command works in PowerShell |
+| `demo/seed_demo_social.py` | Seed avatars, Feed photo posts, vertical Shorts MP4s, follows, friends, reactions, comments, and Notes. | No | Python command works in PowerShell |
+| `demo/generate_demo_media.py` | Regenerate demo avatars, Feed photos, and vertical Shorts MP4s under `demo/assets/`. | No | Python command works in PowerShell |
 | `demo/test_seed_demo_chat.py` | Offline tests for demo seeding helpers: `python -B tools/demo/test_seed_demo_chat.py`. | `repo-hygiene` | Python command works in PowerShell |
+| `demo/test_seed_demo_social.py` | Offline tests for social demo seeding helpers: `python -B tools/demo/test_seed_demo_social.py`. | No | Python command works in PowerShell |
 
 ## Maintained tool packages
 

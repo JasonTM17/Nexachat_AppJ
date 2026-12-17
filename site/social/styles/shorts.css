@@ -389,6 +389,7 @@
   inline-size: 100%;
   block-size: 100%;
   border-radius: 999px;
+  overflow: hidden;
 }
 
 .shorts-author-meta {
@@ -531,7 +532,7 @@
 
 #shorts-caption-toggle[hidden] { display: none; }
 
-.shorts-details :empty { display: none; }
+.shorts-details :empty:not(img) { display: none; }
 
 .shorts-feedback {
   display: flex;
@@ -654,6 +655,11 @@
   background: #f4b2e2;
   color: #45203e;
   border-color: transparent;
+}
+#shorts-like[aria-pressed="true"][data-emoji="❤️"] .shorts-rail-circle {
+  background: rgb(190 22 62 / 42%);
+  border-color: rgb(255 130 153 / 55%);
+  color: #ffd7df;
 }
 .shorts-icon-unmuted { display: none; }
 #shorts-mute[data-muted="false"] .shorts-icon-muted { display: none; }
@@ -1303,15 +1309,15 @@
       inline-size: 44px;
       block-size: 44px;
       border-radius: 999px;
-      background: rgb(255 255 255 / 12%);
-      border: 1px solid rgb(255 255 255 / 20%);
+      background: rgb(18 15 24 / 62%);
+      border: 1px solid rgb(255 255 255 / 24%);
       backdrop-filter: blur(12px);
       box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
       transition: transform 0.14s ease, background-color 0.14s ease;
     }
 
     .shorts-actions .shorts-rail-btn:hover:not(:disabled) .shorts-rail-circle {
-      background: rgb(255 255 255 / 22%);
+      background: rgb(32 27 42 / 82%);
       transform: scale(1.06);
     }
 

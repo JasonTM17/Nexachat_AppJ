@@ -166,6 +166,7 @@ const TEXT = {
     friendFriends: 'Bạn bè',
     friendFollowsYou: 'Theo dõi bạn',
     friendActionFailed: 'Không cập nhật được trạng thái kết bạn.',
+    profileTabsLabel: 'Nội dung trang cá nhân',
     profileTabPosts: 'Bài viết',
     profileTabShorts: 'Video ngắn',
     profilePostsEmpty: 'Chưa có bài viết nào.',
@@ -417,6 +418,7 @@ const TEXT = {
     friendFriends: 'Friends',
     friendFollowsYou: 'Follows you',
     friendActionFailed: 'Could not update friend request.',
+    profileTabsLabel: 'Profile content',
     profileTabPosts: 'Posts',
     profileTabShorts: 'Short videos',
     profilePostsEmpty: 'No posts yet.',
@@ -1012,6 +1014,9 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
     posts = posts.filter((post) => !shortVideo(post));
     pruneMedia();
     reconcileFeed();
+    if (authorDialogProfile?.userId && authorProfileTab === 'shorts') {
+      void loadAuthorProfileContent(authorDialogProfile.userId, 'posts', true);
+    }
   } else if (account && config?.shortVideosVisible === true && wasPaused) {
     void loadFeed(true);
   }
@@ -1074,6 +1079,7 @@ function applyLanguage() {
   if (els.authorDialogClose) {
     els.authorDialogClose.setAttribute('aria-label', t('closeModal'));
   }
+  els.authorProfileTabs?.setAttribute('aria-label', t('profileTabsLabel'));
   if (authorDialogProfile) {
     renderAuthorProfileChrome();
     renderAuthorContent();
@@ -2391,29 +2397,85 @@ function renderAuthorProfileChrome() {
     els.authorDialogMessage.hidden = isSelf;
   }
   els.authorDialogFilter.hidden = false;
-  if (els.authorProfileTabs) els.authorProfileTabs.hidden = false;
+  const shortsEnabled = authorProfileShortsEnabled();
+  if (!shortsEnabled && authorProfileTab === 'shorts') {
+    authorProfileTab = 'posts';
+  }
+  if (els.authorProfileTabs) {
+    els.authorProfileTabs.hidden = !shortsEnabled;
+    els.authorProfileTabs.setAttribute('aria-label', t('profileTabsLabel'));
+  }
   if (els.authorTabPosts) {
     const active = authorProfileTab === 'posts';
     els.authorTabPosts.classList?.toggle('is-active', active);
     els.authorTabPosts.setAttribute('aria-selected', String(active));
+    els.authorTabPosts.tabIndex = active ? 0 : -1;
   }
   if (els.authorTabShorts) {
-    const active = authorProfileTab === 'shorts';
+    const active = shortsEnabled && authorProfileTab === 'shorts';
+    els.authorTabShorts.hidden = !shortsEnabled;
     els.authorTabShorts.classList?.toggle('is-active', active);
     els.authorTabShorts.setAttribute('aria-selected', String(active));
+    els.authorTabShorts.tabIndex = active ? 0 : -1;
   }
   setAuthorDialogView(authorDialogViewMode);
 }
 
+function authorProfileShortsEnabled() {
+  return !featureConfig || featureConfig.shortVideosVisible !== false;
+}
+
+function containsNode(container, node) {
+  if (!container || !node) return false;
+  if (typeof container.contains === 'function') return container.contains(node);
+  const stack = [...(container.children || [])];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (cur === node) return true;
+    if (cur?.children?.length) stack.push(...cur.children);
+  }
+  return false;
+}
+
+function isDomNodeConnected(node) {
+  if (!node) return false;
+  if (typeof node.isConnected === 'boolean') return node.isConnected;
+  return node.parentElement !== null;
+}
+
+function resolveAuthorDialogReturnFocusTarget() {
+  const shortsDialog = env.document?.getElementById?.('shorts-dialog');
+  if (
+    authorDialogReturnFocus
+    && typeof authorDialogReturnFocus.focus === 'function'
+    && isDomNodeConnected(authorDialogReturnFocus)
+    && !containsNode(els.authorDialog, authorDialogReturnFocus)
+    && !(shortsDialog && containsNode(shortsDialog, authorDialogReturnFocus))
+  ) {
+    return authorDialogReturnFocus;
+  }
+  if (els.navTabShorts && !els.navTabShorts.hidden && isDomNodeConnected(els.navTabShorts)) {
+    return els.navTabShorts;
+  }
+  if (els.navTabFeed && !els.navTabFeed.hidden && isDomNodeConnected(els.navTabFeed)) {
+    return els.navTabFeed;
+  }
+  return env.document?.getElementById?.('shorts-entry') || undefined;
+}
+
 function renderAuthorContent() {
   if (!els.authorProfilePosts || !els.authorProfileShorts) return;
-  const isShorts = authorProfileTab === 'shorts';
+  const shortsEnabled = authorProfileShortsEnabled();
+  const isShorts = shortsEnabled && authorProfileTab === 'shorts';
+  const visibleItems = shortsEnabled
+    ? authorContentItems
+    : authorContentItems.filter((post) => !shortVideo(post));
   els.authorProfilePosts.hidden = isShorts;
   els.authorProfileShorts.hidden = !isShorts;
   if (isShorts) {
     els.authorProfilePosts.replaceChildren();
     const tiles = [];
-    for (const post of authorContentItems) {
+    for (const post of visibleItems) {
       const tile = el('button', 'author-short-tile');
       tile.type = 'button';
       const durMs = Number(post.video?.durationMs || 0);
@@ -2428,8 +2490,10 @@ function renderAuthorContent() {
       tile.append(playChip);
       tile.append(el('span', 'author-short-tile-caption', post.body || displayName(post.author)));
       tile.addEventListener('click', () => {
+        if (!authorProfileShortsEnabled()) return;
+        const returnFocusTarget = resolveAuthorDialogReturnFocusTarget();
         closeAuthorDialog();
-        shortVideos?.openPost?.(post.id, tile);
+        shortVideos?.openPost?.(post.id, returnFocusTarget);
       });
       tiles.push(tile);
     }
@@ -2437,7 +2501,7 @@ function renderAuthorContent() {
   } else {
     els.authorProfileShorts.replaceChildren();
     const cards = [];
-    for (const post of authorContentItems) {
+    for (const post of visibleItems) {
       const itemBtn = el('button', 'author-post-card');
       itemBtn.type = 'button';
       const head = el('div', 'author-post-card-head');
@@ -2480,10 +2544,12 @@ function renderAuthorContent() {
       foot.append(likeChip, commentChip);
       itemBtn.append(foot);
       itemBtn.addEventListener('click', () => {
-        closeAuthorDialog();
-        if (shortVideo(post) && shortVideos?.openPost) {
-          shortVideos.openPost(post.id, itemBtn);
+        if (authorProfileShortsEnabled() && shortVideo(post) && shortVideos?.openPost) {
+          const returnFocusTarget = resolveAuthorDialogReturnFocusTarget();
+          closeAuthorDialog();
+          shortVideos.openPost(post.id, returnFocusTarget);
         } else {
+          closeAuthorDialog();
           shortVideos?.clear?.(false);
           void openShortVideoPost(post.id);
         }
@@ -2495,7 +2561,7 @@ function renderAuthorContent() {
   if (els.authorProfileContentStatus) {
     if (authorContentLoading) {
       setStatus(els.authorProfileContentStatus, 'loading', true);
-    } else if (!authorContentItems.length) {
+    } else if (!visibleItems.length) {
       setStatus(els.authorProfileContentStatus, isShorts ? 'profileShortsEmpty' : 'profilePostsEmpty', true);
     } else {
       setStatus(els.authorProfileContentStatus, '');
@@ -2509,10 +2575,11 @@ function renderAuthorContent() {
 
 async function loadAuthorProfileContent(authorId, tab, reset = true) {
   if (!authorId || !account || !els.authorProfilePosts) return;
+  const targetTab = (tab === 'shorts' && authorProfileShortsEnabled()) ? 'shorts' : 'posts';
   const epoch = uiEpoch;
   const dlgSeq = authorDialogSeq;
   const cSeq = ++authorContentSeq;
-  authorProfileTab = tab;
+  authorProfileTab = targetTab;
   if (reset) {
     authorContentItems = [];
     authorContentNextCursor = null;
@@ -2522,7 +2589,7 @@ async function loadAuthorProfileContent(authorId, tab, reset = true) {
   renderAuthorContent();
   try {
     const params = new URLSearchParams({ limit: '12', authorId });
-    if (tab === 'shorts') params.set('media', 'SHORT_VIDEO');
+    if (targetTab === 'shorts') params.set('media', 'SHORT_VIDEO');
     if (!reset && authorContentNextCursor) params.set('cursor', authorContentNextCursor);
     const page = await client.request(`/posts?${params.toString()}`);
     if (epoch !== uiEpoch || dlgSeq !== authorDialogSeq || cSeq !== authorContentSeq || !account) return;
@@ -2549,6 +2616,11 @@ async function loadAuthorProfileContent(authorId, tab, reset = true) {
 
 function renderAuthorConnections() {
   if (!els.authorConnectionsList) return;
+  const activeEl = env.document?.activeElement;
+  const focusedFollowUserId = activeEl?.dataset?.followUserId && containsNode(els.authorConnectionsList, activeEl)
+    ? activeEl.dataset.followUserId
+    : null;
+  let focusRestoreTarget = null;
   const rows = [];
   for (const person of authorConnectionsItems) {
     const row = el('div', 'author-connection-row');
@@ -2565,11 +2637,17 @@ function renderAuthorConnections() {
     });
     row.append(mainBtn);
     if (person.userId && account?.id && person.userId !== account.id) {
+      const busy = authorConnectionsInFlight.has(person.userId);
       const followBtn = el('button', `button ${person.following ? 'button-secondary' : 'button-primary'} author-connection-follow`);
       followBtn.type = 'button';
-      followBtn.disabled = authorConnectionsInFlight.has(person.userId);
+      followBtn.disabled = false;
+      followBtn.dataset.followUserId = person.userId;
+      followBtn.setAttribute('aria-busy', String(busy));
       followBtn.setAttribute('aria-pressed', String(Boolean(person.following)));
       followBtn.textContent = person.following ? t('followingLabelBtn') : t('followBtn');
+      if (focusedFollowUserId && focusedFollowUserId === person.userId) {
+        focusRestoreTarget = followBtn;
+      }
       followBtn.addEventListener('click', () => {
         if (authorConnectionsInFlight.has(person.userId)) return;
         void (async () => {
@@ -2579,7 +2657,7 @@ function renderAuthorConnections() {
           const wasFollowing = Boolean(person.following);
           const next = !wasFollowing;
           authorConnectionsInFlight.add(person.userId);
-          followBtn.disabled = true;
+          followBtn.setAttribute('aria-busy', 'true');
           setStatus(els.authorConnectionsStatus, '');
           try {
             const res = next
@@ -2621,6 +2699,9 @@ function renderAuthorConnections() {
     rows.push(row);
   }
   els.authorConnectionsList.replaceChildren(...rows);
+  if (focusRestoreTarget && isDomNodeConnected(focusRestoreTarget)) {
+    focusRestoreTarget.focus?.();
+  }
   if (els.authorConnectionsStatus) {
     if (authorConnectionsLoading) {
       setStatus(els.authorConnectionsStatus, 'loading', true);
@@ -2798,7 +2879,7 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}
   authorContentSeq += 1;
   authorConnectionsSeq += 1;
   authorDialogProfile = null;
-  authorProfileTab = options.tab || 'posts';
+  authorProfileTab = (options.tab === 'shorts' && authorProfileShortsEnabled()) ? 'shorts' : 'posts';
 
   resetAuthorDialogControls(fallbackName);
 
@@ -2840,7 +2921,7 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}
   }
 }
 
-function closeAuthorDialog() {
+function resetAuthorDialogSessionState() {
   authorDialogSeq += 1;
   authorContentSeq += 1;
   authorConnectionsSeq += 1;
@@ -2848,8 +2929,19 @@ function closeAuthorDialog() {
   authorConnectionsInFlight.clear();
   authorConnectionsItems = [];
   authorConnectionsNextCursor = null;
+  authorConnectionsLoading = false;
+  authorContentItems = [];
+  authorContentNextCursor = null;
+  authorContentLoading = false;
   authorDialogProfile = null;
   authorNavStack = [];
+  els.authorProfilePosts?.replaceChildren();
+  els.authorProfileShorts?.replaceChildren();
+  els.authorConnectionsList?.replaceChildren();
+}
+
+function closeAuthorDialog() {
+  resetAuthorDialogSessionState();
   if (els.authorDialog && (els.authorDialog.open || els.authorDialog.hasAttribute('open'))) {
     if (typeof els.authorDialog.close === 'function') {
       els.authorDialog.close();
@@ -2857,7 +2949,7 @@ function closeAuthorDialog() {
       els.authorDialog.removeAttribute('open');
     }
   }
-  if (authorDialogReturnFocus && authorDialogReturnFocus.isConnected) {
+  if (isDomNodeConnected(authorDialogReturnFocus)) {
     authorDialogReturnFocus.focus();
   }
   authorDialogReturnFocus = null;
@@ -3657,11 +3749,25 @@ export function initSocialApp(overrides = {}) {
     });
     els.authorStatFollowersBtn?.addEventListener('click', () => void loadAuthorConnections('followers', true));
     els.authorStatFollowingBtn?.addEventListener('click', () => void loadAuthorConnections('following', true));
-    els.authorTabPosts?.addEventListener('click', () => {
-      if (authorDialogProfile?.userId) void loadAuthorProfileContent(authorDialogProfile.userId, 'posts', true);
-    });
-    els.authorTabShorts?.addEventListener('click', () => {
-      if (authorDialogProfile?.userId) void loadAuthorProfileContent(authorDialogProfile.userId, 'shorts', true);
+    function switchAuthorProfileTab(tab) {
+      if (!authorDialogProfile?.userId) return;
+      if (tab === 'shorts' && !authorProfileShortsEnabled()) return;
+      void loadAuthorProfileContent(authorDialogProfile.userId, tab, true);
+    }
+    els.authorTabPosts?.addEventListener('click', () => switchAuthorProfileTab('posts'));
+    els.authorTabShorts?.addEventListener('click', () => switchAuthorProfileTab('shorts'));
+    els.authorProfileTabs?.addEventListener('keydown', (event) => {
+      if (!authorProfileShortsEnabled()) return;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const targetTab = event.key === 'Home'
+        ? 'posts'
+        : event.key === 'End'
+          ? 'shorts'
+          : (authorProfileTab === 'posts' ? 'shorts' : 'posts');
+      const nextBtn = targetTab === 'shorts' ? els.authorTabShorts : els.authorTabPosts;
+      nextBtn?.focus?.();
+      switchAuthorProfileTab(targetTab);
     });
     els.authorProfileMore?.addEventListener('click', () => {
       if (authorDialogProfile?.userId) void loadAuthorProfileContent(authorDialogProfile.userId, authorProfileTab, false);
@@ -3679,19 +3785,15 @@ export function initSocialApp(overrides = {}) {
     });
     els.authorDialogFilter.addEventListener('click', () => void applyAuthorFilter(authorDialogProfile));
     els.authorDialog.addEventListener('cancel', () => {
-      authorDialogSeq += 1;
-      authorContentSeq += 1;
-      authorConnectionsSeq += 1;
-      authorDialogProfile = null;
-      authorNavStack = [];
+      resetAuthorDialogSessionState();
     });
     els.authorDialog.addEventListener('close', () => {
-      authorDialogSeq += 1;
-      authorContentSeq += 1;
-      authorConnectionsSeq += 1;
-      authorDialogProfile = null;
-      authorNavStack = [];
-      if (authorDialogReturnFocus && authorDialogReturnFocus.isConnected) {
+      const stillOpen = typeof els.authorDialog.showModal === 'function'
+        ? Boolean(els.authorDialog.open)
+        : els.authorDialog.hasAttribute('open');
+      if (stillOpen) return;
+      resetAuthorDialogSessionState();
+      if (isDomNodeConnected(authorDialogReturnFocus)) {
         authorDialogReturnFocus.focus();
       }
       authorDialogReturnFocus = null;
