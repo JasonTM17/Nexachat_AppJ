@@ -23,6 +23,7 @@ class HomeFixture(UxFixture):
         ]
         self.opened = []
         self.failed = False
+        self.defer_config = False
         self.defer = False
         self.waiting = []
         self.mine = []
@@ -37,6 +38,9 @@ class HomeFixture(UxFixture):
             return self.fulfill(route, {"accessToken": actor, "refreshToken": "local",
                                         "accessTokenExpiresIn": 300,
                                         "user": {"id": IDENTITY[actor], "displayName": "Ngọc An"}})
+        if self.defer_config and path == "/config":
+            self.waiting.append(route)
+            return
         if path == "/chat/friends/active":
             if self.defer:
                 self.waiting.append(route)
@@ -48,7 +52,7 @@ class HomeFixture(UxFixture):
                 offline = offline + self.online[:1] + [offline[0], None, {"userId": IDENTITY["owner"], "displayName": "Self"}]
             return self.fulfill(route, {"online": self.online, "offline": offline, "incomingCount": 2})
         if path == "/chat/friends/overview":
-            return self.fulfill(route, {"friends": PEERS, "suggestions": [], "incoming": [], "outgoing": []})
+            return self.fulfill(route, {"friends": PEERS[:1], "suggestions": [], "incoming": PEERS[1:], "outgoing": []})
         if path == "/chat/conversations/direct":
             self.opened.append(route.request.post_data_json["userId"])
             return self.fulfill(route, DIRECT)
@@ -90,6 +94,27 @@ def check(browser, width, theme, lang, scale, output):
     if output:
         page.screenshot(path=output / f"home-{width}-{theme}-{scale}.png")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    loc("#home-all").click()
+    filters = loc("#chat-friends-filters button")
+    expect(filters).to_have_count(4)
+    page.evaluate("document.fonts.ready")
+    if output:
+        loc("#chat-friends-dialog").screenshot(path=output / f"filters-{width}-{theme}-{scale}.png")
+    baseline = [button.bounding_box() for button in filters.all()]
+    for index in (1, 3):
+        filters.nth(index).press("Enter")
+        expect(filters.nth(index)).to_be_focused()
+        expect(filters.nth(index)).to_have_attribute("aria-pressed", "true")
+        boxes = [button.bounding_box() for button in filters.all()]
+        assert all(abs(box[axis] - start[axis]) <= 1 for box, start in zip(boxes, baseline)
+                   for axis in ("x", "y")), (boxes, baseline)
+        for dim in ("width", "height"):
+            sizes = [box[dim] for box in boxes]
+            assert min(sizes) >= 44 and max(sizes) - min(sizes) <= 1, boxes
+        assert filters.evaluate_all("""buttons => buttons.every(b =>
+            b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight)""")
+        assert loc("#chat-friends-dialog").evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.keyboard.press("Escape")
     if width <= 860:
         tabs = loc("#header-nav-tabs button:visible")
         expect(tabs).to_have_count(5)
@@ -168,6 +193,31 @@ def check(browser, width, theme, lang, scale, output):
     foreground(page, False)
     expect(people).to_have_count(0)
     expect(offline).to_have_count(0)
+    if width == 1440:
+        fixture.defer_config = fixture.defer = True
+        with page.expect_request("**/config"):
+            foreground(page, True)
+        assert people.count() == 7 and offline.count() == 2, "resume waited for config"
+        fixture.defer_config = False
+        with page.expect_request("**/chat/friends/active"):
+            fixture.fulfill(fixture.waiting.pop(), {"webEnabled": True, "videoUploadsEnabled": True})
+        assert people.count() == 7 and offline.count() == 2, "resume waited for network"
+        fixture.defer = False
+        fixture.fulfill(fixture.waiting.pop(), {"online": PEERS, "offline": [], "incomingCount": 1})
+        expect(people).to_have_count(len(PEERS))
+        expect(offline).to_have_count(0)
+        foreground(page, False)
+    if width == 1280:
+        fixture.defer = True
+        page.evaluate("() => { window.realNow = Date.now; Date.now = () => realNow() + 31000; }")
+        with page.expect_request("**/chat/friends/active"):
+            foreground(page, True)
+        assert not people.count() and not offline.count(), "expired snapshot was shown"
+        page.evaluate("() => { Date.now = window.realNow; }")
+        fixture.defer = False
+        fixture.fulfill(fixture.waiting.pop(), {"online": PEERS, "offline": [], "incomingCount": 1})
+        expect(people).to_have_count(len(PEERS))
+        foreground(page, False)
     fixture.failed = True
     foreground(page, True)
     expect(loc("#home-retry")).to_be_visible()
@@ -192,7 +242,15 @@ def check(browser, width, theme, lang, scale, output):
     fixture.online = []
     if width <= 860:
         loc("#chat-back-btn").click()
-    loc("#nav-tab-feed").click()
+    if width == 1440:
+        fixture.defer = True
+        with page.expect_request("**/chat/friends/active"):
+            loc("#nav-tab-feed").click()
+        assert people.count() == 6 and offline.count() == 3, "feed waited for network"
+        fixture.defer = False
+        fixture.fulfill(fixture.waiting.pop(), {"online": [], "offline": fixture.offline, "incomingCount": 2})
+    else:
+        loc("#nav-tab-feed").click()
     expect(loc("#home-count")).to_have_text("0")
     expect(loc("#home-offline-count")).to_have_text(str(len(fixture.offline)))
     expect(loc("#home-retry")).to_be_hidden()
@@ -204,9 +262,12 @@ def check(browser, width, theme, lang, scale, output):
         expect(loc("#login-form")).to_be_visible()
         expect(loc("#nav-tab-profile .avatar-initial")).to_have_count(0)
         expect(offline).to_have_count(0)
-        fixture.defer = False
         fixture.offline = []
-        login(page, "friend")
+        with page.expect_request("**/chat/friends/active"):
+            login(page, "friend")
+        assert not people.count() and not offline.count(), "prior account was shown"
+        fixture.defer = False
+        fixture.fulfill(fixture.waiting.pop(), {"online": [], "offline": [], "incomingCount": 2})
         expect(loc("#home-count")).to_have_text("0")
         expect(loc("#home-offline-count")).to_have_text("0")
         fixture.fulfill(fixture.waiting.pop(), {"online": PEERS[:1], "offline": PEERS[1:], "incomingCount": 42})

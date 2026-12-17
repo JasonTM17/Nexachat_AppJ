@@ -35,11 +35,29 @@ function paneFor(language) {
   return typeof document === 'undefined' ? null : document.getElementById('lang-' + language);
 }
 
+function isLandingPage() {
+  return document.documentElement.hasAttribute?.('data-landing');
+}
+
+// Keep real section anchors, query parameters and any existing history state.
+function clearLandingFragment() {
+  const url = new URL(location.href);
+  url.hash = '';
+  history.replaceState(history.state, '', url.href);
+}
+
 function applyDocumentLanguage(language) {
   if (typeof document === 'undefined' || !document.documentElement) return;
   const resolved = language === 'en' ? 'en' : 'vi';
   document.documentElement.dataset.lang = resolved;
   document.documentElement.lang = resolved;
+  if (isLandingPage()) {
+    for (const link of document.querySelectorAll('.home-lang')) {
+      if (link.lang === resolved) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
+    }
+    if (languageFromHash(location.hash)) clearLandingFragment();
+  }
   const nextTitle = resolved === 'en'
     ? document.documentElement.dataset?.titleEn
     : document.documentElement.dataset?.titleVi;
@@ -78,7 +96,7 @@ if (typeof document !== 'undefined') {
     const preferred = preferredLanguage(stored, (language) => Boolean(paneFor(language)));
     const pane = preferred && paneFor(preferred);
     if (!location.hash && pane) {
-      history.replaceState(null, '', '#lang-' + preferred);
+      if (!isLandingPage()) history.replaceState(history.state, '', '#lang-' + preferred);
       applyDocumentLanguage(preferred);
     } else {
       applyDocumentLanguage(resolveActiveLanguage());
@@ -98,6 +116,7 @@ if (typeof document !== 'undefined') {
   });
 
   document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target?.closest?.('a[href$="#lang-vi"], a[href$="#lang-en"]');
     const href = link?.getAttribute?.('href') || '';
     const language = link && languageFromHash(href);
@@ -112,7 +131,15 @@ if (typeof document !== 'undefined') {
       }
       if (href.startsWith('#lang-') && typeof history !== 'undefined' && history.replaceState) {
         event.preventDefault?.();
-        history.replaceState(null, '', href);
+        if (!isLandingPage()) {
+          history.replaceState(history.state, '', href);
+        } else if (location.hash) {
+          // Keep unrelated anchors. A section in the other pane would override
+          // the new language on reload.
+          const target = document.getElementById(location.hash.slice(1));
+          const previousPane = paneFor(language === 'vi' ? 'en' : 'vi');
+          if (target && previousPane?.contains(target)) clearLandingFragment();
+        }
       }
     }
   });

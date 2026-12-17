@@ -104,11 +104,19 @@ public final class E2eeCryptoTest {
         assertFalse(crypto.decryptV2(out.content(), out.envelopes(), bobPhone,
                 bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID,
                 Map.of(bobPhone, aliceSigning.publicKey())).isPresent());
-        char last = out.content().charAt(out.content().length() - 1);
-        String tampered = out.content().substring(0, out.content().length() - 1)
-                + (last == 'A' ? 'B' : 'A');
-        assertFalse(crypto.decryptV2(tampered, out.envelopes(), bobPhone,
-                bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID, null).isPresent());
+        // Changing the final Base64url character can change only unused padding bits.
+        // Mutate the first ciphertext byte and the last signature byte independently.
+        byte[] wire = E2eeCrypto.b64urlDecode(
+                out.content().substring(E2eeCrypto.CONTENT_PREFIX_V2.length()));
+        for (int index : new int[] {E2eeCrypto.KEY_BYTES + E2eeCrypto.NONCE_BYTES, wire.length - 1}) {
+            byte[] changed = wire.clone();
+            changed[index] ^= 0x01;
+            String encoded = E2eeCrypto.b64url(changed);
+            assertFalse(Arrays.equals(wire, E2eeCrypto.b64urlDecode(encoded)));
+            String tampered = E2eeCrypto.CONTENT_PREFIX_V2 + encoded;
+            assertFalse(crypto.decryptV2(tampered, out.envelopes(), bobPhone,
+                    bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID, null).isPresent());
+        }
         List<Envelope> badEnvelopes = new ArrayList<>(out.envelopes());
         badEnvelopes.set(0, new Envelope(alicePhone, "dGFtcGVyZWQ"));
         assertFalse(crypto.decryptV2(out.content(), badEnvelopes, bobPhone,

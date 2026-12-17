@@ -2,13 +2,15 @@
 
 This directory contains the static site for `nexachat.io.vn`, deployed on Vercel: a bilingual landing page (`index.html`, `style.css`, screenshots in `assets/`), the download, privacy, terms and account-deletion pages, the invite-link page under `join/`, and the committed admin-console bundle under `admin/` (rebuilt with `admin-web/scripts/build-site-bundle.sh`; CI fails when the committed copy drifts). The marketing pages have no build step and no third-party requests; the strict CSP in `vercel.json` allows only same-origin styles, scripts and images.
 
-The landing page switches language with CSS only: `/` shows Vietnamese and `/#lang-en` shows English (`:target`). Keep both panes in sync when editing copy.
+The landing page stays light independently of the saved Social theme. Vietnamese is the default. The language selector remembers the visitor’s choice at `/`. Old `/#lang-vi` and `/#lang-en` links select a language and normalize to the same path without reloading. Query parameters and direct section links still work. With JavaScript disabled, CSS uses the language fragment. Keep both panes in sync when editing copy.
 
-The landing page gives the Android APK and NexaChat Social separate entry points in both languages. The Android link uses the existing stable download page and the Social link opens the matching language. The product previews are captures of the actual Social UI using synthetic content.
+The landing page gives the Android APK and NexaChat Social separate entry points in both languages. The Android link uses the existing stable download page and the Social link opens the matching language. The feed preview uses a Social screenshot with synthetic content. The phone illustrates a sample conversation.
 
 The public pages, Social and Web Admin share the locally hosted [Manrope](https://fonts.google.com/specimen/Manrope) heading face and [Source Sans 3](https://fonts.google.com/specimen/Source+Sans+3) body face. The Latin, Latin Extended and Vietnamese WOFF2 files and their SIL Open Font License notices live under `assets/fonts/`. The Admin build consumes the same stylesheet from source.
 
 `/social/` is the dependency-free NexaChat Social v1 browser client. It uses the same visual language as the Android chat/call design system, same-origin `/api/social/v1` proxying, memory-only session tokens, and no third-party runtime requests. Its API/compatibility contract is documented in [docs/architecture/social-api.md](../docs/architecture/social-api.md). Web Social (and the Electron desktop wrapper that loads it) reads the anonymous `appUpdate` release metadata and shows a localized update notice with a fixed link to the official download page when the running release is older; a dismissed notice snoozes that release for 24 hours. The Web release marker lives in `site/social/social-update.js` and must match the newest `CHANGELOG.md` release heading.
+
+On Social, the friends sidebar can reuse the last server response for up to 30 seconds when you return to the feed. The page keeps it in memory for the current account only, refreshes in the background and discards the copy on logout, account or friendship changes, or a failed request. Only the server decides who appears offline.
 
 ## Digital Asset Links (`.well-known/assetlinks.json`)
 
