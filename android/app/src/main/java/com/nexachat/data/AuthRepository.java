@@ -385,12 +385,15 @@ public final class AuthRepository {
                                     .flatMapCompletable(userId ->
                                             e2eeSession.revokeCurrentDevice(userId))
                                     .onErrorComplete();
-                    // Bearer/refresh revocation happens first: the refresher's logout
-                    // must not close the very channel the revocation calls still need,
-                    // and the token store is only cleared once the server saw them.
+                    // The E2EE device revoke must run while the access token is still
+                    // valid: authApi.logout advances the server access-token cutoff,
+                    // so a device DELETE issued afterwards gets 401 and leaves this
+                    // installation as a live recipient in every peer's device roster.
+                    // The refresher stays open until both calls finish, and the token
+                    // store is only cleared once the server saw them.
                     return deviceTokenRegistrationManager.onLogout().onErrorComplete()
-                            .andThen(revoke)
                             .andThen(revokeDevice)
+                            .andThen(revoke)
                             .andThen(Completable.fromAction(tokenRefresher::onLogout))
                             .andThen(clearAndFinishLogout(clearTokensAfterRevocation()
                                     .andThen(Completable.fromAction(sessionEvents::emitLoggedOut))))
