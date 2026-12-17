@@ -1853,7 +1853,7 @@ token whose principal holds the `ADMIN` or `MODERATOR` role; role-mutating
 routes (`/users/{}/role`, `/rules` writes) additionally require `ADMIN`.
 Suspended accounts are rejected by the JWT filter before routing. Sensitive
 mutations take a `reason` (min length enforced) and are written to
-`admin_audit_log`. Content reveal is disabled by default and rate-limited per
+`admin_audit_log`. Alert-based content reveal is disabled by default and rate-limited per
 staff account in legacy mode. The server skips E2EE messages and messages from
 senders who opted out of AI in that conversation.
 
@@ -1866,6 +1866,8 @@ senders who opted out of AI in that conversation.
 | `GET /api/v1/admin/users` | staff | `?search=&role=&status=&createdFrom=&createdTo=&page=&size=` | `200` page of user summaries | 401/403 |
 | `GET /api/v1/admin/users/deleted` | staff | `?limit=` | `200` list of deleted accounts | 401/403 |
 | `GET /api/v1/admin/users/{userId}` | staff | — | `200` user detail + counters | 401/403 · `USER_NOT_FOUND` 404 |
+| `POST /api/v1/admin/users/{userId}/messages` | ADMIN | `{purpose, before?}` | `200` metadata only, up to 25 sent messages newest first and `hasMore`. Use the last `seq` string as the exclusive cursor. | 400 · 401/403 · 429 |
+| `POST /api/v1/admin/users/{userId}/messages/{messageId}/reveal` | ADMIN | `{purpose, reason}` | `200` single eligible text `{content, expiresAt?}` after audit | 400 · 401/403 · 429 |
 | `POST /api/v1/admin/users/{userId}/login-history` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with event ID, time, method, registration flag and nullable IP | 400 · 401/403 · 429 |
 | `POST /api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with other accounts sharing that event's IP, counts and first/last activity | 400 · 401/403 · 429 |
 | `POST /api/v1/admin/users/{userId}/suspend` | staff | `{reason}` | `204` empty; revokes sessions | 401/403 · 404 · `FORBIDDEN` 403 (self or higher role) · `LAST_ADMIN` 409 |
@@ -1902,6 +1904,13 @@ senders who opted out of AI in that conversation.
 | `PUT /api/v1/admin/social/settings/announcement/draft` | ADMIN | `{expectedRevision, titleVi, bodyVi, titleEn, bodyEn}` — title ≤100 chars, body ≤500 chars, both languages required | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_DRAFT_SAVE` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
 | `POST /api/v1/admin/social/settings/announcement/publish` | ADMIN | `{expectedRevision}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_PUBLISH` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 (no saved draft) |
 | `POST /api/v1/admin/social/settings/announcement/unpublish` | ADMIN | `{expectedRevision}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_UNPUBLISH` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
+
+Message monitoring is a separate ADMIN investigation tool. The list and reveal require
+`FRAUD`, `IMPERSONATION`, `HARASSMENT` or `SECURITY`. Both use `Cache-Control: no-store`.
+The list returns `items` with `id, seq, conversationId, conversationType, type, createdAt, editedAt, state`.
+States are `AVAILABLE`, `REMOVED`, `ENCRYPTED`, `EXPIRED` and `PROTECTED`.
+A reveal takes a nonblank reason of at most 500 characters and rechecks the sender and eligibility.
+See [monitoring controls](admin-console.md#account-message-monitoring).
 
 Both login audit queries require an active ADMIN and record the purpose of access.
 Choose `FRAUD`, `IMPERSONATION`, `HARASSMENT` or `SECURITY`, specify 1–30 days

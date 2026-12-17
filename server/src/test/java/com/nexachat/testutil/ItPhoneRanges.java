@@ -146,6 +146,7 @@ public final class ItPhoneRanges {
             // other suite uses a +848xx range that overlaps neither stem.
             Map.entry("com.nexachat.message.SearchTrigramIndexIT", "+8493"),
             Map.entry("com.nexachat.auth.AccountDeletionScrubIT", "+84768"),
+            Map.entry("com.nexachat.auth.AdminMessageMonitorIT", "+84776"),
             Map.entry("com.nexachat.auth.AdminLoginAuditIT", "+84774"),
             Map.entry("com.nexachat.auth.SecurityITBase", "+84769"),
             Map.entry("com.nexachat.auth.AdminPhoneHijackIT", "+84770"),
