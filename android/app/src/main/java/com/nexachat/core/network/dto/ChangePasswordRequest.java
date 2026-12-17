@@ -9,15 +9,22 @@ public final class ChangePasswordRequest {
     private final String oldPassword;
     private final String newPassword;
     @Nullable private final String refreshToken;
+    @Nullable private final String e2eeDeviceId;
 
     public ChangePasswordRequest() {
-        this(null, null, null);
+        this(null, null, null, null);
     }
 
     public ChangePasswordRequest(@NonNull String oldPassword, @NonNull String newPassword, @Nullable String refreshToken) {
+        this(oldPassword, newPassword, refreshToken, null);
+    }
+
+    public ChangePasswordRequest(@NonNull String oldPassword, @NonNull String newPassword,
+            @Nullable String refreshToken, @Nullable String e2eeDeviceId) {
         this.oldPassword = oldPassword;
         this.newPassword = newPassword;
         this.refreshToken = refreshToken;
+        this.e2eeDeviceId = e2eeDeviceId;
     }
 
     @NonNull public String getOldPassword() {
@@ -32,6 +39,10 @@ public final class ChangePasswordRequest {
         return refreshToken;
     }
 
+    @Nullable public String getE2eeDeviceId() {
+        return e2eeDeviceId;
+    }
+
     @Override
     public boolean equals(Object other) {
         if (!(other instanceof ChangePasswordRequest that)) {
@@ -39,11 +50,12 @@ public final class ChangePasswordRequest {
         }
         return Objects.equals(oldPassword, that.oldPassword)
                 && Objects.equals(newPassword, that.newPassword)
-                && Objects.equals(refreshToken, that.refreshToken);
+                && Objects.equals(refreshToken, that.refreshToken)
+                && Objects.equals(e2eeDeviceId, that.e2eeDeviceId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(oldPassword, newPassword, refreshToken);
+        return Objects.hash(oldPassword, newPassword, refreshToken, e2eeDeviceId);
     }
 }

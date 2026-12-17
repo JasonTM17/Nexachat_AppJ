@@ -32,5 +32,17 @@ public interface E2eeDeviceRepository extends JpaRepository<E2eeDevice, UUID> {
             + " WHERE d.user.id = :userId AND d.revokedAt IS NULL")
     int revokeAllForUser(@Param("userId") UUID userId, @Param("at") Instant at);
 
+    /**
+     * Marks every active device of the user revoked except the named current
+     * installation (password change keeps the caller's key, kills the rest).
+     */
+    @Modifying
+    @Query("UPDATE E2eeDevice d SET d.revokedAt = :at"
+            + " WHERE d.user.id = :userId AND d.revokedAt IS NULL"
+            + " AND d.id <> :keepDeviceId")
+    int revokeAllForUserExcept(@Param("userId") UUID userId,
+                               @Param("keepDeviceId") UUID keepDeviceId,
+                               @Param("at") Instant at);
+
     Optional<E2eeDevice> findById(UUID id);
 }
