@@ -214,6 +214,7 @@
     <string name="e2ee_action_turn_on">Turn on</string>
     <string name="e2ee_action_turn_off">Turn off</string>
     <string name="e2ee_action_remove_device">Remove</string>
+    <string name="e2ee_cd_remove_device">Remove device %1$s</string>
     <string name="e2ee_remove_device_confirm_title">Remove this device’s encryption key?</string>
     <string name="e2ee_remove_device_confirm_body">The device stays signed in and can register a new key automatically. If you lost the device, use “Sign out all devices”. You may need to compare security codes again.</string>
     <string name="e2ee_verify_state_not_verified">Not verified</string>

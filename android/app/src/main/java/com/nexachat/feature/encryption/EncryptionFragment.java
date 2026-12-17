@@ -320,8 +320,10 @@ public final class EncryptionFragment extends Fragment {
             if (myUserId != null && myUserId.equals(d.getUserId())
                     && currentId != null && !currentId.equals(d.getDeviceId())) {
                 MaterialButton revoke = new MaterialButton(requireContext(), null,
-                        com.google.android.material.R.attr.materialButtonStyle);
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle);
                 revoke.setText(R.string.e2ee_action_remove_device);
+                revoke.setContentDescription(getString(
+                        R.string.e2ee_cd_remove_device, shortId));
                 revoke.setAllCaps(false);
                 revoke.setEnabled(!state.busy && !state.loading);
                 revoke.setOnClickListener(v -> showRemoveDeviceConfirmation(d.getDeviceId()));
