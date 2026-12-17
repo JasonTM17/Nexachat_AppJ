@@ -18,7 +18,9 @@ ALTER TABLE messages
 -- V2 envelopes carry a sender-authenticated ciphertext prefix, and a V2 row
 -- can never exist without envelopes (the existing pair check already says
 -- encryption/envelopes are both NULL or both non-NULL).
+-- Recall and expiry erase the body while retaining the encryption marker.
 ALTER TABLE messages
     ADD CONSTRAINT chk_messages_e2ee_v2_prefix
         CHECK (encryption IS DISTINCT FROM 'E2EE_V2'
+               OR (deleted_at IS NOT NULL AND content IS NULL)
                OR (content IS NOT NULL AND content LIKE 'e2ee2:%'));

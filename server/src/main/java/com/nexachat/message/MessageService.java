@@ -108,9 +108,8 @@ public class MessageService {
      * E2EE wire ceiling for a maximal plaintext: {@code e2ee1:} +
      * base64url(ephemeralPublic32 || nonce12 || AES-GCM(plaintext + tag16)).
      * A 10,000-char Java string can be at most 30,000 UTF-8 bytes (3 bytes per
-     * UTF-16 code unit), so the longest ciphertext is
-     * 6 + 4 * ceil((32 + 12 + 30,000 + 16) / 3) = 40,086 characters. Keep
-     * headroom and stay well below the 64 KiB STOMP frame cap.
+     * UTF-16 code unit). The longest unpadded wire is 40,086 characters
+     * for v1 or 40,236 for v2 with its additional 112-byte signature block.
      */
     static final int MAX_E2EE_CONTENT_LENGTH = 41_000;
 
@@ -331,8 +330,7 @@ public class MessageService {
         validateAttachmentContract(type, attachmentIds);
         List<MessageAttachment> lockedAttachments = lockAttachments(attachmentIds);
         String content = normalizedContent(type, request.content(),
-                "E2EE_V1".equals(request.encryption())
-                        ? MAX_E2EE_CONTENT_LENGTH : MAX_CONTENT_LENGTH);
+                isEncryptedScheme(request.encryption()) ? MAX_E2EE_CONTENT_LENGTH : MAX_CONTENT_LENGTH);
 
         // Parent lock order is user -> conversation -> message. Attachment
         // claim locks above are part of the existing single-use upload path.
@@ -485,6 +483,10 @@ public class MessageService {
                 conversationId, "E2EE_V1");
     }
 
+    private static boolean isEncryptedScheme(String scheme) {
+        return "E2EE_V1".equals(scheme) || "E2EE_V2".equals(scheme);
+    }
+
     /**
      * E2EE send contract (v1/v2). Returns the scheme and serialized envelope
      * array for the insert when the request is encrypted, {@code null} for a
@@ -498,8 +500,7 @@ public class MessageService {
      */
     private E2eePayload validateE2eeSend(Conversation conversation, Message.Type type,
                                     SendMessageRequest request) {
-        if (request.encryption() != null && !"E2EE_V1".equals(request.encryption())
-                && !"E2EE_V2".equals(request.encryption())) {
+        if (request.encryption() != null && !isEncryptedScheme(request.encryption())) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "encryption must be E2EE_V1 or E2EE_V2 when present");
         }
@@ -564,9 +565,10 @@ public class MessageService {
         // way so the client cannot distinguish them. The member owner rows
         // were locked FOR NO KEY UPDATE before the conversation row, so this
         // snapshot cannot interleave with an in-flight enrollment.
-        Set<UUID> required = new HashSet<>(
-                e2eeDeviceService.getObject().activeDeviceIdsForMembers(memberIds));
-        if (!required.equals(deviceIds)) {
+        var devices = e2eeDeviceService.getObject();
+        Set<UUID> required = new HashSet<>(devices.activeDeviceIdsForMembers(memberIds));
+        if (!required.equals(deviceIds)
+                || (conversation.getE2eeVersion() == 2 && !devices.allMembersHaveSigningKeys(memberIds))) {
             throw ApiException.of(ApiErrorCode.E2EE_STALE_DEVICES,
                     "e2eeEnvelopes must cover exactly the active devices of all members");
         }

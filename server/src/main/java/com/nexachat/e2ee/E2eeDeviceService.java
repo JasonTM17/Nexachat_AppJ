@@ -142,6 +142,11 @@ public class E2eeDeviceService {
 
     @Transactional
     public void revoke(UUID userId, UUID deviceId) {
+        // Serialize with register before loading the device. Otherwise a pending
+        // signing-key upgrade can flush an old null revokedAt over this revoke.
+        if (userRepository.findByIdForUpdate(userId).isEmpty()) {
+            return;
+        }
         deviceRepository.findById(deviceId)
                 .filter(device -> device.getUser().getId().equals(userId))
                 .filter(device -> device.getRevokedAt() == null)

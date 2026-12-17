@@ -152,7 +152,9 @@ device when that id is absent; the Android client sends its current device id.
   `e2ee1:` content (v1 conversation) or `encryption: "E2EE_V2"` + `e2ee2:`
   content (v2 conversation), and `e2eeEnvelopes` (1–20 unique entries). A v2
   conversation rejects `E2EE_V1`, and a v1 conversation rejects `E2EE_V2`; the
-  first v2 activation requires all member devices to have signing keys. The
+  server requires signing keys for all active devices at v2 activation and
+  on each v2 send. Recall and expiry clear the ciphertext while keeping the
+  encryption marker on the deleted row. The
   envelope device set must EQUAL
   the active devices of all current members — including every device of the
   sender, which wraps a content key for itself — else `E2EE_STALE_DEVICES`.

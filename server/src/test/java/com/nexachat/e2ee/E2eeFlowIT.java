@@ -88,6 +88,8 @@ class E2eeFlowIT {
     @Autowired
     private E2eeDeviceService e2eeDeviceService;
     @Autowired
+    private com.nexachat.message.MessageService messageService;
+    @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private record TestUser(UUID id, String displayName, String accessToken,
@@ -433,6 +435,98 @@ class E2eeFlowIT {
                         "type", "TEXT", "content", "plain in v2"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("E2EE_REQUIRED"));
+    }
+
+    private Pair newSignedPair(String tag) throws Exception {
+        Pair pair = newPair(tag);
+        putDevice(pair.a(), pair.aDevice(), publicKey(20), signingKey(55))
+                .andExpect(status().isOk());
+        putDevice(pair.b(), pair.bDevice(), publicKey(21), signingKey(57))
+                .andExpect(status().isOk());
+        enableE2ee(pair);
+        return pair;
+    }
+
+    @Test
+    void v2AcceptsMaximumCiphertext() throws Exception {
+        Pair pair = newSignedPair("v2-limit");
+        // 30,000 plaintext bytes, 60 bytes of encryption overhead and a 112-byte signature block.
+        String content = "e2ee2:" + Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(new byte[30_172]);
+        send(pair.conversationId(), pair.a(), encryptedSendV2(UUID.randomUUID(), content,
+                        pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.content").value(content));
+    }
+
+    private UUID sendSignedMessage(Pair pair) throws Exception {
+        MvcResult sent = send(pair.conversationId(), pair.a(),
+                encryptedSendV2(UUID.randomUUID(), "e2ee2:" + "A".repeat(240),
+                        pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated()).andReturn();
+        return UUID.fromString(objectMapper.readTree(sent.getResponse().getContentAsString())
+                .get("id").asText());
+    }
+
+    @Test
+    void v2RecallClearsContent() throws Exception {
+        Pair pair = newSignedPair("v2-recall");
+        UUID id = sendSignedMessage(pair);
+        mockMvc.perform(delete("/api/v1/conversations/{conversationId}/messages/{messageId}",
+                        pair.conversationId(), id)
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT content IS NULL AND deleted_at IS NOT NULL FROM messages WHERE id = ?",
+                Boolean.class, id)).isTrue();
+    }
+
+    @Test
+    void v2ExpiryClearsContent() throws Exception {
+        UUID id = sendSignedMessage(newSignedPair("v2-expiry"));
+        jdbcTemplate.update("UPDATE messages SET expires_at = now() - interval '1 minute' WHERE id = ?", id);
+        assertThat(messageService.expireMessage(id)).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT content IS NULL AND deleted_at IS NOT NULL FROM messages WHERE id = ?",
+                Boolean.class, id)).isTrue();
+    }
+
+    @Test
+    void v2RejectsNewUnsignedDeviceEvenWithFullEnvelopes() throws Exception {
+        Pair pair = newSignedPair("v2-stale");
+        UUID legacy = UUID.randomUUID();
+        putDevice(pair.b(), legacy, publicKey(62)).andExpect(status().isOk());
+        send(pair.conversationId(), pair.a(),
+                encryptedSendV2(UUID.randomUUID(), "e2ee2:" + "A".repeat(240),
+                        pair.aDevice(), pair.bDevice(), legacy))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_STALE_DEVICES"));
+    }
+
+    @Test
+    void signingKeyUpgradeCannotUndoConcurrentRevocation() throws Exception {
+        TestUser user = registerUser("v2-race");
+        UUID device = UUID.randomUUID();
+        putDevice(user, device, publicKey(60)).andExpect(status().isOk());
+        var principal = jwtService.parseAccessToken(user.accessToken());
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            Future<?> revocation = transaction.execute(status -> {
+                // Hold the upgrade before Hibernate flushes its previously active device.
+                e2eeDeviceService.register(principal, device, publicKey(60), signingKey(61));
+                int pid = jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                Future<?> pending = pool.submit(() -> e2eeDeviceService.revoke(user.id(), device));
+                com.nexachat.testutil.TestWaits.until("revocation committed or waiting on upgrade",
+                        () -> pending.isDone() || backendsBlockedBy(pid) > 0);
+                return pending;
+            });
+            revocation.get(30, TimeUnit.SECONDS);
+            assertThat(revokedAt(device)).isNotNull();
+            putDevice(user, device, publicKey(60), signingKey(61)).andExpect(status().isConflict());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
