@@ -6,6 +6,7 @@ import {
   type UserSummary,
 } from '../api';
 import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
+import LoginHistory from '../components/LoginHistory';
 import { useSession } from '../auth';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import {
@@ -118,11 +119,14 @@ export default function UsersPage() {
   const openDetail = (id: string) => {
     setActionError(null);
     setDetailFailed(null);
+    setAction(null);
     setDetailBusy(id);
     latestDetail(api<UserDetail>(`/api/v1/admin/users/${id}`), (res, err) => {
       setDetailBusy(null);
-      if (res) setSelected(res);
-      else if (selectedIdRef.current === id) {
+      if (res) {
+        setAction(null);
+        setSelected(res);
+      } else if (selectedIdRef.current) {
         setActionError(err);
       } else {
         setDetailError(err);
@@ -132,7 +136,7 @@ export default function UsersPage() {
   };
 
   const runAction = async (reason: string) => {
-    if (!selected || !action) return;
+    if (!selected || !action || detailBusy) return;
     setBusy(true);
     setActionError(null);
     const id = selected.user.id;
@@ -383,6 +387,7 @@ export default function UsersPage() {
 
       {selected && (
         <Drawer
+          key={selected.user.id}
           title={selected.user.displayName ?? selected.user.phone ?? selected.user.id}
           sub={selected.user.id}
           onClose={() => {
@@ -400,7 +405,8 @@ export default function UsersPage() {
               {formatError(actionError)}
             </div>
           )}
-          {!selected.user.deletedAt &&
+          {detailBusy && <Loading />}
+          {!detailBusy && !selected.user.deletedAt &&
             (!me || selected.user.id !== me.userId) &&
             (isAdmin || selected.user.role === 'USER') && (
             <div className="action-row">
@@ -466,6 +472,9 @@ export default function UsersPage() {
               <div className="snippet">{selected.user.suspendedReason}</div>
             )}
           </section>
+          {!detailBusy && isAdmin && !selected.user.deletedAt && (
+            <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
+          )}
           <section>
             <h3>{t('users.col.user')}</h3>
             <table>

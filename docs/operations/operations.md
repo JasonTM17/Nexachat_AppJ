@@ -1410,3 +1410,28 @@ examples whose effects were intentionally not triggered during the audit.
 | GitHub Actions workflow run | NOT_RUN — static workflow configuration is not live CI evidence |
 | Database-readiness and log commands in Troubleshooting | NOT_RUN — conditional operator examples |
 | `git diff --check` | PASS — no whitespace errors; Git reported expected line-ending notices |
+
+## Investigating login activity
+
+In Admin → Users, open an account, select a purpose and time window, then **View history**.
+Only ADMIN can inspect these records. Choose **Other accounts using this IP** on a specific
+event to compare registrations, first/last use, frequency and suspension status. Open a
+match to review the account. A shared IP may reflect a household, mobile gateway, VPN
+or proxy. Check reports and other evidence before using existing moderation actions.
+
+V71 records successful phone/password, email/password and Google session issuance
+(including signup) from native and Social endpoints. No backfill, failures, token
+rotation, restore or account linking. The insert shares the login transaction.
+A database write failure rolls it back. The address is the one observed by the server.
+Configure trusted proxy CIDRs, overwritten client header and Vercel origin secret as in
+[Render routing](deploy-render.md). Test distinct clients after deployment. Known
+proxy fallback is recorded as unknown. An unconfigured proxy can look like a client.
+
+The server restricts reads to 30 days, runs hourly expiry and erases records on account
+deletion. POST under `/api/v1/admin/users/{userId}/login-history` for history or append
+`/{eventId}/shared-ip` for matches. Both accept JSON with purpose (FRAUD, IMPERSONATION,
+HARASSMENT or SECURITY), days (1–30), page (zero-based), returning items (up to 10)
+and hasMore. Reads use a separate per-admin bucket at the configured reveal rate and
+log LOGIN_HISTORY_VIEW or LOGIN_IP_COMPARE with actor, purpose, target, window and
+page. Target addresses are excluded from audit details. Clear the panel before sharing
+a screen. Deploy the migrated server before the matching admin bundle.

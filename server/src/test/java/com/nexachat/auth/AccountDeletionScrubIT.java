@@ -50,6 +50,8 @@ class AccountDeletionScrubIT extends SecurityITBase {
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT bio FROM users WHERE id = ?", String.class, user.userId())).isNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM account_login_events WHERE user_id = ?",
+                Integer.class, user.userId())).isZero();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT deleted_at IS NOT NULL FROM users WHERE id = ?", Boolean.class, user.userId()))
                 .isTrue();

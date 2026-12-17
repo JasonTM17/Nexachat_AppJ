@@ -2,6 +2,7 @@ package com.nexachat.auth.google;
 
 import com.nexachat.admin.AdminRoleBootstrap;
 import com.nexachat.auth.AuthResponseFactory;
+import com.nexachat.auth.LoginIssued;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.TokenService;
 import com.nexachat.auth.dto.AuthResponse;
@@ -148,6 +149,7 @@ public class GoogleSignInService {
         }
         adminRoleBootstrap.promoteIfConfigured(user);
         String refreshToken = tokenService.issue(user, deviceLabel);
+        eventPublisher.publishEvent(new LoginIssued(user.getId(), LoginIssued.Method.GOOGLE, false));
         return new GoogleSignInResult(responseFactory.create(user, refreshToken), false);
     }
 
@@ -169,6 +171,7 @@ public class GoogleSignInService {
         adminRoleBootstrap.promoteIfConfigured(user);
         log.info("Registered new account from Google sign-in");
         String refreshToken = tokenService.issue(user, deviceLabel);
+        eventPublisher.publishEvent(new LoginIssued(user.getId(), LoginIssued.Method.GOOGLE, true));
         return new GoogleSignInResult(responseFactory.create(user, refreshToken, true), true);
     }
 

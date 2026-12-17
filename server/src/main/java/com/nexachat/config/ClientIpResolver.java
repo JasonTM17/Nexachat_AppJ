@@ -96,6 +96,18 @@ public class ClientIpResolver {
         this.vercelOriginSecrets = List.copyOf(secrets);
     }
 
+    /** A shared proxy fallback is useful for throttling but would falsely link unrelated accounts. */
+    public String loginClientIp(HttpServletRequest request) {
+        InetAddress peer = parseLiteral(socketPeer(request));
+        if (peer == null) {
+            return null;
+        }
+        if (isTrusted(peer) && hasValidVercelOriginSecret(request)) {
+            return vercelVisitorIp(request);
+        }
+        return untrustedLiteral(rateLimitClientIp(request));
+    }
+
     /** IP string used as the per-IP rate-limit key for this request. */
     public String rateLimitClientIp(HttpServletRequest request) {
         String peer = socketPeer(request);
