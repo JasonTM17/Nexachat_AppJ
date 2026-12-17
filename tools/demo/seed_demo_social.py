@@ -246,6 +246,22 @@ def _wait_for_retry(err: urllib.error.HTTPError) -> float:
         return 6.0
 
 
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError("Demo requests cannot follow redirects")
+
+
+_LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}), _RejectRedirects())
+
+
+def local_target(url: str) -> urllib.parse.SplitResult:
+    target = urllib.parse.urlsplit(url)
+    if (target.scheme not in {"http", "https"} or target.hostname not in {"localhost", "127.0.0.1", "::1"}
+            or target.username is not None or target.fragment or target.port == 0):
+        raise ValueError("Use a loopback URL for a disposable local demo server")
+    return target
+
+
 def request_json(
     url: str,
     method: str = "GET",
@@ -261,7 +277,8 @@ def request_json(
     for attempt in range(7):
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            local_target(url)
+            with _LOCAL_HTTP.open(req, timeout=timeout) as resp:
                 raw = resp.read().decode("utf-8")
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
@@ -301,7 +318,8 @@ def request_multipart(
     for attempt in range(5):
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            local_target(url)
+            with _LOCAL_HTTP.open(req, timeout=timeout) as resp:
                 raw = resp.read().decode("utf-8")
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
@@ -422,19 +440,10 @@ def seed_post(
         spec["body"],
         spec.get("legacy_bodies", ()),
     )
-    replaced = False
-    if existing is not None:
-        if replace_videos and spec["kind"] == "video":
-            try:
-                request_json(f"{base_url}/feed/posts/{existing['id']}", method="DELETE", token=token)
-            except urllib.error.HTTPError as exc:
-                if exc.code != 404:
-                    raise
-            replaced = True
-        else:
-            return existing
+    if existing is not None and not (replace_videos and spec["kind"] == "video"):
+        return existing
 
-    client_post_id = str(uuid.uuid4()) if replaced else stable_uuid(f"post:{spec['key']}")
+    client_post_id = str(uuid.uuid4()) if existing else stable_uuid(f"post:{spec['key']}")
     payload: dict[str, Any] = {
         "body": spec["body"],
         "clientPostId": client_post_id,
@@ -454,7 +463,17 @@ def seed_post(
         else:
             payload["imageIds"] = image_ids
 
-    return request_json(f"{base_url}/feed/posts", method="POST", data=payload, token=token)
+    created = request_json(f"{base_url}/feed/posts", method="POST", data=payload, token=token)
+    if existing is not None:
+        # A failed replacement may leave two posts, but never remove the only working one.
+        if not created.get("id") or created["id"] == existing["id"]:
+            raise ValueError("No distinct replacement post was confirmed")
+        try:
+            request_json(f"{base_url}/feed/posts/{existing['id']}", method="DELETE", token=token)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+    return created
 
 
 def ensure_note(
@@ -527,7 +546,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     base_url = args.base_url.rstrip("/")
-    parsed = urllib.parse.urlsplit(base_url)
+    parsed = local_target(base_url)
+    if parsed.path != "/api/v1" or parsed.query:
+        raise ValueError("Expected a local API URL ending with /api/v1")
     config_url = f"{parsed.scheme}://{parsed.netloc}/api/social/v1/config"
     ensure_social_features_enabled(args.docker_db or None, config_url)
 
@@ -624,9 +645,7 @@ def main(argv: list[str] | None = None) -> None:
                 token=c_tok,
             )
 
-    print("Rich social demo data seeded successfully! Sample login:")
-    print("  +84900000201 / password123 (Lan Anh)")
-    print("  +84900000204 / password123 (Nhịp Sống Chậm)")
+    print("Local social demo data seeded successfully.")
 
 
 if __name__ == "__main__":

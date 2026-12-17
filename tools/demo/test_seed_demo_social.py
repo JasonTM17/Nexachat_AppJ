@@ -104,7 +104,7 @@ class SeedDemoSocialTest(unittest.TestCase):
             with (
                 patch.object(seed_demo_social, "find_existing_post", return_value=existing_post) as mock_find,
                 patch.object(seed_demo_social, "request_multipart", return_value={"videoId": "vid-7s"}) as mock_upload,
-                patch.object(seed_demo_social, "request_json", side_effect=[{}, {"id": "post-new-7s"}]) as mock_json,
+                patch.object(seed_demo_social, "request_json", side_effect=[{"id": "post-new-7s"}, {}]) as mock_json,
             ):
                 res = seed_demo_social.seed_post(
                     "http://localhost:8080/api/v1",
@@ -117,13 +117,39 @@ class SeedDemoSocialTest(unittest.TestCase):
         self.assertEqual(res["id"], "post-new-7s")
         mock_find.assert_called_once()
         mock_upload.assert_called_once()
-        self.assertEqual(mock_json.call_args_list[0].kwargs["method"], "DELETE")
-        self.assertIn("/feed/posts/post-old-14s", mock_json.call_args_list[0].args[0])
-        self.assertEqual(mock_json.call_args_list[1].kwargs["data"]["videoId"], "vid-7s")
+        self.assertEqual(mock_json.call_args_list[1].kwargs["method"], "DELETE")
+        self.assertIn("/feed/posts/post-old-14s", mock_json.call_args_list[1].args[0])
+        self.assertEqual(mock_json.call_args_list[0].kwargs["data"]["videoId"], "vid-7s")
         self.assertNotEqual(
-            mock_json.call_args_list[1].kwargs["data"]["clientPostId"],
+            mock_json.call_args_list[0].kwargs["data"]["clientPostId"],
             seed_demo_social.stable_uuid("post:sample-video"),
         )
+
+    def test_remote_and_ambiguous_targets_rejected_before_any_operation(self) -> None:
+        with patch.object(seed_demo_social, "ensure_social_features_enabled", side_effect=AssertionError):
+            for url in ("https://example.org/api/v1", "http://localhost.example.org/api/v1",
+                        "http://localhost@example.org/api/v1", "http://127.0.0.1/api/v1?next=remote"):
+                with self.subTest(url=url), self.assertRaises(ValueError):
+                    seed_demo_social.main(["--base-url", url, "--replace-videos"])
+
+    def test_original_survives_failed_video_replacement(self) -> None:
+        spec = {"kind": "video", "key": "clip", "video": "clip.mp4", "body": "Sample"}
+        for failure in ("upload", "post", "invalid", "same"):
+            with (
+                self.subTest(failure=failure),
+                patch.object(seed_demo_social, "find_existing_post", return_value={"id": "old"}),
+                patch.object(seed_demo_social, "request_multipart", return_value={"videoId": "file"}) as upload,
+                patch.object(seed_demo_social, "request_json", return_value={} if failure == "invalid"
+                             else {"id": "old"}) as request,
+            ):
+                if failure == "upload":
+                    upload.side_effect = OSError
+                if failure == "post":
+                    request.side_effect = OSError
+                with self.assertRaises((OSError, ValueError)):
+                    seed_demo_social.seed_post(seed_demo_social.DEFAULT_API_BASE, "tok", "author", spec,
+                                               Path("."), replace_videos=True)
+                self.assertFalse(any(c.kwargs["method"] == "DELETE" for c in request.call_args_list))
 
     def test_ensure_note_updates_with_expected_revision_or_skips_unchanged(self) -> None:
         own = {
