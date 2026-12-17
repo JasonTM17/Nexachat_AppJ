@@ -6,6 +6,11 @@ A machine-readable RFC 9116 contact is published at
 theo RFC 9116 được công bố tại <https://nexachat.io.vn/.well-known/security.txt>
 (bản sao tại <https://nexachat.io.vn/security.txt>).
 
+The public security overview and AI-agent access policy are published at
+<https://nexachat.io.vn/security.md> and <https://nexachat.io.vn/ai-policy.md>.
+/ Tổng quan bảo mật công khai và chính sách truy cập AI được công bố tại
+<https://nexachat.io.vn/security.md> và <https://nexachat.io.vn/ai-policy.md>.
+
 ## Supported versions / Phiên bản được hỗ trợ
 
 Only the latest release receives security fixes; earlier releases are

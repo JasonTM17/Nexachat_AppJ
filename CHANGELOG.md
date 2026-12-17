@@ -12,6 +12,13 @@ All notable changes to NexaChat are documented here. The format follows
   its root copy), extend `robots.txt` to coding and crawling agents, serve all
   policy text as `text/plain`, and enforce a Vercel Firewall custom rule that
   denies additional AI agent, coding-assistant and AI-crawler user agents.
+- Deepen AI-agent deflection and anti-scanning hardening: bilingual Markdown
+  policies (`ai-policy.md`, `security.md`), the `__usage_ai-training` robots
+  preference token, disallowed trap paths, edge denial of common
+  vulnerability-scanner paths (plus internal `/check.py`), per-IP rate
+  limiting on session endpoints, `noindex` on admin/invite/API routes, and
+  `site/.vercelignore` so internal tooling such as `check.py` is no longer
+  deployed publicly.
 - Ask AI blocks explicit prompt-injection questions with
   `notFoundReason=PROMPT_INJECTION` before calling the provider, rejects
   system-prompt/delimiter echoes, and counts blocked attempts in RAG stats.

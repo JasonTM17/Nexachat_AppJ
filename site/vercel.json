@@ -357,6 +357,32 @@
       ]
     },
     {
+      "source": "/ai-policy.md",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/security.md",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
       "source": "/download.html",
       "headers": [
         {
@@ -368,6 +394,10 @@
     {
       "source": "/api/social/v1/(.*)",
       "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
         {
           "key": "Cache-Control",
           "value": "private, no-store"
@@ -385,6 +415,10 @@
     {
       "source": "/api/v1/files/(.*)",
       "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
         {
           "key": "Cache-Control",
           "value": "private, no-store"
@@ -412,6 +446,10 @@
       "source": "/join/(.*)",
       "headers": [
         {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
+        {
           "key": "Cache-Control",
           "value": "no-store"
         }
@@ -420,6 +458,10 @@
     {
       "source": "/join",
       "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
         {
           "key": "Cache-Control",
           "value": "no-store"
@@ -438,6 +480,10 @@
     {
       "source": "/admin(.*)",
       "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
         {
           "key": "Permissions-Policy",
           "value": "camera=(), microphone=(), geolocation=()"
