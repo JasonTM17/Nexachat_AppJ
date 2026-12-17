@@ -560,20 +560,43 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
     Google sign-in, refresh, restore, logout), returning HTTP 429 past the
     limit. This is a looser edge backstop: the backend already enforces
     tighter per-endpoint limits (for example 10 login attempts per 5 minutes
-    per bucket). Hobby rate-limit counters are per region. Vercel's
-    autonomous bot challenge may still challenge an IP that sends a burst of
-    scanner-like probes; such a `challenge` is separate from these explicit
-    `deny` rules. The repeatable live check is
-    `python tools/site-tests/ai_agent_waf_probe.py --delay 2`; use
-    `--groups agents,browsers,policy,scanner,allowed` to split a full matrix
-    into waves below the autonomous challenge threshold (a fresh IP starts
-    receiving `challenge` after roughly 50 rapid requests, independent of the
-    explicit rules). `--check-rate-limit` runs the 70-POST burst aligned to a
-    fixed-window boundary and requires HTTP 429 with
-    `x-vercel-mitigated: deny`. Live burst check on 2026-12-17 (~14:17Z): the
-    first 60 POSTs reached the backend (401 JSON for unauthenticated logout),
-    requests 61–70 returned HTTP 429 `{"error":{"code":"429","message":"Too
-    Many Requests",...}}` with `x-vercel-mitigated: deny`.
+    per bucket). Hobby rate-limit counters are per region.
+- Vercel's autonomous bot mitigation is a second layer outside these custom
+  rules. From a fresh IP it allows roughly 45–50 ordinary requests, and after
+  about 9–10 scanner-like requests it starts answering with HTTP 403 and
+  `x-vercel-mitigated: challenge` (a JS checkpoint) instead of the explicit
+  `deny`. Both block the request with 403 and serve no site content. The
+  repeatable live check is
+  `python tools/site-tests/ai_agent_waf_probe.py --groups agents,browsers,policy,allowed --delay 2`
+  plus a separate `--groups scanner` wave. The scanner group accepts either
+  403 `deny` (custom rule) or 403 `challenge` (autonomous mitigation), prints
+  the `deny` / `challenge` counts, and fails if every scanner request was
+  challenged rather than explicitly denied (rerun from a fresh IP or after
+  the cooldown to prove the custom rule again). A full 32-path scanner burst
+  will therefore normally show a mix: the first several as `deny`, the rest
+  as `challenge`. `--check-rate-limit` runs the 70-POST burst aligned to a
+  fixed-window boundary and requires HTTP 429 with
+  `x-vercel-mitigated: deny`.
+- Live checks on 2026-12-17 after promoting production deployment
+  `dpl_GGQtXcdF2BThrmbEFuqCTME689h6` (main `56542838`): browsers + policy +
+  allowed wave passed 33/33 (Chrome/Googlebot/Bingbot 200; all five text
+  policy files `text/plain`; `ai-policy.md` and `security.md`
+  `text/markdown; charset=utf-8`; `/admin/`, `/admin/test.php`,
+  `/social/clip/test.sql`, `/join/test.sql` 200; `/api/v1/files/probe-backup.sql`
+  401 without WAF deny). Scanner/trap checks returned 403 on every tested
+  scanner path: explicit `deny` on 19 distinct paths including `/check.py`,
+  `/agent-trap/`, `/bot-trap/`, `/crawler-check`, `/.env`, `/.git/config`,
+  `/wp-admin/`, `/wp-includes/`, `/phpmyadmin/`, `/xmlrpc.php`, `/backup.zip`,
+  `/dump.sql`, `/config.json`, `/shell.php`, `/actuator/env` and
+  `/console/login/LoginForm.jsp`;
+  the remaining scanner paths in the burst returned 403 `challenge` after the
+  autonomous threshold, and the active regex was additionally validated
+  against all 32 probe paths and 0 of the 23 allowed paths. The 33-agent UA
+  matrix was verified 33/33 `deny` against the same active v4 configuration
+  earlier the same day. Rate-limit burst on 2026-12-17 (~14:17Z): the first 60
+  POSTs reached the backend (401 JSON for unauthenticated logout), requests
+  61–70 returned HTTP 429 `{"error":{"code":"429","message":"Too Many
+  Requests",...}}` with `x-vercel-mitigated: deny`.
 - `site/robots.txt` names the main AI crawlers, assistants, coding agents and
   crawling frameworks with `Disallow: /`, and disallows `/join/`, `/admin/`
   and `/api/` for every other crawler. It also carries the shared
