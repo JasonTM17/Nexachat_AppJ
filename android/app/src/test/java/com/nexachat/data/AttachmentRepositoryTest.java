@@ -30,6 +30,7 @@ import com.nexachat.core.database.OutboxDao;
 import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.media.ImageCompressor;
 import com.nexachat.core.media.MediaCacheConfig;
+import com.nexachat.core.media.UploadVideoFixture;
 import com.nexachat.core.media.VideoCompressor;
 import com.nexachat.core.network.AttachmentApi;
 import com.nexachat.core.network.PresignDirectUploader;
@@ -927,11 +928,12 @@ public final class AttachmentRepositoryTest {
 
     @Test
     public void uploadVideoUsesVideoCompressorAndPresignedDirectPutWithProgress() throws Exception {
+        byte[] video = UploadVideoFixture.original();
         File cacheDir = Files.createTempDirectory("nexa-att-presign").toFile();
         VideoCompressor videoCompressor = new VideoCompressor(new VideoCompressor.Backend() {
             @Override
             public VideoCompressor.VideoProbe probe(@NonNull Uri sourceUri) {
-                return new VideoCompressor.VideoProbe(720, 1280, 24L, "video/mp4", 3_000L);
+                return new VideoCompressor.VideoProbe(720, 1280, video.length, "video/mp4", 3_000L);
             }
 
             @Override
@@ -947,7 +949,7 @@ public final class AttachmentRepositoryTest {
                     @NonNull File destinationFile,
                     long maxBytes,
                     @androidx.annotation.Nullable VideoCompressor.ProgressCallback onProgress) throws IOException {
-                Files.write(destinationFile.toPath(), "video-stream-payload".getBytes(StandardCharsets.UTF_8));
+                Files.write(destinationFile.toPath(), video);
             }
         }, cacheDir);
 
@@ -961,7 +963,7 @@ public final class AttachmentRepositoryTest {
                     EncryptedAttachmentStore.withSecretKey(storeKey),
                     new SessionOperationTracker(), videoCompressor, uploader);
 
-            stubResolver("video-stream-payload".getBytes(StandardCharsets.UTF_8), "video/mp4", 24L);
+            stubResolver(video, "video/mp4", (long) video.length);
             when(uri.getLastPathSegment()).thenReturn("clip.mp4");
 
             PresignUploadResponse presignResp = new PresignUploadResponse(
@@ -977,7 +979,7 @@ public final class AttachmentRepositoryTest {
             when(presignCall.execute()).thenReturn(Response.success(presignResp));
             when(attachmentApi.presign(any(PresignUploadRequest.class))).thenReturn(presignCall);
 
-            AttachmentDto finalized = new AttachmentDto("att-vid-1", "clip.mp4", "video/mp4", 20L);
+            AttachmentDto finalized = new AttachmentDto("att-vid-1", "clip.mp4", "video/mp4", (long) video.length);
             @SuppressWarnings("unchecked")
             Call<AttachmentDto> finalizeCall = mock(Call.class);
             when(finalizeCall.execute()).thenReturn(Response.success(finalized));
@@ -989,6 +991,7 @@ public final class AttachmentRepositoryTest {
             RecordedRequest putReq = s3Mock.takeRequest(2, TimeUnit.SECONDS);
             assertNotNull(putReq);
             assertEquals("PUT", putReq.getMethod());
+            org.junit.Assert.assertArrayEquals(UploadVideoFixture.sanitized(), putReq.getBody().readByteArray());
             assertNull(putReq.getHeader("Authorization"));
             assertTrue(events.stream().anyMatch(e -> e instanceof AttachmentUploadEvent.Uploaded u
                     && "att-vid-1".equals(u.getAttachment().getId())));
