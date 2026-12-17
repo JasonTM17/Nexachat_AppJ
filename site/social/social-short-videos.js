@@ -1115,9 +1115,11 @@ export function initShortVideos({
     details.setAttribute('data-expanded', String(captionExpanded));
     captionToggle.setAttribute('aria-expanded', String(captionExpanded));
     captionToggle.textContent = captionExpanded ? labels[language].less : labels[language].more;
-    // Measure after layout too, including rotation, font loading and closing comments.
+    // Measure both full lines before reserving space for the localized action.
+    captionNode.removeAttribute?.('data-more');
     captionToggle.hidden = !visibleClip?.caption ||
       (!captionExpanded && captionNode.scrollHeight <= captionNode.clientHeight + 1);
+    if (!captionExpanded && !captionToggle.hidden) captionNode.setAttribute('data-more', captionToggle.textContent);
     if (captionToggle.hidden) {
       captionNode.removeAttribute?.('role');
       captionNode.removeAttribute?.('aria-expanded');

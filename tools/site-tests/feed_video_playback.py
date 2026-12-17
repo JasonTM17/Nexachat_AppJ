@@ -7,6 +7,20 @@ from playwright.sync_api import expect, sync_playwright
 from chat_continuity import ME, PEERS, STAMP, prepare_chat
 
 
+def check_inline_caption(toggle):
+    assert toggle.evaluate("""el => {
+      const caption = document.querySelector('#shorts-caption');
+      const text = caption.getBoundingClientRect();
+      const action = el.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(caption).lineHeight);
+      const css = getComputedStyle(el);
+      return Math.abs(text.bottom - action.bottom) < 2 && action.right <= text.right + 1 &&
+        Math.abs(action.height - line - 4) < 2 && css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        css.textDecorationLine === 'none' && css.color === 'rgb(255, 255, 255)' &&
+        caption.scrollWidth <= caption.clientWidth && el.scrollWidth <= el.clientWidth;
+    }"""), "Show more must sit at the end of line two without a button background"
+
+
 def check_rotation(page, output):
     # Keep the active player open while the layout crosses viewer breakpoints.
     initial = page.viewport_size
@@ -16,6 +30,7 @@ def check_rotation(page, output):
         page.evaluate("document.fonts.ready")
         controls = page.locator("#shorts-dialog")
         expect(page.locator("#shorts-caption-toggle")).to_be_in_viewport(ratio=1)
+        check_inline_caption(page.locator("#shorts-caption-toggle"))
         blocked = controls.evaluate("""dialog => [...dialog.querySelectorAll(
           '.shorts-actions button, #shorts-progress-bar, #shorts-close, #shorts-caption-toggle'
         )].filter(button => {
@@ -107,12 +122,45 @@ def exercise(browser, width, output=None):
     assert title.evaluate("el => el.clientWidth <= 1 || el.scrollWidth <= el.clientWidth"), "clipped Shorts title"
     for control in ("#shorts-counter", "#shorts-tab-foryou", "#shorts-tab-following", "#shorts-close"):
         expect(page.locator(control)).to_be_in_viewport(ratio=1)
+    check_inline_caption(toggle)
+    activate = toggle.tap if mobile else toggle.click
+    activate()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(toggle).to_be_in_viewport(ratio=1)
+    if output:
+        page.screenshot(path=output / f"caption-open-{width}.png")
+    activate()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    assert toggle.evaluate("""el => {
+      const css = getComputedStyle(el);
+      return !el.matches(':focus-visible') && css.webkitTapHighlightColor === 'rgba(0, 0, 0, 0)' &&
+        css.textDecorationLine === 'none';
+    }"""), "unexpected square highlight after pointer input"
+    check_inline_caption(toggle)
+    if output:
+        page.screenshot(path=output / f"caption-pointer-{width}.png")
+    # Keyboard focus must remain visible, without the square outline touching the label.
+    page.locator("#shorts-caption").focus()
+    page.keyboard.press("Tab")
+    expect(toggle).to_be_focused()
+    assert toggle.evaluate("""el => {
+      const css = getComputedStyle(el);
+      return el.matches(':focus-visible') && css.outlineStyle !== 'none' &&
+        parseFloat(css.borderRadius) >= 6 && parseFloat(css.paddingInlineStart) >= 4 &&
+        css.textDecorationLine === 'none' && el.offsetHeight >= 24;
+    }"""), "caption toggle needs a padded, rounded keyboard focus indicator"
+    if output:
+        page.screenshot(path=output / f"caption-focus-{width}.png")
     toggle.press("Enter")
     expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(toggle).to_be_in_viewport(ratio=1)
+    if output:
+        page.screenshot(path=output / f"caption-expanded-{width}.png")
     caption = page.locator("#shorts-caption")
+    assert caption.text_content() == clips[0]["body"]
     assert caption.evaluate("el => el.scrollHeight > el.clientHeight")
     caption.evaluate("el => el.scrollTop = el.scrollHeight")
-    toggle.click()
+    activate()
     assert caption.evaluate("el => el.scrollTop === 0")
     original = page.locator("#shorts-original").bounding_box()
     seek_box = page.locator("#shorts-progress-bar").bounding_box()
