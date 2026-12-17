@@ -259,6 +259,12 @@ class RetentionFeedCleaner {
                         errors += imageCounts[2];
                     }
                 }
+            } catch (PostPurgeSkippedException skipped) {
+                // Benign race: the post was unhidden/locked after the candidate
+                // scan. The batch transaction already rolled back the child
+                // comment deletes; this is not a failure.
+                log.info("Retention feed cleanup skipped post {} because it is no longer eligible",
+                        post.id());
             } catch (RuntimeException failure) {
                 errors++;
                 log.warn("Retention feed cleanup skipped one post ({})",

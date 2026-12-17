@@ -179,7 +179,8 @@ class RetentionFeedCleanerTest {
                 cleaner.run(new TransactionTemplate(transactionManager), 2000L);
 
         assertThat(rolledBack).isTrue();
-        assertThat(result.errors()).isEqualTo(1);
+        // A concurrent unhide is a benign skip, not a job error.
+        assertThat(result.errors()).isZero();
         assertThat(result.rowsAffected()).isZero();
         assertThat(result.filesDeleted()).isZero();
         verify(storage, org.mockito.Mockito.never()).deleteIfExists(any());
