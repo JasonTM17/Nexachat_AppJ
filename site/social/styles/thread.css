@@ -23,7 +23,14 @@
   background: var(--surface);
 }
 
-.chat-thread-avatar .avatar-sm { width: 40px; height: 40px; font-size: 1rem; }
+.chat-thread-avatar { flex: none; }
+.chat-thread-avatar .avatar-sm {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  font-size: min(1rem, 17px);
+  line-height: 1;
+}
 
 .chat-back-btn {
   display: none;
@@ -242,7 +249,8 @@
   top: 18px;
   width: 32px;
   height: 32px;
-  font-size: .8rem;
+  font-size: min(.8rem, 14px);
+  line-height: 1;
 }
 
 .chat-msg-sender {
@@ -672,9 +680,11 @@
 .chat-attach-label { order: -1; }
 
 .chat-composer-form .chat-message-input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 44px;
+  min-height: max(44px, calc(1lh + 22px));
+  field-sizing: content;
   max-height: 120px;
   resize: none;
   line-height: 1.4;

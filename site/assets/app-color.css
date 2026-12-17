@@ -142,12 +142,15 @@
 :root[data-app-color] .brand__plate {
   background: linear-gradient(145deg, var(--bright) -40%, var(--fill) 50%, var(--pressed));
 }
-.app-colors { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.app-colors { container-type: inline-size; border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .app-colors legend { padding: 0 0 .5rem; }
 .app-color-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: .25rem;
+}
+@container (max-width: 15rem) {
+  .app-color-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .app-color {
   cursor: pointer;

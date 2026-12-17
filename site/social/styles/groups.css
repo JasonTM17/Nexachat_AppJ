@@ -417,6 +417,7 @@
   .chat-thread-avatar {
     display: none;
   }
+  .chat-thread-avatar .avatar-sm { width: 32px; height: 32px; font-size: min(1rem, 14px); }
 
   .chat-thread-identity {
     flex: 1 1 80px;

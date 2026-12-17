@@ -58,12 +58,18 @@ controller and module tests.
 
 Run `python -B tools/site-tests/social_ux_browser.py --channel chrome` with
 Python Playwright and installed Chrome. Add `--output <directory>` for local
-screenshots. The five cases cover 320–1366 CSS pixels, Vietnamese and English,
-light and dark themes and root font sizes of 100–150%. The settings flow
+screenshots. The seven cases cover 320–1366 CSS pixels, Vietnamese and English,
+light and dark themes and root font sizes of 100–200%. The settings flow
 changes the theme mid-test. The checks use fixture accounts and intercepted
 HTTP and WebSocket traffic. They exercise auth navigation, password visibility,
 feed filtering and search, keyboard focus restoration, long account names,
-email form layout, profile editing and logout. They do not send email.
+email form layout, color names at large font sizes, profile editing and logout.
+They do not send email.
+
+Run `python -B tools/site-tests/chat_messenger_ux.py` to check group avatars,
+menus, local timestamps, sticker delivery and draft focus. Its large-text case
+resizes an active conversation between 320 and 390 px at 200% type and checks
+that initials remain inside the circle and short drafts stay readable.
 
 Use `python -B tools/site-tests/social_image_browser_smoke.py --chrome <executable> --report <path.json>`
 to check image loading and reserved space at four widths.
