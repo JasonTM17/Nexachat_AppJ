@@ -90,6 +90,20 @@ class AdminLoginAuditIT extends SecurityITBase {
     }
 
     @Test
+    void loginAuditRateLimitCarriesRetryAfterDetailsAndHeader() throws Exception {
+        Registered admin = registerAdmin(ADMIN_PHONE);
+        Registered user = register(ItPhoneRanges.nextPhone(getClass()));
+        for (int attempt = 0; attempt < 10; attempt++) {
+            postJson(path(user), QUERY, admin.accessToken()).andExpect(status().isOk());
+        }
+        postJson(path(user), QUERY, admin.accessToken())
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.error.details.retryAfterSeconds").exists())
+                .andExpect(header().string("Retry-After", org.hamcrest.Matchers.matchesPattern("\\d+")));
+    }
+
+    @Test
     void recordsActualIdentifiersButNotRotationFailureOrRollback() throws Exception {
         String phone = ItPhoneRanges.nextPhone(getClass());
         Registered user = register(phone);

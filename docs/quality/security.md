@@ -50,6 +50,19 @@ the implementing source file.
   requests also have a 10/5-minute per-normalized-phone bucket and
   confirmations a 20/5-minute per-phone bucket. Authenticated email operations
   return `503 MAIL_UNAVAILABLE` when no provider is configured.
+- Changing the recovery email requires step-up re-authentication:
+  `PUT /users/me/email` must present the account's current password before any
+  cooldown, rate budget, OTP or mail work (`EmailRecoveryService.requestVerification`
+  → `EmailOtpService.requireEmailChangePassword`). Accounts with a password hash get
+  `401 WRONG_PASSWORD` for a missing or wrong password; passwordless (Google-only)
+  accounts fail closed with `403 REAUTH_REQUIRED`, so a stolen access token alone
+  cannot move the recovery address. The verified hash is re-checked under the user
+  row lock when the deferred code is issued, and the address changes only when the
+  new `VERIFY_EMAIL` code is consumed.
+- New passwords (register, email register, change-password and password-reset
+  confirm) must be 8+ characters, ≤72 UTF-8 bytes and NUL-free; the reset
+  confirmation enforces the same bounds in its request DTO and in
+  `PasswordPolicy.requireRegisterable`.
 - Application logs never include OTPs, recipient addresses, phone numbers, or
   provider keys. Delivery failures are reported without raw provider response
   details (`EmailRecoveryService`, `OtpMailDispatcher`, and the mail senders).

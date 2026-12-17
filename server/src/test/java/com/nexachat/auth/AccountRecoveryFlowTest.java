@@ -76,7 +76,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
         mockMvc.perform(put("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("email", "owner@example.com"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "owner@example.com", "password", "secret123"))))
                 .andExpect(status().isAccepted());
     }
 
@@ -86,7 +87,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
         mockMvc.perform(put("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("email", "owner@example.com"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "owner@example.com", "password", "secret123"))))
                 .andExpect(status().isAccepted());
         SentOtp verification = mailSender.take();
         mockMvc.perform(post("/api/v1/users/me/email/verify")
@@ -102,7 +104,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
         mockMvc.perform(put("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("email", "new@example.com"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "new@example.com", "password", "secret123"))))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error.code").value("MAIL_UNAVAILABLE"));
         org.assertj.core.api.Assertions.assertThat(mailSender.messages()).isEmpty();

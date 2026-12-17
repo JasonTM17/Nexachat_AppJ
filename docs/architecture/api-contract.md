@@ -297,7 +297,7 @@ These keys are Spring properties; override them with the matching
 | `REFRESH_SERVICE_UNAVAILABLE` | 503 | Replay-response encryption failed during rotation |
 | `UNAUTHORIZED` | 401 | Missing/invalid Bearer token |
 | `INVALID_OR_EXPIRED_CODE` | 400 | Recovery code is wrong, expired, consumed, or unavailable. Also returned when a passwordless account asks `POST /users/me/deletion-code` without a verified email (`EMAIL_NOT_VERIFIED` is not a code) |
-| `WRONG_PASSWORD` | 401 | `oldPassword` did not match on password change, the re-auth password did not match on link/unlink, or the password did not match on `DELETE /users/me` |
+| `WRONG_PASSWORD` | 401 | `oldPassword` did not match on password change, the re-auth password did not match on link/unlink, the password did not match on `DELETE /users/me`, or the current password was missing/wrong on `PUT /users/me/email` |
 | `GOOGLE_SIGN_IN_FAILED` | 401 | The Google ID token failed signature/issuer/audience/expiry/nonce verification |
 | `GOOGLE_ACCOUNT_NOT_LINKED` | 404 | The Google account is not linked to a NexaChat account |
 | `GOOGLE_ACCOUNT_ALREADY_LINKED` | 409 | That Google account (or another one for this user) is already linked |
@@ -305,6 +305,7 @@ These keys are Spring properties; override them with the matching
 | `GOOGLE_EMAIL_IN_USE` | 409 | Google sign-up refused because that verified email already belongs to another active account |
 | `NO_PASSWORD_SET` | 409 | Password change refused because the account has no password hash |
 | `PASSWORD_REQUIRED` | 409 | `POST /users/me/deletion-code` refused because the account has a password hash |
+| `REAUTH_REQUIRED` | 403 | `PUT /users/me/email` refused because the account has no password hash to re-authenticate with (Google-only/passwordless); no code is sent |
 | `FORBIDDEN` | 403 | Authenticated but not allowed |
 | `ACCOUNT_SUSPENDED` | 403 | Sign-in (password or Google) attempted on a suspended account |
 | `PHONE_EXISTS` | 409 | Register: phone already registered |
@@ -550,7 +551,7 @@ Each item of `attachments` is an `AttachmentResponse` =
 | `POST /auth/register/email-code` | Public | `{email}` — normalized to lowercase and trimmed | `202` `{}` uniformly whether or not the address already belongs to a verified account; mails a six-digit code valid for 10 minutes to eligible addresses, one per address per 60 seconds | `VALIDATION_FAILED` 400 · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
 | `POST /auth/register/email` | Public | `{email, code, password, displayName}` — same password and name rules as `/auth/register` | `201` `AuthResponse`; the account has a verified email and no phone | `INVALID_OR_EXPIRED_CODE` 400 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 |
 | `POST /auth/password-reset/request` | Public | `{email}` for an account with a verified email, or `{phone}` | `202` `{}` for every value; sends a code only to an account with a verified recovery email | `RATE_LIMITED` 429 |
-| `POST /auth/password-reset/confirm` | Public | `{email or phone, code, newPassword}` — `newPassword` follows `PasswordPolicy`; revokes every session and every E2EE device of the account | `204` empty | `INVALID_OR_EXPIRED_CODE` 400 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 |
+| `POST /auth/password-reset/confirm` | Public | `{email or phone, code, newPassword}` — `newPassword` 8+ characters and ≤72 UTF-8 bytes, no NUL (`PasswordPolicy` + bean validation); revokes every session and every E2EE device of the account | `204` empty | `INVALID_OR_EXPIRED_CODE` 400 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 |
 | `POST /auth/google/nonce` | Public | — | `200` `{nonce, expiresInSeconds}` | `NOT_FOUND` 404 when Google sign-in is disabled · `RATE_LIMITED` 429 (30/5 min per IP, only while enabled) |
 | `POST /auth/google` | Public | `{idToken, nonce}` | `200` `AuthResponse` when the `sub` is already linked; `201` `AuthResponse` with `newAccount:true` when signup created the account | `VALIDATION_FAILED` 400 · `GOOGLE_SIGN_IN_FAILED` 401 · `GOOGLE_ACCOUNT_NOT_LINKED` 404 (unknown `sub` while signup is off) · `GOOGLE_EMAIL_IN_USE` 409 · `RATE_LIMITED` 429 |
 | `GET /auth/identities` | Bearer | — | `200` `{identities: [{provider, email, linkedAt}]}` | `UNAUTHORIZED` 401 · `NOT_FOUND` 404 when disabled |
@@ -595,9 +596,11 @@ unlink are limited per user to 10 req / 5 min. An expired refresh token answers
 and, like a reused token, commits family revocation and an access-token cutoff
 that signs the account out of all sessions.
 
-**Password limits:** register and change-password reject a secret that bcrypt cannot
-hash in full (more than 72 UTF-8 bytes, or containing NUL) with `400 VALIDATION_FAILED`;
-login treats the same input as `401 INVALID_CREDENTIALS` without comparing it to the
+**Password limits:** new passwords (register, email register, change-password and
+password-reset confirm) must be at least 8 characters and must be a secret bcrypt can
+hash in full (at most 72 UTF-8 bytes, no NUL); violations are `400 VALIDATION_FAILED`
+and a rejected reset password never consumes the reset code. Login treats an over-long
+or NUL-containing candidate as `401 INVALID_CREDENTIALS` without comparing it to the
 account hash (it still pays one dummy bcrypt compare for timing).
 
 **Access-token claims:** access tokens are HS256 JWTs with `iss=nexachat` and
@@ -619,7 +622,7 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 | `POST /users/me/deletion-code` | Bearer | no body | `202` empty; sends a `DELETE_ACCOUNT` code to the caller's own verified email | `UNAUTHORIZED` 401 · `PASSWORD_REQUIRED` 409 · `INVALID_OR_EXPIRED_CODE` 400 (no verified email) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (60s resend cooldown, 10/5 min per user, 5/5 min per email, 30/5 min per IP) |
 | `PUT /users/me/phone` | Bearer | `{phone, password?}` — local or international format, stored as E.164; not verified by SMS; `password` is required to replace an already linked phone | `200` `MyProfileResponse` | `VALIDATION_FAILED` 400 · `WRONG_PASSWORD` 401 · `PHONE_EXISTS` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `DELETE /users/me/phone` | Bearer | `{password?}` — required when a password hash exists; a verified email must remain | `200` `MyProfileResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
-| `PUT /users/me/email` | Bearer | `{email}` — normalized to lowercase and trimmed; sends a verification code | `202` empty uniformly; address ownership is checked asynchronously before a code is sent | `VALIDATION_FAILED` 400 · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
+| `PUT /users/me/email` | Bearer | `{email, password}` — `email` normalized to lowercase and trimmed; `password` is the caller's current password and is required for any account with a password hash (missing/wrong → `WRONG_PASSWORD`); sends a verification code to the new address | `202` empty; address ownership is checked asynchronously before a code is sent | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `REAUTH_REQUIRED` 403 (passwordless account; no code sent) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm; 60s resend cooldown, 10/5 min per account, 5/5 min per destination email) |
 | `POST /users/me/email/verify` | Bearer | `{code}` — six-digit code | `200` `{email, verified:true}` | `INVALID_OR_EXPIRED_CODE` 400 · `EMAIL_ALREADY_IN_USE` 409 |
 | `DELETE /users/me/email` | Bearer | `{password?}` — required when a password hash exists; a phone must remain | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
@@ -642,6 +645,8 @@ The alias routes `POST /devices/token` and `DELETE /devices/token` run the same 
 | `POST /account-deletion/confirm` | Public | `{phone, code}` | `204` empty; deletes through the same service as `DELETE /users/me` | `INVALID_OR_EXPIRED_CODE` 400 · `RATE_LIMITED` 429 |
 
 `POST /users/me/deletion-code` is the authenticated path for an account with no password hash. It uses the same six-digit `DELETE_ACCOUNT` code, 10-minute TTL, five-attempt cap, single use, and 60-second resend cooldown. A password hash gets `409 PASSWORD_REQUIRED` and the code is not sent. Limits are 10 requests / 5 minutes per user, 5 / 5 minutes per email address, and 30 / 5 minutes per IP.
+
+**Recovery-email change requires re-authentication.** `PUT /users/me/email` verifies the caller's current password before any cooldown, rate budget, OTP or mail work. An account with a password hash must send `password`; a missing or wrong value is `401 WRONG_PASSWORD` and creates no `email_otps` row, sends no mail and leaves the stored address untouched. Accounts without a password hash (Google-only/passwordless) fail closed with `403 REAUTH_REQUIRED`; there is no Google re-auth flow for this endpoint. The verified address changes only when `POST /users/me/email/verify` consumes the new `VERIFY_EMAIL` code, so a pending code never alters the old address and codes of another purpose (such as `RESET_PASSWORD`) are not accepted. The password hash is re-checked under the user lock when the deferred code is issued, so a password change after the request prevents the old password from authorizing a code.
 
 Within their rate-limit allowance, password-reset and account-deletion request responses are identical for existing, unknown, deleted, and no-verified-email accounts. Phone lookup and OTP issuance run on a bounded background executor so response timing does not depend on account or email state. OTPs are six digits, expire after 10 minutes, allow at most five wrong attempts, and have a 60-second resend cooldown per user and purpose. A newly issued code invalidates prior unconsumed codes of that purpose. Stored codes are HMAC-SHA256 digests; verification uses a constant-time comparison. Public endpoints have independent 30/5-minute IP buckets; request routes also allow 10/5 minutes and confirmation routes 20/5 minutes per normalized phone. Only the two account-deletion routes above accept browser CORS from exact origins in `NEXACHAT_CORS_ALLOWED_ORIGINS`; password-reset and authenticated routes do not enable CORS.
 
@@ -1892,8 +1897,8 @@ senders who opted out of AI in that conversation.
 | `GET /api/v1/admin/users` | staff | `?search=&role=&status=&createdFrom=&createdTo=&page=&size=` | `200` page of user summaries | 401/403 |
 | `GET /api/v1/admin/users/deleted` | staff | `?limit=` | `200` list of deleted accounts | 401/403 |
 | `GET /api/v1/admin/users/{userId}` | staff | — | `200` user detail + counters | 401/403 · `USER_NOT_FOUND` 404 |
-| `POST /api/v1/admin/users/{userId}/login-history` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with event ID, time, method, registration flag and nullable IP | 400 · 401/403 · 429 |
-| `POST /api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with other accounts sharing that event's IP, counts and first/last activity | 400 · 401/403 · 429 |
+| `POST /api/v1/admin/users/{userId}/login-history` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with event ID, time, method, registration flag and nullable IP | 400 · 401/403 · 429 (`RATE_LIMITED` with `details.retryAfterSeconds` and `Retry-After`) |
+| `POST /api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with other accounts sharing that event's IP, counts and first/last activity | 400 · 401/403 · 429 (`RATE_LIMITED` with `details.retryAfterSeconds` and `Retry-After`) |
 | `POST /api/v1/admin/users/{userId}/suspend` | staff | `{reason}` | `204` empty; revokes sessions | 401/403 · 404 · `FORBIDDEN` 403 (self or higher role) · `LAST_ADMIN` 409 |
 | `POST /api/v1/admin/users/{userId}/unsuspend` | staff | `{reason}` | `204` empty | 401/403 · 404 |
 | `POST /api/v1/admin/users/{userId}/revoke-sessions` | staff | `{reason}` | `204` empty; stamps token cutoff | 401/403 · 404 |

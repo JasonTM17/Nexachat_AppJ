@@ -64,18 +64,21 @@ class SensitiveCredentialRateLimitInterceptorTest {
     void phoneAndEmailCredentialRoutesShareThePerUserConfirmBucket() {
         MockHttpServletRequest putPhone = new MockHttpServletRequest("PUT", "/api/v1/users/me/phone");
         MockHttpServletRequest deletePhone = new MockHttpServletRequest("DELETE", "/api/v1/users/me/phone");
+        MockHttpServletRequest putEmail = new MockHttpServletRequest("PUT", "/api/v1/users/me/email");
         MockHttpServletRequest deleteEmail = new MockHttpServletRequest("DELETE", "/api/v1/users/me/email");
         MockHttpServletRequest patchPassword = new MockHttpServletRequest("PATCH", "/api/v1/auth/password");
 
         // Consume CAPACITY across all credential-confirming routes in the same per-user bucket.
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             assertThat(interceptor.preHandle(putPhone, new MockHttpServletResponse(), new Object())).isTrue();
             assertThat(interceptor.preHandle(deletePhone, new MockHttpServletResponse(), new Object())).isTrue();
+            assertThat(interceptor.preHandle(putEmail, new MockHttpServletResponse(), new Object())).isTrue();
             assertThat(interceptor.preHandle(deleteEmail, new MockHttpServletResponse(), new Object())).isTrue();
         }
+        assertThat(interceptor.preHandle(putEmail, new MockHttpServletResponse(), new Object())).isTrue();
         assertThat(interceptor.preHandle(patchPassword, new MockHttpServletResponse(), new Object())).isTrue();
 
-        for (MockHttpServletRequest blocked : List.of(putPhone, deletePhone, deleteEmail)) {
+        for (MockHttpServletRequest blocked : List.of(putPhone, deletePhone, putEmail, deleteEmail, patchPassword)) {
             assertThatThrownBy(() -> interceptor.preHandle(blocked, new MockHttpServletResponse(), new Object()))
                     .isInstanceOf(ApiException.class)
                     .extracting(e -> ((ApiException) e).getCode())
@@ -85,9 +88,6 @@ class SensitiveCredentialRateLimitInterceptorTest {
         // Unrelated methods/paths do not consume or get blocked by this interceptor.
         assertThat(interceptor.preHandle(
                 new MockHttpServletRequest("GET", "/api/v1/users/me"),
-                new MockHttpServletResponse(), new Object())).isTrue();
-        assertThat(interceptor.preHandle(
-                new MockHttpServletRequest("PUT", "/api/v1/users/me/email"),
                 new MockHttpServletResponse(), new Object())).isTrue();
     }
 
@@ -114,6 +114,7 @@ class SensitiveCredentialRateLimitInterceptorTest {
 
         assertThat(matchesInterceptor(registry, interceptor, "PUT", "/api/v1/users/me/phone")).isTrue();
         assertThat(matchesInterceptor(registry, interceptor, "DELETE", "/api/v1/users/me/phone")).isTrue();
+        assertThat(matchesInterceptor(registry, interceptor, "PUT", "/api/v1/users/me/email")).isTrue();
         assertThat(matchesInterceptor(registry, interceptor, "DELETE", "/api/v1/users/me/email")).isTrue();
         assertThat(matchesInterceptor(registry, interceptor, "POST", "/api/v1/users/me/deletion-code")).isFalse();
 
