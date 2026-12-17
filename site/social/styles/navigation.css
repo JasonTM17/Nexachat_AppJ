@@ -172,8 +172,10 @@
 
 .chat-sync-pill[data-sync-state="live"] { display: none; }
 .chat-sync-pill[data-sync-state="fallback"] {
-  background: var(--primary-tonal);
-  color: var(--primary-tonal-text);
+  background: var(--surface-container);
+  color: var(--muted);
+  border: 1px solid var(--hairline);
+  font-weight: 550;
 }
 
 .chat-new-btn {

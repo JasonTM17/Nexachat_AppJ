@@ -158,22 +158,25 @@
   justify-items: center;
   align-content: start;
   text-align: center;
+  min-height: 54px;
+  border: 1px solid color-mix(in srgb, var(--hairline) 48%, transparent);
   border-radius: 10px;
-  padding: 8px 2px;
-  gap: 6px;
+  background: var(--surface-low);
+  padding: 6px 2px;
+  gap: 5px;
   font-size: .8125rem;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
 .app-color:hover { background: var(--surface-container); }
-.app-color:has(input:checked) { background: var(--primary-tonal); color: var(--primary-tonal-text); font-weight: 700; }
+.app-color:has(input:checked) { background: var(--primary-tonal); border-color: var(--primary); color: var(--primary-tonal-text); font-weight: 700; }
 .app-color input {
   appearance: none;
   min-height: 0;
   display: grid;
   place-content: center;
-  inline-size: 1.75rem;
-  block-size: 1.75rem;
+  inline-size: 2rem;
+  block-size: 2rem;
   margin: 0;
   border-radius: 50%;
   border: 1px solid rgb(255 255 255 / .35);
