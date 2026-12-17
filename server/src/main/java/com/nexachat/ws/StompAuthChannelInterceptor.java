@@ -634,7 +634,8 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
         String bucketKey = switch (action) {
             case "messages" -> MessageRateLimitKeys.send(principalKey);
             case "acks" -> MessageRateLimitKeys.ack(principalKey);
-            case "typing" -> MessageRateLimitKeys.typing(principalKey);
+            // STOMP-only bucket; keeps the original stomp:typing:<userId> key.
+            case "typing" -> MessageRateLimitKeys.typing(userId.toString());
             default -> throw new IllegalArgumentException("Unknown rate-limit action: " + action);
         };
         RateLimitService.Consumption consumption = rateLimitService.tryConsume(

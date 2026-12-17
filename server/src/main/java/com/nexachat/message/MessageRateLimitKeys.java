@@ -35,7 +35,7 @@ public final class MessageRateLimitKeys {
     }
 
     /** STOMP-only typing signal bucket; there is no REST typing endpoint. */
-    public static String typing(String principalKey) {
-        return "stomp:typing:" + principalKey;
+    public static String typing(String userId) {
+        return "stomp:typing:" + userId;
     }
 }
