@@ -8,6 +8,7 @@ already being challenged by Vercel's automatic bot protection:
 
     python tools/site-tests/ai_agent_waf_probe.py
     python tools/site-tests/ai_agent_waf_probe.py --check-rate-limit
+    python tools/site-tests/ai_agent_waf_probe.py --groups policy,allowed
 """
 
 import argparse
@@ -116,6 +117,7 @@ ALLOWED_PATHS = {
 
 RATE_LIMIT_PATH = "/api/social/v1/session/logout"
 RATE_LIMIT_BURST = 70
+ALL_GROUPS = ("agents", "browsers", "policy", "scanner", "allowed")
 
 
 def request(base, path, user_agent, method="GET", body=None, timeout=25):
@@ -136,19 +138,31 @@ def header(headers, name):
     return next((value for key, value in headers.items() if key.lower() == name), "")
 
 
-def check_rate_limit(base):
+def check_rate_limit(base, burst=RATE_LIMIT_BURST):
     print("== Edge rate limit: POST session logout burst ==")
+    # Start just after a fixed-window boundary so the whole burst lands in one
+    # 60-second window. Without this, a burst that straddles a minute boundary
+    # can split 35/35 and never reach the limit even though the rule is working.
+    wait = 60 - (time.time() % 60) + 0.3
+    if wait > 61:
+        wait = 1.0
+    print(f"waiting {wait:.1f}s for the next fixed-window boundary")
+    time.sleep(wait)
     statuses = Counter()
     mitigated = Counter()
-    for _ in range(RATE_LIMIT_BURST):
+    limited_with_deny = 0
+    for _ in range(burst):
         status, headers, _ = request(base, RATE_LIMIT_PATH, ALLOWED_AGENTS["Chrome"], method="POST", body={})
         statuses[status] += 1
-        mitigated[header(headers, "x-vercel-mitigated") or "-"] += 1
-    print(f"statuses={dict(statuses)} mitigated={dict(mitigated)}")
-    if statuses.get(429, 0) == 0:
-        print("FAIL no HTTP 429 observed within the burst; either the rule is not active, off-region, or the window rolled over")
-        return [f"rate-limit expected at least one 429 within {RATE_LIMIT_BURST} POSTs, got {dict(statuses)}"]
-    print(f"PASS observed {statuses[429]} edge/backend 429 response(s) within {RATE_LIMIT_BURST} rapid POSTs")
+        value = header(headers, "x-vercel-mitigated") or "-"
+        mitigated[value] += 1
+        if status == 429 and value == "deny":
+            limited_with_deny += 1
+    print(f"burst={burst} statuses={dict(statuses)} mitigated={dict(mitigated)} 429_with_mitigated_deny={limited_with_deny}")
+    if limited_with_deny == 0:
+        print("FAIL no 429 with x-vercel-mitigated: deny observed in the burst; rule inactive, off-region, challenged, or window rolled over")
+        return [f"rate-limit expected 429/x-vercel-mitigated: deny within {burst} POSTs, got statuses={dict(statuses)} mitigated={dict(mitigated)}"]
+    print(f"PASS observed {limited_with_deny} HTTP 429 response(s) with x-vercel-mitigated: deny within {burst} rapid POSTs")
     return []
 
 
@@ -157,7 +171,12 @@ def main():
     parser.add_argument("--base-url", default=DEFAULT_BASE)
     parser.add_argument("--check-rate-limit", action="store_true", help="send a 70-request POST burst to verify the edge 429 backstop")
     parser.add_argument("--delay", type=float, default=2.0, help="seconds to wait between requests so the probe does not trip Vercel's autonomous bot challenge (default 2.0)")
+    parser.add_argument("--groups", default=",".join(ALL_GROUPS), help="comma-separated groups to run: " + ",".join(ALL_GROUPS))
     args = parser.parse_args()
+    selected = {group.strip().lower() for group in args.groups.split(",") if group.strip()}
+    unknown = selected - set(ALL_GROUPS)
+    if unknown:
+        parser.error(f"unknown group(s): {sorted(unknown)}; choose from {ALL_GROUPS}")
     failures = []
     chrome = ALLOWED_AGENTS["Chrome"]
 
@@ -165,58 +184,63 @@ def main():
         if args.delay > 0:
             time.sleep(args.delay)
 
-    print("== AI user agents denied at the edge ==")
-    for name, user_agent in BLOCKED_AGENTS.items():
-        status, headers, _ = request(args.base_url, "/", user_agent)
-        mitigated = header(headers, "x-vercel-mitigated")
-        ok = status == 403 and mitigated == "deny"
-        print(("PASS" if ok else "FAIL") + f" {name:16} status={status} mitigated={mitigated or '-'}")
-        if not ok:
-            failures.append(f"{name} expected 403/deny, got {status}/{mitigated or '-'}")
-        pause()
-
-    print("== Browsers and search engines still allowed ==")
-    for name, user_agent in ALLOWED_AGENTS.items():
-        status, headers, _ = request(args.base_url, "/", user_agent)
-        mitigated = header(headers, "x-vercel-mitigated")
-        ok = status == 200 and mitigated != "deny"
-        print(("PASS" if ok else "FAIL") + f" {name:16} status={status} mitigated={mitigated or '-'}")
-        if not ok:
-            failures.append(f"{name} expected 200, got {status}/{mitigated or '-'}")
-        pause()
-
-    print("== Policy text and Markdown files served ==")
-    for path, (expected_type, markers) in POLICY_FILES.items():
-        status, headers, body = request(args.base_url, path, chrome)
-        content_type = header(headers, "content-type")
-        missing = [marker for marker in markers if marker not in body]
-        ok = status == 200 and expected_type in content_type.lower() and not missing
-        print(("PASS" if ok else "FAIL") + f" {path:28} status={status} content-type={content_type or '-'}"
-              + (f" missing={missing}" if missing else ""))
-        if not ok:
-            failures.append(f"{path} expected 200/{expected_type} with markers {markers}, got {status}/{content_type}; missing={missing}")
-        pause()
-
-    print("== Scanner, secret-file and trap paths denied with 403 deny ==")
-    for method, paths in SCANNER_PATHS.items():
-        for path in paths:
-            status, headers, _ = request(args.base_url, path, chrome, method=method)
+    if "agents" in selected:
+        print("== AI user agents denied at the edge ==")
+        for name, user_agent in BLOCKED_AGENTS.items():
+            status, headers, _ = request(args.base_url, "/", user_agent)
             mitigated = header(headers, "x-vercel-mitigated")
             ok = status == 403 and mitigated == "deny"
-            print(("PASS" if ok else "FAIL") + f" {method:4} {path:56} status={status} mitigated={mitigated or '-'}")
+            print(("PASS" if ok else "FAIL") + f" {name:16} status={status} mitigated={mitigated or '-'}")
             if not ok:
-                failures.append(f"{method} {path} expected 403/deny, got {status}/{mitigated or '-'}")
+                failures.append(f"{name} expected 403/deny, got {status}/{mitigated or '-'}")
             pause()
 
-    print("== Legitimate pages, invite/social/admin flows and API rewrites still work ==")
-    for path, expected in ALLOWED_PATHS.items():
-        status, headers, _ = request(args.base_url, path, chrome)
-        mitigated = header(headers, "x-vercel-mitigated")
-        ok = status == expected and mitigated != "deny"
-        print(("PASS" if ok else "FAIL") + f" {path:40} expected={expected} status={status} mitigated={mitigated or '-'}")
-        if not ok:
-            failures.append(f"{path} expected {expected} without deny, got {status}/{mitigated or '-'}")
-        pause()
+    if "browsers" in selected:
+        print("== Browsers and search engines still allowed ==")
+        for name, user_agent in ALLOWED_AGENTS.items():
+            status, headers, _ = request(args.base_url, "/", user_agent)
+            mitigated = header(headers, "x-vercel-mitigated")
+            ok = status == 200 and mitigated != "deny"
+            print(("PASS" if ok else "FAIL") + f" {name:16} status={status} mitigated={mitigated or '-'}")
+            if not ok:
+                failures.append(f"{name} expected 200, got {status}/{mitigated or '-'}")
+            pause()
+
+    if "policy" in selected:
+        print("== Policy text and Markdown files served ==")
+        for path, (expected_type, markers) in POLICY_FILES.items():
+            status, headers, body = request(args.base_url, path, chrome)
+            content_type = header(headers, "content-type")
+            missing = [marker for marker in markers if marker not in body]
+            ok = status == 200 and expected_type in content_type.lower() and not missing
+            print(("PASS" if ok else "FAIL") + f" {path:28} status={status} content-type={content_type or '-'}"
+                  + (f" missing={missing}" if missing else ""))
+            if not ok:
+                failures.append(f"{path} expected 200/{expected_type} with markers {markers}, got {status}/{content_type}; missing={missing}")
+            pause()
+
+    if "scanner" in selected:
+        print("== Scanner, secret-file and trap paths denied with 403 deny ==")
+        for method, paths in SCANNER_PATHS.items():
+            for path in paths:
+                status, headers, _ = request(args.base_url, path, chrome, method=method)
+                mitigated = header(headers, "x-vercel-mitigated")
+                ok = status == 403 and mitigated == "deny"
+                print(("PASS" if ok else "FAIL") + f" {method:4} {path:56} status={status} mitigated={mitigated or '-'}")
+                if not ok:
+                    failures.append(f"{method} {path} expected 403/deny, got {status}/{mitigated or '-'}")
+                pause()
+
+    if "allowed" in selected:
+        print("== Legitimate pages, invite/social/admin flows and API rewrites still work ==")
+        for path, expected in ALLOWED_PATHS.items():
+            status, headers, _ = request(args.base_url, path, chrome)
+            mitigated = header(headers, "x-vercel-mitigated")
+            ok = status == expected and mitigated != "deny"
+            print(("PASS" if ok else "FAIL") + f" {path:40} expected={expected} status={status} mitigated={mitigated or '-'}")
+            if not ok:
+                failures.append(f"{path} expected {expected} without deny, got {status}/{mitigated or '-'}")
+            pause()
 
     if args.check_rate_limit:
         failures.extend(check_rate_limit(args.base_url))
