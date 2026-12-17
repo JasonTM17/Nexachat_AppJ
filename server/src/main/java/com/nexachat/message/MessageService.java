@@ -104,6 +104,15 @@ public class MessageService {
     /** Cap on {@code attachmentIds} per send (phase-09) — bounds the bind work per message. */
     static final int MAX_ATTACHMENTS_PER_MESSAGE = 10;
     static final int MAX_CONTENT_LENGTH = 10_000;
+    /**
+     * E2EE wire ceiling for a maximal plaintext: {@code e2ee1:} +
+     * base64url(ephemeralPublic32 || nonce12 || AES-GCM(plaintext + tag16)).
+     * A 10,000-char Java string can be at most 30,000 UTF-8 bytes (3 bytes per
+     * UTF-16 code unit), so the longest ciphertext is
+     * 6 + 4 * ceil((32 + 12 + 30,000 + 16) / 3) = 40,086 characters. Keep
+     * headroom and stay well below the 64 KiB STOMP frame cap.
+     */
+    static final int MAX_E2EE_CONTENT_LENGTH = 41_000;
 
     private final MessageRepository messageRepository;
     private final MessageMentionRepository mentionRepository;
@@ -321,7 +330,9 @@ public class MessageService {
         List<UUID> attachmentIds = distinctIds(request.attachmentIds());
         validateAttachmentContract(type, attachmentIds);
         List<MessageAttachment> lockedAttachments = lockAttachments(attachmentIds);
-        String content = normalizedContent(type, request.content());
+        String content = normalizedContent(type, request.content(),
+                "E2EE_V1".equals(request.encryption())
+                        ? MAX_E2EE_CONTENT_LENGTH : MAX_CONTENT_LENGTH);
 
         // Parent lock order is user -> conversation -> message. Attachment
         // claim locks above are part of the existing single-use upload path.
@@ -502,7 +513,7 @@ public class MessageService {
                     "This conversation requires end-to-end encrypted messages");
         }
         if (request.content() == null || !request.content().startsWith("e2ee1:")
-                || request.content().length() > MAX_CONTENT_LENGTH) {
+                || request.content().length() > MAX_E2EE_CONTENT_LENGTH) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Encrypted content must carry the e2ee1: envelope prefix");
         }
@@ -1723,13 +1734,13 @@ public class MessageService {
         return type;
     }
 
-    private static String normalizedContent(Message.Type type, String content) {
+    private static String normalizedContent(Message.Type type, String content, int maxLength) {
         if (type == Message.Type.TEXT && (content == null || content.isBlank())) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "TEXT messages require content");
         }
-        if (content != null && (content.length() > MAX_CONTENT_LENGTH || content.indexOf('\0') >= 0)) {
+        if (content != null && (content.length() > maxLength || content.indexOf('\0') >= 0)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Message content must be at most " + MAX_CONTENT_LENGTH + " characters");
+                    "Message content must be at most " + maxLength + " characters");
         }
         return content;
     }
