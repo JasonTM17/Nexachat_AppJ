@@ -59,6 +59,76 @@ def video_message(page, session, width, output):
     print(f"PASS video message {width}, picker, reply menu and playback")
 
 
+def quick_like(page, session, card, calls, mobile, output):
+    like = card.locator('[data-action="like"]')
+    tray = card.locator(".reaction-picker-tray")
+    summary = card.locator(".reaction-pill")
+    expect(like).to_have_accessible_name("Thích")
+    expect(like).to_have_attribute("aria-pressed", "false")
+    assert card.locator(".post-actions-row button").evaluate_all(
+        "buttons => buttons.map(b => b.dataset.action)") == ["like", "comments", "copy"]
+    like.evaluate("button => button.scrollIntoView({block:'center'})")
+    calls.clear()
+    for selected in (True, False, True):
+        with page.expect_response("**/reactions/*"):
+            like.tap() if mobile else like.click()
+        expect(like).to_have_attribute("aria-pressed", str(selected).lower())
+        expect(summary).to_have_count(int(selected))
+        if mobile:
+            expect(like).to_be_in_viewport(ratio=1)
+            assert like.bounding_box()["y"] + like.bounding_box()["height"] <= page.locator(
+                ".header-nav-tabs").bounding_box()["y"], "Floating bar must not hide Like after a tap"
+    assert calls == [("PUT", "👍"), ("DELETE", "👍"), ("PUT", "👍")], calls
+    before = like.bounding_box()
+    if mobile:
+        touch(page, session, like)
+    else:
+        like.hover()
+    expect(tray).to_be_visible()
+    expect(like).to_have_attribute("aria-expanded", "true")
+    assert before == like.bounding_box()
+    assert len(calls) == 3, "Hold or hover must not toggle the selected Like"
+    choice = tray.locator('[data-emoji="❤️"]')
+    expect(choice).to_have_accessible_name("Thả cảm xúc Yêu thích")
+    if not mobile:
+        box = choice.bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=10)
+        page.wait_for_timeout(300)
+        expect(choice).to_be_visible()
+        assert choice.evaluate("el => getComputedStyle(el, '::after').content") == '"Yêu thích"'
+    if output:
+        page.screenshot(path=output / ("like-touch.png" if mobile else "like-hover.png"))
+    with page.expect_response("**/reactions/*"):
+        choice.tap() if mobile else choice.click()
+    expect(tray).to_be_hidden()
+    expect(like).to_have_accessible_name("Yêu thích")
+    expect(like).to_be_focused()
+    expect(summary).to_have_text("❤️ 1")
+    like.press("ArrowDown")
+    expect(choice).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(like).to_be_focused()
+    expect(tray).to_be_hidden()
+    with page.expect_response("**/reactions/*"):
+        like.press("Enter")
+    expect(summary).to_have_count(0)
+    expect(like).to_have_accessible_name("Thích")
+    assert calls[3:] == [("PUT", "❤️"), ("DELETE", "❤️")], calls
+    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(like).to_be_focused()
+    expect(tray).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(tray).to_be_hidden()
+    if mobile:
+        page.evaluate("document.documentElement.style.fontSize = '200%'")
+        assert card.locator(".post-actions-row").evaluate("""row =>
+            row.scrollWidth <= row.clientWidth && [...row.children].every(b =>
+                b.scrollWidth <= b.clientWidth && b.offsetHeight >= 48)""")
+        page.evaluate("document.documentElement.style.fontSize = ''")
+    print("PASS post Like, undo, change, focus, dismissal and single mutation")
+
+
 def exercise(browser, width, output):
     mobile = width == 320
     context = browser.new_context(viewport={"width": width, "height": 760},
@@ -90,6 +160,8 @@ def exercise(browser, width, output):
     page.route("**/chat/conversations/*/messages*", lambda route: route.fulfill(json={"items": messages}))
     page.route("**/chat/attachments/*/content", lambda route: route.fulfill(path=video, content_type="video/mp4"))
     page.route("**/posts?*", lambda route: route.fulfill(json={"items": [post]}))
+    page.route("**/chat/friends/active", lambda route: route.fulfill(
+        json={"online": [], "offline": [], "incomingCount": 0}))
     page.route("**/reactions/*", react)
     errors, _, _, _ = prepare_chat(context, page)
     page.evaluate("document.fonts.ready")
@@ -110,28 +182,12 @@ def exercise(browser, width, output):
         tray = host.locator(".reaction-picker-tray")
         summary = host.locator(".chat-reaction-pill" if chat else ".reaction-pill")
         expect(summary).to_have_count(0)
-        expect(host.locator('[data-react-trigger-for]')).to_have_count(0)
-        like = host.locator('[data-action="like"]')
         if chat:
-            expect(like).to_have_count(0)
+            expect(host.locator('[data-action="like"], [data-react-trigger-for]')).to_have_count(0)
         else:
-            expect(like).to_be_visible()
+            quick_like(page, session, host, calls, mobile, output)
+            like = host.locator('[data-action="like"]')
             calls.clear()
-            like.click()
-            expect(like).to_have_attribute("aria-pressed", "true")
-            expect(summary).to_have_text("👍 1")
-            like.press("Enter")
-            expect(like).to_have_attribute("aria-pressed", "false")
-            expect(summary).to_have_count(0)
-            assert calls == [("PUT", "👍"), ("DELETE", "👍")], calls
-            if mobile:
-                touch(page, session, like)
-            else:
-                like.hover()
-            expect(tray).to_be_visible()
-            page.keyboard.press("Escape")
-            expect(tray).to_be_hidden()
-            assert len(calls) == 2, "Hold must not also send a like"
             host.locator(".post-more-trigger").click()
             host.locator('[data-action="edit"]').click()
             expect(like).to_be_disabled()
@@ -139,7 +195,7 @@ def exercise(browser, width, output):
                 like.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
                 touch(page, session, like)
                 expect(tray).to_be_hidden()
-                assert len(calls) == 2, "No reaction while editing"
+                assert not calls, "No reaction while editing"
             host.locator('[data-edit-action="cancel"]').click()
             expect(like).to_be_enabled()
             target.evaluate("el => el.scrollIntoView({block: 'center'})")
@@ -202,7 +258,9 @@ def exercise(browser, width, output):
             expect(summary).to_have_text(["❤️ 1", "😂 1"])
             anchor.press("ArrowDown")
             page.keyboard.press("Enter")
-        expect(summary).to_have_text("😂 1")
+        # Chat keeps both pills until the DELETE response arrives. Wait for the
+        # exact one-item list instead of resolving a strict single locator early.
+        expect(summary).to_have_text(["😂 1"])
         anchor.press("ArrowDown")
         page.keyboard.press("Enter")
         expect(summary).to_have_count(0)

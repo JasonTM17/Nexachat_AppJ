@@ -314,7 +314,7 @@ public final class ProfileFragment extends Fragment {
             syncingPrivacy = false;
         });
         settingsViewModel.getThemeMode().observe(getViewLifecycleOwner(), mode -> {
-            ThemeMode active = mode != null ? mode : ThemeMode.SYSTEM;
+            ThemeMode active = mode != null ? mode : ThemeMode.DEFAULT;
             binding.themeRow.setTrailingValue(ProfileThemeUiRules.resolveThemeRowTrailingValue(
                     active,
                     getString(R.string.theme_system),
@@ -807,7 +807,7 @@ public final class ProfileFragment extends Fragment {
     private void showThemeDialog() {
         ThemeMode[] modes = ThemeMode.values(); String[] labels = { getString(R.string.theme_system), getString(R.string.theme_light), getString(R.string.theme_dark) };
         ThemeMode current = settingsViewModel.getThemeMode().getValue();
-        int selected = current != null ? current.ordinal() : ThemeMode.SYSTEM.ordinal();
+        int selected = current != null ? current.ordinal() : ThemeMode.DEFAULT.ordinal();
         dialogTracker.track(new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.settings_theme_title).setSingleChoiceItems(labels, selected, (dialog, which) -> { settingsViewModel.setThemeMode(modes[which]); dialog.dismiss(); }).setNegativeButton(R.string.action_cancel, null).show());
     }
 

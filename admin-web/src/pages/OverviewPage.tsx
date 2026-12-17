@@ -60,11 +60,14 @@ function Spark({ points, label }: { points: TrendPoint[]; label: string }) {
   return (
     <>
       <div className="chart-window">
-        <span style={{ fontWeight: 600 }}>{label}</span>
+        <h2>{label}</h2>
         <span>{windowLabel}</span>
       </div>
       <svg className="spark" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label}>
         <title>{`${label}: ${windowLabel}; ${minMaxLabel}`}</title>
+        {[pad, h / 2, h - pad].map((y) => (
+          <line key={y} x1={pad} x2={w - padR} y1={y} y2={y} strokeDasharray="4 4" />
+        ))}
         <polygon className="fill" points={area} />
         {points.length === 1 ? (
           <circle
@@ -228,12 +231,13 @@ export default function OverviewPage() {
         refreshing={refreshing}
         stale={stale}
       />
-      <div className="kpi-grid">
+      <div className="kpi-grid overview-metrics">
         {tiles.map((tile) => {
           const body = (
             <>
               <div className="label">
-                {t(tile.key)}{' '}
+                {t(tile.key)}
+                {tile.link && <span aria-hidden="true"> →</span>}
                 {tile.key === 'kpi.queue' && !k.queue.enabled && (
                   <Chip tone="medium">{t('kpi.queue.off')}</Chip>
                 )}
@@ -264,14 +268,16 @@ export default function OverviewPage() {
           );
         })}
       </div>
-      <div className="chart-row">
-        <div className="card">
-          <Spark label={t('chart.registrations')} points={regSeries} />
+      {data.series.length > 0 && (
+        <div className="chart-row">
+          <div className="card">
+            <Spark label={t('chart.registrations')} points={regSeries} />
+          </div>
+          <div className="card">
+            <Spark label={t('chart.messages')} points={msgSeries} />
+          </div>
         </div>
-        <div className="card">
-          <Spark label={t('chart.messages')} points={msgSeries} />
-        </div>
-      </div>
+      )}
     </>
   );
 }

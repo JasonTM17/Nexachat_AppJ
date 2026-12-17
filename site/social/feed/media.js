@@ -78,11 +78,13 @@ export function createFeedMedia({
   const visible = new Map();
   const observed = new Map();
   let activeVideo = null;
+  // Keep intent on the post wrapper when rotation or large type moves it
+  // outside the preload margin and the decoder node is later recreated.
   const manuallyPaused = new WeakSet();
 
   function suspendPlayback() {
     if (!activeVideo) return;
-    if (activeVideo.paused) manuallyPaused.add(activeVideo);
+    if (activeVideo.paused && activeVideo.parentElement) manuallyPaused.add(activeVideo.parentElement);
     activeVideo.pause();
     activeVideo = null;
   }
@@ -126,7 +128,7 @@ export function createFeedMedia({
     if (activeVideo === next) return;
     suspendPlayback();
     activeVideo = next;
-    if (next && !manuallyPaused.has(next)) {
+    if (next && !manuallyPaused.has(next.parentElement)) {
       next.muted = true;
       void next.play().catch(() => { /* Native controls remain available. */ });
     }
@@ -136,8 +138,8 @@ export function createFeedMedia({
     visible.delete(wrap);
     loadTokens.delete(wrap);
     const video = wrap.querySelector('video.post-video');
-    video?.pause();
-    if (video === activeVideo) activeVideo = null;
+    if (video && video === activeVideo) suspendPlayback();
+    else video?.pause();
     const id = canonicalVideoRequestPath(wrap.dataset.mediaUrl);
     if (id && ![...near].some(other => other.dataset.mediaUrl === wrap.dataset.mediaUrl)) videos.evict(id);
     wrap.dataset.videoLoading = '';
@@ -150,6 +152,7 @@ export function createFeedMedia({
     playback.unobserve(wrap);
     near.delete(wrap);
     releaseVideo(wrap);
+    manuallyPaused.delete(wrap);
   }
 
   function resetVideos() {
@@ -598,7 +601,7 @@ export function createFeedMedia({
     addVideoBackdrop(video);
     video.addEventListener('play', () => {
       if (!playback || !video.isConnected || video.paused) return;
-      manuallyPaused.delete(video);
+      manuallyPaused.delete(container);
       if (activeVideo !== video) suspendPlayback();
       activeVideo = video;
     });

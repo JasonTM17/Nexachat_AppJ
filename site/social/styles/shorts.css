@@ -34,6 +34,7 @@
 .shorts-viewer {
   display: grid;
   grid-template-areas: "toolbar" "stage" "meta" "actions";
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 12px;
   background: #111015;
@@ -42,6 +43,10 @@
 
 .shorts-toolbar {
   grid-area: toolbar;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 6;
+  background: #111015;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -230,7 +235,7 @@
   align-content: start;
   gap: 8px;
   min-block-size: 0;
-  max-block-size: clamp(3rem, calc(25dvh - 6rem), 7.5rem);
+  max-block-size: none;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -364,8 +369,6 @@
 
 .shorts-actions {
   grid-area: actions;
-  position: sticky;
-  inset-block-end: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -411,7 +414,7 @@
 
 .shorts-post-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(4.2rem, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -487,10 +490,36 @@
   background: rgb(166 96 152 / 65%);
 }
 
-/* Keep short or narrow landscape windows in the scrollable single-column viewer. */
+/* In the non-overlay layout keep all five actions clear of the timeline,
+   even when enlarged type leaves too little room for a row of labels. */
+@media (orientation: portrait), (width < 48rem), (height < 30rem) {
+  .shorts-actions .shorts-rail-btn {
+    min-inline-size: 0;
+    min-block-size: 44px;
+    padding: 4px;
+  }
+  .shorts-actions .shorts-btn-label { display: none; }
+  .shorts-actions .shorts-step { inline-size: 44px; min-block-size: 44px; }
+}
+
+@media (max-width: 410px) {
+  .shorts-swipe-hint:not([hidden]) { display: none; }
+  .shorts-actions { grid-template-columns: minmax(0, 1fr); }
+  .shorts-actions .shorts-navigation {
+    grid-column: 1;
+    grid-row: 2;
+    flex-direction: row;
+    justify-self: center;
+    padding: 0;
+    border: none;
+  }
+  .shorts-post-actions { gap: 5px; }
+}
+
+/* Full-size desktop viewer. */
 @media (min-width: 48rem) and (min-height: 30rem) and (orientation: landscape) {
   .shorts-dialog {
-    --viewer-stage: clamp(220px, calc(100dvh - 7rem), 52rem);
+    --viewer-stage: clamp(220px, calc(100dvh - 7rem - 2px), 52rem);
     inline-size: min(100% - 2 * var(--viewer-padding), calc(var(--viewer-stage) * 9 / 16 + 7.25rem));
     background: #111015;
     transition: inline-size 180ms ease;
@@ -737,6 +766,28 @@
   .shorts-toolbar .shorts-close-btn { inline-size: 40px; min-block-size: 40px; padding: 0; }
 }
 
+/* Short windows keep the video and controls side by side. */
+@media (orientation: landscape) and (min-width: 600px) and (height < 30rem) {
+  .shorts-dialog { inline-size: min(100% - 16px, 55rem); }
+  .shorts-viewer {
+    grid-template-areas: "toolbar toolbar" "stage meta" "stage actions";
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr);
+    grid-template-rows: auto 1fr auto;
+    min-block-size: calc(100dvh - 20px);
+  }
+  .shorts-stage { block-size: auto; min-block-size: 140px; }
+  .shorts-swipe-hint:not([hidden]) { display: none; }
+  .shorts-details { max-block-size: 45dvh; }
+}
+
+@media (orientation: landscape) and (min-width: 48rem) and (min-height: 30rem) and (max-height: 42rem) {
+  .shorts-dialog:not([data-comments-open="true"]) .shorts-actions,
+  .shorts-post-actions { gap: 5px; }
+  .shorts-dialog:not([data-comments-open="true"]) .shorts-actions .shorts-btn-label {
+    display: none;
+  }
+}
+
 @supports (container-type: size) {
   @media (max-width: 560px) and (min-height: 544px) and (orientation: portrait) {
     .shorts-dialog {
@@ -802,10 +853,12 @@
 
     .shorts-toolbar {
       grid-area: stage;
+      background: transparent;
       grid-row: 1 / -1;
       align-self: stretch;
       align-items: flex-start;
       position: relative;
+      inset-block-start: auto;
       z-index: 4;
       pointer-events: none;
       padding: calc(12px + var(--viewer-safe-top))
@@ -1006,6 +1059,7 @@
     #shorts-share:hover:not(:disabled) { background: transparent; }
 
     .shorts-actions .shorts-btn-label {
+      display: block;
       font-size: 0.7rem;
       font-weight: 600;
       line-height: 1.15;

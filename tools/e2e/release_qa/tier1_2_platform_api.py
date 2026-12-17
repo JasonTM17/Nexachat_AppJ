@@ -2960,7 +2960,9 @@ def _t1_f15_04_note_monogram_svg_across_surfaces(ctx: ReleaseQaContext) -> None:
         REPO_ROOT / "site" / "index.html",
         REPO_ROOT / "site" / "social" / "index.html",
         REPO_ROOT / "site" / "join" / "index.html",
-        REPO_ROOT / "admin-web" / "src" / "pages" / "LoginPage.tsx",
+        REPO_ROOT / "site" / "favicon.svg",
+        REPO_ROOT / "admin-web" / "src" / "components" / "AdminBrand.tsx",
+        REPO_ROOT / "android" / "app" / "src" / "main" / "res" / "drawable" / "ic_launcher_foreground.xml",
     ):
         txt = fpath.read_text(encoding="utf-8")
         check(note_path in txt, f"Note SVG monogram path missing in {fpath}")

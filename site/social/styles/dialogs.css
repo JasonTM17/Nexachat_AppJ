@@ -1,15 +1,39 @@
 /* ---------- Account & App Linking Dialog ---------- */
 
+html:has(#account-dialog[open]) {
+  overflow: hidden;
+}
+
 .report-dialog.account-dialog {
   width: min(620px, calc(100% - 24px));
-  max-block-size: calc(100dvh - 24px);
+  max-block-size: calc(100dvh - 32px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--hairline) 65%, transparent);
+  border-radius: var(--card-radius);
+  background: var(--canvas);
+  box-shadow: 0 16px 56px rgb(0 0 0 / 22%);
+  outline-offset: -3px;
+}
+
+.account-dialog::-webkit-scrollbar { width: 12px; }
+.account-dialog::-webkit-scrollbar-track { margin-block: 14px; }
+.account-dialog::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--muted) 52%, transparent);
+  border: 3px solid transparent;
+}
+.account-dialog::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
 }
 
 .account-dialog .account-dialog-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding: clamp(16px, 3vw, 24px);
-  background: var(--canvas);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .account-dialog-head {
@@ -21,6 +45,7 @@
 
 .account-dialog-head .button-secondary {
   margin-top: 0;
+  border-radius: 999px;
 }
 
 .account-dialog-sub {
@@ -49,8 +74,8 @@
 
 .identity-list, .account-profile-form {
   border-radius: var(--card-radius);
+  border: 1px solid color-mix(in srgb, var(--hairline) 62%, transparent);
   background: var(--surface);
-  box-shadow: var(--card-shadow);
 }
 
 .identity-list { display: grid; grid-template-columns: minmax(0, 1fr); }

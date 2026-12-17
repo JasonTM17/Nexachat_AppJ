@@ -322,7 +322,7 @@ export default function UsersPage() {
         />
       ) : (
         <>
-          <div className="table-wrap" aria-busy={refreshing || undefined}>
+          <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
             <table>
               <thead>
                 <tr>
@@ -348,9 +348,11 @@ export default function UsersPage() {
                       openDetail(u.id);
                     }}
                   >
-                    <td>
-                      <div>{u.displayName ?? '—'}</div>
-                      <div className="muted mono">{u.phone ?? '—'}</div>
+                    <td data-label={t('users.col.user')}>
+                      <div>
+                        <div>{u.displayName ?? '—'}</div>
+                        <div className="muted mono">{u.phone ?? '—'}</div>
+                      </div>
                       {detailBusy === u.id && (
                         <div className="muted meta-copy">
                           {t('common.loading')}
@@ -362,10 +364,10 @@ export default function UsersPage() {
                         </div>
                       )}
                     </td>
-                    <td className="col-lo">
+                    <td data-label={t('users.col.role')}>
                       <Chip>{labelFromMap(ROLE_KEYS, u.role, t)}</Chip>
                     </td>
-                    <td>
+                    <td data-label={t('users.col.status')}>
                       <Chip
                         tone={
                           u.suspendedAt ? 'high' : u.deletedAt ? 'low' : 'success'
@@ -374,8 +376,8 @@ export default function UsersPage() {
                         {t(statusOf(u))}
                       </Chip>
                     </td>
-                    <td className="col-lo">{fmtTime(u.createdAt)}</td>
-                    <td className="col-lo">{fmtTime(u.lastSeenAt)}</td>
+                    <td data-label={t('users.col.joined')}>{fmtTime(u.createdAt)}</td>
+                    <td data-label={t('users.col.lastSeen')}>{fmtTime(u.lastSeenAt)}</td>
                   </tr>
                 ))}
               </tbody>

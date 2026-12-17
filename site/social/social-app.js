@@ -1,4 +1,4 @@
-import { bindReactionTray, dismissReactions } from './reaction-tray.js';
+import { bindReactionTray, dismissReactions, reactionName } from './reaction-tray.js';
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
 import { initHome } from './home.js';
 import { initSocialNotes } from './social-notes.js';
@@ -1577,19 +1577,24 @@ function createPostCard(post) {
   const commentsRegion = comments.createRegion(post);
 
   article.append(header, bodyWrap, imageWrap, videoWrap, actions, cardStatus, commentsRegion);
-  const like = actionButton('');
+  const like = actionButton('', 'post-like');
   like.dataset.action = 'like';
-  const thumb = createSvgIcon('M7 10H3v11h4zm0 0 5-8c2 0 3 1.5 2.5 4L14 9h5a2 2 0 0 1 2 2.5l-1.8 7.8A2.2 2.2 0 0 1 17 21H7Z');
-  if (thumb) like.append(thumb);
-  like.append(el('span', 'action-pill-label', t('like')));
+  const canReact = () => account && activeWorkspaceView === 'feed'
+    && !reactions.writes.has(article._post.id) && !openMoreMenus.size && !editingPosts.has(article._post.id);
+  function react(emoji, origin) {
+    void reactions.toggle(article._post, emoji);
+    // The first summary can push a tapped action underneath the floating navigation.
+    if (origin === like) like.scrollIntoView?.({ block: 'nearest' });
+  }
+  like.addEventListener('click', () => {
+    if (canReact()) react(like.dataset.emoji, like);
+  });
   article._like = like;
   article._picker = bindReactionTray({
-    quickLike: like,
-    doc: env.document, anchor: article, host: article, language: () => lang,
-    enabled: () => account && activeWorkspaceView === 'feed'
-      && !reactions.writes.has(article._post.id) && !openMoreMenus.size && !editingPosts.has(article._post.id),
+    doc: env.document, anchor: article, host: article, language: () => lang, trigger: like,
+    enabled: canReact,
     reactions: () => article._post.reactions || [],
-    choose: (emoji) => void reactions.toggle(article._post, emoji),
+    choose: (emoji, active, origin) => react(emoji, origin),
   });
   syncPostCard(article, post);
   return article;
@@ -1619,6 +1624,26 @@ function syncVideoCaption(wrap, body, post) {
     }).observe(body);
   }
   toggle.textContent = t(body.dataset.collapsed === 'true' ? 'moreCaption' : 'lessCaption');
+}
+
+function syncLike(button, post) {
+  const mine = post.reactions?.find(r => r.mine);
+  const emoji = mine?.emoji || '👍';
+  const label = emoji === '👍' ? t(mine ? 'liked' : 'like') : reactionName(emoji, lang);
+  const pressed = String(Boolean(mine));
+  if (button.dataset.emoji === emoji && button.getAttribute('aria-label') === label
+      && button.getAttribute('aria-pressed') === pressed) return;
+  button.dataset.emoji = emoji;
+  button.setAttribute('aria-pressed', pressed);
+  button.setAttribute('aria-label', label);
+  const icon = emoji === '👍' ? createSvgIcon(
+    'M7 10H3v11h4zm0 0 5-8c2 0 3 1.5 2.5 4L14 9h5a2 2 0 0 1 2 2.5l-1.8 7.8A2.2 2.2 0 0 1 17 21H7Z') : el('span', 'post-like-emoji', emoji);
+  button.replaceChildren();
+  if (icon) {
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon);
+  }
+  if (label !== emoji) button.append(el('span', 'action-pill-label', label));
 }
 
 function syncPostCard(article, post) {
@@ -1799,6 +1824,8 @@ function syncPostActions(actions, article, post) {
     }
   }
 
+  article._like.disabled = editingPosts.has(post.id);
+  syncLike(article._like, post);
   const commentText = comments.label(post);
   const commentLblSpan = commentBtn.querySelector?.('.action-pill-label');
   if (commentLblSpan) commentLblSpan.textContent = commentText;
@@ -1836,10 +1863,6 @@ function syncPostActions(actions, article, post) {
     reportBtn.textContent = t('report');
   }
 
-  const liked = Boolean(post.reactions?.some(item => item.mine && item.emoji === '👍'));
-  article._like.disabled = editingPosts.has(post.id);
-  article._like.setAttribute('aria-pressed', String(liked));
-  article._like.querySelector('.action-pill-label').textContent = t(liked ? 'liked' : 'like');
   reactions.syncPills(reactionBar, article, post);
 
 }

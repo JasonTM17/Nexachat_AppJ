@@ -129,7 +129,7 @@ def exercise(context, width):
     expect(page.locator("#home-retry")).to_be_visible()
     waiting = []
     context.route("**/chat/friends/active", lambda route: waiting.append(route))
-    for mode in ("error", "online", "unchanged", "empty", "recover"):
+    for mode in ("error", "online", "unchanged", "empty", "offline", "recover"):
         other.bring_to_front()
         expect_hidden(page)
         assert page.locator("#notes-list button").count() == 0
@@ -145,10 +145,19 @@ def exercise(context, width):
             pending.fulfill(status=503, json={})
             expect(page.locator("#home-retry")).to_be_visible()
         else:
-            online = [] if mode == "empty" else PEERS
-            pending.fulfill(json={"online": online, "incomingCount": 2})
+            online = [] if mode in ("empty", "offline") else PEERS
+            snapshot = {"online": online, "incomingCount": 2}
+            if mode == "offline":
+                snapshot["offline"] = PEERS
+            if mode == "recover":
+                snapshot["offline"] = None
+            pending.fulfill(json=snapshot)
             expect(page.locator("#home-count")).to_have_text(str(len(online)))
-            expect(page.locator(".home-person")).to_have_count(len(online))
+            expect(page.locator("#home-people .home-person")).to_have_count(len(online))
+            expect(page.locator("#home-offline-people .home-person")).to_have_count(len(snapshot.get("offline") or []))
+            if mode != "offline":
+                expect(page.locator("#home-offline-count")).to_be_hidden()
+                expect(page.locator("#home-offline-status")).to_be_visible()
         page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         start, frames = page.evaluate("[feedStart, feedFrames]")
         assert all(rect == start for rect in frames), (mode, start, frames[:3], frames[-3:])

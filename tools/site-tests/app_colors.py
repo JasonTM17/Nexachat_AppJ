@@ -5,6 +5,22 @@ from playwright.sync_api import expect, sync_playwright
 from chat_continuity import prepare_chat, ORIGIN
 
 
+def expect_white_background(locator, pseudo=None):
+    # Relative CSS colors can serialize as color(srgb 1 1 1) instead of rgb().
+    expect(locator).to_be_visible()
+    color, rgba = locator.evaluate("""(element, pseudo) => {
+        const style = getComputedStyle(element, pseudo);
+        if (pseudo && style.content === 'none') throw Error('Missing ' + pseudo);
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = style.backgroundColor;
+        ctx.fillRect(0, 0, 1, 1);
+        return [style.backgroundColor, Array.from(ctx.getImageData(0, 0, 1, 1).data)];
+    }""", pseudo)
+    assert rgba == [255, 255, 255, 255], (locator, pseudo, color, rgba)
+
+
 def check_default_pages(context):
     page = context.new_page()
     for mode in ("light", "dark"):
@@ -30,7 +46,14 @@ def run(browser, width, output):
     page = context.new_page()
     errors, _, _, _ = prepare_chat(context, page)
     if width <= 860:
+        for selector in ("body", ".chat-thread-header", "#chat-messages-stage"):
+            expect_white_background(page.locator(selector))
+        if output:
+            page.screenshot(path=output / f"white-chat-{width}.png")
         page.locator("#chat-back-btn").click()
+        expect_white_background(page.locator(".social-header"), "::before")
+        if output:
+            page.screenshot(path=output / f"white-inbox-{width}.png")
     page.locator("#settings-trigger").click()
     root = page.locator("html")
     colors = page.locator("#app-colors input")
@@ -39,7 +62,7 @@ def run(browser, width, output):
     expect(page.locator('[data-swatch="plum"] input')).to_be_checked()
     assert page.evaluate("localStorage.getItem('nexa.appColor')") is None
     expect(page.locator('meta[name="theme-color"]')).to_have_attribute("content", "#733f68")
-    expect(root).to_have_css("background-color", "rgb(252, 248, 252)")
+    expect(root).to_have_css("background-color", "rgb(255, 255, 255)" if width <= 860 else "rgb(252, 248, 252)")
     modes = set()
     for mode in ("light", "dark"):
         expect(root).to_have_attribute("data-theme", mode)

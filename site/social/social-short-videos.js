@@ -941,6 +941,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     clear(true);
   });
   dialog.addEventListener('keydown', (event) => {
+    // After repeated Escape presses the browser may deliver a non-cancelable
+    // dialog cancel. Handle the nested sheet first and leave Back to cancel.
+    if (event.key === 'Escape' && !event.isComposing && (commentsOpen || event.repeat)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (commentsOpen) closeCommentsDrawer();
+      return;
+    }
     const inCommentsOrInput = Boolean(
       event.target?.closest?.('input, textarea, select, [contenteditable], #shorts-comments-drawer')
       || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName)

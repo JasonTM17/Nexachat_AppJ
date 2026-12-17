@@ -2,13 +2,19 @@ const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const labels = {
   vi: {
     title: 'Chọn cảm xúc', add: 'Thả cảm xúc', remove: 'Bỏ cảm xúc',
+    names: ['Thích', 'Yêu thích', 'Cười', 'Ngạc nhiên', 'Buồn', 'Cảm ơn'],
     hint: 'Di chuột, nhấn giữ hoặc nhấn phím mũi tên xuống để chọn cảm xúc.',
   },
   en: {
     title: 'Choose a reaction', add: 'React with', remove: 'Remove reaction',
+    names: ['Like', 'Love', 'Laugh', 'Surprised', 'Sad', 'Thanks'],
     hint: 'Hover, hold or press Down Arrow to choose a reaction.',
   },
 };
+
+export function reactionName(emoji, language) {
+  return (labels[language] || labels.vi).names[EMOJIS.indexOf(emoji)] || emoji;
+}
 
 // A single transient picker per document, including a pending hover/hold.
 // Dismissal listeners are shared, not installed for each message in a thread.
@@ -44,7 +50,7 @@ export function dismissReactions(doc, container) {
 
 // The popup is absolutely positioned in its host, so showing it never
 // changes scroll height or replaces a playing video, draft or message row.
-function position(tray, anchor, host, pane, point) {
+function position(tray, anchor, host, pane, point, alignStart) {
   if (!anchor.getBoundingClientRect) return;
   const doc = anchor.ownerDocument;
   const frame = pane?.getBoundingClientRect();
@@ -57,7 +63,7 @@ function position(tray, anchor, host, pane, point) {
   const origin = host.getBoundingClientRect();
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   tray.style.maxWidth = Math.max(0, right - left) + 'px';
-  const x = point?.clientX ?? (rect.left + rect.right) / 2;
+  const x = alignStart ? rect.left + tray.offsetWidth / 2 : point?.clientX ?? (rect.left + rect.right) / 2;
   const y = clamp(point?.clientY ?? (rect.top + rect.bottom) / 2, top, bottom);
   // Keep the message's more-actions trigger usable even on a narrow screen.
   const outside = pane && host !== pane &&
@@ -75,7 +81,7 @@ export function bindReactionTray({ quickLike, ...options }) {
   if (!quickLike) return main;
   // The button and content share one document picker. A hold consumes the
   // synthetic click, while a short tap uses the same write as the thumbs-up.
-  const quick = bindAnchor({ ...options, anchor: quickLike, isButton: true });
+  const quick = bindAnchor({ ...options, anchor: quickLike, trigger: quickLike });
   quickLike.addEventListener('click', () => {
     if (quickLike.disabled || (options.enabled && !options.enabled())) return;
     quick.close();
@@ -88,7 +94,7 @@ export function bindReactionTray({ quickLike, ...options }) {
 }
 
 function bindAnchor({
-  doc, anchor, host, pane, language, reactions, choose, enabled = () => true, onOpen, isButton,
+  doc, anchor, host, pane, language, reactions, choose, enabled = () => true, onOpen, trigger,
 }) {
   const session = sessionFor(doc);
   let timer;
@@ -96,6 +102,8 @@ function bindAnchor({
   let press;
   let target;
   let suppressClick = false;
+  let origin = anchor;
+  let restoring = false;
   const words = () => labels[language()] || labels.vi;
   const owns = (node) => Boolean(tray && (node === tray || tray.contains?.(node)));
   const viewport = pane || doc.scrollingElement;
@@ -107,9 +115,12 @@ function bindAnchor({
   const hint = anchor.getAttribute('aria-description');
   function describe() {
     anchor.setAttribute('aria-description', [hint, words().hint].filter(Boolean).join('. '));
+    trigger?.setAttribute('aria-description', words().hint);
   }
   anchor.tabIndex = 0;
   anchor.setAttribute('aria-keyshortcuts', 'ArrowDown');
+  trigger?.setAttribute('aria-keyshortcuts', 'ArrowDown');
+  trigger?.setAttribute('aria-expanded', 'false');
   describe();
 
   function highlight(option) {
@@ -126,7 +137,12 @@ function bindAnchor({
     const refocus = restore && owns(doc.activeElement);
     tray?.remove();
     tray = null;
-    if (refocus) anchor.focus({ preventScroll: true });
+    trigger?.setAttribute('aria-expanded', 'false');
+    if (refocus) {
+      restoring = true;
+      origin.focus({ preventScroll: true });
+      restoring = false;
+    }
   }
   function schedule(callback, delay) {
     if (session.current !== picker) session.current?.close();
@@ -141,7 +157,8 @@ function bindAnchor({
     if (!tray) close();
     else if (!owns(doc.activeElement)) schedule(close, 240);
   }
-  function open(point) {
+  const fromTrigger = event => trigger && (event?.target === trigger || trigger.contains?.(event?.target));
+  function open(point, source = fromTrigger(point) ? trigger : anchor) {
     if (!enabled() || anchor.isConnected === false || doc.getSelection?.()?.toString()
         || (anchor.getClientRects && !anchor.getClientRects().length)) {
       close();
@@ -152,6 +169,8 @@ function bindAnchor({
     scrollTop = viewport?.scrollTop;
     clearTimeout(timer);
     onOpen?.();
+    origin = source;
+    trigger?.setAttribute('aria-expanded', 'true');
     const mine = new Set(reactions().filter(r => r?.mine || r?.byMe).map(r => r.emoji));
     if (!tray) {
       tray = doc.createElement('div');
@@ -169,11 +188,13 @@ function bindAnchor({
         button.dataset.emoji = emoji;
         button.textContent = emoji;
         button.setAttribute('aria-pressed', String(active));
-        button.setAttribute('aria-label', (active ? words().remove : words().add) + ' ' + emoji);
+        const name = reactionName(emoji, language());
+        if (trigger) button.dataset.label = name;
+        button.setAttribute('aria-label', (active ? words().remove : words().add) + ' ' + (trigger ? name : emoji));
         button.addEventListener('click', () => {
           if (tray !== openedTray || !enabled()) return;
           close(true);
-          choose(emoji, active);
+          choose(emoji, active, origin);
         });
         tray.append(button);
       }
@@ -195,8 +216,8 @@ function bindAnchor({
         }
       });
       host.append(tray);
-      position(tray, anchor, host, pane, point);
     }
+    position(tray, origin, host, pane, origin === trigger ? null : point, origin === trigger);
     if (!point) {
       const buttons = Array.from(tray.children);
       (buttons.find(b => mine.has(b.dataset.emoji)) || buttons[0]).focus({ preventScroll: true });
@@ -204,7 +225,7 @@ function bindAnchor({
   }
 
   function ignored(event) {
-    if (isButton) return false;
+    if (fromTrigger(event)) return false;
     const control = event.target?.closest?.('.reaction-picker-tray, .post-header, .post-actions, .comments-region, .inline-edit-form, a, input, textarea, audio, video[controls], #shorts-progress-bar, button');
     // Native video controls report the video as their target. Leave the
     // bottom strip to playback and seeking; ordinary taps stay native too.
@@ -214,12 +235,18 @@ function bindAnchor({
     return control && !control.classList.contains('post-image-trigger')
       && !control.classList.contains('chat-image-trigger');
   }
+  trigger?.addEventListener('focus', () => {
+    if (!restoring && trigger.matches?.(':focus-visible')) open({}, trigger);
+  });
+  trigger?.addEventListener('blur', event => {
+    if (origin === trigger && event.relatedTarget && !owns(event.relatedTarget)) close();
+  });
   anchor.addEventListener('keydown', event => {
-    if (event.target && event.target !== anchor) return;
+    if (event.target && event.target !== anchor && event.target !== trigger) return;
     if (event.key !== 'ArrowDown' || event.repeat || !enabled()) return;
     event.preventDefault();
     event.stopPropagation?.();
-    open();
+    open(null, fromTrigger(event) ? trigger : anchor);
   });
   anchor.addEventListener('pointerleave', leave);
   anchor.addEventListener('pointerdown', event => {
@@ -230,7 +257,7 @@ function bindAnchor({
     press = { id: event.pointerId, x: event.clientX, y: event.clientY };
     schedule(() => {
       // A blocked picker (e.g. text selection) must never turn a hold into a tap.
-      if (isButton && press) suppressClick = true;
+      if (fromTrigger(event) && press) suppressClick = true;
       open(event);
       if (press && tray) {
         press.held = true;
@@ -248,6 +275,7 @@ function bindAnchor({
       if (owns(event.target)) return;
       if (ignored(event)) return leave(event);
       clearTimeout(timer);
+      if (tray && fromTrigger(event) && origin !== trigger) open(event);
       if (!tray && !session.current?.owns(doc.activeElement)) {
         // Crossing a neighbouring bubble on the way to the picker must not
         // dismiss it. Wait until the pointer rests before changing hosts.

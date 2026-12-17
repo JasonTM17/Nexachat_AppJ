@@ -11,12 +11,14 @@ import org.junit.Test;
 
 /** Layout and binding guards. Real touch and reuse paths are exercised in FeedPostActionsInstrumentedTest. */
 public final class ContextualReactionContractTest {
-    @Test public void postsHaveNoPermanentLikeControlAndKeepThePeopleList() throws IOException {
+    @Test public void postsExposeQuickLikeBeforeCommentsAndKeepThePeopleList() throws IOException {
         String layout = read(Path.of("src/main/res/layout/item_feed_post.xml"));
         assertFalse(layout.contains("@+id/postReact\""));
-        assertTrue(layout.contains("postComments,postShare"));
+        assertTrue(layout.contains("postLike,postComments,postShare"));
         String posts = source("feed/PostAdapter");
         assertTrue(posts.contains("ReactionPicker.bind(holder.itemView"));
+        assertTrue(posts.contains("picker.bindLongPress(holder.like)"));
+        assertTrue(posts.contains("bindLike(holder.like, post)"));
         assertTrue(posts.contains("listener.onReactionPeople(post, reaction.emoji())"));
         assertTrue(posts.contains("holder.reactionStrip.setVisibility(View.GONE)"));
         assertTrue(source("feed/PostMediaPagerAdapter").contains("picker.bindMedia("));

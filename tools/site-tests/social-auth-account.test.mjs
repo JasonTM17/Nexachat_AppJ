@@ -1516,6 +1516,8 @@ test('UX-12: clear resets profileSaving so signing back in does not stick profil
   h.doc.getElementById('session-user-pill').click();
   await flush();
   h.doc.getElementById('account-profile-name').value = 'Minh Anh 2';
+  h.doc.getElementById('account-profile-bio').value = 'Private draft';
+  h.doc.getElementById('account-profile-bio').dispatchEvent({ type: 'input' });
   h.doc.getElementById('account-profile-form').dispatchEvent({ type: 'submit', preventDefault() {} });
   assert.equal(h.doc.getElementById('account-profile-save').disabled, true);
 
@@ -1529,6 +1531,8 @@ test('UX-12: clear resets profileSaving so signing back in does not stick profil
   h.doc.getElementById('session-user-pill').click();
   await flush();
   assert.equal(h.doc.getElementById('account-profile-save').disabled, false);
+  assert.equal(h.doc.getElementById('account-profile-name').value, 'Minh Anh');
+  assert.equal(h.doc.getElementById('account-profile-bio').value, '');
 
   releaseProfile?.();
   await flush();

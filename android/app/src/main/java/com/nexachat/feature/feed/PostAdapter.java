@@ -1,6 +1,7 @@
 package com.nexachat.feature.feed;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
 import android.text.format.DateUtils;
@@ -35,6 +36,7 @@ import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.ui.ReactionPicker;
+import com.nexachat.core.ui.ReactionSet;
 import com.nexachat.core.ui.components.AvatarView;
 import java.util.HashMap;
 import java.util.List;
@@ -142,6 +144,8 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                 emoji -> listener.onReactionTap(post, emoji), null);
         picker.offerRemoval(FeedRules.removalOnlyEmoji(post.reactions()));
         picker.bindLongPress(holder.authorHeader);
+        picker.bindLongPress(holder.like);
+        bindLike(holder.like, post);
         bindImages(holder, post, picker);
         bindVideo(videoController, holder, post);
         if (holder.videoContainer.getVisibility() == View.VISIBLE) {
@@ -180,6 +184,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
         ReactionPicker.clear(holder.itemView);
+        holder.like.setOnClickListener(null);
         // No Glide.clear() here: clearing on recycle cancels nothing that the next
         // bind does not replace, and it dropped the memory-cached bitmap so a scroll
         // back re-decoded the same image. bindImage() rebinds or hides the target on
@@ -355,6 +360,34 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                 holder.videoRetry);
     }
 
+    private void bindLike(@NonNull MaterialButton button, @NonNull FeedRepository.Post post) {
+        Context context = button.getContext();
+        String mine = null;
+        for (FeedRepository.Reaction reaction : post.reactions()) {
+            if (reaction.mine()) {
+                mine = reaction.emoji();
+                break;
+            }
+        }
+        // A short tap removes the current choice, including a legacy emoji.
+        String emoji = mine == null ? "👍" : mine;
+        int index = ReactionSet.indexOf(emoji);
+        String label = index < 0 ? emoji : context.getString(ReactionSet.label(index));
+        boolean thumb = "👍".equals(emoji);
+        button.setSelected(mine != null);
+        int thumbIcon = mine == null ? R.drawable.ic_thumb_up_outline : R.drawable.ic_feed_liked;
+        button.setIconResource(thumb ? thumbIcon : 0);
+        button.setText(thumb || index < 0 ? label : context.getString(R.string.feed_reaction_action, emoji, label));
+        button.setContentDescription(mine == null ? label : context.getString(R.string.feed_remove_reaction, label));
+        int textAttr = mine == null ? com.google.android.material.R.attr.colorOnSurfaceVariant
+                : androidx.appcompat.R.attr.colorPrimary;
+        int color = mine != null && thumb ? ContextCompat.getColor(context, R.color.accent_blue_primary)
+                : MaterialColors.getColor(button, textAttr);
+        button.setIconTint(ColorStateList.valueOf(color));
+        button.setTextColor(color);
+        button.setOnClickListener(ignored -> listener.onReactionTap(post, emoji));
+    }
+
     private void bindReactions(@NonNull Holder holder, @NonNull FeedRepository.Post post) {
         holder.reactions.removeAllViews();
         List<FeedRepository.Reaction> reactions = post.reactions();
@@ -445,6 +478,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final MaterialButton videoRetry;
         final View reactionStrip;
         final LinearLayout reactions;
+        final MaterialButton like;
         final MaterialButton comments;
         final MaterialButton share;
         final ImageButton quickEdit;
@@ -474,6 +508,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             videoRetry = itemView.findViewById(R.id.postVideoRetry);
             reactionStrip = itemView.findViewById(R.id.postReactionStrip);
             reactions = itemView.findViewById(R.id.postReactions);
+            like = itemView.findViewById(R.id.postLike);
             comments = itemView.findViewById(R.id.postComments);
             share = itemView.findViewById(R.id.postShare);
             quickEdit = itemView.findViewById(R.id.postQuickEdit);

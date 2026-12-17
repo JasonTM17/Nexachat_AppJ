@@ -842,6 +842,9 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   const like = card1.querySelector('[data-action="like"]');
   assert.equal(like.getAttribute('aria-pressed'), 'false');
   assert.equal(like.querySelector('.action-pill-label').textContent, 'Like');
+  assert.equal(card1.querySelector('.post-actions-row').firstElementChild, like);
+  assert.equal(like.getAttribute('aria-label'), 'Like');
+  assert.equal(like.getAttribute('aria-keyshortcuts'), 'ArrowDown');
   assert.equal(card1.querySelector('.reaction-picker-tray'), null);
   assert.equal(card1.getAttribute('aria-keyshortcuts'), 'ArrowDown');
   assert.match(card1.getAttribute('aria-description'), /Hover/);
@@ -3279,6 +3282,7 @@ test('feed reaction picker uses the aligned Android/chat emoji set, renders remo
   const options = tray.querySelectorAll('.reaction-emoji-option');
   assert.deepEqual(options.map((option) => option.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
   assert.deepEqual(options.map((option) => option.textContent), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
+  assert.deepEqual(options.map((option) => option.dataset.label), ['Like', 'Love', 'Laugh', 'Surprised', 'Sad', 'Thanks']);
   assert.equal(card.querySelector('.reaction-emoji-option[data-emoji="🔥"]'), null);
   options[5].click();
   await flush();
@@ -3561,6 +3565,11 @@ test('feed reactions update optimistically with reaction-pill tones and rollback
 
   // Before the network resolves, the pill renders optimistically with Facebook-style tone.
   const lovePill = card.querySelector('.reaction-pill[data-emoji="❤️"]');
+  const like = card.querySelector('[data-action="like"]');
+  assert.equal(like.getAttribute('aria-label'), 'Yêu thích');
+  assert.equal(like.getAttribute('aria-pressed'), 'true');
+  like.click();
+  assert.equal(h.requests.filter(r => r.url.includes('/reactions/')).length, 1, 'pending reaction blocks quick tap');
   assert.ok(lovePill);
   assert.equal(lovePill.textContent, '❤️ 1');
   assert.equal(lovePill.classList.contains('active'), true);
@@ -3574,6 +3583,7 @@ test('feed reactions update optimistically with reaction-pill tones and rollback
   const switchTray = openReactions(card);
   switchTray.querySelector('.reaction-emoji-option[data-emoji="😂"]').click();
   const hahaPill = card.querySelector('.reaction-pill[data-emoji="😂"]');
+  assert.equal(like.getAttribute('aria-label'), 'Cười');
   assert.ok(hahaPill);
   assert.equal(hahaPill.textContent, '😂 1');
   assert.equal(hahaPill.dataset.reactionTone, 'haha');
@@ -3581,6 +3591,8 @@ test('feed reactions update optimistically with reaction-pill tones and rollback
   resolveReaction();
   await flush();
   const restoredLovePill = card.querySelector('.reaction-pill[data-emoji="❤️"]');
+  assert.equal(like.getAttribute('aria-label'), 'Yêu thích');
+  assert.equal(like.dataset.emoji, '❤️');
   assert.ok(restoredLovePill);
   assert.equal(restoredLovePill.textContent, '❤️ 1');
   assert.equal(restoredLovePill.dataset.reactionTone, 'love');

@@ -7,6 +7,35 @@ from playwright.sync_api import expect, sync_playwright
 from chat_continuity import ME, PEERS, STAMP, prepare_chat
 
 
+def check_rotation(page, output):
+    # Keep the active player open while the layout crosses viewer breakpoints.
+    initial = page.viewport_size
+    for width, height, scale in [(844, 390, 100), (768, 1024, 100), (390, 844, 200)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate("n => document.documentElement.style.fontSize = n + '%'", scale)
+        page.evaluate("document.fonts.ready")
+        controls = page.locator("#shorts-dialog")
+        expect(page.locator("#shorts-caption-toggle")).to_be_in_viewport(ratio=1)
+        blocked = controls.evaluate("""dialog => [...dialog.querySelectorAll(
+          '.shorts-actions button, #shorts-progress-bar, #shorts-close, #shorts-caption-toggle'
+        )].filter(button => {
+          const r = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+          return !button.contains(hit) || r.bottom > innerHeight + 1 || r.right > innerWidth + 1;
+        }).map(button => button.id)""")
+        assert not blocked, (width, height, scale, blocked)
+        if output:
+            page.screenshot(path=output / f"rotate-{width}-{scale}.png")
+        page.locator("#shorts-comments").click()
+        expect(page.locator("#shorts-comment-input")).to_be_in_viewport()
+        expect(page.locator("#shorts-close")).to_be_in_viewport()
+        page.keyboard.press("Escape")
+        expect(page.locator("#shorts-comments")).to_be_focused()
+        assert controls.evaluate("dialog => dialog.open && dialog.dataset.commentsOpen === 'false'")
+    page.evaluate("document.documentElement.style.fontSize = ''")
+    page.set_viewport_size(initial)
+
+
 def exercise(browser, width, output=None):
     mobile = width < 600
     context = browser.new_context(viewport={"width": width, "height": 610 if width == 320 else 800},
@@ -90,6 +119,14 @@ def exercise(browser, width, output=None):
     expect(page.locator("#shorts-comment-input")).to_be_in_viewport()
     page.locator("#shorts-comments-close").click()
     expect(page.locator("#shorts-comments")).to_be_focused()
+    if width == 390:
+        check_rotation(page, output)
+        # A deep scroll or resize can release the decoder while Shorts is open.
+        # Recreate it deterministically and verify the pause survives.
+        wraps.last.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+        expect(first).to_have_count(0)
+        wraps.first.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+        expect(first).to_be_visible()
     page.locator("#shorts-close").click()
     page.wait_for_function("!document.querySelector('#shorts-dialog').open")
     assert first.evaluate("el => el.paused"), "closing Shorts must preserve a deliberate pause"

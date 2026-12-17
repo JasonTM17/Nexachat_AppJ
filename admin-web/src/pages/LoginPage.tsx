@@ -3,6 +3,7 @@ import { useSession } from '../auth';
 import { useI18n } from '../i18n';
 import { SESSION_EXPIRED_KEY } from '../api';
 import { AdminPreferences } from '../components/AdminPreferences';
+import { AdminBrand } from '../components/AdminBrand';
 import { useApiErrorMessage } from '../components/ui';
 
 export default function LoginPage() {
@@ -45,25 +46,7 @@ export default function LoginPage() {
     <div className="login-page">
       <div className="login-stage">
         <div className="login-stage-header">
-          <div className="login-brand">
-            {/* Brand mark: same squircle-N geometry as the product favicon.
-                Decorative — the adjacent wordmark already names the product. */}
-            <svg
-              className="login-mark"
-              viewBox="0 0 32 32"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <rect width="32" height="32" rx="8" fill="#733F68" />
-              <g transform="translate(6.08 6.08) scale(0.184)">
-                <path
-                  fill="#FFFCFF"
-                  d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"
-                />
-              </g>
-            </svg>
-            <span className="login-wordmark">{t('app.name')}</span>
-          </div>
+          <AdminBrand />
           <AdminPreferences />
         </div>
         <div className="card login-card">
