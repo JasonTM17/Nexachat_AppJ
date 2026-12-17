@@ -53,6 +53,7 @@ public class CallService {
     private final UserBlockRepository blockRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TurnCredentialsProvider turnCredentialsProvider;
+    private final GroupCallLeaseService groupCallLeases;
     private final ReentrantReadWriteLock registryAccessLock = new ReentrantReadWriteLock(true);
     private final ThreadLocal<MutationScope> mutationScope = new ThreadLocal<>();
 
@@ -73,7 +74,7 @@ public class CallService {
         this(registry, recordRepository, conversationRepository, memberRepository,
                 rateLimitService, systemMessageWriter, userRepository, eventPublisher,
                 iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
-                TurnCredentials.DEFAULT_TTL_SECONDS, Clock.systemUTC(), blockRepository);
+                TurnCredentials.DEFAULT_TTL_SECONDS, Clock.systemUTC(), blockRepository, null);
     }
 
     @Autowired
@@ -92,12 +93,13 @@ public class CallService {
                        @Value("${nexachat.calls.turn-shared-secret:}") String turnSharedSecret,
                        @Value("${nexachat.calls.ice-ttl-seconds:3600}") long iceTtlSeconds,
                        ObjectProvider<Clock> clockProvider,
-                       UserBlockRepository blockRepository) {
+                       UserBlockRepository blockRepository,
+                       GroupCallLeaseService groupCallLeases) {
         this(registry, recordRepository, conversationRepository, memberRepository,
                 rateLimitService, systemMessageWriter, userRepository, eventPublisher,
                 iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
                 iceTtlSeconds, clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC(),
-                blockRepository);
+                blockRepository, groupCallLeases);
     }
 
     public CallService(CallRegistry registry,
@@ -115,7 +117,8 @@ public class CallService {
                        String turnSharedSecret,
                        long iceTtlSeconds,
                        Clock clock,
-                       UserBlockRepository blockRepository) {
+                       UserBlockRepository blockRepository,
+                       GroupCallLeaseService groupCallLeases) {
         this.registry = registry;
         this.recordRepository = recordRepository;
         this.conversationRepository = conversationRepository;
@@ -125,6 +128,7 @@ public class CallService {
         this.userRepository = userRepository;
         this.eventPublisher = eventPublisher;
         this.blockRepository = blockRepository;
+        this.groupCallLeases = groupCallLeases;
         this.turnCredentialsProvider = new TurnCredentialsProvider(
                 iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
                 iceTtlSeconds, clock);
@@ -166,6 +170,13 @@ public class CallService {
         if (blockRepository.existsByBlocker_IdAndBlocked_Id(calleeId, callerId)) {
             throw CallException.notMember();
         }
+        // B-01: a group-call seat and a direct call are mutually exclusive. The
+        // caller's own group lease is a typed conflict; a callee holding one is
+        // treated like any other busy callee below (CALL_BUSY, no ring).
+        if (hasActiveGroupCall(callerId)) {
+            throw CallException.invalidState();
+        }
+        boolean calleeBusyInGroupCall = hasActiveGroupCall(calleeId);
         consume(callerId, "invite", 20);
         if (registry.hasCall(signal.callId())
                 || registry.activeCallForUser(callerId)
@@ -175,7 +186,8 @@ public class CallService {
         }
         endStaleActiveCall(callerId, signal.callId());
         CallRegistry.Invitation invitation = registry.invite(signal.callId(), conversationId,
-                callerId, calleeId, CallMediaType.orAudio(signal.mediaType()), registry.now());
+                callerId, calleeId, CallMediaType.orAudio(signal.mediaType()), registry.now(),
+                calleeBusyInGroupCall);
         recordRollback(() -> registry.rollback(invitation));
         CallSession call = invitation.session();
         if (invitation.busy()) {
@@ -227,6 +239,11 @@ public class CallService {
                     });
             commitMutationBeforeThrow();
             throw CallException.notMember();
+        }
+        // A group-call seat acquired while the direct call was ringing makes the
+        // acceptance invalid; never let both calls become active for one user.
+        if (hasActiveGroupCall(current.callerId()) || hasActiveGroupCall(current.calleeId())) {
+            throw CallException.invalidState();
         }
         CallRegistry.Transition transition = registry.accept(
                 signal.callId(), conversationId, actorId, registry.now());
@@ -569,6 +586,11 @@ public class CallService {
                 capacity, Duration.ofMinutes(1)).allowed()) {
             throw CallException.rateLimited();
         }
+    }
+
+    /** True when the account holds an active group-call lease (B-01). */
+    private boolean hasActiveGroupCall(UUID userId) {
+        return groupCallLeases != null && groupCallLeases.hasActiveLease(userId);
     }
 
     private static void validateEnvelope(CallSignal signal) {

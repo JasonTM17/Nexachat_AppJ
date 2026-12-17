@@ -140,6 +140,8 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.activity.ActivityAndNotesMediaIT", "+84723"),
             Map.entry("com.nexachat.conversation.GroupMemberCapBoundaryIT", "+84894"),
             Map.entry("com.nexachat.translate.TranslateTxRollbackIT", "+84895"),
+            Map.entry("com.nexachat.call.CallGroupExclusionIT", "+84896"),
+            Map.entry("com.nexachat.conversation.GroupCallRateLimitIT", "+84897"),
             Map.entry("com.nexachat.auth.AdminConsoleCorsIT", "+84377"),
             // Brief 375 owns these two suites. AskApiIT inserts "+849" + 9 digits, and
             // SearchTrigramIndexIT keeps "+8493". Neither file is edited here, so every

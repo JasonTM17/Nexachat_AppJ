@@ -245,6 +245,15 @@ nexachat:
       typing-window-seconds: 10
       acks-per-window: 120
       ack-window-seconds: 10
+    group-call:
+      # Web clients poll every 1-2s per participant, so poll keeps headroom at 120/min.
+      # Signals are tens per call setup; the per-pair bucket stops one member flooding
+      # another participant's mailbox. 429 responses carry retryAfterSeconds/Retry-After.
+      join-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_JOIN_PER_MINUTE:10}
+      poll-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_POLL_PER_MINUTE:120}
+      signal-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PER_MINUTE:60}
+      signal-pair-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PAIR_PER_MINUTE:20}
+      leave-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_LEAVE_PER_MINUTE:60}
   calls:
     ring-timeout-ms: ${NEXACHAT_CALLS_RING_TIMEOUT_MS:45000}
     disconnect-grace-ms: ${NEXACHAT_CALLS_DISCONNECT_GRACE_MS:15000}

@@ -52,7 +52,8 @@ class CallServiceTurnExpiryTest {
                 "", "", "shared-turn-secret",
                 3600L,
                 clock,
-                mock(UserBlockRepository.class));
+                mock(UserBlockRepository.class),
+                mock(GroupCallLeaseService.class));
         CallRestController controller = new CallRestController(service);
 
         CallIceConfig t0Config = service.iceConfig();
