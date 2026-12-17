@@ -251,8 +251,13 @@ rename can leave the message revision unchanged.
   URL paths and queries, long digit strings, and token-like strings.
 - The prompt labels the conversation and question as untrusted data. The
   server limits which messages are supplied to the model and checks the
-  returned citations against that context. A model can still misinterpret
-  text within its supplied context.
+  returned citations against that context. `RagPromptInjectionGuard` blocks an
+  explicit override/extraction question before retrieval (`NOT_FOUND` with
+  `notFoundReason=PROMPT_INJECTION`, no provider call); malicious message
+  content stays as inert data because dropping it would corrupt answers about
+  that message. `RagOutputValidator` also rejects answers that echo the system
+  prompt, prompt-echo fragments or untrusted-data delimiters. A model can
+  still misinterpret text within its supplied context.
 - Cached answers store the question hash and vector, the answer payload and
   the cited message ids/hashes. A cache hit is available only to a requester
   with account-level AI consent and is replayed only when every cited message

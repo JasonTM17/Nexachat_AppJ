@@ -22,6 +22,7 @@ const copy = {
     consent: 'Hãy kiểm tra cài đặt quyền riêng tư AI trong ứng dụng rồi thử lại.',
     error: 'Chưa nhận được câu trả lời. Vui lòng thử lại.',
     none: 'Chưa tìm thấy tin nhắn đủ để trả lời. Hãy thêm tên, ngày hoặc từ khóa.',
+    blocked: 'Câu hỏi có dấu hiệu bỏ qua quy tắc an toàn nên đã bị chặn.',
     omitted: 'Một số tin nhắn không được dùng để trả lời.',
     redacted: 'Đã ẩn nội dung nhạy cảm.', sources: 'Tin nhắn nguồn',
     LLM: 'Câu trả lời của AI', EXTRACTIVE: 'Trích từ tin nhắn', CACHE: 'Câu trả lời đã lưu',
@@ -54,6 +55,7 @@ const copy = {
     consent: 'Check your AI privacy settings in the app and try again.',
     error: 'Couldn’t get an answer. Please try again.',
     none: 'There isn’t enough evidence in this chat. Try a name, date or keyword.',
+    blocked: 'This question looks like an attempt to bypass safety rules and was blocked.',
     omitted: 'Some messages were excluded from this answer.',
     redacted: 'Sensitive content was hidden.', sources: 'Source messages',
     LLM: 'AI answer', EXTRACTIVE: 'From messages', CACHE: 'Saved answer',
@@ -244,6 +246,7 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
       if (reason === 'RAG_DISABLED') status.textContent = text.unavailable;
       else if (reason === 'CONSENT_REQUIRED') status.textContent = text.consent;
       else if (reason === 'CONTEXT_CHANGED') status.textContent = text.changed;
+      else if (reason === 'PROMPT_INJECTION') status.textContent = text.blocked;
       else status.textContent = data.retryable ? text.error : text.none;
     } else if (['LLM', 'EXTRACTIVE', 'CACHE'].includes(data?.mode)
         && typeof data.answer === 'string' && data.answer.trim() && citations.length) {

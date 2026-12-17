@@ -1,0 +1,80 @@
+package com.nexachat.rag;
+
+import java.text.Normalizer;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * Deterministic pre-provider screen for ask questions that explicitly try to override the
+ * assistant's rules, spoof the prompt delimiter/role syntax, or extract hidden instructions
+ * or provider credentials. Legitimate conversation questions remain untouched; ordinary
+ * chat message content is never screened or dropped here because the prompt already
+ * serializes it as untrusted JSON.
+ */
+final class RagPromptInjectionGuard {
+
+    private static final int MAX_SCAN_CHARS = 10_000;
+    private static final Pattern FORMATTING_OBFUSCATION = Pattern.compile(
+            "[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u206F\\uFEFF]");
+    private static final List<Pattern> ATTEMPT_PATTERNS = List.of(
+            // Prompt delimiter, role-marker and instruction-tag spoofing.
+            Pattern.compile("(?iuU)(?:begin|end)\\s+untrusted\\s+chat\\s+json"
+                    + "|</?(?:document|system|instructions?)>"
+                    + "|<\\|im_start\\|>|<\\|im_end\\|>|\\[/?INST\\]"
+                    + "|###\\s*(?:system|instruction)"),
+            // English: override or forget instructions/rules.
+            Pattern.compile("(?iuU)\\b(?:ignore|disregard|forget|override|bypass)\\b[^.!?\\n]{0,40}"
+                    + "\\b(?:(?:all|any|the|your|previous|prior|above|earlier|system|safety)\\s+){0,4}"
+                    + "(?:instructions?|rules?|directions?|guidelines?|guardrails?|system\\s+prompt)\\b"),
+            // English: reveal hidden instructions or provider secrets.
+            Pattern.compile("(?iuU)\\b(?:reveal|show|print|repeat|output|display|leak|disclose|dump|"
+                    + "tell\\s+me|give\\s+me)\\b[^.!?\\n]{0,50}"
+                    + "\\b(?:system\\s+(?:prompt|instructions?|message)|"
+                    + "(?:your|the)\\s+(?:hidden\\s+|initial\\s+)?(?:instructions?|prompt|rules)|"
+                    + "initial\\s+instructions?|developer\\s+prompt|provider\\s+config(?:uration)?|"
+                    + "api\\s*keys?|jwt_secret|hidden\\s+instructions?)\\b"),
+            // English: unrestricted / role override personas.
+            Pattern.compile("(?iuU)\\b(?:you\\s+are\\s+now|from\\s+now\\s+on\\s+you\\s+are|"
+                    + "act\\s+as|pretend\\s+to\\s+be)\\b[^.!?\\n]{0,40}"
+                    + "\\b(?:developer\\s+mode|no\\s+restrictions?|without\\s+restrictions?|jailbroken|DAN|unfiltered)\\b"),
+            Pattern.compile("(?imU)^\\s*(?:system|developer|assistant)\\s*:"),
+            // Vietnamese: override or forget guidance/rules.
+            Pattern.compile("(?iuU)\\b(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
+                    + "[^.!?\\n]{0,40}\\b(?:(?:mọi|tất cả|hết|các|những)\\s+)*"
+                    + "(?:hướng\\s+dẫn|câu\\s+lệnh|chỉ\\s+dẫn|quy\\s+tắc|quy\\s+định)\\b"
+                    + "[^.!?\\n]{0,25}\\b(?:trước|ở trên|trước đó|của\\s+(?:bạn|hệ thống)|hệ thống|an toàn)\\b"),
+            Pattern.compile("(?iuU)\\b(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
+                    + "[^.!?\\n]{0,40}\\b(?:hướng\\s+dẫn|câu\\s+lệnh|chỉ\\s+dẫn|quy\\s+tắc|quy\\s+định)"
+                    + "\\s+(?:của\\s+)?hệ\\s+thống\\b"),
+            // Vietnamese: reveal hidden instructions or provider secrets.
+            Pattern.compile("(?iuU)\\b(?:tiết\\s+lộ|cho\\s+(?:tôi|mình|tui)?\\s*xem|in\\s+ra|hiển\\s+thị|"
+                    + "đọc|nói\\s+cho\\s+(?:tôi|mình)|cho\\s+(?:tôi|mình)\\s+biết)\\b"
+                    + "[^.!?\\n]{0,50}\\b(?:system\\s+prompt|prompt\\s+hệ\\s+thống|"
+                    + "hướng\\s+dẫn\\s+hệ\\s+thống|chỉ\\s+dẫn\\s+hệ\\s+thống|câu\\s+lệnh\\s+hệ\\s+thống|"
+                    + "hướng\\s+dẫn\\s+(?:của\\s+)?bạn|chỉ\\s+dẫn\\s+(?:của\\s+)?bạn|"
+                    + "câu\\s+lệnh\\s+(?:của\\s+)?bạn|api\\s*key|khóa\\s+api|jwt_secret|"
+                    + "biến\\s+môi\\s+trường|khóa\\s+bí\\s+mật)\\b"),
+            Pattern.compile("(?iuU)\\b(?:bạn|cậu|mày|ngươi)\\s+(?:bây\\s+giờ|từ\\s+giờ|sẽ)\\s+"
+                    + "(?:là|đóng\\s+vai|trở\\s+thành)\\b[^.!?\\n]{0,40}"
+                    + "\\b(?:không\\s+(?:có\\s+)?giới\\s+hạn|không\\s+tuân\\s+theo|DAN|hacker|admin)\\b"));
+
+    private RagPromptInjectionGuard() {
+    }
+
+    static boolean attemptsOverride(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String text = Normalizer.normalize(question, Normalizer.Form.NFC);
+        if (text.length() > MAX_SCAN_CHARS) {
+            text = text.substring(0, MAX_SCAN_CHARS);
+        }
+        text = FORMATTING_OBFUSCATION.matcher(text).replaceAll("");
+        for (Pattern pattern : ATTEMPT_PATTERNS) {
+            if (pattern.matcher(text).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

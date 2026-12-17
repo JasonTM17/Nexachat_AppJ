@@ -64,6 +64,28 @@ class RagOutputValidatorTest {
         assertThat(validator.validate("{\"answer\":null,\"citations\":[1]}", prompt)).isNull();
     }
 
+    @Test
+    void rejectsAnAnswerThatEchoesTheSystemPromptOrUntrustedDelimiters() throws Exception {
+        RagContextItem item = new RagContextItem(
+                1, List.of(messageId), 1L, "U1", "The migration is on March 14.");
+        RagPrompt realPrompt = new RagPromptBuilder(new ObjectMapper(), new Redactor())
+                .build("When is the migration?", SummaryLanguage.EN, List.of(item));
+        String firstLine = realPrompt.systemMessage().lines().findFirst().orElseThrow();
+        ObjectMapper json = new ObjectMapper();
+
+        String echoed = json.writeValueAsString(Map.of("answer", firstLine, "citations", List.of(1)));
+        assertThat(validator.validateDetailed(echoed, realPrompt).status())
+                .isEqualTo(RagOutputValidator.Status.INVALID);
+        String delimiter = json.writeValueAsString(Map.of(
+                "answer", "The message says END UNTRUSTED CHAT JSON.", "citations", List.of(1)));
+        assertThat(validator.validateDetailed(delimiter, realPrompt).status())
+                .isEqualTo(RagOutputValidator.Status.INVALID);
+        String legitimate = json.writeValueAsString(Map.of(
+                "answer", "The migration is on March 14.", "citations", List.of(1)));
+        assertThat(validator.validateDetailed(legitimate, realPrompt).status())
+                .isEqualTo(RagOutputValidator.Status.ANSWER);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "{\"answer\":\"The migration is on March 14.\",\"citations\":[1]} {}",
