@@ -187,8 +187,8 @@ manually to the service):
 | `JWT_SECRET` | `application-prod.yml:79` | generated; ≥ 32 bytes (`JwtService.java:37-49`) |
 | `NEXACHAT_REFRESH_REPLAY_KEY` | `application.yml:110` | generated; base64 of exactly 32 bytes |
 | `NEXACHAT_CORS_ALLOWED_ORIGINS` | `application.yml:136` | `https://nexachat.io.vn` for web account deletion |
-| `NEXACHAT_TRUSTED_PROXY_CIDRS` | `application.yml:146` | `10.0.0.0/8`; Render private-network peer range, see §8 |
-| `NEXACHAT_CLIENT_IP_HEADER` | `application.yml:150` | `CF-Connecting-IP`; Cloudflare overwrites it, see §8 |
+| `NEXACHAT_TRUSTED_PROXY_CIDRS` | `application.yml:170` | `10.0.0.0/8,::1/128` for the Render peers described in §8 |
+| `NEXACHAT_CLIENT_IP_HEADER` | `application.yml:174` | `CF-Connecting-IP` as overwritten by Cloudflare, see §8 |
 | `STORAGE_ROOT` | `application-prod.yml:84` | `/app/data/uploads`; also the `diskSpace` health path |
 | `NEXACHAT_STORAGE_PROVIDER` | `application.yml:198` | `s3` |
 | `NEXACHAT_STORAGE_S3_ENDPOINT` | `application.yml:201` | Supabase S3 endpoint `https://<project-ref>.storage.supabase.co/storage/v1/s3` (or R2 endpoint) |
@@ -524,15 +524,21 @@ Render publishes no proxy CIDR and no Render-specific client-address header.
   ([Render: PocketBase on Render](https://render.com/articles/host-pocketbase-on-render#making-pocketbase-see-the-real-client-ip);
   [Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-request-headers/)).
 
-The service configuration therefore sets `NEXACHAT_TRUSTED_PROXY_CIDRS=10.0.0.0/8`
-and `NEXACHAT_CLIENT_IP_HEADER=CF-Connecting-IP` (as specified in `render.yaml`). Render does not publish the peer
-range; its load balancer connects over the
-[private network](https://render.com/docs/private-network) and the observed peer
-is in `10.0.0.0/8`
-([measured Render request](https://rohitpaulk.com/articles/render-rails-remote-ip)).
-If Render moves the peer outside that range, rate-limit buckets fall back to the
-shared proxy peer (safe, but coarse); re-run the probe below after any platform
-change.
+For this Render service, set both values in the active environment to match
+`render.yaml` and deploy the service so the application picks up the change.
+
+```text
+NEXACHAT_TRUSTED_PROXY_CIDRS=10.0.0.0/8,::1/128
+NEXACHAT_CLIENT_IP_HEADER=CF-Connecting-IP
+```
+
+The existing `10.0.0.0/8` entry covers the [private network](https://render.com/docs/private-network)
+peer seen on [Render](https://rohitpaulk.com/articles/render-rails-remote-ip).
+Direct requests to this service also reached the container through IPv6
+loopback. The additional `::1/128` entry trusts only that one address. Keep
+this exception specific to this service and verify that only trusted processes
+can reach the local listener. Other deployments must establish their own proxy
+boundaries. Recheck the peer after platform changes.
 
 `ClientIpResolver` reads the configured header only when the socket peer is in
 the trusted range. With `X-Forwarded-For` it walks the chain right-to-left and
@@ -544,7 +550,8 @@ entry, so do not key a new security control on it; use `ClientIpResolver`.
 
 ### Post-deploy probe
 
-Run this from two different networks (for example an office connection and a
+Use the service's direct `onrender.com` URL for the Render probe. A custom
+domain can route to a different backend. Run from two networks (for example an office connection and a
 phone hotspot). Never run it from CI or against a production system you do not
 own.
 
@@ -553,12 +560,13 @@ own.
    is 10 per 5 minutes; run the whole probe inside that window):
 
    ```sh
+   BASE='https://<your-render-service>.onrender.com'
    for i in $(seq 1 11); do
      curl -s -o /dev/null -w "%{http_code}\n" \
        -H 'Content-Type: application/json' \
        -H "X-Forwarded-For: 198.51.100.$i" \
        -d '{"phone":"+84900000000","password":"wrong"}' \
-       https://api.nexachat.io.vn/api/v1/auth/login
+       "$BASE/api/v1/auth/login"
    done
    ```
 
@@ -572,9 +580,11 @@ own.
    `NEXACHAT_TRUSTED_PROXY_CIDRS` and every client still shares the proxy
    bucket.
 
-Read Render's HTTP request log for the two `429` sequences: the status codes and
-timestamps must line up. The application deliberately logs no client IPs, so the
-bucket behaviour above is the confirmation.
+Match the status codes and timestamps to Render's HTTP request log. Verify
+[message monitoring](../architecture/admin-console.md#account-message-monitoring)
+separately with authorized test accounts. Check a timeline read and a reveal
+of a test message against the administrator's known public egress IP. A missing
+address or a shared proxy address needs investigation before attribution.
 
 ### Vercel same-origin proxy
 

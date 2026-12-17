@@ -6,6 +6,10 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Record authenticated message-monitor rejections before a reveal or timeline
+  succeeds. Use verified client IPs for monitoring and recognize the Render
+  IPv6 loopback proxy when resolving the Cloudflare client address.
+
 - Block AI crawlers at the Vercel edge (AI Bots managed ruleset) and advertise
   the opt-out in robots.txt, `X-Robots-Tag` and `Content-Signal` headers.
 - Add AI-agent policy files (`ai.txt`, `llms.txt`, RFC 9116 `security.txt` and

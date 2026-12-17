@@ -1,5 +1,6 @@
 package com.nexachat.config;
 
+import com.nexachat.admin.AdminAuditService;
 import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.RateLimitService;
@@ -50,6 +51,8 @@ class ActuatorAuthorizationTest {
     private RateLimitService rateLimitService;
     @MockitoBean
     private ClientIpResolver clientIpResolver;
+    @MockitoBean
+    private AdminAuditService auditService;
     @MockitoBean
     private SocialSettingsService socialSettingsService;
 

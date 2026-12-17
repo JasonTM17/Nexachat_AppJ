@@ -94,7 +94,7 @@ public class AdminMessageMonitorController {
                         rs.getTimestamp("edited_at") == null ? null : rs.getTimestamp("edited_at").toInstant(),
                         rs.getString(8)), userId, before, SIZE + 1);
         audit.record(actor, AdminGuard.role(), "MESSAGE_TIMELINE", "USER", userId.toString(),
-                query.purpose(), Map.of("older", query.before() != null), resolver.rateLimitClientIp(request));
+                query.purpose(), Map.of("older", query.before() != null), resolver.loginClientIp(request));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(new Page(rows.subList(0, Math.min(SIZE, rows.size())), rows.size() > SIZE));
     }
@@ -104,16 +104,16 @@ public class AdminMessageMonitorController {
     public ResponseEntity<Body> reveal(@PathVariable UUID userId, @PathVariable UUID messageId,
                                         @Valid @RequestBody Reveal input, HttpServletRequest request) {
         UUID actor = requireLiveAdmin();
-        String ip = resolver.rateLimitClientIp(request);
+        String ip = resolver.loginClientIp(request);
         String reason = input.reason().strip();
         if (!limits.tryConsume("message-reveal:" + actor, Math.max(1, properties.reveal().perMinute()),
                 Duration.ofMinutes(1)).allowed()) {
-            deny(actor, userId, messageId, input.purpose(), reason, ip, "rate-limited");
+            deny(request, actor, userId, messageId, input.purpose(), reason, ip, "rate-limited");
             throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many reveals");
         }
         List<Body> rows = eligibleBody(userId, messageId);
         if (rows.isEmpty()) {
-            deny(actor, userId, messageId, input.purpose(), reason, ip, "unavailable");
+            deny(request, actor, userId, messageId, input.purpose(), reason, ip, "unavailable");
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Message unavailable");
         }
         audit.record(actor, AdminGuard.role(), "MESSAGE_REVEAL", "MESSAGE", messageId.toString(),
@@ -144,9 +144,11 @@ public class AdminMessageMonitorController {
                         rs.getTimestamp(2) == null ? null : rs.getTimestamp(2).toInstant()), sender, message, chat);
     }
 
-    private void deny(UUID actor, UUID userId, UUID id, String purpose, String reason, String ip, String cause) {
+    private void deny(HttpServletRequest request, UUID actor, UUID userId, UUID id, String purpose,
+                      String reason, String ip, String cause) {
         audit.recordAttempt(actor, AdminGuard.role(), "MESSAGE_REVEAL", "MESSAGE", id.toString(),
                 reason, Map.of("userId", userId, "purpose", purpose, "denied", cause), ip);
+        request.setAttribute(MessageMonitorDenialFilter.RECORDED, true);
     }
 
     private UUID requireLiveAdmin() {
