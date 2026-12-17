@@ -81,7 +81,7 @@ Android client can consume the API but no dedicated screen is merged into
 | One reaction per user per public feed post | V67 | Shipped — `PUT` sets/replaces the caller's single emoji, `DELETE` removes the matching active emoji; legacy multi-reaction rows deduped before the unique `(post_id, user_id)` constraint | `FeedFlowIT`, `FeedServiceReactOrderTest` |
 | Pairwise friend requests and suggestions | V68 | Partial — Android Activity Center shows `FRIEND_REQUEST` alerts and can accept/decline them; there is no Android friends-list, request/cancel/hide or suggestions UI, and the profile sheet's "Add Friend" calls `POST /contacts` (unilateral contact add), not the friend-request API. Web ships the full suggestions/request/accept/decline/cancel/hide UI | `FriendFlowIT`, `AuthorizationRouteMatrixIT` |
 | Private safety signals | V69 | Server-side high-risk signal references | `AlertPipelineIT` |
-| Group info & call session signaling | V70 | Shipped — Web and Android group-info settings plus group-call join/poll/signal/leave (Android `GroupCallActivity` hosts the shared signaling screen; no ringing, invite events, host controls or call history) | `GroupInfoIT`, `AuthorizationRouteMatrixIT`, `MembershipGuardMatrixIT`, Android `ChatCallRouterTest`, site-tests `group-call.test.mjs` |
+| Group info & call session signaling | V70 | Shipped — Web and Android group-info settings plus group-call join/poll/signal/leave (Android `GroupCallActivity` hosts the shared signaling screen; no ringing, invite events, host controls or call history) | `GroupInfoIT`, `CallFlowIT`, `GroupCallRateLimitIT`, `CallGroupExclusionIT`, `AuthorizationRouteMatrixIT`, `MembershipGuardMatrixIT`, Android `ChatCallRouterTest`, site-tests `group-call.test.mjs` |
 | Account sign-in audit trail | V71 | Shipped — ADMIN-only login history and shared-IP checks | `AdminLoginAuditIT`, `AccountDeletionScrubIT` |
 | Directional user follows & profile connections | V72 | Web + server; Android partial — Web ships follow/unfollow, followers/following lists, the following feed/Shorts filter and `USER_FOLLOWED` alerts. Android has no follow/unfollow, followers/following or `following=true` API/UI; it only renders `USER_FOLLOWED` activity alerts and the author profile sheet (whose "Add Friend" calls `POST /contacts`) | `FollowFlowIT`, `FollowServiceTest`, `AccountDeletionScrubIT` |
 
@@ -207,6 +207,11 @@ Android client can consume the API but no dedicated screen is merged into
 | `nexachat.rate-limit.messages.edit-delete-per-minute` | `30` | Shared message edit/delete budget. |
 | `nexachat.rate-limit.messages.conversation-mutation-per-minute` | `10` | Per-user budget for conversation creation/rename, disappearing-timer toggles and the E2EE toggle. |
 | `nexachat.rate-limit.messages.conversation-membership-per-minute` | `30` | Per-user budget for group membership mutations (add, remove, leave) and join-request approve/reject. |
+| `nexachat.rate-limit.group-call.join-per-minute` | `10` | Per-user budget for `POST …/group-call/join`. |
+| `nexachat.rate-limit.group-call.poll-per-minute` | `120` | Per-user budget for `POST …/group-call/poll` (the web client polls every 1–2 s). |
+| `nexachat.rate-limit.group-call.signal-per-minute` | `60` | Per-user budget for `POST …/group-call/signal`. |
+| `nexachat.rate-limit.group-call.signal-pair-per-minute` | `20` | Per-sender, per-recipient budget for `POST …/group-call/signal`. |
+| `nexachat.rate-limit.group-call.leave-per-minute` | `60` | Per-user budget for `POST …/group-call/leave`. |
 | `nexachat.rate-limit.messages.streak-check-in-per-minute` | `10` | Per-user budget for `POST /streaks/check-in`. |
 | `nexachat.rate-limit.messages.search-per-minute` | `60` | Message search budget. |
 | `nexachat.rate-limit.messages.scheduled-send-per-minute` | `60` | Per-sender smoothing for scheduled-message dispatch; a denied attempt releases the claim for the bucket's retry-after. |
@@ -381,8 +386,10 @@ These keys are Spring properties; override them with the matching
   `nexachat.security.max-json-body-bytes` (default 1 MiB) before
   authentication. Multipart uploads are exempt and use the 25 MB multipart
   ceiling; an over-size upload is `413 FILE_TOO_LARGE`.
-- `429 RATE_LIMITED` carries `details.retryAfterSeconds`. Buckets are per user
-  when authenticated, otherwise per client IP.
+- `429 RATE_LIMITED` carries `details.retryAfterSeconds` and mirrors it into the
+  `Retry-After` header. Buckets are per user when authenticated, otherwise per
+  client IP. Friend cooldown/capacity refusals and group-call rate-limit or
+  mailbox-full refusals follow the same shape.
 - `429 SIGN_IN_LOCKED` carries `details.retryAfterSeconds` and
   `details.scope=account`: the one shared failed-sign-in budget for that
   account (both identifier paths, any source address) is exhausted. Below the
@@ -660,10 +667,10 @@ empty body. The path always identifies the other person.
 |---|---|---|---|---|
 | `GET /api/v1/friends/active` | Bearer | — | `200` `{online, incomingCount, offline}`. `online` and `offline` partition up to 500 presence-sharing mutual friends (`show_presence=true`), ordered by display name then id, by whether they have a live session on this node; each entry is `{userId, displayName, avatarUrl?}`. `incomingCount` is the number of visible pending incoming requests, capped at 100. No last seen or contact details. Blocked, deleted and suspended peers are excluded. | `UNAUTHORIZED` 401 |
 | `GET /api/v1/friends/overview` | Bearer | — | `200` `{suggestions, incoming, outgoing, friends}` — at most 12, 100, 100 and 500 `{userId, displayName, avatarUrl?}` entries respectively. Blocked, deleted and suspended peers are excluded from every list; `suggestions`, `incoming` and `outgoing` also exclude mutual contacts, while `friends` lists those mutual contacts. | `UNAUTHORIZED` 401 |
-| `POST /api/v1/friends/{userId}/request` | Bearer | — | `204`, records one `FRIEND_REQUEST` notification. Retrying while the caller's own request is still pending returns `204` without another notification. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `ALREADY_CONTACT` 409 (already mutual contacts) · `FRIEND_REQUEST_PENDING` 409 (the target already has a pending request to the caller) · `RATE_LIMITED` 429 (24-hour cooldown after a closed request between the pair, 20 new requests per 24 hours, or 100 outstanding outgoing requests) |
-| `POST /api/v1/friends/{userId}/accept` | Bearer, recipient of the pending request | — | `204`. Creates reciprocal contacts, preserves existing aliases and notifies the sender with `FRIEND_ACCEPTED`. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from `userId` to the caller) |
-| `POST /api/v1/friends/{userId}/decline` | Bearer, recipient of the pending request | — | `204`. Closes the request without creating contacts. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from `userId` to the caller) |
-| `POST /api/v1/friends/{userId}/cancel` | Bearer, sender of the pending request | — | `204`. Closes the caller's outgoing request. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from the caller to `userId`) |
+| `POST /api/v1/friends/{userId}/request` | Bearer | — | `204`, records one `FRIEND_REQUEST` notification. Retrying while the caller's own request is still pending returns `204` without another notification. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `ALREADY_CONTACT` 409 (already mutual contacts) · `FRIEND_REQUEST_PENDING` 409 (the target already has a pending request to the caller) · `RATE_LIMITED` 429 with `details.retryAfterSeconds` and `Retry-After` (24-hour cooldown after a closed request between the pair, 20 new requests per 24 hours, or 100 outstanding outgoing requests) |
+| `POST /api/v1/friends/{userId}/accept` | Bearer, recipient of the pending request | — | `204`. Creates reciprocal contacts, preserves existing aliases and notifies the sender with `FRIEND_ACCEPTED`. Idempotent: when the pair is already mutual contacts, a retry returns `204` without a second notification. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending request from `userId` to the caller and the pair is not already mutual) |
+| `POST /api/v1/friends/{userId}/decline` | Bearer, recipient of the pending request | — | `204`. Closes the request without creating contacts. Repeating after the request is already closed is an idempotent `204`. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending or already-closed request from `userId` to the caller) |
+| `POST /api/v1/friends/{userId}/cancel` | Bearer, sender of the pending request | — | `204`. Closes the caller's outgoing request. Repeating after the request is already closed is an idempotent `204`. | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) · `NOT_FOUND` 404 (no pending or already-closed request from the caller to `userId`) |
 | `POST /api/v1/friends/{userId}/hide` | Bearer | — | `204`, hides the suggestion for this viewer only (idempotent). | `VALIDATION_FAILED` 400 (self) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (missing, deleted, suspended, or blocked either way) |
 
 Suggestions prefer the viewer's existing one-way contacts and a bounded sample
@@ -676,14 +683,17 @@ and direct chat APIs remain available independently.
 A send to a pair with an incoming pending request returns
 `409 FRIEND_REQUEST_PENDING` rather than auto-accepting. The `request` route is
 idempotent only while the caller's own outgoing request is still pending; it is
-not a way to resend after a close. `accept`, `decline` and `cancel` are not
-idempotent: each requires the exact pending request in the stated direction,
-and a repeat after success returns `404 NOT_FOUND`. Closing a request removes
-its outstanding notification and starts the 24-hour cooldown between that pair.
-Limits return `429 RATE_LIMITED` (cooldown, 20 new requests per 24 hours, 100
-outstanding outgoing requests); the current Friends routes do not include
-`retryAfterSeconds` or a `Retry-After` header. Web checks unread counts while
-visible every 30 seconds and on resume.
+not a way to resend after a close. `accept`, `decline` and `cancel` are
+idempotent once their target state holds: a retry after acceptance returns `204`
+when the pair is already mutual contacts (without a second `FRIEND_ACCEPTED`),
+and repeating `decline`/`cancel` on an already-closed request returns `204`. A
+missing or wrong-direction request still returns `404 NOT_FOUND`. Closing a
+request removes its outstanding notification and starts the 24-hour cooldown
+between that pair. Limits return `429 RATE_LIMITED` with
+`details.retryAfterSeconds` and `Retry-After`: the seconds left in the cooldown,
+the seconds until the oldest counted request leaves the rolling 24-hour window,
+or a conservative 24-hour hint for the 100-outstanding cap. Web checks unread
+counts while visible every 30 seconds and on resume.
 
 ## Contacts — `/api/v1/contacts`
 
@@ -1155,7 +1165,7 @@ every build. The token is 43 URL-safe base64 characters (256 bits of entropy).
 | `POST /invite-links/{token}/join` | Bearer | — | `200` `{status:"JOINED"\|"ALREADY_MEMBER", conversationId}` or `201` `{status:"PENDING", conversationId, requestId}` | `VALIDATION_FAILED` 400 (e.g. member cap) · `UNAUTHORIZED` 401 · `FORBIDDEN` 403 (banned/removed user or rejected request) · `NOT_FOUND` 404 (uniform 404) · `RATE_LIMITED` 429 |
 | `GET /conversations/{conversationId}/join-requests` | Bearer ADMIN | Optional `?status=PENDING\|APPROVED\|REJECTED` · optional `?limit=` (1–100, default 100; results ordered newest first) | `200` `JoinRequestResponse[]` (at most `limit` rows) | `VALIDATION_FAILED` 400 (`limit` &lt; 1) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `CONVERSATION_NOT_FOUND` 404 |
 | `GET /conversations/{conversationId}/join-requests/me` | Bearer | — | `200` `JoinRequestResponse` (caller's own latest request) | `UNAUTHORIZED` 401 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 · `CONVERSATION_NOT_FOUND` 404 |
-| `POST /conversations/{conversationId}/join-requests/{requestId}/approve` | Bearer ADMIN | — | `200` `JoinRequestResponse` (adds member, posts SYSTEM message, updates `status="APPROVED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. member cap or already rejected) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 (inactive/expired/used-up invite link) · `RATE_LIMITED` 429 (shared 30/min conversation-membership bucket) |
+| `POST /conversations/{conversationId}/join-requests/{requestId}/approve` | Bearer ADMIN | — | `200` `JoinRequestResponse` (adds member, posts SYSTEM message, updates `status="APPROVED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. member cap or already rejected) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 (used-up invite link with no valid replacement link) · `RATE_LIMITED` 429 (shared 30/min conversation-membership bucket) |
 | `POST /conversations/{conversationId}/join-requests/{requestId}/reject` | Bearer ADMIN | — | `200` `JoinRequestResponse` (`status="REJECTED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. already approved) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 · `RATE_LIMITED` 429 (shared 30/min conversation-membership bucket) |
 
 `InviteLinkResponse` = `{id, conversationId, token, requiresApproval, expiresAt?, maxUses?, useCount, createdAt}`.
@@ -1176,6 +1186,7 @@ a new `PENDING` request (`201`) from an existing one (`200`).
 - **Safe Preview:** `GET /invite-links/{token}` returns only `conversationId`, `title`, `avatarUrl`, `memberCount`, `requiresApproval`, and `isMember`. Member rosters are never exposed.
 - **Banned/Removed Users:** If a member was removed by an admin (`MEMBER_REMOVED`), they are recorded in `group_invite_bans` and cannot rejoin via the same invite link (`403 FORBIDDEN`) unless an admin explicitly re-invites them (`POST /conversations/{id}/members`).
 - **Member Cap & Concurrency:** Groups enforce a maximum member capacity (`nexachat.group.max-members`, default 100). Joins and approvals serialize on the conversation row with `SELECT ... FOR UPDATE` so racing joiners cannot exceed the cap. Exceeding the cap returns `400 VALIDATION_FAILED` with `details.limit`.
+- **Pending Approvals Across Link Life:** A `PENDING` request stays approvable if its invite link is rotated, revoked, or expires while it waits: the approval is still counted against that link's `maxUses`. When the original link is already used up, the approval is charged to the group's current valid link instead — so rotating/creating a new link lets the admin admit the remaining pending requests — and with no valid replacement link the approval returns `404 NOT_FOUND` ("Invite link is used up; create a new invite link to approve pending requests") while the request stays `PENDING`. `maxUses` is never waived.
 - **Rate Limiting:** Link preview and join actions are rate limited per user (default 60 resolves/min, 20 joins/min) and per client IP bucket to prevent token brute-forcing (`429 RATE_LIMITED`).
 - **Idempotency:** Repeated join requests while already a member return `200 ALREADY_MEMBER`; repeated join requests while approval is pending return `200 PENDING` with the existing request ID without duplicating rows. Repeated approval or rejection by admin is an idempotent 200 no-op.
 
@@ -1261,38 +1272,62 @@ pointer (shared tokens de-duplicated), online or not.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` `{description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (also for a non-GROUP target) |
-| `PATCH /conversations/{conversationId}/group-info` | Current group member; ADMIN for `description` | `{description?, savePhotos?}` — at least one; `description` ≤512 chars after trim, no NUL; `savePhotos` is `DEFAULT`, `ALWAYS` or `NEVER` | `200` same overview as GET | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (also for a non-GROUP target) · `NOT_ADMIN` 403 (non-admin changes `description`) |
-| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` boolean | `200` `{sessionId, peers, iceServers}`. `peers` are the visible active peers `{sessionId, displayName, video}`, excluding the caller, deleted users and either-direction blocks. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_STATE_INVALID` 409 (caller already in a direct or group call, the room already holds six active sessions, or the visible-peer count differs from the active-session count — for example when a blocked member holds a seat) |
-| `POST /conversations/{conversationId}/group-call/poll` | Current group member, own session | `{sessionId, after?}` — `after` is ≥0 and defaults to 0 when omitted | `200` `{peers, signals}`. Refreshes the caller's 25-second lease, deletes the caller's signals with `seq <= after`, and returns the visible `peers` plus up to 64 unexpired signals with `seq > after` (`{seq, from, payload}`; `from` is the sending session id). Signals whose sender is not in `peers` are dropped after the 64-row cap and their slots are not refilled. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (missing, expired, foreign or other-user session) |
-| `POST /conversations/{conversationId}/group-call/signal` | Current group member; caller and recipient sessions active in this room; neither user blocks the other | `{sessionId, to, payload}` — `sessionId` is the caller's session, `to` the recipient's session; `payload` is 1–65,536 characters, non-blank and contains no NUL | `204` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (invalid, expired, foreign, blocked or non-peer session) · `RATE_LIMITED` 429 (recipient mailbox already holds 128 unexpired signals or would exceed 1 MiB / 1,048,576 UTF-8 payload bytes) |
-| `POST /conversations/{conversationId}/group-call/leave` | Current group member | `{sessionId}` | `204`. Deletes only the caller's own session; a repeat or unknown session is still `204`. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 |
+| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` `{description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) |
+| `PATCH /conversations/{conversationId}/group-info` | Current group member; ADMIN for `description` | `{description?, savePhotos?}` — at least one; `description` ≤512 chars after trim, no NUL; `savePhotos` is `DEFAULT`, `ALWAYS` or `NEVER` | `200` same overview as GET | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) · `NOT_ADMIN` 403 (non-admin changes `description`) |
+| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` boolean | `200` `{sessionId, peers, iceServers}`. `peers` are the visible active peers `{sessionId, displayName, video}`, excluding the caller, deleted users and either-direction blocks. Joining is idempotent: a retry while the caller already holds the session in this room returns the same `sessionId` and peers with a renewed lease. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_STATE_INVALID` 409 (caller already in a direct call or holds a group-call lease in another room, or the room already holds six active sessions — blocked members' seats still count) · `RATE_LIMITED` 429 (`join` budget; `details.retryAfterSeconds` + `Retry-After`) |
+| `POST /conversations/{conversationId}/group-call/poll` | Current group member, own session | `{sessionId, after?}` — `after` is ≥0 and defaults to 0 when omitted | `200` `{peers, signals}`. Refreshes the caller's 25-second lease, deletes the caller's signals with `seq <= after`, and returns the visible `peers` plus up to 64 unexpired signals with `seq > after` (`{seq, from, payload}`; `from` is the sending session id). Signals from expired, removed, deleted or blocked senders are filtered in SQL before the 64-row `LIMIT`, so dead senders cannot hide live ones. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (missing, expired, foreign or other-user session) · `RATE_LIMITED` 429 (`poll` budget; `details.retryAfterSeconds` + `Retry-After`) |
+| `POST /conversations/{conversationId}/group-call/signal` | Current group member; caller and recipient sessions active in this room; neither user blocks the other | `{sessionId, to, payload}` — `sessionId` is the caller's session, `to` the recipient's session; `payload` is 1–65,536 characters, non-blank and contains no NUL | `204` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (invalid, expired, foreign, blocked or non-peer session) · `RATE_LIMITED` 429 with `details.retryAfterSeconds` and `Retry-After` (per-user or per-pair signal budget, or the recipient mailbox already holds 128 unexpired signals, would exceed 1 MiB / 1,048,576 UTF-8 payload bytes in total, or would exceed this sender's 32-message / 256 KiB share) |
+| `POST /conversations/{conversationId}/group-call/leave` | Current group member | `{sessionId}` | `204`. Deletes only the caller's own session; a repeat or unknown session is still `204`. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `RATE_LIMITED` 429 (`leave` budget; `details.retryAfterSeconds` + `Retry-After`) |
 
 Descriptions allow 512 characters and are trimmed. Photo settings `DEFAULT`,
-`ALWAYS` and `NEVER` are private to the member. `mediaCount` includes eligible
-files and images, `starredCount` and `scheduledCount` are scoped to the caller,
-and `callParticipants` counts the unexpired group-call sessions in the group
-that are visible to the caller (blocked pairs excluded, caller included when
-present). Missing membership, or a non-GROUP target, returns `403 NOT_MEMBER`.
+`ALWAYS` and `NEVER` are private to the member. `mediaCount` counts eligible
+`image/*` and `video/*` attachments only, matching the archive `type=MEDIA`
+view; `FILE` and `AUDIO` attachments live in the archive Files tab instead.
+`starredCount` and `scheduledCount` are scoped to the caller, and
+`callParticipants` counts the unexpired group-call sessions in the group that
+are visible to the caller (blocked pairs excluded, caller included when
+present). Missing membership, or an unknown conversation, returns
+`403 NOT_MEMBER`; a member reading or patching `group-info` on a DIRECT
+conversation gets `400 NOT_A_GROUP`.
 
 Group calls are ephemeral WebRTC signaling only. `join` acquires one 25-second
-lease per account (a user can hold a lease in only one room at a time, and a
-second `join` answers `409 CALL_STATE_INVALID`); `poll` renews it, while
-`signal` and `group-info` never do. Rooms admit six active sessions in total, so
-a caller sees at most five visible peers. Signals expire 30 seconds after
-insert and are also acknowledged explicitly by `poll` (`after`); `leave` deletes
-the caller's session and cascades the signals it sent or received. Expired
-sessions and signals are invisible immediately and are swept by a scheduled
-cleanup (default every 30 seconds). Removing a member deletes their session
-through the membership foreign key.
+lease per account (a user can hold a lease in only one room at a time); `poll`
+renews it, while `signal` and `group-info` never do. Joining is idempotent:
+retrying while the caller already holds an active session in the same room
+returns that same `sessionId` and peers (`200`) with a renewed lease, so a lost
+response never strands a client without a session; a lease held in another room
+is still `409 CALL_STATE_INVALID`. Rooms admit six active sessions in total, so
+a caller sees at most five visible peers. A blocked member holding a seat still
+counts toward the six; only a genuinely full room returns 409 (blocked peers no
+longer hide a free seat). Signals expire 30 seconds after insert and are also
+acknowledged explicitly by `poll` (`after`); `leave` deletes the caller's
+session and cascades the signals it sent or received. Expired sessions and
+signals are invisible immediately and are swept by a scheduled cleanup (default
+every 30 seconds). Removing a member deletes their session through the
+membership foreign key.
+
+Direct calls and group calls are mutually exclusive. A user holding a group-call
+lease cannot send a direct `INVITE` (`409 CALL_STATE_INVALID`) or `ACCEPT` one
+(`409 CALL_STATE_INVALID`, leaving the ringing call to time out); a direct
+`INVITE` to a group-call participant ends as `ENDED(BUSY)` with a `CALL_BUSY`
+event, the same as a callee busy on another direct call. A user in a direct call
+(ringing or active) still cannot join a group call (`409`).
 
 There is no server-side ringing or invite event, no host controls (server-side
 mute, kick, raise hand, or room ownership), no recording, and no group-call
 history endpoint; clients discover participants by polling and through
-`group-info.callParticipants`. The `signal` payload cap is 65,536 characters,
-and each recipient mailbox holds at most 128 unexpired messages and 1 MiB of
-UTF-8 payload bytes; exceeding either answers `429 RATE_LIMITED` without a
-`retryAfterSeconds` or `Retry-After` hint.
+`group-info.callParticipants`. The `signal` payload cap is 65,536 characters.
+
+Group-call endpoints are rate limited per user per minute: `join` 10, `poll`
+120, `signal` 60, `leave` 60; `signal` additionally has a 20/min budget per
+sender→recipient pair. A recipient mailbox holds at most 128 unexpired messages
+/ 1 MiB of UTF-8 payload bytes, and one sender may occupy at most 32 messages /
+256 KiB of it, so a single member cannot fill a peer's mailbox. Rate-limit and
+mailbox-full refusals are `429 RATE_LIMITED` with `details.retryAfterSeconds`
+and `Retry-After`; a mailbox-full hint is the time until the next queued signal
+expires. `poll` filters signals from expired, removed, deleted or blocked
+senders in SQL before the 64-signal `LIMIT`, so dead senders cannot hide live
+signals.
 
 ## Scheduled messages — `/api/v1/conversations/{id}/scheduled-messages`
 
