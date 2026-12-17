@@ -3,6 +3,7 @@ package com.nexachat.friend;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.List;
@@ -13,6 +14,8 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class FriendFlowIT extends FeatureItSupport {
@@ -42,7 +45,10 @@ class FriendFlowIT extends FeatureItSupport {
         assertThat(inbox.at("/items/0/actorId").asText()).isEqualTo(sender.id().toString());
 
         act(recipient, sender, "accept").andExpect(status().isNoContent());
-        act(recipient, sender, "accept").andExpect(status().isNotFound());
+        // Retry after commit: mutual contacts already exist, so accept is an
+        // idempotent 204 and must not post a second FRIEND_ACCEPTED notification.
+        act(recipient, sender, "accept").andExpect(status().isNoContent());
+        act(sender, recipient, "accept").andExpect(status().isNoContent());
         act(sender, recipient, "request").andExpect(status().isConflict());
         assertThat(countRows("SELECT count(*) FROM contacts")).isEqualTo(2);
         assertOnly(overview(sender), "friends", recipient);
@@ -51,6 +57,9 @@ class FriendFlowIT extends FeatureItSupport {
         assertThat(overview(sender).path("suggestions").toString()).doesNotContain(recipient.id().toString());
         assertThat(activity(recipient).path("unreadCount").asInt()).isZero();
         assertThat(activity(sender).at("/items/0/kind").asText()).isEqualTo("FRIEND_ACCEPTED");
+        assertThat(activity(sender).path("items").size()).isOne();
+        assertThat(countRows("SELECT count(*) FROM activity_notifications WHERE kind = 'FRIEND_ACCEPTED'"))
+                .isOne();
         assertThat(activity(sender).path("unreadCount").asInt()).isOne();
         assertThat(openDirect(sender, recipient)).isNotNull();
     }
@@ -104,11 +113,21 @@ class FriendFlowIT extends FeatureItSupport {
         Actor recipient = newUser("B");
         act(sender, recipient, "request").andExpect(status().isNoContent());
         act(recipient, sender, "decline").andExpect(status().isNoContent());
-        act(sender, recipient, "request").andExpect(status().isTooManyRequests());
+        // Replaying a decline whose row is already closed is a no-op 204.
+        act(recipient, sender, "decline").andExpect(status().isNoContent());
+        MvcResult cooldown = act(sender, recipient, "request")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.error.details.retryAfterSeconds").isNumber())
+                .andReturn();
+        assertThat(json(cooldown).at("/error/details/retryAfterSeconds").asLong())
+                .isBetween(1L, 86_400L);
         assertThat(activity(recipient).path("items").isEmpty()).isTrue();
         assertThat(overview(sender).path("suggestions").isEmpty()).isTrue();
         jdbcTemplate.update("UPDATE friend_requests SET closed_at = now() - interval '25 hours'");
         act(recipient, sender, "request").andExpect(status().isNoContent());
+        act(recipient, sender, "cancel").andExpect(status().isNoContent());
         act(recipient, sender, "cancel").andExpect(status().isNoContent());
         act(recipient, sender, "request").andExpect(status().isTooManyRequests());
         assertThat(activity(sender).path("items").isEmpty()).isTrue();
@@ -131,7 +150,31 @@ class FriendFlowIT extends FeatureItSupport {
         postAs(c, "/api/v1/contacts", Map.of("userId", a.id())).andExpect(status().isCreated());
         assertOnly(overview(c), "friends", a);
         assertThat(activity(c).path("items").toString()).doesNotContain("FRIEND_REQUEST");
-        act(c, a, "accept").andExpect(status().isNotFound());
+        // Already mutual contacts: accepting again is an idempotent 204.
+        act(c, a, "accept").andExpect(status().isNoContent());
+    }
+
+    @Test
+    void dailyRequestQuotaReturnsRetryAfterSecondsInBodyAndHeader() throws Exception {
+        Actor sender = newUser("Quota sender");
+        Actor target = newUser("Quota target");
+        for (int i = 0; i < 20; i++) {
+            Actor recipient = newUser("Quota peer " + i);
+            jdbcTemplate.update("INSERT INTO friend_requests (sender_id, recipient_id) VALUES (?, ?)",
+                    sender.id(), recipient.id());
+        }
+
+        MvcResult result = act(sender, target, "request")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.error.details.retryAfterSeconds").isNumber())
+                .andReturn();
+        long retryAfter = json(result).at("/error/details/retryAfterSeconds").asLong();
+        assertThat(retryAfter).isBetween(1L, 86_400L);
+        assertThat(Long.parseLong(result.getResponse().getHeader("Retry-After"))).isEqualTo(retryAfter);
+        assertThat(countRows("SELECT count(*) FROM friend_requests WHERE sender_id = ? AND recipient_id = ?",
+                sender.id(), target.id())).isZero();
     }
 
     @Test

@@ -9,7 +9,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.*;
 
 class FriendServiceTest {
@@ -49,6 +51,35 @@ class FriendServiceTest {
     }
 
     @Test
+    void cooldownRejectionCarriesRetryAfterSeconds() {
+        when(repository.lockActivePair(me, peer)).thenReturn(true);
+        when(repository.state(me, peer)).thenReturn(FriendRepository.State.COOLDOWN);
+        when(repository.cooldownRetryAfterSeconds(me, peer)).thenReturn(3600L);
+
+        ApiException error = catchThrowableOfType(() -> friends.request(me, peer), ApiException.class);
+
+        assertThat(error.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(error.getDetails()).containsEntry("retryAfterSeconds", 3600L);
+        verify(repository, never()).send(any(), any());
+        verifyNoInteractions(activity);
+    }
+
+    @Test
+    void capacityRejectionCarriesRetryAfterSeconds() {
+        when(repository.lockActivePair(me, peer)).thenReturn(true);
+        when(repository.state(me, peer)).thenReturn(FriendRepository.State.AVAILABLE);
+        when(repository.hasCapacity(me)).thenReturn(false);
+        when(repository.capacityRetryAfterSeconds(me)).thenReturn(7200L);
+
+        ApiException error = catchThrowableOfType(() -> friends.request(me, peer), ApiException.class);
+
+        assertThat(error.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(error.getDetails()).containsEntry("retryAfterSeconds", 7200L);
+        verify(repository, never()).send(any(), any());
+        verifyNoInteractions(activity);
+    }
+
+    @Test
     void acceptingConsumesTheInboundRequestExactlyOnce() {
         when(repository.lockActivePair(me, peer)).thenReturn(true);
         when(repository.close(peer, me)).thenReturn(true, false);
@@ -60,8 +91,46 @@ class FriendServiceTest {
         verifyNoMoreInteractions(activity);
     }
 
+    @Test
+    void acceptIsIdempotentOnceThePairIsAlreadyMutual() {
+        when(repository.lockActivePair(me, peer)).thenReturn(true);
+        when(repository.mutual(me, peer)).thenReturn(true);
+
+        friends.accept(me, peer);
+
+        verify(repository, never()).close(any(), any());
+        verify(repository, never()).connect(any(), any());
+        verifyNoInteractions(activity);
+    }
+
+    @Test
+    void declineAndCancelAreIdempotentAfterTheirRequestWasClosed() {
+        when(repository.lockActivePair(me, peer)).thenReturn(true);
+        when(repository.close(peer, me)).thenReturn(false);
+        when(repository.closed(peer, me)).thenReturn(true);
+        friends.decline(me, peer);
+
+        when(repository.close(me, peer)).thenReturn(false);
+        when(repository.closed(me, peer)).thenReturn(true);
+        friends.cancel(me, peer);
+
+        verifyNoInteractions(activity);
+    }
+
+    @Test
+    void declineAndCancelStillReportMissingRequests() {
+        when(repository.lockActivePair(me, peer)).thenReturn(true);
+        when(repository.close(peer, me)).thenReturn(false);
+        when(repository.closed(peer, me)).thenReturn(false);
+        expect(ApiErrorCode.NOT_FOUND, () -> friends.decline(me, peer));
+
+        when(repository.close(me, peer)).thenReturn(false);
+        when(repository.closed(me, peer)).thenReturn(false);
+        expect(ApiErrorCode.NOT_FOUND, () -> friends.cancel(me, peer));
+    }
+
     private static void expect(ApiErrorCode code, Runnable action) {
         assertThatThrownBy(action::run).isInstanceOfSatisfying(ApiException.class,
-                error -> org.assertj.core.api.Assertions.assertThat(error.getCode()).isEqualTo(code));
+                error -> assertThat(error.getCode()).isEqualTo(code));
     }
 }
