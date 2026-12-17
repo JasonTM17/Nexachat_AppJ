@@ -1368,7 +1368,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             path = path.replace("{id}", directConversationId.toString());
         }
         if (route.method().equals("POST")
-                && (path.equals("/api/v1/attachments") || path.endsWith("/avatar")
+                && (path.equals("/api/v1/attachments") || path.endsWith("/avatar") || path.endsWith("/cover")
                         || path.endsWith("/notes/me/image") || path.endsWith("/wallpaper/photo"))) {
             path = path.replace("/**", "/matrix-no-file")
                     .replaceAll("\\{[^}]+}", PATH_ID.toString());
