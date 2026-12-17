@@ -7,6 +7,8 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
@@ -79,20 +81,34 @@ final class ActivityAdapter extends ListAdapter<ActivityRow, ActivityAdapter.Hol
         String kind = item.kind() == null ? "" : item.kind();
         String snippet = item.snippet();
         boolean hasSnippet = snippet != null && !snippet.isBlank();
-        return switch (kind) {
+        int resId = bodyStringRes(kind, hasSnippet);
+        if (hasSnippet && ("POST_REACTION".equals(kind)
+                || "POST_COMMENT".equals(kind)
+                || "NOTE_REPLY".equals(kind))) {
+            return root.getContext().getString(resId, actor, snippet);
+        }
+        return root.getContext().getString(resId, actor);
+    }
+
+    @VisibleForTesting
+    @StringRes
+    static int bodyStringRes(@Nullable String kind, boolean hasSnippet) {
+        String normalized = kind == null ? "" : kind;
+        return switch (normalized) {
             case "POST_REACTION" -> hasSnippet
-                    ? root.getContext().getString(R.string.activity_post_reaction, actor, snippet)
-                    : root.getContext().getString(R.string.activity_post_reaction_default, actor);
+                    ? R.string.activity_post_reaction
+                    : R.string.activity_post_reaction_default;
             case "POST_COMMENT" -> hasSnippet
-                    ? root.getContext().getString(R.string.activity_post_comment, actor, snippet)
-                    : root.getContext().getString(R.string.activity_post_comment_default, actor);
+                    ? R.string.activity_post_comment
+                    : R.string.activity_post_comment_default;
             case "NOTE_REPLY" -> hasSnippet
-                    ? root.getContext().getString(R.string.activity_note_reply, actor, snippet)
-                    : root.getContext().getString(R.string.activity_note_reply_default, actor);
-            case "FRIEND_REQUEST" -> root.getContext().getString(R.string.activity_friend_request, actor);
-            case "FRIEND_ACCEPTED" -> root.getContext().getString(R.string.activity_friend_accepted, actor);
-            case "CONTACT_ADDED" -> root.getContext().getString(R.string.activity_contact_added, actor);
-            default -> root.getContext().getString(R.string.activity_push_body_generic, actor);
+                    ? R.string.activity_note_reply
+                    : R.string.activity_note_reply_default;
+            case "FRIEND_REQUEST" -> R.string.activity_friend_request;
+            case "FRIEND_ACCEPTED" -> R.string.activity_friend_accepted;
+            case "CONTACT_ADDED" -> R.string.activity_contact_added;
+            case "USER_FOLLOWED" -> R.string.activity_user_followed;
+            default -> R.string.activity_push_body_generic;
         };
     }
 

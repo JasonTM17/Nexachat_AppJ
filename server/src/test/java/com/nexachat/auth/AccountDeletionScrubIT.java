@@ -41,6 +41,12 @@ class AccountDeletionScrubIT extends SecurityITBase {
         jdbcTemplate.update(
                 "INSERT INTO user_notices (id, user_id, kind, body) VALUES (?, ?, 'WARNING', 'review')",
                 UUID.randomUUID(), user.userId());
+        jdbcTemplate.update(
+                "INSERT INTO user_follows (follower_id, followee_id) VALUES (?, ?)",
+                user.userId(), actorId);
+        jdbcTemplate.update(
+                "INSERT INTO user_follows (follower_id, followee_id) VALUES (?, ?)",
+                actorId, user.userId());
 
         mockMvc.perform(delete("/api/v1/users/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
@@ -60,6 +66,10 @@ class AccountDeletionScrubIT extends SecurityITBase {
                 Integer.class, user.userId(), user.userId())).isZero();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM user_notices WHERE user_id = ?", Integer.class, user.userId()))
+                .isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM user_follows WHERE follower_id = ? OR followee_id = ?",
+                Integer.class, user.userId(), user.userId()))
                 .isZero();
     }
 }

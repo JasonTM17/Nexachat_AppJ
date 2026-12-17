@@ -179,6 +179,18 @@ public final class FcmMessageProcessorTest {
     }
 
     @Test
+    public void userFollowedSocialPushMapsDedicatedCopyAndRoutes() {
+        Map<String, String> followed = Map.of("type", FcmMessageProcessor.TYPE_SOCIAL_ACTIVITY,
+                "recipientId", RECIPIENT_ID, "notificationId", "notification-follow-1",
+                "kind", "USER_FOLLOWED", "actorName", "Lan");
+        processor.processDataPayload(followed);
+        verify(social).show("notification-follow-1", "USER_FOLLOWED", "Lan");
+        org.junit.Assert.assertEquals(
+                com.nexachat.R.string.activity_user_followed,
+                SocialActivityNotifications.bodyStringRes("USER_FOLLOWED"));
+    }
+
+    @Test
     public void socialPushRechecksVisibilityAfterColdStartAndAccountAdmission() {
         var pending = processor.processDataPayloadCompletable(socialActivity());
         appVisibility.onActivityStarted(mock(Activity.class));

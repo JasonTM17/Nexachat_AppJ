@@ -23,6 +23,8 @@ const labels = {
     muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', more: 'Xem thêm', less: 'Thu gọn',
     like: 'Thích', liked: 'Đã thích',
     follow: 'Theo dõi', following: 'Đang theo dõi',
+    followFailed: 'Không cập nhật được trạng thái theo dõi.',
+    reactionFailed: 'Không cập nhật được cảm xúc.',
     viewProfile: 'Xem trang cá nhân của {name}',
     playAction: 'Phát video', pauseAction: 'Tạm dừng', seek: 'Tua video',
     openComments: 'Mở bình luận', closeComments: 'Đóng bình luận',
@@ -48,6 +50,8 @@ const labels = {
     muteAction: 'Mute audio', unmuteAction: 'Unmute audio', more: 'Show more', less: 'Show less',
     like: 'Like', liked: 'Liked',
     follow: 'Follow', following: 'Following',
+    followFailed: 'Could not update follow status.',
+    reactionFailed: 'Could not update reaction.',
     viewProfile: 'View profile for {name}',
     playAction: 'Play video', pauseAction: 'Pause video', seek: 'Seek video',
     openComments: 'Open comments', closeComments: 'Close comments',
@@ -306,8 +310,10 @@ export function initShortVideos({
     if (followButton) {
       const showFollow = canToggleFollow();
       const followingAuthor = Boolean(visibleAuthor?.id && followStates.get(visibleAuthor.id));
+      const followBusy = Boolean(visibleAuthor?.id && followInFlight.has(visibleAuthor.id));
       followButton.hidden = !showFollow;
-      followButton.disabled = !showFollow || Boolean(pending) || Boolean(visibleAuthor?.id && followInFlight.has(visibleAuthor.id));
+      followButton.disabled = !showFollow || Boolean(pending);
+      followButton.setAttribute('aria-busy', String(followBusy));
       followButton.setAttribute('aria-pressed', String(followingAuthor));
       followButton.textContent = followingAuthor ? words.following : words.follow;
     }
@@ -352,17 +358,21 @@ export function initShortVideos({
     const totalReactions = counts.reduce((sum, r) => sum + Number(r.count || 0), 0);
     const myReaction = counts.find(r => r.mine) || visibleReactions.find(r => r?.mine);
     const liked = Boolean(myReaction);
-    likeButton.disabled = !visibleClip || Boolean(pending) || Boolean(visibleClip && reactionWrites.has(visibleClip.id)) || commentsOpen;
+    const reactBusy = Boolean(visibleClip && reactionWrites.has(visibleClip.id));
+    likeButton.disabled = !visibleClip || Boolean(pending) || commentsOpen;
+    likeButton.setAttribute('aria-busy', String(reactBusy));
     likeButton.setAttribute('aria-pressed', String(liked));
     likeButton.setAttribute('aria-label', liked ? words.liked : words.like);
     likeButton.setAttribute('data-emoji', myReaction?.emoji || '👍');
     if (likeIcon && likeEmoji) {
       if (myReaction?.emoji && myReaction.emoji !== '👍') {
         likeIcon.hidden = true;
+        likeIcon.setAttribute?.('hidden', '');
         likeEmoji.hidden = false;
         likeEmoji.textContent = myReaction.emoji;
       } else {
         likeIcon.hidden = false;
+        likeIcon.removeAttribute?.('hidden');
         likeEmoji.hidden = true;
         likeEmoji.textContent = '';
       }
@@ -982,30 +992,40 @@ export function initShortVideos({
     render();
   }
 
-  async function toggleFollowAuthor() {
+  function toggleFollowAuthor() {
     if (!canToggleFollow()) return;
     const targetId = visibleAuthor.id;
     if (followInFlight.has(targetId)) return;
     const gen = sessionGen;
+    const requestGen = clipGeneration;
     const nextFollow = !Boolean(followStates.get(targetId));
+    if (message === 'followFailed' || message === 'reactionFailed') message = '';
     followInFlight.add(targetId);
     render();
-    try {
-      const res = await client.request(`/authors/${encodeURIComponent(targetId)}/follow`, {
-        method: nextFollow ? 'PUT' : 'DELETE',
-      });
-      if (gen !== sessionGen || !enabled) return;
-      const confirmed = typeof res?.following === 'boolean' ? res.following : nextFollow;
-      followStates.set(targetId, confirmed);
-      onFollowChanged?.(targetId, res || { following: confirmed });
-    } catch (error) {
-      if (gen === sessionGen && active) onError(error);
-    } finally {
-      if (gen === sessionGen) {
-        followInFlight.delete(targetId);
-        if (active) render();
+    return (async () => {
+      try {
+        const res = await client.request(`/authors/${encodeURIComponent(targetId)}/follow`, {
+          method: nextFollow ? 'PUT' : 'DELETE',
+        });
+        if (gen !== sessionGen || !enabled) return;
+        const confirmed = typeof res?.following === 'boolean' ? res.following : nextFollow;
+        followStates.set(targetId, confirmed);
+        onFollowChanged?.(targetId, res || { following: confirmed });
+      } catch (error) {
+        if (gen === sessionGen && active) {
+          if (requestGen === clipGeneration && visibleAuthor?.id === targetId
+              && error?.status !== 401 && error?.payload?.error?.code !== 'SOCIAL_FEATURE_DISABLED') {
+            message = 'followFailed';
+          }
+          onError(error);
+        }
+      } finally {
+        if (gen === sessionGen) {
+          followInFlight.delete(targetId);
+          if (active) render();
+        }
       }
-    }
+    })();
   }
 
   entry.addEventListener('click', () => open());
@@ -1016,6 +1036,18 @@ export function initShortVideos({
   muteButton.addEventListener('click', () => toggleMute());
   tabForYou?.addEventListener('click', () => switchFeedMode('all'));
   tabFollowing?.addEventListener('click', () => switchFeedMode('following'));
+  feedTabs?.addEventListener('keydown', (event) => {
+    if (!active || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const nextMode = event.key === 'Home'
+      ? 'all'
+      : event.key === 'End'
+        ? 'following'
+        : (feedMode === 'all' ? 'following' : 'all');
+    const nextTab = nextMode === 'following' ? tabFollowing : tabForYou;
+    nextTab?.focus?.();
+    switchFeedMode(nextMode);
+  });
   authorButton?.addEventListener('click', () => {
     if (!active || !visibleAuthor?.id || typeof openAuthorProfile !== 'function') return;
     if (player && !player.paused) player.pause?.();
@@ -1034,10 +1066,12 @@ export function initShortVideos({
   async function reactToClip(emoji, { addOnly = false } = {}) {
     const clip = visibleClip;
     if (!clip || pending || reactionWrites.has(clip.id) || !active) return;
+    const reqSessionGen = sessionGen;
     const requestGen = clipGeneration;
     const existing = visibleReactions.find((r) => r && r.emoji === emoji);
     const liked = Boolean(existing && existing.mine);
     if (addOnly && liked) return;
+    if (message === 'followFailed' || message === 'reactionFailed') message = '';
     const token = Symbol();
     reactionWrites.set(clip.id, token);
     render();
@@ -1045,15 +1079,23 @@ export function initShortVideos({
       const res = await client.request(`/posts/${encodeURIComponent(clip.id)}/reactions/${encodeURIComponent(emoji)}`, {
         method: liked ? 'DELETE' : 'PUT',
       });
-      if (active && requestGen === clipGeneration && visibleClip?.id === clip.id && res && Array.isArray(res.reactions)) {
-        visibleReactions = res.reactions;
+      if (reqSessionGen === sessionGen && enabled && res && Array.isArray(res.reactions)) {
         onReactionsChanged?.(clip.id, res.reactions);
+        if (active && requestGen === clipGeneration && visibleClip?.id === clip.id) {
+          visibleReactions = res.reactions;
+        }
       }
     } catch (error) {
-      if (active && requestGen === clipGeneration) onError(error);
+      if (reqSessionGen === sessionGen && active) {
+        if (requestGen === clipGeneration && visibleClip?.id === clip.id
+            && error?.status !== 401 && error?.payload?.error?.code !== 'SOCIAL_FEATURE_DISABLED') {
+          message = 'reactionFailed';
+        }
+        onError(error);
+      }
     } finally {
       if (reactionWrites.get(clip.id) === token) reactionWrites.delete(clip.id);
-      if (requestGen === clipGeneration && active) render();
+      if (reqSessionGen === sessionGen && active) render();
     }
   }
   commentsButton?.addEventListener('click', () => {

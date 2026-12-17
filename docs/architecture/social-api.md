@@ -567,5 +567,6 @@ late optional Stitch reference image only confirmed the compact composer-first
 layout and quiet audience panel; its invented channels/DMs/voice rooms/QR and
 generated HTML were not used. No external design provider, font CDN, script,
 image or runtime service is used at runtime.
-The “open chat” affordance is an honest link to the Android app/download path;
-there is no browser messaging claim.
+In-browser 1:1 and group messaging runs inside `#messenger-workspace`
+(toggled via `#nav-tab-chat`), alongside direct Android APK download/QR links
+under Account Settings.

@@ -3970,3 +3970,166 @@ test('feed following filter pill fetches following stream and USER_FOLLOWED acti
   assert.equal(h.doc.getElementById('author-dialog').open, true);
   assert.equal(h.doc.getElementById('author-dialog-title').textContent, 'Followed Friend');
 });
+
+test('author dialog gates Shorts when disabled, supports tablist keys, preserves connection follow focus, and returns focus safely', async () => {
+  const meId = '11111111-1111-4111-8111-111111111111';
+  const creatorId = '22222222-2222-4222-8222-222222222222';
+  const fanId = '33333333-3333-4333-8333-333333333333';
+  const normalPostId = 'aaaa1111-1111-4111-8111-111111111111';
+  const shortPostId = 'bbbb2222-2222-4222-8222-222222222222';
+  const shortMediaId = '44444444-4444-4444-8444-444444444444';
+  const normalPost = {
+    id: normalPostId,
+    author: { id: creatorId, displayName: 'Creator A' },
+    body: 'Regular text post',
+    createdAt: '2026-12-17T01:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+  };
+  const shortPost = {
+    id: shortPostId,
+    author: { id: creatorId, displayName: 'Creator A' },
+    body: 'Short clip body',
+    createdAt: '2026-12-17T02:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+    video: { url: `/api/v1/feed/videos/${shortMediaId}`, mimeType: 'video/mp4', durationMs: 12000 },
+  };
+  let shortVideosVisible = false;
+  let resolveFollow;
+
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init = {}) => {
+      const method = (init.method || 'GET').toUpperCase();
+      if (url === '/api/social/v1/config') {
+        return jsonRes(200, { webEnabled: true, shortVideosVisible, videoUploadsEnabled: true, announcement: null });
+      }
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: { id: meId, displayName: 'Minh' }, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        const u = new URL(url, 'https://example.test');
+        if (u.searchParams.get('authorId') === creatorId && u.searchParams.get('media') === 'SHORT_VIDEO') {
+          return jsonRes(200, { items: [shortPost], nextCursor: null });
+        }
+        return jsonRes(200, { items: [normalPost, shortPost], nextCursor: null });
+      }
+      if (url === `/api/social/v1/posts/${shortPostId}`) {
+        return jsonRes(200, shortPost);
+      }
+      if (url === `/api/social/v1/videos/${shortMediaId}`) {
+        return new Response(new Uint8Array([0, 1, 2]), { status: 200, headers: { 'Content-Type': 'video/mp4' } });
+      }
+      if (url === `/api/social/v1/authors/${creatorId}`) {
+        return jsonRes(200, {
+          userId: creatorId,
+          displayName: 'Creator A',
+          postCount: 2,
+          followerCount: 4,
+          followingCount: 1,
+          following: false,
+          followedBy: false,
+          friendshipStatus: 'NONE',
+        });
+      }
+      if (url.startsWith(`/api/social/v1/authors/${creatorId}/followers`)) {
+        return jsonRes(200, {
+          items: [{ userId: fanId, displayName: 'Fan Two', following: false }],
+          nextCursor: null,
+        });
+      }
+      if (url === `/api/social/v1/authors/${fanId}/follow` && method === 'PUT') {
+        return new Promise((resolve) => {
+          resolveFollow = () => resolve(jsonRes(200, { following: true, followerCount: 1 }));
+        });
+      }
+      return null;
+    },
+  });
+
+  h.windowStub.URL = { createObjectURL: () => 'blob:short-test', revokeObjectURL() {} };
+  Object.assign(h.doc.getElementById('shorts-player'), {
+    pause() {},
+    load() {},
+    async play() {},
+  });
+
+  await signInHarness(h);
+
+  // 1) shortVideosVisible=false hides #author-profile-tabs & short tiles/posts
+  const trigger = h.doc.getElementById(`post-${normalPostId}`).querySelector('.author-trigger');
+  trigger.click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-profile-tabs').hidden, true);
+  assert.equal(h.doc.getElementById('author-tab-shorts').hidden, true);
+  assert.equal(h.doc.getElementById('author-profile-posts').children.length, 1);
+
+  // Native cancel + close cleans up and returns focus to trigger
+  const dlg = h.doc.getElementById('author-dialog');
+  dlg.dispatchEvent({ type: 'cancel' });
+  dlg.close();
+  await flush();
+  assert.equal(h.doc.getElementById('author-profile-posts').children.length, 0);
+  assert.ok(h.doc.activeElement === trigger, 'author dialog close returns focus to trigger');
+
+  // 2) Re-enable shortVideosVisible via config refresh and reopen profile
+  shortVideosVisible = true;
+  h.windowStub.dispatchEvent(new Event('focus'));
+  h.doc.hidden = false;
+  h.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  await flush();
+  trigger.click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-profile-tabs').hidden, false);
+  assert.equal(h.doc.getElementById('author-tab-shorts').hidden, false);
+
+  // Keyboard ArrowRight / ArrowLeft on #author-profile-tabs switches tabs and moves focus
+  const tabsEl = h.doc.getElementById('author-profile-tabs');
+  h.doc.getElementById('author-tab-posts').focus();
+  tabsEl.dispatchEvent({ type: 'keydown', key: 'ArrowRight', preventDefault() {} });
+  await flush();
+  assert.equal(h.doc.getElementById('author-tab-shorts').getAttribute('aria-selected'), 'true');
+  assert.ok(h.doc.activeElement === h.doc.getElementById('author-tab-shorts'), 'ArrowRight focuses author-tab-shorts');
+  assert.equal(h.doc.getElementById('author-profile-shorts').children.length, 1);
+
+  tabsEl.dispatchEvent({ type: 'keydown', key: 'ArrowLeft', preventDefault() {} });
+  await flush();
+  assert.equal(h.doc.getElementById('author-tab-posts').getAttribute('aria-selected'), 'true');
+  assert.ok(h.doc.activeElement === h.doc.getElementById('author-tab-posts'), 'ArrowLeft focuses author-tab-posts');
+
+  // 3) Inline connection follow preserves focus across list rebuild using aria-busy
+  h.doc.getElementById('author-stat-followers-btn').click();
+  await flush();
+  const initialFollowBtn = h.doc.getElementById('author-connections-list').children[0].querySelector('.author-connection-follow');
+  initialFollowBtn.focus();
+  initialFollowBtn.click();
+  const busyBtn = h.doc.getElementById('author-connections-list').children[0].querySelector('.author-connection-follow');
+  assert.equal(busyBtn.disabled, false);
+  assert.equal(busyBtn.getAttribute('aria-busy'), 'true');
+  assert.ok(h.doc.activeElement === busyBtn, 'busy follow button retains focus across rebuild');
+  resolveFollow();
+  await flush();
+  const doneBtn = h.doc.getElementById('author-connections-list').children[0].querySelector('.author-connection-follow');
+  assert.equal(doneBtn.getAttribute('aria-busy'), 'false');
+  assert.equal(doneBtn.getAttribute('aria-pressed'), 'true');
+  assert.ok(h.doc.activeElement === doneBtn, 'completed follow button retains focus across rebuild');
+
+  // 4) Clicking Short tile closes #author-dialog, opens #shorts-dialog, and closing #shorts-dialog restores focus to connected trigger
+  h.doc.getElementById('author-dialog-back').click();
+  await flush();
+  tabsEl.dispatchEvent({ type: 'keydown', key: 'End', preventDefault() {} });
+  await flush();
+  const shortTile = h.doc.getElementById('author-profile-shorts').children[0];
+  shortTile.click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog').open, false);
+  assert.equal(h.doc.getElementById('shorts-dialog').open, true);
+  h.doc.getElementById('shorts-close').click();
+  await flush();
+  assert.equal(h.doc.getElementById('shorts-dialog').open, false);
+  assert.ok(h.doc.activeElement === trigger, 'closing Shorts after tile launch returns focus to connected trigger');
+});
