@@ -459,6 +459,8 @@ public final class FcmMessageProcessor {
         }
         String kind = data.get("kind");
         String actorName = data.get("actorName");
+        String targetId = data.get("targetId");
+        String actorId = data.get("actorId");
         return currentSessionCredential()
                 .subscribeOn(ioScheduler)
                 .flatMapCompletable(credential -> {
@@ -469,7 +471,8 @@ public final class FcmMessageProcessor {
                     }
                     tokenRefresher.runIfSessionCurrent(credential.sessionEpoch, () -> {
                         if (!appVisibility.isVisible()) {
-                            socialActivityNotifications.show(notificationId, kind, actorName);
+                            socialActivityNotifications.show(notificationId, kind, actorName,
+                                    targetId, actorId, credential.sessionEpoch);
                         }
                     });
                     return Completable.complete();

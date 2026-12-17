@@ -25,6 +25,7 @@ import com.nexachat.feature.chat.DisappearingDurations;
 import com.nexachat.feature.chat.WallpaperCatalog;
 import com.nexachat.feature.groupcall.GroupCallActivity;
 import com.nexachat.feature.scheduled.ScheduledMessageListSheet;
+import com.nexachat.feature.scheduled.ScheduledMessage;
 import com.nexachat.feature.scheduled.ScheduledMessagesViewModel;
 import com.nexachat.feature.ui.FormDialogs;
 import java.util.List;
@@ -96,8 +97,26 @@ final class GroupInfoActions {
             }
         });
         provider.get(ScheduledMessagesViewModel.class).getUiState().observe(lifecycle, state -> {
-            if (state.isLoaded()) ui.scheduledValue.setText(Integer.toString(state.getMessages().size()));
+            if (state.isLoaded()) {
+                ui.scheduledValue.setText(Integer.toString(
+                        pendingScheduledCount(state.getMessages())));
+            }
         });
+    }
+
+    /** Mirrors the server's scheduledCount, which only includes still-PENDING rows. */
+    static int pendingScheduledCount(@Nullable List<ScheduledMessage> messages) {
+        if (messages == null) {
+            return 0;
+        }
+        int pending = 0;
+        for (ScheduledMessage message : messages) {
+            if (message != null && message.getStatus() != null
+                    && !message.getStatus().isTerminal()) {
+                pending++;
+            }
+        }
+        return pending;
     }
 
     void refresh() {

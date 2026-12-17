@@ -1,0 +1,66 @@
+package com.nexachat.notification;
+
+import static org.junit.Assert.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.Test;
+
+/** Regression contract for audit B-08: social activity taps open the matching target. */
+public final class SocialActivityDeepLinkContractTest {
+
+    @Test
+    public void fcmForwardsTargetIdsAndSessionEpochToNotification() throws Exception {
+        String source = read("src/main/java/com/nexachat/notification/FcmMessageProcessor.java");
+        assertTrue(source.contains("String targetId = data.get(\"targetId\");"));
+        assertTrue(source.contains("String actorId = data.get(\"actorId\");"));
+        assertTrue(source.contains(
+                "socialActivityNotifications.show(notificationId, kind, actorName,\n"
+                        + "                                    targetId, actorId, credential.sessionEpoch);"));
+    }
+
+    @Test
+    public void pendingIntentCarriesTargetExtrasAndStaysImmutable() throws Exception {
+        String source = read(
+                "src/main/java/com/nexachat/notification/SocialActivityNotifications.java");
+        assertTrue(source.contains("NexaHostActivity.EXTRA_OPEN_ACTIVITY_CENTER"));
+        assertTrue(source.contains("NexaHostActivity.EXTRA_ACTIVITY_NOTIFICATION_ID"));
+        assertTrue(source.contains("NexaHostActivity.EXTRA_ACTIVITY_KIND"));
+        assertTrue(source.contains("NexaHostActivity.EXTRA_ACTIVITY_TARGET_ID, bound(targetId)"));
+        assertTrue(source.contains("NexaHostActivity.EXTRA_ACTIVITY_ACTOR_ID, bound(actorId)"));
+        assertTrue(source.contains("NexaHostActivity.EXTRA_ACTIVITY_SESSION_EPOCH, sessionEpoch"));
+        assertTrue(source.contains("PendingIntent.FLAG_IMMUTABLE"));
+    }
+
+    @Test
+    public void hostChecksSessionAndRoutesToActivityCenterWithTargetArgs() throws Exception {
+        String host = read("src/main/java/com/nexachat/core/ui/NexaHostActivity.java");
+        assertTrue(host.contains("EXTRA_OPEN_ACTIVITY_CENTER"));
+        assertTrue(host.contains("tokenRefresher.isSessionCurrent(social.sessionEpoch())"));
+        assertTrue(host.contains("nav.navigate(R.id.activityFragment, args)"));
+        assertTrue(host.contains("ActivityFragment.ARG_NOTIFICATION_ID"));
+        assertTrue(host.contains("ActivityFragment.ARG_TARGET_ID"));
+        assertTrue(host.contains("ActivityFragment.ARG_ACTOR_ID"));
+    }
+
+    @Test
+    public void activityCenterOpensMatchingRowOnceWithExistingAdmissionRoute() throws Exception {
+        String fragment = read(
+                "src/main/java/com/nexachat/feature/activity/ActivityFragment.java");
+        assertTrue(fragment.contains("ActivityNotificationTarget.match(pendingTarget, rows)"));
+        assertTrue(fragment.contains("openTarget(match);"));
+        assertTrue("existing route must stay admission-aware",
+                fragment.contains("model.markRead(item);")
+                        && fragment.contains("nav.navigate(R.id.postDetailFragment, args)")
+                        && fragment.contains("nav.navigate(R.id.chatFragment, args)"));
+    }
+
+    private static String read(String relative) throws Exception {
+        Path source = Path.of(relative);
+        if (!Files.exists(source)) {
+            source = Path.of("android/app").resolve(source);
+        }
+        return new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+    }
+}

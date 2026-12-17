@@ -169,22 +169,25 @@ public final class FcmMessageProcessorTest {
         processor.processDataPayload(message());
         processor.processDataPayload(socialActivity());
         verify(notificationWorkScheduler, never()).enqueue(any());
-        verify(social, never()).show(any(), any(), any());
+        verify(social, never()).show(any(), any(), any(), any(), any(), anyLong());
 
         appVisibility.onActivityStopped(profile);
         processor.processDataPayload(message());
         processor.processDataPayload(socialActivity());
         verify(notificationWorkScheduler).enqueue(any());
-        verify(social).show("notification-1", "FRIEND_REQUEST", "An");
+        verify(social).show("notification-1", "FRIEND_REQUEST", "An",
+                "post-123", "actor-1", SESSION_EPOCH);
     }
 
     @Test
     public void userFollowedSocialPushMapsDedicatedCopyAndRoutes() {
         Map<String, String> followed = Map.of("type", FcmMessageProcessor.TYPE_SOCIAL_ACTIVITY,
                 "recipientId", RECIPIENT_ID, "notificationId", "notification-follow-1",
-                "kind", "USER_FOLLOWED", "actorName", "Lan");
+                "kind", "USER_FOLLOWED", "actorName", "Lan",
+                "targetId", "post-follow-1", "actorId", "user-lan");
         processor.processDataPayload(followed);
-        verify(social).show("notification-follow-1", "USER_FOLLOWED", "Lan");
+        verify(social).show("notification-follow-1", "USER_FOLLOWED", "Lan",
+                "post-follow-1", "user-lan", SESSION_EPOCH);
         org.junit.Assert.assertEquals(
                 com.nexachat.R.string.activity_user_followed,
                 SocialActivityNotifications.bodyStringRes("USER_FOLLOWED"));
@@ -195,23 +198,25 @@ public final class FcmMessageProcessorTest {
         var pending = processor.processDataPayloadCompletable(socialActivity());
         appVisibility.onActivityStarted(mock(Activity.class));
         pending.test().assertComplete();
-        verify(social, never()).show(any(), any(), any());
+        verify(social, never()).show(any(), any(), any(), any(), any(), anyLong());
     }
 
     @Test
     public void coldProcessWithoutActivitiesAdmitsSocialOnlyForItsCurrentAccount() {
         processor.processDataPayload(socialActivity());
-        verify(social).show("notification-1", "FRIEND_REQUEST", "An");
+        verify(social).show("notification-1", "FRIEND_REQUEST", "An",
+                "post-123", "actor-1", SESSION_EPOCH);
         when(tokenStore.readTokens()).thenReturn(Maybe.just(
                 new Tokens(jwt("another"), clock.get() + 60_000L, "refresh")));
         processor.processDataPayload(socialActivity());
-        verify(social).show(any(), any(), any());
+        verify(social).show(any(), any(), any(), any(), any(), anyLong());
     }
 
     private static Map<String, String> socialActivity() {
         return Map.of("type", FcmMessageProcessor.TYPE_SOCIAL_ACTIVITY,
                 "recipientId", RECIPIENT_ID, "notificationId", "notification-1",
-                "kind", "FRIEND_REQUEST", "actorName", "An");
+                "kind", "FRIEND_REQUEST", "actorName", "An",
+                "targetId", "post-123", "actorId", "actor-1");
     }
 
     private static Map<String, String> message() {

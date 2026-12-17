@@ -22,10 +22,18 @@ import dagger.hilt.android.AndroidEntryPoint;
 @AndroidEntryPoint
 public final class ActivityFragment extends Fragment {
 
+    public static final String ARG_NOTIFICATION_ID = "activityNotificationId";
+    public static final String ARG_KIND = "activityKind";
+    public static final String ARG_TARGET_ID = "activityTargetId";
+    public static final String ARG_ACTOR_ID = "activityActorId";
+    public static final String ARG_ACTOR_NAME = "activityActorName";
+
     private ActivityViewModel model;
     @Nullable private FragmentActivityBinding binding;
     @Nullable private ActivityAdapter adapter;
     @Nullable private AlertDialog friendDialog;
+    @Nullable private ActivityNotificationTarget pendingTarget;
+    private boolean pendingTargetResolved;
 
     public ActivityFragment() {
         super(R.layout.fragment_activity);
@@ -37,6 +45,7 @@ public final class ActivityFragment extends Fragment {
         binding = FragmentActivityBinding.bind(view);
         model = new ViewModelProvider(this).get(ActivityViewModel.class);
         adapter = new ActivityAdapter(this::openTarget);
+        readPendingTarget();
         binding.activityToolbar.setNavigationOnClickListener(
                 ignored -> NavHostFragment.findNavController(this).navigateUp());
         binding.activityList.setLayoutManager(new LinearLayoutManager(requireContext()));
@@ -72,6 +81,40 @@ public final class ActivityFragment extends Fragment {
         binding.activityError.setVisibility(state.showError() ? View.VISIBLE : View.GONE);
         binding.activityMarkAllRead.setVisibility(state.unreadCount() > 0 ? View.VISIBLE : View.GONE);
         binding.activityMarkAllRead.setEnabled(!state.markingAll());
+        openPendingTargetOnce(state.rows());
+    }
+
+    private void readPendingTarget() {
+        Bundle args = getArguments();
+        if (args == null) {
+            pendingTarget = null;
+            return;
+        }
+        String notificationId = args.getString(ARG_NOTIFICATION_ID);
+        String kind = args.getString(ARG_KIND);
+        String targetId = args.getString(ARG_TARGET_ID);
+        String actorId = args.getString(ARG_ACTOR_ID);
+        String actorName = args.getString(ARG_ACTOR_NAME);
+        if ((notificationId == null || notificationId.isBlank())
+                && (kind == null || kind.isBlank())
+                && (targetId == null || targetId.isBlank())
+                && (actorId == null || actorId.isBlank())) {
+            pendingTarget = null;
+            return;
+        }
+        pendingTarget = new ActivityNotificationTarget(
+                notificationId, kind, targetId, actorId, actorName, -1L);
+    }
+
+    private void openPendingTargetOnce(@NonNull java.util.List<ActivityRow> rows) {
+        if (pendingTargetResolved || pendingTarget == null || rows.isEmpty()) {
+            return;
+        }
+        pendingTargetResolved = true;
+        ActivityRow match = ActivityNotificationTarget.match(pendingTarget, rows);
+        if (match != null) {
+            openTarget(match);
+        }
     }
 
     private void showFeedback(@Nullable ActivityViewModel.Feedback feedback) {

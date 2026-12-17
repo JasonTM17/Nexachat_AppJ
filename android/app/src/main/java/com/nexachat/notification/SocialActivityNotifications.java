@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import com.nexachat.MainActivity;
 import com.nexachat.R;
+import com.nexachat.core.ui.NexaHostActivity;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -45,7 +46,10 @@ public final class SocialActivityNotifications {
     public boolean show(
             @NonNull String notificationIdKey,
             @Nullable String kind,
-            @Nullable String actorName) {
+            @Nullable String actorName,
+            @Nullable String targetId,
+            @Nullable String actorId,
+            long sessionEpoch) {
         Context localized = localized();
         ensureChannel(localized);
         if (!NotificationManagerCompat.from(localized).areNotificationsEnabled()) {
@@ -61,7 +65,14 @@ public final class SocialActivityNotifications {
         int id = MessageNotifications.stableId("activity:" + notificationIdKey);
         Intent intent = new Intent(localized, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(NexaHostActivity.EXTRA_OPEN_ACTIVITY_CENTER, true)
+                .putExtra(NexaHostActivity.EXTRA_ACTIVITY_NOTIFICATION_ID, bound(notificationIdKey))
+                .putExtra(NexaHostActivity.EXTRA_ACTIVITY_KIND, bound(kind))
+                .putExtra(NexaHostActivity.EXTRA_ACTIVITY_TARGET_ID, bound(targetId))
+                .putExtra(NexaHostActivity.EXTRA_ACTIVITY_ACTOR_ID, bound(actorId))
+                .putExtra(NexaHostActivity.EXTRA_ACTIVITY_ACTOR_NAME, bound(safeActor))
+                .putExtra(NexaHostActivity.EXTRA_ACTIVITY_SESSION_EPOCH, sessionEpoch);
         PendingIntent pending = PendingIntent.getActivity(
                 localized, id, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(localized, CHANNEL_ID)
@@ -80,6 +91,18 @@ public final class SocialActivityNotifications {
         } catch (SecurityException ignored) {
             return false;
         }
+    }
+
+    @Nullable
+    private static String bound(@Nullable String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() > 160 ? trimmed.substring(0, 160) : trimmed;
     }
 
     @VisibleForTesting
