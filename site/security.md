@@ -10,8 +10,8 @@ Tài liệu này tóm tắt các biện pháp bảo mật hiện được ghi nh
 ### 1. Phạm vi và tài liệu liên quan
 
 - Tài liệu này cung cấp tổng quan công khai về bảo mật của ứng dụng và trang web NexaChat, cùng cách báo cáo lỗ hổng. Đây không phải là chứng nhận, báo cáo kiểm toán độc lập hay tuyên bố tuân thủ bất kỳ tiêu chuẩn nào; không có hệ thống nào an toàn tuyệt đối.
-- Chính sách báo cáo lỗ hổng đầy đủ nằm trong [SECURITY.md trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md). Liên hệ dạng máy đọc được theo RFC 9116 nằm trong [.well-known/security.txt](/.well-known/security.txt) (bản sao tại [security.txt](/security.txt)).
-- Chính sách truy cập AI đối với tác nhân tự động, trình thu thập và trợ lý lập trình nằm tại [ai-policy.md](/ai-policy.md). Thông tin về dữ liệu và quyền riêng tư nằm trong [Chính sách quyền riêng tư](/privacy.html).
+- Chính sách báo cáo lỗ hổng đầy đủ nằm trong [SECURITY.md trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md). Liên hệ dạng máy đọc được theo RFC 9116 nằm trong [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) (bản sao tại [security.txt](https://nexachat.io.vn/security.txt)).
+- Chính sách truy cập AI đối với tác nhân tự động, trình thu thập và trợ lý lập trình nằm tại [ai-policy.md](https://nexachat.io.vn/ai-policy.md). Thông tin về dữ liệu và quyền riêng tư nằm trong [Chính sách quyền riêng tư](https://nexachat.io.vn/privacy.html).
 
 ### 2. Phiên bản được hỗ trợ
 
@@ -49,7 +49,7 @@ Tài liệu này tóm tắt các biện pháp bảo mật hiện được ghi nh
 - Không công bố công khai chi tiết lỗ hổng trước khi phối hợp với người duy trì.
 - Dừng lại và báo cáo ngay nếu bạn gặp dữ liệu người dùng; không sao chép, lưu trữ, chia sẻ hoặc sử dụng dữ liệu đó, và hãy báo cáo qua kênh riêng tư.
 - Không vượt qua biện pháp kiểm soát truy cập, không dùng thông tin xác thực của người khác và không tương tác với tài khoản thật khi chưa được phép. Tôn trọng giới hạn tần suất và các biện pháp bảo vệ tại edge.
-- Chính sách truy cập AI tại [ai-policy.md](/ai-policy.md) vẫn áp dụng; hãy liên hệ trước nếu bạn cần truy cập tự động hợp lệ.
+- Chính sách truy cập AI tại [ai-policy.md](https://nexachat.io.vn/ai-policy.md) vẫn áp dụng; hãy liên hệ trước nếu bạn cần truy cập tự động hợp lệ.
 
 ### 6. Các biện pháp kiểm soát hiện tại
 
@@ -59,7 +59,7 @@ Phần này tóm tắt các biện pháp kiểm soát được ghi nhận trong 
 
 - Trang web sử dụng HTTPS với HSTS (`Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`).
 - Các trang công khai gửi Content-Security-Policy (CSP) nghiêm ngặt: chính sách mặc định dùng `default-src 'none'`, các trang Social/Admin dùng chính sách riêng chặt chẽ hơn, và mọi trang đều có `frame-ancestors 'none'`; cùng với đó là `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` và `X-Frame-Options: DENY`.
-- Tầng edge dùng Vercel Firewall AI Bots managed ruleset (hành động `deny`) và quy tắc deny tùy chỉnh theo user-agent cho tác nhân, trợ lý lập trình và trình thu thập AI; xem chi tiết, danh sách và giới hạn tại [ai-policy.md](/ai-policy.md).
+- Tầng edge dùng Vercel Firewall AI Bots managed ruleset (hành động `deny`) và quy tắc deny tùy chỉnh theo user-agent cho tác nhân, trợ lý lập trình và trình thu thập AI; xem chi tiết, danh sách và giới hạn tại [ai-policy.md](https://nexachat.io.vn/ai-policy.md).
 - Tầng edge từ chối các đường dẫn quét/thăm dò lỗ hổng phổ biến và áp dụng giới hạn tần suất cho các endpoint xác thực/phiên. Các quy tắc này không đảm bảo chặn mọi công cụ quét hoặc mọi truy cập tự động.
 
 #### Máy chủ, xác thực và phiên
@@ -78,16 +78,16 @@ Phần này tóm tắt các biện pháp kiểm soát được ghi nhận trong 
 ### 7. Liên hệ và tài liệu liên quan
 
 - Báo cáo bảo mật: [GitHub Security Advisories riêng tư](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new). Không dùng issue công khai cho chi tiết lỗ hổng hoặc thông tin nhạy cảm.
-- Thông tin liên hệ RFC 9116: [.well-known/security.txt](/.well-known/security.txt) (bản sao [security.txt](/security.txt)); chính sách báo cáo gốc: [SECURITY.md trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md); danh sách advisory: [GitHub Security Advisories](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories).
-- Tài liệu liên quan: [Chính sách truy cập AI](/ai-policy.md), [Chính sách quyền riêng tư](/privacy.html).
+- Thông tin liên hệ RFC 9116: [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) (bản sao [security.txt](https://nexachat.io.vn/security.txt)); chính sách báo cáo gốc: [SECURITY.md trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md); danh sách advisory: [GitHub Security Advisories](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories).
+- Tài liệu liên quan: [Chính sách truy cập AI](https://nexachat.io.vn/ai-policy.md), [Chính sách quyền riêng tư](https://nexachat.io.vn/privacy.html).
 
 ## English
 
 ### 1. Scope and related documents
 
 - This document provides a public overview of NexaChat application and website security and explains how to report vulnerabilities. It is not a certification, independent audit report, or statement of compliance with any standard; no system is completely secure.
-- The full vulnerability-disclosure policy is in [SECURITY.md on GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md). The machine-readable RFC 9116 contact is [.well-known/security.txt](/.well-known/security.txt) (mirror: [security.txt](/security.txt)).
-- The AI access policy for automated agents, crawlers, and coding assistants is at [ai-policy.md](/ai-policy.md). Data-handling information is in the [Privacy Policy](/privacy.html).
+- The full vulnerability-disclosure policy is in [SECURITY.md on GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md). The machine-readable RFC 9116 contact is [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) (mirror: [security.txt](https://nexachat.io.vn/security.txt)).
+- The AI access policy for automated agents, crawlers, and coding assistants is at [ai-policy.md](https://nexachat.io.vn/ai-policy.md). Data-handling information is in the [Privacy Policy](https://nexachat.io.vn/privacy.html).
 
 ### 2. Supported versions
 
@@ -125,7 +125,7 @@ Phần này tóm tắt các biện pháp kiểm soát được ghi nhận trong 
 - Do not publicly disclose vulnerability details before coordinating with the maintainers.
 - Stop and report immediately if you encounter user data; do not copy, store, share, or use that data, and report the exposure through the private channel.
 - Do not bypass access controls, use another person's credentials, or interact with real accounts without permission. Respect rate limits and edge protections.
-- The AI access policy at [ai-policy.md](/ai-policy.md) still applies; contact us first if you need legitimate automated access.
+- The AI access policy at [ai-policy.md](https://nexachat.io.vn/ai-policy.md) still applies; contact us first if you need legitimate automated access.
 
 ### 6. Current controls
 
@@ -135,7 +135,7 @@ This section summarizes controls recorded in the project documentation. It is no
 
 - The website uses HTTPS with HSTS (`Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`).
 - Public pages send a strict Content-Security-Policy (CSP): the default policy uses `default-src 'none'` and Social/Admin pages use their own tighter policies, all with `frame-ancestors 'none'`; responses also carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: DENY`.
-- At the Vercel edge, the Vercel Firewall AI Bots managed ruleset (action `deny`) and a custom user-agent deny rule for AI agents, coding assistants, and crawlers are in use; see [ai-policy.md](/ai-policy.md) for details, names, and limits.
+- At the Vercel edge, the Vercel Firewall AI Bots managed ruleset (action `deny`) and a custom user-agent deny rule for AI agents, coding assistants, and crawlers are in use; see [ai-policy.md](https://nexachat.io.vn/ai-policy.md) for details, names, and limits.
 - The edge denies common vulnerability-scanner/probe paths and rate-limits credential/session endpoints. These rules do not guarantee blocking every scanner or every automated request.
 
 #### Server, authentication, and sessions
@@ -154,5 +154,5 @@ This section summarizes controls recorded in the project documentation. It is no
 ### 7. Contact and related documents
 
 - Security reports: [private GitHub Security Advisories](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new). Do not use public issues for vulnerability details or sensitive information.
-- RFC 9116 contact: [.well-known/security.txt](/.well-known/security.txt) (mirror: [security.txt](/security.txt)); source reporting policy: [SECURITY.md on GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md); advisory list: [GitHub Security Advisories](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories).
-- Related documents: [AI access policy](/ai-policy.md), [Privacy Policy](/privacy.html).
+- RFC 9116 contact: [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) (mirror: [security.txt](https://nexachat.io.vn/security.txt)); source reporting policy: [SECURITY.md on GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md); advisory list: [GitHub Security Advisories](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories).
+- Related documents: [AI access policy](https://nexachat.io.vn/ai-policy.md), [Privacy Policy](https://nexachat.io.vn/privacy.html).

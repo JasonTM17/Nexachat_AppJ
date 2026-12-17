@@ -9,7 +9,7 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 
 ### Tóm tắt nhanh
 
-- **Được phép:** người truy cập tương tác thủ công bằng trình duyệt thông thường, và các công cụ tìm kiếm thông thường lập chỉ mục theo [robots.txt](/robots.txt).
+- **Được phép:** người truy cập tương tác thủ công bằng trình duyệt thông thường, và các công cụ tìm kiếm thông thường lập chỉ mục theo [robots.txt](https://nexachat.io.vn/robots.txt).
 - **Không được phép:** tác nhân AI, trợ lý, trình thu thập, trợ lý lập trình, trình duyệt tự động, khung thu thập/truy xuất và mọi hành vi truy cập, huấn luyện, RAG, duyệt hoặc thao tác tự động trên trang.
 - **Chính sách:** không có sự đồng ý hay giấy phép; robots.txt, ai.txt và llms.txt vẫn có hiệu lực; llms.txt chỉ là thông báo, không có kho nội dung cho AI.
 - **Thực thi:** Vercel Firewall AI Bots managed ruleset (`deny`) và quy tắc deny tùy chỉnh theo user-agent tại edge; client tự khai báo đúng user-agent khớp quy tắc AI nhận HTTP 403.
@@ -27,16 +27,16 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 
 ### 2. Tìm kiếm thông thường và các tệp chính sách
 
-- Việc lập chỉ mục của các công cụ tìm kiếm thông thường vẫn được cho phép theo [robots.txt](/robots.txt).
+- Việc lập chỉ mục của các công cụ tìm kiếm thông thường vẫn được cho phép theo [robots.txt](https://nexachat.io.vn/robots.txt).
   Sự cho phép này không bao gồm truy cập AI, huấn luyện AI, đầu vào AI, duyệt web bằng trợ lý hay tác nhân tự động, kể cả các tính năng AI do công cụ tìm kiếm cung cấp.
-- [robots.txt](/robots.txt) đặt `Disallow: /` cho nhóm user-agent dành riêng cho trình thu thập, trợ lý, tác nhân AI, trợ lý lập trình và khung tự động.
+- [robots.txt](https://nexachat.io.vn/robots.txt) đặt `Disallow: /` cho nhóm user-agent dành riêng cho trình thu thập, trợ lý, tác nhân AI, trợ lý lập trình và khung tự động.
   Nhóm `User-agent: *` dành cho trình thu thập thông thường và các trình khác cho phép truy cập chung nhưng chặn `/join/`, `/admin/` và `/api/`.
-- [robots.txt](/robots.txt) cũng công bố mã tùy chọn dùng chung `__usage_ai-training` với `Disallow: /` (phần mở rộng dạng nháp thể hiện lựa chọn không huấn luyện AI, không phải chỉ thị thu thập đối với tìm kiếm thông thường) và liệt kê các đường dẫn quét/thăm dò phổ biến bị từ chối tại edge.
-- [ai.txt](/ai.txt) là lựa chọn từ chối toàn trang dạng máy đọc được cho tác nhân AI, dùng `User-agent: *` và `Disallow: /`; đây không phải lời mời hay giấy phép truy cập.
-- [llms.txt](/llms.txt) là một thông báo chính sách, không phải lời mời, chỉ mục nội dung hay nguồn tiếp nhận để AI huấn luyện hoặc truy xuất.
+- [robots.txt](https://nexachat.io.vn/robots.txt) cũng công bố mã tùy chọn dùng chung `__usage_ai-training` với `Disallow: /` (phần mở rộng dạng nháp thể hiện lựa chọn không huấn luyện AI, không phải chỉ thị thu thập đối với tìm kiếm thông thường) và liệt kê các đường dẫn quét/thăm dò phổ biến bị từ chối tại edge.
+- [ai.txt](https://nexachat.io.vn/ai.txt) là lựa chọn từ chối toàn trang dạng máy đọc được cho tác nhân AI, dùng `User-agent: *` và `Disallow: /`; đây không phải lời mời hay giấy phép truy cập.
+- [llms.txt](https://nexachat.io.vn/llms.txt) là một thông báo chính sách, không phải lời mời, chỉ mục nội dung hay nguồn tiếp nhận để AI huấn luyện hoặc truy xuất.
   Không có kho nội dung công khai dành cho việc tiếp nhận AI (AI-ingestion corpus) trên trang này, và không có quyền truy xuất nào được cấp.
-- [security.txt](/security.txt) và [.well-known/security.txt](/.well-known/security.txt) công bố kênh liên hệ bảo mật riêng tư theo RFC 9116; chúng dành cho báo cáo bảo mật, không phải quyền truy cập AI.
-  Xem [security.md](/security.md) để biết tổng quan bảo mật công khai.
+- [security.txt](https://nexachat.io.vn/security.txt) và [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) công bố kênh liên hệ bảo mật riêng tư theo RFC 9116; chúng dành cho báo cáo bảo mật, không phải quyền truy cập AI.
+  Xem [security.md](https://nexachat.io.vn/security.md) để biết tổng quan bảo mật công khai.
 - robots.txt, ai.txt và llms.txt vẫn có hiệu lực cùng với chính sách này.
   Tài liệu Markdown này giải thích chính sách và không nới lỏng hay thay thế các tệp đó.
 
@@ -51,7 +51,7 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 - Quy tắc user-agent và đường dẫn được thực thi tại edge: client tự khai báo trung thực user-agent khớp quy tắc AI nhận HTTP 403 và không được phục vụ nội dung của trang.
 - Tầng edge cũng có thể từ chối các đường dẫn quét/thăm dò lỗ hổng phổ biến (HTTP 403) và áp dụng giới hạn tần suất cho các endpoint xác thực/phiên.
   Các kiểm soát này có thể thay đổi và không tạo thành danh sách đầy đủ các đường dẫn bị chặn.
-- [robots.txt](/robots.txt), [ai.txt](/ai.txt), [llms.txt](/llms.txt) và các tệp chính sách là thông báo tư vấn (advisory), không phải biện pháp kiểm soát truy cập; chúng phụ thuộc vào sự tuân thủ tự nguyện.
+- [robots.txt](https://nexachat.io.vn/robots.txt), [ai.txt](https://nexachat.io.vn/ai.txt), [llms.txt](https://nexachat.io.vn/llms.txt) và các tệp chính sách là thông báo tư vấn (advisory), không phải biện pháp kiểm soát truy cập; chúng phụ thuộc vào sự tuân thủ tự nguyện.
 
 ### 4. Giới hạn và tính minh bạch
 
@@ -68,7 +68,7 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 
 - Báo cáo lỗ hổng hoặc sự cố bảo mật qua GitHub Security Advisories riêng tư: [mở báo cáo riêng tư](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new).
   Không đăng chi tiết lỗ hổng trong issue hoặc thảo luận công khai trước khi phối hợp với người duy trì.
-- Thông tin liên hệ dạng máy đọc được theo RFC 9116 nằm trong [.well-known/security.txt](/.well-known/security.txt) và [security.txt](/security.txt).
+- Thông tin liên hệ dạng máy đọc được theo RFC 9116 nằm trong [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) và [security.txt](https://nexachat.io.vn/security.txt).
   Quy trình báo cáo đầy đủ có trong [SECURITY.md trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md); danh sách advisory được công bố tại [GitHub Security Advisories](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories).
 - Không đính kèm mật khẩu, token, khóa hoặc nội dung người dùng thật vào báo cáo.
   Không công bố công khai chi tiết lỗ hổng trước khi phối hợp với người duy trì.
@@ -76,11 +76,11 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 ### 6. Truy cập tự động hợp lệ và liên hệ
 
 - Chính sách này không cấp quyền truy cập tự động.
-  Đối với câu hỏi về truy cập tự động hợp lệ, hãy liên hệ trước qua kênh được công bố trong [.well-known/security.txt](/.well-known/security.txt) và [liên kết báo cáo riêng tư trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new).
+  Đối với câu hỏi về truy cập tự động hợp lệ, hãy liên hệ trước qua kênh được công bố trong [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) và [liên kết báo cáo riêng tư trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new).
 - Việc gửi yêu cầu hoặc liên hệ không tự động cấp quyền truy cập; mọi truy cập tự động vẫn phải tuân theo chính sách này trừ khi người duy trì dự án đã đồng ý rõ ràng theo cách khác.
 - Yêu cầu truy cập tự động nên mô tả mục đích, phạm vi URL, tần suất dự kiến và user-agent dự kiến; việc gửi yêu cầu không bảo đảm được chấp thuận.
 - Vui lòng không dùng issue công khai cho báo cáo bảo mật hoặc thông tin nhạy cảm.
-  Xem [security.md](/security.md) và [SECURITY.md trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md).
+  Xem [security.md](https://nexachat.io.vn/security.md) và [SECURITY.md trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md).
 
 ### 7. Trách nhiệm của nhà cung cấp và người vận hành
 
@@ -91,15 +91,15 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 ### Tài liệu liên quan
 
 - [SECURITY.md trên GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md): chính sách báo cáo lỗ hổng đầy đủ.
-- [security.md](/security.md): tổng quan bảo mật công khai và quy trình báo cáo.
-- [Chính sách quyền riêng tư](/privacy.html): thông tin về dữ liệu và quyền riêng tư.
-- [robots.txt](/robots.txt), [ai.txt](/ai.txt) và [llms.txt](/llms.txt): các tệp chính sách máy đọc được.
+- [security.md](https://nexachat.io.vn/security.md): tổng quan bảo mật công khai và quy trình báo cáo.
+- [Chính sách quyền riêng tư](https://nexachat.io.vn/privacy.html): thông tin về dữ liệu và quyền riêng tư.
+- [robots.txt](https://nexachat.io.vn/robots.txt), [ai.txt](https://nexachat.io.vn/ai.txt) và [llms.txt](https://nexachat.io.vn/llms.txt): các tệp chính sách máy đọc được.
 
 ## English
 
 ### At a glance
 
-- **Allowed:** people browsing interactively with an ordinary browser, and conventional search engines indexing under [robots.txt](/robots.txt).
+- **Allowed:** people browsing interactively with an ordinary browser, and conventional search engines indexing under [robots.txt](https://nexachat.io.vn/robots.txt).
 - **Not allowed:** AI agents, assistants, crawlers, coding assistants, automated browsers, scraping/retrieval frameworks, and any automated access, training, RAG, browsing, or actions on the site.
 - **Policy:** no consent or license; robots.txt, ai.txt and llms.txt remain in force; llms.txt is a notice, not a corpus.
 - **Enforcement:** the Vercel Firewall AI Bots managed ruleset (`deny`) and a custom user-agent deny rule at the edge; clients that honestly identify with a matched AI user agent receive HTTP 403.
@@ -117,16 +117,16 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 
 ### 2. Conventional search and policy files
 
-- Conventional search-engine indexing remains allowed under [robots.txt](/robots.txt).
+- Conventional search-engine indexing remains allowed under [robots.txt](https://nexachat.io.vn/robots.txt).
   That allowance does not extend to AI access, AI training, AI input, assistant browsing, or automated-agent activity, including AI features offered by search engines.
-- [robots.txt](/robots.txt) sets `Disallow: /` for the group of AI crawlers, assistants, agents, coding assistants, and automated frameworks.
+- [robots.txt](https://nexachat.io.vn/robots.txt) sets `Disallow: /` for the group of AI crawlers, assistants, agents, coding assistants, and automated frameworks.
   The `User-agent: *` group for conventional crawlers and other clients allows general access but disallows `/join/`, `/admin/`, and `/api/`.
-- [robots.txt](/robots.txt) also publishes the shared `__usage_ai-training` preference token with `Disallow: /` (a draft extension expressing an AI-training preference, not a crawl directive for conventional search) and lists common scanner/probe paths denied at the edge.
-- [ai.txt](/ai.txt) is a machine-readable site-wide AI opt-out that uses `User-agent: *` and `Disallow: /`; it is not an invitation or license to access the site.
-- [llms.txt](/llms.txt) is a policy notice, not an invitation, content index, or ingestion target for AI training or retrieval.
+- [robots.txt](https://nexachat.io.vn/robots.txt) also publishes the shared `__usage_ai-training` preference token with `Disallow: /` (a draft extension expressing an AI-training preference, not a crawl directive for conventional search) and lists common scanner/probe paths denied at the edge.
+- [ai.txt](https://nexachat.io.vn/ai.txt) is a machine-readable site-wide AI opt-out that uses `User-agent: *` and `Disallow: /`; it is not an invitation or license to access the site.
+- [llms.txt](https://nexachat.io.vn/llms.txt) is a policy notice, not an invitation, content index, or ingestion target for AI training or retrieval.
   There is no public AI-ingestion corpus on this site, and no retrieval right is granted.
-- [security.txt](/security.txt) and [.well-known/security.txt](/.well-known/security.txt) publish the private RFC 9116 security contact.
-  They are for security reports, not AI access permission. See [security.md](/security.md) for the public security overview.
+- [security.txt](https://nexachat.io.vn/security.txt) and [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) publish the private RFC 9116 security contact.
+  They are for security reports, not AI access permission. See [security.md](https://nexachat.io.vn/security.md) for the public security overview.
 - robots.txt, ai.txt and llms.txt remain in force alongside this policy.
   This Markdown document explains the policy and does not relax or replace those files.
 
@@ -141,7 +141,7 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 - User-agent and path rules are enforced at the edge: a client that honestly identifies with a matched AI user agent receives HTTP 403 and is not served site content.
 - The edge may also deny common vulnerability-scanner/probe paths (HTTP 403) and rate-limit credential/session endpoints.
   These controls may change and are not an exhaustive list of blocked paths.
-- [robots.txt](/robots.txt), [ai.txt](/ai.txt), [llms.txt](/llms.txt), and the policy files are advisory notices, not access controls; they depend on voluntary compliance.
+- [robots.txt](https://nexachat.io.vn/robots.txt), [ai.txt](https://nexachat.io.vn/ai.txt), [llms.txt](https://nexachat.io.vn/llms.txt), and the policy files are advisory notices, not access controls; they depend on voluntary compliance.
 
 ### 4. Limits and transparency
 
@@ -158,7 +158,7 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 
 - Report vulnerabilities or security incidents privately through GitHub Security Advisories: [open a private report](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new).
   Do not publish vulnerability details in a public issue or discussion before coordinating with the maintainers.
-- The machine-readable RFC 9116 contact is published in [.well-known/security.txt](/.well-known/security.txt) and [security.txt](/security.txt).
+- The machine-readable RFC 9116 contact is published in [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) and [security.txt](https://nexachat.io.vn/security.txt).
   The full reporting process is in [SECURITY.md on GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md); published advisories are listed at [GitHub Security Advisories](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories).
 - Do not attach passwords, tokens, keys, or real user content to a report.
   Do not publicly disclose vulnerability details before coordinating with the maintainers.
@@ -166,11 +166,11 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 ### 6. Legitimate automated access and contact
 
 - This policy grants no automated access.
-  For legitimate automated-access inquiries, contact us first through the channel published in [.well-known/security.txt](/.well-known/security.txt) and the [GitHub private advisory link](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new).
+  For legitimate automated-access inquiries, contact us first through the channel published in [.well-known/security.txt](https://nexachat.io.vn/.well-known/security.txt) and the [GitHub private advisory link](https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new).
 - Sending an inquiry or making contact does not by itself grant access; all automated access remains subject to this policy unless the project maintainer has explicitly agreed otherwise.
 - Automated-access inquiries should describe the intended purpose, URL scope, expected frequency, and user agent; sending a request does not guarantee approval.
 - Do not use public issues for security reports or sensitive information.
-  See [security.md](/security.md) and [SECURITY.md on GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md).
+  See [security.md](https://nexachat.io.vn/security.md) and [SECURITY.md on GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md).
 
 ### 7. Responsibilities of providers and operators
 
@@ -181,6 +181,6 @@ Chính sách này áp dụng cho trang web công khai tại nexachat.io.vn. / Th
 ### Related documents
 
 - [SECURITY.md on GitHub](https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md): the full vulnerability-disclosure policy.
-- [security.md](/security.md): the public security overview and reporting route.
-- [Privacy Policy](/privacy.html): data-handling and privacy information.
-- [robots.txt](/robots.txt), [ai.txt](/ai.txt), and [llms.txt](/llms.txt): the machine-readable policy files.
+- [security.md](https://nexachat.io.vn/security.md): the public security overview and reporting route.
+- [Privacy Policy](https://nexachat.io.vn/privacy.html): data-handling and privacy information.
+- [robots.txt](https://nexachat.io.vn/robots.txt), [ai.txt](https://nexachat.io.vn/ai.txt), and [llms.txt](https://nexachat.io.vn/llms.txt): the machine-readable policy files.
