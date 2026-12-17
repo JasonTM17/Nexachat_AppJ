@@ -14,7 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class FriendService {
@@ -32,13 +34,16 @@ public class FriendService {
         this.activity = activity;
     }
 
-    public record ActiveFriends(java.util.List<FriendOverview.Person> online, int incomingCount) {}
+    public record ActiveFriends(List<FriendOverview.Person> online, int incomingCount,
+                                List<FriendOverview.Person> offline) {}
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ActiveFriends active(UUID me) {
-        var online = repository.presenceCandidates(me).stream()
-                .filter(person -> presence.isOnline(person.userId())).toList();
-        return new ActiveFriends(online, repository.incoming(me).size());
+        // Check each visible friend once, even if their connection changes during this read.
+        var groups = repository.presenceCandidates(me).stream()
+                .collect(Collectors.partitioningBy(person -> presence.isOnline(person.userId()),
+                        Collectors.toUnmodifiableList()));
+        return new ActiveFriends(groups.get(true), repository.incoming(me).size(), groups.get(false));
     }
 
     // One snapshot prevents the same profile appearing in two lists during acceptance.

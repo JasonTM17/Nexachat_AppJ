@@ -125,10 +125,12 @@ public final class SettingsRepositoryTest {
     }
 
     @Test
-    public void themeDefaultsToSystemAndPersistsSelectedMode() {
+    public void themeDefaultsToLightAndPersistsSelectedMode() {
         Map<String, String> store = new HashMap<>();
         build(store);
-        assertEquals(ThemeMode.SYSTEM, repository.getThemeMode().blockingFirst());
+        assertEquals(ThemeMode.LIGHT, repository.getThemeMode().blockingFirst());
+        assertEquals(ThemeMode.LIGHT, repository.currentThemeMode());
+        assertEquals(ThemeMode.LIGHT, ThemeMode.fromName("unknown"));
 
         repository.setThemeMode(ThemeMode.DARK);
 
@@ -137,6 +139,13 @@ public final class SettingsRepositoryTest {
 
         repository.setThemeMode(ThemeMode.LIGHT);
         assertEquals("LIGHT", store.get("theme_mode"));
+    }
+
+    @Test
+    public void explicitSystemChoiceSurvivesRestart() {
+        build(new HashMap<>(Map.of("theme_mode", "SYSTEM")));
+        assertEquals(ThemeMode.SYSTEM, repository.currentThemeMode());
+        assertEquals(ThemeMode.SYSTEM, repository.getThemeMode().blockingFirst());
     }
 
     @Test

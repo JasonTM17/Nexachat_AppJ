@@ -45,7 +45,7 @@ function ThemeIcon({ dark }: { dark: boolean }) {
     <svg className="theme-ico" viewBox="0 0 24 24" aria-hidden="true">
       <path
         fill="currentColor"
-        d="M21 14.6A8.4 8.4 0 0 1 9.4 3 6.8 6.8 0 1 0 21 14.6z"
+        d="M21 13a9 9 0 1 1-10-10 7.5 7.5 0 0 0 10 10Z"
       />
     </svg>
   );

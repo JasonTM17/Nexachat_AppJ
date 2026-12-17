@@ -39,6 +39,10 @@ public final class FeedPostActionsInstrumentedTest {
     public void actionsWrapWithoutBreakingLabelsAtLargeVietnameseTextSize() throws Exception {
         FutureTask<Void> check = new FutureTask<>(() -> {
             View post = measurePost(Locale.forLanguageTag("vi"), 2f, 320);
+            TextView like = post.findViewById(R.id.postLike);
+            assertEquals("Thích", like.getText().toString());
+            assertEquals(1, like.getLineCount());
+            assertTrue(like.getHeight() >= 48);
             TextView share = post.findViewById(R.id.postShare);
             TextView comments = post.findViewById(R.id.postComments);
             assertTrue(comments.getBottom() <= share.getTop());
@@ -56,8 +60,11 @@ public final class FeedPostActionsInstrumentedTest {
     public void actionsStayOnTheSameRowWhenLabelsFit() throws Exception {
         FutureTask<Void> check = new FutureTask<>(() -> {
             View post = measurePost(Locale.ENGLISH, 1f, 360);
+            TextView like = post.findViewById(R.id.postLike);
             TextView share = post.findViewById(R.id.postShare);
             TextView comments = post.findViewById(R.id.postComments);
+            assertEquals(like.getTop(), comments.getTop());
+            assertTrue(like.getRight() <= comments.getLeft());
             assertEquals(share.getTop(), comments.getTop());
             assertTrue(comments.getRight() <= share.getLeft());
             assertEquals(1, share.getLineCount());
@@ -115,6 +122,23 @@ public final class FeedPostActionsInstrumentedTest {
             holder.itemView.performClick();
             assertEquals(List.of("edit", "delete", "open"), actions);
             assertTrue(taps.isEmpty());
+            assertTrue(holder.like.isLongClickable());
+            assertTrue(holder.like.isSelected());
+            assertTrue(holder.like.getIcon() != null);
+            holder.like.performClick();
+            assertEquals(List.of("👍"), taps);
+
+            FeedRepository.Post loved = new FeedRepository.Post("post", author, "Test post",
+                    null, null, 0, List.of(new FeedRepository.Reaction("👍", 2, false),
+                    new FeedRepository.Reaction("❤️", 1, true)), false);
+            adapter.submitList(null);
+            adapter.submitList(List.of(loved));
+            adapter.onBindViewHolder(holder, 0);
+            assertTrue(holder.like.isSelected());
+            assertTrue(holder.like.getIcon() == null);
+            assertTrue(holder.like.getText().toString().contains(context.getString(R.string.reaction_love)));
+            holder.like.performClick();
+            assertEquals(List.of("👍", "❤️"), taps);
 
             FeedRepository.Post noReactions = new FeedRepository.Post("post", author, "Test post",
                     null, null, 0, List.of(), false);
@@ -130,7 +154,11 @@ public final class FeedPostActionsInstrumentedTest {
             assertTrue(holder.itemView.isLongClickable());
             holder.itemView.performClick();
             assertEquals(List.of("edit", "delete", "open", "open"), actions);
-            assertTrue(taps.isEmpty());
+            assertFalse(holder.like.isSelected());
+            assertTrue(holder.like.getIcon() != null);
+            assertEquals(context.getString(R.string.reaction_like), holder.like.getText().toString());
+            holder.like.performClick();
+            assertEquals(List.of("👍", "❤️", "👍"), taps);
             adapter.onViewRecycled(holder);
             assertFalse(holder.itemView.isLongClickable());
             return null;

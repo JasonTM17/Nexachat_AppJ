@@ -97,6 +97,7 @@
     <string name="feed_people_error">Không tải được danh sách cảm xúc</string>
     <string name="feed_people_more">Xem thêm</string>
     <string name="video_reactions_cd">Xem cảm xúc (%1$d)</string>
+    <string name="feed_reaction_action" translatable="false">%1$s %2$s</string>
     <string name="feed_remove_reaction">Gỡ cảm xúc %1$s</string>
     <string name="feed_people_loading">Đang tải danh sách người đã thả cảm xúc</string>
 </resources>

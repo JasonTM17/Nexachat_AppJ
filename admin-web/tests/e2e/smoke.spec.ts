@@ -294,6 +294,42 @@ for (const requested of ['/feed/', '/Feed', '/%66eed']) {
   });
 }
 
+for (const width of [320, 768]) {
+  test(`alert status and bulk selection stay reachable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await mockStaffSignIn(page);
+    await page.addInitScript(() => {
+      sessionStorage.setItem('admin.accessToken', 'test-access');
+      sessionStorage.setItem('admin.refreshToken', 'test-refresh');
+    });
+    await page.route('**/api/v1/admin/alerts?*', (route) => route.fulfill({
+      json: {
+        items: [{
+          id: 'a1', category: 'SCAM_PHISHING', severity: 'CRITICAL',
+          snippet: 'Sample report', status: 'ACKNOWLEDGED', createdAt: '2026-05-19T08:00:00Z',
+        }],
+        safetySignals: [{ category: 'CREDENTIAL_SHARING', reference: 'SEC-001-FIXTURE' }],
+        page: 0, size: 25, total: 1, hasMore: false,
+      },
+    }));
+    await page.goto('/alerts');
+    if (width === 320) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    const table = page.getByRole('table');
+    await expect(table.getByText('Acknowledged')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const all = page.getByRole('checkbox', { name: 'Select all' });
+    await all.focus();
+    await expect(all).toBeInViewport({ ratio: 1 });
+    await all.press('Space');
+    await expect(page.getByRole('checkbox', { name: 'Select a1' })).toBeChecked();
+    await expect(page.getByRole('button', { name: /Dismiss selected/ })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect(await table.evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth)).toBe(0);
+    await all.press('Space');
+    await expect(page.getByRole('checkbox', { name: 'Select a1' })).not.toBeChecked();
+  });
+}
+
 test.describe('mobile staff dashboard', () => {
   test.use({ viewport: { width: 320, height: 720 }, locale: 'vi-VN', colorScheme: 'dark' });
 

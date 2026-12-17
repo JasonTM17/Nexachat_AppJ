@@ -53,7 +53,7 @@
     <color name="colorOnError">#FFFFFCFF</color>
     <color name="colorErrorContainer">@color/error_container_light</color>
     <color name="colorOnErrorContainer">@color/on_error_container_light</color>
-    <color name="colorBackground">@color/background_light</color>
+    <color name="colorBackground">@color/surface_light</color>
     <color name="colorOnBackground">@color/text_primary_light</color>
     <color name="colorSurface">@color/surface_light</color>
     <color name="colorOnSurface">@color/text_primary_light</color>

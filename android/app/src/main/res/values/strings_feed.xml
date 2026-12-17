@@ -77,6 +77,7 @@
     <string name="feed_rate_limited">Too many posts. Try again later</string>
     <string name="feed_comment_rate_limited">Too many comments. Try again later</string>
     <string name="feed_reaction_pill" translatable="false">%1$s %2$d</string>
+    <string name="feed_reaction_action" translatable="false">%1$s %2$s</string>
     <string name="feed_comment_cd" translatable="false">%1$s: %2$s</string>
     <string name="feed_comment_cd_with_meta" translatable="false">%1$s, %2$s: %3$s</string>
     <string name="feed_comments_empty">No comments yet</string>

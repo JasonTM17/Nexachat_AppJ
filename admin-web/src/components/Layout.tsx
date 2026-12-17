@@ -5,6 +5,7 @@ import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { tokenStore } from '../api';
 import { NavIcon, type NavIconName } from './NavIcon';
 import { AdminPreferences } from './AdminPreferences';
+import { AdminBrand } from './AdminBrand';
 
 const NAV: { to: string; key: StringKey; icon: NavIconName; adminOnly?: boolean }[] = [
   { to: '/overview', key: 'nav.overview', icon: 'overview' },
@@ -84,7 +85,7 @@ export default function Layout() {
         {t('nav.skip')}
       </a>
       <aside className="sidebar">
-        <div className="brand">{t('app.name')}</div>
+        <AdminBrand />
         <nav ref={navRef} aria-label={t('nav.primary')}>
           {NAV.filter((item) => !item.adminOnly || isAdmin).map((item) => (
             <NavLink

@@ -233,7 +233,7 @@ public final class SettingsRepository implements AutoCloseable {
     @NonNull
     public ThemeMode currentThemeMode() {
         ThemeMode value = mutableThemeMode.getValue();
-        return value == null ? ThemeMode.SYSTEM : value;
+        return value == null ? ThemeMode.DEFAULT : value;
     }
 
     @NonNull

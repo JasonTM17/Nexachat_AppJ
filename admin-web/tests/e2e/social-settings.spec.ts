@@ -190,6 +190,19 @@ async function expectFlagChip(page: Page, label: string, value: 'on' | 'off') {
 }
 
 test.describe('social settings', () => {
+  test('keeps settings and the bilingual announcement form within 320px at 200% text', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await mockSocialAdmin(page);
+    await page.goto('/social');
+    await expect(page.getByRole('button', { name: 'Save switches' })).toBeVisible();
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    const publish = page.getByRole('button', { name: 'Publish' });
+    await publish.scrollIntoViewIfNeeded();
+    await expect(publish).toBeInViewport({ ratio: 1 });
+  });
+
   test('pauses and restores short videos separately from uploads at 320 px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 780 });
     const mock = await mockSocialAdmin(page, {

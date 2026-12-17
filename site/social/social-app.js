@@ -1,4 +1,4 @@
-import { bindReactionTray, dismissReactions } from './reaction-tray.js';
+import { bindReactionTray, dismissReactions, reactionName } from './reaction-tray.js';
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
 import { initHome } from './home.js';
 import { initSocialNotes } from './social-notes.js';
@@ -1571,15 +1571,48 @@ function createPostCard(post) {
   const commentsRegion = comments.createRegion(post);
 
   article.append(header, bodyWrap, imageWrap, videoWrap, actions, cardStatus, commentsRegion);
+  const like = actionButton('', 'post-like');
+  like.dataset.action = 'like';
+  const canReact = () => account && activeWorkspaceView === 'feed'
+    && !reactions.writes.has(article._post.id) && !openMoreMenus.size && !editingPosts.has(article._post.id);
+  function react(emoji, origin) {
+    void reactions.toggle(article._post, emoji);
+    // The first summary can push a tapped action underneath the floating navigation.
+    if (origin === like) like.scrollIntoView?.({ block: 'nearest' });
+  }
+  like.addEventListener('click', () => {
+    if (canReact()) react(like.dataset.emoji, like);
+  });
+  article._like = like;
   article._picker = bindReactionTray({
-    doc: env.document, anchor: article, host: article, language: () => lang,
-    enabled: () => account && activeWorkspaceView === 'feed'
-      && !reactions.writes.has(article._post.id) && !openMoreMenus.size && !editingPosts.has(article._post.id),
+    doc: env.document, anchor: article, host: article, language: () => lang, trigger: like,
+    enabled: canReact,
     reactions: () => article._post.reactions || [],
-    choose: (emoji) => void reactions.toggle(article._post, emoji),
+    choose: (emoji, active, origin) => react(emoji, origin),
   });
   syncPostCard(article, post);
   return article;
+}
+
+function syncLike(button, post) {
+  const mine = post.reactions?.find(r => r.mine);
+  const emoji = mine?.emoji || '👍';
+  const label = reactionName(emoji, lang);
+  const pressed = String(Boolean(mine));
+  if (button.dataset.emoji === emoji && button.getAttribute('aria-label') === label
+      && button.getAttribute('aria-pressed') === pressed) return;
+  button.dataset.emoji = emoji;
+  button.setAttribute('aria-pressed', pressed);
+  button.setAttribute('aria-label', label);
+  const icon = emoji === '👍' ? createSvgIcon(
+    'M9 21h9a2 2 0 0 0 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2a2 2 0 0 0-2-2h-6.31l.95-4.57a1.5 1.5 0 0 0-.41-1.38L14.17 1 7.58 7.59A2 2 0 0 0 7 9v10a2 2 0 0 0 2 2zM1 9h4v12H1z'
+      + (mine ? '' : 'M9 9l4.34-4.34L12 10h9v2l-3 7H9z')) : el('span', 'post-like-emoji', emoji);
+  button.replaceChildren();
+  if (icon) {
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon);
+  }
+  if (label !== emoji) button.append(el('span', 'action-pill-label', label));
 }
 
 function syncPostCard(article, post) {
@@ -1712,7 +1745,7 @@ function syncPostActions(actions, article, post) {
     }
     copyBtn.addEventListener('click', () => void copyPost(article._post));
 
-    actionRow.append(commentBtn, copyBtn);
+    actionRow.append(article._like, commentBtn, copyBtn);
     actions.append(reactionBar, actionRow);
 
     const overflowContainer = moreDropdown || actions;
@@ -1761,6 +1794,7 @@ function syncPostActions(actions, article, post) {
     }
   }
 
+  syncLike(article._like, post);
   const commentText = comments.label(post);
   const commentLblSpan = commentBtn.querySelector?.('.action-pill-label');
   if (commentLblSpan) commentLblSpan.textContent = commentText;
