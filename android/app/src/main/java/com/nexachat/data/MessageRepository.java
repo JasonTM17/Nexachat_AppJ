@@ -1751,7 +1751,7 @@ public final class MessageRepository {
                             .doOnSuccess(ignored -> keysetPauseNotified.remove(
                                     ownerUserId + ':' + entry.getConversationId()))
                             .map(encrypted -> base.withContent(encrypted.content())
-                                    .withEncryption("E2EE_V1",
+                                    .withEncryption(encrypted.encryption(),
                                             toEnvelopeDtos(encrypted.envelopes())));
                 });
     }

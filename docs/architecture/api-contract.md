@@ -345,7 +345,7 @@ These keys are Spring properties; override them with the matching
 | `SCHEDULED_LIMIT` | 409 | Sender already has 50 PENDING scheduled messages in the conversation (`details.limit = 50`) |
 | `SCHEDULED_INVALID` | 409 | Scheduled-message `clientMessageId` replayed after the row reached a terminal state (`details.status`) |
 | `DISPATCHING` | 409 | Scheduled message cannot be canceled — a dispatch claim is in flight or the row already terminated (`details.status`) |
-| `E2EE_REQUIRED` | 409 | Send to an `e2ee_enabled` conversation without `encryption: "E2EE_V1"` |
+| `E2EE_REQUIRED` | 409 | Send to an `e2ee_enabled` conversation without an `encryption` scheme (`E2EE_V1` for version 1, `E2EE_V2` for version 2) |
 | `E2EE_NOT_ENABLED` | 409 | `encryption` sent to a conversation that is not `e2ee_enabled` |
 | `E2EE_STALE_DEVICES` | 409 | An envelope targets a revoked, unknown, or non-member device — client refetches `GET /conversations/{id}/e2ee` and retries |
 | `E2EE_MEDIA_UNSUPPORTED` | 409 | Non-TEXT message in an `e2ee_enabled` conversation |
@@ -692,24 +692,26 @@ hide its phone.
 
 ## E2EE — `/api/v1/e2ee` and `/api/v1/conversations/{id}/e2ee`
 
-End-to-end encrypted direct chats (v1, see `docs/architecture/e2ee.md` for the
-trust model and crypto). Devices publish an X25519 public key per
-installation; a DIRECT conversation opts in via a member-only toggle once
-every member owns at least one active device. Encrypted messages carry
-`encryption: "E2EE_V1"` on send plus an `e2eeEnvelopes` array of
+End-to-end encrypted direct chats (v1 and sender-signed v2, see
+`docs/architecture/e2ee.md` for the trust model and crypto). Devices publish an
+X25519 public key (and optional Ed25519 `signingPublicKey`) per installation;
+a DIRECT conversation opts in via a member-only toggle once every member owns
+at least one active device. Encrypted messages carry either
+`encryption: "E2EE_V1"` + `e2ee1:` content or, for a version-2 conversation,
+`encryption: "E2EE_V2"` + `e2ee2:` content, plus an `e2eeEnvelopes` array of
 `{deviceId, wrappedKey}` entries (base64url, ≤128 chars, unique deviceIds that
 must all be ACTIVE devices of current members) and echo both fields back on
-every `MessageResponse` surface. Ciphertext `content` is prefixed `e2ee1:` and
-may be up to 41,000 characters, the wire ceiling for a 10,000-character
-plaintext after base64url/X25519/AES-GCM overhead; plaintext sends keep the
-10,000-character cap.
+every `MessageResponse` surface. Ciphertext `content` may be up to 41,000
+characters, the wire ceiling for a 10,000-character plaintext after
+base64url/X25519/AES-GCM overhead (the v2 signed wrapper's extra 112 bytes
+still fits); plaintext sends keep the 10,000-character cap.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `PUT /api/v1/e2ee/devices/{deviceId}` | Bearer | `{publicKey}` — base64url no-padding, decodes to 32 bytes | `200` `{deviceId, publicKey, createdAt}`; idempotent for the same id+owner+key while active | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `E2EE_DEVICE_CONFLICT` 409 · `E2EE_DEVICE_LIMIT` 409 (10 active devices) · `RATE_LIMITED` 429 |
+| `PUT /api/v1/e2ee/devices/{deviceId}` | Bearer | `{publicKey, signingPublicKey?}` — each base64url no-padding, decodes to 32 bytes | `200` `{deviceId, publicKey, createdAt, signingPublicKey?}`; idempotent for the same id+owner+keys while active. An active device may add a signing key once; adding a different signing key is `E2EE_DEVICE_CONFLICT`. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `E2EE_DEVICE_CONFLICT` 409 · `E2EE_DEVICE_LIMIT` 409 (10 active devices) · `RATE_LIMITED` 429 |
 | `DELETE /api/v1/e2ee/devices/{deviceId}` | Bearer (own device) | — | `204` for an authenticated request with a valid UUID. Revokes an active registration owned by the caller. Other IDs are a no-op. Sessions remain active. | `UNAUTHORIZED` 401 |
-| `GET /conversations/{conversationId}/e2ee` | Bearer member, DIRECT only | — | `200` `{enabled, devices: [{userId, deviceId, publicKey}], experimentalV1ActivationAllowed}` — active devices of all current members, plus the server rollout capability (`false` while new activation is gated off) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 |
-| `PUT /conversations/{conversationId}/e2ee` | Bearer member, DIRECT only | `{enabled}` boolean | `200` same shape as GET; no-op when unchanged (no SYSTEM line) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 · `E2EE_PEER_NOT_READY` 409 · `E2EE_V1_ACTIVATION_DISABLED` 409 (only false→true while `nexachat.e2ee.v1-activation-enabled=false`) · `RATE_LIMITED` 429 (shared 10/min conversation-mutation bucket) |
+| `GET /conversations/{conversationId}/e2ee` | Bearer member, DIRECT only | — | `200` `{enabled, devices: [{userId, deviceId, publicKey, signingPublicKey?}], experimentalV1ActivationAllowed, version}` — active devices of all current members, the rollout capability (`false` while new activation is gated off), and the new-send protocol (`1` or `2`) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 |
+| `PUT /conversations/{conversationId}/e2ee` | Bearer member, DIRECT only | `{enabled}` boolean | `200` same shape as GET; no-op when unchanged (no SYSTEM line). A fresh activation selects `version: 2` when every active member device has a signing key and the conversation has no `E2EE_V1` rows, otherwise `1`; existing v1 history keeps a conversation on v1. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 · `E2EE_PEER_NOT_READY` 409 · `E2EE_V1_ACTIVATION_DISABLED` 409 (only false→true while `nexachat.e2ee.v1-activation-enabled=false`) · `RATE_LIMITED` 429 (shared 10/min conversation-mutation bucket) |
 
 Toggling posts a `SYSTEM` line ("\<name\> turned on/off end-to-end encryption")
 and broadcasts the regular `CONVERSATION_UPDATED` snapshot. Logout-all and
@@ -720,10 +722,13 @@ access token is still valid. Logout proceeds even if that request fails, so the
 device may remain active on the server.
 
 Encrypted sends additionally obey: TEXT only (`E2EE_MEDIA_UNSUPPORTED`),
-`encryption` must be `E2EE_V1` (`E2EE_REQUIRED` when absent in an enabled
-chat, `E2EE_NOT_ENABLED` in a plaintext chat, `VALIDATION_FAILED` for any
-other scheme), no mentions, 1–20 envelopes (`E2EE_STALE_DEVICES` when a
-deviceId is not an active member device). Edits of encrypted messages return
+`encryption` must match the conversation version — `E2EE_V1`/`e2ee1:` for v1,
+`E2EE_V2`/`e2ee2:` for v2 (`E2EE_REQUIRED` when absent in an enabled chat,
+`E2EE_NOT_ENABLED` in a plaintext chat, `VALIDATION_FAILED` for a mismatched
+prefix/scheme or any other scheme), no mentions, 1–20 envelopes
+(`E2EE_STALE_DEVICES` when a deviceId is not an active member device). The
+server validates the scheme/prefix but Ed25519 verification and sender-key
+pinning are performed by clients (see `e2ee.md`). Edits of encrypted messages return
 `E2EE_EDIT_UNSUPPORTED`; delete/recall is unchanged. Summary and ask return
 `E2EE_AI_UNAVAILABLE` on `e2ee_enabled` conversations, and encrypted rows are
 excluded from message/archive search, summary windows, and RAG indexing.

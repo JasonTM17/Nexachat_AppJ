@@ -108,9 +108,8 @@ public class MessageService {
      * E2EE wire ceiling for a maximal plaintext: {@code e2ee1:} +
      * base64url(ephemeralPublic32 || nonce12 || AES-GCM(plaintext + tag16)).
      * A 10,000-char Java string can be at most 30,000 UTF-8 bytes (3 bytes per
-     * UTF-16 code unit), so the longest ciphertext is
-     * 6 + 4 * ceil((32 + 12 + 30,000 + 16) / 3) = 40,086 characters. Keep
-     * headroom and stay well below the 64 KiB STOMP frame cap.
+     * UTF-16 code unit). The longest unpadded wire is 40,086 characters
+     * for v1 or 40,236 for v2 with its additional 112-byte signature block.
      */
     static final int MAX_E2EE_CONTENT_LENGTH = 41_000;
 
@@ -331,8 +330,7 @@ public class MessageService {
         validateAttachmentContract(type, attachmentIds);
         List<MessageAttachment> lockedAttachments = lockAttachments(attachmentIds);
         String content = normalizedContent(type, request.content(),
-                "E2EE_V1".equals(request.encryption())
-                        ? MAX_E2EE_CONTENT_LENGTH : MAX_CONTENT_LENGTH);
+                isEncryptedScheme(request.encryption()) ? MAX_E2EE_CONTENT_LENGTH : MAX_CONTENT_LENGTH);
 
         // Parent lock order is user -> conversation -> message. Attachment
         // claim locks above are part of the existing single-use upload path.
@@ -393,17 +391,17 @@ public class MessageService {
         }
         boolean peerSuppressed = blockState.peerBlockedCaller();
 
-        String envelopesJson = validateE2eeSend(conversation, type, request);
+        E2eePayload e2ee = validateE2eeSend(conversation, type, request);
         validateAttachmentsReady(senderId, type, attachmentIds, lockedAttachments);
         MentionState mentionState = validateMentions(conversationId, senderId, type, content,
                 request.mentions(), Boolean.TRUE.equals(request.mentionAll()));
         UUID replyToId = resolveReplyTo(conversationId, senderId, request.replyToId());
         allocateChangeVersion(conversationId);
 
-        int inserted = envelopesJson != null
+        int inserted = e2ee != null
                 ? messageRepository.insertEncryptedIgnoringDuplicateKey(
                         conversationId, senderId, request.clientMessageId(), type.name(), content,
-                        replyToId, "E2EE_V1", envelopesJson, peerSuppressed)
+                        replyToId, e2ee.encryption(), e2ee.envelopesJson(), peerSuppressed)
                 : mentionState.mentionAll()
                 ? messageRepository.insertIgnoringDuplicateKeyWithMentionAll(
                         conversationId, senderId, request.clientMessageId(), type.name(), content,
@@ -478,20 +476,33 @@ public class MessageService {
         return new SendResult(scopeReplyPreviewToViewer(broadcast, row.senderId()), created);
     }
 
+    /** Whether the conversation still holds legacy E2EE_V1 rows (unsignable). */
+    @Transactional(readOnly = true)
+    public boolean hasLegacyEncryptedMessages(UUID conversationId) {
+        return messageRepository.existsByConversation_IdAndEncryption(
+                conversationId, "E2EE_V1");
+    }
+
+    private static boolean isEncryptedScheme(String scheme) {
+        return "E2EE_V1".equals(scheme) || "E2EE_V2".equals(scheme);
+    }
+
     /**
-     * E2EE send contract (v1). Returns the serialized envelope array for the
-     * insert when the request is encrypted, {@code null} for a plaintext send.
+     * E2EE send contract (v1/v2). Returns the scheme and serialized envelope
+     * array for the insert when the request is encrypted, {@code null} for a
+     * plaintext send. A v2 conversation only accepts E2EE_V2 (`e2ee2:` wire);
+     * v1 keeps E2EE_V1 (`e2ee1:`).
      * Validation order follows the API contract: bad scheme → encryption on a
      * non-E2EE chat → E2EE-chat constraints (TEXT only, scheme required,
      * ciphertext prefix, no mentions, envelope device set must equal the
      * active devices of every member — including the sender's own, which the
      * client wraps a content key for).
      */
-    private String validateE2eeSend(Conversation conversation, Message.Type type,
+    private E2eePayload validateE2eeSend(Conversation conversation, Message.Type type,
                                     SendMessageRequest request) {
-        if (request.encryption() != null && !"E2EE_V1".equals(request.encryption())) {
+        if (request.encryption() != null && !isEncryptedScheme(request.encryption())) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "encryption must be E2EE_V1 when present");
+                    "encryption must be E2EE_V1 or E2EE_V2 when present");
         }
         if (!conversation.isE2eeEnabled()) {
             if (request.encryption() != null) {
@@ -512,10 +523,17 @@ public class MessageService {
             throw ApiException.of(ApiErrorCode.E2EE_REQUIRED,
                     "This conversation requires end-to-end encrypted messages");
         }
-        if (request.content() == null || !request.content().startsWith("e2ee1:")
+        final String expectedScheme =
+                conversation.getE2eeVersion() == 2 ? "E2EE_V2" : "E2EE_V1";
+        final String expectedPrefix = "E2EE_V2".equals(expectedScheme) ? "e2ee2:" : "e2ee1:";
+        if (!expectedScheme.equals(request.encryption())) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "encryption must be " + expectedScheme + " for this conversation");
+        }
+        if (request.content() == null || !request.content().startsWith(expectedPrefix)
                 || request.content().length() > MAX_E2EE_CONTENT_LENGTH) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Encrypted content must carry the e2ee1: envelope prefix");
+                    "Encrypted content must carry the " + expectedPrefix + " envelope prefix");
         }
         if ((request.mentions() != null && !request.mentions().isEmpty())
                 || Boolean.TRUE.equals(request.mentionAll())) {
@@ -547,13 +565,18 @@ public class MessageService {
         // way so the client cannot distinguish them. The member owner rows
         // were locked FOR NO KEY UPDATE before the conversation row, so this
         // snapshot cannot interleave with an in-flight enrollment.
-        Set<UUID> required = new HashSet<>(
-                e2eeDeviceService.getObject().activeDeviceIdsForMembers(memberIds));
-        if (!required.equals(deviceIds)) {
+        var devices = e2eeDeviceService.getObject();
+        Set<UUID> required = new HashSet<>(devices.activeDeviceIdsForMembers(memberIds));
+        if (!required.equals(deviceIds)
+                || (conversation.getE2eeVersion() == 2 && !devices.allMembersHaveSigningKeys(memberIds))) {
             throw ApiException.of(ApiErrorCode.E2EE_STALE_DEVICES,
                     "e2eeEnvelopes must cover exactly the active devices of all members");
         }
-        return E2eeEnvelopes.toJson(envelopes);
+        return new E2eePayload(expectedScheme, E2eeEnvelopes.toJson(envelopes));
+    }
+
+    /** Validated encrypted send: scheme to persist and the envelope JSON. */
+    private record E2eePayload(String encryption, String envelopesJson) {
     }
 
     private SendResult replayExisting(UUID conversationId, MessageRow row) {

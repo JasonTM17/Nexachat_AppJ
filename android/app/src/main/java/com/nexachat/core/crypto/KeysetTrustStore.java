@@ -89,6 +89,17 @@ public final class KeysetTrustStore {
     }
 
     /**
+     * Synchronous read for the decrypt path (Room DAO read on the ingest
+     * thread), returning the stored record or null. Same row as
+     * {@link #state(String, String)}.
+     */
+    @Nullable
+    public Record snapshot(@NonNull String ownerUserId, @NonNull String conversationId) {
+        KeysetTrustEntity row = dao.find(ownerUserId, conversationId);
+        return row == null ? null : toRecord(row);
+    }
+
+    /**
      * Compares {@code transcript} — the exact roster about to receive
      * envelopes — against the stored record. A VERIFIED row whose digest
      * differs is atomically rewritten as CHANGED with the observed digest;

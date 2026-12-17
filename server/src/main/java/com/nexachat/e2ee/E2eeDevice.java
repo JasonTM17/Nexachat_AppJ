@@ -34,6 +34,10 @@ public class E2eeDevice {
     @Column(name = "public_key", nullable = false)
     private byte[] publicKey;
 
+    /** Ed25519 public key for E2EE v2 sender signatures; null for v1-only devices. */
+    @Column(name = "signing_public_key")
+    private byte[] signingPublicKey;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -45,10 +49,16 @@ public class E2eeDevice {
     }
 
     public static E2eeDevice register(UUID id, User user, byte[] publicKey) {
+        return register(id, user, publicKey, null);
+    }
+
+    public static E2eeDevice register(UUID id, User user, byte[] publicKey,
+                                      byte[] signingPublicKey) {
         E2eeDevice device = new E2eeDevice();
         device.id = id;
         device.user = user;
         device.publicKey = publicKey;
+        device.signingPublicKey = signingPublicKey;
         return device;
     }
 
@@ -69,6 +79,15 @@ public class E2eeDevice {
 
     public byte[] getPublicKey() {
         return publicKey;
+    }
+
+    public byte[] getSigningPublicKey() {
+        return signingPublicKey;
+    }
+
+    /** Adds the v2 signing key to an existing active device; null means v1-only. */
+    public void setSigningPublicKey(byte[] signingPublicKey) {
+        this.signingPublicKey = signingPublicKey;
     }
 
     public Instant getCreatedAt() {
