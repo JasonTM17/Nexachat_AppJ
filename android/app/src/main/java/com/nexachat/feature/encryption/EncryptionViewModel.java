@@ -353,6 +353,54 @@ public final class EncryptionViewModel extends ViewModel {
     }
 
     /**
+     * Removes another active device of the signed-in account from the server
+     * roster. Only a device present in the current snapshot, owned by this
+     * user and not this installation is eligible; the fragment offers the
+     * action for exactly those rows. On success the live roster is fetched
+     * again, so the NC1 transcript and device list reflect the removal. The
+     * current device is intentionally not revocable here: signing out is the
+     * boundary that also wipes its local identity.
+     */
+    public void revokeDevice(@NonNull String deviceId) {
+        UiState snapshot = current();
+        String owner = session.currentUserId();
+        String currentDevice = session.currentDeviceId();
+        if (snapshot.loading || snapshot.busy || owner == null || currentDevice == null
+                || deviceId.equals(currentDevice)
+                || !isOwnDevice(snapshot.devices, owner, deviceId)) {
+            return;
+        }
+        uiState.setValue(snapshot.busy(true));
+        final String conv = conversationId;
+        final long gen = policyGeneration;
+        disposables.add(session.revokeOtherDevice(deviceId)
+                .observeOn(uiScheduler)
+                .subscribe(
+                        () -> {
+                            if (conv.equals(conversationId) && gen == policyGeneration) {
+                                uiState.setValue(current().busy(false));
+                                load(conv);
+                            }
+                        },
+                        e -> {
+                            if (conv.equals(conversationId) && gen == policyGeneration) {
+                                uiState.setValue(current().busy(false).withError(code(e)));
+                            }
+                        }));
+    }
+
+    private static boolean isOwnDevice(@NonNull List<MemberDeviceDto> devices,
+            @NonNull String owner, @NonNull String deviceId) {
+        for (MemberDeviceDto d : devices) {
+            if (d != null && deviceId.equals(d.getDeviceId())
+                    && owner.equals(d.getUserId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Maps a toggle failure into state on the UI scheduler. A policy denial is
      * the authoritative retirement event: it latches {@link #activationDenied},
      * bumps the generation (so every queued pre-denial callback is discarded),

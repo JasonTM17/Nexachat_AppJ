@@ -391,6 +391,58 @@ public final class E2eeSession {
                 .subscribeOn(Schedulers.io());
     }
 
+    /**
+     * Revokes one of this account's other active devices. Only the server-side
+     * registration and cached member rosters change; this installation's own
+     * identity is untouched. The current device is rejected here because
+     * signing out is the boundary that must also wipe its local identity —
+     * callers use {@link #revokeCurrentDevice(String)} for that.
+     *
+     * <p>The call is fenced by the same session epoch as every other identity
+     * operation: an account boundary during the request discards the result
+     * and never publishes a stale roster cache.
+     */
+    @NonNull
+    public Completable revokeOtherDevice(@NonNull String deviceId) {
+        final int epoch;
+        synchronized (identityLock) {
+            epoch = sessionGeneration;
+        }
+        return Completable.defer(() -> {
+                    synchronized (identityLock) {
+                        if (isStale(epoch)) {
+                            return Completable.error(staleSessionError());
+                        }
+                        if (deviceId.equals(currentDeviceId())) {
+                            return Completable.error(new E2eeException("E2EE_DEVICE_SELF"));
+                        }
+                    }
+                    return ApiResult.safeApiCall(api.revokeDevice(deviceId))
+                            .flatMapCompletable(result -> {
+                                if (result instanceof ApiResult.Success<?>) {
+                                    synchronized (identityLock) {
+                                        if (isStale(epoch)) {
+                                            return Completable.error(staleSessionError());
+                                        }
+                                        // The revoked device is gone from every
+                                        // conversation's active roster.
+                                        deviceCache.clear();
+                                    }
+                                    return Completable.complete();
+                                }
+                                if (result instanceof ApiResult.HttpError<?> http) {
+                                    return Completable.error(new E2eeException(
+                                            http.getErrorCode() != null
+                                                    ? http.getErrorCode()
+                                                    : "E2EE_HTTP_" + http.getStatus()));
+                                }
+                                return Completable.error(
+                                        new E2eeException("E2EE_NETWORK"));
+                            });
+                })
+                .subscribeOn(Schedulers.io());
+    }
+
     /** Wipes whichever identity is current; safe no-op when none exists. */
     public void wipeCurrent() {
         synchronized (identityLock) {
