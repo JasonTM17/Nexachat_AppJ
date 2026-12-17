@@ -28,7 +28,7 @@ public final class ProtectedSocialCookie {
     private final SecretKeySpec cookieKey;
 
     @org.springframework.beans.factory.annotation.Autowired
-    ProtectedSocialCookie(JwtProperties properties) {
+    public ProtectedSocialCookie(JwtProperties properties) {
         this(properties, "nexachat/social/protected-cookie/v1");
     }
 
