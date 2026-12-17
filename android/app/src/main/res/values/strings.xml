@@ -214,8 +214,8 @@
     <string name="e2ee_action_turn_on">Turn on</string>
     <string name="e2ee_action_turn_off">Turn off</string>
     <string name="e2ee_action_remove_device">Remove</string>
-    <string name="e2ee_remove_device_confirm_title">Remove this device?</string>
-    <string name="e2ee_remove_device_confirm_body">It will no longer receive future encrypted messages. People you chat with may need to compare the security code again. The device stays signed in until you sign it out on that device.</string>
+    <string name="e2ee_remove_device_confirm_title">Remove this device’s encryption key?</string>
+    <string name="e2ee_remove_device_confirm_body">The device stays signed in and can register a new key automatically. If you lost the device, use “Sign out all devices”. You may need to compare security codes again.</string>
     <string name="e2ee_verify_state_not_verified">Not verified</string>
     <string name="e2ee_verify_state_verified">Verified</string>
     <string name="e2ee_verify_state_changed">Changed — compare again</string>
