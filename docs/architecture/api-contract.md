@@ -153,6 +153,9 @@ Android client can consume the API but no dedicated screen is merged into
 | V67 | `V67__single_public_post_reaction_per_user.sql` | Collapses legacy multi-reaction rows to the newest emoji per `(post_id, user_id)` and adds a unique constraint so each user holds at most one reaction per feed post. |
 | V68 | `V68__friend_requests.sql` | Adds pairwise requests, hidden suggestions and two activity kinds. |
 | V69 | `V69__private_safety_signals.sql` | Adds high-risk signal references. |
+| V70 | `V70__group_info_and_call_sessions.sql` | Adds group info settings and call session records. |
+| V71 | `V71__account_login_events.sql` | Adds `account_login_events` sign-in audit table and indexes. |
+| V72 | `V72__user_follows.sql` | Adds directional `user_follows` edges, indexes, and `USER_FOLLOWED` in `activity_notifications`. |
 
 ## Operational notes
 
@@ -1956,12 +1959,16 @@ keyset-paginate newest first.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /api/v1/feed/posts` | Bearer | `?limit=` `?cursor=` `?authorId=` `?q=` (trimmed, ≤100 chars) | `200` `PostPageResponse` `{items, nextCursor}` | `UNAUTHORIZED` 401 · `VALIDATION_FAILED` 400 (bad cursor or `q` >100 chars) |
+| `GET /api/v1/feed/posts` | Bearer | `?limit=` `?cursor=` `?authorId=` `?q=` (trimmed, ≤100 chars) `?media=SHORT_VIDEO` `?following=true` | `200` `PostPageResponse` `{items, nextCursor}` | `UNAUTHORIZED` 401 · `VALIDATION_FAILED` 400 (bad cursor or `q` >100 chars) |
 | `POST /api/v1/feed/posts` | Bearer | `{body?, imageId?, imageIds?, videoId?, clientPostId}` — `clientPostId` required; `body` required unless an image is set (≤1000 chars); `imageIds` accepts ≤10 images (single-image legacy alias `imageId`; the two cannot be combined); a `videoId` post requires a non-blank caption and cannot carry images | `201` `PostResponse` created; `200` `PostResponse` on a `clientPostId` replay (returns the stored row) | `VALIDATION_FAILED` 400 · `POST_NOT_FOUND` 404 (replayed deleted/hidden post) · `RATE_LIMITED` 429 (3/min, 30/day) |
 | `GET /api/v1/feed/posts/{postId}` | Bearer | — | `200` `PostResponse` | `POST_NOT_FOUND` 404 |
 | `PATCH /api/v1/feed/posts/{postId}` | Bearer author | `{body}` — non-blank, ≤1000 chars | `200` `PostResponse` (with `editedAt`) | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
 | `DELETE /api/v1/feed/posts/{postId}` | Bearer author | — | `204` empty | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 |
-| `GET /api/v1/feed/authors/{authorId}` | Bearer | — | `200` `AuthorProfileResponse` `{userId, displayName, avatarUrl, bio, postCount}` | `USER_NOT_FOUND` 404 (missing, deleted, or blocked in either direction) |
+| `GET /api/v1/feed/authors/{authorId}` | Bearer | — | `200` `AuthorProfileResponse` `{userId, displayName, avatarUrl, bio, postCount, followerCount, followingCount, following, followedBy, friendshipStatus}` | `USER_NOT_FOUND` 404 (missing, deleted, or blocked in either direction) |
+| `PUT /api/v1/feed/authors/{authorId}/follow` | Bearer | — | `200` `FollowStatusResponse` `{following, followerCount, followingCount}` (idempotent; creates `USER_FOLLOWED` activity notification once) | `VALIDATION_FAILED` 400 (self-follow) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min) |
+| `DELETE /api/v1/feed/authors/{authorId}/follow` | Bearer | — | `200` `FollowStatusResponse` `{following, followerCount, followingCount}` (idempotent) | `VALIDATION_FAILED` 400 (self-unfollow) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (60/min) |
+| `GET /api/v1/feed/authors/{authorId}/followers` | Bearer | `?limit=` `?cursor=` | `200` `FollowListResponse` `{items, nextCursor}` (block-aware keyset page of visible followers) | `USER_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
+| `GET /api/v1/feed/authors/{authorId}/following` | Bearer | `?limit=` `?cursor=` | `200` `FollowListResponse` `{items, nextCursor}` (block-aware keyset page of visible accounts followed by `authorId`) | `USER_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
 | `GET /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | optional `limit` (default 20, max 50), `cursor` (UUID) | `200` `{items: AuthorResponse[], nextCursor: UUID or null}` per emoji, excluding blocked, suspended and deleted users like the counts | `POST_NOT_FOUND` 404 |
 | `PUT /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (post's reaction aggregate; sets the caller's single reaction, replacing a different previous emoji; idempotent when the same emoji is already active) | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 (invalid emoji) · `RATE_LIMITED` 429 (60/min) |
 | `DELETE /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (removes the matching active reaction; no-op when absent) | `POST_NOT_FOUND` 404 |
@@ -1984,7 +1991,7 @@ the post has 2+ images (carousel, in upload order) and is omitted otherwise,
 video posts (omitted otherwise).
 `commentCount` counts the post's visible comments (not deleted, not hidden);
 staff hide/unhide moves it. `CommentResponse` = `{id, postId, author:{id, displayName, avatarUrl}, body, createdAt, editedAt, mine}`.
-`AuthorProfileResponse` = `{userId, displayName, avatarUrl, bio, postCount}` where `bio` is `null` when unset and `postCount` counts the author's live (non-deleted, non-hidden) posts.
+`AuthorProfileResponse` = `{userId, displayName, avatarUrl, bio, postCount, followerCount, followingCount, following, followedBy, friendshipStatus}` where `bio` is `null` when unset, `postCount` counts the author's live (non-deleted, non-hidden) posts, `followerCount`/`followingCount` count active unblocked edges, `following`/`followedBy` report the directional follow relationship with the caller, and `friendshipStatus` is one of `SELF`, `FRIENDS`, `OUTGOING_PENDING`, `INCOMING_PENDING`, or `NONE`.
 Hidden and soft-deleted rows are excluded from every list/read predicate;
 `POST_NOT_FOUND`/`COMMENT_NOT_FOUND` is returned for them. Upload-first images
 bind to a post via `imageIds` (up to 10 per post; single-image clients may send
@@ -2045,6 +2052,10 @@ moderation (including the audited report-video preview) is unaffected.
 | `PATCH /api/social/v1/posts/{postId}` | Bearer author | `200` `PostResponse` | as `/api/v1/feed/posts/{postId}` |
 | `DELETE /api/social/v1/posts/{postId}` | Bearer author | `204` empty | as `/api/v1/feed/posts/{postId}` |
 | `GET /api/social/v1/authors/{authorId}` | Bearer | `200` `AuthorProfileResponse` | as `/api/v1/feed/authors/{authorId}` |
+| `PUT /api/social/v1/authors/{authorId}/follow` | Bearer | `200` `FollowStatusResponse` | as `/api/v1/feed/authors/{authorId}/follow` |
+| `DELETE /api/social/v1/authors/{authorId}/follow` | Bearer | `200` `FollowStatusResponse` | as `/api/v1/feed/authors/{authorId}/follow` |
+| `GET /api/social/v1/authors/{authorId}/followers` | Bearer | `200` `FollowListResponse` | as `/api/v1/feed/authors/{authorId}/followers` |
+| `GET /api/social/v1/authors/{authorId}/following` | Bearer | `200` `FollowListResponse` | as `/api/v1/feed/authors/{authorId}/following` |
 | `GET /api/social/v1/posts/{postId}/reactions/{emoji}` | Bearer | `200` `ReactionPeopleResponse` | as `/api/v1/feed` reactions |
 | `PUT /api/social/v1/posts/{postId}/reactions/{emoji}` | Bearer | `200` `ReactionListResponse` | as `/api/v1/feed` reactions |
 | `DELETE /api/social/v1/posts/{postId}/reactions/{emoji}` | Bearer | `200` `ReactionListResponse` | as `/api/v1/feed` reactions |
@@ -2150,7 +2161,7 @@ Both authenticated aliases use the same [Notes policy and payloads](notes.md).
 
 | Android route | Web Social route | Auth & Behavior |
 |---|---|---|
-| `GET /api/v1/activity` | `GET /api/social/v1/activity` | Bearer keyset page of social activity notifications (`POST_REACTION`, `POST_COMMENT`, `NOTE_REPLY`, `CONTACT_ADDED`) |
+| `GET /api/v1/activity` | `GET /api/social/v1/activity` | Bearer keyset page of social activity notifications (`POST_REACTION`, `POST_COMMENT`, `NOTE_REPLY`, `CONTACT_ADDED`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED`, `USER_FOLLOWED`) |
 | `GET /api/v1/activity/unread-count` | `GET /api/social/v1/activity/unread-count` | Bearer `{count}` unread social notifications |
 | `POST /api/v1/activity/read` | `POST /api/social/v1/activity/read` | Bearer `{ids?}` marks specified or all notifications read, returns updated `{count}` |
 | `POST /api/v1/links/preview` | — | Bearer SSRF-safe OpenGraph metadata unfurl (`{url}` → `{url, title, description, siteName, imageUrl}`) |

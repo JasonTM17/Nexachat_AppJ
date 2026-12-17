@@ -37,7 +37,9 @@ class FeedControllerTest {
     private final FeedService feedService = mock(FeedService.class);
     private final FeedImageService imageService = mock(FeedImageService.class);
     private final SocialSettingsService socialSettings = mock(SocialSettingsService.class);
-    private final FeedController controller = new FeedController(feedService, imageService, socialSettings);
+    private final FollowService followService = mock(FollowService.class);
+    private final FeedController controller = new FeedController(
+            feedService, imageService, socialSettings, followService);
     private final UUID viewerId = UUID.randomUUID();
 
     private static MockHttpServletResponse drain(ResponseEntity<Resource> response) throws IOException {
@@ -216,6 +218,26 @@ class FeedControllerTest {
 
         var finGot = controller.finalizeMedia(new JwtPrincipal(viewerId), mediaId, finReq);
         assertThat(finGot.videoId()).isEqualTo(mediaId);
+    }
+
+    @Test
+    void followEndpointsDelegateToFollowServiceAndListPassesFollowingFlag() {
+        UUID authorId = UUID.randomUUID();
+        var followStatus = new com.nexachat.feed.dto.FollowStatusResponse(true, 4L, 2L);
+        var unfollowStatus = new com.nexachat.feed.dto.FollowStatusResponse(false, 3L, 2L);
+        var followList = new com.nexachat.feed.dto.FollowListResponse(List.of(), null);
+        when(followService.follow(viewerId, authorId)).thenReturn(followStatus);
+        when(followService.unfollow(viewerId, authorId)).thenReturn(unfollowStatus);
+        when(followService.followers(viewerId, authorId, 10, "c1")).thenReturn(followList);
+        when(followService.following(viewerId, authorId, 10, "c2")).thenReturn(followList);
+
+        assertThat(controller.followAuthor(new JwtPrincipal(viewerId), authorId)).isEqualTo(followStatus);
+        assertThat(controller.unfollowAuthor(new JwtPrincipal(viewerId), authorId)).isEqualTo(unfollowStatus);
+        assertThat(controller.authorFollowers(new JwtPrincipal(viewerId), authorId, 10, "c1")).isEqualTo(followList);
+        assertThat(controller.authorFollowing(new JwtPrincipal(viewerId), authorId, 10, "c2")).isEqualTo(followList);
+
+        controller.list(new JwtPrincipal(viewerId), 12, null, null, null, FeedController.MediaFilter.SHORT_VIDEO, true);
+        verify(feedService).list(viewerId, 12, null, null, null, true, true);
     }
 
 }

@@ -19,9 +19,12 @@ prefixes:
 
 | Canonical social path | Legacy feed path | Notes |
 | --- | --- | --- |
-| `/api/social/v1/posts` | `/api/v1/feed/posts` | GET newest-first keyset page (`?limit=&cursor=&authorId=&q=`); POST create |
+| `/api/social/v1/posts` | `/api/v1/feed/posts` | GET newest-first keyset page (`?limit=&cursor=&authorId=&q=&media=&following=true`); POST create |
 | `/api/social/v1/posts/{postId}` | `/api/v1/feed/posts/{postId}` | GET visible post; author PATCH edit; author DELETE |
-| `/api/social/v1/authors/{authorId}` | `/api/v1/feed/authors/{authorId}` | GET block-aware author profile (`userId, displayName, avatarUrl, postCount`) |
+| `/api/social/v1/authors/{authorId}` | `/api/v1/feed/authors/{authorId}` | GET block-aware author profile (`userId, displayName, avatarUrl, bio, postCount, followerCount, followingCount, following, followedBy, friendshipStatus`) |
+| `/api/social/v1/authors/{authorId}/follow` | `/api/v1/feed/authors/{authorId}/follow` | PUT follow · DELETE unfollow (`FollowStatusResponse`) |
+| `/api/social/v1/authors/{authorId}/followers` | `/api/v1/feed/authors/{authorId}/followers` | GET keyset-paged followers (`FollowListResponse`) |
+| `/api/social/v1/authors/{authorId}/following` | `/api/v1/feed/authors/{authorId}/following` | GET keyset-paged followed users (`FollowListResponse`) |
 | `/api/social/v1/posts/{postId}/comments` | `/api/v1/feed/posts/{postId}/comments` | GET oldest-first page; POST create |
 | `/api/social/v1/comments/{commentId}` | `/api/v1/feed/comments/{commentId}` | author PATCH edit; author DELETE |
 | `/api/social/v1/posts/{postId}/reactions/{emoji}` | `/api/v1/feed/posts/{postId}/reactions/{emoji}` | GET visible profiles for this emoji (limit, cursor) · PUT/DELETE idempotent reaction |
@@ -299,8 +302,8 @@ generates one UUID per post draft and keeps it when the user retries an
 identical draft after an uncertain network failure; it does not auto-retry
 server errors. `PATCH /posts/{postId}` updates the author's own visible post
 body (non-blank, ≤1000 chars) and stamps `editedAt`. `GET /authors/{authorId}`
-returns `{ userId, displayName, avatarUrl, postCount }` or `404 USER_NOT_FOUND`
-when missing, deleted, or blocked in either direction.
+returns `{ userId, displayName, avatarUrl, bio, postCount, followerCount, followingCount, following, followedBy, friendshipStatus }` or `404 USER_NOT_FOUND`
+when missing, deleted, or blocked in either direction. `PUT /authors/{authorId}/follow` and `DELETE /authors/{authorId}/follow` update the follow edge idempotently and return `{ following, followerCount, followingCount }`. `GET /posts?following=true` restricts results to authors followed by the caller. Blocking removes follows and follow notifications in both directions. Unblocking does not restore them.
 
 ### Comments
 

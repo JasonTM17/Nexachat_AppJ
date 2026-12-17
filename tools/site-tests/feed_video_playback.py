@@ -103,6 +103,10 @@ def exercise(browser, width, output=None):
     page.wait_for_function("document.querySelector('#shorts-player').currentTime > 0")
     toggle = page.locator("#shorts-caption-toggle")
     expect(toggle).to_be_in_viewport(ratio=1)
+    title = page.locator("#shorts-title")
+    assert title.evaluate("el => el.clientWidth <= 1 || el.scrollWidth <= el.clientWidth"), "clipped Shorts title"
+    for control in ("#shorts-counter", "#shorts-tab-foryou", "#shorts-tab-following", "#shorts-close"):
+        expect(page.locator(control)).to_be_in_viewport(ratio=1)
     toggle.press("Enter")
     expect(toggle).to_have_attribute("aria-expanded", "true")
     caption = page.locator("#shorts-caption")

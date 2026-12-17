@@ -23,7 +23,8 @@ public final class ActivityModels {
         NOTE_REPLY,
         CONTACT_ADDED,
         FRIEND_REQUEST,
-        FRIEND_ACCEPTED
+        FRIEND_ACCEPTED,
+        USER_FOLLOWED
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

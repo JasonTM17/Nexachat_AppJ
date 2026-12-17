@@ -143,6 +143,14 @@ public class FeedService {
     @Transactional(readOnly = true)
     public PostPageResponse list(UUID viewerId, Integer limit, String cursorToken,
                                  UUID authorId, String rawQuery, boolean shortVideosOnly) {
+        return list(viewerId, limit, cursorToken, authorId, rawQuery, shortVideosOnly, false);
+    }
+
+    /** Optionally restricts posts or short videos to authors followed by the caller. */
+    @Transactional(readOnly = true)
+    public PostPageResponse list(UUID viewerId, Integer limit, String cursorToken,
+                                 UUID authorId, String rawQuery,
+                                 boolean shortVideosOnly, boolean followingOnly) {
         int pageSize = normalizeLimit(limit, DEFAULT_PAGE, MAX_PAGE);
         String query = normalizeSearchQuery(rawQuery);
         if (query != null) {
@@ -151,9 +159,16 @@ public class FeedService {
         }
         FeedCursor.Position cursor = cursorToken == null ? null : FeedCursor.decode(cursorToken);
         String likePattern = query == null ? null : "%" + escapeLike(query) + "%";
-        List<FeedStore.PostRow> rows = shortVideosOnly
-                ? store.listShortVideos(viewerId, authorId, likePattern, cursor, pageSize + 1)
-                : store.listPosts(viewerId, authorId, likePattern, cursor, pageSize + 1);
+        List<FeedStore.PostRow> rows;
+        if (shortVideosOnly) {
+            rows = followingOnly
+                    ? store.listShortVideos(viewerId, authorId, likePattern, cursor, pageSize + 1, true)
+                    : store.listShortVideos(viewerId, authorId, likePattern, cursor, pageSize + 1);
+        } else {
+            rows = followingOnly
+                    ? store.listPosts(viewerId, authorId, likePattern, cursor, pageSize + 1, true)
+                    : store.listPosts(viewerId, authorId, likePattern, cursor, pageSize + 1);
+        }
         boolean hasMore = rows.size() > pageSize;
         List<FeedStore.PostRow> page = hasMore ? rows.subList(0, pageSize) : rows;
         List<UUID> postIds = page.stream().map(FeedStore.PostRow::id).toList();
@@ -178,7 +193,9 @@ public class FeedService {
         FeedStore.AuthorProfileRow row = store.findVisibleAuthorProfile(viewerId, authorId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         return new AuthorProfileResponse(row.userId(), row.displayName(),
-                row.avatarUrl(), row.bio(), row.postCount());
+                row.avatarUrl(), row.bio(), row.postCount(),
+                row.followerCount(), row.followingCount(),
+                row.following(), row.followedBy(), row.friendshipStatus());
     }
 
     /** One visible post. */

@@ -68,6 +68,11 @@ public class ActivityService {
         repository.removeFriendRequest(recipientId, senderId);
     }
 
+    @Transactional
+    public void removeFollow(UUID recipientId, UUID actorId) {
+        repository.removeUserFollow(recipientId, actorId);
+    }
+
     @Transactional(readOnly = true)
     public ActivityPage list(UUID recipientId, Integer limit, String cursorToken) {
         int pageSize = normalizeLimit(limit);

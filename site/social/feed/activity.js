@@ -53,7 +53,8 @@ export function createActivity({
       row.append(createAvatarNode({ displayName: item.actorName, avatarUrl: item.actorAvatarUrl }, 'avatar-sm'));
       const body = el('div', 'activity-item-body');
       const name = item.actorName || 'NexaChat';
-      const textKey = item.kind === 'FRIEND_REQUEST' ? 'activityFriendRequest'
+      const textKey = item.kind === 'USER_FOLLOWED' ? 'activityFollowed'
+        : item.kind === 'FRIEND_REQUEST' ? 'activityFriendRequest'
         : item.kind === 'FRIEND_ACCEPTED' ? 'activityFriendAccepted'
         : item.kind === 'POST_COMMENT' ? 'activityCommented'
         : item.kind === 'NOTE_REPLY' ? 'activityRepliedNote'

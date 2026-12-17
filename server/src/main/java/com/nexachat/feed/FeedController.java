@@ -17,12 +17,15 @@ import com.nexachat.feed.dto.EditCommentRequest;
 import com.nexachat.feed.dto.EditPostRequest;
 import com.nexachat.feed.dto.FeedImageResponse;
 import com.nexachat.feed.dto.FeedVideoResponse;
+import com.nexachat.feed.dto.FollowListResponse;
+import com.nexachat.feed.dto.FollowStatusResponse;
 import com.nexachat.feed.dto.PostPageResponse;
 import com.nexachat.feed.dto.PostResponse;
 import com.nexachat.feed.dto.ReactionListResponse;
 import com.nexachat.feed.dto.ReactionPeopleResponse;
 import com.nexachat.social.SocialSettingsService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -73,12 +76,20 @@ public class FeedController {
     private final FeedService feedService;
     private final FeedImageService imageService;
     private final SocialSettingsService socialSettings;
+    private final FollowService followService;
 
     public FeedController(FeedService feedService, FeedImageService imageService,
                           SocialSettingsService socialSettings) {
+        this(feedService, imageService, socialSettings, null);
+    }
+
+    @Autowired
+    public FeedController(FeedService feedService, FeedImageService imageService,
+                          SocialSettingsService socialSettings, FollowService followService) {
         this.feedService = feedService;
         this.imageService = imageService;
         this.socialSettings = socialSettings;
+        this.followService = followService;
     }
 
     @GetMapping("/posts")
@@ -87,15 +98,51 @@ public class FeedController {
                                  @RequestParam(name = "cursor", required = false) String cursor,
                                  @RequestParam(name = "authorId", required = false) UUID authorId,
                                  @RequestParam(name = "q", required = false) String q,
-                                 @RequestParam(name = "media", required = false) MediaFilter media) {
+                                 @RequestParam(name = "media", required = false) MediaFilter media,
+                                 @RequestParam(name = "following", required = false) Boolean following) {
         return feedService.list(requireUserId(principal), limit, cursor, authorId, q,
-                media == MediaFilter.SHORT_VIDEO);
+                media == MediaFilter.SHORT_VIDEO, Boolean.TRUE.equals(following));
     }
 
     @GetMapping("/authors/{authorId}")
     public AuthorProfileResponse authorProfile(@AuthenticationPrincipal JwtPrincipal principal,
                                                @PathVariable UUID authorId) {
         return feedService.getAuthorProfile(requireUserId(principal), authorId);
+    }
+
+    @PutMapping("/authors/{authorId}/follow")
+    public FollowStatusResponse followAuthor(@AuthenticationPrincipal JwtPrincipal principal,
+                                             @PathVariable UUID authorId) {
+        return requireFollowService().follow(requireUserId(principal), authorId);
+    }
+
+    @DeleteMapping("/authors/{authorId}/follow")
+    public FollowStatusResponse unfollowAuthor(@AuthenticationPrincipal JwtPrincipal principal,
+                                               @PathVariable UUID authorId) {
+        return requireFollowService().unfollow(requireUserId(principal), authorId);
+    }
+
+    @GetMapping("/authors/{authorId}/followers")
+    public FollowListResponse authorFollowers(@AuthenticationPrincipal JwtPrincipal principal,
+                                              @PathVariable UUID authorId,
+                                              @RequestParam(name = "limit", required = false) Integer limit,
+                                              @RequestParam(name = "cursor", required = false) String cursor) {
+        return requireFollowService().followers(requireUserId(principal), authorId, limit, cursor);
+    }
+
+    @GetMapping("/authors/{authorId}/following")
+    public FollowListResponse authorFollowing(@AuthenticationPrincipal JwtPrincipal principal,
+                                              @PathVariable UUID authorId,
+                                              @RequestParam(name = "limit", required = false) Integer limit,
+                                              @RequestParam(name = "cursor", required = false) String cursor) {
+        return requireFollowService().following(requireUserId(principal), authorId, limit, cursor);
+    }
+
+    private FollowService requireFollowService() {
+        if (followService == null) {
+            throw new IllegalStateException("FollowService is not configured");
+        }
+        return followService;
     }
 
     @PostMapping("/posts")

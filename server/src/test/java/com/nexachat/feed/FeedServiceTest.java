@@ -209,6 +209,20 @@ class FeedServiceTest {
     }
 
     @Test
+    void listFollowingRoutesToFollowingQueriesForPostsAndShorts() {
+        UUID viewerId = UUID.randomUUID();
+        when(store.listPosts(eq(viewerId), isNull(), isNull(), isNull(), eq(21), eq(true))).thenReturn(List.of());
+        when(store.listShortVideos(eq(viewerId), isNull(), isNull(), isNull(), eq(21), eq(true))).thenReturn(List.of());
+        when(store.reactionsFor(List.of(), viewerId)).thenReturn(Map.of());
+
+        service.list(viewerId, 20, null, null, null, false, true);
+        service.list(viewerId, 20, null, null, null, true, true);
+
+        verify(store).listPosts(eq(viewerId), isNull(), isNull(), isNull(), eq(21), eq(true));
+        verify(store).listShortVideos(eq(viewerId), isNull(), isNull(), isNull(), eq(21), eq(true));
+    }
+
+    @Test
     void listNormalizesAndEscapesSearchQuery() {
         UUID viewerId = UUID.randomUUID();
         UUID authorId = UUID.randomUUID();

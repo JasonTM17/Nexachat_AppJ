@@ -3648,3 +3648,325 @@ test('a delayed pageshow restore cannot reload private notes after hiding the ta
   await flush();
   assert.ok(noteLoads() > before, 'refresh when visible');
 });
+
+test('author profile page supports follow/unfollow, friend request lifecycle, posts/shorts tabs, and follower list navigation', async () => {
+  const meId = '11111111-1111-4111-8111-111111111111';
+  const creatorId = '22222222-2222-4222-8222-222222222222';
+  const fanId = '33333333-3333-4333-8333-333333333333';
+  const textPostId = 'aaaa1111-1111-4111-8111-111111111111';
+  const shortPostId = 'bbbb2222-2222-4222-8222-222222222222';
+  const shortMediaId = 'cccc3333-3333-4333-8333-333333333333';
+  const feedTextPost = {
+    id: textPostId,
+    author: { id: creatorId, displayName: 'Nhịp Sống Chậm' },
+    body: 'First mindful note',
+    image: null,
+    createdAt: '2026-12-17T02:00:00Z',
+    editedAt: null,
+    commentCount: 2,
+    reactions: [{ emoji: '❤️', count: 3, mine: false }],
+    mine: false,
+  };
+  const creatorShort = {
+    id: shortPostId,
+    author: { id: creatorId, displayName: 'Nhịp Sống Chậm' },
+    body: 'Morning breath',
+    video: { durationMs: 14000, mimeType: 'video/mp4', url: `/api/v1/feed/videos/${shortMediaId}` },
+    createdAt: '2026-12-17T03:00:00Z',
+    editedAt: null,
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+  };
+  let creatorFollowing = false;
+  let creatorFollowerCount = 5;
+  let creatorFriendState = 'NONE';
+
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init = {}) => {
+      const method = (init.method || 'GET').toUpperCase();
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: { id: meId, displayName: 'Minh' }, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url === `/api/social/v1/authors/${creatorId}/follow`) {
+        creatorFollowing = method === 'PUT';
+        creatorFollowerCount = creatorFollowing ? 6 : 5;
+        return jsonRes(200, { following: creatorFollowing, followerCount: creatorFollowerCount, followingCount: 2 });
+      }
+      if (url === `/api/social/v1/authors/${creatorId}/followers?limit=30`) {
+        return jsonRes(200, {
+          items: [{ userId: fanId, displayName: 'Fan One', avatarUrl: null, bio: 'Early follower', following: false }],
+          nextCursor: null,
+        });
+      }
+      if (url === `/api/social/v1/authors/${creatorId}`) {
+        return jsonRes(200, {
+          userId: creatorId,
+          displayName: 'Nhịp Sống Chậm',
+          avatarUrl: null,
+          bio: 'Calm daily reminders',
+          postCount: 2,
+          followerCount: creatorFollowerCount,
+          followingCount: 2,
+          following: creatorFollowing,
+          followedBy: true,
+          friendshipStatus: creatorFriendState,
+        });
+      }
+      if (url === `/api/social/v1/authors/${fanId}/follow`) {
+        return jsonRes(200, { following: method === 'PUT', followerCount: method === 'PUT' ? 2 : 1, followingCount: 4 });
+      }
+      if (url === `/api/social/v1/authors/${fanId}`) {
+        return jsonRes(200, {
+          userId: fanId,
+          displayName: 'Fan One',
+          avatarUrl: null,
+          bio: 'Early follower',
+          postCount: 0,
+          followerCount: 1,
+          followingCount: 4,
+          following: false,
+          followedBy: false,
+          friendshipStatus: 'INCOMING_PENDING',
+        });
+      }
+      if (url === `/api/social/v1/chat/friends/${creatorId}/request` && method === 'POST') {
+        creatorFriendState = 'OUTGOING_PENDING';
+        return new Response(null, { status: 204 });
+      }
+      if (url === `/api/social/v1/chat/friends/${creatorId}/cancel` && method === 'POST') {
+        creatorFriendState = 'NONE';
+        return new Response(null, { status: 204 });
+      }
+      if (url === `/api/social/v1/chat/friends/${fanId}/accept` && method === 'POST') {
+        return new Response(null, { status: 204 });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        const u = new URL(url, 'https://example.test');
+        if (u.searchParams.get('authorId') === fanId) return jsonRes(200, { items: [], nextCursor: null });
+        if (u.searchParams.get('media') === 'SHORT_VIDEO') return jsonRes(200, { items: [creatorShort], nextCursor: null });
+        if (u.searchParams.get('authorId') === creatorId) return jsonRes(200, { items: [feedTextPost, creatorShort], nextCursor: null });
+        return jsonRes(200, { items: [feedTextPost], nextCursor: null });
+      }
+      if (url === `/api/social/v1/posts/${shortPostId}`) {
+        return jsonRes(200, creatorShort);
+      }
+      if (url === `/api/social/v1/videos/${shortMediaId}`) {
+        return new Response(new Blob(['clip'], { type: 'video/mp4' }));
+      }
+      return null;
+    },
+  });
+
+  h.windowStub.URL = { createObjectURL: () => 'blob:test-video', revokeObjectURL() {} };
+  let playbackStarted = false;
+  const playback = new Promise((started) => {
+    Object.assign(h.doc.getElementById('shorts-player'), {
+      pause() {},
+      load() {},
+      async play() { playbackStarted = true; started(); },
+    });
+  });
+
+  await signInHarness(h);
+  const trigger = h.doc.getElementById(`post-${textPostId}`).querySelector('.author-trigger');
+  trigger.click();
+  await flush();
+
+  // Stats, Follow toggle & Friend request lifecycle
+  assert.equal(h.doc.getElementById('author-dialog').open, true);
+  assert.equal(h.doc.getElementById('author-stat-followers-value').textContent, '5');
+  assert.equal(h.doc.getElementById('author-dialog-relation-badge').textContent, 'Follows you');
+  assert.equal(h.doc.getElementById('author-dialog-follow').textContent, 'Follow');
+  h.doc.getElementById('author-dialog-follow').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog-follow').textContent, 'Following');
+  assert.equal(h.doc.getElementById('author-dialog-follow').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.doc.getElementById('author-stat-followers-value').textContent, '6');
+
+  assert.equal(h.doc.getElementById('author-dialog-friend').textContent, 'Add friend');
+  h.doc.getElementById('author-dialog-friend').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog-friend').textContent, 'Requested · Cancel');
+  h.doc.getElementById('author-dialog-friend').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog-friend').textContent, 'Add friend');
+
+  // Switch between Posts & Short videos tabs inside profile
+  assert.equal(h.doc.getElementById('author-profile-posts').children.length, 2);
+  h.doc.getElementById('author-tab-shorts').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-profile-shorts').children.length, 1);
+
+  // Open Followers list, toggle inline Follow on Fan One, open Fan One, accept friend, go Back to Creator
+  h.doc.getElementById('author-stat-followers-btn').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-connections-list').children.length, 1);
+  const fanRow = h.doc.getElementById('author-connections-list').children[0];
+  const inlineFollow = fanRow.querySelector('.author-connection-follow');
+  assert.ok(inlineFollow);
+  inlineFollow.click();
+  await flush();
+  fanRow.querySelector('.author-connection-main').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog-title').textContent, 'Fan One');
+  assert.equal(h.doc.getElementById('author-dialog-friend').textContent, 'Accept');
+  assert.equal(h.doc.getElementById('author-dialog-friend-decline').hidden, false);
+  h.doc.getElementById('author-dialog-friend').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog-friend').textContent, 'Friends');
+  assert.equal(h.doc.getElementById('author-dialog-friend').disabled, true);
+
+  h.doc.getElementById('author-dialog-back').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog-title').textContent, 'Nhịp Sống Chậm');
+
+  // Return to main view of Creator from Connections list: reloads saved tab content ('shorts') and moves focus from hidden Back button
+  const backBtn = h.doc.getElementById('author-dialog-back');
+  backBtn.focus();
+  backBtn.click();
+  await flush();
+  assert.equal(backBtn.hidden, true);
+  assert.equal(h.doc.activeElement, h.doc.getElementById('author-stat-followers-btn'));
+  assert.equal(h.doc.getElementById('author-profile-shorts').children.length, 1);
+
+  h.doc.getElementById('author-tab-posts').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-profile-posts').children.length, 2);
+
+  // Switch to Shorts tab, click Short tile -> closes profile & opens Shorts
+  h.doc.getElementById('author-tab-shorts').click();
+  await flush();
+  h.doc.getElementById('author-profile-shorts').children[0].click();
+  await playback;
+  await flush();
+  assert.equal(playbackStarted, true);
+  assert.equal(h.doc.getElementById('author-dialog').open, false);
+  assert.equal(h.doc.getElementById('shorts-dialog').open, true);
+  assert.equal(h.doc.getElementById('shorts-author').textContent, 'Nhịp Sống Chậm');
+
+  // Reopen Creator profile from Shorts -> filtering Feed closes BOTH #author-dialog and #shorts-dialog
+  h.doc.getElementById('shorts-author-button').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog').open, true);
+  h.doc.getElementById('author-dialog-filter').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog').open, false);
+  assert.equal(h.doc.getElementById('shorts-dialog').open, false);
+  assert.equal(h.doc.getElementById('author-filter-chip').hidden, false);
+});
+
+test('feed following filter pill fetches following stream and USER_FOLLOWED activity opens actor profile', async () => {
+  const meId = '11111111-1111-4111-8111-111111111111';
+  const followedId = '22222222-2222-4222-8222-222222222222';
+  const strangerId = '33333333-3333-4333-8333-333333333333';
+  const allPost = {
+    id: 'aaaa1111-1111-4111-8111-111111111111',
+    author: { id: strangerId, displayName: 'Stranger' },
+    body: 'Public post',
+    createdAt: '2026-12-17T01:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+  };
+  const followedPost = {
+    id: 'bbbb2222-2222-4222-8222-222222222222',
+    author: { id: followedId, displayName: 'Followed Friend' },
+    body: 'Following post',
+    createdAt: '2026-12-17T02:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+  };
+
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init = {}) => {
+      const method = (init.method || 'GET').toUpperCase();
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: { id: meId, displayName: 'Minh' }, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url === '/api/social/v1/activity/unread-count') {
+        return jsonRes(200, { count: 1 });
+      }
+      if (url.startsWith('/api/social/v1/activity')) {
+        return jsonRes(200, {
+          unreadCount: 1,
+          items: [{
+            id: 'dddd1111-1111-4111-8111-111111111111',
+            kind: 'USER_FOLLOWED',
+            actorId: followedId,
+            actorName: 'Followed Friend',
+            createdAt: '2026-12-17T02:00:00Z',
+            read: false,
+          }],
+        });
+      }
+      if (url === '/api/social/v1/posts' && method === 'POST') {
+        return jsonRes(201, {
+          id: 'eeeeeeee-1111-4111-8111-111111111111',
+          author: { id: meId, displayName: 'Minh' },
+          body: 'My new status while viewing Following',
+          createdAt: '2026-12-17T04:00:00Z',
+          commentCount: 0,
+          reactions: [],
+          mine: true,
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        const u = new URL(url, 'https://example.test');
+        if (u.searchParams.get('following') === 'true') {
+          return jsonRes(200, { items: [followedPost], nextCursor: null });
+        }
+        return jsonRes(200, { items: [allPost, followedPost], nextCursor: null });
+      }
+      if (url === `/api/social/v1/authors/${followedId}`) {
+        return jsonRes(200, {
+          userId: followedId,
+          displayName: 'Followed Friend',
+          postCount: 1,
+          followerCount: 10,
+          followingCount: 3,
+          following: true,
+          followedBy: true,
+          friendshipStatus: 'NONE',
+        });
+      }
+      return null;
+    },
+  });
+
+  await signInHarness(h);
+  assert.equal(h.doc.getElementById('feed-list').children.length, 2);
+
+  // Switch Feed filter to Following & verify publishing own post does NOT inject into Following stream
+  h.doc.getElementById('feed-filter-following').click();
+  await flush();
+  assert.equal(h.doc.getElementById('feed-list').children.length, 1);
+  assert.equal(h.doc.getElementById('feed-list').children[0].dataset.postId, followedPost.id);
+
+  h.doc.getElementById('post-body').value = 'My new status while viewing Following';
+  h.doc.getElementById('post-submit').click();
+  await flush();
+  assert.equal(h.doc.getElementById('composer-status').dataset.statusKey, 'postPublishedFiltered');
+  assert.equal(h.doc.getElementById('feed-list').children.length, 1);
+
+  // Switch back to All
+  h.doc.getElementById('feed-filter-all').click();
+  await flush();
+  assert.equal(h.doc.getElementById('feed-list').children.length, 2);
+
+  // Open Activity list -> shows USER_FOLLOWED and opens actor profile on click
+  const disc = h.doc.getElementById('activity-disclosure');
+  disc.open = true;
+  disc.dispatchEvent({ type: 'toggle' });
+  await flush();
+  const rows = h.doc.getElementById('activity-list').children;
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].textContent, /Followed Friend started following you/);
+  rows[0].click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog').open, true);
+  assert.equal(h.doc.getElementById('author-dialog-title').textContent, 'Followed Friend');
+});
