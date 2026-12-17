@@ -473,7 +473,7 @@ JSON `null` values.
   "type": "DIRECT",
   "members": [
     { "userId": "22222222-2222-4222-8222-222222222222",
-      "displayName": "Binh", "phone": "+84900000002" }
+      "displayName": "Binh" }
   ],
   "createdAt": "2026-11-04T09:00:00Z",
   "aiOptOut": false
@@ -490,7 +490,7 @@ JSON `null` values.
   "avatarUrl": null,
   "members": [
     { "userId": "22222222-2222-4222-8222-222222222222",
-      "displayName": "Binh", "phone": "+84900000002", "avatarUrl": null,
+      "displayName": "Binh", "avatarUrl": null,
       "role": "MEMBER" }
   ],
   "lastMessage": {
@@ -625,8 +625,8 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 | `PUT /users/me/email` | Bearer | `{email, password}` — `email` normalized to lowercase and trimmed; `password` is the caller's current password and is required for any account with a password hash (missing/wrong → `WRONG_PASSWORD`); sends a verification code to the new address | `202` empty; address ownership is checked asynchronously before a code is sent | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `REAUTH_REQUIRED` 403 (passwordless account; no code sent) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm; 60s resend cooldown, 10/5 min per account, 5/5 min per destination email) |
 | `POST /users/me/email/verify` | Bearer | `{code}` — six-digit code | `200` `{email, verified:true}` | `INVALID_OR_EXPIRED_CODE` 400 · `EMAIL_ALREADY_IN_USE` 409 |
 | `DELETE /users/me/email` | Bearer | `{password?}` — required when a password hash exists; a phone must remain | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
-| `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
-| `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless matched user is already in caller contacts) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
+| `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q`; `phone`/`avatarUrl` omitted on a block edge | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
+| `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless matched user is already in caller contacts and no block edge exists; a block edge hides `phone` and `avatarUrl`) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
 | `POST /api/v1/presence/active-conversation` | Bearer | `{conversationId?}` — marks account chat focus. Android receives data-only message pushes and suppresses system alerts on visible screens. Other platforms retain same-chat suppression | `204` empty | `UNAUTHORIZED` 401 |
 | `DELETE /api/v1/presence/active-conversation` | Bearer | — | `204` empty | `UNAUTHORIZED` 401 |
 | `POST /users/me/avatar` | Bearer | `multipart/form-data` field `file`; image magic bytes only | `200` `{avatarUrl}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 · `RATE_LIMITED` 429 (upload admission, shared with attachments and group avatars) |
@@ -635,7 +635,7 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 
 The alias routes `POST /devices/token` and `DELETE /devices/token` run the same handlers as the `/users/device-token` rows above, with identical bodies and responses.
 
-`UserResponse` is `{id, phone, displayName, bio, avatarUrl, deleted, passwordSet}` (`bio` omitted when unset). `passwordSet` is true when a password hash exists. Recovery email fields are returned only by the authenticated owner's `GET /users/me`; they are not included in search or other users' views. `GET /users/me` returns `MyProfileResponse`, which also carries `passwordSet`. `GET /users/search?phone=` returns `phone`; display-name (`?q=`) hits omit `phone` unless the matched user is already one of the caller's contacts. `GET /users/search?email=` never includes the caller and never returns raw email (same `UserResponse` shape as phone hits).
+`UserResponse` is `{id, phone, displayName, bio, avatarUrl, deleted, passwordSet}` (`bio` omitted when unset). `passwordSet` is true when a password hash exists. Recovery email fields are returned only by the authenticated owner's `GET /users/me`; they are not included in search or other users' views. `GET /users/me` returns `MyProfileResponse`, which also carries `passwordSet`. `GET /users/search?phone=` returns `phone`; display-name (`?q=`) hits omit `phone` unless the matched user is already one of the caller's contacts. `GET /users/search?email=` never includes the caller and never returns raw email (same `UserResponse` shape as phone hits); its `phone` follows the same contact rule. A block edge in either direction always hides `phone` and `avatarUrl` on every search lookup, `GET /users/{id}` and contact responses, even when a contact row remains.
 
 ### Public account deletion recovery
 
@@ -690,18 +690,24 @@ visible every 30 seconds and on resume.
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `GET /contacts` | Bearer | — | `200` `ContactResponse[]` | `UNAUTHORIZED` 401 |
-| `POST /contacts` | Bearer | `{phone}`, `{email}`, or `{userId}` — exactly one; phone accepts local/international format; email is trimmed, lowercased, and must match an active user with verified email; `userId` is the QR/feed/profile add path | `201` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 · `ALREADY_CONTACT` 409 · `RATE_LIMITED` 429 (30/min) |
+| `POST /contacts` | Bearer | `{phone}`, `{email}`, or `{userId}` — exactly one; phone accepts local/international format; email is trimmed, lowercased, and must match an active user with verified email; `userId` is the QR/feed/profile add path | `201` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 (unknown target, or target has blocked the caller) · `BLOCKED` 403 (caller has blocked the target) · `ALREADY_CONTACT` 409 · `RATE_LIMITED` 429 (30/min) |
 | `PATCH /contacts/{userId}` | Bearer | `{aliasName?}` — ≤60 chars; JSON `null` clears the alias | `200` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
 | `DELETE /contacts/{userId}` | Bearer | — | `204` empty (idempotent: deleting a non-contact is still 204) | `UNAUTHORIZED` 401 |
 
 `ContactResponse` = `{contactUserId, phone, displayName, aliasName, avatarUrl, createdAt}`;
 `aliasName` is the owner's override, `null` means render `displayName`.
-Adding a contact is unilateral (the target is not asked to accept). Once the
-edge exists, the target's phone is visible through `ContactResponse`, the
-contacts list and `GET /users/{id}`; `{userId}` adds must therefore only be
-triggered from intentional QR/profile flows. The Android deep-link path
-confirms before adding; blocking does not remove an existing contact row or
-hide its phone.
+Adding a contact is unilateral (the target is not asked to accept) and is
+rejected when a block edge exists in either direction: the caller's own block
+answers `403 BLOCKED` (the same typed refusal as `POST /conversations/direct`),
+while a target who blocked the caller gets the path-specific `404 USER_NOT_FOUND`
+wording (identical to an unknown phone, email or `userId`). Once the edge exists
+and no block is present, the target's phone is visible through
+`ContactResponse`, the contacts list and `GET /users/{id}`; `{userId}` adds must
+therefore only be triggered from intentional QR/profile flows. The Android
+deep-link path confirms before adding. Blocking does not remove an existing
+contact row, but it hides that row's `phone` and `avatarUrl` on the contacts
+list, alias response, public profile and search in both directions until
+unblocked.
 
 ## E2EE — `/api/v1/e2ee` and `/api/v1/conversations/{id}/e2ee`
 
@@ -949,9 +955,9 @@ single backend node.
 
 `UserResponse` = `{id, phone?, displayName, bio?, avatarUrl?, deleted}`; when `deleted` is true, `phone` is omitted and clients should localize the label from the flag instead of matching `displayName` text.
 
-`ConversationResponse` = `{id, type, members: [{userId, displayName, phone?, deleted}], createdAt, aiOptOut}`.
+`ConversationResponse` = `{id, type, members: [{userId, displayName, deleted}], createdAt, aiOptOut}`.
 `LabelResponse` = `{id, name, colorId, createdAt, updatedAt}`.
-`InboxEntry` = `{id, type, title, avatarUrl, members: [{userId, displayName, phone, avatarUrl, role}], lastMessage?{seq, type, contentSnippet, senderId, createdAt, deletedAt}, unreadCount, lastReadSeq, muted, mutedUntil?, archived, pinned, pinnedAt?, labels: [uuid], aiOptOut, peerPresence?{online, lastSeenAt}}`; `unreadCount` counts live messages with `seq > lastReadSeq` created at or after the caller's admission (`conversation_members.joined_at`) and excludes soft-deleted rows; `labels` contains only the authenticated caller's label IDs and is always an array. `lastMessage` is admission-scoped too: it is omitted when the conversation-wide newest row predates the caller's admission, while the row still ranks by that activity. Null `contentSnippet` marks a deleted last message. `muted`/`archived`/`pinned` are the **caller's own** per-member flags and are always present; `mutedUntil` is the caller's mute expiry (ISO-8601 UTC) and is omitted when the mute is forever or the conversation is not muted; `pinnedAt` is the start of the caller's current pin (ISO-8601 UTC) and is omitted when the conversation is not pinned. Null optional values may be omitted.
+`InboxEntry` = `{id, type, title, avatarUrl, members: [{userId, displayName, avatarUrl, role}], lastMessage?{seq, type, contentSnippet, senderId, createdAt, deletedAt}, unreadCount, lastReadSeq, muted, mutedUntil?, archived, pinned, pinnedAt?, labels: [uuid], aiOptOut, peerPresence?{online, lastSeenAt}}`; `unreadCount` counts live messages with `seq > lastReadSeq` created at or after the caller's admission (`conversation_members.joined_at`) and excludes soft-deleted rows; `labels` contains only the authenticated caller's label IDs and is always an array. `lastMessage` is admission-scoped too: it is omitted when the conversation-wide newest row predates the caller's admission, while the row still ranks by that activity. Null `contentSnippet` marks a deleted last message. `muted`/`archived`/`pinned` are the **caller's own** per-member flags and are always present; `mutedUntil` is the caller's mute expiry (ISO-8601 UTC) and is omitted when the mute is forever or the conversation is not muted; `pinnedAt` is the start of the caller's current pin (ISO-8601 UTC) and is omitted when the conversation is not pinned. Null optional values may be omitted. Conversation member objects in `ConversationResponse`, `InboxEntry` and `CONVERSATION_UPDATED` (`ConversationUpdatePayload.members`: `{userId, displayName, avatarUrl, role, joinedAt}`) never include `phone`.
 `aiOptOut` is the caller's own per-conversation AI opt-out state; another member's choice is never included. The same state is available directly from `GET /conversations/{id}/ai-opt-out`.
 `MessagePageResponse` = `{items: MessageResponse[], nextBeforeSeq, hasMore}`; echo `nextBeforeSeq` as `beforeSeq` for the next older page only for `beforeSeq` history/search paging. `afterSeq` pages are oldest-first and set `nextBeforeSeq` to null.
 `MessageResponse` = `{id, conversationId, seq, senderId, senderDisplayName, type, content, clientMessageId, replyToId, replyTo?, reactions[], attachments[], mentions[], mentionAll, createdAt, editedAt, deletedAt}` (`reactions`, `attachments` and `mentions` are always arrays — empty when unused — and `mentionAll` is false when unused; optional null fields are omitted; deleted `content` is explicit `null`).
@@ -1480,7 +1486,7 @@ to all five mutating endpoints (see [Idempotency and retries](#idempotency-and-r
 | `DELETE /messages/{id}/star` | Bearer | — | `204` empty — idempotent | `UNAUTHORIZED` 401 |
 | `GET /messages/starred` | Bearer | optional `conversationId` filters before pagination, `?limit=` (≤100, default 50), `?cursor=` | `200` `StarredPageResponse {items: StarredMessageView[], nextCursor}` newest star first | `VALIDATION_FAILED` 400 (bad cursor) · `UNAUTHORIZED` 401 |
 
-`BlockedUserView` = `{userId, displayName, phone, avatarUrl, blockedAt}`.
+`BlockedUserView` = `{userId, displayName, avatarUrl, blockedAt}` (never includes `phone`).
 `ReportResponse` = `{id, targetType, targetId, reason, details, messageSnapshot, status, createdAt}`; `status` ∈ `OPEN | REVIEWED | DISMISSED`.
 A `NOTE` report requires a live Note the reporter can currently see and belongs
 to another account. Send the `reportVersion` UUID from that visible Note as
@@ -1490,7 +1496,7 @@ captures its text, author and revision for staff and deduplicates per revision.
 reporter's own report history. See [24-hour Notes](notes.md).
 `StarredMessageView` = `{starredAt, message: MessageResponse}`.
 
-Blocking is directed and invisible to the blocked side: nothing notifies them, and enforcement reads the `user_blocks` edges at each fan-out point — direct sends from a blocked user are accepted but stored `peer_suppressed` (the row never reaches the peer, never advances the shared inbox pointer, and unblocking does not retro-deliver it), calls refuse either direction, group creation/member adds/invite joins skip or refuse silently, presence and typing hide in both directions, push fan-out drops members who blocked the sender, and avatars are nulled on contact/inbox/member surfaces. A `MESSAGE` report on a peer-suppressed row is `MESSAGE_NOT_FOUND` to anyone but its sender. For a plaintext message the server copies ≤500 chars of content as the evidence snapshot and ignores `messageSnapshot`; for an E2EE message the reporter's `messageSnapshot` is stored and flagged reporter-provided. Stars are per-user (unlike pins) and re-check membership at both write and read time — leaving a conversation hides its starred rows without deleting the stars.
+Blocking is directed and invisible to the blocked side: nothing notifies them, and enforcement reads the `user_blocks` edges at each fan-out point — direct sends from a blocked user are accepted but stored `peer_suppressed` (the row never reaches the peer, never advances the shared inbox pointer, and unblocking does not retro-deliver it), calls refuse either direction, group creation/member adds/invite joins skip or refuse silently, presence and typing hide in both directions, push fan-out drops members who blocked the sender, and avatars are nulled on contact/inbox/member surfaces. A block edge also hides `phone` and `avatarUrl` on contacts, public profile and search, closes add-contact (typed `BLOCKED` for the caller's own block; uniform `USER_NOT_FOUND` for the other side), and the blocked list omits `phone`; conversation member payloads never carry a phone number at all. A `MESSAGE` report on a peer-suppressed row is `MESSAGE_NOT_FOUND` to anyone but its sender. For a plaintext message the server copies ≤500 chars of content as the evidence snapshot and ignores `messageSnapshot`; for an E2EE message the reporter's `messageSnapshot` is stored and flagged reporter-provided. Stars are per-user (unlike pins) and re-check membership at both write and read time — leaving a conversation hides its starred rows without deleting the stars.
 
 ## Files — `/api/v1/files`
 

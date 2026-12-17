@@ -161,9 +161,9 @@ class UserBlockServiceTest {
         Instant t2 = Instant.parse("2026-11-14T10:00:00Z");
         // pageSize+1 rows → hasMore, cursor minted from the last returned row.
         List<BlockedUserView> rows = List.of(
-                new BlockedUserView(UUID.randomUUID(), "A", "+8401", null, t1),
-                new BlockedUserView(UUID.randomUUID(), "B", "+8402", null, t2),
-                new BlockedUserView(UUID.randomUUID(), "C", "+8403", null, t2));
+                new BlockedUserView(UUID.randomUUID(), "A", null, t1),
+                new BlockedUserView(UUID.randomUUID(), "B", null, t2),
+                new BlockedUserView(UUID.randomUUID(), "C", null, t2));
         when(blockRepository.findBlockedPageFirst(eq(callerId), any(Pageable.class)))
                 .thenReturn(rows);
 
@@ -177,7 +177,7 @@ class UserBlockServiceTest {
     void listBlocked_shortPage_hasNoCursor() {
         when(blockRepository.findBlockedPageFirst(eq(callerId), any(Pageable.class)))
                 .thenReturn(List.of(
-                        new BlockedUserView(UUID.randomUUID(), "A", "+8401", null, Instant.now())));
+                        new BlockedUserView(UUID.randomUUID(), "A", null, Instant.now())));
 
         BlockedPageResponse page = blockService.listBlocked(callerId, null, null);
         assertThat(page.items()).hasSize(1);

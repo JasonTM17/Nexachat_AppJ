@@ -37,6 +37,8 @@ class UserServiceTest {
     @Mock
     private ContactRepository contactRepository;
     @Mock
+    private UserBlockRepository blockRepository;
+    @Mock
     private com.nexachat.config.SecurityProperties securityProperties;
     @Mock
     private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
@@ -155,6 +157,23 @@ class UserServiceTest {
         assertThat(profile.phone()).isEqualTo(target.getPhone());
     }
 
+    @Test
+    void publicProfile_blockedContact_hidesPhoneAndAvatar() {
+        UUID callerId = UUID.randomUUID();
+        User target = userWithId("Lan");
+        target.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        when(contactRepository.findContactUserIdsAmong(callerId, List.of(target.getId())))
+                .thenReturn(List.of(target.getId()));
+        when(blockRepository.existsBetweenEitherDirection(callerId, target.getId())).thenReturn(true);
+
+        UserResponse profile = userService.publicProfile(callerId, target.getId());
+
+        assertThat(profile.id()).isEqualTo(target.getId());
+        assertThat(profile.phone()).isNull();
+        assertThat(profile.avatarUrl()).isNull();
+    }
+
     // --------------------------------------------------------------- search
 
     @Test
@@ -230,6 +249,26 @@ class UserServiceTest {
         assertThat(results.get(0).phone()).isEqualTo(contact.getPhone());
         assertThat(results.get(1).id()).isEqualTo(stranger.getId());
         assertThat(results.get(1).phone()).isNull();
+    }
+
+    @Test
+    void search_q_blockedContact_hidesPhoneAndAvatar() {
+        UUID callerId = UUID.randomUUID();
+        User contact = userWithId("Lan Contact");
+        contact.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        when(userRepository.searchByDisplayNamePrefix(eq("Lan"), eq(callerId), any(Pageable.class)))
+                .thenReturn(List.of(contact));
+        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+                .thenReturn(List.of(contact.getId()));
+        when(blockRepository.findRelatedIdsEitherDirection(eq(callerId), any()))
+                .thenReturn(List.of(contact.getId()));
+
+        List<UserResponse> results = userService.search(callerId, null, null, "Lan");
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).id()).isEqualTo(contact.getId());
+        assertThat(results.get(0).phone()).isNull();
+        assertThat(results.get(0).avatarUrl()).isNull();
     }
 
     @Test
@@ -320,6 +359,42 @@ class UserServiceTest {
         assertThat(strangerHit).hasSize(1);
         assertThat(strangerHit.get(0).id()).isEqualTo(stranger.getId());
         assertThat(strangerHit.get(0).phone()).isNull();
+    }
+
+    @Test
+    void search_email_blockedContact_hidesPhoneAndAvatar() {
+        UUID callerId = UUID.randomUUID();
+        User contact = userWithId("Lan Contact");
+        contact.changeEmail("contact@example.com");
+        contact.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        when(userRepository.findActiveByVerifiedEmail("contact@example.com"))
+                .thenReturn(Optional.of(contact));
+        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+                .thenReturn(List.of(contact.getId()));
+        when(blockRepository.existsBetweenEitherDirection(callerId, contact.getId())).thenReturn(true);
+
+        List<UserResponse> results = userService.search(callerId, null, "contact@example.com", null);
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).id()).isEqualTo(contact.getId());
+        assertThat(results.get(0).phone()).isNull();
+        assertThat(results.get(0).avatarUrl()).isNull();
+    }
+
+    @Test
+    void search_phone_blockedTarget_hidesPhoneAndAvatar() {
+        UUID callerId = UUID.randomUUID();
+        User found = userWithId("Lan");
+        found.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        when(phoneService.toE164("0987776655")).thenReturn("+84987776655");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84987776655")).thenReturn(Optional.of(found));
+        when(blockRepository.existsBetweenEitherDirection(callerId, found.getId())).thenReturn(true);
+
+        List<UserResponse> results = userService.search(callerId, "0987776655", null, null);
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).phone()).isNull();
+        assertThat(results.get(0).avatarUrl()).isNull();
     }
 
     @Test

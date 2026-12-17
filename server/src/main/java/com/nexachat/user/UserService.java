@@ -218,14 +218,16 @@ public class UserService {
      * <ul>
      *   <li>{@code phone}: normalized to E.164 then exact match — returns a
      *       list of 0..1 users; an unknown number is an EMPTY list, not a 404
-     *       (search semantics), while an unparseable number is a 400.</li>
+     *       (search semantics), while an unparseable number is a 400. A block
+     *       edge in either direction omits the phone and avatar.</li>
      *   <li>{@code email}: normalized like recovery email, exact match on verified
      *       active users — 0..1 rows, caller excluded; unknown, unverified, or
      *       deleted addresses yield an empty list. The phone number is disclosed
-     *       only when the found user is already in the caller's contacts.</li>
+     *       only when the found user is already in the caller's contacts and no
+     *       block edge exists.</li>
      *   <li>{@code q}: case-insensitive displayName prefix, capped at
      *       {@value #SEARCH_LIMIT} rows, caller excluded. A blank {@code q}
-     *       counts as "not supplied".</li>
+     *       counts as "not supplied". A block edge hides phone and avatar.</li>
      * </ul>
      */
     @Transactional(readOnly = true)
@@ -249,7 +251,7 @@ public class UserService {
             }
             return userRepository.findByPhoneAndDeletedAtIsNull(e164)
                     .filter(user -> !user.getId().equals(callerId))
-                    .map(user -> List.of(scrubAvatar(UserResponse.from(user), callerId, user.getId())))
+                    .map(user -> List.of(scrubBlocked(UserResponse.from(user), callerId, user.getId())))
                     .orElseGet(List::of);
         }
 
@@ -261,11 +263,11 @@ public class UserService {
                         // Same disclosure rule as the q branch: the phone number
                         // is visible only to callers who already have the user
                         // in their contacts — knowing the email must not be
-                        // enough to learn the number.
+                        // enough to learn the number. A block edge always wins.
                         boolean contact = contactRepository
                                 .findContactUserIdsAmong(callerId, List.of(user.getId()))
                                 .contains(user.getId());
-                        return List.of(scrubAvatar(
+                        return List.of(scrubBlocked(
                                 UserResponse.forSearchResult(user, contact), callerId, user.getId()));
                     })
                     .orElseGet(List::of);
@@ -280,13 +282,14 @@ public class UserService {
         List<UUID> matchIds = matches.stream().map(User::getId).toList();
         Set<UUID> disclosePhoneFor = new HashSet<>(
                 contactRepository.findContactUserIdsAmong(callerId, matchIds));
-        Set<UUID> hiddenAvatars = blockRepository == null ? Set.of() : new HashSet<>(
+        Set<UUID> hiddenByBlock = blockRepository == null ? Set.of() : new HashSet<>(
                 blockRepository.findRelatedIdsEitherDirection(callerId, matchIds));
         return matches.stream()
                 .map(user -> {
+                    boolean hidden = hiddenByBlock.contains(user.getId());
                     UserResponse response = UserResponse.forSearchResult(
-                            user, disclosePhoneFor.contains(user.getId()));
-                    return hiddenAvatars.contains(user.getId())
+                            user, !hidden && disclosePhoneFor.contains(user.getId()));
+                    return hidden
                             ? withoutAvatar(response)
                             : response;
                 })
@@ -296,7 +299,9 @@ public class UserService {
     /**
      * GET /users/{userId}: public peer profile used by direct-chat headers,
      * author sheets, and QR-add confirmation. The phone number follows the
-     * search disclosure rule: contacts may see it, non-contacts may not.
+     * search disclosure rule: contacts may see it, non-contacts may not, and a
+     * block edge in either direction hides both phone and avatar even when a
+     * contact row remains.
      */
     @Transactional(readOnly = true)
     public UserResponse publicProfile(UUID callerId, UUID targetId) {
@@ -304,14 +309,18 @@ public class UserService {
         boolean contact = contactRepository
                 .findContactUserIdsAmong(callerId, List.of(targetId))
                 .contains(targetId);
-        return scrubAvatar(UserResponse.forSearchResult(target, contact), callerId, targetId);
+        return scrubBlocked(UserResponse.forSearchResult(target, contact), callerId, targetId);
     }
 
-    /** V38: a block edge hides the avatar in both directions; everything else stays visible. */
-    private UserResponse scrubAvatar(UserResponse response, UUID viewerId, UUID targetId) {
+    /**
+     * V38/M-01: a block edge hides the phone number and avatar in both
+     * directions; everything else stays visible.
+     */
+    private UserResponse scrubBlocked(UserResponse response, UUID viewerId, UUID targetId) {
         if (blockRepository != null
                 && blockRepository.existsBetweenEitherDirection(viewerId, targetId)) {
-            return withoutAvatar(response);
+            return new UserResponse(response.id(), null, response.displayName(),
+                    response.bio(), null, response.deleted(), response.passwordSet());
         }
         return response;
     }

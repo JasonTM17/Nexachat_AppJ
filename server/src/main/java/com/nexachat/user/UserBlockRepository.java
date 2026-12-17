@@ -98,7 +98,7 @@ public interface UserBlockRepository extends JpaRepository<UserBlock, UserBlockI
     /** Blocked-list page: newest block first, stable id tie-breaker for the keyset cursor. */
     @Query("""
             SELECT new com.nexachat.user.dto.BlockedUserView(
-                       u.id, u.displayName, u.phone, u.avatarUrl, b.createdAt)
+                       u.id, u.displayName, u.avatarUrl, b.createdAt)
             FROM UserBlock b JOIN b.blocked u
             WHERE b.blocker.id = :userId
             ORDER BY b.createdAt DESC, b.blocked.id ASC
@@ -108,7 +108,7 @@ public interface UserBlockRepository extends JpaRepository<UserBlock, UserBlockI
 
     @Query("""
             SELECT new com.nexachat.user.dto.BlockedUserView(
-                       u.id, u.displayName, u.phone, u.avatarUrl, b.createdAt)
+                       u.id, u.displayName, u.avatarUrl, b.createdAt)
             FROM UserBlock b JOIN b.blocked u
             WHERE b.blocker.id = :userId
               AND (b.createdAt < :cursorCreatedAt

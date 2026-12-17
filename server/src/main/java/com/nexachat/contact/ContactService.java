@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Contacts CRUD (plan §10.2).
@@ -80,37 +81,37 @@ public class ContactService {
     public ContactResponse addByPhone(UUID ownerId, String rawPhone) {
         final String phone = normalizePhone(rawPhone);
         User target = userRepository.findByPhoneAndDeletedAtIsNull(phone)
-                .orElseThrow(() -> lookupNotFound());
-        return persistNewContact(ownerId, target);
+                .orElseThrow(ContactService::lookupNotFound);
+        return persistNewContact(ownerId, target, ContactService::lookupNotFound);
     }
 
     @Transactional
     public ContactResponse addByEmail(UUID ownerId, String rawEmail) {
         final String email = EmailOtpService.normalizeEmail(rawEmail);
         User target = userRepository.findActiveByVerifiedEmail(email)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND,
-                        EMAIL_LOOKUP_NOT_FOUND));
-        return persistNewContact(ownerId, target);
+                .orElseThrow(ContactService::emailLookupNotFound);
+        return persistNewContact(ownerId, target, ContactService::emailLookupNotFound);
     }
 
     /**
      * Adds a contact discovered by {@code userId} (search result, QR scan,
      * profile tap). The id must name an active account; callers never saw the
-     * target's private phone or email, so no redaction surface is added.
+     * target's private phone or email, so no redaction surface is added. A
+     * block edge in either direction rejects the add (see
+     * {@link #persistNewContact}).
      */
     @Transactional
     public ContactResponse addByUserId(UUID ownerId, UUID targetUserId) {
         User target = userRepository.findByIdAndDeletedAtIsNull(targetUserId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND,
-                        USER_ID_LOOKUP_NOT_FOUND));
-        return persistNewContact(ownerId, target);
+                .orElseThrow(ContactService::userIdLookupNotFound);
+        return persistNewContact(ownerId, target, ContactService::userIdLookupNotFound);
     }
 
     @Transactional(readOnly = true)
     public List<ContactResponse> list(UUID ownerId) {
         List<ContactResponse> contacts =
                 contactRepository.findAllByOwnerId(ownerId, PageRequest.of(0, LIST_LIMIT));
-        // V38: a block edge hides the avatar in both directions.
+        // V38/M-01: a block edge hides the phone and avatar in both directions.
         java.util.Set<UUID> hidden = blockRepository == null ? java.util.Set.of()
                 : new java.util.HashSet<>(blockRepository.findRelatedIdsEitherDirection(
                         ownerId, contacts.stream().map(ContactResponse::contactUserId).toList()));
@@ -119,7 +120,7 @@ public class ContactService {
         }
         return contacts.stream()
                 .map(c -> hidden.contains(c.contactUserId())
-                        ? new ContactResponse(c.contactUserId(), c.phone(), c.displayName(),
+                        ? new ContactResponse(c.contactUserId(), null, c.displayName(),
                                 c.aliasName(), null, c.createdAt())
                         : c)
                 .toList();
@@ -143,9 +144,10 @@ public class ContactService {
         contact.changeAlias(normalized);
         contactRepository.save(contact);
         User target = contact.getContactUser();
+        boolean hidden = hiddenByBlock(ownerId, target.getId());
         return new ContactResponse(
-                target.getId(), target.getPhone(), target.getDisplayName(),
-                contact.getAliasName(), avatarVisibleTo(ownerId, target), contact.getCreatedAt());
+                target.getId(), hidden ? null : target.getPhone(), target.getDisplayName(),
+                contact.getAliasName(), hidden ? null : target.getAvatarUrl(), contact.getCreatedAt());
     }
 
     /** Idempotent by contract: deleting a non-contact is still 204. */
@@ -155,9 +157,28 @@ public class ContactService {
                 .ifPresent(contactRepository::delete);
     }
 
-    private ContactResponse persistNewContact(UUID ownerId, User target) {
+    /**
+     * @param notFound the path-specific 404 (phone, email or userId wording) used
+     *                 when the TARGET has blocked the caller, so the block stays
+     *                 indistinguishable from an unknown account on that lookup
+     */
+    private ContactResponse persistNewContact(UUID ownerId, User target,
+                                              Supplier<ApiException> notFound) {
         if (target.getId().equals(ownerId)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Cannot add yourself as a contact");
+        }
+
+        // V38/M-01: a block edge in either direction closes the add-contact path.
+        // A caller-side block mirrors ConversationService.openDirect's typed
+        // BLOCKED (it only repeats what the caller already knows); a target-side
+        // block answers exactly like an unknown target so blocking stays private.
+        if (blockRepository != null) {
+            if (blockRepository.existsByBlocker_IdAndBlocked_Id(ownerId, target.getId())) {
+                throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+            }
+            if (blockRepository.existsByBlocker_IdAndBlocked_Id(target.getId(), ownerId)) {
+                throw notFound.get();
+            }
         }
 
         User owner = userRepository.findById(ownerId)
@@ -181,20 +202,25 @@ public class ContactService {
         }
         return new ContactResponse(
                 target.getId(), target.getPhone(), target.getDisplayName(),
-                contact.getAliasName(), avatarVisibleTo(ownerId, target), contact.getCreatedAt());
+                contact.getAliasName(), target.getAvatarUrl(), contact.getCreatedAt());
     }
 
-    /** V38: a block edge hides the avatar in both directions — {@code null} when hidden. */
-    private String avatarVisibleTo(UUID viewerId, User target) {
-        if (blockRepository != null
-                && blockRepository.existsBetweenEitherDirection(viewerId, target.getId())) {
-            return null;
-        }
-        return target.getAvatarUrl();
+    /** V38/M-01: a block edge hides both phone and avatar in either direction. */
+    private boolean hiddenByBlock(UUID viewerId, UUID targetId) {
+        return blockRepository != null
+                && blockRepository.existsBetweenEitherDirection(viewerId, targetId);
     }
 
     private static ApiException lookupNotFound() {
         return ApiException.of(ApiErrorCode.USER_NOT_FOUND, LOOKUP_NOT_FOUND);
+    }
+
+    private static ApiException emailLookupNotFound() {
+        return ApiException.of(ApiErrorCode.USER_NOT_FOUND, EMAIL_LOOKUP_NOT_FOUND);
+    }
+
+    private static ApiException userIdLookupNotFound() {
+        return ApiException.of(ApiErrorCode.USER_NOT_FOUND, USER_ID_LOOKUP_NOT_FOUND);
     }
 
     private String normalizePhone(String rawPhone) {

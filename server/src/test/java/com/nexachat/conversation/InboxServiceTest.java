@@ -88,9 +88,9 @@ class InboxServiceTest {
         when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of(row));
 
         InboxMemberView me = new InboxMemberView(
-                conversationId, userId, "Me", "+84901111111", null, ConversationMember.Role.ADMIN);
+                conversationId, userId, "Me", null, ConversationMember.Role.ADMIN);
         InboxMemberView partner = new InboxMemberView(
-                conversationId, partnerId, "Partner", "+84902222222", "/api/v1/files/avatars/x.png",
+                conversationId, partnerId, "Partner", "/api/v1/files/avatars/x.png",
                 ConversationMember.Role.MEMBER);
         when(memberRepository.findInboxMemberViews(List.of(conversationId)))
                 .thenReturn(List.of(me, partner));
@@ -456,9 +456,9 @@ class InboxServiceTest {
                 .thenReturn(List.of(row(conversationId, 10L, false, null, false)));
         when(memberRepository.findInboxMemberViews(List.of(conversationId)))
                 .thenReturn(List.of(
-                        new InboxMemberView(conversationId, userId, "Me", "+84901", null,
+                        new InboxMemberView(conversationId, userId, "Me", null,
                                 ConversationMember.Role.MEMBER, 5L, 5L, true),
-                        new InboxMemberView(conversationId, partnerId, "Partner", "+84902", null,
+                        new InboxMemberView(conversationId, partnerId, "Partner", null,
                                 ConversationMember.Role.MEMBER, 8L, 10L, true)));
         when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
                 .thenReturn(List.of());

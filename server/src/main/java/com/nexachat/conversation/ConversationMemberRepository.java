@@ -32,7 +32,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
      */
     @Query("""
             SELECT new com.nexachat.conversation.dto.ConversationMemberView(
-                       u.id, u.displayName, u.phone, u.deletedAt IS NOT NULL)
+                       u.id, u.displayName, u.deletedAt IS NOT NULL)
             FROM ConversationMember m JOIN m.user u
             WHERE m.conversation.id = :conversationId
             ORDER BY u.id
@@ -317,7 +317,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
      */
     @Query("""
             SELECT new com.nexachat.conversation.dto.MemberResponse(
-                       u.id, u.displayName, u.phone, u.avatarUrl, m.role, m.joinedAt)
+                       u.id, u.displayName, u.avatarUrl, m.role, m.joinedAt)
             FROM ConversationMember m JOIN m.user u
             WHERE m.conversation.id = :conversationId
             ORDER BY u.id
@@ -456,7 +456,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
     /** Batch member fetch for the inbox — one IN query, no N+1. */
     @Query("""
             SELECT new com.nexachat.conversation.dto.InboxMemberView(
-                       m.conversation.id, u.id, u.displayName, u.phone, u.avatarUrl, m.role,
+                       m.conversation.id, u.id, u.displayName, u.avatarUrl, m.role,
                        m.lastReadSeq, m.lastDeliveredSeq, u.showSeen)
             FROM ConversationMember m JOIN m.user u
             WHERE m.conversation.id IN :conversationIds
