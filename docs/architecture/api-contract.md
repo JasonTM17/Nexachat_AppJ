@@ -708,8 +708,11 @@ plaintext after base64url/X25519/AES-GCM overhead; plaintext sends keep the
 
 Toggling posts a `SYSTEM` line ("\<name\> turned on/off end-to-end encryption")
 and broadcasts the regular `CONVERSATION_UPDATED` snapshot. Logout-all and
-account deletion revoke every device of the user; plain logout revokes only
-the current installation's device.
+account deletion revoke every device of the user. The ordinary logout endpoint
+revokes session credentials. Before calling it, Android separately attempts
+`DELETE /api/v1/e2ee/devices/{deviceId}` for the current installation while the
+access token is still valid. Logout proceeds even if that request fails, so the
+device may remain active on the server.
 
 Encrypted sends additionally obey: TEXT only (`E2EE_MEDIA_UNSUPPORTED`),
 `encryption` must be `E2EE_V1` (`E2EE_REQUIRED` when absent in an enabled
