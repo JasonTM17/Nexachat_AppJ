@@ -733,7 +733,7 @@ function applyWorkspaceViewChrome() {
   if (els.feedControls) els.feedControls.hidden = !member || isChat;
   if (els.composer) els.composer.hidden = !member || isChat;
   if (els.contextPanel) els.contextPanel.hidden = !member || isChat;
-  home?.setViewer(member && !isChat ? account : null);
+  home?.setViewer(member ? account : null, !isChat);
   if (els.workspaceStream) els.workspaceStream.hidden = !member || isChat;
   if (els.feedPanel) els.feedPanel.hidden = !member || isChat;
 }
@@ -2807,7 +2807,7 @@ async function performAuthorFriendAction(action, nextStatus) {
     if (epoch !== uiEpoch || seq !== authorDialogSeq || !account) return;
     profile.friendshipStatus = nextStatus;
     renderAuthorProfileChrome();
-    void home?.refresh?.(true);
+    home?.membershipChanged();
     void activity?.refresh?.();
   } catch (error) {
     if (epoch !== uiEpoch || seq !== authorDialogSeq) return;
@@ -3438,7 +3438,7 @@ export function initSocialApp(overrides = {}) {
     onReportConversation: (id, onSent, trigger) => openReport('CONVERSATION', id, undefined, onSent, trigger),
     onFriendsChanged: () => {
       void activity.refresh();
-      void home?.refresh(true);
+      home?.membershipChanged();
     },
     onViewChange: (view) => {
       dismissReactions(env.document);
@@ -3807,6 +3807,7 @@ export function initSocialApp(overrides = {}) {
   }
 
   async function resumeWorkspace() {
+    home?.resume();
     await bootstrapConfig();
     // A restored page can return to the background while configuration loads.
     if (env.document.hidden) return;

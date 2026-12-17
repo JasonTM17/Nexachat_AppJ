@@ -10,6 +10,8 @@ The public pages, Social and Web Admin share the locally hosted [Manrope](https:
 
 `/social/` is the dependency-free NexaChat Social v1 browser client. It uses the same visual language as the Android chat/call design system, same-origin `/api/social/v1` proxying, memory-only session tokens, and no third-party runtime requests. Its API/compatibility contract is documented in [docs/architecture/social-api.md](../docs/architecture/social-api.md). Web Social (and the Electron desktop wrapper that loads it) reads the anonymous `appUpdate` release metadata and shows a localized update notice with a fixed link to the official download page when the running release is older; a dismissed notice snoozes that release for 24 hours. The Web release marker lives in `site/social/social-update.js` and must match the newest `CHANGELOG.md` release heading.
 
+On Social, the friends sidebar can reuse the last server response for up to 30 seconds when you return to the feed. The page keeps it in memory for the current account only, refreshes in the background and discards the copy on logout, account or friendship changes, or a failed request. Only the server decides who appears offline.
+
 ## Digital Asset Links (`.well-known/assetlinks.json`)
 
 Android uses Digital Asset Links to verify App Links ownership for opening HTTPS invite links (`https://nexachat.io.vn/join/<token>`) directly in the NexaChat Android app.

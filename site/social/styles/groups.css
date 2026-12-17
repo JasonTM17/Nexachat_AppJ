@@ -318,7 +318,53 @@
   height: min(220px, 32dvh);
 }
 
-.friend-filters, .friend-row, .friend-buttons {
+/* Anchor the controls while request counts and list lengths change. */
+.chat-friends-dialog {
+  margin-block: min(18dvh, 160px) auto;
+}
+
+.chat-friends-dialog .chat-new-group-form {
+  max-height: calc(82dvh - 18px);
+}
+
+.chat-friends-dialog .chat-new-group-body {
+  container-type: inline-size;
+  scrollbar-gutter: stable both-edges;
+  padding-inline: 12px;
+}
+
+.friend-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--surface-high);
+}
+
+.friend-filters .chat-filter-tab {
+  min-width: 0;
+  padding: 6px 4px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.friend-filters .chat-filter-tab:not(.is-active):hover {
+  background: var(--surface-highest);
+  color: var(--ink);
+}
+
+@container (width < 29rem) {
+  .friend-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (width < 14rem) {
+  .friend-filters { grid-template-columns: minmax(0, 1fr); }
+}
+
+.friend-row, .friend-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -356,7 +402,6 @@
 }
 
 @media (max-width: 480px) {
-  .friend-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .friend-buttons {
     display: grid;
     grid-auto-flow: column;
