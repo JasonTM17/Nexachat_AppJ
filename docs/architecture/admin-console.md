@@ -64,7 +64,7 @@ The visible Alerts page polls every 60 seconds. Only `ADMIN` sees the latest 50 
 - **Self/peer guards** — staff cannot suspend or demote themselves, cannot act on the last live ADMIN, and moderators cannot touch staff accounts.
 - **E2EE** — the server skips messages carrying an `encryption` payload. The signal repository also excludes E2EE conversations.
 - **AI opt-out** — the server checks sender opt-out before scanning, writing and listing. Opt-out removes the sender’s signals in that conversation. Reads exclude outdated edits, recalled, suppressed and expired messages.
-- **Reveal** — `nexachat.admin.alerts.reference-only` defaults to true. The API refuses content reveal even for historical records. Existing redacted snippets may remain in the legacy queue. Disabling this setting restores the legacy scan and audited reveal workflow and changes the privacy contract.
+- **Alert reveal** — `nexachat.admin.alerts.reference-only` defaults to true. The alert API refuses content reveal even for historical alerts. Existing redacted snippets may remain in the legacy queue. Disabling this setting restores the legacy scan and audited reveal workflow and changes the privacy contract.
 - **Audit** — successful mutations record inside the same transaction, so a failed audit write rolls the action back with it; denied attempts record via `REQUIRES_NEW`; DB triggers make the table append-only. Bulk dismiss stores the comma-joined alert id list in `target_id`.
 
 ## Frontend
@@ -76,3 +76,24 @@ The visible Alerts page polls every 60 seconds. Only `ADMIN` sees the latest 50 
 V69 adds `safety_signals`. An internal message key and edit timestamp allow deduplication and stale revision checks. Retries cannot extend visibility. The table stores no message text. An hourly cleanup removes signals aged seven days or more.
 
 V36 introduced `users.role`, `users.suspended_at`, `users.suspended_reason`, `users.suspended_by` + `admin_audit_log` (immutable triggers), `alert_rules` (a seeded set of built-in rules), `message_alerts`, `alert_notes`, `user_notices`. Retention purge `AlertRetentionPurge` is opt-in (`nexachat.admin.alerts.retention.enabled`) and supports dry-run.
+
+## Account message monitoring
+
+In Users, select an account, choose the reason for the investigation and start monitoring.
+Only an active ADMIN can inspect sent-message metadata. The latest 25 rows refresh every
+10 seconds while visible. Older pages use a stable sequence cursor and pause polling.
+The timeline excludes system events. It never includes message bodies, file URLs or keys.
+
+A separate single-message request checks the live administrator role and the selected sender.
+The administrator enters a specific reason each time. Do not put message content or personal
+details in the reason because staff can read the audit log. Opening a body requires a successful
+audit write. Metadata reads record `MESSAGE_TIMELINE`. Reveals and denied eligibility or
+quota checks record `MESSAGE_REVEAL`. The audit does not copy message bodies.
+Per-instance limits are 30 list requests per minute per actor and the configured
+`nexachat.admin.reveal.per-minute` for single-message access (default 10).
+
+The viewer excludes encrypted conversations and encrypted rows even after encryption is disabled,
+non-text, suppressed, expired and recalled messages, deleted senders, and senders opted out
+of analysis in the conversation. The UI hides the text after at most 30 seconds or on backgrounding.
+The Alerts reference-only setting continues to govern the alert API. Anonymous safety signals
+still cannot be used to fetch a message. Publish the bilingual privacy notice before enabling these routes.
