@@ -87,10 +87,26 @@ The timeline excludes system events. It never includes message bodies, file URLs
 A separate single-message request checks the live administrator role and the selected sender.
 The administrator enters a specific reason each time. Do not put message content or personal
 details in the reason because staff can read the audit log. Opening a body requires a successful
-audit write. Metadata reads record `MESSAGE_TIMELINE`. Reveals and denied eligibility or
-quota checks record `MESSAGE_REVEAL`. The audit does not copy message bodies.
-Per-instance limits are 30 list requests per minute per actor and the configured
-`nexachat.admin.reveal.per-minute` for single-message access (default 10).
+audit write. The audit does not copy message bodies.
+
+| Audit action | What it records |
+| --- | --- |
+| `MESSAGE_TIMELINE` | A metadata page read for the selected sender, including automatic refreshes. |
+| `MESSAGE_REVEAL` | A successful reveal or a refusal at the eligibility or reveal quota check. Inspect `detail.denied` to distinguish refusals. |
+| `MESSAGE_TIMELINE_DENIED`, `MESSAGE_REVEAL_DENIED` | An authenticated request rejected earlier, such as an ordinary user's request or a reveal with no reason. The detail includes the HTTP status, selected `userId` and a denial category. The submitted body and free-form reason are discarded. |
+
+The server limits each actor to 30 list requests per minute per instance and
+`nexachat.admin.reveal.per-minute` single-message requests (default 10).
+The two early denial actions share a separate allowance of 30 records per
+actor per minute per instance. Additional attempts stay blocked but can be
+absent from the log. Anonymous requests have no authenticated actor and
+produce no account-linked entry.
+
+The IP belongs to the requesting administrator or other caller. The monitor
+uses `ClientIpResolver.loginClientIp` and leaves the IP empty if a trusted
+proxy cannot identify the caller unambiguously. Check the
+[Render proxy configuration](../operations/deploy-render.md#8-client-ip-behind-renders-proxy)
+before using an IP to correlate requests.
 
 The viewer excludes encrypted conversations and encrypted rows even after encryption is disabled,
 non-text, suppressed, expired and recalled messages, deleted senders, and senders opted out

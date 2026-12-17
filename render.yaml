@@ -91,13 +91,13 @@ services:
         value: https://nexachat.io.vn
       # Render terminates TLS at its edge and the container is not directly
       # reachable. Render publishes no proxy CIDR, but its load balancer reaches
-      # the service over the private network and peers are observed in
-      # 10.0.0.0/8. Trusting that range lets the resolver read Cloudflare's
+      # the service over the private network or the local IPv6 proxy (::1).
+      # Only these Render peers may supply Cloudflare's
       # overwritten CF-Connecting-IP, so each client gets its own rate-limit
       # bucket. If Render moves the peer off this range, buckets fall back to
       # the shared proxy peer (safe, just coarse). See docs/operations/deploy-render.md.
       - key: NEXACHAT_TRUSTED_PROXY_CIDRS
-        value: "10.0.0.0/8"
+        value: "10.0.0.0/8,::1/128"
       # Cloudflare overwrites this single-value header on traffic to a Render
       # web service, so a caller cannot choose its bucket. The default
       # X-Forwarded-For is read right-to-left and is also safe, but it resolves

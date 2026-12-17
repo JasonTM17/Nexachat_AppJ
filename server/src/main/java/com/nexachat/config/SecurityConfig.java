@@ -1,6 +1,9 @@
 package com.nexachat.config;
 
+import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminProperties;
+import com.nexachat.admin.MessageMonitorDenialFilter;
+import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.BcryptBoundedPasswordEncoder;
 import com.nexachat.auth.JwtAuthFilter;
@@ -19,6 +22,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.ExceptionTranslationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -85,7 +89,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AdminAuditService audit,
+                                                   RateLimitService limits, ClientIpResolver resolver) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -149,6 +154,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(securityErrorHandler)
                         .accessDeniedHandler(securityErrorHandler))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                // Observe the translated HTTP status while the authenticated principal is still available.
+                .addFilterBefore(new MessageMonitorDenialFilter(audit, limits, resolver), ExceptionTranslationFilter.class)
                 // After HeaderWriterFilter so the auth-only no-store policy can
                 // override the global cache header for credential responses.
                 .addFilterAfter(securityHeadersFilter, HeaderWriterFilter.class);

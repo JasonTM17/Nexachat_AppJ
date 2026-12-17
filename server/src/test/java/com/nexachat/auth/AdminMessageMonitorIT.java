@@ -72,6 +72,49 @@ class AdminMessageMonitorIT extends SecurityITBase {
         jdbcTemplate.update("UPDATE users SET role='MODERATOR' WHERE id=?", admin.userId());
         postJson(reveal, REVEAL, admin.accessToken()).andExpect(status().isForbidden());
         postJson(path, LIST, admin.accessToken()).andExpect(status().isForbidden());
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM admin_audit_log WHERE actor_id=? AND target_id=?
+                AND action='MESSAGE_TIMELINE_DENIED' AND detail->>'denied'='access-denied'
+                """, Integer.class, admin.userId(), user.userId().toString())).isOne();
+    }
+
+    @Test
+    void authenticatedEarlyDenialsAreAuditedOnceWithoutRejectedInputs() throws Exception {
+        Registered admin = registerAdmin(ADMIN_PHONE);
+        Registered sender = register(ItPhoneRanges.nextPhone(getClass()));
+        Registered mod = register(ItPhoneRanges.nextPhone(getClass()));
+        jdbcTemplate.update("UPDATE users SET role='MODERATOR' WHERE id=?", mod.userId());
+        UUID id = send(sender, chat(sender));
+        String path = url(sender);
+        String reveal = path + "/" + id + "/reveal";
+        postJson(reveal, LIST, admin.accessToken()).andExpect(status().isBadRequest());
+        postJson(reveal, Map.of("purpose", "FRAUD", "reason", "   "), admin.accessToken())
+                .andExpect(status().isBadRequest());
+        postJson(path, Map.of("purpose", TEXT), admin.accessToken()).andExpect(status().isBadRequest());
+        postJson(reveal, REVEAL, mod.accessToken()).andExpect(status().isForbidden());
+        postJson(path, LIST, sender.accessToken()).andExpect(status().isForbidden());
+        postJson(reveal, REVEAL, sender.accessToken()).andExpect(status().isForbidden());
+        postJson(reveal, REVEAL).andExpect(status().isUnauthorized());
+        assertDenied(admin, "ADMIN", "MESSAGE_REVEAL_DENIED", id, sender, 400, 2);
+        assertDenied(admin, "ADMIN", "MESSAGE_TIMELINE_DENIED", sender.userId(), sender, 400, 1);
+        assertDenied(mod, "MODERATOR", "MESSAGE_REVEAL_DENIED", id, sender, 403, 1);
+        assertDenied(sender, "USER", "MESSAGE_TIMELINE_DENIED", sender.userId(), sender, 403, 1);
+        assertDenied(sender, "USER", "MESSAGE_REVEAL_DENIED", id, sender, 403, 1);
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM admin_audit_log WHERE target_id IN (?, ?)
+                AND action LIKE 'MESSAGE_%'
+                """, Integer.class, id.toString(), sender.userId().toString())).isEqualTo(6);
+    }
+
+    private void assertDenied(Registered actor, String role, String action, UUID target, Registered sender,
+                              int statusCode, int count) {
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM admin_audit_log WHERE actor_id=? AND actor_role=? AND action=?
+                AND target_id=? AND detail->>'userId'=? AND (detail->>'status')::int=?
+                AND detail->>'denied' IS NOT NULL AND reason IS NULL
+                AND detail::text NOT LIKE '%Review case%' AND detail::text NOT LIKE '%private test message%'
+                """, Integer.class, actor.userId(), role, action, target.toString(),
+                sender.userId().toString(), statusCode)).isEqualTo(count);
     }
 
     @Test
@@ -101,6 +144,9 @@ class AdminMessageMonitorIT extends SecurityITBase {
                 SELECT count(*) FROM admin_audit_log WHERE target_id=? AND action='MESSAGE_REVEAL'
                 AND detail->>'denied'='unavailable'
                 """, Integer.class, id.toString())).isEqualTo(7);
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM admin_audit_log WHERE target_id=? AND action='MESSAGE_REVEAL_DENIED'
+                """, Integer.class, id.toString())).isZero();
     }
 
     @Test
