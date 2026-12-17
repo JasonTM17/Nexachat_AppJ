@@ -53,9 +53,21 @@ class AttachmentPendingPresignStoreTest {
             assertThat(store.countActive(ownerId, "ATTACHMENT", now)).isEqualTo(1L);
             assertThat(store.countActiveExcluding(ownerId, "ATTACHMENT", active1, now)).isEqualTo(0L);
             assertThat(store.countActive(ownerId, "FEED", now)).isEqualTo(0L);
+            // M-04: expired rows stay outstanding until reclaimed; only an
+            // explicit owner-scoped scan may delete their objects.
+            assertThat(store.countOutstanding(ownerId, "ATTACHMENT")).isEqualTo(2L);
+            assertThat(store.countOutstandingExcluding(ownerId, "ATTACHMENT", active1)).isEqualTo(1L);
+            assertThat(store.findExpiredByOwner(ownerId, "ATTACHMENT",
+                    OffsetDateTime.now(ZoneOffset.UTC), 10))
+                    .extracting(PendingPresignStore.ExpiredReservation::uploadId)
+                    .containsExactly(expired1);
+            assertThat(store.findExpiredByOwner(ownerId, "ATTACHMENT",
+                    OffsetDateTime.now(ZoneOffset.UTC).minusHours(2), 10)).isEmpty();
 
             assertThat(store.deleteByUploadId(active1)).isEqualTo(1);
             assertThat(store.countActive(ownerId, "ATTACHMENT", now)).isEqualTo(0L);
+            // The expired reservation still counts until its row is deleted.
+            assertThat(store.countOutstanding(ownerId, "ATTACHMENT")).isEqualTo(1L);
         }
     }
 

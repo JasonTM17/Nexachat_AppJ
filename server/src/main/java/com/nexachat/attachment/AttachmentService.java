@@ -25,6 +25,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -71,6 +74,9 @@ public class AttachmentService {
     static final int BLUR_HASH_MIN_LENGTH = 6;
     static final int BLUR_HASH_MAX_LENGTH = 64;
     static final int DEFAULT_MAX_UNBOUND_PER_USER = 20;
+    /** Keep expired reservations briefly for an in-flight finalize, then reclaim inline. */
+    private static final Duration PRESIGN_RECLAIM_GRACE = Duration.ofMinutes(1);
+    private static final int PRESIGN_RECLAIM_BATCH = 50;
     private static final Pattern BLUR_HASH_ALPHABET =
             Pattern.compile("^[0-9A-Za-z#$%*+,\\-.:;=?@\\[\\]^_{|}~]+$");
 
@@ -301,6 +307,7 @@ public class AttachmentService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Only image attachments may carry a blurHash");
         }
+        reclaimExpiredReservations(ownerId, PresignTokenService.SCOPE_ATTACHMENT);
         ensureActiveOwnerUnderUnboundCap(ownerId);
         if (!storageService.supportsDirectPresignedPut() || presignTokenService == null) {
             return PresignUploadDto.PresignUploadResponse.unsupported();
@@ -342,6 +349,7 @@ public class AttachmentService {
         if (presignTokenService == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Direct upload is unavailable");
         }
+        reclaimExpiredReservations(ownerId, PresignTokenService.SCOPE_ATTACHMENT);
         PresignTokenService.UploadClaims claims = presignTokenService.verify(
                 request == null ? null : request.uploadToken(),
                 ownerId,
@@ -510,12 +518,40 @@ public class AttachmentService {
         long attachments = attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId);
         long pending = pendingPresignStore == null ? 0L
                 : excludedUploadId == null
-                        ? pendingPresignStore.countActive(ownerId, PresignTokenService.SCOPE_ATTACHMENT,
-                                java.time.Instant.now())
-                        : pendingPresignStore.countActiveExcluding(ownerId,
-                                PresignTokenService.SCOPE_ATTACHMENT, excludedUploadId,
-                                java.time.Instant.now());
+                        ? pendingPresignStore.countOutstanding(ownerId, PresignTokenService.SCOPE_ATTACHMENT)
+                        : pendingPresignStore.countOutstandingExcluding(ownerId,
+                                PresignTokenService.SCOPE_ATTACHMENT, excludedUploadId);
         return attachments + pending;
+    }
+
+    /**
+     * M-04: reclaim expired reservations inline (oldest first) so an
+     * unfinalized upload cannot free quota merely by waiting out the presign
+     * TTL. Objects are deleted before their rows; if either step fails the row
+     * remains and keeps counting against the quota (fail closed).
+     */
+    private void reclaimExpiredReservations(UUID ownerId, String scope) {
+        if (pendingPresignStore == null) {
+            return;
+        }
+        OffsetDateTime cutoff = OffsetDateTime.ofInstant(
+                java.time.Instant.now().minus(PRESIGN_RECLAIM_GRACE), ZoneOffset.UTC);
+        List<PendingPresignStore.ExpiredReservation> expired =
+                pendingPresignStore.findExpiredByOwner(ownerId, scope, cutoff, PRESIGN_RECLAIM_BATCH);
+        if (expired == null || expired.isEmpty()) {
+            return;
+        }
+        for (PendingPresignStore.ExpiredReservation row : expired) {
+            try {
+                if (!pendingPresignStore.isStorageKeyReferenced(row.storageKey())) {
+                    storageService.deleteIfExists(row.storageKey());
+                }
+                pendingPresignStore.deleteByUploadId(row.uploadId());
+            } catch (RuntimeException failure) {
+                log.warn("Could not reclaim expired presign reservation {} ({})",
+                        row.uploadId(), failure.getClass().getSimpleName());
+            }
+        }
     }
 
     private User requireActiveOwnerForUpdate(UUID ownerId) {

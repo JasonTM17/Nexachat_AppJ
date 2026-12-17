@@ -68,6 +68,36 @@ public class PendingPresignStore {
         return count == null ? 0L : count;
     }
 
+    /**
+     * Every outstanding reservation of one owner in one scope, regardless of
+     * expiry. M-04: an expired reservation only stops counting once its row has
+     * been removed AND its object deleted (or found referenced), so an
+     * unfinalized upload cannot free quota by simply waiting out the TTL.
+     */
+    public long countOutstanding(UUID ownerId, String scope) {
+        JdbcTemplate jdbc = jdbc();
+        if (jdbc == null) {
+            return 0L;
+        }
+        Long count = jdbc.queryForObject(
+                "SELECT count(*) FROM pending_presigned_uploads WHERE owner_id = ? AND scope = ?",
+                Long.class, ownerId, scope);
+        return count == null ? 0L : count;
+    }
+
+    /** Outstanding reservations excluding the finalizing upload. */
+    public long countOutstandingExcluding(UUID ownerId, String scope, UUID excludedUploadId) {
+        JdbcTemplate jdbc = jdbc();
+        if (jdbc == null) {
+            return 0L;
+        }
+        Long count = jdbc.queryForObject(
+                "SELECT count(*) FROM pending_presigned_uploads "
+                        + "WHERE owner_id = ? AND scope = ? AND upload_id <> ?",
+                Long.class, ownerId, scope, excludedUploadId);
+        return count == null ? 0L : count;
+    }
+
     /** Reserves one presigned upload; the UNIQUE storage_key also serializes duplicate presigns of one key. */
     public void insert(UUID uploadId, UUID ownerId, String scope, String storageKey, Instant expiresAt) {
         JdbcTemplate jdbc = jdbc();
@@ -112,6 +142,31 @@ public class PendingPresignStore {
                         rs.getObject("upload_id", UUID.class),
                         rs.getString("storage_key")),
                 cutoff, limit);
+        return rows == null ? List.of() : rows;
+    }
+
+    /**
+     * Bounded expired reservations of one owner/scope for inline reclaim by the
+     * presign/finalize path. Rows are ordered oldest first so a bounded batch
+     * makes progress even when the owner keeps creating new reservations.
+     */
+    public List<ExpiredReservation> findExpiredByOwner(UUID ownerId, String scope,
+                                                       OffsetDateTime cutoff, int limit) {
+        JdbcTemplate jdbc = jdbc();
+        if (jdbc == null) {
+            return List.of();
+        }
+        List<ExpiredReservation> rows = jdbc.query("""
+                SELECT upload_id, storage_key
+                FROM pending_presigned_uploads
+                WHERE owner_id = ? AND scope = ? AND expires_at < ?
+                ORDER BY expires_at, upload_id
+                LIMIT ?
+                """,
+                (rs, rowNum) -> new ExpiredReservation(
+                        rs.getObject("upload_id", UUID.class),
+                        rs.getString("storage_key")),
+                ownerId, scope, cutoff, limit);
         return rows == null ? List.of() : rows;
     }
 

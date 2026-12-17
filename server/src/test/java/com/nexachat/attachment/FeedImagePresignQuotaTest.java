@@ -21,12 +21,14 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -89,7 +91,7 @@ class FeedImagePresignQuotaTest {
     @Test
     void presignMedia_reservesPendingRowUnderQuotaLock() {
         when(store.countUnboundImages(ownerId)).thenReturn(0);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("FEED"), any())).thenReturn(0L);
+        when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(0L);
 
         var response = service.presignMedia(ownerId,
                 new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
@@ -103,7 +105,7 @@ class FeedImagePresignQuotaTest {
     void presignMedia_atCapIncludingPendingPresigns_rejectsWithoutReservation() {
         // 19 unbound rows + 1 active pending presign fill the cap of 20.
         when(store.countUnboundImages(ownerId)).thenReturn(FeedImageService.MAX_UNBOUND_IMAGES - 1);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("FEED"), any())).thenReturn(1L);
+        when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(1L);
 
         ApiException ex = catchThrowableOfType(ApiException.class, () -> service.presignMedia(ownerId,
                 new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, null, null), true));
@@ -113,9 +115,46 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
+    void presignMedia_reclaimsExpiredReservationsBeforeCountingQuota() {
+        when(store.countUnboundImages(ownerId)).thenReturn(0);
+        UUID expiredId = UUID.randomUUID();
+        when(pendingPresignStore.findExpiredByOwner(eq(ownerId), eq("FEED"), any(), anyInt()))
+                .thenReturn(List.of(new PendingPresignStore.ExpiredReservation(
+                        expiredId, "feed/stale.png")));
+        when(pendingPresignStore.isStorageKeyReferenced("feed/stale.png")).thenReturn(false);
+        when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(0L);
+
+        service.presignMedia(ownerId,
+                new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
+
+        verify(storageService).deleteIfExists("feed/stale.png");
+        verify(pendingPresignStore).deleteByUploadId(expiredId);
+    }
+
+    @Test
+    void expiredFeedReservationThatCannotBeReclaimedStillCountsAgainstQuota() {
+        when(store.countUnboundImages(ownerId)).thenReturn(FeedImageService.MAX_UNBOUND_IMAGES - 1);
+        UUID expiredId = UUID.randomUUID();
+        when(pendingPresignStore.findExpiredByOwner(eq(ownerId), eq("FEED"), any(), anyInt()))
+                .thenReturn(List.of(new PendingPresignStore.ExpiredReservation(
+                        expiredId, "feed/stale.png")));
+        when(pendingPresignStore.isStorageKeyReferenced("feed/stale.png")).thenReturn(false);
+        org.mockito.Mockito.doThrow(new IllegalStateException("storage outage"))
+                .when(storageService).deleteIfExists("feed/stale.png");
+        when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(1L);
+
+        ApiException ex = catchThrowableOfType(ApiException.class, () -> service.presignMedia(ownerId,
+                new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, null, null), true));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        verify(pendingPresignStore, never()).deleteByUploadId(expiredId);
+        verify(pendingPresignStore, never()).insert(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void finalizePresignedMedia_deletesPendingRowInsideBindAndExcludesItFromQuota() {
         when(store.countUnboundImages(ownerId)).thenReturn(0);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("FEED"), any())).thenReturn(1L);
+        when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(1L);
         var presign = service.presignMedia(ownerId,
                 new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
 
@@ -128,8 +167,8 @@ class FeedImagePresignQuotaTest {
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
         when(storageService.readPrefix(finalKey, 64 * 1024))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
-        when(pendingPresignStore.countActiveExcluding(
-                eq(ownerId), eq("FEED"), eq(presign.uploadId()), any())).thenReturn(0L);
+        when(pendingPresignStore.countOutstandingExcluding(
+                ownerId, "FEED", presign.uploadId())).thenReturn(0L);
 
         var finalized = service.finalizePresignedMedia(ownerId, presign.uploadId(),
                 new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()), true);
@@ -144,7 +183,7 @@ class FeedImagePresignQuotaTest {
     @Test
     void uploadAndPresignSharePendingPresignUnboundQuota() {
         when(store.countUnboundImages(ownerId)).thenReturn(FeedImageService.MAX_UNBOUND_IMAGES - 1);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("FEED"), any())).thenReturn(1L);
+        when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(1L);
 
         var file = new org.springframework.mock.web.MockMultipartFile(
                 "file", "x.png", "image/png", PNG_BYTES);

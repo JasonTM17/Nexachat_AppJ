@@ -31,6 +31,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -81,6 +84,9 @@ public class FeedImageService {
     static final int IMAGES_PER_MINUTE = 10;
     static final int IMAGES_PER_DAY = 100;
     static final int MAX_UNBOUND_IMAGES = 20;
+    /** Keep expired reservations briefly for an in-flight finalize, then reclaim inline. */
+    private static final Duration PRESIGN_RECLAIM_GRACE = Duration.ofMinutes(1);
+    private static final int PRESIGN_RECLAIM_BATCH = 50;
     static final int MAX_IMAGE_DIMENSION = 16384;
 
     private final FeedStore store;
@@ -210,6 +216,7 @@ public class FeedImageService {
     private FeedImageResponse uploadAsset(UUID ownerId, MultipartFile file, Integer width,
                                           Integer height, boolean video) {
         long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
+        reclaimExpiredReservations(ownerId);
         if (unboundFeedUsage(ownerId, null) >= MAX_UNBOUND_IMAGES) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many unattached feed images; bind or let them expire first");
@@ -294,6 +301,7 @@ public class FeedImageService {
         }
         validateDimension("width", request.width());
         validateDimension("height", request.height());
+        reclaimExpiredReservations(ownerId);
         if (unboundFeedUsage(ownerId, null) >= MAX_UNBOUND_IMAGES) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many unattached feed images; bind or let them expire first");
@@ -335,6 +343,7 @@ public class FeedImageService {
         if (presignTokenService == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Direct upload is unavailable");
         }
+        reclaimExpiredReservations(ownerId);
         PresignTokenService.UploadClaims claims = presignTokenService.verify(
                 request == null ? null : request.uploadToken(),
                 ownerId,
@@ -436,11 +445,40 @@ public class FeedImageService {
         long images = store.countUnboundImages(ownerId);
         long pending = pendingPresignStore == null ? 0L
                 : excludedUploadId == null
-                        ? pendingPresignStore.countActive(ownerId, PresignTokenService.SCOPE_FEED,
-                                clock.instant())
-                        : pendingPresignStore.countActiveExcluding(ownerId, PresignTokenService.SCOPE_FEED,
-                                excludedUploadId, clock.instant());
+                        ? pendingPresignStore.countOutstanding(ownerId, PresignTokenService.SCOPE_FEED)
+                        : pendingPresignStore.countOutstandingExcluding(ownerId,
+                                PresignTokenService.SCOPE_FEED, excludedUploadId);
         return images + pending;
+    }
+
+    /**
+     * M-04: reclaim expired feed reservations inline (oldest first) so waiting
+     * out the presign TTL cannot free unbound quota while objects linger.
+     * Objects are deleted before rows; a failure leaves the row counting.
+     */
+    private void reclaimExpiredReservations(UUID ownerId) {
+        if (pendingPresignStore == null) {
+            return;
+        }
+        OffsetDateTime cutoff = OffsetDateTime.ofInstant(
+                clock.instant().minus(PRESIGN_RECLAIM_GRACE), ZoneOffset.UTC);
+        List<PendingPresignStore.ExpiredReservation> expired =
+                pendingPresignStore.findExpiredByOwner(ownerId, PresignTokenService.SCOPE_FEED,
+                        cutoff, PRESIGN_RECLAIM_BATCH);
+        if (expired == null || expired.isEmpty()) {
+            return;
+        }
+        for (PendingPresignStore.ExpiredReservation row : expired) {
+            try {
+                if (!pendingPresignStore.isStorageKeyReferenced(row.storageKey())) {
+                    storageService.deleteIfExists(row.storageKey());
+                }
+                pendingPresignStore.deleteByUploadId(row.uploadId());
+            } catch (RuntimeException failure) {
+                log.warn("Could not reclaim expired feed presign reservation {} ({})",
+                        row.uploadId(), failure.getClass().getSimpleName());
+            }
+        }
     }
 
     private boolean isFeedKeyReferenced(String storageKey) {

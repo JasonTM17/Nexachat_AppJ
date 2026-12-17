@@ -403,7 +403,10 @@ nexachat:
         retention-days: ${NEXACHAT_RETENTION_PUBLIC_FEED_RETENTION_DAYS:30}
         unbound-hours: ${NEXACHAT_RETENTION_PUBLIC_FEED_UNBOUND_HOURS:24}
       presigned-uploads:
-        enabled: ${NEXACHAT_RETENTION_PRESIGNED_UPLOADS_ENABLED:false}
+        # Bounded cleanup of expired reservations + unreferenced staging
+        # objects. Global retention/dry-run flags still gate execution; inline
+        # reclaim in the presign path keeps quota honest even when this is off.
+        enabled: ${NEXACHAT_RETENTION_PRESIGNED_UPLOADS_ENABLED:true}
         grace-hours: ${NEXACHAT_RETENTION_PRESIGNED_UPLOADS_GRACE_HOURS:1}
   presence:
     disconnect-coalesce-ms: 5000

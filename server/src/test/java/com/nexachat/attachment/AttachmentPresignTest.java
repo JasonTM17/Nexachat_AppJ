@@ -21,12 +21,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -90,7 +92,7 @@ class AttachmentPresignTest {
     @Test
     void presignUpload_reservesPendingRowBeforeReturningUrl() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(0L);
+        when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(0L);
 
         PresignUploadDto.PresignUploadResponse response = service.presignUpload(ownerId,
                 new PresignUploadDto.PresignAttachmentRequest(
@@ -106,7 +108,7 @@ class AttachmentPresignTest {
         // Precheck sees 1 unbound row (under the cap of 2); the locked reservation
         // re-counts and now finds 1 unbound row + 1 active pending presign = cap.
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(1L);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any()))
+        when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT"))
                 .thenReturn(0L, 1L);
 
         ApiException ex = catchThrowableOfType(ApiException.class, () -> service.presignUpload(ownerId,
@@ -119,9 +121,50 @@ class AttachmentPresignTest {
     }
 
     @Test
+    void presignUpload_reclaimsExpiredReservationsBeforeCountingQuota() {
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
+        UUID expiredId = UUID.randomUUID();
+        when(pendingPresignStore.findExpiredByOwner(eq(ownerId), eq("ATTACHMENT"), any(), anyInt()))
+                .thenReturn(List.of(new PendingPresignStore.ExpiredReservation(
+                        expiredId, "attachments/stale.png")));
+        when(pendingPresignStore.isStorageKeyReferenced("attachments/stale.png")).thenReturn(false);
+        when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(0L);
+
+        service.presignUpload(ownerId, new PresignUploadDto.PresignAttachmentRequest(
+                "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
+
+        verify(storageService).deleteIfExists("attachments/stale.png");
+        verify(pendingPresignStore).deleteByUploadId(expiredId);
+        verify(pendingPresignStore).insert(
+                any(), eq(ownerId), eq("ATTACHMENT"), eq(PRESIGNED_KEY), any(Instant.class));
+    }
+
+    @Test
+    void expiredReservationThatCannotBeReclaimedStillCountsAgainstQuota() {
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
+        UUID expiredId = UUID.randomUUID();
+        when(pendingPresignStore.findExpiredByOwner(eq(ownerId), eq("ATTACHMENT"), any(), anyInt()))
+                .thenReturn(List.of(new PendingPresignStore.ExpiredReservation(
+                        expiredId, "attachments/stale.png")));
+        when(pendingPresignStore.isStorageKeyReferenced("attachments/stale.png")).thenReturn(false);
+        org.mockito.Mockito.doThrow(new IllegalStateException("storage outage"))
+                .when(storageService).deleteIfExists("attachments/stale.png");
+        // The unreclaimed expired row is still counted (cap is 2).
+        when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(5L);
+
+        ApiException ex = catchThrowableOfType(ApiException.class, () -> service.presignUpload(ownerId,
+                new PresignUploadDto.PresignAttachmentRequest(
+                        "clip.png", "image/png", PNG_BYTES.length, null, null, null, null)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        verify(pendingPresignStore, never()).deleteByUploadId(expiredId);
+        verify(pendingPresignStore, never()).insert(any(), any(), any(), any(), any());
+    }
+
+    @Test
     void finalizeUpload_deletesPendingRowInsideBindAndExcludesItFromQuota() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(1L);
+        when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(1L);
         PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
                 new PresignUploadDto.PresignAttachmentRequest(
                         "clip.png", "image/png", PNG_BYTES.length, 16, 16, null, null));
@@ -138,8 +181,8 @@ class AttachmentPresignTest {
         when(storageService.readPrefix(finalKey, 64 * 1024))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
         // The finalizing upload itself is excluded from the quota count.
-        when(pendingPresignStore.countActiveExcluding(
-                eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
+        when(pendingPresignStore.countOutstandingExcluding(
+                ownerId, "ATTACHMENT", presign.uploadId())).thenReturn(0L);
 
         var finalized = service.finalizeUpload(ownerId, presign.uploadId(),
                 new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()));
@@ -156,7 +199,7 @@ class AttachmentPresignTest {
     @Test
     void finalizeUpload_atCapFromOtherUploads_rejectsAndKeepsReservation() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(1L);
+        when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(1L);
         PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
                 new PresignUploadDto.PresignAttachmentRequest(
                         "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
@@ -168,8 +211,8 @@ class AttachmentPresignTest {
         // Cap of 2 already consumed by 2 unbound rows; the finalizing upload is
         // excluded, so the count still reaches the cap.
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(2L);
-        when(pendingPresignStore.countActiveExcluding(
-                eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
+        when(pendingPresignStore.countOutstandingExcluding(
+                ownerId, "ATTACHMENT", presign.uploadId())).thenReturn(0L);
 
         ApiException ex = catchThrowableOfType(ApiException.class, () -> service.finalizeUpload(
                 ownerId, presign.uploadId(),
@@ -182,7 +225,7 @@ class AttachmentPresignTest {
     @Test
     void finalizeUpload_rollbackRetainsObjectWhenConcurrentCommitAlreadyReferencedKey() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(1L);
+        when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(1L);
         PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
                 new PresignUploadDto.PresignAttachmentRequest(
                         "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
@@ -202,8 +245,8 @@ class AttachmentPresignTest {
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
         when(storageService.readPrefix(finalKey, 64 * 1024))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
-        when(pendingPresignStore.countActiveExcluding(
-                eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
+        when(pendingPresignStore.countOutstandingExcluding(
+                ownerId, "ATTACHMENT", presign.uploadId())).thenReturn(0L);
         when(attachmentRepository.save(any(MessageAttachment.class)))
                 .thenThrow(new IllegalStateException("unique violation from concurrent winner"));
 
@@ -217,7 +260,7 @@ class AttachmentPresignTest {
     @Test
     void finalizeUpload_storesServerOwnedCopySoOverwritingPresignedKeyCannotChangeServedBytes() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
-        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(0L);
+        when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(0L);
         PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
                 new PresignUploadDto.PresignAttachmentRequest(
                         "clip.png", "image/png", PNG_BYTES.length, 16, 16, null, null));
@@ -232,8 +275,8 @@ class AttachmentPresignTest {
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
         when(storageService.readPrefix(finalKey, 64 * 1024))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
-        when(pendingPresignStore.countActiveExcluding(
-                eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
+        when(pendingPresignStore.countOutstandingExcluding(
+                ownerId, "ATTACHMENT", presign.uploadId())).thenReturn(0L);
 
         service.finalizeUpload(ownerId, presign.uploadId(),
                 new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()));
