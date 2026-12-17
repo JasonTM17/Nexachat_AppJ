@@ -537,8 +537,9 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   `python tools/site-tests/ai_agent_waf_probe.py` reproduces this live matrix
   and checks that the policy text files are served.
 - Firewall configuration version 4 (active 2026-12-17T13:14:24.843Z; the
-  Hobby project allows 3 custom rules and 1 rate-limit rule, so all custom
-  slots are now used) adds two rules:
+  Hobby plan allows 3 custom rules in total, at most 1 of which may be a
+  rate-limit rule, so 2 deny rules + 1 rate-limit rule use all 3 slots) adds
+  two rules:
   - **Block scanner and hacking probe paths**
     (`rule_block_scanner_and_hacking_probe_paths_6qHH4M`), action `deny` for
     every method. A root-anchored `path` regex covers `.env`, `.git`, `.svn`,
@@ -598,6 +599,12 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   `site/check.py` and `tools/site-tests/ai-policy.test.mjs` assert the text
   and Markdown files, their cross-references, security.txt expiry, noindex
   headers and `.vercelignore` entries.
+- These edge rules apply to requests that reach the Vercel project (the apex
+  site and its `/api/*` rewrites). Direct calls to `api.nexachat.io.vn` do
+  not pass through Vercel; they are governed by the backend's authentication
+  and rate limits. The scanner regexes are root-anchored and do not try to
+  match nested lookalike paths (for example `/sub/.env`); static hosting
+  serves those as 404 because no such file or rewrite exists.
 - Deflection is defensive, not offensive: the trap paths are ordinary unused
   paths listed as disallowed in robots.txt and denied by the scanner rule;
   no prompt injection, cloaking or poisoned content is served, and no

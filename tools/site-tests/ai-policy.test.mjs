@@ -37,25 +37,71 @@ const TXT_PATHS = ['/robots.txt', '/ai.txt', '/llms.txt', '/security.txt', '/.we
 const MARKDOWN_PATHS = ['/ai-policy.md', '/security.md'];
 const TRAP_PATHS = ['/agent-trap/', '/bot-trap/', '/crawler-check'];
 
+function parseRobotsGroups(body) {
+  const groups = [];
+  let agents = [];
+  let rules = [];
+  for (const raw of body.split(/\r?\n/)) {
+    if (!raw.trim()) {
+      if (agents.length || rules.length) {
+        groups.push({ agents, rules });
+        agents = [];
+        rules = [];
+      }
+      continue;
+    }
+    const line = raw.split('#', 1)[0].trim();
+    if (!line) continue;
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (key === 'user-agent') {
+      if (rules.length) {
+        groups.push({ agents, rules });
+        agents = [];
+        rules = [];
+      }
+      agents.push(value);
+    } else if (key === 'allow' || key === 'disallow') {
+      rules.push([key, value]);
+    }
+  }
+  if (agents.length || rules.length) groups.push({ agents, rules });
+  return groups;
+}
+
 test('robots.txt opts out the AI crawler and coding-agent group', () => {
   const robots = read('robots.txt');
-  const aiGroup = robots.split('User-agent: *', 1)[0];
+  const groups = parseRobotsGroups(robots);
   for (const agent of AGENTS) {
-    assert.ok(aiGroup.includes(`User-agent: ${agent}`), `robots.txt missing ${agent}`);
+    assert.ok(
+      groups.some((group) => group.agents.includes(agent) && group.rules.some(([key, value]) => key === 'disallow' && value === '/')),
+      `robots.txt missing ${agent} with Disallow: /`,
+    );
   }
-  assert.ok(aiGroup.includes('Disallow: /'), 'AI group must disallow all paths');
-  assert.match(robots, /User-agent: __usage_ai-training\r?\nDisallow: \//, 'shared training preference token');
-  assert.match(robots, /User-agent: \*\nAllow: \/\n/);
+  assert.ok(
+    groups.some((group) => group.agents.includes('__usage_ai-training') && !group.agents.includes('*')
+      && group.rules.some(([key, value]) => key === 'disallow' && value === '/')),
+    'shared training preference token must have its own Disallow: / group',
+  );
+  const wildcard = groups.find((group) => group.agents.includes('*'));
+  assert.ok(wildcard, 'robots.txt must keep a wildcard group');
+  assert.ok(wildcard.rules.some(([key, value]) => key === 'allow' && value === '/'), 'wildcard must allow /');
   assert.ok(robots.includes('Sitemap: https://nexachat.io.vn/sitemap.xml'));
 });
 
 test('robots.txt lists the deflection traps only as disallowed for regular crawlers', () => {
-  const robots = read('robots.txt');
-  const wildcard = robots.split('User-agent: *', 2)[1] ?? '';
+  const groups = parseRobotsGroups(read('robots.txt'));
+  const wildcard = groups.find((group) => group.agents.includes('*'));
+  assert.ok(wildcard, 'robots.txt must keep a wildcard group');
   for (const trap of TRAP_PATHS) {
-    assert.ok(wildcard.includes(`Disallow: ${trap}`), `wildcard group must disallow ${trap}`);
+    assert.ok(wildcard.rules.some(([key, value]) => key === 'disallow' && value === trap), `wildcard group must disallow ${trap}`);
   }
-  assert.ok(!/^Allow:\s*\/agent-trap/m.test(robots), 'traps must never be allowed');
+  assert.ok(
+    groups.every((group) => group.rules.every(([key, value]) => key !== 'allow' || !TRAP_PATHS.some((trap) => value.startsWith(trap)))),
+    'traps must never be allowed',
+  );
 });
 
 test('ai.txt opts out all automated agents', () => {

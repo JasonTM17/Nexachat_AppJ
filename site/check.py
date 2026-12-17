@@ -747,6 +747,37 @@ REQUIRED_VERCELIGNORE_ENTRIES = (
 )
 
 
+def parse_robots_groups(body):
+    """Return [(agents, rules)] for robots.txt groups separated by blank lines."""
+    groups = []
+    agents = []
+    rules = []
+    for raw in body.splitlines():
+        if not raw.strip():
+            if agents or rules:
+                groups.append((agents, rules))
+                agents, rules = [], []
+            continue
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key = key.strip().lower()
+        value = value.strip()
+        if key == "user-agent":
+            if rules:
+                groups.append((agents, rules))
+                agents, rules = [], []
+            agents.append(value)
+        elif key in ("allow", "disallow"):
+            rules.append((key, value))
+    if agents or rules:
+        groups.append((agents, rules))
+    return groups
+
+
 def test_ai_agent_policy_files(vercel_data):
     """AI-agent opt-out text/Markdown files, RFC 9116 security.txt, traps, noindex and deploy exclusions."""
     failures = []
@@ -770,22 +801,27 @@ def test_ai_agent_policy_files(vercel_data):
             failures.append(f"Empty AI policy text file: {os.path.relpath(path, REPO_DIR)}")
 
     robots = bodies.get("robots", "")
-    robots_group = robots.split("User-agent: *", 1)[0]
-    missing_agents = [agent for agent in REQUIRED_AI_ROBOTS_AGENTS if f"User-agent: {agent}" not in robots_group]
+    robots_groups = parse_robots_groups(robots)
+    missing_agents = [
+        agent for agent in REQUIRED_AI_ROBOTS_AGENTS
+        if not any(agent in agents and ("disallow", "/") in rules for agents, rules in robots_groups)
+    ]
     if missing_agents:
-        failures.append(f"robots.txt AI group is missing agents: {missing_agents}")
-    elif "Disallow: /" not in robots_group:
-        failures.append("robots.txt AI group must Disallow: /")
+        failures.append(f"robots.txt AI group is missing agents or a Disallow: / in their group: {missing_agents}")
     else:
-        log_pass("robots.txt names AI agents/coding assistants and disallows all paths for them")
+        log_pass("robots.txt names AI agents/coding assistants with Disallow: / in their groups")
 
-    if not re.search(r"(?m)^User-agent:\s*__usage_ai-training\s*$\r?\n^Disallow:\s*/\s*$", robots):
+    training_group_ok = any(
+        "__usage_ai-training" in agents and "*" not in agents and ("disallow", "/") in rules
+        for agents, rules in robots_groups
+    )
+    if not training_group_ok:
         failures.append("robots.txt must give __usage_ai-training its own Disallow: / group")
     else:
         log_pass("robots.txt carries the shared __usage_ai-training preference token")
 
-    wildcard_group = robots.split("User-agent: *", 1)[-1] if "User-agent: *" in robots else ""
-    missing_traps = [path for path in AI_AGENT_TRAP_PATHS if f"Disallow: {path}" not in wildcard_group]
+    wildcard_rules = [rule for agents, rules in robots_groups if "*" in agents for rule in rules]
+    missing_traps = [path for path in AI_AGENT_TRAP_PATHS if ("disallow", path) not in wildcard_rules]
     if missing_traps:
         failures.append(f"robots.txt wildcard group must disallow deflection traps: {missing_traps}")
     else:

@@ -58,7 +58,7 @@ Phần này tóm tắt các biện pháp kiểm soát được ghi nhận trong 
 #### Trang web và edge
 
 - Trang web sử dụng HTTPS với HSTS (`Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`).
-- Trang web gửi Content-Security-Policy (CSP) nghiêm ngặt với `default-src 'none'` và `frame-ancestors 'none'`, cùng `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` và `X-Frame-Options: DENY`.
+- Các trang công khai gửi Content-Security-Policy (CSP) nghiêm ngặt: chính sách mặc định dùng `default-src 'none'`, các trang Social/Admin dùng chính sách riêng chặt chẽ hơn, và mọi trang đều có `frame-ancestors 'none'`; cùng với đó là `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` và `X-Frame-Options: DENY`.
 - Tầng edge dùng Vercel Firewall AI Bots managed ruleset (hành động `deny`) và quy tắc deny tùy chỉnh theo user-agent cho tác nhân, trợ lý lập trình và trình thu thập AI; xem chi tiết, danh sách và giới hạn tại [ai-policy.md](/ai-policy.md).
 - Tầng edge từ chối các đường dẫn quét/thăm dò lỗ hổng phổ biến và áp dụng giới hạn tần suất cho các endpoint xác thực/phiên. Các quy tắc này không đảm bảo chặn mọi công cụ quét hoặc mọi truy cập tự động.
 
@@ -134,7 +134,7 @@ This section summarizes controls recorded in the project documentation. It is no
 #### Website and edge
 
 - The website uses HTTPS with HSTS (`Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`).
-- The website sends a strict Content-Security-Policy (CSP) with `default-src 'none'` and `frame-ancestors 'none'`, together with `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: DENY`.
+- Public pages send a strict Content-Security-Policy (CSP): the default policy uses `default-src 'none'` and Social/Admin pages use their own tighter policies, all with `frame-ancestors 'none'`; responses also carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: DENY`.
 - At the Vercel edge, the Vercel Firewall AI Bots managed ruleset (action `deny`) and a custom user-agent deny rule for AI agents, coding assistants, and crawlers are in use; see [ai-policy.md](/ai-policy.md) for details, names, and limits.
 - The edge denies common vulnerability-scanner/probe paths and rate-limits credential/session endpoints. These rules do not guarantee blocking every scanner or every automated request.
 
