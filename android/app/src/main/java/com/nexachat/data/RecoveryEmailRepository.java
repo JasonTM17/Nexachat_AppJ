@@ -37,6 +37,25 @@ public final class RecoveryEmailRepository {
                 new SetRecoveryEmailRequest(normalized, Objects.requireNonNull(password, "password"))));
     }
 
+    public Single<Result<Unit>> requestWithGoogle(
+            String email, java.util.function.Function<String, Single<String>> acquireToken) {
+        String target = normalizeEmail(email);
+        return call(userApi.googleRecoveryNonce(java.util.Map.of("recoveryEmail", target)))
+                .flatMap(result -> {
+                    if (result instanceof Result.Failure<?> failure) {
+                        return Single.just(Result.<Unit>failure(failure.getError()));
+                    }
+                    String nonce = ((Result.Success<com.nexachat.core.network.dto.GoogleNonceResponse>)
+                            result).getValue().getNonce();
+                    if (nonce.isBlank()) {
+                        return Single.just(Result.<Unit>failure(ApiError.ReauthRequired.INSTANCE));
+                    }
+                    return acquireToken.apply(nonce).flatMap(token ->
+                            callAccepted(userApi.requestRecoveryEmailVerification(
+                                    new SetRecoveryEmailRequest(target, token, nonce))));
+                }).onErrorReturnItem(Result.<Unit>failure(ApiError.ReauthRequired.INSTANCE));
+    }
+
     @NonNull
     public Single<Result<VerifyRecoveryEmailResponse>> verifyCode(@NonNull String code) {
         return call(userApi.verifyRecoveryEmail(new VerifyRecoveryEmailRequest(code.trim())));

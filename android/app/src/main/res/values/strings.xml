@@ -839,6 +839,7 @@
     <string name="recovery_email_remove">Remove email</string>
     <string name="recovery_email_remove_confirm">Remove this recovery email?</string>
     <string name="recovery_email_field_label">Email address</string>
+    <string name="recovery_email_google">Verify with Google</string>
     <string name="recovery_email_send_code">Send code</string>
     <string name="recovery_email_verify">Verify</string>
     <string name="recovery_email_resend">Resend code</string>
@@ -851,7 +852,7 @@
     <string name="recovery_email_mail_unavailable">Email service unavailable</string>
     <string name="recovery_email_current_password_label">Current password</string>
     <string name="recovery_email_password_required">Enter your current password</string>
-    <string name="recovery_email_resend_password_required">Go back and enter your current password to resend the code.</string>
+    <string name="recovery_email_resend_password_required">Go back and verify your identity again to resend the code.</string>
     <string name="recovery_email_verified_status">Verified: %1$s</string>
     <string name="recovery_email_none_status">No recovery email</string>
     <string name="recovery_email_load_failed">Could not load recovery email status</string>
@@ -870,7 +871,7 @@
     <string name="cd_delete_account_code">Account deletion confirmation code</string>
     <string name="login_account_deleted_notice">Your account was deleted.</string>
     <string name="error_wrong_password">Current password is incorrect</string>
-    <string name="error_reauth_required">This account has no password. Set a password before changing your recovery email.</string>
+    <string name="error_reauth_required">Use your linked Google account to confirm this change.</string>
     <!-- Sign in with Google (hidden when the build has no web client ID) -->
     <string name="action_continue_with_google">Continue with Google</string>
     <string name="settings_google_not_linked">Not linked</string>

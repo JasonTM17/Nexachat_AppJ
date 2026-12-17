@@ -1,5 +1,6 @@
 package com.nexachat.recovery;
 
+import com.nexachat.auth.google.GoogleSignInService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.ConstraintNames;
@@ -118,7 +119,18 @@ public class EmailOtpService {
             // password must not authorize an OTP for the new address.
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
-        String email = normalizeEmail(rawEmail);
+        return issueEmailVerification(user, normalizeEmail(rawEmail));
+    }
+
+    @Transactional
+    public OtpMail beginGoogleEmailVerification(UUID userId, String email, GoogleSignInService.RecoveryProof proof) {
+        User user = lockActiveUser(userId);
+        proof.requireCurrent(user, email);
+        return issueEmailVerification(user, email);
+    }
+
+    private OtpMail issueEmailVerification(User user, String email) {
+        UUID userId = user.getId();
         if (userRepository.existsVerifiedEmailForOtherUser(email, userId)) {
             throw ApiException.of(ApiErrorCode.EMAIL_ALREADY_IN_USE, "Recovery email is already in use");
         }

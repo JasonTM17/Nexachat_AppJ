@@ -230,7 +230,7 @@ local sign-out and the lack of server confirmation.
 
 #### Protected browser sessions
 
-`NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE` defaults to `false`. When enabled,
+`NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE` defaults to `true`. The HTTPS site requests protected sessions. When enabled,
 fresh login, registration or Google sign-in can opt in over HTTPS with both
 `X-NexaChat-Social-Client: web` and `X-NexaChat-Social-Session: protected`.
 Successful protected authentication omits `refreshToken` from JSON and sets

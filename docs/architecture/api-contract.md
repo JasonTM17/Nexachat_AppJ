@@ -314,7 +314,7 @@ These keys are Spring properties; override them with the matching
 | `GOOGLE_EMAIL_IN_USE` | 409 | Google sign-up refused because that verified email already belongs to another active account |
 | `NO_PASSWORD_SET` | 409 | Password change refused because the account has no password hash |
 | `PASSWORD_REQUIRED` | 409 | `POST /users/me/deletion-code` refused because the account has a password hash |
-| `REAUTH_REQUIRED` | 403 | `PUT /users/me/email` refused because the account has no password hash to re-authenticate with (Google-only/passwordless); no code is sent |
+| `REAUTH_REQUIRED` | 403 | `PUT /users/me/email` refused because a passwordless account lacks a valid proof from its linked Google identity. No code is sent |
 | `FORBIDDEN` | 403 | Authenticated but not allowed |
 | `ACCOUNT_SUSPENDED` | 403 | Sign-in (password or Google) attempted on a suspended account |
 | `PHONE_EXISTS` | 409 | Register: phone already registered |
@@ -571,7 +571,7 @@ Each item of `attachments` is an `AttachmentResponse` =
 | `POST /auth/google/nonce` | Public | — | `200` `{nonce, expiresInSeconds}` | `NOT_FOUND` 404 when Google sign-in is disabled · `RATE_LIMITED` 429 (30/5 min per IP, only while enabled) |
 | `POST /auth/google` | Public | `{idToken, nonce}` | `200` `AuthResponse` when the `sub` is already linked; `201` `AuthResponse` with `newAccount:true` when signup created the account | `VALIDATION_FAILED` 400 · `GOOGLE_SIGN_IN_FAILED` 401 · `GOOGLE_ACCOUNT_NOT_LINKED` 404 (unknown `sub` while signup is off) · `GOOGLE_EMAIL_IN_USE` 409 · `RATE_LIMITED` 429 |
 | `GET /auth/identities` | Bearer | — | `200` `{identities: [{provider, email, linkedAt}]}` | `UNAUTHORIZED` 401 · `NOT_FOUND` 404 when disabled |
-| `POST /auth/identities/google/nonce` | Bearer | — | `200` `{nonce, expiresInSeconds}` (link purpose, bound to the caller; a public sign-in nonce or another account's link nonce is rejected) | `UNAUTHORIZED` 401 · `NOT_FOUND` 404 when disabled · `RATE_LIMITED` 429 |
+| `POST /auth/identities/google/nonce` | Bearer | Omit body or send `{}` for account linking. Send `{recoveryEmail}` for recovery email verification. | `200` `{nonce, expiresInSeconds}` (bound to the caller, access token and purpose, including the destination for email changes) | `UNAUTHORIZED` 401 · `NOT_FOUND` 404 when disabled · `RATE_LIMITED` 429 |
 | `POST /auth/identities/google` | Bearer | `{idToken, nonce, password}` — password re-authenticates the owner | `204` empty (idempotent for the same Google account) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `GOOGLE_SIGN_IN_FAILED` 401 · `GOOGLE_ACCOUNT_ALREADY_LINKED` 409 · `RATE_LIMITED` 429 |
 | `DELETE /auth/identities/google` | Bearer | `{password}` | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (10/5 min per user) · `NOT_FOUND` 404 when the feature is disabled or no Google account is linked |
 
@@ -601,6 +601,16 @@ must be refreshed before starting a Google link flow. A refresh during linking
 requires restarting that flow with a fresh nonce. Nonces are consumed by one
 conditional `UPDATE` in its own transaction, so a failed sign-in cannot release
 a nonce for replay.
+
+The HTTPS Admin web client requests `X-NexaChat-Admin-Session: protected` on login.
+The server issues a host-only, HttpOnly, Secure, SameSite=Strict session cookie
+scoped to `/api/v1/auth` and returns `sessionProof` in place of `refreshToken`.
+Refresh and logout require both the cookie and the per-tab proof sent as
+`cookie.<proof>` in the existing refreshToken field. Each login gets a distinct
+cookie name and expires the earlier cookies presented at login. A delayed
+refresh or logout can only update its original cookie name. Only the three session routes
+accept credentialed CORS from exact configured Admin origins. Native clients and
+existing token-based sessions retain the following response shape.
 
 `AuthResponse` = `{user: UserResponse, accessToken, accessTokenExpiresIn, refreshToken, recallWindowSeconds, groupAdminMayRecallAfterWindow, newAccount?}` (`newAccount` only on `201` from Google sign-up).
 `UserResponse` = `{id, phone?, displayName, bio?, avatarUrl, passwordSet}` (`phone` omitted when null; `bio` omitted when unset; `passwordSet` is true when a password hash exists). Rate limits: per client
@@ -638,11 +648,11 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 | `POST /users/me/deletion-code` | Bearer | no body | `202` empty; sends a `DELETE_ACCOUNT` code to the caller's own verified email | `UNAUTHORIZED` 401 · `PASSWORD_REQUIRED` 409 · `INVALID_OR_EXPIRED_CODE` 400 (no verified email) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (60s resend cooldown, 10/5 min per user, 5/5 min per email, 30/5 min per IP) |
 | `PUT /users/me/phone` | Bearer | `{phone, password?}` — local or international format, stored as E.164; not verified by SMS; `password` is required to replace an already linked phone | `200` `MyProfileResponse` | `VALIDATION_FAILED` 400 · `WRONG_PASSWORD` 401 · `PHONE_EXISTS` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `DELETE /users/me/phone` | Bearer | `{password?}` — required when a password hash exists; a verified email must remain | `200` `MyProfileResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
-| `PUT /users/me/email` | Bearer | `{email, password}` — `email` normalized to lowercase and trimmed; `password` is the caller's current password and is required for any account with a password hash (missing/wrong → `WRONG_PASSWORD`); sends a verification code to the new address | `202` empty; address ownership is checked asynchronously before a code is sent | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `REAUTH_REQUIRED` 403 (passwordless account; no code sent) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm; 60s resend cooldown, 10/5 min per account, 5/5 min per destination email) |
+| `PUT /users/me/email` | Bearer | `{email, password}` or `{email, googleIdToken, googleNonce}` for a Google-only account — `email` normalized to lowercase and trimmed; `password` is the caller's current password and is required for any account with a password hash (missing/wrong → `WRONG_PASSWORD`); sends a verification code to the new address | `202` empty; address ownership is checked asynchronously before a code is sent | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `REAUTH_REQUIRED` 403 (missing or invalid Google proof) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm; 60s resend cooldown, 10/5 min per account, 5/5 min per destination email) |
 | `POST /users/me/email/verify` | Bearer | `{code}` — six-digit code | `200` `{email, verified:true}` | `INVALID_OR_EXPIRED_CODE` 400 · `EMAIL_ALREADY_IN_USE` 409 |
 | `DELETE /users/me/email` | Bearer | `{password?}` — required when a password hash exists; a phone must remain | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q`; `phone`/`avatarUrl` omitted on a block edge | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
-| `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless matched user is already in caller contacts and no block edge exists; a block edge hides `phone` and `avatarUrl`) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
+| `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless the contact relationship is mutual and no block edge exists; a block edge hides `phone` and `avatarUrl`) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
 | `POST /api/v1/presence/active-conversation` | Bearer | `{conversationId?}` — marks account chat focus. Android receives data-only message pushes and suppresses system alerts on visible screens. Other platforms retain same-chat suppression | `204` empty | `UNAUTHORIZED` 401 |
 | `DELETE /api/v1/presence/active-conversation` | Bearer | — | `204` empty | `UNAUTHORIZED` 401 |
 | `POST /users/me/avatar` | Bearer | `multipart/form-data` field `file`; image magic bytes only | `200` `{avatarUrl}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 · `RATE_LIMITED` 429 (upload admission, shared with attachments and group avatars) |
@@ -651,7 +661,7 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 
 The alias routes `POST /devices/token` and `DELETE /devices/token` run the same handlers as the `/users/device-token` rows above, with identical bodies and responses.
 
-`UserResponse` is `{id, phone, displayName, bio, avatarUrl, deleted, passwordSet}` (`bio` omitted when unset). `passwordSet` is true when a password hash exists. Recovery email fields are returned only by the authenticated owner's `GET /users/me`; they are not included in search or other users' views. `GET /users/me` returns `MyProfileResponse`, which also carries `passwordSet`. `GET /users/search?phone=` returns `phone`; display-name (`?q=`) hits omit `phone` unless the matched user is already one of the caller's contacts. `GET /users/search?email=` never includes the caller and never returns raw email (same `UserResponse` shape as phone hits); its `phone` follows the same contact rule. A block edge in either direction always hides `phone` and `avatarUrl` on every search lookup, `GET /users/{id}` and contact responses, even when a contact row remains.
+`UserResponse` is `{id, phone, displayName, bio, avatarUrl, deleted, passwordSet}` (`bio` omitted when unset). `passwordSet` is true when a password hash exists. Recovery email fields are returned only by the authenticated owner's `GET /users/me`; they are not included in search or other users' views. `GET /users/me` returns `MyProfileResponse`, which also carries `passwordSet`. `GET /users/search?phone=` returns `phone`; display-name (`?q=`) hits omit `phone` unless the relationship is mutual. `GET /users/search?email=` never includes the caller and never returns raw email (same `UserResponse` shape as phone hits); its `phone` follows the same contact rule. A block edge in either direction always hides `phone` and `avatarUrl` on every search lookup, `GET /users/{id}` and contact responses, even when a contact row remains.
 
 ### Public account deletion recovery
 
@@ -662,7 +672,7 @@ The alias routes `POST /devices/token` and `DELETE /devices/token` run the same 
 
 `POST /users/me/deletion-code` is the authenticated path for an account with no password hash. It uses the same six-digit `DELETE_ACCOUNT` code, 10-minute TTL, five-attempt cap, single use, and 60-second resend cooldown. A password hash gets `409 PASSWORD_REQUIRED` and the code is not sent. Limits are 10 requests / 5 minutes per user, 5 / 5 minutes per email address, and 30 / 5 minutes per IP.
 
-**Recovery-email change requires re-authentication.** `PUT /users/me/email` verifies the caller's current password before any cooldown, rate budget, OTP or mail work. An account with a password hash must send `password`; a missing or wrong value is `401 WRONG_PASSWORD` and creates no `email_otps` row, sends no mail and leaves the stored address untouched. Accounts without a password hash (Google-only/passwordless) fail closed with `403 REAUTH_REQUIRED`; there is no Google re-auth flow for this endpoint. The verified address changes only when `POST /users/me/email/verify` consumes the new `VERIFY_EMAIL` code, so a pending code never alters the old address and codes of another purpose (such as `RESET_PASSWORD`) are not accepted. The password hash is re-checked under the user lock when the deferred code is issued, so a password change after the request prevents the old password from authorizing a code.
+**Recovery-email change requires re-authentication.** `PUT /users/me/email` checks the current credential before sending mail. An account with a password hash must send `password`; a missing or wrong value is `401 WRONG_PASSWORD` and creates no `email_otps` row, sends no mail and leaves the stored address untouched. Google-only accounts request a single-use challenge from `POST /auth/identities/google/nonce` with `{recoveryEmail}`. The server binds it to the user, access-token ID and normalized destination. Send the fresh ID token and nonce with the email. The verified subject must still match the linked Google identity when the code is issued. An empty nonce request retains the original Google linking flow. The verified address changes only when `POST /users/me/email/verify` consumes the new `VERIFY_EMAIL` code, so a pending code never alters the old address and codes of another purpose (such as `RESET_PASSWORD`) are not accepted. The password hash is re-checked under the user lock when the deferred code is issued, so a password change after the request prevents the old password from authorizing a code.
 
 Within their rate-limit allowance, password-reset and account-deletion request responses are identical for existing, unknown, deleted, and no-verified-email accounts. Phone lookup and OTP issuance run on a bounded background executor so response timing does not depend on account or email state. OTPs are six digits, expire after 10 minutes, allow at most five wrong attempts, and have a 60-second resend cooldown per user and purpose. A newly issued code invalidates prior unconsumed codes of that purpose. Stored codes are HMAC-SHA256 digests; verification uses a constant-time comparison. Public endpoints have independent 30/5-minute IP buckets; request routes also allow 10/5 minutes and confirmation routes 20/5 minutes per normalized phone. Only the two account-deletion routes above accept browser CORS from exact origins in `NEXACHAT_CORS_ALLOWED_ORIGINS`; password-reset and authenticated routes do not enable CORS.
 
@@ -719,10 +729,10 @@ Adding a contact is unilateral (the target is not asked to accept) and is
 rejected when a block edge exists in either direction: the caller's own block
 answers `403 BLOCKED` (the same typed refusal as `POST /conversations/direct`),
 while a target who blocked the caller gets the path-specific `404 USER_NOT_FOUND`
-wording (identical to an unknown phone, email or `userId`). Once the edge exists
-and no block is present, the target's phone is visible through
-`ContactResponse`, the contacts list and `GET /users/{id}`; `{userId}` adds must
-therefore only be triggered from intentional QR/profile flows. The Android
+wording (identical to an unknown phone, email or `userId`). A one-way add by UUID or email leaves the phone hidden.
+Contact lists, alias changes, profiles and name or email searches require mutual
+contact entries to show a phone. An exact lookup or add by phone can echo the
+number the caller supplied. Direct conversations and group membership stay open. The Android
 deep-link path confirms before adding. Blocking does not remove an existing
 contact row, but it hides that row's `phone` and `avatarUrl` on the contacts
 list, alias response, public profile and search in both directions until
@@ -2162,7 +2172,7 @@ bootstrap route exists only under the canonical prefix:
 | `POST /api/social/v1/session/logout` | Bearer | `LogoutRequest` or `nexachat_social_rt` cookie with `X-NexaChat-Social-Client: web` | `204` empty after revoking an owned refresh lineage. Clears the cookie when it contains the presented refresh token. | `UNAUTHORIZED` 401 when the refresh lineage cannot be confirmed. `TOKEN_EXPIRED` 401 may clear the legacy web cookie without server revocation. |
 
 A protected browser session is an opt-in variant of these Social session routes.
-The default-off issuance switch and both request headers apply only to fresh
+The default-on issuance switch and both request headers apply only to fresh
 authentication. The protected cookie is the refresh credential for refresh,
 restore and logout. Responses on that path omit `refreshToken` from JSON, and
 require the Social client marker and HTTPS. See the [protected session contract](social-api.md#protected-browser-sessions).

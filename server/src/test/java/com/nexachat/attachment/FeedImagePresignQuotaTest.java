@@ -10,6 +10,7 @@ import com.nexachat.attachment.dto.PresignUploadDto;
 import com.nexachat.auth.JwtProperties;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -52,7 +53,7 @@ import static org.mockito.Mockito.when;
 class FeedImagePresignQuotaTest {
 
     private static final Instant NOW = Instant.parse("2026-11-28T09:00:00Z");
-    private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A0000000D49484452");
+    private static final byte[] PNG_BYTES = FeedImageFixtures.png();
 
     private FeedStore store;
     private FeedRateLimits rateLimits;
@@ -166,6 +167,8 @@ class FeedImagePresignQuotaTest {
                 .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
         when(storageService.readPrefix(anyString(), eq(64 * 1024)))
                 .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+        when(storageService.open(anyString())).thenAnswer(i -> new StorageService.StreamHandle(
+                new java.io.ByteArrayInputStream(PNG_BYTES), PNG_BYTES.length));
         when(pendingPresignStore.countOutstandingExcluding(
                 ownerId, "FEED", presign.uploadId())).thenReturn(0L);
 
@@ -179,6 +182,34 @@ class FeedImagePresignQuotaTest {
                 eq("image/png"), anyLong(), any(), any(), any(), any(), eq(presign.uploadId()));
         verify(storageService).copyStoredObjectTo("feed/presigned.png", finalKey, "image/png");
         verify(pendingPresignStore).deleteByUploadId(presign.uploadId());
+    }
+
+    @Test
+    void finalizeChecksImmutableCopyForMetadataBeyondPrefixBeforeBinding() {
+        byte[] padded = FeedImageFixtures.addChunk(FeedImageFixtures.png(), "raNd", new byte[70_000]);
+        byte[] tagged = FeedImageFixtures.addChunk(padded, "iTXt", "Location".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var upload = service.presignMedia(ownerId,
+                new PresignUploadDto.PresignFeedMediaRequest("image/png", tagged.length, 16, 16), true);
+        var destination = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(storageService.copyStoredObjectTo(eq("feed/presigned.png"), destination.capture(), eq("image/png")))
+                .thenAnswer(i -> new StorageService.StoredFile(i.getArgument(1), tagged.length, "image/png"));
+        when(storageService.headObject(anyString()))
+                .thenReturn(new StorageService.ObjectMetadata(tagged.length, "image/png"));
+        when(storageService.readPrefix(anyString(), eq(64 * 1024)))
+                .thenReturn(new StorageService.PrefixRead(java.util.Arrays.copyOf(tagged, 64 * 1024), tagged.length));
+        when(storageService.open(anyString())).thenAnswer(i -> new StorageService.StreamHandle(
+                new java.io.ByteArrayInputStream(tagged), tagged.length));
+
+        ApiException error = catchThrowableOfType(ApiException.class, () -> service.finalizePresignedMedia(
+                ownerId, upload.uploadId(), new PresignUploadDto.FinalizeUploadRequest(upload.uploadToken()), true));
+        assertThat(error).isNotNull();
+        assertThat(error.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(storageService).open(destination.getValue());
+        verify(storageService, never()).open("feed/presigned.png");
+        verify(storageService).deleteIfExists(destination.getValue());
+        verify(storageService, never()).deleteIfExists("feed/presigned.png");
+        verify(store, never()).insertImage(any(), any(), anyString(), anyString(), anyLong(), any(), any(), any(), any(), any());
+        org.mockito.Mockito.verifyNoInteractions(rateLimits);
     }
 
     @Test
@@ -236,13 +267,5 @@ class FeedImagePresignQuotaTest {
         @Override
         protected void doRollback(DefaultTransactionStatus status) {
         }
-    }
-
-    private static byte[] hex(String hex) {
-        byte[] out = new byte[hex.length() / 2];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-        }
-        return out;
     }
 }

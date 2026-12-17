@@ -223,8 +223,7 @@ public class UserService {
      *   <li>{@code email}: normalized like recovery email, exact match on verified
      *       active users — 0..1 rows, caller excluded; unknown, unverified, or
      *       deleted addresses yield an empty list. The phone number is disclosed
-     *       only when the found user is already in the caller's contacts and no
-     *       block edge exists.</li>
+     *       only to mutual contacts with no block in either direction.</li>
      *   <li>{@code q}: case-insensitive displayName prefix, capped at
      *       {@value #SEARCH_LIMIT} rows, caller excluded. A blank {@code q}
      *       counts as "not supplied". A block edge hides phone and avatar.</li>
@@ -260,12 +259,9 @@ public class UserService {
             return userRepository.findActiveByVerifiedEmail(normalized)
                     .filter(user -> !user.getId().equals(callerId))
                     .map(user -> {
-                        // Same disclosure rule as the q branch: the phone number
-                        // is visible only to callers who already have the user
-                        // in their contacts — knowing the email must not be
-                        // enough to learn the number. A block edge always wins.
+                        // Email and name search follow the mutual contact rule.
                         boolean contact = contactRepository
-                                .findContactUserIdsAmong(callerId, List.of(user.getId()))
+                                .findMutualContactUserIdsAmong(callerId, List.of(user.getId()))
                                 .contains(user.getId());
                         return List.of(scrubBlocked(
                                 UserResponse.forSearchResult(user, contact), callerId, user.getId()));
@@ -281,7 +277,7 @@ public class UserService {
         }
         List<UUID> matchIds = matches.stream().map(User::getId).toList();
         Set<UUID> disclosePhoneFor = new HashSet<>(
-                contactRepository.findContactUserIdsAmong(callerId, matchIds));
+                contactRepository.findMutualContactUserIdsAmong(callerId, matchIds));
         Set<UUID> hiddenByBlock = blockRepository == null ? Set.of() : new HashSet<>(
                 blockRepository.findRelatedIdsEitherDirection(callerId, matchIds));
         return matches.stream()
@@ -299,7 +295,7 @@ public class UserService {
     /**
      * GET /users/{userId}: public peer profile used by direct-chat headers,
      * author sheets, and QR-add confirmation. The phone number follows the
-     * search disclosure rule: contacts may see it, non-contacts may not, and a
+     * search disclosure rule: only mutual contacts may see it, and a
      * block edge in either direction hides both phone and avatar even when a
      * contact row remains.
      */
@@ -307,7 +303,7 @@ public class UserService {
     public UserResponse publicProfile(UUID callerId, UUID targetId) {
         User target = getById(targetId);
         boolean contact = contactRepository
-                .findContactUserIdsAmong(callerId, List.of(targetId))
+                .findMutualContactUserIdsAmong(callerId, List.of(targetId))
                 .contains(targetId);
         return scrubBlocked(UserResponse.forSearchResult(target, contact), callerId, targetId);
     }

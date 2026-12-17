@@ -667,3 +667,41 @@ describe('api', () => {
     expect(tokenStore.access).toBe('fresh-access');
   });
 });
+
+it('keeps only the per-tab proof for a cookie-bound refresh and rejects a switched proof', async () => {
+  const sessionProof = 'A'.repeat(43);
+  const f = vi.fn()
+    .mockResolvedValueOnce(jsonResponse(200, { accessToken: 'old', sessionProof }))
+    .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+    .mockResolvedValueOnce(jsonResponse(200, { accessToken: 'new', sessionProof: 'B'.repeat(43) }));
+  vi.stubGlobal('fetch', f);
+  await login('test', 'password');
+  expect(sessionStorage.getItem('admin.refreshToken')).toBeNull();
+  expect(tokenStore.refresh).toBe('cookie.' + sessionProof);
+  await expect(api('/api/v1/admin/me')).rejects.toBeTruthy();
+  expect(f.mock.calls[2][1].credentials).toBe('include');
+  expect(tokenStore.access).toBeNull();
+});
+
+it('serializes the protected logout retry and the next browser login', async () => {
+  const sessionProof = 'C'.repeat(43);
+  const wait = deferred<Response>();
+  const f = vi.fn()
+    .mockResolvedValueOnce(jsonResponse(401, {}))
+    .mockImplementationOnce(() => wait.promise)
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(jsonResponse(200, { accessToken: 'next', sessionProof: 'D'.repeat(43) }));
+  vi.stubGlobal('fetch', f);
+  const revoke = revokeSession('cookie.' + sessionProof, 'old-access');
+  await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+  const signIn = login('next', 'secret');
+  await Promise.resolve();
+  const callsBeforeRelease = f.mock.calls.length;
+  wait.resolve(jsonResponse(200, { accessToken: 'rotated', sessionProof }));
+  const results = await Promise.allSettled([revoke, signIn]);
+  expect(callsBeforeRelease).toBe(2);
+  expect(results[0]).toEqual({ status: 'fulfilled', value: true });
+  expect(results[1].status).toBe('fulfilled');
+  expect(f.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['logout', 'refresh', 'logout', 'login']);
+  expect(tokenStore.access).toBe('next');
+});

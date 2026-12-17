@@ -2,6 +2,7 @@ package com.nexachat.activity;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.testutil.FeatureItSupport;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
@@ -18,12 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class ActivityAndNotesMediaIT extends FeatureItSupport {
 
-    private static final byte[] PNG_BYTES = new byte[] {
-            (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-            0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x10,
-            0x08, 0x06, 0x00, 0x00, 0x00
-    };
+    private static final byte[] PNG_BYTES = FeedImageFixtures.png();
 
     @BeforeEach
     void enableSocial() {

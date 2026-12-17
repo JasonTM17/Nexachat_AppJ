@@ -48,6 +48,7 @@ const ACCOUNT_TEXT = {
     statusUnlinked: 'Chưa liên kết',
     emailUnverifiedValue: '{email} (chưa xác minh)',
     addEmailBtn: 'Liên kết email',
+    replaceEmailBtn: 'Đổi email',
     verifyEmailBtn: 'Xác minh email',
     addPhoneBtn: 'Thêm số',
     replacePhoneBtn: 'Thay đổi',
@@ -55,7 +56,7 @@ const ACCOUNT_TEXT = {
     emailInputLabel: 'Địa chỉ email mới',
     emailInputPlaceholder: 'ban@example.com',
     emailPasswordLabel: 'Mật khẩu hiện tại (bắt buộc khi đổi email)',
-    emailPasswordlessHint: 'Tài khoản này không dùng mật khẩu nên chưa thể đổi email trên web. Hãy tiếp tục đăng nhập bằng phương thức hiện có.',
+    emailPasswordlessHint: 'Tài khoản này không dùng mật khẩu. Hãy xác nhận bằng tài khoản Google đã liên kết để đổi email.',
     sendEmailCodeBtn: 'Gửi mã xác minh',
     sending: 'Đang gửi…',
     emailOtpLabel: 'Mã xác minh 6 số',
@@ -76,7 +77,7 @@ const ACCOUNT_TEXT = {
     errPhoneRequired: 'Nhập số điện thoại hợp lệ.',
     errEmailRequired: 'Nhập địa chỉ email hợp lệ.',
     errEmailPasswordRequired: 'Nhập mật khẩu hiện tại để đổi email.',
-    errEmailReauthRequired: 'Tài khoản này không dùng mật khẩu nên chưa thể đổi email trên web. Hãy tiếp tục đăng nhập bằng phương thức hiện có.',
+    errEmailReauthRequired: 'Tài khoản này không dùng mật khẩu. Hãy xác nhận bằng tài khoản Google đã liên kết để đổi email.',
     errCodeRequired: 'Nhập mã xác minh đã gửi tới email.',
     errPasswordRequired: 'Nhập mật khẩu hiện tại để thay đổi số điện thoại đã liên kết.',
     linkGoogleBtn: 'Liên kết Google',
@@ -133,6 +134,7 @@ const ACCOUNT_TEXT = {
     statusUnlinked: 'Not linked',
     emailUnverifiedValue: '{email} (unverified)',
     addEmailBtn: 'Link email',
+    replaceEmailBtn: 'Change email',
     verifyEmailBtn: 'Verify email',
     addPhoneBtn: 'Add phone',
     replacePhoneBtn: 'Change',
@@ -140,7 +142,7 @@ const ACCOUNT_TEXT = {
     emailInputLabel: 'New email address',
     emailInputPlaceholder: 'you@example.com',
     emailPasswordLabel: 'Current password (required to change email)',
-    emailPasswordlessHint: 'This account does not use a password, so its email cannot be changed on the web yet. Keep signing in with your current method.',
+    emailPasswordlessHint: 'This account does not use a password. Confirm with your linked Google account to change your email.',
     sendEmailCodeBtn: 'Send verification code',
     sending: 'Sending…',
     emailOtpLabel: '6-digit verification code',
@@ -161,7 +163,7 @@ const ACCOUNT_TEXT = {
     errPhoneRequired: 'Enter a valid phone number.',
     errEmailRequired: 'Enter a valid email address.',
     errEmailPasswordRequired: 'Enter your current password to change your email.',
-    errEmailReauthRequired: 'This account does not use a password, so its email cannot be changed on the web yet. Keep signing in with your current method.',
+    errEmailReauthRequired: 'This account does not use a password. Confirm with your linked Google account to change your email.',
     errCodeRequired: 'Enter the verification code sent to your email.',
     errPasswordRequired: 'Enter your current password to replace an existing phone number.',
     linkGoogleBtn: 'Link Google',
@@ -326,6 +328,7 @@ export function initSocialAccount({
   // so a cancelled/closed dialog never leaves a button permanently disabled.
   const syncSavingButtons = () => {
     if (!emailSending) {
+      if (els.emailInput) els.emailInput.disabled = false;
       if (els.emailSendBtn) {
         els.emailSendBtn.disabled = false;
         els.emailSendBtn.textContent = t('sendEmailCodeBtn');
@@ -403,8 +406,8 @@ export function initSocialAccount({
       els.emailBadge.classList.toggle('is-verified', verified);
     }
     if (els.emailToggleBtn) {
-      els.emailToggleBtn.hidden = verified;
-      els.emailToggleBtn.textContent = hasEmail ? t('verifyEmailBtn') : t('addEmailBtn');
+      els.emailToggleBtn.hidden = false;
+      els.emailToggleBtn.textContent = verified ? t('replaceEmailBtn') : hasEmail ? t('verifyEmailBtn') : t('addEmailBtn');
     }
     if (els.emailForm) els.emailForm.hidden = emailFormStep === 0;
     if (els.emailStep1) els.emailStep1.hidden = emailFormStep !== 1;
@@ -584,8 +587,30 @@ export function initSocialAccount({
     emailSending = true;
     els.emailSendBtn.disabled = true;
     els.emailSendBtn.textContent = t('sending');
+    if (els.emailInput) els.emailInput.disabled = true;
+    const epoch = sessionEpoch;
+    const active = () => epoch === sessionEpoch && seq === emailFlowSeq && dlg === dialogSeq;
     try {
-      await client.requestEmailLink(email, requiresPassword ? password : undefined);
+      const clientId = (typeof getGoogleWebClientId === 'function' ? String(getGoogleWebClientId() || '').trim() : '')
+        || readGoogleWebClientId(doc);
+      let proof;
+      if (profile?.passwordSet === false && (clientId || typeof acquireGoogleIdToken === 'function')) {
+        const challenge = await client.requestGoogleLinkNonce(email);
+        if (!active()) return;
+        const nonce = challenge?.nonce;
+        if (!nonce) throw new Error('GOOGLE_FAILED');
+        const idToken = await acquireGoogleOidcToken({
+          document: doc,
+          window: win,
+          nonce,
+          clientId,
+          customAcquirer: acquireGoogleIdToken,
+        });
+        if (!active()) return;
+        if (!idToken) throw new Error('GOOGLE_FAILED');
+        proof = { googleIdToken: idToken, googleNonce: nonce };
+      }
+      await client.requestEmailLink(email, requiresPassword ? password : undefined, proof);
       if (seq !== emailFlowSeq || dlg !== dialogSeq) return;
       if (els.emailPasswordInput) els.emailPasswordInput.value = '';
       emailFormStep = 2;
@@ -596,6 +621,11 @@ export function initSocialAccount({
       if (error instanceof SocialSessionError) {
         closeDialog();
         onSessionExpired?.();
+        return;
+      }
+      if (!requiresPassword && !(error instanceof SocialApiError)) {
+        const key = error?.message === 'GOOGLE_POPUP_BLOCKED' ? 'errGooglePopupBlocked' : 'errGoogleFailed';
+        setMsg(els.emailStatus, key);
         return;
       }
       const code = error instanceof SocialApiError ? error.payload?.error?.code : null;
@@ -614,6 +644,7 @@ export function initSocialAccount({
     } finally {
       if (seq === emailFlowSeq && dlg === dialogSeq) {
         emailSending = false;
+        if (els.emailInput) els.emailInput.disabled = false;
         if (els.emailSendBtn) {
           els.emailSendBtn.disabled = false;
           els.emailSendBtn.textContent = t('sendEmailCodeBtn');
@@ -979,7 +1010,7 @@ export function initSocialAccount({
     if (emailFormStep === 0) {
       emailFlowSeq += 1;
       emailSending = false;
-    } else if (profile?.email && els.emailInput && !els.emailInput.value) {
+    } else if (!profile?.emailVerified && profile?.email && els.emailInput && !els.emailInput.value) {
       els.emailInput.value = profile.email;
     }
     renderProfile();

@@ -51,10 +51,16 @@ public class GoogleAuthController {
         return toResponse(nonceService.issue(GoogleNonceService.PURPOSE_SIGNIN, null, null));
     }
 
-    /** Nonce for the authenticated link flow; the public nonce cannot be used here. */
+    /** An empty request retains the existing authenticated link flow. */
+    public record NonceOptions(@jakarta.validation.constraints.Size(max = 254) String recoveryEmail) {}
     @PostMapping("/identities/google/nonce")
     public GoogleNonceResponse linkNonce(@AuthenticationPrincipal JwtPrincipal principal,
-                                         HttpServletRequest request) {
+                                         HttpServletRequest request,
+                                         @Valid @RequestBody(required = false) NonceOptions options) {
+        if (options != null && options.recoveryEmail() != null) {
+            return toResponse(googleSignInService.issueRecoveryNonce(
+                    requireUserId(principal), requireAccessTokenId(request), options.recoveryEmail()));
+        }
         return toResponse(googleSignInService.issueLinkNonce(
                 requireUserId(principal), requireAccessTokenId(request)));
     }

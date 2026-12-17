@@ -14,6 +14,7 @@ import com.nexachat.auth.google.dto.LinkedIdentityResponse;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.ConstraintNames;
+import com.nexachat.recovery.EmailOtpService;
 import com.nexachat.user.User;
 import com.nexachat.user.UserAccountCreatedEvent;
 import com.nexachat.user.UserRepository;
@@ -313,6 +314,67 @@ public class GoogleSignInService {
         }
         enforceAccountRateLimit(userId, "google-link-nonce");
         return nonceService.issue(GoogleNonceService.PURPOSE_LINK, userId, accessTokenId);
+    }
+
+    @Transactional
+    public GoogleNonceService.IssuedNonce issueRecoveryNonce(UUID userId, String accessTokenId, String email) {
+        return issueLinkNonce(userId, recoveryBinding(accessTokenId, EmailOtpService.normalizeEmail(email)));
+    }
+
+    // The existing authenticated nonce store binds a challenge to a user and a token id.
+    // Domain-separate recovery from linking and bind the intended destination as well.
+    private static String recoveryBinding(String accessTokenId, String email) {
+        if (accessTokenId == null || accessTokenId.isBlank()) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        return "recovery:" + GoogleNonceService.sha256Hex(
+                GoogleNonceService.sha256Hex(accessTokenId) + ":" + email);
+    }
+
+    public RecoveryProof verifyEmailChange(UUID userId, String accessTokenId, String email,
+                                           String idToken, String nonce) {
+        requireEnabled();
+        enforceAccountRateLimit(userId, "google-recovery");
+        String normalized = EmailOtpService.normalizeEmail(email);
+        String binding = recoveryBinding(accessTokenId, normalized);
+        GoogleIdTokenClaims claims;
+        try {
+            claims = verifier.verify(idToken, nonce);
+            consumeNonce(nonce, GoogleNonceService.PURPOSE_LINK, userId, binding);
+        } catch (ApiException error) {
+            // A rejected credential must not trigger the clients' session-refresh retry.
+            if (error.getCode() == ApiErrorCode.GOOGLE_SIGN_IN_FAILED) {
+                throw ApiException.of(ApiErrorCode.REAUTH_REQUIRED);
+            }
+            throw error;
+        }
+        RecoveryProof proof = new RecoveryProof(userId, normalized, claims.subject());
+        proof.requireCurrent(userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found")), normalized);
+        return proof;
+    }
+
+    /** Only minted after verification. No token or nonce is retained for the deferred mail task. */
+    public final class RecoveryProof {
+        private final UUID owner;
+        private final String destination;
+        private final String subject;
+
+        private RecoveryProof(UUID owner, String destination, String subject) {
+            this.owner = owner;
+            this.destination = destination;
+            this.subject = subject;
+        }
+
+        /** Checked again under the user row lock before issuing an OTP. */
+        public void requireCurrent(User user, String email) {
+            if (!owner.equals(user.getId()) || !destination.equals(email) || user.hasPassword()
+                    || user.getDeletedAt() != null || identityRepository
+                    .findByUser_IdAndProvider(owner, UserIdentity.PROVIDER_GOOGLE)
+                    .filter(identity -> subject.equals(identity.getSubject())).isEmpty()) {
+                throw ApiException.of(ApiErrorCode.REAUTH_REQUIRED);
+            }
+        }
     }
 
     private void consumeNonce(String nonce, String purpose, UUID userId, String accessTokenId) {

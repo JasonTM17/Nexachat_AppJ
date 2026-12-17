@@ -1,6 +1,5 @@
-// Typed fetch layer for the admin API. Access + refresh tokens live in
-// sessionStorage (per-tab, cleared on tab close); on a 401 with TOKEN_EXPIRED
-// one refresh attempt is made before the session is abandoned.
+// New HTTPS sessions pair the access token and per-tab proof with a server-set
+// HttpOnly cookie. Existing sessions keep their native refresh path until login.
 
 export const API_BASE: string =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -24,6 +23,40 @@ export class ApiException extends Error implements ApiError {
 
 const ACCESS_KEY = 'admin.accessToken';
 const REFRESH_KEY = 'admin.refreshToken';
+const PROOF_KEY = 'admin.sessionProof';
+const COOKIE_PREFIX = 'cookie.';
+type Credentials = { accessToken: string; refreshToken?: string; sessionProof?: string };
+
+function sessionHandle(body: Credentials): string | null {
+  if (!body.accessToken) return null;
+  if (body.sessionProof !== undefined) {
+    return !body.refreshToken && /^[a-zA-Z0-9_-]{43}$/.test(body.sessionProof)
+      ? COOKIE_PREFIX + body.sessionProof : null;
+  }
+  return body.refreshToken && !body.refreshToken.startsWith(COOKIE_PREFIX) ? body.refreshToken : null;
+}
+
+// Set-Cookie is applied before JS observes the response. Serialize the entire
+// rotation/revocation (including a 401 retry) with logins across tabs.
+let sessionQueue = Promise.resolve();
+async function withBrowserSession<T>(work: () => Promise<T>): Promise<T> {
+  if (navigator.locks?.request) {
+    return await navigator.locks.request('nexachat-admin-session', work);
+  }
+  const result = sessionQueue.then(work);
+  sessionQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+function refreshOptions(handle: string): RequestInit {
+  return handle.startsWith(COOKIE_PREFIX)
+    ? { credentials: 'include', redirect: 'error', cache: 'no-store' } : {};
+}
+
+function rotatedHandle(body: Credentials, current: string): string | null {
+  const next = sessionHandle(body);
+  return current.startsWith(COOKIE_PREFIX) && next !== current ? null : next;
+}
 
 // One refresh replay key survives a page reload: it is reserved before the
 // refresh request is dispatched and removed once that refresh succeeds (or the
@@ -43,7 +76,13 @@ let sessionGeneration = 0;
 
 function writeTokens(access: string, refresh: string) {
   sessionStorage.setItem(ACCESS_KEY, access);
-  sessionStorage.setItem(REFRESH_KEY, refresh);
+  if (refresh.startsWith(COOKIE_PREFIX)) {
+    sessionStorage.removeItem(REFRESH_KEY);
+    sessionStorage.setItem(PROOF_KEY, refresh.slice(COOKIE_PREFIX.length));
+  } else {
+    sessionStorage.removeItem(PROOF_KEY);
+    sessionStorage.setItem(REFRESH_KEY, refresh);
+  }
 }
 
 export const tokenStore = {
@@ -51,7 +90,8 @@ export const tokenStore = {
     return sessionStorage.getItem(ACCESS_KEY);
   },
   get refresh() {
-    return sessionStorage.getItem(REFRESH_KEY);
+    const proof = sessionStorage.getItem(PROOF_KEY);
+    return proof ? COOKIE_PREFIX + proof : sessionStorage.getItem(REFRESH_KEY);
   },
   get generation() {
     return sessionGeneration;
@@ -66,6 +106,7 @@ export const tokenStore = {
   clear() {
     sessionGeneration += 1;
     sessionStorage.removeItem(ACCESS_KEY);
+    sessionStorage.removeItem(PROOF_KEY);
     sessionStorage.removeItem(REFRESH_KEY);
     sessionStorage.removeItem(IDEMPOTENCY_KEY);
   },
@@ -174,7 +215,8 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
   // Reserve before dispatch: a reload mid-flight reuses this key instead of
   // letting the server treat the retried refresh as a new attempt.
   const idempotencyKey = idempotencyKeyFor(refresh);
-  const result = (async (): Promise<RefreshOutcome> => {
+  const rotate = async (): Promise<RefreshOutcome> => {
+    if (generation !== sessionGeneration) return 'expired';
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -183,6 +225,7 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
       const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
         method: 'POST',
         headers,
+        ...refreshOptions(refresh),
         body: JSON.stringify({ refreshToken: refresh }),
         signal: controller.signal,
       });
@@ -197,7 +240,12 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
       const body = await res.json();
       if (generation !== sessionGeneration) return 'expired';
       // Rotation preserves the account binding of requests already in flight.
-      writeTokens(body.accessToken, body.refreshToken);
+      const next = rotatedHandle(body, refresh);
+      if (!next) {
+        expireSession(generation);
+        return 'expired';
+      }
+      writeTokens(body.accessToken, next);
       // The attempt is answered; a later 401 mints its own key.
       sessionStorage.removeItem(IDEMPOTENCY_KEY);
       return 'ok';
@@ -207,7 +255,8 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
       clearTimeout(timer);
       if (refreshing?.generation === generation) refreshing = null;
     }
-  })();
+  };
+  const result = refresh.startsWith(COOKIE_PREFIX) ? withBrowserSession(rotate) : rotate();
   refreshing = { generation, result };
   return result;
 }
@@ -242,12 +291,15 @@ export async function api<T>(
     }
     const timer = setTimeout(() => controller.abort(), timeoutFor(path));
     try {
+      const protectedLogin = path === '/api/v1/auth/login' && location.protocol === 'https:';
       const attemptRes = await fetch(`${API_BASE}${path}`, {
         method,
         headers: {
+          ...(protectedLogin ? { 'X-NexaChat-Admin-Session': 'protected' } : {}),
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           ...(auth && tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {}),
         },
+        ...(protectedLogin ? { credentials: 'include' as const, redirect: 'error' as const } : {}),
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
         // Media responses are personal staff content: never cached, never
@@ -328,12 +380,18 @@ export async function revokeSession(
 ): Promise<boolean> {
   if (!refreshToken) return true;
   if (typeof fetch !== 'function') return false;
+  const revoke = () => sendRevocation(refreshToken, accessToken);
+  return refreshToken.startsWith(COOKIE_PREFIX) ? withBrowserSession(revoke).catch(() => false) : revoke();
+}
+
+async function sendRevocation(refreshToken: string, accessToken: string | null): Promise<boolean> {
   const sendLogout = (token: string | null, refresh: string) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
     return fetch(`${API_BASE}/api/v1/auth/logout`, {
       method: 'POST',
       headers,
+      ...refreshOptions(refresh),
       body: JSON.stringify({ refreshToken: refresh }),
       keepalive: true,
     });
@@ -345,15 +403,17 @@ export async function revokeSession(
     const refreshed = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      ...refreshOptions(refreshToken),
       body: JSON.stringify({ refreshToken }),
       // Keep the refresh alive across tab close: the rotated lineage must be
       // revocable by the logout below even if the page is unloaded mid-flight.
       keepalive: true,
     });
     if (!refreshed.ok) return false;
-    const body = (await refreshed.json()) as { accessToken?: string; refreshToken?: string };
-    if (body.accessToken && body.refreshToken) {
-      const retried = await sendLogout(body.accessToken, body.refreshToken);
+    const body = (await refreshed.json()) as Credentials;
+    const next = rotatedHandle(body, refreshToken);
+    if (next) {
+      const retried = await sendLogout(body.accessToken, next);
       return retried.ok;
     }
     return false;
@@ -365,9 +425,12 @@ export async function revokeSession(
 
 export async function login(identifier: string, password: string) {
   const generation = sessionGeneration;
-  const body = await api<{
-    accessToken: string;
-    refreshToken: string;
+  return withBrowserSession(() => signIn(generation, identifier, password));
+}
+
+async function signIn(generation: number, identifier: string, password: string) {
+  requireCurrentSession(generation);
+  const body = await api<Credentials & {
     user: { id: string };
   }>('/api/v1/auth/login', {
     method: 'POST',
@@ -375,7 +438,9 @@ export async function login(identifier: string, password: string) {
     auth: false,
   });
   requireCurrentSession(generation);
-  tokenStore.set(body.accessToken, body.refreshToken);
+  const handle = sessionHandle(body);
+  if (!handle) throw new ApiException(401, 'UNAUTHORIZED', 'Invalid session');
+  tokenStore.set(body.accessToken, handle);
   return body;
 }
 

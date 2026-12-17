@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 
 /** Authenticates a browser cookie's refresh credential and its sign-out proof as one value. */
 @Component
-final class ProtectedSocialCookie {
+public final class ProtectedSocialCookie {
     private static final String VERSION = "v1";
     private static final String HMAC = "HmacSHA256";
     private static final int PROOF_LENGTH = 43;
@@ -27,18 +27,28 @@ final class ProtectedSocialCookie {
 
     private final SecretKeySpec cookieKey;
 
-    ProtectedSocialCookie(JwtProperties properties) {
-        SecretKeySpec rootKey = new SecretKeySpec(properties.secret().getBytes(StandardCharsets.UTF_8), HMAC);
-        cookieKey = new SecretKeySpec(mac(rootKey, "nexachat/social/protected-cookie/v1"), HMAC);
+    @org.springframework.beans.factory.annotation.Autowired
+    public ProtectedSocialCookie(JwtProperties properties) {
+        this(properties, "nexachat/social/protected-cookie/v1");
     }
 
-    String newProof() {
+    /** Independent key prevents a Social session from being used as an Admin cookie. */
+    public static ProtectedSocialCookie forAdmin(JwtProperties properties) {
+        return new ProtectedSocialCookie(properties, "nexachat/admin/protected-cookie/v1");
+    }
+
+    private ProtectedSocialCookie(JwtProperties properties, String context) {
+        SecretKeySpec rootKey = new SecretKeySpec(properties.secret().getBytes(StandardCharsets.UTF_8), HMAC);
+        cookieKey = new SecretKeySpec(mac(rootKey, context), HMAC);
+    }
+
+    public String newProof() {
         byte[] proof = new byte[32];
         RANDOM.nextBytes(proof);
         return ENCODER.encodeToString(proof);
     }
 
-    String encode(String refreshToken, String proof) {
+    public String encode(String refreshToken, String proof) {
         if (refreshToken == null || !TOKEN.matcher(refreshToken).matches() || !isProof(proof)) {
             throw new IllegalArgumentException("Invalid protected cookie material");
         }
@@ -46,7 +56,7 @@ final class ProtectedSocialCookie {
         return payload + "." + ENCODER.encodeToString(mac(cookieKey, payload));
     }
 
-    Value decode(String cookie) {
+    public Value decode(String cookie) {
         if (cookie == null || cookie.length() != COOKIE_LENGTH) {
             return null;
         }
@@ -60,7 +70,7 @@ final class ProtectedSocialCookie {
         return matches(expected, parts[3]) ? new Value(parts[1], parts[2]) : null;
     }
 
-    static boolean matches(String expected, String presented) {
+    public static boolean matches(String expected, String presented) {
         return isProof(expected) && isProof(presented) && MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.US_ASCII), presented.getBytes(StandardCharsets.US_ASCII));
     }
@@ -79,5 +89,5 @@ final class ProtectedSocialCookie {
         }
     }
 
-    record Value(String refreshToken, String proof) { }
+    public record Value(String refreshToken, String proof) { }
 }

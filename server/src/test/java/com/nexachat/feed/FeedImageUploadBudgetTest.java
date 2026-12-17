@@ -6,9 +6,11 @@ import com.nexachat.attachment.StorageService;
 import com.nexachat.attachment.UploadAdmission;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
@@ -34,13 +36,29 @@ import static org.mockito.Mockito.*;
 class FeedImageUploadBudgetTest {
     private static final Instant NOW = Instant.parse("2026-12-06T08:00:00Z");
     private static final int MAX_BYTES = (int) StorageService.MAX_FILE_SIZE_BYTES;
-    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    private static final byte[] PNG = FeedImageFixtures.png();
 
     @TempDir Path tempDir;
     private final UUID owner = UUID.randomUUID();
     private final FeedStore store = mock(FeedStore.class);
     private final FeedRateLimits rateLimits = mock(FeedRateLimits.class);
     private final UploadAdmission admission = new UploadAdmission(1, 0);
+
+    @Test
+    void multipartRejectsLocationMetadataBeforeStoringOrCharging() throws Exception {
+        var storage = new LocalStorageService(tempDir.resolve("stored").toString());
+        var service = service(storage);
+        byte[] tagged = FeedImageFixtures.addChunk(FeedImageFixtures.png(), "eXIf",
+                java.util.HexFormat.of().parseHex("49492a0008000000010025880400010000001a00000000000000000000000000"));
+        var file = new MockMultipartFile("file", "photo.jpg", "image/jpeg", tagged);
+
+        var error = catchThrowableOfType(ApiException.class, () -> service.upload(owner, file, 16, 16));
+        assertThat(error).isNotNull();
+        assertThat(error.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(storage.list("feed")).isEmpty();
+        verifyNoInteractions(rateLimits);
+        assertSpoolEmpty();
+    }
 
     @Test
     void largeStillImageUsesBoundedStreamAndPreservesBytes() throws Exception {
@@ -178,8 +196,15 @@ class FeedImageUploadBudgetTest {
         }
     }
 
-    private static byte pattern(int offset) {
-        return offset < PNG.length ? PNG[offset] : (byte) (offset * 31 + 7);
+    // Keep the size and stream budget exact with a private ancillary chunk before IEND.
+    private static byte pattern(int offset, int size) {
+        int start = PNG.length - 12;
+        if (offset < start) return PNG[offset];
+        if (offset >= size - 12) return PNG[PNG.length - (size - offset)];
+        int index = offset - start;
+        if (index < 4) return (byte) ((size - PNG.length - 12) >>> (24 - 8 * index));
+        if (index < 8) return (byte) "raNd".charAt(index - 4);
+        return (byte) (offset * 31 + 7);
     }
 
     private static byte[] expectedDigest(int size) throws Exception {
@@ -187,7 +212,7 @@ class FeedImageUploadBudgetTest {
         byte[] block = new byte[8192];
         for (int pos = 0; pos < size; ) {
             int count = Math.min(block.length, size - pos);
-            for (int i = 0; i < count; i++) block[i] = pattern(pos + i);
+            for (int i = 0; i < count; i++) block[i] = pattern(pos + i, size);
             digest.update(block, 0, count);
             pos += count;
         }
@@ -226,7 +251,7 @@ class FeedImageUploadBudgetTest {
         @Override public boolean isEmpty() { return reported == 0; }
         @Override public long getSize() { return reported; }
 
-        private byte value(int offset) { return image ? pattern(offset) : 0; }
+        private byte value(int offset) { return image ? pattern(offset, actual) : 0; }
 
         @Override
         public byte[] getBytes() throws IOException {

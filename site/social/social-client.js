@@ -71,6 +71,10 @@ function readLogoutProof(response) {
   return proof;
 }
 
+function validSession(payload, proof) {
+  return Boolean(payload?.accessToken && (proof === null ? payload.refreshToken : !payload.refreshToken));
+}
+
 function logoutProofHeaders(proof) {
   return proof === null ? {} : { [LOGOUT_PROOF_HEADER]: proof };
 }
@@ -185,7 +189,6 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     const expiresIn = Number(payload && payload.accessTokenExpiresIn);
     session = {
       accessToken: payload.accessToken,
-      refreshToken: payload.refreshToken,
       expiresAt: Date.now() + (Number.isFinite(expiresIn) ? expiresIn * 1000 : 0),
       user: payload.user || null,
       logoutProof,
@@ -222,6 +225,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
         headers: {
           'Content-Type': 'application/json',
           ...SOCIAL_CLIENT_HEADER,
+          ...(globalThis.location?.protocol === 'https:' ? { 'X-NexaChat-Social-Session': 'protected' } : {}),
         },
         body: JSON.stringify(body),
         credentials: 'same-origin',
@@ -235,10 +239,11 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
       if (!response.ok) {
         throw apiError(response, payload);
       }
-      if (!payload || !payload.accessToken || !payload.refreshToken) {
+      const proof = readLogoutProof(response);
+      if (!validSession(payload, proof)) {
         throw new SocialApiError(response.status, payload, 'Session response did not include session tokens');
       }
-      storeSession(payload, readLogoutProof(response));
+      storeSession(payload, proof);
       return { user: payload.user || null, newAccount: Boolean(payload.newAccount) };
     });
   }
@@ -279,7 +284,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
       if (generation !== restoreGeneration) {
         return null;
       }
-      if (!payload || !payload.accessToken || !payload.refreshToken) {
+      if (!validSession(payload, logoutProof)) {
         return null;
       }
       storeSession(payload, logoutProof);
@@ -376,13 +381,13 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request('/account/phone', { method: 'PUT', body });
   }
 
-  async function requestEmailLink(email, password) {
+  async function requestEmailLink(email, password, proof) {
     const body = { email };
-    // The server requires the current password when the account has one and
-    // rejects passwordless accounts with REAUTH_REQUIRED; never send an empty
-    // password field so both cases stay distinguishable server-side.
     if (typeof password === 'string' && password.length > 0) {
       body.password = password;
+    } else if (proof) {
+      body.googleIdToken = proof.googleIdToken;
+      body.googleNonce = proof.googleNonce;
     }
     return request('/account/email', { method: 'PUT', body });
   }
@@ -395,14 +400,15 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request('/account/identities', { method: 'GET' });
   }
 
-  async function requestGoogleLinkNonce() {
+  async function requestGoogleLinkNonce(recoveryEmail) {
     const activeGeneration = generation;
     assertFresh(activeGeneration);
     const accessToken = session.accessToken;
     if (session.expiresAt <= Date.now() + GOOGLE_LINK_NONCE_MIN_REMAINING_MS) {
       await refreshAccess(accessToken, activeGeneration);
     }
-    return request('/account/identities/google/nonce', { method: 'POST', body: {} });
+    const body = recoveryEmail ? { recoveryEmail } : {};
+    return request('/account/identities/google/nonce', { method: 'POST', body });
   }
 
   async function linkGoogle(idToken, nonce, password) {
@@ -810,7 +816,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
             }
             throw new SocialSessionError();
           }
-          if (!payload || !payload.accessToken || !payload.refreshToken || refreshedProof !== logoutProof) {
+          if (!validSession(payload, refreshedProof) || refreshedProof !== logoutProof) {
             clearMatching(refreshGeneration);
             throw new SocialSessionError('Refresh response did not include session tokens');
           }

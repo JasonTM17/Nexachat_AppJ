@@ -54,6 +54,26 @@ class SecurityHeadersFilterTest {
     }
 
     @Test
+    void explicitCrawlerPolicyProtectsDirectApiWithoutBlockingQaOrNativeApps() throws Exception {
+        for (String agent : new String[] { "Mozilla/5.0 (compatible; GPTBot/1.2)", "claude-cli/1", "Cursor/1.0" }) {
+            var request = new MockHttpServletRequest("GET", "/api/social/v1/config");
+            request.addHeader("User-Agent", agent);
+            var response = new MockHttpServletResponse();
+            var chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(chain.getRequest()).isNull();
+        }
+        for (String agent : new String[] { "HeadlessChrome/131", "NexaChat/1.0", "CustomCursor/1", "okhttp/4" }) {
+            var request = new MockHttpServletRequest("GET", "/api/v1/users/me");
+            request.addHeader("User-Agent", agent);
+            var chain = new MockFilterChain();
+            filter.doFilter(request, new MockHttpServletResponse(), chain);
+            assertThat(chain.getRequest()).isNotNull();
+        }
+    }
+
+    @Test
     void encodedAuthPathStillGetsNoStore() throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/%61uth/login");
         MockHttpServletResponse res = new MockHttpServletResponse();
