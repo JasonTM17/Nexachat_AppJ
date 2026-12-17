@@ -279,7 +279,8 @@ here. Resend uses HTTPS and is the configured provider.
 - **Canary:** the `prod-keep-warm` GitHub workflow
   (`.github/workflows/keep-warm.yml`) still pings
   `https://api.nexachat.io.vn/actuator/health/liveness` (`cron: "*/10 * * * *"`,
-  `workflow_dispatch` for a manual ping, `--max-time 20`, `200` required) and
+  `workflow_dispatch` for a manual ping from `main` only, `--max-time 20`, `200`
+  required) and
   reports the transport/HTTP split (`curl_exit`, `http`, DNS/connect/TLS/TTFB
   timings). A failed ping opens one GitHub issue titled
   `prod liveness failing (keep-warm)` and reuses it while it stays open, so a
