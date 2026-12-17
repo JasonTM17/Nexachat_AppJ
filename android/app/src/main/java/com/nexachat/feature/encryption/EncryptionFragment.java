@@ -13,6 +13,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
@@ -190,6 +191,27 @@ public final class EncryptionFragment extends Fragment {
         });
     }
 
+    private void showRemoveDeviceConfirmation(@NonNull String deviceId) {
+        if (activeDialog != null) {
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.e2ee_remove_device_confirm_title)
+                .setMessage(R.string.e2ee_remove_device_confirm_body)
+                .setPositiveButton(R.string.e2ee_action_remove_device,
+                        (d, w) -> viewModel.revokeDevice(deviceId))
+                .setNegativeButton(R.string.action_cancel, null)
+                .show();
+        activeDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeDialog == dialog) {
+                activeDialog = null;
+            }
+        });
+        FormDialogs.markDestructive(dialog);
+    }
+
     @Override
     public void onDestroyView() {
         if (activeDialog != null) {
@@ -270,6 +292,8 @@ public final class EncryptionFragment extends Fragment {
                     || d.getPublicKey() == null || d.getPublicKey().isBlank()) {
                 continue;
             }
+            LinearLayout rowContainer = new LinearLayout(requireContext());
+            rowContainer.setOrientation(LinearLayout.HORIZONTAL);
             TextView row = new TextView(requireContext());
             String shortId = d.getDeviceId().length() > 8
                     ? d.getDeviceId().substring(0, 8) : d.getDeviceId();
@@ -287,7 +311,23 @@ public final class EncryptionFragment extends Fragment {
             row.setText(label);
             row.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
             row.setPadding(0, rowPadding, 0, rowPadding);
-            devicesList.addView(row);
+            row.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            rowContainer.addView(row);
+            // Only this account's other installations can be removed here.
+            // The current device stays until sign-out (which wipes its key),
+            // and a peer's devices are not ours to revoke.
+            if (myUserId != null && myUserId.equals(d.getUserId())
+                    && currentId != null && !currentId.equals(d.getDeviceId())) {
+                MaterialButton revoke = new MaterialButton(requireContext(), null,
+                        com.google.android.material.R.attr.materialButtonStyle);
+                revoke.setText(R.string.e2ee_action_remove_device);
+                revoke.setAllCaps(false);
+                revoke.setEnabled(!state.busy && !state.loading);
+                revoke.setOnClickListener(v -> showRemoveDeviceConfirmation(d.getDeviceId()));
+                rowContainer.addView(revoke);
+            }
+            devicesList.addView(rowContainer);
             rowCount++;
         }
         devicesCard.setVisibility(rowCount == 0 ? View.GONE : View.VISIBLE);

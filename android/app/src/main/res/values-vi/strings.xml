@@ -211,6 +211,9 @@
     <string name="e2ee_peer_fallback">người liên hệ</string>
     <string name="e2ee_action_turn_on">Bật</string>
     <string name="e2ee_action_turn_off">Tắt</string>
+    <string name="e2ee_action_remove_device">Xóa</string>
+    <string name="e2ee_remove_device_confirm_title">Xóa thiết bị này?</string>
+    <string name="e2ee_remove_device_confirm_body">Thiết bị sẽ không nhận tin nhắn mã hóa mới nữa. Người trò chuyện cùng có thể cần so lại mã bảo mật. Thiết bị vẫn đăng nhập cho tới khi bạn đăng xuất trên thiết bị đó.</string>
     <string name="e2ee_verify_state_not_verified">Chưa xác minh</string>
     <string name="e2ee_verify_state_verified">Đã xác minh</string>
     <string name="e2ee_verify_state_changed">Đã thay đổi — hãy đối chiếu lại</string>

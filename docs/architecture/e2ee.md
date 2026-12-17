@@ -33,6 +33,12 @@ wrapped content keys, and message metadata.
   never leaves the client (Android seals it with the Keystore-backed
   `AesGcmTokenCipher`; it is wiped on sign-out). `e2ee_devices` only stores
   `public_key` (32 bytes) plus `revoked_at`.
+- The Android Encryption screen lists the conversation's active devices and
+  offers **Remove** for the signed-in account's other installations
+  (`DELETE /api/v1/e2ee/devices/{deviceId}`). The current installation is
+  removed by signing out, which also wipes its local key. Removing a device
+  changes the roster and therefore the NC1 transcript, so peers must compare
+  the code again before sending resumes.
 
 ## Crypto scheme (client-side, Tink `subtle`)
 
