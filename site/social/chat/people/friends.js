@@ -1,5 +1,8 @@
+import { fold } from '../../home.js';
+
 const labels = {
   vi: {
+    search: 'Tìm theo tên', matches: 'kết quả', noMatch: 'Không tìm thấy tên phù hợp.',
     suggestions: 'Gợi ý', incoming: 'Lời mời', outgoing: 'Đã gửi', friends: 'Bạn bè',
     request: 'Kết bạn', accept: 'Đồng ý', decline: 'Từ chối', cancel: 'Thu hồi', hide: 'Ẩn', chat: 'Nhắn tin',
     hints: {
@@ -15,6 +18,7 @@ const labels = {
     done: { request: 'Đã gửi lời mời kết bạn.', accept: 'Đã kết bạn. Bạn có thể nhắn tin ngay.', decline: 'Đã từ chối lời mời.', cancel: 'Đã thu hồi lời mời.', hide: 'Đã ẩn gợi ý.' },
   },
   en: {
+    search: 'Search by name', matches: 'results', noMatch: 'No matching names.',
     suggestions: 'Suggestions', incoming: 'Requests', outgoing: 'Sent', friends: 'Friends',
     request: 'Add friend', accept: 'Accept', decline: 'Decline', cancel: 'Cancel request', hide: 'Hide', chat: 'Message',
     hints: {
@@ -41,6 +45,21 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
   const dialog = get('dialog');
   const list = get('list');
   const filters = get('filters');
+  const search = get('search');
+  const results = get('results');
+
+  function filterRows() {
+    if (!search || !results || !data) return;
+    const query = fold(search.value || '');
+    let count = 0;
+    for (const row of list.querySelectorAll('.friend-row')) {
+      row.hidden = !fold(row.querySelector('.friend-name').textContent).includes(query);
+      if (!row.hidden) count++;
+    }
+    results.hidden = !query;
+    results.textContent = count ? count + ' ' + copy.matches : copy.noMatch;
+  }
+  search?.addEventListener('input', filterRows);
   let copy = labels.vi;
   let tab = 'suggestions';
   let data = null;
@@ -65,6 +84,7 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
   function close() {
     if (!active) return;
     active = busy = false;
+    if (search) search.value = '';
     generation++;
     data = null;
     list.replaceChildren();
@@ -83,6 +103,7 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
       const filter = button(copy[key] + (key === 'incoming' && count ? ' (' + count + ')' : ''), 'chat-filter-tab', () => {
         if (busy) return;
         tab = key;
+        if (search) search.value = '';
         status();
         render();
         filters.querySelector('.is-active')?.focus();
@@ -92,6 +113,12 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
       filter.setAttribute('aria-pressed', String(tab === key));
       filter.dataset.tab = key;
       filters.append(filter);
+    }
+    if (results) results.hidden = true;
+    if (search) {
+      search.hidden = !data?.[tab]?.length;
+      search.placeholder = copy.search;
+      search.setAttribute('aria-label', copy.search);
     }
     if (!data) return;
     const people = data[tab];
@@ -118,9 +145,12 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
       row.append(buttons);
       list.append(row);
     }
+    filterRows();
   }
 
   function retry(message) {
+    if (search) search.hidden = true;
+    if (results) results.hidden = true;
     status(message, true);
     const buttonRetry = button(copy.retry, 'button button-secondary', () => void load());
     list.replaceChildren(buttonRetry);
@@ -159,7 +189,10 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
       await client.changeFriendship(userId, action);
       if (token !== generation) return;
       onChanged();
-      if (action === 'accept') tab = 'friends';
+      if (action === 'accept') {
+        tab = 'friends';
+        if (search) search.value = '';
+      }
       await load(userId, copy.done[action]);
     } catch (error) {
       if (token !== generation || onError(error)) return;

@@ -3,11 +3,20 @@
   const key = 'nexa.appColor';
   const colors = new Set(['plum', 'indigo', 'blue', 'teal', 'green', 'amber', 'rose', 'slate']);
   const root = document.documentElement;
+  const landing = root.hasAttribute?.('data-landing');
+  const themeKey = landing ? 'nexa.homeTheme' : 'social.theme';
+  let theme = 'light';
   function applyTheme(value) {
-    root.setAttribute('data-theme', !root.hasAttribute?.('data-landing') && value === 'dark' ? 'dark' : 'light');
+    theme = value === 'dark' ? 'dark' : 'light';
+    root.setAttribute('data-theme', theme);
+    if (!landing) return;
+    document.getElementById('home-theme')?.setAttribute('aria-pressed', String(theme === 'dark'));
+    for (const source of document.querySelectorAll('.hero__social-preview source')) {
+      source.media = theme === 'dark' ? 'all' : 'not all';
+    }
   }
   try {
-    applyTheme(localStorage.getItem('social.theme'));
+    applyTheme(localStorage.getItem(themeKey));
   } catch { applyTheme('light'); }
   const defaultColor = 'plum';
   let selected = defaultColor;
@@ -27,6 +36,15 @@
     apply(localStorage.getItem(key));
   } catch { apply(defaultColor); }
   document.addEventListener('DOMContentLoaded', () => {
+    if (landing) {
+      applyTheme(theme);
+      const toggle = document.getElementById('home-theme');
+      toggle.hidden = false;
+      toggle.addEventListener('click', () => {
+        applyTheme(theme === 'dark' ? 'light' : 'dark');
+        try { localStorage.setItem(themeKey, theme); } catch { /* Tab only. */ }
+      });
+    }
     apply(selected);
     document.getElementById('app-colors')?.addEventListener('change', (event) => {
       if (event.target.name !== 'app-color' || !event.target.checked) return;
@@ -35,7 +53,7 @@
     });
   });
   window.addEventListener('storage', (event) => {
-    if (event.key === 'social.theme' || event.key === null) applyTheme(event.newValue);
+    if (event.key === themeKey || event.key === null) applyTheme(event.newValue);
     if (event.key === key || event.key === null) apply(event.newValue);
   });
 })();

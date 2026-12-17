@@ -66,6 +66,10 @@
     <nav class="home-header__nav" aria-label="Điều hướng và ngôn ngữ / Navigation and language">
       <a class="home-social-link home-localized" href="/social/#lang-vi" lang="vi">Social</a>
       <a class="home-social-link home-localized" href="/social/#lang-en" lang="en">Social</a>
+      <button class="home-theme" id="home-theme" type="button" aria-pressed="false" hidden>
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a9 9 0 1 1-10-10A7.5 7.5 0 0 0 21 13Z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      </button>
       <div class="home-languages">
         <a class="home-lang" href="#lang-vi" lang="vi" aria-label="VI · Tiếng Việt">VI</a>
         <a class="home-lang" href="#lang-en" lang="en" aria-label="EN · English">EN</a>
@@ -92,6 +96,7 @@
         </div>
         <div class="hero__visual">
           <picture class="hero__social-preview">
+            <source media="not all" srcset="/assets/social-preview-en-dark.webp">
             <img src="/assets/social-preview-en-light.webp" width="960" height="690" alt="The NexaChat Social feed with the post composer and 24-hour notes" fetchpriority="high" decoding="sync">
           </picture>
           <div class="phone hero__phone" aria-hidden="true">
@@ -175,6 +180,7 @@
         </div>
         <div class="hero__visual">
           <picture class="hero__social-preview">
+            <source media="not all" srcset="/assets/social-preview-vi-dark.webp">
             <img src="/assets/social-preview-vi-light.webp" width="960" height="690" alt="Bảng tin NexaChat Social với mục viết bài và ghi chú 24 giờ" fetchpriority="high" decoding="sync">
           </picture>
           <div class="phone hero__phone" aria-hidden="true">

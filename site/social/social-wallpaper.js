@@ -17,6 +17,7 @@ const PRESET_SET = new Set(WALLPAPER_PRESETS.map((p) => p.key));
 
 const COPY = {
   vi: {
+    apply: 'Áp dụng cho mọi người',
     button: 'Hình nền chat',
     title: 'Hình nền cuộc trò chuyện',
     subtitle: 'Đồng bộ với mọi thành viên trong cuộc trò chuyện.',
@@ -29,6 +30,7 @@ const COPY = {
     invalidFile: 'Chọn ảnh PNG, JPG hoặc WEBP (tối đa 5 MB).',
   },
   en: {
+    apply: 'Apply for everyone',
     button: 'Chat wallpaper',
     title: 'Conversation wallpaper',
     subtitle: 'Shared with everyone in this conversation.',
@@ -68,6 +70,10 @@ export function initChatWallpaper({
 } = {}) {
   const $ = (id) => (doc ? doc.getElementById(id) : null);
   const els = {
+    apply: $('chat-wallpaper-apply'),
+    preview: $('chat-wallpaper-preview'),
+    previewPhoto: $('chat-wallpaper-preview-photo'),
+    previewDim: $('chat-wallpaper-preview-dim'),
     openBtn: $('chat-wallpaper-btn'),
     stage: $('chat-messages-stage'),
     layer: $('chat-wallpaper-layer'),
@@ -87,6 +93,9 @@ export function initChatWallpaper({
     status: $('chat-wallpaper-status'),
   };
 
+  let draft;
+  let previewUrl;
+  let generation = 0;
   let lang = 'vi';
   let busy = false;
   let statusMsg = '';
@@ -135,12 +144,7 @@ export function initChatWallpaper({
       btn.setAttribute('data-preset', item.dataset);
       btn.setAttribute('aria-pressed', 'false');
       btn.addEventListener('click', () => {
-        if (item.key == null) {
-          void handleReset();
-        } else {
-          const dim = Number(els.dimSlider?.value || 0);
-          void handleSetKey(item.key, dim);
-        }
+        preview(item.key, null, item.key ? Number(els.dimSlider?.value || 0) : 0);
       });
       swatchButtons.push({ btn, key: item.key });
       els.swatches.append(btn);
@@ -162,13 +166,44 @@ export function initChatWallpaper({
     }
   }
 
+  function discard() {
+    if (previewUrl) win.URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    draft = null;
+    if (els.previewPhoto) {
+      els.previewPhoto.hidden = true;
+      els.previewPhoto.removeAttribute('src');
+    }
+  }
+
+  function preview(key, file, dim) {
+    const conv = currentConv?.();
+    if (!conv || busy) return;
+    discard();
+    statusMsg = '';
+    draft = { id: conv.id, key, file, dim };
+    if (file) previewUrl = win.URL.createObjectURL(file);
+    renderDialogState(conv);
+  }
+
   function renderDialogState(conv) {
     ensureSwatches();
-    const activeKey = conv?.wallpaperKey || null;
-    const hasCustomPhoto = isPhotoKey(activeKey);
+    if (draft && draft.id !== conv?.id) discard();
+    const activeKey = draft ? draft.key : conv?.wallpaperKey || null;
+    const hasCustomPhoto = Boolean(draft?.file) || isPhotoKey(activeKey);
     const hasPreset = PRESET_SET.has(activeKey);
     const isActive = hasCustomPhoto || hasPreset;
-    const dimStep = isActive ? normalizeDimStep(conv?.wallpaperDim || 0) : 0;
+    const dimStep = isActive ? normalizeDimStep(draft?.dim ?? conv?.wallpaperDim ?? 0) : 0;
+    if (els.apply) {
+      els.apply.textContent = t('apply');
+      els.apply.disabled = busy || !draft;
+      if (hasPreset) els.preview.setAttribute('data-preset', activeKey);
+      else els.preview.removeAttribute('data-preset');
+      const url = previewUrl || (hasCustomPhoto && !els.img?.hidden ? els.img?.src : null);
+      els.previewPhoto.hidden = !url;
+      if (url) els.previewPhoto.src = url;
+      els.previewDim.setAttribute('data-dim', String(dimStep));
+    }
 
     if (els.title) els.title.textContent = t('title');
     if (els.subtitle) els.subtitle.textContent = t('subtitle');
@@ -271,6 +306,7 @@ export function initChatWallpaper({
       if (els.img) {
         els.img.src = objectUrl;
         els.img.hidden = false;
+        if (els.dialog?.open && !draft) renderDialogState(currentConv?.());
       }
     }).catch(() => {
       if (seq !== photoSeq || expectedConvKey !== currentConvKey) return;
@@ -289,15 +325,19 @@ export function initChatWallpaper({
     const conv = currentConv?.();
     if (!conv || busy || typeof client?.setConversationWallpaper !== 'function') return;
     const clampedDim = Math.max(0, Math.min(MAX_DIM_UI, Math.round(Number(dim) || 0)));
+    const token = generation;
     busy = true;
     statusMsg = '';
     renderDialogState(conv);
     try {
       await client.setConversationWallpaper(conv.id, { key, dim: clampedDim });
+      if (token !== generation) return;
       onConvPatched?.(conv.id, key, clampedDim);
     } catch (err) {
+      if (token !== generation) return;
       statusMsg = onError?.(err) ? '' : t('saveError');
     } finally {
+      if (token !== generation) return;
       busy = false;
       renderStage(currentConv?.());
       renderDialogState(currentConv?.());
@@ -307,15 +347,19 @@ export function initChatWallpaper({
   async function handleReset() {
     const conv = currentConv?.();
     if (!conv || busy || typeof client?.clearConversationWallpaper !== 'function') return;
+    const token = generation;
     busy = true;
     statusMsg = '';
     renderDialogState(conv);
     try {
       await client.clearConversationWallpaper(conv.id);
+      if (token !== generation) return;
       onConvPatched?.(conv.id, null, 0);
     } catch (err) {
+      if (token !== generation) return;
       statusMsg = onError?.(err) ? '' : t('saveError');
     } finally {
+      if (token !== generation) return;
       busy = false;
       renderStage(currentConv?.());
       renderDialogState(currentConv?.());
@@ -331,16 +375,20 @@ export function initChatWallpaper({
       renderDialogState(conv);
       return;
     }
-    const dim = Math.max(20, normalizeDimStep(els.dimSlider?.value || conv.wallpaperDim || 20));
+    const dim = normalizeDimStep(draft?.dim ?? conv.wallpaperDim ?? 20);
+    const token = generation;
     busy = true;
     statusMsg = '';
     renderDialogState(conv);
     try {
       const res = await client.uploadConversationWallpaperPhoto(conv.id, file, dim);
+      if (token !== generation) return;
       onConvPatched?.(conv.id, res?.wallpaperKey || null, Number(res?.wallpaperDim || dim));
     } catch (err) {
+      if (token !== generation) return;
       statusMsg = onError?.(err) ? '' : t('saveError');
     } finally {
+      if (token !== generation) return;
       busy = false;
       if (els.fileInput) els.fileInput.value = '';
       renderStage(currentConv?.());
@@ -351,6 +399,7 @@ export function initChatWallpaper({
   function open() {
     const conv = currentConv?.();
     if (!conv || !els.dialog) return;
+    discard();
     statusMsg = '';
     renderDialogState(conv);
     if (typeof els.dialog.showModal === 'function') {
@@ -361,6 +410,7 @@ export function initChatWallpaper({
   }
 
   function close() {
+    discard();
     if (!els.dialog) return;
     if (typeof els.dialog.close === 'function') {
       if (els.dialog.open) els.dialog.close();
@@ -381,6 +431,7 @@ export function initChatWallpaper({
   }
 
   function clear() {
+    generation++;
     close();
     busy = false;
     statusMsg = '';
@@ -397,19 +448,39 @@ export function initChatWallpaper({
   els.dimSlider?.addEventListener('input', () => {
     const val = normalizeDimStep(els.dimSlider.value);
     if (els.dimValue) els.dimValue.textContent = `${val}%`;
-    if (els.scrim) els.scrim.setAttribute('data-dim', String(val));
+    els.previewDim?.setAttribute('data-dim', String(val));
   });
   els.dimSlider?.addEventListener('change', () => {
     const conv = currentConv?.();
-    if (!conv?.wallpaperKey) return;
-    void handleSetKey(conv.wallpaperKey, normalizeDimStep(els.dimSlider.value));
+    if (!conv || busy) return;
+    const dim = normalizeDimStep(els.dimSlider.value);
+    if (draft) draft.dim = dim;
+    else if (conv.wallpaperKey) preview(conv.wallpaperKey, null, dim);
+    renderDialogState(conv);
   });
   els.uploadBtn?.addEventListener('click', () => els.fileInput?.click());
   els.fileInput?.addEventListener('change', () => {
     const file = els.fileInput?.files?.[0];
-    if (file) void handleFileSelected(file);
+    if (!file || busy) return;
+    els.fileInput.value = '';
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+      discard();
+      statusMsg = t('invalidFile');
+      renderDialogState(currentConv?.());
+      return;
+    }
+    preview(null, file, Math.max(20, normalizeDimStep(els.dimSlider?.value || 20)));
   });
-  els.resetBtn?.addEventListener('click', () => void handleReset());
+  els.resetBtn?.addEventListener('click', () => preview(null, null, 0));
+  els.dialog?.addEventListener('cancel', discard);
+  els.apply?.addEventListener('click', async () => {
+    if (busy || !draft || draft.id !== currentConv?.()?.id) return;
+    const next = draft;
+    if (next.file) await handleFileSelected(next.file);
+    else if (next.key) await handleSetKey(next.key, next.dim);
+    else await handleReset();
+    if (draft === next && !statusMsg) close();
+  });
 
   return {
     apply,

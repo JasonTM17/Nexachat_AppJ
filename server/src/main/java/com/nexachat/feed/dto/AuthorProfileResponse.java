@@ -13,7 +13,8 @@ public record AuthorProfileResponse(
         long followingCount,
         boolean following,
         boolean followedBy,
-        String friendshipStatus
+        String friendshipStatus,
+        String coverUrl
 ) {
     public AuthorProfileResponse(
             UUID userId,
@@ -21,6 +22,6 @@ public record AuthorProfileResponse(
             String avatarUrl,
             String bio,
             long postCount) {
-        this(userId, displayName, avatarUrl, bio, postCount, 0L, 0L, false, false, "NONE");
+        this(userId, displayName, avatarUrl, bio, postCount, 0L, 0L, false, false, "NONE", null);
     }
 }

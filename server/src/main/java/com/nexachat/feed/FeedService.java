@@ -195,7 +195,7 @@ public class FeedService {
         return new AuthorProfileResponse(row.userId(), row.displayName(),
                 row.avatarUrl(), row.bio(), row.postCount(),
                 row.followerCount(), row.followingCount(),
-                row.following(), row.followedBy(), row.friendshipStatus());
+                row.following(), row.followedBy(), row.friendshipStatus(), row.coverUrl());
     }
 
     /** One visible post. */

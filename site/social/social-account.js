@@ -27,6 +27,7 @@ const ACCOUNT_TEXT = {
     dialogTitle: 'Tài khoản & Liên kết NexaChat',
     dialogSubtitle: 'Thông tin định danh dùng chung giữa NexaChat Social và ứng dụng Android.',
     loadingProfile: 'Đang tải thông tin tài khoản…',
+    loadingLinks: 'Đang tải liên kết Google…', failedLinks: 'Chưa tải được liên kết Google.',
     retryProfile: 'Thử lại',
     dialogRetryBtn: 'Thử lại',
     profileLoadError: 'Không tải được hồ sơ tài khoản.',
@@ -113,6 +114,7 @@ const ACCOUNT_TEXT = {
     dialogTitle: 'NexaChat Account & App Linking',
     dialogSubtitle: 'Unified sign-in methods shared between NexaChat Social and the Android app.',
     loadingProfile: 'Loading account profile…',
+    loadingLinks: 'Loading Google connection…', failedLinks: 'Could not load Google connection.',
     retryProfile: 'Retry',
     profileLoadError: 'Could not load your account profile.',
     profileSection: 'Public profile',
@@ -206,6 +208,7 @@ export function initSocialAccount({
   let profileDraft = null;
   let backdropPress = null;
   let linkedIdentities = [];
+  let linkStatus = null;
   let loadingProfile = false;
   let profileError = false;
   let phoneFormOpen = false;
@@ -436,7 +439,12 @@ export function initSocialAccount({
     const configuredClientId = (typeof getGoogleWebClientId === 'function' ? String(getGoogleWebClientId() || '').trim() : '')
       || readGoogleWebClientId(doc);
     const googleAvailable = Boolean(configuredClientId) || typeof acquireGoogleIdToken === 'function';
-    const hideRedundantGoogleRow = !hasGoogle && (!googleAvailable || verified);
+    if ($('identities-state')) {
+      $('identities-state').hidden = !linkStatus;
+      $('identities-message').textContent = linkStatus ? t(linkStatus) : '';
+      $('identities-retry').hidden = linkStatus !== 'failedLinks';
+    }
+    const hideRedundantGoogleRow = Boolean(linkStatus) || (!hasGoogle && (!googleAvailable || verified));
     if (els.googleRow) {
       els.googleRow.hidden = hideRedundantGoogleRow;
     }
@@ -466,22 +474,40 @@ export function initSocialAccount({
     }
   };
 
+  const loadLinks = async (seq) => {
+    linkStatus = 'loadingLinks';
+    if (profile) renderProfile();
+    try {
+      const result = await client.getLinkedIdentities();
+      if (seq !== fetchSeq || !accountUser) return;
+      if (!Array.isArray(result?.identities)) throw new Error('identities');
+      linkedIdentities = result.identities;
+      linkStatus = null;
+    } catch (error) {
+      if (seq !== fetchSeq || !accountUser) return;
+      if (error instanceof SocialSessionError) {
+        closeDialog();
+        onSessionExpired?.();
+        return;
+      }
+      linkStatus = 'failedLinks';
+    }
+    if (profile) renderProfile();
+  };
+  $('identities-retry')?.addEventListener('click', () => void loadLinks(fetchSeq));
+
   const fetchProfile = async () => {
     const seq = ++fetchSeq;
     loadingProfile = true;
     profileError = false;
     renderProfile();
     try {
-      const identitiesPromise = typeof client.getLinkedIdentities === 'function'
-        ? client.getLinkedIdentities().catch(() => ({ identities: [] }))
-        : Promise.resolve({ identities: [] });
-      const [data, identitiesRes] = await Promise.all([
-        client.getMyProfile(),
-        identitiesPromise,
-      ]);
+      linkStatus = null;
+      linkedIdentities = [];
+      if (typeof client.getLinkedIdentities === 'function') void loadLinks(seq);
+      const data = await client.getMyProfile();
       if (seq !== fetchSeq || !accountUser) return;
       profile = data;
-      linkedIdentities = Array.isArray(identitiesRes?.identities) ? identitiesRes.identities : [];
       if (typeof onProfileUpdated === 'function' && data) {
         onProfileUpdated(data);
       }
@@ -810,7 +836,7 @@ export function initSocialAccount({
 
   const handleGoogleSubmit = async (event) => {
     event.preventDefault();
-    if (googleSaving) return;
+    if (googleSaving || linkStatus) return;
     setMsg(els.googleStatus, '');
     const password = els.googlePasswordInput?.value || '';
     if (!password) {
@@ -1106,6 +1132,12 @@ export function initSocialAccount({
     openDialog,
     closeDialog,
     applyLanguage,
+    updatePhotos(patch) {
+      if (!profile || !accountUser) return;
+      profile = { ...profile, ...patch };
+      onProfileUpdated?.(profile);
+      renderProfile();
+    },
     syncGoogleVisibility: renderProfile,
   };
 }

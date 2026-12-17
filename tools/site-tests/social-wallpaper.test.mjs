@@ -210,7 +210,7 @@ test('initChatWallpaper applies presets, uploads custom photo, rejects invalid f
   const revoked = [];
   const win = {
     URL: {
-      createObjectURL: () => 'blob:wp-preview-1',
+      createObjectURL: blob => blob.name ? 'blob:local-draft' : 'blob:wp-preview-1',
       revokeObjectURL: (u) => revoked.push(u),
     },
   };
@@ -245,6 +245,12 @@ test('initChatWallpaper applies presets, uploads custom photo, rejects invalid f
   assert.equal(swatches.length, 9);
   const auroraBtn = swatches.find((b) => b.getAttribute('data-preset') === 'aurora');
   auroraBtn.click();
+  assert.equal(apiCalls.length, 0, 'preview is private until explicitly applied');
+  controller.close();
+  assert.equal(apiCalls.length, 0);
+  controller.open();
+  auroraBtn.click();
+  doc.getElementById('chat-wallpaper-apply').click();
   await flush();
 
   assert.equal(apiCalls[0].op, 'set');
@@ -252,6 +258,7 @@ test('initChatWallpaper applies presets, uploads custom photo, rejects invalid f
   assert.equal(doc.getElementById('chat-messages-stage').classList.contains('has-wallpaper'), true);
   assert.equal(doc.getElementById('chat-wallpaper-layer').getAttribute('data-preset'), 'aurora');
 
+  controller.open();
   // Invalid MIME type is blocked client-side
   const fileInput = doc.getElementById('chat-wallpaper-file');
   fileInput.files = [{ type: 'image/gif', size: 100, name: 'anim.gif' }];
@@ -262,6 +269,8 @@ test('initChatWallpaper applies presets, uploads custom photo, rejects invalid f
   // Valid PNG upload fetches blob and renders custom image layer
   fileInput.files = [{ type: 'image/png', size: 512, name: 'bg.png' }];
   fileInput.dispatchEvent({ type: 'change' });
+  assert.equal(active.wallpaperKey, 'aurora');
+  doc.getElementById('chat-wallpaper-apply').click();
   await flush();
   await flush();
   assert.equal(active.wallpaperKey, 'photo:feedface');
@@ -270,6 +279,6 @@ test('initChatWallpaper applies presets, uploads custom photo, rejects invalid f
 
   // Clear revokes object URLs
   controller.clear();
-  assert.deepEqual(revoked, ['blob:wp-preview-1']);
+  assert.deepEqual(revoked, ['blob:local-draft', 'blob:wp-preview-1']);
   assert.equal(doc.getElementById('chat-messages-stage').classList.contains('has-wallpaper'), false);
 });

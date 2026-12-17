@@ -41,14 +41,39 @@ public class AvatarUploadService {
     }
 
     public String uploadUserAvatar(UUID userId, MultipartFile file) throws IOException {
+        return upload(userId, file, false);
+    }
+
+    public String uploadCover(UUID userId, MultipartFile file) throws IOException {
+        return upload(userId, file, true);
+    }
+
+    public void removeCover(UUID userId) {
+        new TransactionTemplate(transactionManagerProvider.getObject()).executeWithoutResult(tx -> {
+            User user = lockProfile(userId);
+            String oldKey = ownedAvatarStorageKey(user.getCoverUrl());
+            user.changeCoverUrl(null);
+            userRepository.save(user);
+            referenceCoordinator.deleteIfUnreferencedAfterCommit(oldKey);
+        });
+    }
+
+    private User lockProfile(UUID userId) {
+        // Same order as the orphan sweep and avatar replacement.
+        referenceCoordinator.lockForTransaction();
+        return userRepository.findByIdForUpdate(userId).filter(user -> user.getDeletedAt() == null)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+    }
+
+    private String upload(UUID userId, MultipartFile file, boolean cover) throws IOException {
         if (file == null || file.isEmpty()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Avatar file is required");
         }
-        if (file.getSize() > StorageService.MAX_FILE_SIZE_BYTES) {
+        if (file.getSize() > (cover ? CoverImage.MAX_BYTES : StorageService.MAX_FILE_SIZE_BYTES)) {
             throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
         }
         try (UploadAdmission.Permit permit = uploadAdmission.acquire()) {
-            byte[] bytes = file.getBytes();
+            byte[] bytes = cover ? CoverImage.normalize(file.getBytes()) : file.getBytes();
             String sniffed = MagicBytes.sniff(bytes);
             if (sniffed == null || !sniffed.startsWith("image/")) {
                 throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
@@ -67,23 +92,19 @@ public class AvatarUploadService {
                     });
             TransactionTemplate txTemplate = new TransactionTemplate(txManager);
             return StorageTransactionCleanup.bind(storageService, stored.storageKey(), txTemplate, () -> {
-                // Part A order: avatar advisory before user, also when bind waits.
-                referenceCoordinator.lockForTransaction();
-                User user = userRepository.findByIdForUpdate(userId)
-                        .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-                if (user.getDeletedAt() != null) {
-                    throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
-                }
+                User user = lockProfile(userId);
                 if (!storageService.exists(stored.storageKey())) {
                     throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
                 }
-                String oldAvatarKey = ownedAvatarStorageKey(user.getAvatarUrl());
-                user.changeAvatarUrl(storageService.resolveUrl(stored.storageKey()));
+                String oldAvatarKey = ownedAvatarStorageKey(cover ? user.getCoverUrl() : user.getAvatarUrl());
+                String url = storageService.resolveUrl(stored.storageKey());
+                if (cover) user.changeCoverUrl(url);
+                else user.changeAvatarUrl(url);
                 userRepository.save(user);
                 if (!stored.storageKey().equals(oldAvatarKey)) {
                     referenceCoordinator.deleteIfUnreferencedAfterCommit(oldAvatarKey);
                 }
-                return user.getAvatarUrl();
+                return url;
             });
         }
     }

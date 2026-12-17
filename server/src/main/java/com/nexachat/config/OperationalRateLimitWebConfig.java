@@ -18,7 +18,7 @@ public class OperationalRateLimitWebConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(operationalRateLimitInterceptor)
                 .addPathPatterns(
-                        "/api/v1/users/me/avatar",
+                        "/api/v1/users/me/avatar", "/api/v1/users/me/cover",
                         "/api/v1/conversations/*/avatar",
                         "/api/v1/presence/active-conversation",
                         "/api/v1/users/device-token",

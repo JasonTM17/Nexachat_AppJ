@@ -88,6 +88,14 @@
       "destination": "https://api.nexachat.io.vn/api/v1/users/me"
     },
     {
+      "source": "/api/social/v1/account/avatar",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/avatar"
+    },
+    {
+      "source": "/api/social/v1/account/cover",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/cover"
+    },
+    {
       "source": "/api/social/v1/account/phone",
       "destination": "https://api.nexachat.io.vn/api/v1/users/me/phone"
     },

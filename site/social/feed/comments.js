@@ -209,13 +209,13 @@ export function createComments({
 
     const draft = commentDraft(post.id);
     const composerWrap = el('div', 'comment-composer');
-    const label = el('label', 'field-label', t('commentLabel'));
+    const label = el('label', 'field-label sr-only', t('commentLabel'));
     const inputId = `comment-input-${post.id}`;
     label.htmlFor = inputId;
     const input = el('textarea', 'text-input comment-input');
     input.id = inputId;
     input.maxLength = 500;
-    input.rows = 2;
+    input.rows = 1;
     input.placeholder = t('commentPlaceholder');
     input.value = draft.body;
     const row = el('div', 'comment-form-row');
@@ -227,7 +227,16 @@ export function createComments({
       input.removeAttribute('aria-invalid');
       setCommentFormStatus(post.id, '');
     });
-    const send = el('button', 'button button-primary', t('commentButton'));
+    const send = el('button', 'button button-primary comment-send');
+    const icon = ui.createSvgIcon?.('M3 3.5 22 12 3 20.5 4.5 13 15 12 4.5 11Z', 'comment-send-icon');
+    if (icon) send.append(icon);
+    updateSendButton(send, draft.sending);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        send.click();
+      }
+    });
     send.type = 'button';
     send.addEventListener('click', () => {
       const curPost = region.closest('.post-card')._post;
@@ -235,11 +244,22 @@ export function createComments({
     });
     const formStatus = el('p', 'status-message comment-form-status');
     formStatus.setAttribute('role', 'status');
-    row.append(counter, send);
-    composerWrap.append(label, input, row, formStatus);
+    counter.id = inputId + '-counter';
+    formStatus.id = inputId + '-status';
+    input.setAttribute('aria-describedby', counter.id + ' ' + formStatus.id);
+    row.append(input, send);
+    composerWrap.append(label, row, counter, formStatus);
 
     region.append(errorBanner, list, emptyNotice, moreBtn, composerWrap);
     return region;
+  }
+
+  function updateSendButton(button, sending) {
+    const label = t(sending ? 'commenting' : 'commentButton');
+    button.disabled = sending;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-busy', String(sending));
   }
 
   function syncCommentsRegion(region, post) {
@@ -313,8 +333,7 @@ export function createComments({
       counter.textContent = `${input.value.length}/500`;
     }
     if (send) {
-      send.disabled = draft.sending;
-      send.textContent = draft.sending ? t('commenting') : t('commentButton');
+      updateSendButton(send, draft.sending);
     }
   }
 
@@ -352,7 +371,7 @@ export function createComments({
     const card = el('article', 'comment-card');
     card.dataset.commentId = comment.id;
 
-    const header = el('header', 'post-header');
+    const bubble = el('div', 'comment-bubble');
     const trigger = el('button', 'author-trigger');
     trigger.type = 'button';
     trigger.append(createAvatarNode(comment.author, 'avatar-sm'));
@@ -365,16 +384,18 @@ export function createComments({
     const edited = el('span', 'edited-badge', t('edited'));
     edited.hidden = !comment.editedAt;
     metaLine.append(edited);
-    meta.append(metaLine);
+    const footer = el('footer', 'comment-footer');
     trigger.append(meta);
     if (comment.author && comment.author.id) {
       trigger.addEventListener('click', () => void openAuthorProfile(comment.author.id, displayName(comment.author), trigger));
     }
-    header.append(trigger);
+    bubble.append(trigger);
 
     const bodyWrap = el('div', 'comment-body-wrap');
     const actions = el('div', 'comment-actions');
-    card.append(header, bodyWrap, actions);
+    bubble.append(bodyWrap);
+    footer.append(metaLine, actions);
+    card.append(bubble, footer);
     syncCommentCard(card, post, comment);
     return card;
   }
@@ -391,7 +412,14 @@ export function createComments({
     }
     const timeEl = card.querySelector('.post-time');
     if (timeEl) {
-      timeEl.textContent = formatTime(comment.createdAt);
+      const fullTime = formatTime(comment.createdAt);
+      const minutes = Math.floor((Date.now() - Date.parse(comment.createdAt)) / 60000);
+      timeEl.textContent = minutes >= 0 && minutes < 1440
+        ? (minutes < 1 ? t('justNow') : minutes < 60 ? t('minutesAgo', { count: minutes })
+          : t('hoursAgo', { count: Math.floor(minutes / 60) }))
+        : fullTime;
+      timeEl.title = fullTime;
+      timeEl.setAttribute('aria-label', fullTime);
       timeEl.dateTime = comment.createdAt || '';
     }
     const editedEl = card.querySelector('.edited-badge');
@@ -445,6 +473,7 @@ export function createComments({
     }
 
     const actions = card.querySelector('.comment-actions');
+    actions.hidden = Boolean(editState);
     if (!actions.children.length) {
       if (comment.mine) {
         const editButton = actionButton(t('edit'));
@@ -570,9 +599,8 @@ export function createComments({
     const state = commentState(post.id);
     const previousCount = { snapshot: state.count, value: post.commentCount };
     draft.sending = true;
-    button.disabled = true;
+    updateSendButton(button, true);
     input.disabled = true;
-    button.textContent = t('commenting');
     let acknowledgement;
     try {
       acknowledgement = await client.request(`/posts/${encodeURIComponent(post.id)}/comments`, {

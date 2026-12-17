@@ -712,10 +712,13 @@ html[data-lang='en'] .error-card p.lead[lang='vi'] {
  * terms, delete-account, join and 404.
  * ------------------------------------------------------------------------- */
 
-body.home {
+:root:not([data-theme="dark"]) body.home {
   --bg-color: #fff;
   --card-bg: #fff;
   --border-color: #eae3e9;
+}
+
+body.home {
   --home-gutter: clamp(1rem, 4vw, 2rem);
   display: block;
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
@@ -764,10 +767,39 @@ body.home {
   gap: 0.5rem;
 }
 
+.home-theme:not([hidden]) {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  background: var(--card-bg);
+  color: var(--text-main);
+  cursor: pointer;
+}
+.home-theme svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-theme[aria-pressed="true"] .moon,
+.home-theme[aria-pressed="false"] .sun { display: none; }
+.home-theme:hover { background: var(--secondary-bg); }
+@media (max-width: 23rem) {
+  .home-brand span { display: none; }
+  .home-brand { min-width: 2.75rem; }
+  .home-header__nav { gap: .25rem; }
+}
+
 .home-languages {
   display: flex;
   border-radius: 2rem;
-  background: color-mix(in srgb, var(--primary) 7%, white);
+  background: color-mix(in srgb, var(--primary) 7%, var(--bg-color));
 }
 
 .home-languages .home-lang { border-radius: 2rem; }
@@ -795,6 +827,7 @@ body.home {
   background-color: var(--secondary-bg);
 }
 
+.home-theme:focus-visible,
 .home-brand:focus-visible,
 .home-lang:focus-visible,
 .home-social-link:focus-visible,
@@ -869,7 +902,7 @@ html[data-lang='en'] #lang-vi {
 /* Hero */
 .home-lang-pane {
   background: radial-gradient(ellipse 34rem 22rem at 72% 14rem,
-    color-mix(in srgb, var(--primary) 9%, white), transparent);
+    color-mix(in srgb, var(--primary) 9%, var(--bg-color)), transparent);
 }
 
 .hero {
@@ -923,9 +956,9 @@ html[data-lang='en'] #lang-vi {
   gap: 0.125rem;
   min-height: 4.5rem;
   padding: 0.75rem 2.25rem 0.75rem 1rem;
-  border: 1px solid color-mix(in srgb, var(--primary) 25%, white);
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--card-bg));
   border-radius: 1rem;
-  background: white;
+  background: var(--card-bg);
   color: var(--primary);
   text-decoration: none;
   overflow-wrap: anywhere;
@@ -976,7 +1009,7 @@ html[data-lang='en'] #lang-vi {
   overflow: hidden;
   border: 1px solid var(--border-color);
   border-radius: 1rem;
-  background: white;
+  background: var(--card-bg);
   box-shadow: 0 1.5rem 3rem -1rem rgb(62 32 57 / 18%);
 }
 
@@ -989,8 +1022,8 @@ html[data-lang='en'] #lang-vi {
   max-width: 9rem;
   margin: 0 0 -0.5rem auto;
   container-type: inline-size;
-  background: white;
-  border: 3px solid #372c36;
+  background: var(--card-bg);
+  border: 3px solid var(--text-muted);
   border-radius: 1.35rem;
   box-shadow: 0 1rem 2.5rem -0.5rem rgb(51 31 46 / 25%);
 }
@@ -1030,6 +1063,9 @@ html[data-lang='en'] #lang-vi {
   font-weight: 500;
 }
 
+[data-theme="dark"] .chat-preview__header small { color: #87dec0; }
+[data-theme="dark"] .chat-preview > span:not(.sent),
+[data-theme="dark"] .chat-preview__field { background: var(--secondary-bg); }
 .chat-preview time { text-align: center; color: var(--text-muted); font-size: 5.5cqi; }
 .chat-preview > span, .chat-preview__field {
   padding: 5cqi 6cqi;

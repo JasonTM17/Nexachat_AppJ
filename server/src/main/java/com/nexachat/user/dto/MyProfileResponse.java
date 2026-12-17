@@ -11,6 +11,7 @@ public record MyProfileResponse(
         String displayName,
         String bio,
         String avatarUrl,
+        String coverUrl,
         String email,
         boolean emailVerified,
         boolean passwordSet) {
@@ -22,6 +23,7 @@ public record MyProfileResponse(
                 user.getDisplayName(),
                 user.getBio(),
                 user.getAvatarUrl(),
+                user.getCoverUrl(),
                 user.getEmail(),
                 user.hasVerifiedEmail(),
                 user.hasPassword());

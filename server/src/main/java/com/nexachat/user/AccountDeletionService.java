@@ -247,6 +247,7 @@ public class AccountDeletionService {
                 .distinct().sorted().toList();
 
         String avatarStorageKey = avatarStorageKey(user.getAvatarUrl());
+        String coverKey = avatarStorageKey(user.getCoverUrl());
         // Delete the account's unbound upload rows before any group
         // conversation row is locked. A send locks its attachment rows first
         // and only then references the sender row and advances the
@@ -293,6 +294,9 @@ public class AccountDeletionService {
         userRepository.saveAndFlush(user);
 
         deleteStorageAfterCommit(avatarStorageKey, unboundKeys);
+        if (com.nexachat.attachment.AvatarUrlPolicy.isServerGeneratedAvatarStorageKey(coverKey)) {
+            avatarReferenceCoordinator.deleteIfUnreferencedAfterCommit(coverKey);
+        }
         eventPublisher.publishEvent(new AccessTokensRevokedEvent(userId));
         eventPublisher.publishEvent(new UserAccountDeletedEvent(
                 userId, firebaseConversationIds, firebaseDirectPeerIds, blockedPeerIds, firebaseCallIds));

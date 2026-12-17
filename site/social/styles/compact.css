@@ -145,6 +145,10 @@
 }
 
 @media (max-width: 860px) {
+  body:has(.comments-region textarea:focus, .comment-send:focus) .header-nav-tabs {
+    visibility: hidden;
+  }
+  .comments-region { scroll-margin-block-end: 96px; }
   .header-nav-tabs {
     position: fixed;
     inset-inline: 0;
