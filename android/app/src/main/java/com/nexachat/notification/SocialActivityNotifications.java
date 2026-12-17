@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.annotation.VisibleForTesting;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -56,22 +57,7 @@ public final class SocialActivityNotifications {
             return false;
         }
         String safeActor = (actorName == null || actorName.isBlank()) ? "NexaChat" : actorName.trim();
-        String body;
-        if ("POST_REACTION".equals(kind)) {
-            body = localized.getString(R.string.activity_post_reaction_default, safeActor);
-        } else if ("POST_COMMENT".equals(kind)) {
-            body = localized.getString(R.string.activity_post_comment_default, safeActor);
-        } else if ("NOTE_REPLY".equals(kind)) {
-            body = localized.getString(R.string.activity_note_reply_default, safeActor);
-        } else if ("FRIEND_REQUEST".equals(kind)) {
-            body = localized.getString(R.string.activity_friend_request, safeActor);
-        } else if ("FRIEND_ACCEPTED".equals(kind)) {
-            body = localized.getString(R.string.activity_friend_accepted, safeActor);
-        } else if ("CONTACT_ADDED".equals(kind)) {
-            body = localized.getString(R.string.activity_contact_added, safeActor);
-        } else {
-            body = localized.getString(R.string.activity_push_body_generic, safeActor);
-        }
+        String body = localized.getString(bodyStringRes(kind), safeActor);
         int id = MessageNotifications.stableId("activity:" + notificationIdKey);
         Intent intent = new Intent(localized, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -94,6 +80,22 @@ public final class SocialActivityNotifications {
         } catch (SecurityException ignored) {
             return false;
         }
+    }
+
+    @VisibleForTesting
+    @StringRes
+    static int bodyStringRes(@Nullable String kind) {
+        if (kind == null) return R.string.activity_push_body_generic;
+        return switch (kind) {
+            case "POST_REACTION" -> R.string.activity_post_reaction_default;
+            case "POST_COMMENT" -> R.string.activity_post_comment_default;
+            case "NOTE_REPLY" -> R.string.activity_note_reply_default;
+            case "FRIEND_REQUEST" -> R.string.activity_friend_request;
+            case "FRIEND_ACCEPTED" -> R.string.activity_friend_accepted;
+            case "CONTACT_ADDED" -> R.string.activity_contact_added;
+            case "USER_FOLLOWED" -> R.string.activity_user_followed;
+            default -> R.string.activity_push_body_generic;
+        };
     }
 
     /**

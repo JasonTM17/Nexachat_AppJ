@@ -1,8 +1,10 @@
 package com.nexachat.feature.activity;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import com.nexachat.R;
 import org.junit.Test;
 
 public final class ActivityRowTest {
@@ -27,6 +29,12 @@ public final class ActivityRowTest {
         next.actorName = old.actorName();
         next.targetId = "second";
         assertFalse(ActivityAdapter.DIFF.areContentsTheSame(old, ActivityRepository.map(next)));
+    }
+
+    @Test
+    public void adapterMapsUserFollowedToDedicatedCopy() {
+        assertEquals(R.string.activity_user_followed, ActivityAdapter.bodyStringRes("USER_FOLLOWED", false));
+        assertEquals(R.string.activity_friend_accepted, ActivityAdapter.bodyStringRes("FRIEND_ACCEPTED", false));
     }
 
     private static ActivityDto.ActivityItem invitation() {

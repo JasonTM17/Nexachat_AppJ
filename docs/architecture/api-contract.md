@@ -79,6 +79,11 @@ Android client can consume the API but no dedicated screen is merged into
 | Retention storage-delete retry fairness | V65 | n/a (server-side) | `RetentionJobsIT`, `RetentionDryRunTest` |
 | Shared two-sided conversation wallpaper | V66 | Shipped — synced preset & custom photo upload on Android and Web Social | `ConversationWallpaperServiceTest`, `ConversationWallpaperFlowIT`, Web `social-wallpaper.test.mjs` |
 | One reaction per user per public feed post | V67 | Shipped — `PUT` sets/replaces the caller's single emoji, `DELETE` removes the matching active emoji; legacy multi-reaction rows deduped before the unique `(post_id, user_id)` constraint | `FeedFlowIT`, `FeedServiceReactOrderTest` |
+| Pairwise friend requests and suggestions | V68 | Shipped — request/accept/decline/cancel/hide endpoints and activity notifications | `FriendFlowIT`, `AuthorizationRouteMatrixIT` |
+| Private safety signals | V69 | Server-side high-risk signal references | `AlertPipelineIT` |
+| Group info & call session signaling | V70 | Shipped — group info settings and group-call join/poll/signal/leave endpoints | `GroupFlowIT`, `CallFlowIT` |
+| Account sign-in audit trail | V71 | Shipped — ADMIN-only login history and shared-IP checks | `AdminLoginAuditIT`, `AccountDeletionScrubIT` |
+| Directional user follows & profile connections | V72 | Shipped — follow/unfollow, followers/following lists, following feed/Shorts filter, and `USER_FOLLOWED` activity | `FollowFlowIT`, `FollowServiceTest`, `AccountDeletionScrubIT` |
 
 ## Migration history
 

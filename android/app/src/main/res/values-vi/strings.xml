@@ -1103,6 +1103,7 @@
     <string name="activity_note_reply_default">%1$s đã trả lời ghi chú của bạn</string>
     <string name="activity_friend_request">%1$s đã gửi lời mời kết bạn</string>
     <string name="activity_friend_accepted">%1$s đã chấp nhận lời mời kết bạn</string>
+    <string name="activity_user_followed">%1$s đã bắt đầu theo dõi bạn</string>
     <string name="activity_friend_disclosure">Khi đồng ý, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.</string>
     <string name="activity_friend_accept">Đồng ý</string>
     <string name="activity_friend_decline">Từ chối</string>

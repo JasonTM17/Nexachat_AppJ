@@ -1121,6 +1121,8 @@ test('Shorts like rail, dblclick burst idempotency, wheel navigation, and Follow
   await flush();
   assert.equal(h.control('burst').hidden, false);
   assert.equal(h.control('like').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.control('like-icon').getAttribute('hidden'), '');
+  assert.equal(h.control('like-emoji').hidden, false);
   const putCountBefore = calls.filter((c) => c.path.includes('/reactions/')).length;
   h.control('stage').dispatchEvent(new Event('dblclick'));
   await flush();
@@ -1247,4 +1249,101 @@ test('Shorts clears cached followStates and drops stale hydration on session dis
   await flush();
   assert.equal(hydrationCount, 2);
   assert.equal(h.control('follow').getAttribute('aria-pressed'), 'false');
+});
+
+test('Shorts like and follow preserve focus with aria-busy, sync on early step, and surface failures', async () => {
+  const authorId = '99999999-9999-4999-8999-999999999999';
+  const clipA = { ...clip, author: { id: authorId, displayName: 'Creator A' }, reactions: [] };
+  const clipB = { ...second, author: { id: authorId, displayName: 'Creator A' }, reactions: [] };
+  const syncedReactions = [];
+  let resolveLikeA;
+  const h = viewer(
+    undefined,
+    () => clipA,
+    undefined,
+    undefined,
+    {
+      firstPage: { items: [clipA, clipB], nextCursor: null },
+      options: {
+        viewerId: () => '11111111-1111-4111-8111-111111111111',
+        getAuthorFollowState: async () => false,
+        onReactionsChanged: (id, reactions) => syncedReactions.push({ id, reactions }),
+      },
+      routes: new Map([
+        [`/posts/${secondId}`, () => clipB],
+        [`/videos/${secondMedia}`, () => new Blob(['clip2'], { type: 'video/mp4' })],
+        [`/posts/${postId}/reactions/${encodeURIComponent('👍')}`, () => new Promise((resolve) => {
+          resolveLikeA = () => resolve({ reactions: [{ emoji: '👍', count: 1, mine: true }] });
+        })],
+        [`/posts/${secondId}/reactions/${encodeURIComponent('👍')}`, () => {
+          throw Object.assign(new Error('server error'), { status: 500 });
+        }],
+        [`/authors/${authorId}/follow`, () => {
+          throw Object.assign(new Error('server error'), { status: 500 });
+        }],
+      ]),
+    },
+  );
+  await flush();
+  await flush();
+
+  // Focus & click Like -> remains focusable (disabled=false, aria-busy='true') while request is in flight
+  h.control('like').focus();
+  h.click('like');
+  assert.equal(h.control('like').disabled, false);
+  assert.equal(h.control('like').getAttribute('aria-busy'), 'true');
+  assert.equal(h.focusedId(), 'shorts-like');
+
+  // Step to second clip before pending reaction resolves -> callback STILL syncs clipA reactions to feed
+  h.click('next');
+  await flush();
+  assert.equal(h.control('caption').textContent, clipB.body);
+  resolveLikeA();
+  await flush();
+  assert.equal(syncedReactions.length, 1);
+  assert.equal(syncedReactions[0].id, postId);
+
+  // Failing like surfaces reactionFailed error in #shorts-status while preserving focus
+  h.control('like').focus();
+  h.click('like');
+  await flush();
+  assert.equal(h.focusedId(), 'shorts-like');
+  assert.equal(h.control('like').getAttribute('aria-busy'), 'false');
+  assert.equal(h.control('status').textContent, 'Could not update reaction.');
+
+  // Failing follow surfaces followFailed error in #shorts-status
+  h.control('follow').focus();
+  h.click('follow');
+  await flush();
+  assert.equal(h.focusedId(), 'shorts-follow');
+  assert.equal(h.control('follow').getAttribute('aria-busy'), 'false');
+  assert.equal(h.control('status').textContent, 'Could not update follow status.');
+});
+
+test('Shorts feed tablist handles ArrowRight, ArrowLeft, End, and Home cleanly', async () => {
+  const h = viewer(undefined, () => clip, undefined, undefined, {
+    firstPage: { items: [clip], nextCursor: null },
+  });
+  await flush();
+
+  const feedTabs = h.control('feed-tabs');
+  h.control('tab-foryou').focus();
+  feedTabs.dispatchEvent(Object.assign(new Event('keydown'), { key: 'ArrowRight' }));
+  await flush();
+  assert.equal(h.control('tab-following').getAttribute('aria-selected'), 'true');
+  assert.equal(h.focusedId(), 'shorts-tab-following');
+
+  // Pressing ArrowLeft on Following must move back to For you
+  feedTabs.dispatchEvent(Object.assign(new Event('keydown'), { key: 'ArrowLeft' }));
+  await flush();
+  assert.equal(h.control('tab-foryou').getAttribute('aria-selected'), 'true');
+  assert.equal(h.focusedId(), 'shorts-tab-foryou');
+
+  feedTabs.dispatchEvent(Object.assign(new Event('keydown'), { key: 'End' }));
+  await flush();
+  assert.equal(h.control('tab-following').getAttribute('aria-selected'), 'true');
+
+  feedTabs.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Home' }));
+  await flush();
+  assert.equal(h.control('tab-foryou').getAttribute('aria-selected'), 'true');
 });

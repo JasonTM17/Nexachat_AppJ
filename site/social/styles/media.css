@@ -47,12 +47,6 @@
 
 .shorts-reactions.is-mine { border-color: color-mix(in srgb, var(--primary) 75%, white 20%); }
 
-#shorts-like[aria-pressed="true"] .shorts-rail-circle {
-  background: rgb(190 22 62 / 42%);
-  border-color: rgb(255 130 153 / 55%);
-  color: #ffd7df;
-}
-
 .shorts-like-icon[hidden],
 .shorts-like-emoji[hidden] {
   display: none !important;
@@ -102,8 +96,8 @@
 }
 
 .shorts-comments-close {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 40px;
+  min-height: 40px;
   padding: 0;
   border-radius: var(--control-radius);
   font-size: 1.25rem;

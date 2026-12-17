@@ -1105,8 +1105,8 @@
           <span class="shorts-counter" id="shorts-counter" hidden></span>
         </div>
         <div class="shorts-feed-tabs" id="shorts-feed-tabs" role="tablist" aria-label="Nguồn video ngắn">
-          <button class="shorts-feed-tab is-active" id="shorts-tab-foryou" type="button" role="tab" aria-selected="true" data-shorts-feed="all">Dành cho bạn</button>
-          <button class="shorts-feed-tab" id="shorts-tab-following" type="button" role="tab" aria-selected="false" data-shorts-feed="following">Đang theo dõi</button>
+          <button class="shorts-feed-tab is-active" id="shorts-tab-foryou" type="button" role="tab" aria-selected="true" aria-controls="shorts-stage" data-shorts-feed="all">Dành cho bạn</button>
+          <button class="shorts-feed-tab" id="shorts-tab-following" type="button" role="tab" aria-selected="false" aria-controls="shorts-stage" data-shorts-feed="following">Đang theo dõi</button>
         </div>
         <div class="shorts-toolbar-actions">
           <button class="button button-secondary shorts-close-btn" id="shorts-close" type="button" aria-label="Đóng">
@@ -1321,14 +1321,14 @@
             <button class="button button-secondary author-action-btn author-action-filter" id="author-dialog-filter" type="button" hidden><svg class="author-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 6h18M7 12h10M10 18h4"/></svg><span class="author-action-label" data-i18n="filterByAuthor">Xem bài viết của tác giả</span></button>
           </div>
         </div>
-        <div class="author-profile-tabs" id="author-profile-tabs" role="tablist" hidden>
-          <button class="author-profile-tab is-active" id="author-tab-posts" type="button" role="tab" aria-selected="true" data-tab="posts" data-i18n="profileTabPosts">Bài viết</button>
-          <button class="author-profile-tab" id="author-tab-shorts" type="button" role="tab" aria-selected="false" data-tab="shorts" data-i18n="profileTabShorts">Video ngắn</button>
+        <div class="author-profile-tabs" id="author-profile-tabs" role="tablist" aria-label="Nội dung trang cá nhân" hidden>
+          <button class="author-profile-tab is-active" id="author-tab-posts" type="button" role="tab" aria-selected="true" aria-controls="author-profile-posts" data-tab="posts" data-i18n="profileTabPosts">Bài viết</button>
+          <button class="author-profile-tab" id="author-tab-shorts" type="button" role="tab" aria-selected="false" aria-controls="author-profile-shorts" data-tab="shorts" data-i18n="profileTabShorts">Video ngắn</button>
         </div>
         <div class="author-profile-content" id="author-profile-content">
           <p class="status-message" id="author-profile-content-status" role="status"></p>
-          <div class="author-posts-list" id="author-profile-posts"></div>
-          <div class="author-shorts-grid" id="author-profile-shorts" hidden></div>
+          <div class="author-posts-list" id="author-profile-posts" role="tabpanel" aria-labelledby="author-tab-posts"></div>
+          <div class="author-shorts-grid" id="author-profile-shorts" role="tabpanel" aria-labelledby="author-tab-shorts" hidden></div>
           <button class="button button-secondary author-content-more" id="author-profile-more" type="button" data-i18n="loadMore" hidden>Tải thêm</button>
         </div>
       </div>
