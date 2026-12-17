@@ -1818,7 +1818,9 @@ for invalid requests, unauthenticated callers and missing membership.
 `GET /api/v1/rag/stats` (Bearer) returns aggregate RAG counters only:
 `{requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
 llmFailures, inputChars, meanInputChars, embeddingCalls, embeddingFailures,
-indexedMessages}`. No message text, questions or vectors are exposed.
+indexedMessages, promptInjectionBlocked, queryExpansionCalls,
+queryExpansionFailures}` plus the provider-first counters. No message text,
+questions or vectors are exposed.
 **Authorization:** This endpoint is operator telemetry restricted to administrator
 phone numbers configured in `NEXACHAT_ADMIN_PHONES`. Non-admin authenticated
 callers receive `403 FORBIDDEN` (`code: FORBIDDEN`). When `NEXACHAT_ADMIN_PHONES`

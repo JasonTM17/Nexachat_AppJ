@@ -56,6 +56,8 @@ class AdminRagStatsControllerTest {
         stats.recordIndexedMessages(7);
         stats.recordTokenUsage(42, 18);
         stats.recordPromptInjectionBlocked();
+        stats.recordQueryExpansionCall();
+        stats.recordQueryExpansionFailure();
 
         mockMvc.perform(get(STATS_PATH))
                 .andExpect(status().isOk())
@@ -75,7 +77,9 @@ class AdminRagStatsControllerTest {
                 .andExpect(jsonPath("$.promptTokens").value(42))
                 .andExpect(jsonPath("$.completionTokens").value(18))
                 .andExpect(jsonPath("$.totalTokens").value(60))
-                .andExpect(jsonPath("$.promptInjectionBlocked").value(1));
+                .andExpect(jsonPath("$.promptInjectionBlocked").value(1))
+                .andExpect(jsonPath("$.queryExpansionCalls").value(1))
+                .andExpect(jsonPath("$.queryExpansionFailures").value(1));
     }
 
     @Test
