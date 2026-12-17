@@ -2,9 +2,9 @@
 
 This directory contains the static site for `nexachat.io.vn`, deployed on Vercel: a bilingual landing page (`index.html`, `style.css`, screenshots in `assets/`), the download, privacy, terms and account-deletion pages, the invite-link page under `join/`, and the committed admin-console bundle under `admin/` (rebuilt with `admin-web/scripts/build-site-bundle.sh`; CI fails when the committed copy drifts). The marketing pages have no build step and no third-party requests; the strict CSP in `vercel.json` allows only same-origin styles, scripts and images.
 
-The landing page switches language with CSS only: `/` shows Vietnamese and `/#lang-en` shows English (`:target`). Keep both panes in sync when editing copy.
+The landing page stays light independently of the saved Social theme. Vietnamese is the default. The language selector remembers the visitor’s choice at `/`. Old `/#lang-vi` and `/#lang-en` links select a language and normalize to the same path without reloading. Query parameters and direct section links still work. With JavaScript disabled, CSS uses the language fragment. Keep both panes in sync when editing copy.
 
-The landing page gives the Android APK and NexaChat Social separate entry points in both languages. The Android link uses the existing stable download page and the Social link opens the matching language. The product previews are captures of the actual Social UI using synthetic content.
+The landing page gives the Android APK and NexaChat Social separate entry points in both languages. The Android link uses the existing stable download page and the Social link opens the matching language. The feed preview uses a Social screenshot with synthetic content. The phone illustrates a sample conversation.
 
 The public pages, Social and Web Admin share the locally hosted [Manrope](https://fonts.google.com/specimen/Manrope) heading face and [Source Sans 3](https://fonts.google.com/specimen/Source+Sans+3) body face. The Latin, Latin Extended and Vietnamese WOFF2 files and their SIL Open Font License notices live under `assets/fonts/`. The Admin build consumes the same stylesheet from source.
 

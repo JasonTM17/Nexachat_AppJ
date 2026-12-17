@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi" data-title-vi="NexaChat | Nhắn tin Android và Social trên web" data-title-en="NexaChat | Android Messaging &amp; Web Social">
+<html lang="vi" data-landing data-theme="light" data-title-vi="NexaChat | Nhắn tin Android và Social trên web" data-title-en="NexaChat | Android Messaging &amp; Web Social">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -56,7 +56,7 @@
 </head>
 <body class="home">
   <a class="skip-link" href="#main" lang="vi">Bỏ qua đến nội dung</a>
-  <a class="skip-link" href="#lang-en" lang="en">Skip to content</a>
+  <a class="skip-link" href="#main" lang="en">Skip to content</a>
 
   <header class="home-header">
     <a class="home-brand" href="/" aria-label="NexaChat">
@@ -82,20 +82,29 @@
           <div class="hero__actions">
             <a class="product-route" href="/download.html#lang-en">
               <strong>Download NexaChat</strong>
-              <span>Android APK, Desktop Electron &amp; iOS Web App</span>
+              <span>Android, desktop and iOS</span>
             </a>
             <a class="product-route" href="/social/#lang-en">
-              <strong>Open Social &amp; Messenger</strong>
-              <span>Sign in or create a NexaChat account</span>
+              <strong>Open on the web</strong>
+              <span>Feed and messages</span>
             </a>
           </div>
         </div>
         <div class="hero__visual">
           <picture class="hero__social-preview">
-            <source media="(prefers-color-scheme: dark)" srcset="/assets/social-preview-en-dark.webp">
             <img src="/assets/social-preview-en-light.webp" width="960" height="690" alt="The NexaChat Social feed with the post composer and 24-hour notes" fetchpriority="high" decoding="sync">
           </picture>
-          <div class="phone hero__phone"><img src="/assets/chat-dark.webp" width="540" height="1200" alt="A direct chat in the NexaChat Android app" fetchpriority="high" decoding="sync"></div>
+          <div class="phone hero__phone" aria-hidden="true">
+            <div class="chat-preview">
+              <div class="chat-preview__header"><b>MA</b><span>Minh Anh<small>Active now</small></span></div>
+              <time>14:00</time>
+              <span>Coffee this weekend?</span>
+              <span class="sent">Sounds good!</span>
+              <span>Saturday at 9?</span>
+              <span class="sent">See you there ☕</span>
+              <div class="chat-preview__field">Message</div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -156,20 +165,29 @@
           <div class="hero__actions">
             <a class="product-route" href="/download.html#lang-vi">
               <strong>Tải NexaChat</strong>
-              <span>Android APK, Desktop Electron &amp; iOS Web App</span>
+              <span>Android, máy tính và iOS</span>
             </a>
             <a class="product-route" href="/social/#lang-vi">
-              <strong>Mở Social &amp; Messenger</strong>
-              <span>Đăng nhập hoặc tạo tài khoản NexaChat</span>
+              <strong>Mở trên web</strong>
+              <span>Bảng tin và trò chuyện</span>
             </a>
           </div>
         </div>
         <div class="hero__visual">
           <picture class="hero__social-preview">
-            <source media="(prefers-color-scheme: dark)" srcset="/assets/social-preview-vi-dark.webp">
             <img src="/assets/social-preview-vi-light.webp" width="960" height="690" alt="Bảng tin NexaChat Social với mục viết bài và ghi chú 24 giờ" fetchpriority="high" decoding="sync">
           </picture>
-          <div class="phone hero__phone"><img src="/assets/chat-dark.webp" width="540" height="1200" alt="Cuộc trò chuyện riêng trong ứng dụng NexaChat trên Android" fetchpriority="high" decoding="sync"></div>
+          <div class="phone hero__phone" aria-hidden="true">
+            <div class="chat-preview">
+              <div class="chat-preview__header"><b>MA</b><span>Minh Anh<small>Đang hoạt động</small></span></div>
+              <time>14:00</time>
+              <span>Cuối tuần đi cà phê nhé?</span>
+              <span class="sent">Đi chứ!</span>
+              <span>9 giờ sáng thứ Bảy nha?</span>
+              <span class="sent">Hẹn gặp nhé ☕</span>
+              <div class="chat-preview__field">Nhắn tin</div>
+            </div>
+          </div>
         </div>
       </section>
 
