@@ -25,7 +25,12 @@ import java.util.UUID;
 public record SendMessageRequest(
         @NotNull UUID clientMessageId,
         @NotNull String type,
-        @Size(max = 10_000) String content,
+        // Wire ceiling only: E2EE ciphertext may be up to 41,000 characters
+        // (10,000-character plaintext after base64url/X25519/AES-GCM overhead).
+        // MessageService enforces 10,000 for plaintext and 41,000 for
+        // "E2EE_V1" content, so the larger bean-validation cap only lets the
+        // service make that per-request distinction.
+        @Size(max = 41_000) String content,
         UUID replyToId,
         List<UUID> attachmentIds,
         @Valid @Size(max = 20) List<MessageMentionRequest> mentions,
