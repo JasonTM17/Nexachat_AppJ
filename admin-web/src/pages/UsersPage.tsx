@@ -6,6 +6,7 @@ import {
   type UserSummary,
 } from '../api';
 import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
+import MessageMonitor from '../components/MessageMonitor';
 import LoginHistory from '../components/LoginHistory';
 import { useSession } from '../auth';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
@@ -492,7 +493,10 @@ export default function UsersPage() {
             )}
           </section>
           {!detailBusy && isAdmin && !selected.user.deletedAt && (
-            <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
+            <>
+              <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
+              <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
+            </>
           )}
           <section>
             <h3>{t('users.col.user')}</h3>

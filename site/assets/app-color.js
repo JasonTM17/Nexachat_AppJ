@@ -4,7 +4,7 @@
   const colors = new Set(['plum', 'indigo', 'blue', 'teal', 'green', 'amber', 'rose', 'slate']);
   const root = document.documentElement;
   function applyTheme(value) {
-    root.setAttribute('data-theme', value === 'dark' ? 'dark' : 'light');
+    root.setAttribute('data-theme', !root.hasAttribute?.('data-landing') && value === 'dark' ? 'dark' : 'light');
   }
   try {
     applyTheme(localStorage.getItem('social.theme'));

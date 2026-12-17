@@ -1563,3 +1563,5 @@ h3 { margin: 0; font-size: 1rem; }
 :root[data-theme="dark"] .avatar-tone-5 { background: #78350f; color: #fef3c7; }
 :root[data-theme="dark"] .avatar-tone-6 { background: #881337; color: #ffe4e6; }
 :root[data-theme="dark"] .avatar-tone-7 { background: #581c87; color: #f3e8ff; }
+
+.auth-privacy-notice { display: block; font-size: .875rem; line-height: 1.5; color: var(--primary); overflow-wrap: anywhere; }

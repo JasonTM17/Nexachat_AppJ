@@ -27,9 +27,8 @@ import java.util.UUID;
 
 /**
  * Alert queue and analyst workflow ({@code /api/v1/admin/alerts**}). The
- * reveal endpoint is the only place plaintext content can leave the server
- * for an operator, and it is rate-limited, reason-required and audited both
- * ways.
+ * alert reveal endpoint is separate from per-account investigations.
+ * It is rate-limited, reason-required and audited both ways.
  */
 @RestController
 @RequestMapping("/api/v1/admin/alerts")
