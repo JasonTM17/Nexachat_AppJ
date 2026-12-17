@@ -850,8 +850,7 @@ public final class ShortVideoFragment extends Fragment {
         String author = post.author().displayName();
         binding.clipAuthor.setText(author);
         binding.clipAuthor.setVisibility(author == null || author.isBlank() ? View.GONE : View.VISIBLE);
-        binding.clipCaption.setText(post.body());
-        binding.clipCaption.setVisibility(post.body() == null || post.body().isBlank() ? View.GONE : View.VISIBLE);
+        binding.clipCaption.bind(post.id(), post.body(), binding.clipDetails);
         binding.clipStatusContainer.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.VISIBLE);
         binding.clipRightRail.setVisibility(View.VISIBLE);
@@ -914,8 +913,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipDetails.scrollTo(0, 0);
         binding.clipAuthor.setText(null);
         binding.clipAuthor.setVisibility(View.GONE);
-        binding.clipCaption.setText(null);
-        binding.clipCaption.setVisibility(View.GONE);
+        binding.clipCaption.bind(null, null, binding.clipDetails);
         binding.clipActions.setVisibility(View.GONE);
         binding.clipShare.setEnabled(false);
         binding.clipOriginal.setEnabled(false);

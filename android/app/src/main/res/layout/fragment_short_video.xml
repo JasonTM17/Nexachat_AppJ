@@ -239,16 +239,23 @@
                             android:id="@+id/clipAuthor"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:maxLines="2"
+                            android:ellipsize="end"
                             android:textAppearance="?attr/textAppearanceTitleSmall"
                             android:textStyle="bold"
                             android:textColor="@color/nexa_on_media_meta" />
 
-                        <TextView
+                        <com.nexachat.feature.feed.ShortVideoCaptionView
                             android:id="@+id/clipCaption"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/space_xs"
                             android:letterSpacing="0"
+                            android:breakStrategy="simple"
+                            android:hyphenationFrequency="none"
+                            android:shadowColor="#BF000000"
+                            android:shadowRadius="4"
+                            android:shadowDy="1"
                             android:textAppearance="?attr/textAppearanceBodyMedium"
                             android:textColor="@color/nexa_short_video_muted_text" />
                     </LinearLayout>

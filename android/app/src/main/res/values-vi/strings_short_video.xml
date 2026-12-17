@@ -24,4 +24,6 @@
     <string name="short_video_keep_draft">Bản nháp chat vẫn ở đây. Bạn có thể sao chép và tự dán liên kết.</string>
     <string name="short_video_open_from_chat">Mở video ngắn trong NexaChat</string>
     <string name="short_video_discovery_hint">Video dài tối đa 90 giây có thể xuất hiện trong mục Video ngắn.</string>
+    <string name="short_video_show_more">Xem thêm</string>
+    <string name="short_video_show_less">Thu gọn</string>
 </resources>
