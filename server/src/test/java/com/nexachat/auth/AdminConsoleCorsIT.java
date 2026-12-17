@@ -6,6 +6,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.util.Map;
 
@@ -29,29 +30,46 @@ class AdminConsoleCorsIT extends SecurityITBase {
     }
 
     @Test
-    void logoutPreflightAdmitsTheAdminConsoleOrigin() throws Exception {
-        logoutPreflight(ADMIN_ORIGIN)
+    void logoutPreflightAllowsTheAdminConsoleToRevokeItsHttpOnlyCookie() throws Exception {
+        preflight("/api/v1/auth/logout", ADMIN_ORIGIN, "POST", "authorization,content-type")
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ADMIN_ORIGIN))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"));
+    }
+
+    @Test
+    void sessionPreflightsRejectUnregisteredOriginsAndUnexpectedMethods() throws Exception {
+        for (String path : new String[]{"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"}) {
+            for (String origin : new String[]{"https://evil.example.com", ADMIN_ORIGIN + ".example.com", "null"}) {
+                preflight(path, origin, "POST", "content-type")
+                        .andExpect(status().isForbidden())
+                        .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+                        .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS));
+            }
+            preflight(path, ADMIN_ORIGIN, "DELETE", "content-type")
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        }
+    }
+
+    @Test
+    void adminDataRoutesRemainBearerOnly() throws Exception {
+        preflight("/api/v1/admin/me", ADMIN_ORIGIN, "GET", "authorization")
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ADMIN_ORIGIN))
                 .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS));
     }
 
     @Test
-    void logoutPreflightRejectsAnUnregisteredOrigin() throws Exception {
-        logoutPreflight("https://evil.example.com")
-                .andExpect(status().isForbidden())
-                .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
-    }
-
-    @Test
-    void loginAndRefreshPreflightsStillAdmitTheAdminConsoleOrigin() throws Exception {
+    void loginAndRefreshPreflightsAdmitTheProtectedBrowserSessionHeaders() throws Exception {
         for (String path : new String[]{"/api/v1/auth/login", "/api/v1/auth/refresh"}) {
-            mockMvc.perform(options(path)
-                            .header(HttpHeaders.ORIGIN, ADMIN_ORIGIN)
-                            .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
-                            .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "content-type"))
+            String custom = path.endsWith("/login") ? "x-nexachat-admin-session" : "idempotency-key";
+            preflight(path, ADMIN_ORIGIN, "POST", "content-type," + custom)
                     .andExpect(status().isOk())
-                    .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ADMIN_ORIGIN));
+                    .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ADMIN_ORIGIN))
+                    .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
+                    .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS,
+                            org.hamcrest.Matchers.containsString(custom)));
         }
     }
 
@@ -65,6 +83,7 @@ class AdminConsoleCorsIT extends SecurityITBase {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("refreshToken", user.refreshToken()))))
                 .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ADMIN_ORIGIN));
 
         mockMvc.perform(post("/api/v1/auth/refresh")
@@ -73,10 +92,10 @@ class AdminConsoleCorsIT extends SecurityITBase {
                 .andExpect(status().isUnauthorized());
     }
 
-    private org.springframework.test.web.servlet.ResultActions logoutPreflight(String origin) throws Exception {
-        return mockMvc.perform(options("/api/v1/auth/logout")
+    private ResultActions preflight(String path, String origin, String method, String headers) throws Exception {
+        return mockMvc.perform(options(path)
                 .header(HttpHeaders.ORIGIN, origin)
-                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
-                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type"));
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, method)
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, headers));
     }
 }
