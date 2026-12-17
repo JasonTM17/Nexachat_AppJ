@@ -45,8 +45,9 @@ answers pending the receipt handling described below.
    (`lambda = 0.72`) reusing the summary engine's `Mmr`.
 4. **Context.** Neighbour expansion (±2 messages) and reply-parent recovery,
    then short consecutive same-sender messages within two minutes are merged
-   up to 400 characters. The context is capped at 3,000 characters by default
-   (today's summary path can send up to 24,000).
+   up to 400 characters. The context is capped at 3,000 characters by default;
+   broad aggregation questions may use up to 12,000 characters (today's
+   summary path can send up to 24,000).
 5. **Answer.** Every citation must map to a message in the retrieved context;
    unknown indexes are dropped and an answer without a valid citation is
    rejected. The answer language follows the question.
@@ -189,8 +190,12 @@ in-conversation keywords (capped at 400 output tokens / 8 s, behind the shared
 outbound bulkhead and daily token budget). Only the current question is sent
 for expansion, excluding terms from earlier turns. Generated terms are trimmed
 first to preserve the original question. A second retrieval pass uses local
-embeddings only. Reported token usage counts even for malformed expansions. The expansion never enters the answer
-prompt, is skipped without consent or when the deadline is short, and any
+embeddings only, with the lexical term limit raised from 8 to 16 so later
+keywords reach the SQL candidate shortlist. Expansion is skipped for broad
+aggregation (which uses the larger context budget) and for receipt-verified
+follow-up rewrites, where the deterministic rewriter already adds prior-turn
+terms and expanding the bare follow-up added noisy generic keywords.
+Reported token usage counts even for malformed expansions. The expansion never enters the answer prompt, is skipped without consent or when the deadline is short, and any
 provider/parse failure silently falls back to the ordinary retrieval path.
 Accepted and failed expansions are counted as `queryExpansionCalls` /
 `queryExpansionFailures` in the RAG stats snapshot.
@@ -323,8 +328,8 @@ out of shared answer caches and inherit earlier expirations. The legacy
 | Semantic cache | Aggregation requests without prior turns, cached LLM result, cosine ≥ 0.92, same model, cited messages unchanged |
 | Answerability gate | lookup-like questions require raw lexical or vector evidence, then fused score < 0.18 → `NOT_FOUND` |
 | Extractive gate | lookup-like question and fused score ≥ 0.62 |
-| Context budget | 3,000 characters |
-| Query expansion | Only long conversations (recent text over the context budget) or same-language prefilter misses; one consent-gated LLM call, 8 s / 400 output-token cap |
+| Context budget | 3,000 characters (broad aggregation: up to 12,000 characters) |
+| Query expansion | Only long conversations (recent text over the context budget) or same-language prefilter misses, not broad aggregation or rewritten follow-ups; one consent-gated LLM call, 8 s / 400 output-token cap, term limit 8→16 |
 | Lazy indexing per request | 500 candidate messages; at most 32 new external vectors per ask |
 | Background backfill | 200 messages/minute (1,800,000 ms tick on `render` profile) |
 | Ask rate limit | 20/minute, 200/day per user |
@@ -368,6 +373,7 @@ same question cache as a primary call; a cache hit never calls either provider.
 |---|---|---|
 | `nexachat.rag.enabled` | `NEXACHAT_RAG_ENABLED` | `true` |
 | `nexachat.rag.query-expansion-enabled` | `NEXACHAT_RAG_QUERY_EXPANSION_ENABLED` | `true` |
+| `nexachat.rag.retrieval.broad-max-context-chars` | `NEXACHAT_RAG_BROAD_MAX_CONTEXT_CHARS` | `12000` |
 | `nexachat.rag.embedding.provider` | `NEXACHAT_RAG_EMBEDDING_PROVIDER` | `lexical` |
 | `nexachat.rag.embedding.mode` | `NEXACHAT_RAG_EMBEDDING_MODE` | `openai-compatible` |
 | `nexachat.rag.embedding.base-url` | `NEXACHAT_RAG_EMBEDDING_BASE_URL` | — |

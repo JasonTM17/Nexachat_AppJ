@@ -14,6 +14,9 @@ All notable changes to NexaChat are documented here. The format follows
 - Ask AI adds retrieval-only LLM query expansion for long conversations and
   same-language prefilter misses, recovering distant facts asked in another
   language or with different words while keeping the original question.
+- Ask AI gives broad recap/summary questions a larger context budget, skips
+  expansion for receipt-verified follow-up rewrites, and searches expanded
+  queries with a widened lexical term limit.
 
 ## [1.2.81] - 2026-12-17
 

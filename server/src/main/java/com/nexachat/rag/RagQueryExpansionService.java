@@ -8,6 +8,8 @@ import com.nexachat.summary.llm.AiTokenBudgetTracker;
 import com.nexachat.summary.llm.LlmBulkhead;
 import com.nexachat.summary.llm.LlmClient;
 import com.nexachat.summary.llm.Redactor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
@@ -32,6 +34,7 @@ import java.util.function.BooleanSupplier;
 @Profile("!test")
 public class RagQueryExpansionService implements RagQueryExpansion {
 
+    private static final Logger logger = LoggerFactory.getLogger(RagQueryExpansionService.class);
     private static final int MAX_OUTPUT_TOKENS = 400;
     private static final int MAX_EXPANSION_TIMEOUT_MS = 8_000;
     private static final long MIN_REMAINING_MS = 5_000L;
@@ -167,12 +170,16 @@ public class RagQueryExpansionService implements RagQueryExpansion {
             }
             Optional<Expansion> expansion = parse(result.content());
             if (expansion.isEmpty()) {
+                logger.info("rag_query_expansion outcome=failed");
                 stats.recordQueryExpansionFailure();
                 return Optional.empty();
             }
             stats.recordQueryExpansionCall();
+            logger.info("rag_query_expansion outcome=used target={} keywords={}",
+                    targetName, expansion.get().keywords().size());
             return expansion;
         } catch (Exception failure) {
+            logger.info("rag_query_expansion outcome=failed");
             stats.recordQueryExpansionFailure();
             return Optional.empty();
         } finally {

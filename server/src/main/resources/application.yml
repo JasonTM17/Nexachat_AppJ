@@ -448,6 +448,7 @@ nexachat:
     rate-limit-per-day: ${NEXACHAT_TRANSLATE_RATE_LIMIT_PER_DAY:300}
   rag:
     enabled: ${NEXACHAT_RAG_ENABLED:true}
+    query-expansion-enabled: ${NEXACHAT_RAG_QUERY_EXPANSION_ENABLED:true}
     embedding:
       provider: ${NEXACHAT_RAG_EMBEDDING_PROVIDER:lexical}
       mode: ${NEXACHAT_RAG_EMBEDDING_MODE:openai-compatible}
@@ -464,6 +465,7 @@ nexachat:
       vector-candidate-limit: ${NEXACHAT_RAG_VECTOR_CANDIDATE_LIMIT:200}
       neighbor-radius: ${NEXACHAT_RAG_NEIGHBOR_RADIUS:2}
       max-context-chars: ${NEXACHAT_RAG_MAX_CONTEXT_CHARS:3000}
+      broad-max-context-chars: ${NEXACHAT_RAG_BROAD_MAX_CONTEXT_CHARS:12000}
       mmr-limit: ${NEXACHAT_RAG_MMR_LIMIT:12}
       mmr-lambda: ${NEXACHAT_RAG_MMR_LAMBDA:0.72}
       rrf-k: ${NEXACHAT_RAG_RRF_K:60}
