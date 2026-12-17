@@ -87,7 +87,8 @@ class E2eeFlowIT {
     @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
-    private record TestUser(UUID id, String displayName, String accessToken) {
+    private record TestUser(UUID id, String displayName, String accessToken,
+            String refreshToken) {
     }
 
     private TestUser alice;
@@ -119,7 +120,8 @@ class E2eeFlowIT {
         String phone = ItPhoneRanges.nextPhone(E2eeFlowIT.class);
         AuthResponse response = authService.register(
                 new RegisterRequest(phone, "secret123", displayName), null);
-        return new TestUser(response.user().id(), displayName, response.accessToken());
+        return new TestUser(response.user().id(), displayName, response.accessToken(),
+                response.refreshToken());
     }
 
     private ResultActions putDevice(TestUser user, UUID deviceId, String publicKey) throws Exception {
@@ -244,6 +246,52 @@ class E2eeFlowIT {
                 Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[16]))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void passwordChangeKeepsCallerDeviceAndRevokesEveryOtherE2eeDevice() throws Exception {
+        TestUser user = registerUser("pw-change-keep");
+        UUID keep = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        putDevice(user, keep, publicKey(41)).andExpect(status().isOk());
+        putDevice(user, other, publicKey(42)).andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/v1/auth/password")
+                        .header("Authorization", "Bearer " + user.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "oldPassword", "secret123",
+                                "newPassword", "newpass1234",
+                                "refreshToken", user.refreshToken(),
+                                "e2eeDeviceId", keep.toString()))))
+                .andExpect(status().isNoContent());
+
+        assertThat(revokedAt(keep)).isNull();
+        assertThat(revokedAt(other)).isNotNull();
+    }
+
+    @Test
+    void passwordChangeWithoutCallerDeviceIdRevokesAllE2eeDevices() throws Exception {
+        TestUser user = registerUser("pw-change-all");
+        UUID device = UUID.randomUUID();
+        putDevice(user, device, publicKey(43)).andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/v1/auth/password")
+                        .header("Authorization", "Bearer " + user.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "oldPassword", "secret123",
+                                "newPassword", "newpass1234",
+                                "refreshToken", user.refreshToken()))))
+                .andExpect(status().isNoContent());
+
+        assertThat(revokedAt(device)).isNotNull();
+    }
+
+    private java.sql.Timestamp revokedAt(UUID deviceId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT revoked_at FROM e2ee_devices WHERE id = ?",
+                java.sql.Timestamp.class, deviceId);
     }
 
     // ---------- conversation toggle ----------

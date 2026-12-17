@@ -121,6 +121,17 @@ public class E2eeDeviceService {
         deviceRepository.revokeAllForUser(userId, Instant.now(clock));
     }
 
+    /**
+     * Password change keeps the caller's installation alive and revokes every
+     * other active device key of the account. A missing/invalid caller id is
+     * handled by the caller as "revoke everything" (fail closed): the old
+     * session is gone and cannot prove which installation is current.
+     */
+    @Transactional
+    public void revokeAllForUserExcept(UUID userId, UUID keepDeviceId) {
+        deviceRepository.revokeAllForUserExcept(userId, keepDeviceId, Instant.now(clock));
+    }
+
     /** Active devices of every listed member, in user/registration order. */
     @Transactional(readOnly = true)
     public List<E2eeDeviceView> activeDevicesForMembers(Collection<UUID> memberUserIds) {

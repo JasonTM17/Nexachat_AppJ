@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,7 +22,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -42,8 +46,9 @@ class E2eeDeviceServiceTest {
     @BeforeEach
     void setUp() {
         RateLimitService rateLimitService = mock(RateLimitService.class);
-        when(rateLimitService.tryConsume(anyString(), org.mockito.ArgumentMatchers.anyLong(),
-                org.mockito.ArgumentMatchers.any()))
+        org.mockito.Mockito.lenient().when(rateLimitService.tryConsume(anyString(),
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new RateLimitService.Consumption(true, 0));
         service = new E2eeDeviceService(deviceRepository, userRepository,
                 rateLimitService, Clock.systemUTC());
@@ -69,5 +74,16 @@ class E2eeDeviceServiceTest {
         ApiException ex = catchThrowableOfType(
                 () -> service.register(userId, deviceId, publicKey), ApiException.class);
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.E2EE_DEVICE_CONFLICT);
+    }
+
+    @Test
+    void passwordChangeRevocationKeepsOnlyTheNamedDevice() {
+        UUID keepDevice = UUID.randomUUID();
+
+        service.revokeAllForUserExcept(userId, keepDevice);
+
+        verify(deviceRepository).revokeAllForUserExcept(
+                eq(userId), eq(keepDevice), any(Instant.class));
+        verify(deviceRepository, never()).revokeAllForUser(any(), any());
     }
 }

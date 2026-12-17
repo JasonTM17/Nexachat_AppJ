@@ -73,8 +73,11 @@ encrypted. Device registration stays available. On Android, the compiled
 - `PUT /api/v1/e2ee/devices/{deviceId}` — idempotent registration of a
   base64url 32-byte public key; 409 `E2EE_DEVICE_CONFLICT` on id/owner/key
   mismatch or reuse of a revoked id; 409 `E2EE_DEVICE_LIMIT` beyond 10 active
-  devices; rate limited. `DELETE` revokes (own device only, idempotent).
-  Logout-all and account deletion revoke every device of the user.
+devices; rate limited. `DELETE` revokes (own device only, idempotent).
+Logout-all, password reset and account deletion revoke every device of the
+user. Password change keeps only the installation identified by the optional
+`e2eeDeviceId` (every other active device key is revoked) and revokes every
+device when that id is absent; the Android client sends its current device id.
 - `GET|PUT /api/v1/conversations/{id}/e2ee` — DIRECT only. GET returns
   `{enabled, devices, experimentalV1ActivationAllowed}` (active devices of
   all members, plus the server rollout capability). PUT toggles; enabling
