@@ -45,7 +45,12 @@ class FeedStore {
     }
 
     /** One author profile visible to the caller. */
-    record AuthorProfileRow(UUID userId, String displayName, String avatarUrl, String bio, long postCount) {
+    record AuthorProfileRow(UUID userId, String displayName, String avatarUrl, String bio, long postCount,
+                            long followerCount, long followingCount, boolean following,
+                            boolean followedBy, String friendshipStatus) {
+        AuthorProfileRow(UUID userId, String displayName, String avatarUrl, String bio, long postCount) {
+            this(userId, displayName, avatarUrl, bio, postCount, 0L, 0L, false, false, "NONE");
+        }
     }
 
     /** One uploaded feed image. */
@@ -130,16 +135,27 @@ class FeedStore {
 
     List<PostRow> listPosts(UUID viewerId, UUID authorId, String likePattern,
                             FeedCursor.Position cursor, int limit) {
-        return listPosts(viewerId, authorId, likePattern, cursor, limit, false);
+        return listPosts(viewerId, authorId, likePattern, cursor, limit, false, false);
+    }
+
+    List<PostRow> listPosts(UUID viewerId, UUID authorId, String likePattern,
+                            FeedCursor.Position cursor, int limit, boolean followingOnly) {
+        return listPosts(viewerId, authorId, likePattern, cursor, limit, false, followingOnly);
     }
 
     List<PostRow> listShortVideos(UUID viewerId, UUID authorId, String likePattern,
                                   FeedCursor.Position cursor, int limit) {
-        return listPosts(viewerId, authorId, likePattern, cursor, limit, true);
+        return listPosts(viewerId, authorId, likePattern, cursor, limit, true, false);
+    }
+
+    List<PostRow> listShortVideos(UUID viewerId, UUID authorId, String likePattern,
+                                  FeedCursor.Position cursor, int limit, boolean followingOnly) {
+        return listPosts(viewerId, authorId, likePattern, cursor, limit, true, followingOnly);
     }
 
     private List<PostRow> listPosts(UUID viewerId, UUID authorId, String likePattern,
-                                    FeedCursor.Position cursor, int limit, boolean shortVideosOnly) {
+                                    FeedCursor.Position cursor, int limit,
+                                    boolean shortVideosOnly, boolean followingOnly) {
         StringBuilder sql = new StringBuilder(POST_COLUMNS).append(POST_VISIBLE);
         MapSqlParameterSource params = new MapSqlParameterSource("viewer", viewerId)
                 .addValue("limit", limit);
@@ -147,6 +163,14 @@ class FeedStore {
             sql.append("  AND i.mime_type = :videoType AND i.video_duration_ms <= :maxDuration\n");
             params.addValue("videoType", FeedImageService.VIDEO_MIME)
                     .addValue("maxDuration", FeedImageService.MAX_SHORT_VIDEO_DURATION_MS);
+        }
+        if (followingOnly) {
+            sql.append("""
+                      AND EXISTS (
+                            SELECT 1 FROM user_follows f
+                            WHERE f.follower_id = :viewer AND f.followee_id = p.author_id
+                      )
+                    """);
         }
         if (authorId != null) {
             sql.append("  AND p.author_id = :authorId\n");
@@ -288,7 +312,54 @@ class FeedStore {
                                   AND p.deleted_at IS NULL
                                   AND p.hidden_at IS NULL
                         """ + SHORT_VIDEO_VISIBLE + """
-                               ) AS post_count
+                               ) AS post_count,
+                               (SELECT count(*) FROM user_follows uf
+                                JOIN users fu ON fu.id = uf.follower_id
+                                WHERE uf.followee_id = u.id
+                                  AND fu.deleted_at IS NULL
+                                  AND fu.suspended_at IS NULL
+                                  AND NOT EXISTS (
+                                        SELECT 1 FROM user_blocks fb
+                                        WHERE (fb.blocker_id = :viewer AND fb.blocked_id = fu.id)
+                                           OR (fb.blocker_id = fu.id AND fb.blocked_id = :viewer))
+                               ) AS follower_count,
+                               (SELECT count(*) FROM user_follows uf
+                                JOIN users fu ON fu.id = uf.followee_id
+                                WHERE uf.follower_id = u.id
+                                  AND fu.deleted_at IS NULL
+                                  AND fu.suspended_at IS NULL
+                                  AND NOT EXISTS (
+                                        SELECT 1 FROM user_blocks fb
+                                        WHERE (fb.blocker_id = :viewer AND fb.blocked_id = fu.id)
+                                           OR (fb.blocker_id = fu.id AND fb.blocked_id = :viewer))
+                               ) AS following_count,
+                               EXISTS (
+                                    SELECT 1 FROM user_follows vf
+                                    WHERE vf.follower_id = :viewer AND vf.followee_id = u.id
+                               ) AS is_following,
+                               EXISTS (
+                                    SELECT 1 FROM user_follows vf
+                                    WHERE vf.follower_id = u.id AND vf.followee_id = :viewer
+                               ) AS is_followed_by,
+                               CASE
+                                    WHEN u.id = :viewer THEN 'SELF'
+                                    WHEN EXISTS (
+                                        SELECT 1 FROM contacts mine
+                                        JOIN contacts theirs
+                                          ON theirs.owner_id = mine.contact_user_id
+                                         AND theirs.contact_user_id = mine.owner_id
+                                        WHERE mine.owner_id = :viewer AND mine.contact_user_id = u.id
+                                    ) THEN 'FRIENDS'
+                                    WHEN EXISTS (
+                                        SELECT 1 FROM friend_requests r
+                                        WHERE r.sender_id = :viewer AND r.recipient_id = u.id AND r.closed_at IS NULL
+                                    ) THEN 'OUTGOING_PENDING'
+                                    WHEN EXISTS (
+                                        SELECT 1 FROM friend_requests r
+                                        WHERE r.sender_id = u.id AND r.recipient_id = :viewer AND r.closed_at IS NULL
+                                    ) THEN 'INCOMING_PENDING'
+                                    ELSE 'NONE'
+                               END AS friendship_status
                         FROM users u
                         WHERE u.id = :authorId
                           AND u.deleted_at IS NULL
@@ -304,7 +375,12 @@ class FeedStore {
                         rs.getString("display_name"),
                         rs.getString("avatar_url"),
                         rs.getString("bio"),
-                        rs.getLong("post_count")))));
+                        rs.getLong("post_count"),
+                        rs.getLong("follower_count"),
+                        rs.getLong("following_count"),
+                        rs.getBoolean("is_following"),
+                        rs.getBoolean("is_followed_by"),
+                        rs.getString("friendship_status")))));
     }
 
     // ---------------------------------------------------------------- comments

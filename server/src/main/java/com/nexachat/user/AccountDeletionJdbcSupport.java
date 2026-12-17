@@ -276,6 +276,7 @@ class AccountDeletionJdbcSupport {
         jdbcTemplate.update("DELETE FROM translate_request_limits WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM friend_requests WHERE sender_id = ? OR recipient_id = ?", userId, userId);
         jdbcTemplate.update("DELETE FROM hidden_friend_suggestions WHERE viewer_id = ? OR peer_id = ?", userId, userId);
+        jdbcTemplate.update("DELETE FROM user_follows WHERE follower_id = ? OR followee_id = ?", userId, userId);
         jdbcTemplate.update("DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?", userId, userId);
         // Social activity pushes and admin notices are the account's own data;
         // presigned-upload reservations are queried and deleted inside the

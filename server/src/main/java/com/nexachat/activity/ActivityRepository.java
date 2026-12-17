@@ -101,6 +101,14 @@ public class ActivityRepository {
                 new MapSqlParameterSource("recipientId", recipientId).addValue("senderId", senderId));
     }
 
+    public void removeUserFollow(UUID recipientId, UUID actorId) {
+        named().update("""
+                        DELETE FROM activity_notifications
+                        WHERE recipient_id = :recipientId AND actor_id = :actorId AND kind = 'USER_FOLLOWED'
+                        """,
+                new MapSqlParameterSource("recipientId", recipientId).addValue("actorId", actorId));
+    }
+
     public int markAllRead(UUID recipientId, Instant now) {
         return named().update("""
                         UPDATE activity_notifications

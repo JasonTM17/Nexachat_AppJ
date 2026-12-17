@@ -85,7 +85,8 @@ export function bindReactionTray({ quickLike, ...options }) {
   quickLike.addEventListener('click', () => {
     if (quickLike.disabled || (options.enabled && !options.enabled())) return;
     quick.close();
-    options.choose('👍');
+    const mine = options.reactions?.().find((r) => r && r.mine);
+    options.choose(mine?.emoji || '👍');
   });
   return {
     close() { main.close(); quick.close(); },

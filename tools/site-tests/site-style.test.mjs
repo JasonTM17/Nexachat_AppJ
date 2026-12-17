@@ -62,7 +62,8 @@ test('Shorts keep the split viewer out of compact landscape and let long caption
 test('Shorts overlay the portrait toolbar only when there is room at the current text size', () => {
   const viewport = SOCIAL_CSS.indexOf('@container shorts-viewport (min-width: 22rem) and (min-height: 42rem)');
   assert.ok(viewport >= 0, 'the overlay must use a container query with text-relative limits');
-  const portrait = SOCIAL_CSS.slice(viewport, SOCIAL_CSS.indexOf(':root[data-theme="dark"]', viewport));
+  const nextSheet = SOCIAL_CSS.indexOf('/* ---------- Feed Cards & Posts ---------- */', viewport);
+  const portrait = nextSheet >= 0 ? SOCIAL_CSS.slice(viewport, nextSheet) : SOCIAL_CSS.slice(viewport);
   assert.match(portrait, /grid-template-areas:\s*"stage" "meta" "actions";/);
   assert.match(portrait, /\.shorts-toolbar\s*\{[^}]*grid-area:\s*stage;/);
   assert.match(SOCIAL_CSS, /--viewer-safe-bottom:\s*env\(safe-area-inset-bottom, 0px\)/);
@@ -212,4 +213,26 @@ test('Stitch UI/UX polish invariants: closed disclosure hiding, desktop shorts s
   assert.match(SOCIAL_CSS, /\.shorts-actions #shorts-share:not\(:disabled\)\s+\.shorts-rail-circle\s*\{/);
   assert.match(SOCIAL_CSS, /\.chat-sync-pill\[data-sync-state="fallback"\]\s*\{[^}]*background:\s*var\(--surface-container\);[^}]*color:\s*var\(--muted\);/);
   assert.match(SOCIAL_CSS, /\.gi-block\s*,\s*\.group-info\s*:is\(\.gi-round,\s*\.gi-tile,\s*\.gi-desc,\s*\.gi-btn,\s*button\.gi-person\)\s*\{[^}]*border:\s*1px solid color-mix/);
+});
+
+test('Shorts caption collapses to 2 lines universally without text selection, and TikTok controls exist in HTML', () => {
+  assert.match(SOCIAL_CSS, /\.shorts-caption\s*\{[^}]*user-select:\s*none;/);
+  assert.match(SOCIAL_CSS, /\.shorts-details\[data-expanded="false"\]\s+\.shorts-caption\s*\{[^}]*-webkit-line-clamp:\s*2;/);
+  assert.match(SOCIAL_CSS, /\.shorts-burst\s*\{/);
+  assert.match(SOCIAL_CSS, /\.shorts-feed-tabs\s+\.shorts-feed-tab\s*\{[^}]*min-height:\s*32px;/);
+  assert.match(SOCIAL_CSS, /\.shorts-author-row\s+\.shorts-follow-btn\s*\{[^}]*min-height:\s*30px;/);
+  assert.match(SOCIAL_CSS, /@container shorts-viewport[\s\S]*\.shorts-toolbar\s*\{[^}]*align-self:\s*start;/);
+  const socialHtml = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+  for (const id of [
+    'shorts-feed-tabs',
+    'shorts-tab-foryou',
+    'shorts-tab-following',
+    'shorts-author-button',
+    'shorts-follow',
+    'shorts-caption-toggle',
+    'shorts-like',
+    'shorts-burst',
+  ]) {
+    assert.ok(socialHtml.includes(`id="${id}"`), `Expected #${id} in social/index.html`);
+  }
 });

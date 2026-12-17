@@ -463,6 +463,26 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request(`/chat/friends/${safeSegment(userId, 'userId')}/${action}`, { method: 'POST' });
   }
 
+  async function followAuthor(authorId) {
+    return request(`/authors/${safeSegment(authorId, 'authorId')}/follow`, { method: 'PUT' });
+  }
+
+  async function unfollowAuthor(authorId) {
+    return request(`/authors/${safeSegment(authorId, 'authorId')}/follow`, { method: 'DELETE' });
+  }
+
+  async function listAuthorFollowers(authorId, cursor = null, limit = 30) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    return request(`/authors/${safeSegment(authorId, 'authorId')}/followers?${params.toString()}`, { method: 'GET' });
+  }
+
+  async function listAuthorFollowing(authorId, cursor = null, limit = 30) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', cursor);
+    return request(`/authors/${safeSegment(authorId, 'authorId')}/following?${params.toString()}`, { method: 'GET' });
+  }
+
   async function openDirectConversation(peerUserId) {
     return request('/chat/conversations/direct', {
       method: 'POST',
@@ -945,6 +965,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     getFriendOverview,
     getActiveFriends,
     changeFriendship,
+    followAuthor,
+    unfollowAuthor,
+    listAuthorFollowers,
+    listAuthorFollowing,
     listConversationPins,
     pinConversationMessage,
     unpinConversationMessage,

@@ -8,6 +8,19 @@ public record AuthorProfileResponse(
         String displayName,
         String avatarUrl,
         String bio,
-        long postCount
+        long postCount,
+        long followerCount,
+        long followingCount,
+        boolean following,
+        boolean followedBy,
+        String friendshipStatus
 ) {
+    public AuthorProfileResponse(
+            UUID userId,
+            String displayName,
+            String avatarUrl,
+            String bio,
+            long postCount) {
+        this(userId, displayName, avatarUrl, bio, postCount, 0L, 0L, false, false, "NONE");
+    }
 }

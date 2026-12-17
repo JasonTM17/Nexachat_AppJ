@@ -10,16 +10,20 @@ const swipeDistance = 55;
 const labels = {
   vi: {
     title: 'Video ngắn', close: 'Đóng', next: 'Video tiếp theo', previous: 'Video trước', retry: 'Thử lại',
+    forYou: 'Dành cho bạn', followingTab: 'Đang theo dõi', feedTabs: 'Nguồn video ngắn',
     swipeBoth: 'Vuốt lên hoặc xuống để đổi video.',
     swipeNext: 'Vuốt lên để xem video tiếp theo.',
     swipePrevious: 'Vuốt xuống để xem video trước.',
     share: 'Chia sẻ', original: 'Bài đăng gốc', loading: 'Đang tải video…', empty: 'Chưa có video ngắn.',
+    emptyFollowing: 'Chưa có video ngắn từ người bạn đang theo dõi.',
     unavailable: 'Video này không còn khả dụng.', failed: 'Chưa phát được video.',
     pageFailed: 'Chưa tải được danh sách video.',
     checkFailed: 'Chưa kiểm tra được video này.', end: 'Bạn đã xem đến cuối danh sách.',
     copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn', details: 'Thông tin video',
     muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', more: 'Xem thêm', less: 'Thu gọn',
     like: 'Thích', liked: 'Đã thích',
+    follow: 'Theo dõi', following: 'Đang theo dõi',
+    viewProfile: 'Xem trang cá nhân của {name}',
     playAction: 'Phát video', pauseAction: 'Tạm dừng', seek: 'Tua video',
     openComments: 'Mở bình luận', closeComments: 'Đóng bình luận',
     commentsHeading: 'Bình luận', commentsLoading: 'Đang tải bình luận…',
@@ -27,19 +31,24 @@ const labels = {
     commentsFailed: 'Chưa tải được bình luận.', commentsLoadMore: 'Tải thêm',
     commentPlaceholder: 'Viết bình luận…', commentSend: 'Gửi', commentSending: 'Đang gửi…',
     commentSendFailed: 'Không gửi được bình luận.',
+    deleteComment: 'Xóa', commentDeleteFailed: 'Không xóa được bình luận.',
   },
   en: {
     title: 'Short videos', close: 'Close', next: 'Next video', previous: 'Previous video', retry: 'Try again',
+    forYou: 'For you', followingTab: 'Following', feedTabs: 'Short video feed',
     swipeBoth: 'Swipe up or down to change videos.',
     swipeNext: 'Swipe up for the next video.',
     swipePrevious: 'Swipe down for the previous video.',
     share: 'Share', original: 'Original post', loading: 'Loading video…', empty: 'No short videos yet.',
+    emptyFollowing: 'No short videos from people you follow yet.',
     unavailable: 'This video is no longer available.', failed: 'Could not play this video.',
     pageFailed: 'Could not load the video list.',
     checkFailed: 'Could not check this video.', end: 'You have reached the end of the list.',
     copied: 'Link copied.', link: 'Video link', playback: 'Short-video player', details: 'Video details',
     muteAction: 'Mute audio', unmuteAction: 'Unmute audio', more: 'Show more', less: 'Show less',
     like: 'Like', liked: 'Liked',
+    follow: 'Follow', following: 'Following',
+    viewProfile: 'View profile for {name}',
     playAction: 'Play video', pauseAction: 'Pause video', seek: 'Seek video',
     openComments: 'Open comments', closeComments: 'Close comments',
     commentsHeading: 'Comments', commentsLoading: 'Loading comments…',
@@ -47,6 +56,7 @@ const labels = {
     commentsFailed: 'Could not load comments.', commentsLoadMore: 'Load more',
     commentPlaceholder: 'Write a comment…', commentSend: 'Send', commentSending: 'Sending…',
     commentSendFailed: 'Could not send the comment.',
+    deleteComment: 'Delete', commentDeleteFailed: 'Could not delete the comment.',
   },
 };
 
@@ -86,19 +96,26 @@ export function shortVideo(post) {
     && media ? { id: post.id.toLowerCase(), media, name: post.author?.displayName || '', caption: post.body || '' } : null;
 }
 
-export function initShortVideos({ document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged, onCommentsChanged, reactionWrites = new Map() }) {
+export function initShortVideos({
+  document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged, onCommentsChanged,
+  openAuthorProfile, createAvatarNode, viewerId, getAuthorFollowState, onFollowChanged,
+  reactionWrites = new Map(),
+}) {
   const byId = (id) => document.getElementById(id);
   const entry = byId('shorts-button');
   const navEntry = byId('nav-tab-shorts');
   const dialog = byId('shorts-dialog');
-  if (!entry || !dialog) return { setEnabled() {}, setLanguage() {}, clear() {} };
+  if (!entry || !dialog) return { setEnabled() {}, setLanguage() {}, clear() {}, openPost() {}, syncAuthorFollow() {} };
   const player = byId('shorts-player');
   const clearBackdrop = addVideoBackdrop(player);
   const stage = byId('shorts-stage');
   const previous = byId('shorts-previous');
   const next = byId('shorts-next');
   const summary = byId('shorts-reactions');
+  const burstNode = byId('shorts-burst');
   const likeButton = byId('shorts-like');
+  const likeIcon = byId('shorts-like-icon');
+  const likeEmoji = byId('shorts-like-emoji');
   const commentsButton = byId('shorts-comments');
   const commentsDrawer = byId('shorts-comments-drawer');
   const commentsClose = byId('shorts-comments-close');
@@ -117,8 +134,13 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const retry = byId('shorts-retry');
   const link = byId('shorts-link');
   const details = byId('shorts-details');
+  const authorButton = byId('shorts-author-button');
   const avatar = byId('shorts-avatar');
+  const followButton = byId('shorts-follow');
   const counter = byId('shorts-counter');
+  const feedTabs = byId('shorts-feed-tabs');
+  const tabForYou = byId('shorts-tab-foryou');
+  const tabFollowing = byId('shorts-tab-following');
   const playIndicator = byId('shorts-play-indicator');
   const loadingRing = byId('shorts-loading-ring');
   const progressBar = byId('shorts-progress-bar');
@@ -136,12 +158,18 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   let deepLinkAnchor = null;
   let alignedBuffer = [];
   let userMuted = true;
+  let feedMode = 'all';
   let pending = null;
   let queuedDirection = 0;
   let objectUrl = null;
   let clipIds = [];
   const mediaHints = new Map();
+  const followStates = new Map();
+  const followInFlight = new Set();
+  const followFetchInFlight = new Set();
+  let sessionGen = 0;
   let visibleClip = null;
+  let visibleAuthor = null;
   let visibleReactions = [];
   let visibleCommentCount = 0;
   let clipGeneration = 0;
@@ -160,8 +188,64 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   let message = '';
   let latestShareAttempt = null;
   let touchStart = null;
+  let lastTapAt = 0;
+  let burstTimer = null;
 
   let captionExpanded = false;
+
+  function renderAvatarInto(container, authorObj, sizeClass = '') {
+    if (!container) return;
+    const name = authorObj?.displayName || '';
+    if (typeof createAvatarNode === 'function' && typeof container.replaceChildren === 'function') {
+      if (container.dataset && container.dataset.renderedName === name && container.dataset.renderedUrl === (authorObj?.avatarUrl || '')) {
+        return;
+      }
+      container.replaceChildren(createAvatarNode(authorObj || { displayName: name }, sizeClass));
+      if (container.dataset) {
+        container.dataset.renderedName = name;
+        container.dataset.renderedUrl = authorObj?.avatarUrl || '';
+      }
+      return;
+    }
+    container.textContent = authorInitial(name);
+  }
+
+  function triggerHeartBurst() {
+    if (!burstNode) return;
+    if (burstTimer) window.clearTimeout?.(burstTimer);
+    burstNode.hidden = true;
+    void burstNode.offsetWidth;
+    burstNode.hidden = false;
+    burstTimer = window.setTimeout?.(() => {
+      burstNode.hidden = true;
+      burstTimer = null;
+    }, 640);
+  }
+
+  function canToggleFollow() {
+    const me = typeof viewerId === 'function' ? viewerId() : null;
+    return Boolean(active && visibleClip && visibleAuthor?.id && me && visibleAuthor.id !== me);
+  }
+
+  function ensureAuthorFollowHydrated(authorId) {
+    const me = typeof viewerId === 'function' ? viewerId() : null;
+    if (!authorId || !me || authorId === me || typeof getAuthorFollowState !== 'function') return;
+    if (followStates.has(authorId) || followFetchInFlight.has(authorId)) return;
+    const gen = sessionGen;
+    followFetchInFlight.add(authorId);
+    void Promise.resolve(getAuthorFollowState(authorId))
+      .then((following) => {
+        if (gen !== sessionGen || !enabled) return;
+        if (typeof following === 'boolean' && !followStates.has(authorId)) {
+          followStates.set(authorId, following);
+          if (active && visibleAuthor?.id === authorId) render();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (gen === sessionGen) followFetchInFlight.delete(authorId);
+      });
+  }
 
   function syncPlaybackUi() {
     const hasMedia = Boolean(visibleClip && objectUrl && !player.hidden);
@@ -200,9 +284,33 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     entry.textContent = words.title;
     entry.hidden = !enabled;
     byId('shorts-title').textContent = words.title;
+    if (feedTabs) feedTabs.setAttribute('aria-label', words.feedTabs);
+    if (tabForYou) {
+      tabForYou.textContent = words.forYou;
+      tabForYou.classList?.toggle('is-active', feedMode === 'all');
+      tabForYou.setAttribute('aria-selected', String(feedMode === 'all'));
+    }
+    if (tabFollowing) {
+      tabFollowing.textContent = words.followingTab;
+      tabFollowing.classList?.toggle('is-active', feedMode === 'following');
+      tabFollowing.setAttribute('aria-selected', String(feedMode === 'following'));
+    }
     const clipName = visibleClip?.name ?? '';
     byId('shorts-author').textContent = clipName;
-    avatar.textContent = authorInitial(clipName);
+    renderAvatarInto(avatar, visibleAuthor || { displayName: clipName });
+    if (authorButton) {
+      const profileAble = Boolean(visibleAuthor?.id && typeof openAuthorProfile === 'function');
+      authorButton.disabled = !profileAble;
+      authorButton.setAttribute('aria-label', clipName ? words.viewProfile.replace('{name}', clipName) : words.details);
+    }
+    if (followButton) {
+      const showFollow = canToggleFollow();
+      const followingAuthor = Boolean(visibleAuthor?.id && followStates.get(visibleAuthor.id));
+      followButton.hidden = !showFollow;
+      followButton.disabled = !showFollow || Boolean(pending) || Boolean(visibleAuthor?.id && followInFlight.has(visibleAuthor.id));
+      followButton.setAttribute('aria-pressed', String(followingAuthor));
+      followButton.textContent = followingAuthor ? words.following : words.follow;
+    }
     const caption = visibleClip?.caption ?? '';
     if (captionNode.textContent !== caption) captionNode.textContent = caption;
     const hasCaption = Boolean(visibleClip?.caption);
@@ -220,7 +328,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     }
     const status = byId('shorts-status');
     status.textContent = words[message] || '';
-    status.setAttribute('data-tone', ['loading', 'empty', 'end', 'copied'].includes(message) ? 'info' : 'error');
+    status.setAttribute('data-tone', ['loading', 'empty', 'emptyFollowing', 'end', 'copied'].includes(message) ? 'info' : 'error');
     status.setAttribute('data-kind', message || 'idle');
     stage.setAttribute('aria-busy', String(Boolean(pending)));
     player.setAttribute('aria-label', words.playback);
@@ -241,14 +349,28 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     setButtonLabel(muteButton, userMuted ? words.unmuteAction : words.muteAction);
     muteButton.disabled = !visibleClip || Boolean(pending);
     const counts = visibleReactions.filter(r => r?.count > 0);
-    const liked = counts.some(r => r.mine && r.emoji === '👍');
-    likeButton.disabled = !visibleClip || Boolean(pending) || commentsOpen;
+    const totalReactions = counts.reduce((sum, r) => sum + Number(r.count || 0), 0);
+    const myReaction = counts.find(r => r.mine) || visibleReactions.find(r => r?.mine);
+    const liked = Boolean(myReaction);
+    likeButton.disabled = !visibleClip || Boolean(pending) || Boolean(visibleClip && reactionWrites.has(visibleClip.id)) || commentsOpen;
     likeButton.setAttribute('aria-pressed', String(liked));
     likeButton.setAttribute('aria-label', liked ? words.liked : words.like);
-    setButtonLabel(likeButton, liked ? words.liked : words.like);
+    likeButton.setAttribute('data-emoji', myReaction?.emoji || '👍');
+    if (likeIcon && likeEmoji) {
+      if (myReaction?.emoji && myReaction.emoji !== '👍') {
+        likeIcon.hidden = true;
+        likeEmoji.hidden = false;
+        likeEmoji.textContent = myReaction.emoji;
+      } else {
+        likeIcon.hidden = false;
+        likeEmoji.hidden = true;
+        likeEmoji.textContent = '';
+      }
+    }
+    setButtonLabel(likeButton, totalReactions > 0 ? String(totalReactions) : words.like);
     summary.hidden = !counts.length || !visibleClip;
     summary.textContent = counts.map(r => r.emoji + ' ' + r.count).join('  ');
-    summary.classList?.toggle('is-mine', counts.some(r => r.mine));
+    summary.classList?.toggle('is-mine', Boolean(myReaction));
     if (commentsButton) {
       commentsButton.disabled = !visibleClip || Boolean(pending);
       commentsButton.classList?.toggle('is-active', commentsOpen && Boolean(visibleClip));
@@ -285,15 +407,16 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     if (commentsStatus) {
       const msgText = commentsLoading ? words.commentsLoading
         : commentsError === 'send' ? words.commentSendFailed
-          : commentsError ? words.commentsFailed
-            : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
+          : commentsError === 'delete' ? words.commentDeleteFailed
+            : commentsError ? words.commentsFailed
+              : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
       commentsStatus.textContent = msgText;
       commentsStatus.classList?.toggle('info', commentsLoading || !commentsError);
       commentsStatus.hidden = !msgText;
     }
     const viewerSection = dialog.querySelector?.('.shorts-viewer');
     if (viewerSection) {
-      viewerSection.setAttribute('data-empty', String(!visibleClip && !pending && message === 'empty'));
+      viewerSection.setAttribute('data-empty', String(!visibleClip && !pending && (message === 'empty' || message === 'emptyFollowing')));
     }
     setButtonLabel(share, words.share);
     setButtonLabel(original, words.original);
@@ -316,16 +439,47 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     player.hidden = true;
     clearBackdrop();
     if (previousUrl) {
-      player.pause();
-      player.removeAttribute('src');
-      player.load();
+      player.pause?.();
+      player.removeAttribute?.('src');
+      player.load?.();
       window.URL.revokeObjectURL(previousUrl);
     }
     syncPlaybackUi();
   }
 
+  async function deleteClipComment(commentId, trigger) {
+    const clip = visibleClip;
+    if (!clip || !commentId || !active) return;
+    const requestGen = clipGeneration;
+    const wasFocused = Boolean(trigger && document.activeElement === trigger);
+    if (trigger) trigger.disabled = true;
+    commentsError = '';
+    try {
+      await client.request(`/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
+      if (!active || requestGen !== clipGeneration || visibleClip?.id !== clip.id) return;
+      const shouldRestoreFocus = Boolean(wasFocused && trigger && document.activeElement === trigger);
+      commentsItems = commentsItems.filter((c) => c.id !== commentId);
+      visibleCommentCount = Math.max(0, visibleCommentCount - 1);
+      onCommentsChanged?.(clip.id, visibleCommentCount);
+      renderCommentsList();
+      if (shouldRestoreFocus) {
+        if (commentInput && !commentInput.disabled) commentInput.focus?.();
+        else commentsClose?.focus?.();
+      }
+    } catch (error) {
+      if (trigger) trigger.disabled = false;
+      if (active && requestGen === clipGeneration && visibleClip?.id === clip.id) {
+        commentsError = 'delete';
+        onError(error);
+      }
+    } finally {
+      if (requestGen === clipGeneration && active) render();
+    }
+  }
+
   function renderCommentsList() {
     if (!commentsList || typeof commentsList.replaceChildren !== 'function' || typeof document.createElement !== 'function') return;
+    const words = labels[language];
     commentsList.replaceChildren();
     for (const comment of commentsItems) {
       const item = document.createElement('article');
@@ -334,14 +488,28 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       avatarBox.className = 'shorts-comment-avatar';
       avatarBox.setAttribute('aria-hidden', 'true');
       const authorName = comment?.author?.displayName || 'NexaChat';
-      avatarBox.textContent = authorInitial(authorName);
+      renderAvatarInto(avatarBox, comment?.author || { displayName: authorName }, 'avatar-sm');
       const bodyWrap = document.createElement('div');
       bodyWrap.className = 'shorts-comment-body';
       const metaRow = document.createElement('div');
       metaRow.className = 'shorts-comment-meta';
       const strong = document.createElement('strong');
       strong.textContent = authorName;
-      metaRow.append(strong);
+      if (comment?.author?.id && typeof openAuthorProfile === 'function') {
+        const authorTrigger = document.createElement('button');
+        authorTrigger.type = 'button';
+        authorTrigger.className = 'shorts-comment-author-btn';
+        authorTrigger.setAttribute('aria-label', words.viewProfile.replace('{name}', authorName));
+        authorTrigger.append(avatarBox, strong);
+        authorTrigger.addEventListener('click', () => {
+          if (player && !player.paused) player.pause?.();
+          syncPlaybackUi();
+          void openAuthorProfile(comment.author.id, authorName, authorTrigger);
+        });
+        metaRow.append(authorTrigger);
+      } else {
+        metaRow.append(strong);
+      }
       if (comment?.createdAt) {
         const dt = new Date(comment.createdAt);
         if (!Number.isNaN(dt.valueOf())) {
@@ -351,11 +519,23 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
           metaRow.append(time);
         }
       }
+      if (comment?.mine && comment?.id) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'shorts-comment-delete';
+        delBtn.textContent = words.deleteComment;
+        delBtn.addEventListener('click', () => void deleteClipComment(comment.id, delBtn));
+        metaRow.append(delBtn);
+      }
       const p = document.createElement('p');
       p.className = 'shorts-comment-text';
       p.textContent = comment?.body || '';
       bodyWrap.append(metaRow, p);
-      item.append(avatarBox, bodyWrap);
+      if (comment?.author?.id && typeof openAuthorProfile === 'function') {
+        item.append(bodyWrap);
+      } else {
+        item.append(avatarBox, bodyWrap);
+      }
       commentsList.append(item);
     }
   }
@@ -408,8 +588,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
 
   function clearClip() {
     picker.close();
+    if (burstTimer) {
+      window.clearTimeout?.(burstTimer);
+      burstTimer = null;
+    }
+    if (burstNode) burstNode.hidden = true;
     releaseVideo();
     visibleClip = null;
+    visibleAuthor = null;
     visibleReactions = [];
     visibleCommentCount = 0;
     commentSending = false;
@@ -507,14 +693,19 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       const rawPost = await post;
       const clip = shortVideo(rawPost);
       if (signal.aborted || clip?.id !== id) return null;
+      const author = rawPost?.author ? {
+        id: rawPost.author.id || null,
+        displayName: rawPost.author.displayName || clip.name || '',
+        avatarUrl: rawPost.author.avatarUrl || null,
+      } : null;
       const reactions = Array.isArray(rawPost?.reactions) ? rawPost.reactions : [];
       const commentCount = Number(rawPost?.commentCount || 0);
-      if (clip.media === hint) return { clip, reactions, commentCount, blob: await hintedMedia };
+      if (clip.media === hint) return { clip, author, reactions, commentCount, blob: await hintedMedia };
 
       mediaHints.delete(id);
       abortHint();
       const blob = await client.request(clip.media, { signal, asBlob: true });
-      return { clip, reactions, commentCount, blob };
+      return { clip, author, reactions, commentCount, blob };
     } finally {
       signal.removeEventListener('abort', abortHint);
       abortHint();
@@ -539,7 +730,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         message = 'unavailable';
         return;
       }
-      const { clip, reactions, commentCount, blob } = result;
+      const { clip, author, reactions, commentCount, blob } = result;
       const mimeType = String(blob.type || '').split(';')[0].trim().toLowerCase();
       if (mimeType !== 'video/mp4' || blob.size < 1 || blob.size > 25 * 1024 * 1024) {
         message = 'failed';
@@ -549,8 +740,10 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       const previousUrl = objectUrl;
       objectUrl = window.URL.createObjectURL(blob);
       visibleClip = clip;
+      visibleAuthor = author;
       visibleReactions = Array.isArray(reactions) ? reactions : [];
       visibleCommentCount = Number.isInteger(commentCount) && commentCount >= 0 ? commentCount : 0;
+      if (author?.id) ensureAuthorFollowHydrated(author.id);
       resetCommentsState({ keepOpen: commentsOpen });
       if (commentsOpen) {
         void loadComments(true);
@@ -580,6 +773,13 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         retryAction = () => show(index);
       } else {
         visibleClip = current;
+        if (post?.author) {
+          visibleAuthor = {
+            id: post.author.id || visibleAuthor?.id || null,
+            displayName: post.author.displayName || current.name || '',
+            avatarUrl: post.author.avatarUrl ?? visibleAuthor?.avatarUrl ?? null,
+          };
+        }
         message = 'end';
       }
     }, 'checkFailed', confirmLastClip);
@@ -589,6 +789,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
 
   function loadPage(stepDirection = 1, emptyPagesSkipped = 0) {
     const params = new URLSearchParams({ media: 'SHORT_VIDEO', limit: '12' });
+    if (feedMode === 'following') params.set('following', 'true');
     if (cursor) params.set('cursor', cursor);
     const position = clipIds.length;
     void request((signal) => client.request(`/posts?${params}`, { signal }), (page) => {
@@ -652,13 +853,33 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       } else if (retryAction) {
         message = 'failed';
       } else if (!visibleClip) {
-        message = 'empty';
+        message = feedMode === 'following' ? 'emptyFollowing' : 'empty';
       }
     }, 'pageFailed', () => loadPage(stepDirection, emptyPagesSkipped));
   }
 
   function open(postId = null, trigger = entry) {
-    if (!enabled || active) return;
+    if (!enabled) return;
+    if (active) {
+      if (postId && clipIdFromPath(`/social/clip/${postId}`)) {
+        const normalized = postId.toLowerCase();
+        pending?.abort();
+        pending = null;
+        queuedDirection = 0;
+        const existingIndex = clipIds.indexOf(normalized);
+        if (existingIndex !== -1) {
+          show(existingIndex);
+        } else {
+          deepLinkAnchor = normalized;
+          alignedBuffer = [];
+          clipIds = [normalized];
+          cursor = null;
+          canLoadMore = true;
+          show(0);
+        }
+      }
+      return;
+    }
     beforeOpen();
     active = true;
     opener = trigger;
@@ -670,10 +891,29 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       loadPage();
       return;
     }
-    deepLinkAnchor = postId;
+    deepLinkAnchor = postId.toLowerCase();
     alignedBuffer = [];
-    clipIds = [postId];
+    clipIds = [deepLinkAnchor];
     show(0);
+  }
+
+  function switchFeedMode(nextMode) {
+    if (!active || feedMode === nextMode) return;
+    pending?.abort();
+    pending = null;
+    queuedDirection = 0;
+    feedMode = nextMode;
+    deepLinkAnchor = null;
+    alignedBuffer = [];
+    clipIds = [];
+    mediaHints.clear();
+    index = -1;
+    cursor = null;
+    canLoadMore = true;
+    retryAction = null;
+    message = '';
+    clearClip();
+    loadPage();
   }
 
   function step(direction) {
@@ -742,12 +982,47 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     render();
   }
 
+  async function toggleFollowAuthor() {
+    if (!canToggleFollow()) return;
+    const targetId = visibleAuthor.id;
+    if (followInFlight.has(targetId)) return;
+    const gen = sessionGen;
+    const nextFollow = !Boolean(followStates.get(targetId));
+    followInFlight.add(targetId);
+    render();
+    try {
+      const res = await client.request(`/authors/${encodeURIComponent(targetId)}/follow`, {
+        method: nextFollow ? 'PUT' : 'DELETE',
+      });
+      if (gen !== sessionGen || !enabled) return;
+      const confirmed = typeof res?.following === 'boolean' ? res.following : nextFollow;
+      followStates.set(targetId, confirmed);
+      onFollowChanged?.(targetId, res || { following: confirmed });
+    } catch (error) {
+      if (gen === sessionGen && active) onError(error);
+    } finally {
+      if (gen === sessionGen) {
+        followInFlight.delete(targetId);
+        if (active) render();
+      }
+    }
+  }
+
   entry.addEventListener('click', () => open());
   navEntry?.addEventListener('click', () => open(null, navEntry));
   closeButton.addEventListener('click', () => clear(true));
   previous.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
   muteButton.addEventListener('click', () => toggleMute());
+  tabForYou?.addEventListener('click', () => switchFeedMode('all'));
+  tabFollowing?.addEventListener('click', () => switchFeedMode('following'));
+  authorButton?.addEventListener('click', () => {
+    if (!active || !visibleAuthor?.id || typeof openAuthorProfile !== 'function') return;
+    if (player && !player.paused) player.pause?.();
+    syncPlaybackUi();
+    void openAuthorProfile(visibleAuthor.id, visibleAuthor.displayName || visibleClip?.name || '', authorButton);
+  });
+  followButton?.addEventListener('click', () => void toggleFollowAuthor());
   const picker = bindReactionTray({
     quickLike: likeButton, doc: document, anchor: stage, host: dialog, pane: dialog, language: () => language,
     enabled: () => active && visibleClip && !pending && !reactionWrites.has(visibleClip.id) && !commentsOpen,
@@ -756,12 +1031,13 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     choose: (emoji) => void reactToClip(emoji),
   });
 
-  async function reactToClip(emoji) {
+  async function reactToClip(emoji, { addOnly = false } = {}) {
     const clip = visibleClip;
     if (!clip || pending || reactionWrites.has(clip.id) || !active) return;
     const requestGen = clipGeneration;
     const existing = visibleReactions.find((r) => r && r.emoji === emoji);
     const liked = Boolean(existing && existing.mine);
+    if (addOnly && liked) return;
     const token = Symbol();
     reactionWrites.set(clip.id, token);
     render();
@@ -861,8 +1137,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     captionExpanded = !captionExpanded;
     syncCaption();
   };
-  captionToggle.addEventListener('click', toggleCaption);
-  captionNode.addEventListener('click', toggleCaption);
+  captionToggle.addEventListener('click', (event) => {
+    event?.stopPropagation?.();
+    toggleCaption();
+  });
+  captionNode.addEventListener('click', (event) => {
+    event?.stopPropagation?.();
+    toggleCaption();
+  });
   captionNode.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
@@ -880,12 +1162,19 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     if (event.target?.closest?.('button, a, input, #shorts-progress-bar')) return;
     togglePlay();
   });
+  stage.addEventListener('dblclick', (event) => {
+    if (event.target?.closest?.('button, a, input, #shorts-progress-bar')) return;
+    if (!active || !objectUrl || pending || player.hidden || !visibleClip) return;
+    triggerHeartBurst();
+    void reactToClip('❤️', { addOnly: true });
+  });
   // A trackpad gesture emits many wheel events. Advance once until inertia settles.
-  let wheelAt = 0;
+  let wheelAt = -Infinity;
   let wheelDistance = 0;
   let wheelConsumed = false;
   stage.addEventListener('wheel', (event) => {
     if (!active || commentsOpen || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    if (event.target?.closest?.('#shorts-details') && captionExpanded && details.scrollHeight > details.clientHeight + 2) return;
     event.preventDefault();
     if (event.timeStamp - wheelAt > 200) {
       wheelDistance = 0;
@@ -909,16 +1198,23 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     player.currentTime = ratio * duration;
     syncPlaybackUi();
   }
-  progressBar.addEventListener('click', seek);
+  progressBar.addEventListener('click', (event) => {
+    event.stopPropagation?.();
+    seek(event);
+  });
   progressBar.addEventListener('pointerdown', (event) => {
     if (!event.isPrimary || event.button !== 0) return;
-    event.stopPropagation();
-    progressBar.setPointerCapture(event.pointerId);
+    event.stopPropagation?.();
+    progressBar.setAttribute('data-scrubbing', 'true');
+    progressBar.setPointerCapture?.(event.pointerId);
     seek(event);
   });
   progressBar.addEventListener('pointermove', (event) => {
-    if (progressBar.hasPointerCapture(event.pointerId)) seek(event);
+    if (progressBar.hasPointerCapture?.(event.pointerId)) seek(event);
   });
+  const endScrub = () => progressBar.setAttribute('data-scrubbing', 'false');
+  progressBar.addEventListener('pointerup', endScrub);
+  progressBar.addEventListener('pointercancel', endScrub);
   progressBar.addEventListener('keydown', (event) => {
     if (!objectUrl || pending || !Number.isFinite(player.duration)) return;
     const positions = {
@@ -994,7 +1290,23 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     if (!touch) return;
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
-    if (Math.abs(dy) > swipeDistance && Math.abs(dy) > Math.abs(dx)) step(dy < 0 ? 1 : -1);
+    if (Math.abs(dy) > swipeDistance && Math.abs(dy) > Math.abs(dx)) {
+      lastTapAt = 0;
+      step(dy < 0 ? 1 : -1);
+      return;
+    }
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && !event.target?.closest?.('button, a, input, #shorts-progress-bar')) {
+      const now = Date.now();
+      if (now - lastTapAt <= 280) {
+        lastTapAt = 0;
+        if (active && objectUrl && !pending && !player.hidden && visibleClip) {
+          triggerHeartBurst();
+          void reactToClip('❤️', { addOnly: true });
+        }
+      } else {
+        lastTapAt = now;
+      }
+    }
   }, { passive: true });
   player.addEventListener('volumechange', () => {
     if (active && objectUrl) {
@@ -1045,11 +1357,18 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
 
   return {
     setEnabled(value) {
+      if (!value) {
+        sessionGen += 1;
+        followStates.clear();
+        followInFlight.clear();
+        followFetchInFlight.clear();
+      }
       if (value === enabled) return;
       enabled = value;
       if (!enabled) {
         deepLink = clipIdFromPath(window.location.pathname);
         userMuted = true;
+        feedMode = 'all';
         clear();
       }
       render();
@@ -1059,8 +1378,20 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         open(id);
       }
     },
-    setLanguage(value) { language = value; picker.close(); picker.describe(); render(); },
+    setLanguage(value) {
+      language = value;
+      picker.close();
+      picker.describe();
+      renderCommentsList();
+      render();
+    },
     pause() { if (player && !player.paused) player.pause?.(); },
+    openPost: open,
+    syncAuthorFollow(authorId, following) {
+      if (!enabled || !authorId || typeof following !== 'boolean') return;
+      followStates.set(authorId, following);
+      if (active && visibleAuthor?.id === authorId) render();
+    },
     clear,
   };
 }

@@ -289,3 +289,11 @@ POST	/api/v1/conversations/{conversationId}/group-call/leave	CONVERSATION_MEMBER
 GET	/api/v1/friends/active	AUTHENTICATED	authenticated_friends	rest-288
 POST	/api/v1/admin/users/{userId}/login-history	ADMIN_STAFF	admin_login_audit	rest-289
 POST	/api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip	ADMIN_STAFF	admin_login_audit	rest-290
+PUT	/api/v1/feed/authors/{authorId}/follow	AUTHENTICATED	authenticated_public_feed	rest-291
+DELETE	/api/v1/feed/authors/{authorId}/follow	AUTHENTICATED	authenticated_public_feed	rest-292
+GET	/api/v1/feed/authors/{authorId}/followers	AUTHENTICATED	authenticated_public_feed	rest-293
+GET	/api/v1/feed/authors/{authorId}/following	AUTHENTICATED	authenticated_public_feed	rest-294
+PUT	/api/social/v1/authors/{authorId}/follow	AUTHENTICATED	authenticated_public_feed	rest-295
+DELETE	/api/social/v1/authors/{authorId}/follow	AUTHENTICATED	authenticated_public_feed	rest-296
+GET	/api/social/v1/authors/{authorId}/followers	AUTHENTICATED	authenticated_public_feed	rest-297
+GET	/api/social/v1/authors/{authorId}/following	AUTHENTICATED	authenticated_public_feed	rest-298

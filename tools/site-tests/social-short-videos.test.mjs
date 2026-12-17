@@ -53,6 +53,8 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
     window: {
       location: { pathname: fixtures.pathname ?? '/social/' },
       navigator,
+      setTimeout: fixtures.setTimeout,
+      clearTimeout: fixtures.clearTimeout,
       URL: {
         createObjectURL() {
           const value = created.length === 0 ? 'blob:qa-clip' : `blob:qa-clip-${created.length + 1}`;
@@ -63,17 +65,20 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
       },
     },
     client: {
-      async request(path, { signal } = {}) {
+      async request(path, opts = {}) {
+        const { signal } = opts;
         requests.push(path);
+        if (fixtures.onRequest) fixtures.onRequest(path, opts);
         if (path === `/posts/${postId}`) return readClip();
         if (path === `/videos/${mediaId}`) return new Blob(['clip'], { type: 'video/mp4' });
-        if (fixtures.routes?.has(path)) return fixtures.routes.get(path)(signal);
+        if (fixtures.routes?.has(path)) return fixtures.routes.get(path)(signal, opts);
         const cursor = new URL(path, 'https://example.test').searchParams.get('cursor');
         if (cursor) return loadNextPage(cursor);
         return fixtures.firstPage ?? { items: [clip], nextCursor: 'page-2' };
       },
     },
     beforeOpen() {}, openOriginal: (id) => originalPosts.push(id), onError() {},
+    ...(fixtures.options || {}),
   });
   module.setLanguage('en');
   module.setEnabled(true);
@@ -1024,4 +1029,222 @@ test('short videos accept video/mp4 responses carrying codec MIME parameters', a
   await flush();
   assert.equal(h.created.length, 1);
   assert.equal(h.control('caption').textContent, second.body);
+});
+
+test('Shorts caption toggle, author profile trigger, and Follow button sync state cleanly', async () => {
+  const authorId = '44444444-4444-4444-4444-444444444444';
+  const myId = '99999999-9999-9999-9999-999999999999';
+  const longBody = 'Line one of caption.\nLine two keeps explaining something meaningful and exceeds seventy two characters easily.';
+  const richClip = { ...clip, author: { id: authorId, displayName: 'Nhịp Sống Chậm' }, body: longBody };
+  const profileCalls = [];
+  const followSyncCalls = [];
+  const calls = [];
+  const h = viewer(undefined, () => richClip, undefined, undefined, {
+    firstPage: { items: [richClip], nextCursor: null },
+    onRequest: (path, opts) => calls.push({ path, method: opts?.method || 'GET' }),
+    routes: new Map([
+      [`/authors/${authorId}/follow`, (_sig, opts) => ({
+        authorId,
+        following: opts?.method === 'PUT',
+        followerCount: opts?.method === 'PUT' ? 12 : 11,
+      })],
+    ]),
+    options: {
+      viewerId: () => myId,
+      getAuthorFollowState: async () => false,
+      openAuthorProfile: (id, name, trigger) => profileCalls.push({ id, name, trigger }),
+      onFollowChanged: (id, res) => followSyncCalls.push({ id, res }),
+    },
+  });
+  await flush();
+  await flush();
+
+  // Caption starts collapsed and toggles with button or caption click
+  const details = h.control('details');
+  const toggleBtn = h.control('caption-toggle');
+  assert.equal(details.getAttribute('data-expanded'), 'false');
+  assert.equal(toggleBtn.hidden, false);
+  assert.equal(toggleBtn.textContent, 'Show more');
+  toggleBtn.dispatchEvent(new Event('click'));
+  assert.equal(details.getAttribute('data-expanded'), 'true');
+  assert.equal(toggleBtn.textContent, 'Show less');
+  h.control('caption').dispatchEvent(new Event('click'));
+  assert.equal(details.getAttribute('data-expanded'), 'false');
+
+  // Follow button toggles PUT -> DELETE and syncAuthorFollow updates externally
+  const followBtn = h.control('follow');
+  assert.equal(followBtn.hidden, false);
+  assert.equal(followBtn.getAttribute('aria-pressed'), 'false');
+  followBtn.dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(followBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(followBtn.textContent, 'Following');
+  assert.equal(calls.filter((c) => c.path === `/authors/${authorId}/follow` && c.method === 'PUT').length, 1);
+  assert.equal(followSyncCalls.length, 1);
+
+  h.module.syncAuthorFollow(authorId, false);
+  assert.equal(followBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(followBtn.textContent, 'Follow');
+
+  // Author trigger pauses video and opens profile
+  h.player.paused = false;
+  h.click('author-button');
+  assert.equal(profileCalls.length, 1);
+  assert.equal(profileCalls[0].id, authorId);
+  assert.equal(profileCalls[0].name, 'Nhịp Sống Chậm');
+});
+
+test('Shorts like rail, dblclick burst idempotency, wheel navigation, and Following tab', async () => {
+  const authorId = '55555555-5555-5555-5555-555555555555';
+  const richFirst = { ...clip, author: { id: authorId, displayName: 'Creator One' }, reactions: [] };
+  const richSecond = { ...second, author: { id: authorId, displayName: 'Creator One' }, reactions: [] };
+  const calls = [];
+  let likedState = false;
+  const h = viewer(undefined, () => richFirst, undefined, undefined, {
+    firstPage: { items: [richFirst, richSecond], nextCursor: null },
+    onRequest: (path, opts) => calls.push({ path, method: opts?.method || 'GET' }),
+    routes: new Map([
+      [`/posts/${secondId}`, () => richSecond],
+      [`/videos/${secondMedia}`, () => mp4()],
+      [`/posts/${postId}/reactions/${encodeURIComponent('❤️')}`, (_sig, opts) => {
+        likedState = opts?.method === 'PUT';
+        return { reactions: likedState ? [{ emoji: '❤️', count: 1, mine: true }] : [] };
+      }],
+      ['/posts?media=SHORT_VIDEO&limit=12&following=true', () => ({ items: [richSecond], nextCursor: null })],
+    ]),
+  });
+  await flush();
+  await flush();
+
+  // Double click adds ❤️ and opens burst; repeated double click keeps ❤️ (addOnly)
+  h.control('stage').dispatchEvent(new Event('dblclick'));
+  await flush();
+  assert.equal(h.control('burst').hidden, false);
+  assert.equal(h.control('like').getAttribute('aria-pressed'), 'true');
+  const putCountBefore = calls.filter((c) => c.path.includes('/reactions/')).length;
+  h.control('stage').dispatchEvent(new Event('dblclick'));
+  await flush();
+  assert.equal(calls.filter((c) => c.path.includes('/reactions/')).length, putCountBefore);
+
+  // Like button unlikes
+  h.click('like');
+  await flush();
+  assert.equal(h.control('like').getAttribute('aria-pressed'), 'false');
+
+  // Wheel down switches to second clip
+  h.control('stage').dispatchEvent(Object.assign(new Event('wheel'), { deltaY: 120, deltaX: 0 }));
+  await flush();
+  assert.equal(h.control('caption').textContent, second.body);
+
+  // Following tab loads filtered Shorts stream
+  h.click('tab-following');
+  await flush();
+  assert.ok(h.requests.includes('/posts?media=SHORT_VIDEO&limit=12&following=true'));
+  assert.equal(h.control('tab-following').getAttribute('aria-selected'), 'true');
+});
+
+test('Shorts comments drawer links commenter to author profile and deletes own comment', async () => {
+  const authorId = '66666666-6666-6666-6666-666666666666';
+  const commentAuthorId = '77777777-7777-7777-7777-777777777777';
+  const commentId = 'cccccccc-1111-2222-3333-444444444444';
+  const clipWithComments = { ...clip, author: { id: authorId, displayName: 'Clip Owner' }, commentCount: 1 };
+  const profileCalls = [];
+  const deletes = [];
+  const h = viewer(undefined, () => clipWithComments, undefined, undefined, {
+    firstPage: { items: [clipWithComments], nextCursor: null },
+    onRequest: (path, opts) => {
+      if (opts?.method === 'DELETE') deletes.push(path);
+    },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => ({
+        items: [{
+          id: commentId,
+          author: { id: commentAuthorId, displayName: 'Commenter A' },
+          body: 'Nice clip',
+          mine: true,
+          createdAt: '2026-12-17T03:00:00Z',
+        }],
+        nextCursor: null,
+      })],
+      [`/comments/${commentId}`, () => ({})],
+    ]),
+    options: {
+      openAuthorProfile: (id, name, trigger) => profileCalls.push({ id, name, trigger }),
+    },
+  });
+  const listEl = h.control('comments-list');
+  listEl.children = [];
+  listEl.replaceChildren = (...nodes) => { listEl.children = nodes; };
+  listEl.append = (...nodes) => { listEl.children.push(...nodes); };
+  await flush();
+  await flush();
+
+  h.click('comments');
+  await flush();
+  assert.equal(listEl.children.length, 1);
+  const item = listEl.children[0];
+  const findByClass = (root, cls) => {
+    if (!root) return null;
+    if (root.className === cls) return root;
+    for (const child of root.children || []) {
+      const found = findByClass(child, cls);
+      if (found) return found;
+    }
+    return null;
+  };
+  const authorBtn = findByClass(item, 'shorts-comment-author-btn');
+  assert.ok(authorBtn, 'comment author should be clickable to open profile');
+  authorBtn.dispatchEvent(new Event('click'));
+  assert.equal(profileCalls.length, 1);
+  assert.equal(profileCalls[0].id, commentAuthorId);
+
+  const delBtn = findByClass(item, 'shorts-comment-delete');
+  assert.ok(delBtn, 'own comment should expose delete button');
+  delBtn.focus();
+  delBtn.dispatchEvent(new Event('click'));
+  await flush();
+  assert.deepEqual(deletes, [`/comments/${commentId}`]);
+  assert.equal(listEl.children.length, 0);
+  assert.equal(h.focusedId(), 'shorts-comment-input', 'deleting focused comment moves focus to comment input');
+});
+
+test('Shorts clears cached followStates and drops stale hydration on session disable/switch', async () => {
+  const authorId = '88888888-8888-8888-8888-888888888888';
+  const userA = '11111111-1111-1111-1111-111111111111';
+  const userB = '22222222-2222-2222-2222-222222222222';
+  let activeUser = userA;
+  let resolveSlowHydration;
+  let hydrationCount = 0;
+  const clipByAuthor = { ...clip, author: { id: authorId, displayName: 'Creator X' } };
+  const h = viewer(undefined, () => clipByAuthor, undefined, undefined, {
+    firstPage: { items: [clipByAuthor], nextCursor: null },
+    options: {
+      viewerId: () => activeUser,
+      getAuthorFollowState: () => {
+        hydrationCount += 1;
+        if (hydrationCount === 1) {
+          return new Promise((resolve) => { resolveSlowHydration = resolve; });
+        }
+        return Promise.resolve(false);
+      },
+    },
+  });
+  await flush();
+  await flush();
+  assert.equal(hydrationCount, 1);
+
+  // User A logs out while follow hydration is in-flight; resolve late with true
+  h.module.setEnabled(false);
+  resolveSlowHydration(true);
+  await flush();
+
+  // User B signs in -> must NOT inherit User A's late true response
+  activeUser = userB;
+  h.module.setEnabled(true);
+  h.control('button').dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(hydrationCount, 2);
+  assert.equal(h.control('follow').getAttribute('aria-pressed'), 'false');
 });

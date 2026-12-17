@@ -152,6 +152,31 @@ const TEXT = {
     authorPostCountOne: '1 bài viết',
     authorProfileError: 'Không tải được hồ sơ tác giả.',
     filterByAuthor: 'Xem bài viết của tác giả',
+    authorPageTitle: 'Trang cá nhân',
+    authorBack: 'Quay lại',
+    followersLabel: 'Người theo dõi',
+    followingLabel: 'Đang theo dõi',
+    followBtn: 'Theo dõi',
+    followingLabelBtn: 'Đang theo dõi',
+    followActionFailed: 'Không cập nhật được trạng thái theo dõi.',
+    friendAdd: 'Kết bạn',
+    friendSentCancel: 'Đã gửi lời mời · Thu hồi',
+    friendAccept: 'Chấp nhận',
+    friendDecline: 'Từ chối',
+    friendFriends: 'Bạn bè',
+    friendFollowsYou: 'Theo dõi bạn',
+    friendActionFailed: 'Không cập nhật được trạng thái kết bạn.',
+    profileTabPosts: 'Bài viết',
+    profileTabShorts: 'Video ngắn',
+    profilePostsEmpty: 'Chưa có bài viết nào.',
+    profileShortsEmpty: 'Chưa có video ngắn nào.',
+    profileContentError: 'Không tải được nội dung của người dùng.',
+    followersEmpty: 'Chưa có người theo dõi nào.',
+    followingEmpty: 'Chưa theo dõi ai.',
+    connectionsError: 'Không tải được danh sách.',
+    postLikesCount: '{count} cảm xúc',
+    postCommentsCount: '{count} bình luận',
+    profilePostBadge: 'Bài viết',
     themeToDark: 'Chuyển sang giao diện tối',
     themeToLight: 'Chuyển sang giao diện sáng',
     basicSettings: 'Cài đặt',
@@ -174,9 +199,11 @@ const TEXT = {
     navShorts: 'Video ngắn',
     navFriends: 'Bạn bè', navProfile: 'Hồ sơ', navClips: 'Clip',
     filterAll: 'Tất cả',
+    filterFollowing: 'Đang theo dõi',
     filterPhotos: 'Ảnh',
     filterVideos: 'Video',
     filterMine: 'Bài viết của tôi',
+    filterFollowingEmpty: 'Chưa có bài viết nào từ người bạn đang theo dõi.',
     reactionPeople: 'Người đã thả {emoji}',
     reactionPeopleEmpty: 'Chưa có ai thả cảm xúc này.',
     reactionPeopleError: 'Không tải được danh sách người thả cảm xúc.',
@@ -197,6 +224,7 @@ const TEXT = {
     activityCommented: '{name} đã bình luận bài viết của bạn',
     activityRepliedNote: '{name} đã phản hồi ghi chú của bạn',
     activityAddedContact: '{name} đã thêm bạn vào danh bạ',
+    activityFollowed: '{name} đã bắt đầu theo dõi bạn',
     justNow: 'Vừa xong',
     minutesAgo: '{count} phút trước',
     hoursAgo: '{count} giờ trước',
@@ -375,6 +403,31 @@ const TEXT = {
     authorPostCountOne: '1 post',
     authorProfileError: 'Could not load author profile.',
     filterByAuthor: 'Filter by author',
+    authorPageTitle: 'Profile',
+    authorBack: 'Back',
+    followersLabel: 'Followers',
+    followingLabel: 'Following',
+    followBtn: 'Follow',
+    followingLabelBtn: 'Following',
+    followActionFailed: 'Could not update follow status.',
+    friendAdd: 'Add friend',
+    friendSentCancel: 'Requested · Cancel',
+    friendAccept: 'Accept',
+    friendDecline: 'Decline',
+    friendFriends: 'Friends',
+    friendFollowsYou: 'Follows you',
+    friendActionFailed: 'Could not update friend request.',
+    profileTabPosts: 'Posts',
+    profileTabShorts: 'Short videos',
+    profilePostsEmpty: 'No posts yet.',
+    profileShortsEmpty: 'No short videos yet.',
+    profileContentError: 'Could not load user content.',
+    followersEmpty: 'No followers yet.',
+    followingEmpty: 'Not following anyone yet.',
+    connectionsError: 'Could not load this list.',
+    postLikesCount: '{count} reactions',
+    postCommentsCount: '{count} comments',
+    profilePostBadge: 'Post',
     themeToDark: 'Switch to dark theme',
     themeToLight: 'Switch to light theme',
     basicSettings: 'Settings',
@@ -397,9 +450,11 @@ const TEXT = {
     navShorts: 'Short videos',
     navFriends: 'Friends', navProfile: 'Profile', navClips: 'Clips',
     filterAll: 'All',
+    filterFollowing: 'Following',
     filterPhotos: 'Photos',
     filterVideos: 'Videos',
     filterMine: 'My posts',
+    filterFollowingEmpty: 'No posts from people you follow yet.',
     reactionPeople: 'People who reacted with {emoji}',
     reactionPeopleEmpty: 'No one has used this reaction yet.',
     reactionPeopleError: 'Could not load people who reacted.',
@@ -420,6 +475,7 @@ const TEXT = {
     activityCommented: '{name} commented on your post',
     activityRepliedNote: '{name} replied to your note',
     activityAddedContact: '{name} added you as a contact',
+    activityFollowed: '{name} started following you',
     justNow: 'Just now',
     minutesAgo: '{count}m ago',
     hoursAgo: '{count}h ago',
@@ -508,6 +564,20 @@ let reportReturnFocus = null;
 let authorDialogReturnFocus = null;
 let authorDialogProfile = null;
 let authorDialogSeq = 0;
+let authorFollowCache = new Map();
+let authorNavStack = [];
+let authorDialogViewMode = 'main';
+let authorProfileTab = 'posts';
+let authorContentItems = [];
+let authorContentNextCursor = null;
+let authorContentSeq = 0;
+let authorContentLoading = false;
+let authorConnectionsItems = [];
+let authorConnectionsNextCursor = null;
+let authorConnectionsSeq = 0;
+let authorConnectionsListGen = 0;
+let authorConnectionsInFlight = new Set();
+let authorConnectionsLoading = false;
 
 let uiEpoch = 0;
 
@@ -1001,6 +1071,14 @@ function applyLanguage() {
   if (els.mediaLightboxClose) {
     els.mediaLightboxClose.setAttribute('aria-label', t('closeModal'));
   }
+  if (els.authorDialogClose) {
+    els.authorDialogClose.setAttribute('aria-label', t('closeModal'));
+  }
+  if (authorDialogProfile) {
+    renderAuthorProfileChrome();
+    renderAuthorContent();
+    if (authorDialogViewMode !== 'main') renderAuthorConnections();
+  }
   updateThemeToggleUi();
   composer.updatePostCounter();
   updateReportDetailsCounter();
@@ -1079,6 +1157,7 @@ function pruneMedia() {
     ...reactions.avatarPaths(), ...(socialChat?.getActiveAvatarPaths?.() || []),
   ];
   for (const friend of home?.people() || []) avatarPaths.push(friend.avatarUrl);
+  for (const person of authorConnectionsItems) avatarPaths.push(person?.avatarUrl);
   for (const post of posts) {
     avatarPaths.push(post.author?.avatarUrl);
     for (const path of comments.avatarPaths(post.id)) avatarPaths.push(path);
@@ -1168,6 +1247,8 @@ function clearSocialState() {
   editingPosts = new Map();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
+  authorFollowCache.clear();
+  authorNavStack = [];
   env.window?.clearInterval?.(activityTimer);
   activityTimer = null;
   activity.clear();
@@ -1300,6 +1381,9 @@ function buildPostsPath(cursor) {
   } else if (authorFilter && authorFilter.userId) {
     params.set('authorId', authorFilter.userId);
   }
+  if (feedMediaFilter === 'following') {
+    params.set('following', 'true');
+  }
   if (searchQuery) {
     params.set('q', searchQuery);
   }
@@ -1319,6 +1403,7 @@ function setMediaFilter(filter) {
 function postMatchesMediaFilter(post) {
   if (!post) return false;
   if (focusedPostId && post.id === focusedPostId) return true;
+  if (feedMediaFilter === 'following') return !post.mine;
   if (feedMediaFilter === 'photos') return postImageList(post).length > 0;
   if (feedMediaFilter === 'videos') return Boolean(post.video && post.video.url);
   if (feedMediaFilter === 'mine') return Boolean(post.mine);
@@ -1326,6 +1411,9 @@ function postMatchesMediaFilter(post) {
 }
 
 function emptyFeedStatusKey() {
+  if (feedMediaFilter === 'following' && !posts.length && !searchQuery && !authorFilter) {
+    return 'filterFollowingEmpty';
+  }
   if (feedMediaFilter !== 'all' && posts.length) return 'noFilteredResults';
   return searchQuery || authorFilter ? 'noSearchResults' : 'empty';
 }
@@ -2187,15 +2275,472 @@ async function submitReport() {
   }
 }
 
-async function openAuthorProfile(authorId, fallbackName, triggerEl) {
-  if (!account || !els.authorDialog) {
+function setAuthorActionButtonLabel(button, labelText) {
+  if (!button) return;
+  const span = button.querySelector?.('.author-action-label');
+  if (span) {
+    span.textContent = labelText;
+  } else {
+    button.textContent = labelText;
+  }
+}
+
+function setAuthorActionIcon(button, pathD) {
+  const path = button?.querySelector?.('path');
+  if (path && typeof path.setAttribute === 'function') {
+    path.setAttribute('d', pathD);
+  }
+}
+
+const PERSON_ADD_ICON_D = 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6';
+const PERSON_CHECK_ICON_D = 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 11l2 2 4-4';
+const PERSON_CLOCK_ICON_D = 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v3l2 1.5';
+
+function setAuthorDialogView(mode) {
+  authorDialogViewMode = mode;
+  if (els.authorProfileMainView) els.authorProfileMainView.hidden = mode !== 'main';
+  if (els.authorConnectionsView) els.authorConnectionsView.hidden = mode === 'main';
+  if (els.authorDialogBack) {
+    const nextHidden = mode === 'main' && authorNavStack.length === 0;
+    const losingFocus = nextHidden && !els.authorDialogBack.hidden
+      && env.document?.activeElement === els.authorDialogBack;
+    els.authorDialogBack.hidden = nextHidden;
+    if (losingFocus) {
+      const target = els.authorStatFollowersBtn && !els.authorStatFollowersBtn.hidden
+        ? els.authorStatFollowersBtn
+        : els.authorDialogClose;
+      target?.focus?.();
+    }
+  }
+  if (els.authorDialogBarTitle) {
+    els.authorDialogBarTitle.textContent = mode === 'followers'
+      ? t('followersLabel')
+      : mode === 'following'
+        ? t('followingLabel')
+        : (authorDialogProfile ? displayName(authorDialogProfile) : t('authorPageTitle'));
+  }
+}
+
+function renderAuthorProfileChrome() {
+  const profile = authorDialogProfile;
+  if (!profile) return;
+  const targetUserId = profile.userId;
+  const isSelf = !targetUserId || targetUserId === account?.id || profile.friendshipStatus === 'SELF';
+  const name = displayName(profile);
+  const count = Number(profile.postCount || 0);
+  els.authorDialogTitle.textContent = name;
+  els.authorDialogCount.textContent = count === 1
+    ? t('authorPostCountOne')
+    : t('authorPostCount', { count });
+  if (els.authorStatFollowersValue) {
+    els.authorStatFollowersValue.textContent = String(Number(profile.followerCount ?? 0));
+  }
+  if (els.authorStatFollowingValue) {
+    els.authorStatFollowingValue.textContent = String(Number(profile.followingCount ?? 0));
+  }
+  if (els.authorStatFollowersBtn) els.authorStatFollowersBtn.hidden = false;
+  if (els.authorStatFollowingBtn) els.authorStatFollowingBtn.hidden = false;
+  if (els.authorDialogBio) {
+    const bio = typeof profile.bio === 'string' ? profile.bio.trim() : '';
+    els.authorDialogBio.textContent = bio;
+    els.authorDialogBio.hidden = !bio;
+  }
+  if (els.authorDialogRelationBadge) {
+    const friendState = profile.friendshipStatus || 'NONE';
+    const badgeText = !isSelf && friendState === 'FRIENDS'
+      ? t('friendFriends')
+      : (!isSelf && profile.followedBy ? t('friendFollowsYou') : '');
+    els.authorDialogRelationBadge.textContent = badgeText;
+    els.authorDialogRelationBadge.hidden = !badgeText;
+  }
+  if (els.authorDialogFollow) {
+    const following = Boolean(profile.following);
+    els.authorDialogFollow.hidden = isSelf;
+    els.authorDialogFollow.disabled = false;
+    setAuthorActionButtonLabel(els.authorDialogFollow, following ? t('followingLabelBtn') : t('followBtn'));
+    setAuthorActionIcon(els.authorDialogFollow, following ? PERSON_CHECK_ICON_D : PERSON_ADD_ICON_D);
+    els.authorDialogFollow.setAttribute('aria-pressed', String(following));
+    els.authorDialogFollow.classList?.toggle('button-primary', !following);
+    els.authorDialogFollow.classList?.toggle('button-secondary', following);
+  }
+  if (els.authorDialogFriend) {
+    const friendState = profile.friendshipStatus || 'NONE';
+    els.authorDialogFriend.hidden = isSelf;
+    els.authorDialogFriend.disabled = friendState === 'FRIENDS';
+    setAuthorActionButtonLabel(els.authorDialogFriend, friendState === 'OUTGOING_PENDING'
+      ? t('friendSentCancel')
+      : friendState === 'INCOMING_PENDING'
+        ? t('friendAccept')
+        : friendState === 'FRIENDS'
+          ? t('friendFriends')
+          : t('friendAdd'));
+    setAuthorActionIcon(
+      els.authorDialogFriend,
+      friendState === 'FRIENDS' ? PERSON_CHECK_ICON_D
+        : friendState === 'OUTGOING_PENDING' ? PERSON_CLOCK_ICON_D
+          : PERSON_ADD_ICON_D,
+    );
+    els.authorDialogFriend.classList?.toggle('button-primary', friendState === 'INCOMING_PENDING');
+    els.authorDialogFriend.classList?.toggle('button-secondary', friendState !== 'INCOMING_PENDING');
+    if (els.authorDialogFriendDecline) {
+      els.authorDialogFriendDecline.hidden = isSelf || friendState !== 'INCOMING_PENDING';
+      els.authorDialogFriendDecline.disabled = false;
+    }
+  }
+  if (els.authorDialogMessage) {
+    els.authorDialogMessage.hidden = isSelf;
+  }
+  els.authorDialogFilter.hidden = false;
+  if (els.authorProfileTabs) els.authorProfileTabs.hidden = false;
+  if (els.authorTabPosts) {
+    const active = authorProfileTab === 'posts';
+    els.authorTabPosts.classList?.toggle('is-active', active);
+    els.authorTabPosts.setAttribute('aria-selected', String(active));
+  }
+  if (els.authorTabShorts) {
+    const active = authorProfileTab === 'shorts';
+    els.authorTabShorts.classList?.toggle('is-active', active);
+    els.authorTabShorts.setAttribute('aria-selected', String(active));
+  }
+  setAuthorDialogView(authorDialogViewMode);
+}
+
+function renderAuthorContent() {
+  if (!els.authorProfilePosts || !els.authorProfileShorts) return;
+  const isShorts = authorProfileTab === 'shorts';
+  els.authorProfilePosts.hidden = isShorts;
+  els.authorProfileShorts.hidden = !isShorts;
+  if (isShorts) {
+    els.authorProfilePosts.replaceChildren();
+    const tiles = [];
+    for (const post of authorContentItems) {
+      const tile = el('button', 'author-short-tile');
+      tile.type = 'button';
+      const durMs = Number(post.video?.durationMs || 0);
+      const secs = durMs > 0 ? Math.max(1, Math.round(durMs / 1000)) : 0;
+      const badgeText = secs ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : t('profileTabShorts');
+      tile.append(el('span', 'author-short-tile-badge', badgeText));
+      const playChip = el('span', 'author-short-tile-play');
+      playChip.setAttribute('aria-hidden', 'true');
+      const playIcon = createSvgIcon('M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z', 'author-short-play-icon');
+      if (playIcon) playChip.append(playIcon);
+      else playChip.textContent = '▶';
+      tile.append(playChip);
+      tile.append(el('span', 'author-short-tile-caption', post.body || displayName(post.author)));
+      tile.addEventListener('click', () => {
+        closeAuthorDialog();
+        shortVideos?.openPost?.(post.id, tile);
+      });
+      tiles.push(tile);
+    }
+    els.authorProfileShorts.replaceChildren(...tiles);
+  } else {
+    els.authorProfileShorts.replaceChildren();
+    const cards = [];
+    for (const post of authorContentItems) {
+      const itemBtn = el('button', 'author-post-card');
+      itemBtn.type = 'button';
+      const head = el('div', 'author-post-card-head');
+      const kindBadge = el('span', 'author-post-type-chip');
+      let typeLabel = t('profilePostBadge');
+      let typeIconPath = 'M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z';
+      if (shortVideo(post)) {
+        typeLabel = t('profileTabShorts');
+        typeIconPath = 'M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z';
+      } else if (post.video?.url) {
+        typeLabel = t('filterVideos');
+        typeIconPath = 'M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z';
+      } else if (postImageList(post).length) {
+        typeLabel = t('filterPhotos');
+        typeIconPath = 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z';
+      }
+      const kindIcon = createSvgIcon(typeIconPath, 'author-post-chip-icon');
+      if (kindIcon) kindBadge.append(kindIcon);
+      kindBadge.append(el('span', '', typeLabel));
+      head.append(kindBadge, el('span', 'author-post-card-time', formatTime(post.createdAt)));
+      itemBtn.append(head);
+      if (post.body) {
+        itemBtn.append(el('p', 'author-post-card-body', post.body));
+      }
+      const totalReactions = Array.isArray(post.reactions)
+        ? post.reactions.reduce((sum, r) => sum + Number(r.count || 0), 0)
+        : 0;
+      const commentCount = Number(post.commentCount || 0);
+      const foot = el('div', 'author-post-card-foot');
+      const likeChip = el('span', 'author-post-metric');
+      likeChip.setAttribute('aria-label', t('postLikesCount', { count: totalReactions }));
+      const heartSvg = createSvgIcon('M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z', 'author-post-metric-icon');
+      if (heartSvg) likeChip.append(heartSvg);
+      likeChip.append(el('span', '', String(totalReactions)));
+      const commentChip = el('span', 'author-post-metric');
+      commentChip.setAttribute('aria-label', t('postCommentsCount', { count: commentCount }));
+      const commentSvg = createSvgIcon('M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z', 'author-post-metric-icon');
+      if (commentSvg) commentChip.append(commentSvg);
+      commentChip.append(el('span', '', String(commentCount)));
+      foot.append(likeChip, commentChip);
+      itemBtn.append(foot);
+      itemBtn.addEventListener('click', () => {
+        closeAuthorDialog();
+        if (shortVideo(post) && shortVideos?.openPost) {
+          shortVideos.openPost(post.id, itemBtn);
+        } else {
+          shortVideos?.clear?.(false);
+          void openShortVideoPost(post.id);
+        }
+      });
+      cards.push(itemBtn);
+    }
+    els.authorProfilePosts.replaceChildren(...cards);
+  }
+  if (els.authorProfileContentStatus) {
+    if (authorContentLoading) {
+      setStatus(els.authorProfileContentStatus, 'loading', true);
+    } else if (!authorContentItems.length) {
+      setStatus(els.authorProfileContentStatus, isShorts ? 'profileShortsEmpty' : 'profilePostsEmpty', true);
+    } else {
+      setStatus(els.authorProfileContentStatus, '');
+    }
+  }
+  if (els.authorProfileMore) {
+    els.authorProfileMore.hidden = !authorContentNextCursor || authorContentLoading;
+    els.authorProfileMore.disabled = authorContentLoading;
+  }
+}
+
+async function loadAuthorProfileContent(authorId, tab, reset = true) {
+  if (!authorId || !account || !els.authorProfilePosts) return;
+  const epoch = uiEpoch;
+  const dlgSeq = authorDialogSeq;
+  const cSeq = ++authorContentSeq;
+  authorProfileTab = tab;
+  if (reset) {
+    authorContentItems = [];
+    authorContentNextCursor = null;
+  }
+  authorContentLoading = true;
+  renderAuthorProfileChrome();
+  renderAuthorContent();
+  try {
+    const params = new URLSearchParams({ limit: '12', authorId });
+    if (tab === 'shorts') params.set('media', 'SHORT_VIDEO');
+    if (!reset && authorContentNextCursor) params.set('cursor', authorContentNextCursor);
+    const page = await client.request(`/posts?${params.toString()}`);
+    if (epoch !== uiEpoch || dlgSeq !== authorDialogSeq || cSeq !== authorContentSeq || !account) return;
+    const incoming = Array.isArray(page?.items) ? page.items : [];
+    authorContentItems = reset
+      ? incoming
+      : authorContentItems.concat(incoming.filter((p) => p?.id && !authorContentItems.some((c) => c.id === p.id)));
+    authorContentNextCursor = page?.nextCursor || null;
+  } catch (error) {
+    if (epoch !== uiEpoch || dlgSeq !== authorDialogSeq || cSeq !== authorContentSeq) return;
+    if (error instanceof SocialSessionError) {
+      closeAuthorDialog();
+      expireSession();
+      return;
+    }
+    authorContentLoading = false;
+    setStatus(els.authorProfileContentStatus, 'profileContentError');
+    if (els.authorProfileMore) els.authorProfileMore.hidden = true;
     return;
   }
-  const epoch = uiEpoch;
-  const seq = ++authorDialogSeq;
-  authorDialogProfile = null;
-  authorDialogReturnFocus = triggerEl && typeof triggerEl.focus === 'function' ? triggerEl : null;
+  authorContentLoading = false;
+  renderAuthorContent();
+}
 
+function renderAuthorConnections() {
+  if (!els.authorConnectionsList) return;
+  const rows = [];
+  for (const person of authorConnectionsItems) {
+    const row = el('div', 'author-connection-row');
+    const mainBtn = el('button', 'author-connection-main');
+    mainBtn.type = 'button';
+    mainBtn.append(media.createAvatarNode(person, 'avatar-sm'));
+    const meta = el('div', 'author-connection-meta');
+    meta.append(el('strong', '', displayName(person)));
+    if (person.bio) meta.append(el('span', '', person.bio));
+    mainBtn.append(meta);
+    mainBtn.addEventListener('click', () => {
+      if (!person.userId) return;
+      void openAuthorProfile(person.userId, displayName(person), mainBtn, { pushHistory: true });
+    });
+    row.append(mainBtn);
+    if (person.userId && account?.id && person.userId !== account.id) {
+      const followBtn = el('button', `button ${person.following ? 'button-secondary' : 'button-primary'} author-connection-follow`);
+      followBtn.type = 'button';
+      followBtn.disabled = authorConnectionsInFlight.has(person.userId);
+      followBtn.setAttribute('aria-pressed', String(Boolean(person.following)));
+      followBtn.textContent = person.following ? t('followingLabelBtn') : t('followBtn');
+      followBtn.addEventListener('click', () => {
+        if (authorConnectionsInFlight.has(person.userId)) return;
+        void (async () => {
+          const epoch = uiEpoch;
+          const dlgSeq = authorDialogSeq;
+          const listGen = authorConnectionsListGen;
+          const wasFollowing = Boolean(person.following);
+          const next = !wasFollowing;
+          authorConnectionsInFlight.add(person.userId);
+          followBtn.disabled = true;
+          setStatus(els.authorConnectionsStatus, '');
+          try {
+            const res = next
+              ? await client.followAuthor(person.userId)
+              : await client.unfollowAuthor(person.userId);
+            if (epoch !== uiEpoch || dlgSeq !== authorDialogSeq || listGen !== authorConnectionsListGen || !account) return;
+            const confirmed = typeof res?.following === 'boolean' ? res.following : next;
+            person.following = confirmed;
+            authorFollowCache.set(person.userId, confirmed);
+            shortVideos?.syncAuthorFollow?.(person.userId, confirmed);
+            if (wasFollowing !== confirmed && authorDialogProfile?.userId === account.id
+                && typeof authorDialogProfile.followingCount === 'number') {
+              authorDialogProfile.followingCount = Math.max(0, authorDialogProfile.followingCount + (confirmed ? 1 : -1));
+              renderAuthorProfileChrome();
+            }
+            if (feedMediaFilter === 'following') void loadFeed(true);
+            renderAuthorConnections();
+          } catch (error) {
+            if (epoch !== uiEpoch || dlgSeq !== authorDialogSeq || listGen !== authorConnectionsListGen) return;
+            if (error instanceof SocialSessionError) {
+              closeAuthorDialog();
+              expireSession();
+              return;
+            }
+            setStatus(els.authorConnectionsStatus, 'followActionFailed');
+            renderAuthorConnections();
+          } finally {
+            if (listGen === authorConnectionsListGen) {
+              authorConnectionsInFlight.delete(person.userId);
+              if (epoch === uiEpoch && dlgSeq === authorDialogSeq && account) {
+                renderAuthorConnections();
+              }
+            }
+          }
+        })();
+      });
+      row.append(followBtn);
+    }
+    rows.push(row);
+  }
+  els.authorConnectionsList.replaceChildren(...rows);
+  if (els.authorConnectionsStatus) {
+    if (authorConnectionsLoading) {
+      setStatus(els.authorConnectionsStatus, 'loading', true);
+    } else if (!authorConnectionsItems.length) {
+      setStatus(els.authorConnectionsStatus,
+        authorDialogViewMode === 'following' ? 'followingEmpty' : 'followersEmpty', true);
+    } else {
+      setStatus(els.authorConnectionsStatus, '');
+    }
+  }
+  if (els.authorConnectionsMore) {
+    els.authorConnectionsMore.hidden = !authorConnectionsNextCursor || authorConnectionsLoading;
+    els.authorConnectionsMore.disabled = authorConnectionsLoading;
+  }
+}
+
+async function loadAuthorConnections(kind, reset = true) {
+  const targetUserId = authorDialogProfile?.userId;
+  if (!targetUserId || !account || !els.authorConnectionsList) return;
+  const epoch = uiEpoch;
+  const dlgSeq = authorDialogSeq;
+  const cSeq = ++authorConnectionsSeq;
+  setAuthorDialogView(kind);
+  if (reset) {
+    authorConnectionsListGen += 1;
+    authorConnectionsInFlight.clear();
+    authorConnectionsItems = [];
+    authorConnectionsNextCursor = null;
+  }
+  authorConnectionsLoading = true;
+  renderAuthorConnections();
+  try {
+    const cursor = reset ? null : authorConnectionsNextCursor;
+    const page = kind === 'following'
+      ? await client.listAuthorFollowing(targetUserId, cursor)
+      : await client.listAuthorFollowers(targetUserId, cursor);
+    if (epoch !== uiEpoch || dlgSeq !== authorDialogSeq || cSeq !== authorConnectionsSeq || !account) return;
+    const incoming = Array.isArray(page?.items) ? page.items : [];
+    authorConnectionsItems = reset
+      ? incoming
+      : authorConnectionsItems.concat(incoming.filter((p) => p?.userId && !authorConnectionsItems.some((c) => c.userId === p.userId)));
+    authorConnectionsNextCursor = page?.nextCursor || null;
+  } catch (error) {
+    if (epoch !== uiEpoch || dlgSeq !== authorDialogSeq || cSeq !== authorConnectionsSeq) return;
+    if (error instanceof SocialSessionError) {
+      closeAuthorDialog();
+      expireSession();
+      return;
+    }
+    authorConnectionsLoading = false;
+    setStatus(els.authorConnectionsStatus, 'connectionsError');
+    if (els.authorConnectionsMore) els.authorConnectionsMore.hidden = true;
+    return;
+  }
+  authorConnectionsLoading = false;
+  renderAuthorConnections();
+}
+
+async function toggleAuthorDialogFollow() {
+  const profile = authorDialogProfile;
+  const targetUserId = profile?.userId;
+  if (!profile || !targetUserId || !account || targetUserId === account.id) return;
+  const epoch = uiEpoch;
+  const seq = authorDialogSeq;
+  const nextFollow = !Boolean(profile.following);
+  if (els.authorDialogFollow) els.authorDialogFollow.disabled = true;
+  setStatus(els.authorDialogStatus, '');
+  try {
+    const res = nextFollow
+      ? await client.followAuthor(targetUserId)
+      : await client.unfollowAuthor(targetUserId);
+    if (epoch !== uiEpoch || seq !== authorDialogSeq || !account) return;
+    profile.following = typeof res?.following === 'boolean' ? res.following : nextFollow;
+    if (typeof res?.followerCount === 'number') profile.followerCount = res.followerCount;
+    if (typeof res?.followingCount === 'number') profile.followingCount = res.followingCount;
+    authorFollowCache.set(targetUserId, Boolean(profile.following));
+    shortVideos?.syncAuthorFollow?.(targetUserId, Boolean(profile.following));
+    renderAuthorProfileChrome();
+    if (feedMediaFilter === 'following') void loadFeed(true);
+  } catch (error) {
+    if (epoch !== uiEpoch || seq !== authorDialogSeq) return;
+    if (error instanceof SocialSessionError) {
+      closeAuthorDialog();
+      expireSession();
+      return;
+    }
+    if (els.authorDialogFollow) els.authorDialogFollow.disabled = false;
+    setStatus(els.authorDialogStatus, 'followActionFailed');
+  }
+}
+
+async function performAuthorFriendAction(action, nextStatus) {
+  const profile = authorDialogProfile;
+  const targetUserId = profile?.userId;
+  if (!profile || !targetUserId || !account || targetUserId === account.id) return;
+  const epoch = uiEpoch;
+  const seq = authorDialogSeq;
+  if (els.authorDialogFriend) els.authorDialogFriend.disabled = true;
+  if (els.authorDialogFriendDecline) els.authorDialogFriendDecline.disabled = true;
+  setStatus(els.authorDialogStatus, '');
+  try {
+    await client.changeFriendship(targetUserId, action);
+    if (epoch !== uiEpoch || seq !== authorDialogSeq || !account) return;
+    profile.friendshipStatus = nextStatus;
+    renderAuthorProfileChrome();
+    void home?.refresh?.(true);
+    void activity?.refresh?.();
+  } catch (error) {
+    if (epoch !== uiEpoch || seq !== authorDialogSeq) return;
+    if (error instanceof SocialSessionError) {
+      closeAuthorDialog();
+      expireSession();
+      return;
+    }
+    renderAuthorProfileChrome();
+    setStatus(els.authorDialogStatus, 'friendActionFailed');
+  }
+}
+
+function resetAuthorDialogControls(fallbackName) {
   els.authorDialogAvatar.replaceChildren(media.createAvatarNode({ displayName: fallbackName }, 'avatar-lg'));
   els.authorDialogTitle.textContent = fallbackName;
   els.authorDialogCount.textContent = t('loading');
@@ -2203,11 +2748,59 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl) {
     els.authorDialogBio.textContent = '';
     els.authorDialogBio.hidden = true;
   }
-  els.authorDialogFilter.hidden = true;
-  if (els.authorDialogMessage) {
-    els.authorDialogMessage.hidden = true;
+  if (els.authorDialogRelationBadge) {
+    els.authorDialogRelationBadge.textContent = '';
+    els.authorDialogRelationBadge.hidden = true;
   }
+  if (els.authorStatFollowersBtn) els.authorStatFollowersBtn.hidden = true;
+  if (els.authorStatFollowingBtn) els.authorStatFollowingBtn.hidden = true;
+  if (els.authorDialogFollow) els.authorDialogFollow.hidden = true;
+  if (els.authorDialogFriend) els.authorDialogFriend.hidden = true;
+  if (els.authorDialogFriendDecline) els.authorDialogFriendDecline.hidden = true;
+  els.authorDialogFilter.hidden = true;
+  if (els.authorDialogMessage) els.authorDialogMessage.hidden = true;
+  if (els.authorProfileTabs) els.authorProfileTabs.hidden = true;
+  if (els.authorProfilePosts) els.authorProfilePosts.replaceChildren();
+  if (els.authorProfileShorts) els.authorProfileShorts.replaceChildren();
+  if (els.authorProfileContentStatus) setStatus(els.authorProfileContentStatus, '');
+  if (els.authorProfileMore) els.authorProfileMore.hidden = true;
+  if (els.authorConnectionsList) els.authorConnectionsList.replaceChildren();
+  if (els.authorConnectionsMore) els.authorConnectionsMore.hidden = true;
+  authorContentItems = [];
+  authorContentNextCursor = null;
+  authorContentLoading = false;
+  authorConnectionsListGen += 1;
+  authorConnectionsInFlight.clear();
+  authorConnectionsItems = [];
+  authorConnectionsNextCursor = null;
+  authorConnectionsLoading = false;
+  setAuthorDialogView('main');
   setStatus(els.authorDialogStatus, '');
+}
+
+async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}) {
+  if (!account || !els.authorDialog) {
+    return;
+  }
+  if (options.pushHistory && authorDialogProfile?.userId && authorDialogProfile.userId !== authorId) {
+    authorNavStack.push({
+      userId: authorDialogProfile.userId,
+      displayName: displayName(authorDialogProfile),
+      viewMode: authorDialogViewMode,
+      tab: authorProfileTab,
+    });
+  } else if (!options.popHistory) {
+    authorNavStack = [];
+    authorDialogReturnFocus = triggerEl && typeof triggerEl.focus === 'function' ? triggerEl : null;
+  }
+  const epoch = uiEpoch;
+  const seq = ++authorDialogSeq;
+  authorContentSeq += 1;
+  authorConnectionsSeq += 1;
+  authorDialogProfile = null;
+  authorProfileTab = options.tab || 'posts';
+
+  resetAuthorDialogControls(fallbackName);
 
   if (!els.authorDialog.open && typeof els.authorDialog.showModal === 'function') {
     els.authorDialog.showModal();
@@ -2222,22 +2815,16 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl) {
       return;
     }
     authorDialogProfile = profile;
-    const name = displayName(profile);
-    els.authorDialogAvatar.replaceChildren(media.createAvatarNode(profile, 'avatar-lg'));
-    els.authorDialogTitle.textContent = name;
-    const count = Number(profile.postCount || 0);
-    els.authorDialogCount.textContent = count === 1
-      ? t('authorPostCountOne')
-      : t('authorPostCount', { count });
-    if (els.authorDialogBio) {
-      const bio = typeof profile.bio === 'string' ? profile.bio.trim() : '';
-      els.authorDialogBio.textContent = bio;
-      els.authorDialogBio.hidden = !bio;
+    if (profile.userId && typeof profile.following === 'boolean') {
+      authorFollowCache.set(profile.userId, profile.following);
+      shortVideos?.syncAuthorFollow?.(profile.userId, profile.following);
     }
-    els.authorDialogFilter.hidden = false;
-    if (els.authorDialogMessage) {
-      const targetUserId = profile.userId || authorId;
-      els.authorDialogMessage.hidden = !targetUserId || targetUserId === account.id;
+    els.authorDialogAvatar.replaceChildren(media.createAvatarNode(profile, 'avatar-lg'));
+    renderAuthorProfileChrome();
+    if (options.viewMode && options.viewMode !== 'main') {
+      void loadAuthorConnections(options.viewMode, true);
+    } else {
+      void loadAuthorProfileContent(profile.userId || authorId, authorProfileTab, true);
     }
   } catch (error) {
     if (epoch !== uiEpoch || seq !== authorDialogSeq) {
@@ -2255,7 +2842,14 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl) {
 
 function closeAuthorDialog() {
   authorDialogSeq += 1;
+  authorContentSeq += 1;
+  authorConnectionsSeq += 1;
+  authorConnectionsListGen += 1;
+  authorConnectionsInFlight.clear();
+  authorConnectionsItems = [];
+  authorConnectionsNextCursor = null;
   authorDialogProfile = null;
+  authorNavStack = [];
   if (els.authorDialog && (els.authorDialog.open || els.authorDialog.hasAttribute('open'))) {
     if (typeof els.authorDialog.close === 'function') {
       els.authorDialog.close();
@@ -2273,8 +2867,12 @@ async function applyAuthorFilter(profile) {
   if (!profile || !profile.userId) {
     return;
   }
+  if (activeWorkspaceView === 'chat') {
+    socialChat?.setActiveView?.('feed');
+  }
+  shortVideos?.clear?.(false);
   const leftFocusedPost = clearFocusedPost();
-  if (feedMediaFilter === 'mine') setMediaFilter('all');
+  if (feedMediaFilter === 'mine' || feedMediaFilter === 'following') setMediaFilter('all');
   const changed = leftFocusedPost || authorFilter?.userId !== profile.userId;
   if (changed && !leftFocusedPost) clearFeedRows();
   authorFilter = {
@@ -2283,7 +2881,7 @@ async function applyAuthorFilter(profile) {
   };
   renderAuthorFilterChip();
   closeAuthorDialog();
-  if (changed) els.authorFilterClear?.focus();
+  if (els.authorFilterChip && !els.authorFilterChip.hidden) els.authorFilterClear?.focus();
   await loadFeed(true);
   if (account && (!env.document.activeElement || !env.document.activeElement.isConnected)) {
     if (els.authorFilterClear && els.authorFilterChip && !els.authorFilterChip.hidden) {
@@ -2296,7 +2894,7 @@ async function applyAuthorFilter(profile) {
 
 function onPostPublished(post) {
   clearLoginPassword();
-  const isServerFiltered = Boolean(focusedPostId || authorFilter || searchQuery);
+  const isServerFiltered = Boolean(focusedPostId || authorFilter || searchQuery || feedMediaFilter === 'following');
   const isMediaFiltered = !postMatchesMediaFilter(post);
   const isHiddenShort = featureConfig?.shortVideosVisible === false && shortVideo(post);
   setStatus(
@@ -2530,12 +3128,34 @@ function getElements() {
     peopleMore: $('reaction-people-more'),
     peopleClose: $('reaction-people-close'),
     authorDialog: $('author-dialog'),
+    authorDialogBack: $('author-dialog-back'),
+    authorDialogBarTitle: $('author-dialog-bar-title'),
     authorDialogAvatar: $('author-dialog-avatar'),
     authorDialogTitle: $('author-dialog-title'),
+    authorDialogRelationBadge: $('author-dialog-relation-badge'),
     authorDialogCount: $('author-dialog-count'),
+    authorStatFollowersBtn: $('author-stat-followers-btn'),
+    authorStatFollowersValue: $('author-stat-followers-value'),
+    authorStatFollowingBtn: $('author-stat-following-btn'),
+    authorStatFollowingValue: $('author-stat-following-value'),
+    authorDialogFollow: $('author-dialog-follow'),
+    authorDialogFriend: $('author-dialog-friend'),
+    authorDialogFriendDecline: $('author-dialog-friend-decline'),
     authorDialogStatus: $('author-dialog-status'),
     authorDialogClose: $('author-dialog-close'),
     authorDialogFilter: $('author-dialog-filter'),
+    authorProfileMainView: $('author-profile-main-view'),
+    authorProfileTabs: $('author-profile-tabs'),
+    authorTabPosts: $('author-tab-posts'),
+    authorTabShorts: $('author-tab-shorts'),
+    authorProfileContentStatus: $('author-profile-content-status'),
+    authorProfilePosts: $('author-profile-posts'),
+    authorProfileShorts: $('author-profile-shorts'),
+    authorProfileMore: $('author-profile-more'),
+    authorConnectionsView: $('author-connections-view'),
+    authorConnectionsStatus: $('author-connections-status'),
+    authorConnectionsList: $('author-connections-list'),
+    authorConnectionsMore: $('author-connections-more'),
     announcementCard: $('announcement-card'),
     announcementTitle: $('announcement-title'),
     announcementBody: $('announcement-body'),
@@ -2640,6 +3260,33 @@ export function initSocialApp(overrides = {}) {
     document: env.document,
     window: env.window,
     client,
+    viewerId: () => account?.id || null,
+    createAvatarNode: media.createAvatarNode,
+    openAuthorProfile: (authorId, name, triggerEl) => void openAuthorProfile(authorId, name, triggerEl),
+    getAuthorFollowState: async (authorId) => {
+      if (!authorId || !account) return undefined;
+      if (authorFollowCache.has(authorId)) return authorFollowCache.get(authorId);
+      const epoch = uiEpoch;
+      try {
+        const profile = await client.request(`/authors/${encodeURIComponent(authorId)}`);
+        if (epoch !== uiEpoch || !account) return undefined;
+        const following = Boolean(profile?.following);
+        authorFollowCache.set(authorId, following);
+        return following;
+      } catch {
+        return undefined;
+      }
+    },
+    onFollowChanged: (authorId, res) => {
+      if (!authorId || typeof res?.following !== 'boolean') return;
+      authorFollowCache.set(authorId, res.following);
+      if (authorDialogProfile?.userId === authorId) {
+        authorDialogProfile.following = res.following;
+        if (typeof res.followerCount === 'number') authorDialogProfile.followerCount = res.followerCount;
+        renderAuthorProfileChrome();
+      }
+      if (feedMediaFilter === 'following') void loadFeed(true);
+    },
     openOriginal: (postId) => void openShortVideoPost(postId),
     beforeOpen: () => {
       media.suspendPlayback();
@@ -2729,6 +3376,8 @@ export function initSocialApp(overrides = {}) {
   editingPosts = new Map();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
+  authorFollowCache.clear();
+  authorNavStack = [];
   activity.render();
 
   if (typeof cancelPendingConfirmDialog === 'function') {
@@ -2773,16 +3422,23 @@ export function initSocialApp(overrides = {}) {
     for (const btn of filterButtons) {
       btn.addEventListener('click', () => {
         if (!btn.dataset.filter) return;
-        const mine = btn.dataset.filter === 'mine';
-        const changedScope = mine !== (feedMediaFilter === 'mine');
-        setMediaFilter(btn.dataset.filter);
-        if (mine) {
+        const nextFilter = btn.dataset.filter;
+        const scopeKey = (value) => (value === 'mine' ? 'mine' : value === 'following' ? 'following' : 'all');
+        const prevScope = scopeKey(feedMediaFilter);
+        const changedScope = scopeKey(nextFilter) !== prevScope;
+        const serverScoped = nextFilter === 'mine' || nextFilter === 'following';
+        setMediaFilter(nextFilter);
+        if (serverScoped) {
           authorFilter = null;
           clearFocusedPost();
           renderAuthorFilterChip();
         }
-        reconcileFeed();
-        if (mine || changedScope) {
+        if (changedScope && (nextFilter === 'following' || prevScope === 'following')) {
+          clearFeedRows();
+        } else {
+          reconcileFeed();
+        }
+        if (nextFilter === 'mine' || changedScope) {
           // Show already loaded rows immediately, then page the whole author's
           // feed with a fresh cursor, even if no own post was in the viewport.
           void loadFeed(true);
@@ -2970,9 +3626,53 @@ export function initSocialApp(overrides = {}) {
 
   if (els.authorDialog) {
     els.authorDialogClose.addEventListener('click', closeAuthorDialog);
+    els.authorDialogBack?.addEventListener('click', () => {
+      if (authorDialogViewMode !== 'main') {
+        setAuthorDialogView('main');
+        if (!authorContentItems.length && !authorContentLoading && authorDialogProfile?.userId) {
+          void loadAuthorProfileContent(authorDialogProfile.userId, authorProfileTab, true);
+        }
+        return;
+      }
+      const prev = authorNavStack.pop();
+      if (prev) {
+        void openAuthorProfile(prev.userId, prev.displayName, null, {
+          popHistory: true,
+          viewMode: prev.viewMode,
+          tab: prev.tab,
+        });
+      }
+    });
+    els.authorDialogFollow?.addEventListener('click', () => void toggleAuthorDialogFollow());
+    els.authorDialogFriend?.addEventListener('click', () => {
+      const state = authorDialogProfile?.friendshipStatus || 'NONE';
+      if (state === 'NONE') void performAuthorFriendAction('request', 'OUTGOING_PENDING');
+      else if (state === 'OUTGOING_PENDING') void performAuthorFriendAction('cancel', 'NONE');
+      else if (state === 'INCOMING_PENDING') void performAuthorFriendAction('accept', 'FRIENDS');
+    });
+    els.authorDialogFriendDecline?.addEventListener('click', () => {
+      if (authorDialogProfile?.friendshipStatus === 'INCOMING_PENDING') {
+        void performAuthorFriendAction('decline', 'NONE');
+      }
+    });
+    els.authorStatFollowersBtn?.addEventListener('click', () => void loadAuthorConnections('followers', true));
+    els.authorStatFollowingBtn?.addEventListener('click', () => void loadAuthorConnections('following', true));
+    els.authorTabPosts?.addEventListener('click', () => {
+      if (authorDialogProfile?.userId) void loadAuthorProfileContent(authorDialogProfile.userId, 'posts', true);
+    });
+    els.authorTabShorts?.addEventListener('click', () => {
+      if (authorDialogProfile?.userId) void loadAuthorProfileContent(authorDialogProfile.userId, 'shorts', true);
+    });
+    els.authorProfileMore?.addEventListener('click', () => {
+      if (authorDialogProfile?.userId) void loadAuthorProfileContent(authorDialogProfile.userId, authorProfileTab, false);
+    });
+    els.authorConnectionsMore?.addEventListener('click', () => {
+      if (authorDialogViewMode !== 'main') void loadAuthorConnections(authorDialogViewMode, false);
+    });
     els.authorDialogMessage?.addEventListener('click', () => {
       const targetUserId = authorDialogProfile?.userId;
       closeAuthorDialog();
+      shortVideos?.clear?.(false);
       if (targetUserId) {
         void socialChat?.openDirectWithUser(targetUserId);
       }
@@ -2980,11 +3680,17 @@ export function initSocialApp(overrides = {}) {
     els.authorDialogFilter.addEventListener('click', () => void applyAuthorFilter(authorDialogProfile));
     els.authorDialog.addEventListener('cancel', () => {
       authorDialogSeq += 1;
+      authorContentSeq += 1;
+      authorConnectionsSeq += 1;
       authorDialogProfile = null;
+      authorNavStack = [];
     });
     els.authorDialog.addEventListener('close', () => {
       authorDialogSeq += 1;
+      authorContentSeq += 1;
+      authorConnectionsSeq += 1;
       authorDialogProfile = null;
+      authorNavStack = [];
       if (authorDialogReturnFocus && authorDialogReturnFocus.isConnected) {
         authorDialogReturnFocus.focus();
       }
