@@ -426,6 +426,7 @@ public class InviteService {
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
+        var inactiveAtStart = linkRepository.findInactiveLinkForReview(conversationId, requestId);
         ReviewContext review = lockReview(callerId, conversationId, requestId);
         GroupJoinRequest request = review.request();
 
@@ -482,7 +483,7 @@ public class InviteService {
         }
 
         if (inviteLinkId != null) {
-            consumeApprovalUse(conversationId, inviteLinkId);
+            consumeApprovalUse(conversationId, inviteLinkId, inactiveAtStart.filter(inviteLinkId::equals).isPresent());
         }
 
         // Add member to group
@@ -507,22 +508,23 @@ public class InviteService {
      * is the way to admit the remaining pending requests; with no replacement link
      * the approval returns NOT_FOUND and the request stays actionable.
      */
-    private void consumeApprovalUse(UUID conversationId, UUID inviteLinkId) {
+    private void consumeApprovalUse(UUID conversationId, UUID inviteLinkId, boolean inactiveAtStart) {
         GroupInviteLink link = linkRepository.findByIdForUpdate(inviteLinkId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link not found or inactive"));
+        // Only a fresh decision may approve an already-invalid link. An
+        // in-flight decision cannot race past a revocation or expiry.
+        boolean inactive = link.isRevoked() || link.isExpired(Instant.now());
+        if (inactive && !inactiveAtStart) {
+            throw ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link changed during approval");
+        }
         if (!link.isUsedUp()) {
-            if (link.isRevoked() || link.isExpired(Instant.now())) {
+            if (inactive) {
                 countApprovedUseOnDeadLink(link);
                 return;
             }
             if (linkRepository.tryConsumeUse(inviteLinkId) == 1) return;
-            // Lost a race with expiry: re-read once before treating the link as dead.
-            link = linkRepository.findByIdForUpdate(inviteLinkId)
-                    .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link not found or inactive"));
-            if (!link.isUsedUp() && (link.isRevoked() || link.isExpired(Instant.now()))) {
-                countApprovedUseOnDeadLink(link);
-                return;
-            }
+            // Expiry between the lock and the conditional update also wins.
+            throw ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link changed during approval");
         }
         if (consumeReplacementLinkUse(conversationId, inviteLinkId)) return;
         throw ApiException.of(ApiErrorCode.NOT_FOUND,

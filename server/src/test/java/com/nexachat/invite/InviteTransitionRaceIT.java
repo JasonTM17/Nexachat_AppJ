@@ -100,6 +100,12 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
         assertThat(uses(fixture)).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM group_join_requests WHERE id=?", String.class, fixture.request))
                 .isEqualTo("PENDING");
+
+        // A later, explicit review still works without charging a second use.
+        assertThat(decide(fixture, true)).isEqualTo("APPROVED");
+        assertThat(decide(fixture, true)).isEqualTo("APPROVED");
+        assertThat(member(fixture.conversation, fixture.applicant.getId())).isTrue();
+        assertThat(uses(fixture)).isEqualTo(1);
     }
 
     @ParameterizedTest

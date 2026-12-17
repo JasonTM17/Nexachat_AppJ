@@ -907,6 +907,7 @@ class InviteServiceTest {
         ReflectionTestUtils.setField(link, "id", linkId);
         link.revoke(adminUser, Instant.now());
         GroupJoinRequest request = pendingApprovalFixture(link, reqId);
+        when(linkRepository.findInactiveLinkForReview(conversationId, reqId)).thenReturn(Optional.of(linkId));
         when(linkRepository.findByIdForUpdate(linkId)).thenReturn(Optional.of(link));
 
         JoinRequestResponse response = inviteService.approveJoinRequest(adminId, conversationId, reqId);
@@ -928,6 +929,7 @@ class InviteServiceTest {
         UUID linkId = UUID.randomUUID();
         ReflectionTestUtils.setField(link, "id", linkId);
         pendingApprovalFixture(link, reqId);
+        when(linkRepository.findInactiveLinkForReview(conversationId, reqId)).thenReturn(Optional.of(linkId));
         when(linkRepository.findByIdForUpdate(linkId)).thenReturn(Optional.of(link));
 
         JoinRequestResponse response = inviteService.approveJoinRequest(adminId, conversationId, reqId);

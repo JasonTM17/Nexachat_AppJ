@@ -136,6 +136,13 @@ public class RetentionJobRunner {
                     cutoffDays(properties.getJobs().getJoinRequests().getRetentionDays()), dryRun);
             case INVITE_BANS -> deleteBatch("group_invite_bans", """
                             candidate.invite_link_id IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM group_join_requests pending
+                                WHERE pending.conversation_id = candidate.conversation_id
+                                  AND pending.user_id = candidate.user_id
+                                  AND pending.invite_link_id = candidate.invite_link_id
+                                  AND pending.status = 'PENDING'
+                            )
                             AND EXISTS (
                                 SELECT 1 FROM group_invite_links l
                                 WHERE l.id = candidate.invite_link_id AND (

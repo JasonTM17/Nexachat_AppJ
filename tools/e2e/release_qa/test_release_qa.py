@@ -627,7 +627,8 @@ class TestLocalContractChecks(unittest.TestCase):
     def setUp(self) -> None:
         self.ctx = Mock(nonce="fixture")
         self.ctx.register_ephemeral.side_effect = [
-            {"accessToken": name, "phone": name, "userId": name} for name in ("first", "second")
+            {"accessToken": name, "phone": name, "userId": name, "password": f"fixture-{name}"}
+            for name in ("first", "second")
         ]
         self.ctx.open_direct.return_value = "room"
         self.ctx.ephemeral_accounts = []
@@ -669,6 +670,7 @@ class TestLocalContractChecks(unittest.TestCase):
         login.json.return_value = {"accessToken": "new"}
         self.ctx.spring.post.side_effect = [Mock(status=200), Mock(status=202), Mock(status=204), login]
         self.checks["T1.F3.04"](self.ctx)
+        self.assertEqual(self.ctx.spring.put.call_args.kwargs["body"]["password"], "fixture-first")
         calls = self.ctx.spring.post.call_args_list
         self.assertEqual(calls[1].args[0], "/api/v1/auth/password-reset/request")
         self.assertEqual(calls[2].args[0], "/api/v1/auth/password-reset/confirm")

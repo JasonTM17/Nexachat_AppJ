@@ -8789,7 +8789,11 @@ def _register_disposable(client: Any, phone: str, name: str) -> dict[str, Any]:
 
 
 def _verify_recovery_email(client: Any, mail: Any, token: str, email: str) -> None:
-    requested = client.put("/api/v1/users/me/email", token=token, body={"email": email})
+    requested = client.put(
+        "/api/v1/users/me/email",
+        token=token,
+        body={"email": email, "password": DISPOSABLE_PASSWORD},
+    )
     _expect_status(requested, {202}, "recovery email request")
     code = _read_otp(mail, email)
     verified = client.post("/api/v1/users/me/email/verify", token=token, body={"code": code})

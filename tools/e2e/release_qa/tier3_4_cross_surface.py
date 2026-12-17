@@ -639,7 +639,15 @@ def _t4_s3_web_delete_account_browser_otp_flow(ctx: ReleaseQaContext) -> None:
         expect_status(ctx.spring.post(f"/api/v1/conversations/{gid}/leave", token=filler["accessToken"]), 204, "extra fixture member leaves before sole-heir check")
 
         email = f"qa.s3.{ctx.nonce}.{uuid.uuid4().hex[:6]}@example.test"
-        expect_status(ctx.spring.put("/api/v1/users/me/email", token=victim["accessToken"], body={"email": email}), 202, "link email")
+        expect_status(
+            ctx.spring.put(
+                "/api/v1/users/me/email",
+                token=victim["accessToken"],
+                body={"email": email, "password": pw},
+            ),
+            202,
+            "link email",
+        )
         otp1 = ctx.mail_sink.extract_otp(ctx.mail_sink.wait_for_message(email, timeout=30.0))
         expect_status(ctx.spring.post("/api/v1/users/me/email/verify", token=victim["accessToken"], body={"code": otp1}), 200, "verify email")
 

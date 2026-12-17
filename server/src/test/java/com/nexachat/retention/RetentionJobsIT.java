@@ -237,6 +237,15 @@ class RetentionJobsIT {
         UUID recentReviewed = insertJoinRequest(conversationId, null, "REJECTED",
                 timeAgo(Duration.ofDays(29)));
         UUID pending = insertJoinRequest(activeConversation, active, "PENDING", null);
+        UUID pendingConversation = insertConversation(firstUserId);
+        UUID expiredPendingLink = insertInviteLink(pendingConversation,
+                timeAgo(Duration.ofDays(31)), null, 0, "now() - interval '40 days'", null);
+        UUID pendingOnExpired = insertJoinRequest(pendingConversation, expiredPendingLink, "PENDING", null);
+        UUID pendingBan = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO group_invite_bans (id, conversation_id, user_id, invite_link_id, created_at)
+                VALUES (?, ?, ?, ?, now() - interval '35 days')
+                """, pendingBan, pendingConversation, secondUserId, expiredPendingLink);
         UUID oldLinkBan = UUID.randomUUID();
         jdbcTemplate.update("""
                 INSERT INTO group_invite_bans (id, conversation_id, user_id, invite_link_id, created_at)
@@ -259,6 +268,15 @@ class RetentionJobsIT {
         assertThat(rowExists("group_join_requests", "id", recentReviewed)).isTrue();
         assertThat(rowExists("group_join_requests", "id", pending)).isTrue();
         assertThat(rowExists("group_invite_bans", "id", oldLinkBan)).isFalse();
+        assertThat(rowExists("group_join_requests", "id", pendingOnExpired)).isTrue();
+        assertThat(rowExists("group_invite_bans", "id", pendingBan)).isTrue();
+        assertThat(rowExists("group_invite_links", "id", expiredPendingLink)).isTrue();
+        jdbcTemplate.update("""
+                UPDATE group_join_requests SET status='REJECTED', reviewed_at=now(), reviewed_by=? WHERE id=?
+                """, firstUserId, pendingOnExpired);
+        assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.INVITE_BANS, false)
+                .rowsAffected()).isEqualTo(1);
+        assertThat(rowExists("group_invite_bans", "id", pendingBan)).isFalse();
         assertThat(rowExists("group_invite_bans", "id", durableBan)).isTrue();
         assertThat(rowExists("group_invite_links", "id", revoked)).isFalse();
         assertThat(rowExists("group_invite_links", "id", expired)).isFalse();
