@@ -750,7 +750,11 @@ public final class AuthRepository {
             @NonNull String oldPassword,
             @NonNull String newPassword,
             @Nullable String keepToken) {
-        return new ChangePasswordRequest(oldPassword, newPassword, keepToken);
+        // Keep the caller's E2EE receiver key on password change; the server
+        // revokes every other active device key of the account (or all of
+        // them when this installation has no registered device yet).
+        return new ChangePasswordRequest(oldPassword, newPassword, keepToken,
+                e2eeSession == null ? null : e2eeSession.currentDeviceId());
     }
 
     @NonNull

@@ -1,11 +1,13 @@
 package com.nexachat.e2ee;
 
 import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.e2ee.dto.E2eeDeviceResponse;
 import com.nexachat.e2ee.dto.E2eeDeviceView;
 import com.nexachat.user.User;
+import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
@@ -67,7 +69,11 @@ public class E2eeDeviceService {
     }
 
     @Transactional
-    public E2eeDeviceResponse register(UUID userId, UUID deviceId, String publicKey) {
+    public E2eeDeviceResponse register(JwtPrincipal principal, UUID deviceId, String publicKey) {
+        if (principal == null || principal.userId() == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        UUID userId = principal.userId();
         consumeRegisterBudget(userId);
         byte[] key = decodePublicKey(publicKey);
         // Lock the owner row before counting/inserting so two concurrent
@@ -76,6 +82,13 @@ public class E2eeDeviceService {
                 .filter(user -> user.getDeletedAt() == null)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND,
                         "User not found"));
+        // A password change may have committed while this request waited on the owner.
+        // Revalidate under the same lock before accepting even an idempotent registration.
+        if (owner.isSuspended() || principal.expiresAt() == null || !principal.expiresAt().isAfter(clock.instant())
+                || !UserAuthValidity.matchesAccessToken(principal.issuedAt(), principal.accessTokenVersion(),
+                        owner.getTokensValidAfter(), owner.getAccessTokenVersion())) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Invalid access token");
+        }
         Optional<E2eeDevice> existing = deviceRepository.findById(deviceId);
         if (existing.isPresent()) {
             E2eeDevice device = existing.get();
@@ -119,6 +132,17 @@ public class E2eeDeviceService {
     @Transactional
     public void revokeAllForUser(UUID userId) {
         deviceRepository.revokeAllForUser(userId, Instant.now(clock));
+    }
+
+    /**
+     * Password change keeps the caller's installation alive and revokes every
+     * other active device key of the account. A missing/invalid caller id is
+     * handled by the caller as "revoke everything" (fail closed): the old
+     * session is gone and cannot prove which installation is current.
+     */
+    @Transactional
+    public void revokeAllForUserExcept(UUID userId, UUID keepDeviceId) {
+        deviceRepository.revokeAllForUserExcept(userId, keepDeviceId, Instant.now(clock));
     }
 
     /** Active devices of every listed member, in user/registration order. */
