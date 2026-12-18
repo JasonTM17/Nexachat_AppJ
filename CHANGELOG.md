@@ -6,11 +6,31 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
-- Ask AI now advances its context watermark for RAG-indexed media messages
-  (`IMAGE`/`VIDEO`/`AUDIO`/`FILE`) as it does for shared text, invalidates
-  caches and history receipts for pre-existing media conversations (Flyway
-  V79), and reports `contextOmitted` for opted-out members whose eligible
-  messages are media.
+## [1.2.84] - 2026-12-19
+
+- Choose who can see each new feed post: Everyone, Friends (mutual contacts)
+  or Only me. Requires API migration V80. Web and Android show audience
+  labels and keep restricted publishing off the public route.
+- Android adds a staff notices reader with an unread badge and mark-read,
+  sends real friend requests from author profiles, shows a redesigned profile
+  with a single accessible toggle target per setting row, and keeps pinned
+  messages and Shorts author names readable at large text sizes.
+- Chat reaction buttons have larger touch targets and clearer state labels;
+  web feed photos load with reserved space, decode-before-swap and retry;
+  account identity rows expose sign-in methods clearly.
+- Security and reliability: rate-limit wallpaper photo uploads, direct chat
+  creation and AI opt-out writes; gate the desktop OAuth loopback relay and
+  Android Activity Center launch extras; owners can retract their own
+  comments and reactions after losing audience; staff notice acknowledgement
+  returns 204. Ask AI now advances its context watermark for RAG-indexed media
+  messages (`IMAGE`/`VIDEO`/`AUDIO`/`FILE`), invalidates caches and history
+  receipts for pre-existing media conversations (Flyway V79), and reports
+  `contextOmitted` for opted-out members whose eligible messages are media.
+- Admin audit refresh keeps loaded rows and shows an inline retry; desktop
+  offline recovery stops reporting "Still offline" while a retry is in flight;
+  Social settings link to account deletion.
+
+See [the release notes](docs/release-notes/v1.2.84.md).
 
 ## [1.2.83] - 2026-12-18
 
