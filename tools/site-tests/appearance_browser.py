@@ -16,6 +16,8 @@ class Fixture(HomeFixture):
         self.profile["displayName"] = "Minh An"
         self.cover = "/api/v1/files/avatars/" + IDENTITY["owner"] + ".jpg"
         self.writes = []
+        self.wall = {}
+        self.saves = 0
         self.failed_upload = True
         self.fail_cover_read = False
         self.links = None
@@ -23,6 +25,15 @@ class Fixture(HomeFixture):
     def route(self, route):
         req = route.request
         path = urlsplit(req.url).path.removeprefix(API)
+        if path == "/account/wallpaper":
+            if req.method == "PUT":
+                data = req.post_data_json
+                if data.get("revision") != self.wall.get("revision"):
+                    return self.fulfill(route, {"error": {"code": "SOCIAL_SETTINGS_CONFLICT"}}, 409)
+                self.saves += 1
+                assert not data.get("photo") or data["photo"].startswith("/9j/")
+                self.wall = dict(data, revision=str(self.saves)) if data.get("photo") or data.get("preset") else {"revision": str(self.saves)}
+            return self.fulfill(route, self.wall)
         if path == "/account/identities":
             if self.links is not None:
                 return self.fulfill(route, {"identities": []})
@@ -50,13 +61,22 @@ class Fixture(HomeFixture):
         if path == "/authors/" + IDENTITY["owner"]:
             return self.fulfill(route, {"userId": IDENTITY["owner"], "displayName": "Minh An",
                                         "coverUrl": self.profile.get("coverUrl"), "postCount": 1})
+        if path.startswith("/comments/") and "/reactions/" in path:
+            from urllib.parse import unquote
+            emoji = unquote(path.split("/")[-1])
+            assert emoji in ("👍", "😂") and req.method in ("PUT", "DELETE")
+            return self.fulfill(route, {"reactions": [] if req.method == "DELETE" else
+                                        [{"emoji": emoji, "count": 1, "mine": True}]})
         if path.endswith("/comments"):
             def item(name, body, mine):
                 return {"id": name, "author": {"id": IDENTITY["owner" if mine else "friend"],
                                                 "displayName": name}, "mine": mine, "body": body,
                         "createdAt": instant(datetime.now(timezone.utc))}
             if req.method == "POST":
-                return self.fulfill(route, item("An", req.post_data_json["body"], True), 201)
+                posted = item("An", req.post_data_json["body"], True)
+                assert req.post_data_json["parentCommentId"] == "Minh An"
+                posted.update(parentCommentId="Minh An", parentAuthorName="Minh An")
+                return self.fulfill(route, posted, 201)
             return self.fulfill(route, {"items": [item("Minh An", "Hẹn mọi người lúc 9 giờ nhé!", True),
                                                    item("Quyên Ngọc", "Hẹn gặp bạn ☕", False)]})
         return super().route(route)
@@ -99,11 +119,30 @@ def check(browser, width, lang, theme, scale):
     if width <= 860:
         expect(loc("#header-nav-tabs")).to_be_hidden()
     audit(".comments-region", "comments")
+    like = loc('[data-action="like-comment"]').first
+    like.click()
+    expect(like).to_have_attribute("aria-pressed", "true")
+    like.click()
+    expect(like).to_have_attribute("aria-pressed", "false")
+    if width > 860:
+        like.hover()
+        expect(loc(".reaction-emoji-option").first).to_be_visible()
+        loc(".reaction-emoji-option").nth(2).click()
+        expect(like).to_contain_text("😂")
     field.fill("Bình luận mới")
+    reply = loc('[data-action="reply-comment"]').first
+    reply.click()
+    expect(field).to_be_focused()
+    loc('[data-action="cancel-reply"]').click()
+    expect(field).to_have_value("Bình luận mới")
+    reply.click()
     field.press("Enter")
     expect(field).to_have_value("Bình luận mới\n")
     field.press("Control+Enter")
     expect(loc(".comment-card")).to_have_count(3)
+    expect(loc(".comment-parent").last).to_contain_text("Minh An")
+    expect(loc(".comment-reply-draft")).to_be_hidden()
+    audit(".comments-region", "replied")
     expect(field).to_have_value("")
     loc("#home-all").click()
     loc("#chat-friends-search").fill("quyen")
@@ -165,8 +204,17 @@ def check(browser, width, lang, theme, scale):
     loc("#cover-open").click()
     expect(loc("#look-reset")).to_be_visible()
     loc("#look-reset").click()
+    expect(loc("#look-status")).to_have_text(
+        "Ảnh bìa sẽ được gỡ khỏi hồ sơ công khai. Hình nền cá nhân vẫn giữ nguyên." if lang == "vi"
+        else "Your cover will be removed from your public profile. Your personal wallpaper will stay the same.")
+    loc("#look-close").click()
+    assert fixture.profile["coverUrl"] == fixture.cover and len(fixture.writes) == 3
+    loc("#cover-open").click()
+    expect(loc("#look-status")).to_be_empty()
+    loc("#look-reset").click()
     loc("#look-save").click()
     expect(loc("#account-cover img")).to_be_hidden()
+    expect(loc("#personal-wallpaper")).to_have_attribute("data-preset", "ocean")
     assert fixture.writes == [("POST", "/account/cover")] * 2 + [("POST", "/account/avatar"), ("DELETE", "/account/cover")]
     loc("#account-dialog-close").click()
     loc("#logout-button").click()
@@ -180,8 +228,43 @@ def check(browser, width, lang, theme, scale):
     wallpaper_icon("#background-open")
     loc("#background-open").click()
     loc("#look-reset").click()
+    expect(loc("#look-status")).to_have_text(
+        "Lưu để trở về nền mặc định." if lang == "vi" else "Save to restore the default background.")
     loc("#look-save").click()
     expect(loc("#personal-wallpaper")).to_be_hidden()
+    assert fixture.saves == 0
+    def open_wall():
+        loc("#session-user-pill").click()
+        loc("#account-background").click()
+        expect(loc("#look-sync")).to_be_enabled()
+    open_wall()
+    expect(loc("#look-sync")).not_to_be_checked()
+    loc('#look-presets [data-preset="mint"]').click()
+    loc("#look-sync").check()
+    audit("#look-dialog", "sync")
+    loc("#look-save").click()
+    expect(loc("#personal-wallpaper")).to_have_attribute("data-preset", "mint")
+    assert fixture.wall["preset"] == "mint"
+    loc("#account-background").click()
+    expect(loc("#look-sync")).to_be_checked()
+    fixture.wall = {"revision": "new", "preset": "peach"}
+    loc('#look-presets [data-preset="dune"]').click()
+    loc("#look-save").click()
+    expect(loc("#look-status")).to_contain_text("thiết bị khác" if lang == "vi" else "elsewhere")
+    expect(loc("#look-save")).to_be_disabled()
+    loc("#look-close").click()
+    loc("#account-background").click()
+    expect(loc("#look-preview")).to_have_attribute("data-preset", "peach")
+    loc("#look-file").set_input_files(SITE / "assets/inbox-dark.webp")
+    loc("#look-save").click()
+    expect(loc("#personal-wallpaper img")).to_be_visible()
+    assert fixture.wall["photo"]
+    loc("#account-background").click()
+    loc("#look-sync").uncheck()
+    loc("#look-save").click()
+    expect(loc("#look-dialog")).to_be_hidden()
+    assert fixture.wall == {"revision": "3"} and fixture.saves == 3
+    expect(loc("#personal-wallpaper img")).to_be_visible()
     assert not errors, errors
     context.unroute_all(behavior="wait")
     context.close()

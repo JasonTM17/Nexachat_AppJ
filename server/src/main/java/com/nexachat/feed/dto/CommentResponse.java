@@ -3,7 +3,7 @@ package com.nexachat.feed.dto;
 import java.time.Instant;
 import java.util.UUID;
 
-/** One flat comment under a post. */
+/** Visible reply context and aggregate reactions only. */
 public record CommentResponse(
         UUID id,
         UUID postId,
@@ -11,6 +11,9 @@ public record CommentResponse(
         String body,
         Instant createdAt,
         Instant editedAt,
-        boolean mine
+        boolean mine,
+        UUID parentCommentId,
+        String parentAuthorName,
+        java.util.List<ReactionSummary> reactions
 ) {
 }

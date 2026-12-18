@@ -57,19 +57,23 @@ public final class RetrofitFeedRepositoryTest {
             + "\"mine\":true}";
 
     private FeedApi api;
+    private final com.nexachat.core.network.TokenRefresher sessions =
+            mock(com.nexachat.core.network.TokenRefresher.class);
     private ContentResolver resolver;
     private ImageCompressor compressor;
     private RetrofitFeedRepository repository;
 
     @Before public void setUp() {
         api = mock(FeedApi.class);
+        when(sessions.sessionEpoch()).thenReturn(7L);
+        when(sessions.isSessionCurrent(7L)).thenReturn(true);
         Context context = mock(Context.class);
         resolver = mock(ContentResolver.class);
         compressor = mock(ImageCompressor.class);
         when(context.getApplicationContext()).thenReturn(context);
         when(context.getContentResolver()).thenReturn(resolver);
         repository = new RetrofitFeedRepository(
-                api, context, compressor, new SessionOperationTracker());
+                api, context, compressor, new SessionOperationTracker(), sessions);
     }
 
     @Test public void reactionPeopleReadProfilesAndCursorWithoutChangingMyReaction() throws Exception {
@@ -322,7 +326,7 @@ public final class RetrofitFeedRepositoryTest {
         FeedCommentDto dto = new FeedCommentDto(
                 "comment-1", "post-1", null, "hi", "2026-02-25T05:33:20Z", true);
         Call<FeedCommentDto> call = success(dto);
-        when(api.createComment(eq("post-1"), any())).thenReturn(call);
+        when(api.createComment(any(), eq("post-1"), any())).thenReturn(call);
 
         FeedRepository.Comment comment = repository
                 .addComment("post-1", "hi", "client-1").blockingGet();
@@ -332,10 +336,25 @@ public final class RetrofitFeedRepositoryTest {
         assertTrue(comment.mine());
         ArgumentCaptor<FeedCreateCommentRequest> sent =
                 ArgumentCaptor.forClass(FeedCreateCommentRequest.class);
-        verify(api).createComment(eq("post-1"), sent.capture());
+        verify(api).createComment(eq(new com.nexachat.core.network.SessionBoundRequest(7L)), eq("post-1"), sent.capture());
         String wire = json(sent.getValue());
         assertTrue(wire, wire.contains("\"body\":\"hi\""));
         assertTrue(wire, wire.contains("\"clientCommentId\":\"client-1\""));
+    }
+
+    @Test public void deferredCommentWritesCannotUseSubsequentLogin() throws Exception {
+        Call<FeedCommentDto> create = mock(Call.class);
+        Call<FeedReactionsDto> react = mock(Call.class);
+        when(api.createComment(any(), anyString(), any())).thenReturn(create);
+        when(api.addCommentReaction(any(), anyString(), anyString())).thenReturn(react);
+        var reply = repository.addComment("post", "secret", "key", "parent");
+        var reaction = repository.setCommentReaction("parent", "👍", true);
+        when(sessions.isSessionCurrent(7L)).thenReturn(false);
+        when(sessions.sessionEpoch()).thenReturn(8L);
+        reply.test().awaitDone(3, java.util.concurrent.TimeUnit.SECONDS).assertError(java.io.IOException.class);
+        reaction.test().awaitDone(3, java.util.concurrent.TimeUnit.SECONDS).assertError(java.io.IOException.class);
+        verify(create, never()).execute();
+        verify(react, never()).execute();
     }
 
     @Test public void deletePostCompletesOnAnEmptySuccess() {
@@ -558,7 +577,7 @@ public final class RetrofitFeedRepositoryTest {
 
             RetrofitFeedRepository feedRepo = new RetrofitFeedRepository(
                     api, mockCtx, compressor, videoCompressor,
-                    new PresignDirectUploader(new OkHttpClient()), new SessionOperationTracker());
+                    new PresignDirectUploader(new OkHttpClient()), new SessionOperationTracker(), sessions);
             Uri uri = mock(Uri.class);
             when(resolver.getType(uri)).thenReturn("video/mp4");
 

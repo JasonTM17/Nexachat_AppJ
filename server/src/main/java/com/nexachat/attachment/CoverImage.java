@@ -17,6 +17,10 @@ final class CoverImage {
     private CoverImage() {}
 
     static byte[] normalize(byte[] bytes) {
+        return normalize(bytes, 1600, 640);
+    }
+
+    static byte[] normalize(byte[] bytes, int maxWidth, int maxHeight) {
         if (!"image/jpeg".equals(MagicBytes.sniff(bytes))) {
             throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
         }
@@ -24,7 +28,7 @@ final class CoverImage {
             var reader = ImageIO.getImageReadersByFormatName("JPEG").next();
             try {
                 reader.setInput(input, true, true);
-                if (reader.getWidth(0) > 1600 || reader.getHeight(0) > 640) {
+                if (reader.getWidth(0) > maxWidth || reader.getHeight(0) > maxHeight) {
                     throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
                 }
                 var image = reader.read(0);

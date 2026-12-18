@@ -34,6 +34,8 @@ final class FakeFeedRepository implements FeedRepository {
     final List<SingleSubject<CommentPage>> listCommentsCalls = new ArrayList<>();
     final List<String> listCommentsCursors = new ArrayList<>();
     final List<SingleSubject<Comment>> addCommentCalls = new ArrayList<>();
+    final List<String> parents = new ArrayList<>();
+    final List<SingleSubject<List<Reaction>>> commentReactions = new ArrayList<>();
     final List<String> addCommentBodies = new ArrayList<>();
     final List<String> addCommentClientIds = new ArrayList<>();
     final List<SingleSubject<Comment>> editCommentCalls = new ArrayList<>();
@@ -134,8 +136,16 @@ final class FakeFeedRepository implements FeedRepository {
     }
 
     @Override
+    public Single<List<Reaction>> setCommentReaction(String id, String emoji, boolean active) {
+        var call = SingleSubject.<List<Reaction>>create();
+        commentReactions.add(call);
+        return call;
+    }
+
+    @Override
     public Single<Comment> addComment(
-            @NonNull String postId, @NonNull String body, @NonNull String clientCommentId) {
+            @NonNull String postId, @NonNull String body, @NonNull String clientCommentId, String parent) {
+        parents.add(parent);
         SingleSubject<Comment> call = SingleSubject.create();
         addCommentCalls.add(call);
         addCommentBodies.add(body);

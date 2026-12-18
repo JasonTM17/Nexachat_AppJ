@@ -21,6 +21,7 @@ public interface FeedRepository {
             @Nullable String displayName,
             @Nullable String avatarUrl,
             @Nullable String bio,
+            @Nullable String coverUrl,
             long postCount) { }
 
     record SocialConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean mapsEnabled) { }
@@ -106,7 +107,20 @@ public interface FeedRepository {
             @Nullable String body,
             @Nullable String createdAt,
             @Nullable String editedAt,
-            boolean mine) {
+            boolean mine,
+            @Nullable String parentCommentId,
+            @Nullable String parentAuthorName,
+            @NonNull List<Reaction> reactions) {
+
+        public Comment(String id, String postId, Author author, String body, String createdAt,
+                       String editedAt, boolean mine) {
+            this(id, postId, author, body, createdAt, editedAt, mine, null, null, List.of());
+        }
+
+        Comment withReactions(List<Reaction> next) {
+            return new Comment(id, postId, author, body, createdAt, editedAt, mine,
+                    parentCommentId, parentAuthorName, List.copyOf(next));
+        }
 
         public Comment(
                 @NonNull String id,
@@ -192,8 +206,14 @@ public interface FeedRepository {
 
     Single<CommentPage> listComments(@NonNull String postId, int limit, @Nullable String cursor);
 
-    Single<Comment> addComment(
-            @NonNull String postId, @NonNull String body, @NonNull String clientCommentId);
+    default Single<Comment> addComment(String postId, String body, String clientCommentId) {
+        return addComment(postId, body, clientCommentId, null);
+    }
+
+    Single<Comment> addComment(@NonNull String postId, @NonNull String body,
+                               @NonNull String clientCommentId, @Nullable String parentCommentId);
+
+    Single<List<Reaction>> setCommentReaction(String commentId, String emoji, boolean active);
 
     Single<Comment> editComment(@NonNull String commentId, @NonNull String body);
 

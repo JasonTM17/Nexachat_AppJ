@@ -8,6 +8,8 @@ import com.nexachat.core.config.HardeningFlags;
 import com.nexachat.core.media.ImageCompressor;
 import com.nexachat.core.media.VideoCompressor;
 import com.nexachat.core.network.ApiResult;
+import com.nexachat.core.network.SessionBoundRequest;
+import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.PresignDirectUploader;
 import com.nexachat.core.network.ProgressRequestBody;
 import com.nexachat.core.network.dto.FeedMediaFinalizeDto;
@@ -49,6 +51,7 @@ public final class RetrofitFeedRepository implements FeedRepository {
     private static final String VIDEO_MIME = "video/mp4";
 
     private final FeedApi api;
+    private final TokenRefresher sessions;
     private final Context context;
     private final ImageCompressor imageCompressor;
     private final SessionOperationTracker operationTracker;
@@ -62,7 +65,8 @@ public final class RetrofitFeedRepository implements FeedRepository {
             @NonNull ImageCompressor imageCompressor,
             @NonNull VideoCompressor videoCompressor,
             @NonNull PresignDirectUploader directUploader,
-            @NonNull SessionOperationTracker operationTracker) {
+            @NonNull SessionOperationTracker operationTracker, @NonNull TokenRefresher sessions) {
+        this.sessions = sessions;
         this.api = api;
         this.context = context.getApplicationContext();
         this.imageCompressor = imageCompressor;
@@ -75,7 +79,8 @@ public final class RetrofitFeedRepository implements FeedRepository {
             @NonNull FeedApi api,
             @NonNull @ApplicationContext Context context,
             @NonNull ImageCompressor imageCompressor,
-            @NonNull SessionOperationTracker operationTracker) {
+            @NonNull SessionOperationTracker operationTracker, @NonNull TokenRefresher sessions) {
+        this.sessions = sessions;
         this.api = api;
         this.context = context.getApplicationContext();
         this.imageCompressor = imageCompressor;
@@ -119,6 +124,7 @@ public final class RetrofitFeedRepository implements FeedRepository {
                         dto.getDisplayName(),
                         dto.getAvatarUrl(),
                         dto.getBio(),
+                        dto.getCoverUrl(),
                         dto.resolvedPostCount())));
     }
 
@@ -205,11 +211,27 @@ public final class RetrofitFeedRepository implements FeedRepository {
     }
 
     @Override
+    public Single<List<Reaction>> setCommentReaction(String id, String emoji, boolean active) {
+        var tag = new SessionBoundRequest(sessions.sessionEpoch());
+        var call = active ? api.addCommentReaction(tag, id, emoji) : api.removeCommentReaction(tag, id, emoji);
+        return commentWrite(tag, call).map(body -> toReactions(body.getReactions()));
+    }
+
+    @Override
     public Single<Comment> addComment(
-            @NonNull String postId, @NonNull String body, @NonNull String clientCommentId) {
-        return operationTracker.track(requiredBody(
-                        api.createComment(postId, new FeedCreateCommentRequest(body, clientCommentId)))
-                .map(row -> toComment(row, postId)));
+            @NonNull String postId, @NonNull String body, @NonNull String clientCommentId, @Nullable String parent) {
+        var tag = new SessionBoundRequest(sessions.sessionEpoch());
+        return commentWrite(tag, api.createComment(tag, postId,
+                new FeedCreateCommentRequest(body, clientCommentId, parent))).map(row -> toComment(row, postId));
+    }
+
+    private <T> Single<T> commentWrite(SessionBoundRequest tag, Call<T> call) {
+        return operationTracker.track(Single.defer(() -> sessions.isSessionCurrent(tag.epoch())
+                ? requiredBody(call) : Single.<T>error(new IOException("Session changed"))))
+                .map(result -> {
+                    if (!sessions.isSessionCurrent(tag.epoch())) throw new IOException("Session changed");
+                    return result;
+                });
     }
 
     @Override
@@ -525,7 +547,7 @@ public final class RetrofitFeedRepository implements FeedRepository {
                 dto.getBody(),
                 dto.getCreatedAt(),
                 dto.getEditedAt(),
-                dto.isMine());
+                dto.isMine(), dto.getParentCommentId(), dto.getParentAuthorName(), toReactions(dto.getReactions()));
     }
 
     private static Author toAuthor(@Nullable FeedAuthorDto dto) {

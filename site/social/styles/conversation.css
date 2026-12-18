@@ -718,6 +718,15 @@ body:has(.personal-wallpaper:not([hidden])) :is(.home-nav, .home-online) {
 .look-body p, .look-body .button { margin: 0; }
 .look-body p:empty { display: none; }
 .look-body .muted { font-size: .875rem; }
+#look-sync-row:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#look-sync { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--primary); }
 .look-body input[type=range] { width: 100%; margin: 0; accent-color: var(--primary); }
 .look-body .chat-wallpaper-swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .chat-wallpaper-swatch[aria-pressed=true]::after {

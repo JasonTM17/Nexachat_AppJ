@@ -2,7 +2,7 @@ package com.nexachat.feature.feed;
 
 import androidx.annotation.Nullable;
 
-/** One flat comment on a post. */
+/** One comment with optional viewer-visible parent context. */
 public final class FeedCommentDto {
     @Nullable private final String id;
     @Nullable private final String postId;
@@ -11,6 +11,16 @@ public final class FeedCommentDto {
     @Nullable private final String createdAt;
     @Nullable private final String editedAt;
     @Nullable private final Boolean mine;
+
+    @Nullable private String parentCommentId;
+    @Nullable private String parentAuthorName;
+    @Nullable private java.util.List<FeedReactionDto> reactions;
+
+    @Nullable public String getParentCommentId() { return parentCommentId; }
+    @Nullable public String getParentAuthorName() { return parentAuthorName; }
+    public java.util.List<FeedReactionDto> getReactions() {
+        return reactions == null ? java.util.List.of() : reactions;
+    }
 
     public FeedCommentDto() {
         this(null, null, null, null, null, null, null);

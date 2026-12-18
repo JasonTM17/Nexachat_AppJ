@@ -27,6 +27,7 @@ public final class PostDetailViewModel extends ViewModel {
     public enum Outcome {
         COMMENT_SENT,
         COMMENT_FAILED,
+        COMMENT_REACTION_FAILED,
         COMMENT_RATE_LIMITED,
         COMMENT_EDITED,
         COMMENT_EDIT_FAILED,
@@ -131,6 +132,9 @@ public final class PostDetailViewModel extends ViewModel {
     private String postId = "";
     private String clientCommentId = UUID.randomUUID().toString();
     private boolean reactionInFlight;
+    private final java.util.Set<String> commentWrites = new java.util.HashSet<>();
+    @Nullable private FeedRepository.Comment replyTarget;
+    @Nullable private String submittedBody;
 
     @VisibleForTesting
     public PostDetailViewModel(@NonNull FeedRepository repository) {
@@ -164,6 +168,9 @@ public final class PostDetailViewModel extends ViewModel {
     public void load(@NonNull String id) {
         if (!id.equals(postId)) {
             postId = id;
+            replyTarget = null;
+            submittedBody = null;
+            clientCommentId = UUID.randomUUID().toString();
             uiState.setValue(new UiState(
                     null, List.of(), true, false, false, false, null, false, null));
         }
@@ -219,11 +226,53 @@ public final class PostDetailViewModel extends ViewModel {
         loadComments(retryCursor);
     }
 
+    @Nullable public FeedRepository.Comment replyTarget() { return replyTarget; }
+
+    public void replyTo(@Nullable FeedRepository.Comment comment) {
+        UiState state = uiState.getValue();
+        if (state == null || state.sending || state.editingComment != null) return;
+        if (comment != null && !state.comments.contains(comment)) return;
+        if (!Objects.equals(replyTarget, comment)) {
+            clientCommentId = UUID.randomUUID().toString();
+            submittedBody = null;
+            replyTarget = comment;
+            uiState.setValue(state);
+        }
+    }
+
+    private void updateComments(java.util.function.UnaryOperator<FeedRepository.Comment> change) {
+        UiState state = uiState.getValue();
+        if (state == null) return;
+        List<FeedRepository.Comment> next = new ArrayList<>(state.comments);
+        next.replaceAll(change);
+        uiState.setValue(new UiState(state.post, List.copyOf(next), state.loading, state.error,
+                state.loadingMore, state.sending, state.nextCursor, state.commentsError, state.editingComment));
+    }
+
+    public void reactToComment(FeedRepository.Comment comment, String emoji) {
+        UiState state = uiState.getValue();
+        if (state == null || !state.comments.contains(comment)
+                || !FeedRules.canToggleReaction(comment.reactions(), emoji)
+                || !commentWrites.add(comment.id())) return;
+        boolean active = !FeedRules.hasReaction(comment.reactions(), emoji);
+        disposables.add(repository.setCommentReaction(comment.id(), emoji, active)
+                .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
+                .subscribe(result -> {
+                    commentWrites.remove(comment.id());
+                    updateComments(row -> row.id().equals(comment.id()) ? row.withReactions(result) : row);
+                }, failure -> {
+                    commentWrites.remove(comment.id());
+                    outcome.setValue(Outcome.COMMENT_REACTION_FAILED);
+                }));
+    }
+
     public void startEditComment(@NonNull FeedRepository.Comment comment) {
         UiState state = uiState.getValue();
         if (state == null || !comment.mine()) {
             return;
         }
+        if (state.sending) return;
+        replyTo(null);
         uiState.setValue(state.withEditingComment(comment));
     }
 
@@ -250,21 +299,29 @@ public final class PostDetailViewModel extends ViewModel {
         }
         uiState.setValue(new UiState(state.post, state.comments, state.loading, state.error,
                 state.loadingMore, true, state.nextCursor, state.commentsError, null));
-        disposables.add(repository.addComment(postId, body, clientCommentId)
+        if (submittedBody != null && !submittedBody.equals(body)) clientCommentId = UUID.randomUUID().toString();
+        submittedBody = body;
+        String parent = replyTarget == null ? null : replyTarget.id();
+        String origin = postId;
+        disposables.add(repository.addComment(postId, body, clientCommentId, parent)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(comment -> {
+                    if (!postId.equals(origin)) return;
+                    replyTarget = null;
+                    submittedBody = null;
                     clientCommentId = UUID.randomUUID().toString();
                     UiState current = uiState.getValue();
                     List<FeedRepository.Comment> next = new ArrayList<>();
                     if (current != null) {
                         next.addAll(current.comments);
                     }
-                    next.add(comment);
+                    boolean duplicate = next.stream().anyMatch(row -> row.id().equals(comment.id()));
+                    if (!duplicate) next.add(comment);
                     FeedRepository.Post post = current == null ? null : current.post;
                     FeedRepository.Post updatedPost = post == null
                             ? null
-                            : withCommentCount(post, post.commentCount() + 1);
+                            : duplicate ? post : withCommentCount(post, post.commentCount() + 1);
                     uiState.setValue(new UiState(
                             updatedPost,
                             List.copyOf(next),
@@ -277,6 +334,7 @@ public final class PostDetailViewModel extends ViewModel {
                     }
                     outcome.setValue(Outcome.COMMENT_SENT);
                 }, error -> {
+                    if (!postId.equals(origin)) return;
                     UiState current = uiState.getValue();
                     uiState.setValue(new UiState(
                             current == null ? null : current.post,
@@ -372,6 +430,10 @@ public final class PostDetailViewModel extends ViewModel {
                             if (updatedPost != null) {
                                 syncBus.publish(new FeedSyncBus.PostUpdated(updatedPost));
                             }
+                            if (replyTarget != null && commentId.equals(replyTarget.id())) replyTo(null);
+                            updateComments(row -> !commentId.equals(row.parentCommentId()) ? row
+                                    : new FeedRepository.Comment(row.id(), row.postId(), row.author(), row.body(),
+                                            row.createdAt(), row.editedAt(), row.mine(), null, null, row.reactions()));
                             outcome.setValue(Outcome.COMMENT_DELETED);
                         },
                         error -> {

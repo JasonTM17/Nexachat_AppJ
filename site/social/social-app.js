@@ -104,6 +104,7 @@ const TEXT = {
     commentsZero: 'Bình luận',
     commentEmpty: 'Chưa có bình luận nào.',
     commentLabel: 'Viết bình luận',
+    replyComment: 'Trả lời', replyTarget: 'Trả lời {name}', cancelReply: 'Hủy trả lời',
     commentPlaceholder: 'Viết bình luận…',
     commentButton: 'Gửi bình luận',
     commenting: 'Đang gửi…',
@@ -362,6 +363,7 @@ const TEXT = {
     commentsZero: 'Comments',
     commentEmpty: 'No comments yet.',
     commentLabel: 'Write a comment',
+    replyComment: 'Reply', replyTarget: 'Replying to {name}', cancelReply: 'Cancel reply',
     commentPlaceholder: 'Write a comment…',
     commentButton: 'Send comment',
     commenting: 'Sending…',
@@ -3394,6 +3396,7 @@ function initFeedControllers(overrides = {}) {
     onDoubleTap: post => reactions.heartOnPhoto(post),
   });
   comments = createComments({
+    language: () => lang,
     client, session, ui, media, cards, confirmAction, openAuthorProfile, openReport,
     createInlineEditForm, syncInlineEditForm, document: env.document,
     makeId: () => env.crypto.randomUUID(), feedStatus: els.feedStatus,

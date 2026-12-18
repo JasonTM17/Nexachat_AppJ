@@ -44,6 +44,7 @@
   <link rel="stylesheet" href="/social/styles/groups.css">
   <link rel="stylesheet" href="/social/home.css">
   <link rel="modulepreload" href="/social/appearance.js">
+  <link rel="modulepreload" href="/social/personal-background.js">
   <link rel="modulepreload" href="/social/home.js">
   <link rel="modulepreload" href="/social/feed/activity.js">
   <link rel="modulepreload" href="/social/feed/comments.js">
@@ -1013,6 +1014,7 @@
         <button id="look-close" type="button" class="button button-secondary" data-look="cancel">Hủy</button>
       </header>
       <p id="look-scope" class="muted"></p>
+      <label id="look-sync-row" hidden><input id="look-sync" type="checkbox" aria-describedby="look-scope"><span data-look="account">Đồng bộ trên các thiết bị của tôi</span></label>
       <div id="look-preview" class="author-profile-cover look-preview"><img alt="" hidden></div>
       <label id="look-adjust" hidden><span data-look="position">Vị trí ảnh</span><input type="range" id="look-position" min="0" max="100" value="50"></label>
       <div id="look-presets" class="chat-wallpaper-swatches"></div>

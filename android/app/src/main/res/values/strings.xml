@@ -1147,4 +1147,25 @@
     <string name="link_preview_load_image_from">Load preview image from %1$s</string>
     <string name="preview_show_more">Read more</string>
     <string name="preview_show_less">Show less</string>
+    <string name="profile_cover">Cover photo</string>
+    <string name="profile_cover_add">Add cover photo</string>
+    <string name="profile_cover_change">Change cover photo</string>
+    <string name="profile_cover_choose">Choose a photo</string>
+    <string name="profile_cover_remove">Remove cover</string>
+    <string name="profile_cover_remove_prompt">Remove this photo from your public profile? Your personal wallpaper will stay the same.</string>
+    <string name="profile_cover_public">Everyone who can view your profile will see this photo.</string>
+    <string name="profile_cover_publish">Publish photo</string>
+    <string name="profile_cover_failed">Unable to read this photo. Try another image.</string>
+    <string name="profile_cover_saving">Saving photo…</string>
+    <string name="feed_wallpaper">Social wallpaper</string>
+    <string name="feed_wallpaper_info">Only you can see this wallpaper. Syncing replaces your Social wallpaper on all devices. Chat backgrounds stay the same.</string>
+    <string name="feed_wallpaper_sync">Sync wallpaper</string>
+    <string name="feed_wallpaper_photo">Choose photo</string>
+    <string name="feed_wallpaper_remove">Remove synced wallpaper</string>
+    <string name="feed_wallpaper_failed">Cannot load or save your wallpaper. Try again.</string>
+    <string name="feed_wallpaper_conflict">Your wallpaper changed elsewhere. Open the picker again to review it.</string>
+    <string name="feed_wallpaper_loading">Loading wallpaper…</string>
+    <string name="feed_wallpaper_remove_info">This removes your private wallpaper from the account. Local backgrounds on other devices are kept.</string>
+    <string name="feed_comment_parent">Replying to %1$s</string>
+    <string name="feed_comment_reaction_error">Could not save reaction. Try again.</string>
 </resources>

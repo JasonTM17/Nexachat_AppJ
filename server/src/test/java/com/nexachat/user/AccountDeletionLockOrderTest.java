@@ -59,6 +59,7 @@ class AccountDeletionLockOrderTest {
                         .contains("assigned_at = NULL")
                         .contains("updated_at = now()"));
 
+        assertThat(updateSqls).contains("DELETE FROM personal_wallpapers WHERE user_id = ?");
         int reportsIdx = indexMatching(updateSqls, "FROM reports");
         int alertsIdx = indexMatching(updateSqls, "FROM message_alerts");
         int notesIdx = indexMatching(updateSqls, "DELETE FROM account_notes");
@@ -96,7 +97,7 @@ class AccountDeletionLockOrderTest {
                 .map(args -> (String) args[0])
                 .toList();
 
-        assertThat(updateSqls).hasSize(2);
+        assertThat(updateSqls).hasSize(3);
         String firstSql = updateSqls.getFirst();
         assertThat(firstSql)
                 .contains("UPDATE public_comments")
@@ -109,7 +110,8 @@ class AccountDeletionLockOrderTest {
                 .contains("deleted_at = CASE");
         assertThat(firstSql.indexOf("UPDATE public_comments"))
                 .isLessThan(firstSql.indexOf("UPDATE public_posts p"));
-        assertThat(updateSqls.get(1)).contains("DELETE FROM public_post_reactions");
+        assertThat(updateSqls.get(1)).isEqualTo("DELETE FROM public_comment_reactions WHERE user_id = ?");
+        assertThat(updateSqls.get(2)).isEqualTo("DELETE FROM public_post_reactions WHERE user_id = ?");
     }
 
     @Test
