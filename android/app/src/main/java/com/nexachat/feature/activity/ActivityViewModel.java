@@ -1,5 +1,6 @@
 package com.nexachat.feature.activity;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -17,6 +18,9 @@ import javax.inject.Inject;
 /** Fragment-scoped. All state transitions run on the main thread. */
 @HiltViewModel
 public final class ActivityViewModel extends ViewModel {
+    /** Additional pages opened for a notification target before handing control back to scroll. */
+    static final int TARGET_PAGE_LIMIT = 10;
+
     enum Feedback { ACCEPTED, DECLINED, RESPONSE_FAILED, LOAD_FAILED, READ_FAILED }
 
     private final ActivityRepository repository;
@@ -34,6 +38,9 @@ public final class ActivityViewModel extends ViewModel {
     private boolean loadFailed;
     private boolean markingAll;
     private boolean responding;
+    @Nullable private ActivityNotificationTarget targetSeek;
+    private int targetPagesRequested;
+    private boolean targetSeeking;
 
     @Inject
     public ActivityViewModel(ActivityRepository repository) {
@@ -55,9 +62,45 @@ public final class ActivityViewModel extends ViewModel {
     }
 
     void loadNextPage() {
-        if (!loading && nextCursor != null && !nextCursor.isBlank() && !seenCursors.contains(nextCursor)) {
+        if (canLoadNextPage()) {
             load(nextCursor);
         }
+    }
+
+    private boolean canLoadNextPage() {
+        return !loading && nextCursor != null && !nextCursor.isBlank()
+                && !seenCursors.contains(nextCursor);
+    }
+
+    /**
+     * Opens later pages, within {@link #TARGET_PAGE_LIMIT}, until the row behind a
+     * notification target is loaded. The caller opens the row from the observable list.
+     */
+    void seekTarget(@NonNull ActivityNotificationTarget target) {
+        if (target.equals(targetSeek)) {
+            return;
+        }
+        targetSeek = target;
+        targetPagesRequested = 0;
+        targetSeeking = true;
+        loadNextTargetPageIfNeeded();
+    }
+
+    private void loadNextTargetPageIfNeeded() {
+        if (!targetSeeking || targetSeek == null || loading || loadFailed) {
+            return;
+        }
+        if (ActivityNotificationTarget.match(targetSeek, List.copyOf(rows.values())) != null) {
+            targetSeeking = false;
+            return;
+        }
+        if (targetPagesRequested >= TARGET_PAGE_LIMIT || !canLoadNextPage()) {
+            targetSeeking = false;
+            return;
+        }
+        String cursor = nextCursor;
+        targetPagesRequested++;
+        load(cursor);
     }
 
     private void load(@Nullable String cursor) {
@@ -89,6 +132,7 @@ public final class ActivityViewModel extends ViewModel {
                     if (cursor == null) unreadCount = Math.max(0, unread);
                     loading = false;
                     publish();
+                    loadNextTargetPageIfNeeded();
                 }, failure -> {
                     loading = false;
                     loadFailed = true;

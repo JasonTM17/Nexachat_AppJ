@@ -50,6 +50,11 @@ public final class SocialActivityDeepLinkContractTest {
                 "src/main/java/com/nexachat/feature/activity/ActivityFragment.java");
         assertTrue(fragment.contains("ActivityNotificationTarget.match(pendingTarget, rows)"));
         assertTrue(fragment.contains("openTarget(match);"));
+        assertTrue("a target beyond the first page starts bounded auto-paging",
+                fragment.contains("model.seekTarget(pendingTarget);"));
+        assertTrue("opening once survives recreation",
+                fragment.contains("STATE_PENDING_TARGET_RESOLVED")
+                        && fragment.contains("pendingTargetResolved = true;"));
         assertTrue("existing route must stay admission-aware",
                 fragment.contains("model.markRead(item);")
                         && fragment.contains("nav.navigate(R.id.postDetailFragment, args)")

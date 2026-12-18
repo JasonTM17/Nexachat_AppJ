@@ -210,4 +210,66 @@ public final class ActivityViewModelTest {
         assertFalse(model.canRespond("peer"));
         verify(repository).respond("peer", true);
     }
+
+    private static ActivityNotificationTarget target(String notificationId) {
+        return new ActivityNotificationTarget(notificationId, null, null, null, null, -1L);
+    }
+
+    @Test public void deepLinkTargetAutoLoadsLaterPagesUntilFound() {
+        ActivityRow hit = new ActivityRow("target-row", "USER_FOLLOWED", "actor",
+                "An", null, null, null, null, false, null);
+        when(repository.page(null)).thenReturn(Single.just(page("p2", row("a"))));
+        when(repository.page("p2")).thenReturn(Single.just(page("p3", row("b"))));
+        when(repository.page("p3")).thenReturn(Single.just(page(null, hit)));
+
+        start();
+        model.seekTarget(target("target-row"));
+
+        assertEquals(List.of("a", "b", "target-row"),
+                state().rows().stream().map(ActivityRow::id).toList());
+        assertFalse(state().loading());
+        verify(repository).page(null);
+        verify(repository).page("p2");
+        verify(repository).page("p3");
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test public void deepLinkTargetStopsOnErrorAndResumesOnManualRetry() {
+        ActivityRow hit = new ActivityRow("target-row", "USER_FOLLOWED", "actor",
+                "An", null, null, null, null, false, null);
+        when(repository.page(null)).thenReturn(Single.just(page("p2", row("a"))));
+        when(repository.page("p2")).thenReturn(Single.error(new IOException()))
+                .thenReturn(Single.just(page(null, hit)));
+
+        start();
+        model.seekTarget(target("target-row"));
+
+        assertEquals(1, state().rows().size());
+        assertTrue(state().loadFailed());
+        verify(repository, times(1)).page("p2");
+
+        model.loadNextPage();
+
+        assertEquals(2, state().rows().size());
+        assertEquals("target-row", state().rows().get(1).id());
+        verify(repository, times(2)).page("p2");
+    }
+
+    @Test public void deepLinkTargetAutoPagingIsBoundedWhenCursorNeverEnds() {
+        when(repository.page(any())).thenAnswer(invocation -> {
+            String cursor = invocation.getArgument(0);
+            if (cursor == null) {
+                return Single.just(page("cursor-0", row("initial")));
+            }
+            return Single.just(page(cursor + "-next", row(cursor)));
+        });
+
+        start();
+        model.seekTarget(target("missing-row"));
+
+        verify(repository, times(1 + ActivityViewModel.TARGET_PAGE_LIMIT)).page(any());
+        assertEquals(1 + ActivityViewModel.TARGET_PAGE_LIMIT, state().rows().size());
+        assertFalse(state().loading());
+        assertFalse(state().loadFailed());
+    }
 }

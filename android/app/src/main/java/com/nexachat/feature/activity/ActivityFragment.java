@@ -27,6 +27,7 @@ public final class ActivityFragment extends Fragment {
     public static final String ARG_TARGET_ID = "activityTargetId";
     public static final String ARG_ACTOR_ID = "activityActorId";
     public static final String ARG_ACTOR_NAME = "activityActorName";
+    private static final String STATE_PENDING_TARGET_RESOLVED = "pending_activity_target_resolved";
 
     private ActivityViewModel model;
     @Nullable private FragmentActivityBinding binding;
@@ -46,6 +47,13 @@ public final class ActivityFragment extends Fragment {
         model = new ViewModelProvider(this).get(ActivityViewModel.class);
         adapter = new ActivityAdapter(this::openTarget);
         readPendingTarget();
+        if (savedInstanceState != null) {
+            pendingTargetResolved = savedInstanceState.getBoolean(
+                    STATE_PENDING_TARGET_RESOLVED, false);
+        }
+        if (pendingTarget != null && !pendingTargetResolved) {
+            model.seekTarget(pendingTarget);
+        }
         binding.activityToolbar.setNavigationOnClickListener(
                 ignored -> NavHostFragment.findNavController(this).navigateUp());
         binding.activityList.setLayoutManager(new LinearLayoutManager(requireContext()));
@@ -107,14 +115,20 @@ public final class ActivityFragment extends Fragment {
     }
 
     private void openPendingTargetOnce(@NonNull java.util.List<ActivityRow> rows) {
-        if (pendingTargetResolved || pendingTarget == null || rows.isEmpty()) {
+        if (pendingTargetResolved || pendingTarget == null) {
             return;
         }
-        pendingTargetResolved = true;
         ActivityRow match = ActivityNotificationTarget.match(pendingTarget, rows);
         if (match != null) {
+            pendingTargetResolved = true;
             openTarget(match);
         }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_PENDING_TARGET_RESOLVED, pendingTargetResolved);
     }
 
     private void showFeedback(@Nullable ActivityViewModel.Feedback feedback) {
