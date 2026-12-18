@@ -645,7 +645,8 @@ public class RagRetrievalService {
         double requiredCoverage = config.getLexicalAnswerMinCoverage();
         boolean openingLocation = RagQuestionTerms.asksWhereSomethingOpens(question, language);
         boolean seatingCapacity = RagQuestionTerms.asksSeatingCapacity(question, language);
-        boolean shortFuzzy = p5Properties.isCoverageGate();
+        var coverage = new RagTermCoverage(language, questionTerms, openingLocation, seatingCapacity,
+                p5Properties.isCoverageGate());
         List<ScoredMessage> eligible = new ArrayList<>();
         for (ScoredMessage scored : fused) {
             check(deadline);
@@ -672,8 +673,7 @@ public class RagRetrievalService {
             boolean covered = statements.stream().filter(valueEvidence).anyMatch(text -> placeLookup != null
                     ? !placeLookup.places(text).isEmpty()
                     : dateLookup != null && dateLookup.inspect(text).directlyBound()
-                        || hasCoverage(text, language, questionTerms, requiredCoverage,
-                                openingLocation, seatingCapacity, shortFuzzy));
+                        || coverage.covers(text, requiredCoverage));
             if (covered) {
                 eligible.add(scored);
             }
@@ -729,8 +729,7 @@ public class RagRetrievalService {
                     statements = List.of(String.join(" ", statements));
                 }
                 boolean gradedMatch = statements.stream().filter(valueEvidence).anyMatch(text ->
-                        hasGradedCoverage(text, candidate.id(), language, questionTerms, gradedThreshold,
-                                openingLocation, seatingCapacity, messageTermMap, poolById, shortFuzzy));
+                        coverage.graded(text, candidate.id(), null, gradedThreshold, messageTermMap));
                 if (gradedMatch) {
                     eligible.add(scored);
                 }
@@ -771,12 +770,9 @@ public class RagRetrievalService {
                 if (!valueEvidence.test(combined)) {
                     continue;
                 }
-                boolean windowMatched = hasCoverage(combined, language, questionTerms, requiredCoverage,
-                        openingLocation, seatingCapacity, shortFuzzy)
+                boolean windowMatched = coverage.covers(combined, requiredCoverage)
                         || (!closedFactoidLookup && questionTerms.size() >= 4
-                        && hasGradedPairCoverage(combined, anchor.id(), followUp.id(),
-                        language, questionTerms, gradedThreshold, openingLocation, seatingCapacity,
-                        messageTermMap, poolById, shortFuzzy));
+                        && coverage.graded(combined, anchor.id(), followUp.id(), gradedThreshold, messageTermMap));
                 if (windowMatched) {
                     double baseScore = Math.max(config.getNotFoundThreshold() + 0.05,
                             Math.max(fusedScore(fusedById, anchor), fusedScore(fusedById, followUp)));
@@ -819,67 +815,6 @@ public class RagRetrievalService {
         return !Objects.equals(anchor.senderId(), followUp.senderId());
     }
 
-    private static boolean hasGradedCoverage(
-            String text, UUID primaryMessageId, SummaryLanguage language, List<String> questionTerms,
-            double threshold, boolean openingLocation, boolean seatingCapacity,
-            Map<UUID, Set<String>> messageTermMap, Map<UUID, RagMessage> poolById, boolean shortFuzzy) {
-        return hasGradedPairCoverage(text, primaryMessageId, null, language, questionTerms, threshold,
-                openingLocation, seatingCapacity, messageTermMap, poolById, shortFuzzy);
-    }
-
-    private static boolean hasGradedPairCoverage(
-            String text, UUID messageA, UUID messageB, SummaryLanguage language, List<String> questionTerms,
-            double threshold, boolean openingLocation, boolean seatingCapacity,
-            Map<UUID, Set<String>> messageTermMap, Map<UUID, RagMessage> poolById, boolean shortFuzzy) {
-        Set<String> messageTerms = new HashSet<>(RagQuestionTerms.contentTerms(text, language));
-        int matched = 0;
-        int unmatchedElsewhere = 0;
-        int unmatchedAbsent = 0;
-        for (String term : questionTerms) {
-            if (containsMatchingTerm(messageTerms, term, shortFuzzy)
-                    || openingLocation && term.equals("open") && messageTerms.contains("opens")
-                    || seatingCapacity && term.equals("seat") && messageTerms.contains("seats")) {
-                matched++;
-            } else {
-                boolean presentInOtherMessage = false;
-                for (Map.Entry<UUID, Set<String>> entry : messageTermMap.entrySet()) {
-                    UUID otherId = entry.getKey();
-                    if (otherId.equals(messageA) || otherId.equals(messageB)) {
-                        continue;
-                    }
-                    if (containsMatchingTerm(entry.getValue(), term, shortFuzzy)) {
-                        presentInOtherMessage = true;
-                        break;
-                    }
-                }
-                if (presentInOtherMessage) {
-                    unmatchedElsewhere++;
-                } else {
-                    unmatchedAbsent++;
-                }
-            }
-        }
-        return matched >= Math.min(2, questionTerms.size())
-                && (double) matched / questionTerms.size() + 1.0e-7 >= threshold
-                && unmatchedElsewhere == 0
-                && unmatchedAbsent <= 1;
-    }
-
-    private static boolean hasCoverage(
-            String text, SummaryLanguage language, List<String> questionTerms, double requiredCoverage,
-            boolean openingLocation, boolean seatingCapacity, boolean shortFuzzy) {
-        Set<String> messageTerms = new HashSet<>(RagQuestionTerms.contentTerms(text, language));
-        int matched = 0;
-        for (String term : questionTerms) {
-            if (containsMatchingTerm(messageTerms, term, shortFuzzy)
-                    || openingLocation && term.equals("open") && messageTerms.contains("opens")
-                    || seatingCapacity && term.equals("seat") && messageTerms.contains("seats")) {
-                matched++;
-            }
-        }
-        return (double) matched / questionTerms.size() + 0.0000001 >= requiredCoverage;
-    }
-
     private static double vectorCosine(
             RagMessage candidate, RagEmbeddingService.RetrievalEmbeddings embedded) {
         if (embedded == null || embedded.questionVector() == null || embedded.vectors() == null) {
@@ -887,117 +822,6 @@ public class RagRetrievalService {
         }
         float[] vector = embedded.vectors().get(candidate.id());
         return vector == null ? 0.0 : VectorCodec.cosine(embedded.questionVector(), vector);
-    }
-
-    private static boolean containsMatchingTerm(
-            Set<String> messageTerms, String questionTerm, boolean shortFuzzy) {
-        if (messageTerms.contains(questionTerm)) {
-            return true;
-        }
-        if (questionTerm.length() < 5) {
-            if (!shortFuzzy || questionTerm.length() < 3) {
-                return false;
-            }
-            for (String messageTerm : messageTerms) {
-                if (messageTerm.length() >= 3 && messageTerm.length() <= 5
-                        && (isAdjacentTransposition(questionTerm, messageTerm)
-                            || isCollapsedRepeatedChar(questionTerm, messageTerm))) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        for (String messageTerm : messageTerms) {
-            if (messageTerm.length() < 5) {
-                continue;
-            }
-            if (Math.abs(messageTerm.length() - questionTerm.length()) <= 3
-                    && (messageTerm.startsWith(questionTerm) || questionTerm.startsWith(messageTerm))) {
-                return true;
-            }
-            int maximumDistance = questionTerm.length() >= 8 ? 2 : 1;
-            if (Math.abs(messageTerm.length() - questionTerm.length()) <= maximumDistance
-                    && editDistanceAtMost(questionTerm, messageTerm, maximumDistance)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isAdjacentTransposition(String first, String second) {
-        if (first.length() != second.length() || first.length() < 3) {
-            return false;
-        }
-        int diffs = 0;
-        int firstDiff = -1;
-        int secondDiff = -1;
-        for (int i = 0; i < first.length(); i++) {
-            if (first.charAt(i) != second.charAt(i)) {
-                diffs++;
-                if (diffs == 1) {
-                    firstDiff = i;
-                } else if (diffs == 2) {
-                    secondDiff = i;
-                } else {
-                    return false;
-                }
-            }
-        }
-        return diffs == 2
-                && secondDiff == firstDiff + 1
-                && first.charAt(firstDiff) == second.charAt(secondDiff)
-                && first.charAt(secondDiff) == second.charAt(firstDiff);
-    }
-
-    private static boolean isCollapsedRepeatedChar(String first, String second) {
-        String longer = first.length() >= second.length() ? first : second;
-        String shorter = first.length() >= second.length() ? second : first;
-        if (longer.length() - shorter.length() != 1 || shorter.length() < 3) {
-            return false;
-        }
-        int i = 0;
-        int j = 0;
-        boolean skippedDuplicate = false;
-        while (i < longer.length() && j < shorter.length()) {
-            if (longer.charAt(i) == shorter.charAt(j)) {
-                i++;
-                j++;
-            } else if (!skippedDuplicate && i > 0 && longer.charAt(i) == longer.charAt(i - 1)) {
-                skippedDuplicate = true;
-                i++;
-            } else {
-                return false;
-            }
-        }
-        return j == shorter.length()
-                && (i == longer.length()
-                    || (!skippedDuplicate && i == longer.length() - 1 && longer.charAt(i) == longer.charAt(i - 1)));
-    }
-
-    private static boolean editDistanceAtMost(String first, String second, int maximumDistance) {
-        int[] previous = new int[second.length() + 1];
-        int[] current = new int[second.length() + 1];
-        for (int column = 0; column <= second.length(); column++) {
-            previous[column] = column;
-        }
-        for (int row = 1; row <= first.length(); row++) {
-            current[0] = row;
-            int rowMinimum = current[0];
-            for (int column = 1; column <= second.length(); column++) {
-                int substitution = previous[column - 1]
-                        + (first.charAt(row - 1) == second.charAt(column - 1) ? 0 : 1);
-                current[column] = Math.min(substitution,
-                        Math.min(previous[column] + 1, current[column - 1] + 1));
-                rowMinimum = Math.min(rowMinimum, current[column]);
-            }
-            if (rowMinimum > maximumDistance) {
-                return false;
-            }
-            int[] swap = previous;
-            previous = current;
-            current = swap;
-        }
-        return previous[second.length()] <= maximumDistance;
     }
 
     /**

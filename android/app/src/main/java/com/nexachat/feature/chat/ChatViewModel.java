@@ -10,7 +10,6 @@ import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModel;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
-import com.nexachat.core.common.Unit;
 import com.nexachat.core.crypto.KeysetTrustStore;
 import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.network.dto.AttachmentDto;
@@ -58,7 +57,6 @@ import io.reactivex.rxjava3.subjects.Subject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -129,8 +127,7 @@ public final class ChatViewModel extends ViewModel {
     private boolean editSubmitInFlight;
     private final MutableLiveData<AiOptOutState> aiOptOutState =
             new MutableLiveData<>(new AiOptOutState());
-    private final MutableLiveData<WallpaperState> wallpaperState =
-            new MutableLiveData<>(new WallpaperState());
+    private final ChatWallpaperController wallpaper;
     private final ChatTranslations translations;
     private final ChatSearchController searchController;
     @Nullable private final ComposerDraftRepository composerDraftRepository;
@@ -279,6 +276,8 @@ public final class ChatViewModel extends ViewModel {
         this.safetyRepository = safetyRepository;
         String savedConversationId = savedStateHandle.get("conversationId");
         this.conversationId = savedConversationId == null ? "" : savedConversationId;
+        this.wallpaper = new ChatWallpaperController(
+                conversationId, conversationRepository, settingsRepository, disposables);
         if (safetyRepository != null && !this.conversationId.isEmpty()) {
             disposables.add(safetyRepository.starredIds(this.conversationId)
                     .subscribeOn(Schedulers.io())
@@ -488,146 +487,27 @@ public final class ChatViewModel extends ViewModel {
     }
 
     public LiveData<WallpaperState> getWallpaperState() {
-        return wallpaperState;
+        return wallpaper.state();
     }
 
-    /** Selects a synced preset wallpaper (R3), clearing any device-local photo override. */
     public void setWallpaperPreset(@Nullable String key, int dim) {
-        if (conversationId.isBlank()) return;
-        String normalized = key == null || key.isBlank() ? null : key.trim();
-        if (normalized == null) {
-            resetWallpaper();
-            return;
-        }
-        if (settingsRepository != null) {
-            settingsRepository.clearLocalConversationWallpaper(conversationId);
-        }
-        int clamped = Math.max(0, Math.min(80, dim));
-        WallpaperState current = currentWallpaperState();
-        wallpaperState.setValue(new WallpaperState(
-                normalized, clamped, null, 0L, true, null));
-        disposables.add(conversationRepository.setWallpaper(conversationId, normalized, clamped)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                        result -> {
-                            if (result instanceof Result.Success<?>) {
-                                wallpaperState.setValue(new WallpaperState(
-                                        normalized, clamped, null, 0L, false, null));
-                            } else if (result instanceof Result.Failure<?> failure) {
-                                wallpaperState.setValue(current
-                                        .withBusy(false)
-                                        .withError(failure.getError()));
-                            }
-                        },
-                        error -> wallpaperState.setValue(current
-                                .withBusy(false)
-                                .withError(toApiError(error)))));
+        wallpaper.setWallpaperPreset(key, dim);
     }
 
-    /** Adjusts the scrim dim on whichever wallpaper mode (synced photo/preset or legacy local) is active. */
     public void setWallpaperDim(int dim) {
-        if (conversationId.isBlank()) return;
-        int clamped = Math.max(0, Math.min(80, dim));
-        WallpaperState current = currentWallpaperState();
-        if (current.hasLocalPhoto() && settingsRepository != null && current.getPresetKey() == null) {
-            settingsRepository.setLocalConversationWallpaperDim(conversationId, clamped);
-            wallpaperState.setValue(current.withDim(clamped).withError(null));
-            return;
-        }
-        if (current.getPresetKey() != null) {
-            setWallpaperPreset(current.getPresetKey(), clamped);
-        }
+        wallpaper.setWallpaperDim(dim);
     }
 
-    /** Uploads a shared custom gallery wallpaper photo for this conversation (V66). */
     public void setCustomWallpaperUri(@NonNull Uri uri) {
-        if (conversationId.isBlank()) return;
-        if (settingsRepository != null) {
-            settingsRepository.clearLocalConversationWallpaper(conversationId);
-        }
-        WallpaperState current = currentWallpaperState();
-        int initialDim = Math.max(20, current.getDim());
-        wallpaperState.setValue(current.withBusy(true).withError(null));
-        disposables.add(conversationRepository
-                .uploadWallpaperPhoto(conversationId, uri, initialDim)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                        result -> {
-                            if (result instanceof Result.Success<?> success) {
-                                com.nexachat.core.network.dto.WallpaperResponse uploaded =
-                                        (com.nexachat.core.network.dto.WallpaperResponse) success.getValue();
-                                wallpaperState.setValue(new WallpaperState(
-                                        uploaded.getWallpaperKey(),
-                                        uploaded.getWallpaperDim(),
-                                        null,
-                                        0L,
-                                        false,
-                                        null));
-                            } else if (result instanceof Result.Failure<?> failure) {
-                                wallpaperState.setValue(current
-                                        .withBusy(false)
-                                        .withError(failure.getError()));
-                            }
-                        },
-                        error -> wallpaperState.setValue(current
-                                .withBusy(false)
-                                .withError(toApiError(error)))));
+        wallpaper.setCustomWallpaperUri(uri);
     }
 
-    /** Resets shared conversation wallpaper and any legacy local photo back to the default theme. */
     public void resetWallpaper() {
-        if (conversationId.isBlank()) return;
-        if (settingsRepository != null) {
-            settingsRepository.clearLocalConversationWallpaper(conversationId);
-        }
-        WallpaperState current = currentWallpaperState();
-        wallpaperState.setValue(new WallpaperState(null, 0, null, 0L, true, null));
-        disposables.add(conversationRepository.clearWallpaper(conversationId)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                        result -> {
-                            if (result instanceof Result.Success<?>) {
-                                wallpaperState.setValue(new WallpaperState(
-                                        null, 0, null, 0L, false, null));
-                            } else if (result instanceof Result.Failure<?> failure) {
-                                wallpaperState.setValue(current
-                                        .withBusy(false)
-                                        .withError(failure.getError()));
-                            }
-                        },
-                        error -> wallpaperState.setValue(current
-                                .withBusy(false)
-                                .withError(toApiError(error)))));
+        wallpaper.resetWallpaper();
     }
 
-    private void syncWallpaperState(@NonNull UiState uiState) {
-        WallpaperState existing = currentWallpaperState();
-        syncWallpaperState(uiState, existing.isBusy(), existing.getError());
-    }
-
-    private void syncWallpaperState(
-            @NonNull UiState uiState, boolean busy, @Nullable ApiError error) {
-        String syncedKey = uiState.getWallpaperKey();
-        if (syncedKey != null && !syncedKey.isBlank()) {
-            wallpaperState.setValue(new WallpaperState(
-                    syncedKey, uiState.getWallpaperDim(), null, 0L, busy, error));
-            return;
-        }
-        SettingsRepository.LocalConversationWallpaper local =
-                settingsRepository == null || conversationId.isBlank()
-                        ? null
-                        : settingsRepository.getLocalConversationWallpaper(conversationId);
-        String localPath = local == null ? null : local.file().getAbsolutePath();
-        long localModified = local == null ? 0L : local.file().lastModified();
-        int effectiveDim = local != null ? local.dim() : uiState.getWallpaperDim();
-        wallpaperState.setValue(new WallpaperState(
-                null, effectiveDim, localPath, localModified, busy, error));
-    }
-
-    @NonNull
-    private WallpaperState currentWallpaperState() {
-        WallpaperState value = wallpaperState.getValue();
-        return value == null ? new WallpaperState() : value;
+    private void syncWallpaperState(@NonNull UiState state) {
+        wallpaper.sync(state.getWallpaperKey(), state.getWallpaperDim());
     }
 
     public LiveData<ChatSearchState> getSearchState() {
@@ -2405,15 +2285,15 @@ public final class ChatViewModel extends ViewModel {
         public boolean isBusy() { return busy; }
         @Nullable public ApiError getError() { return error; }
 
-        private WallpaperState withDim(int nextDim) {
+        WallpaperState withDim(int nextDim) {
             return new WallpaperState(presetKey, nextDim, localPhotoPath, localPhotoModifiedMs, busy, error);
         }
 
-        private WallpaperState withBusy(boolean nextBusy) {
+        WallpaperState withBusy(boolean nextBusy) {
             return new WallpaperState(presetKey, dim, localPhotoPath, localPhotoModifiedMs, nextBusy, error);
         }
 
-        private WallpaperState withError(@Nullable ApiError nextError) {
+        WallpaperState withError(@Nullable ApiError nextError) {
             return new WallpaperState(presetKey, dim, localPhotoPath, localPhotoModifiedMs, busy, nextError);
         }
     }
