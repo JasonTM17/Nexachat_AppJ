@@ -6,6 +6,17 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.83] - 2026-12-18
+
+- Start Social and Android in light mode after upgrade, keep later theme choices
+  and simplify the composer. Share a post link from the web feed.
+- Reply and react to comments on both clients. Manage public covers from Android
+  and opt into private wallpaper sync. Requires API migrations V77 and V78.
+- Preserve focus and scroll position when returning to Social in Chrome.
+
+See [the release notes](docs/release-notes/v1.2.83.md).
+
+
 - Record authenticated message-monitor rejections before a reveal or timeline
   succeeds. Use verified client IPs for monitoring and recognize the Render
   IPv6 loopback proxy when resolving the Cloudflare client address.

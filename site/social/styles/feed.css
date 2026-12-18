@@ -387,6 +387,8 @@
 .post-actions-row .action-pill {
   width: 100%;
   min-width: 0;
+  min-height: 48px;
+  border-radius: 12px;
   padding: 6px 4px;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -403,6 +405,7 @@
 :is(.post-actions-row, #shorts-like) path {
   stroke: currentColor;
   stroke-linejoin: round;
+  stroke-linecap: round;
   stroke-width: 1.8;
   fill: none;
 }

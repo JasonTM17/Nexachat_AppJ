@@ -66,7 +66,7 @@ def quick_like(page, session, card, calls, mobile, output):
     expect(like).to_have_accessible_name("Thích")
     expect(like).to_have_attribute("aria-pressed", "false")
     assert card.locator(".post-actions-row button").evaluate_all(
-        "buttons => buttons.map(b => b.dataset.action)") == ["like", "comments", "copy"]
+        "buttons => buttons.map(b => b.dataset.action)") == ["like", "comments", "share"]
     like.evaluate("button => button.scrollIntoView({block:'center'})")
     calls.clear()
     for selected in (True, False, True):
@@ -134,7 +134,7 @@ def exercise(browser, width, output):
     context = browser.new_context(viewport={"width": width, "height": 760},
                                   has_touch=mobile, is_mobile=mobile, reduced_motion="reduce")
     if mobile:
-        context.add_init_script("localStorage.setItem('social.theme','dark')")
+        context.add_init_script("localStorage.setItem('social.theme.v2','dark')")
     page = context.new_page()
     session = context.new_cdp_session(page)
     post = {"id": ME["id"], "body": "Một ngày thật đẹp!", "author": ME, "createdAt": STAMP,

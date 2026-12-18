@@ -25,7 +25,7 @@ def check_default_pages(context):
     page = context.new_page()
     for mode in ("light", "dark"):
         if mode == "dark":
-            page.evaluate("localStorage.setItem('social.theme', 'dark')")
+            page.evaluate("localStorage.setItem('social.theme.v2', 'dark')")
         for path in ("/", "/social/", "/404.html", "/download.html", "/join/",
                      "/privacy.html", "/terms.html", "/delete-account.html"):
             page.goto(ORIGIN + path)
@@ -36,7 +36,7 @@ def check_default_pages(context):
             actual = root.evaluate("n => getComputedStyle(n).getPropertyValue('--primary').trim()")
             primary = "#f4b2e2" if mode == "dark" else ("#75436d" if path == "/social/" else "#733f68")
             assert actual == primary, (path, mode, actual)
-    page.evaluate("localStorage.removeItem('social.theme')")
+    page.evaluate("localStorage.removeItem('social.theme.v2')")
     page.close()
     print("PASS default pink plum on eight pages, light and dark")
 
@@ -97,7 +97,7 @@ def run(browser, width, output):
     home.goto(ORIGIN + "/")
     expect(home.locator("html")).to_have_attribute("data-app-color", "blue")
     expect(home.locator("html")).to_have_css("color-scheme", "light")
-    home.evaluate("localStorage.setItem('social.theme','dark')")
+    home.evaluate("localStorage.setItem('social.theme.v2','dark')")
     expect(root).to_have_attribute("data-theme", "dark")
     home.reload()
     expect(home.locator("html")).to_have_css("color-scheme", "dark")
@@ -113,7 +113,7 @@ def run(browser, width, output):
     home.evaluate("localStorage.removeItem('nexa.appColor')")
     assert root.get_attribute("data-app-color") is None
     if width == 390:
-        home.evaluate("localStorage.removeItem('social.theme')")
+        home.evaluate("localStorage.removeItem('social.theme.v2')")
         check_default_pages(context)
     assert not errors, errors
     context.close()

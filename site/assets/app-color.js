@@ -4,7 +4,7 @@
   const colors = new Set(['plum', 'indigo', 'blue', 'teal', 'green', 'amber', 'rose', 'slate']);
   const root = document.documentElement;
   const landing = root.hasAttribute?.('data-landing');
-  const themeKey = landing ? 'nexa.homeTheme' : 'social.theme';
+  const themeKey = landing ? 'nexa.homeTheme' : 'social.theme.v2';
   let theme = 'light';
   function applyTheme(value) {
     theme = value === 'dark' ? 'dark' : 'light';
