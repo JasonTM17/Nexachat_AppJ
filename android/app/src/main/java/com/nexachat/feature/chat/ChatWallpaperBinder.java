@@ -185,14 +185,21 @@ final class ChatWallpaperBinder {
             container.addView(tile);
         }
 
-        final boolean[] syncingSlider = { false };
+        WallpaperDimSaveGate dimSaves = new WallpaperDimSaveGate();
+        dimSlider.addOnChangeListener((slider, value, fromUser) -> {
+            if (dimSaves.changeFromUser(fromUser)) {
+                viewModel.setWallpaperDim(Math.round(value));
+            }
+        });
         dimSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
             @Override
-            public void onStartTrackingTouch(@NonNull Slider slider) { }
+            public void onStartTrackingTouch(@NonNull Slider slider) {
+                dimSaves.beginTouch();
+            }
 
             @Override
             public void onStopTrackingTouch(@NonNull Slider slider) {
-                if (!syncingSlider[0]) {
+                if (dimSaves.endTouch()) {
                     viewModel.setWallpaperDim(Math.round(slider.getValue()));
                 }
             }
@@ -211,11 +218,14 @@ final class ChatWallpaperBinder {
 
             float targetDim = (wp.getDim() / 10) * 10f;
             float clampedDim = Math.max(0f, Math.min(80f, targetDim));
-            syncingSlider[0] = true;
-            if (Math.abs(dimSlider.getValue() - clampedDim) >= 1f) {
-                dimSlider.setValue(clampedDim);
+            dimSaves.beginSync();
+            try {
+                if (Math.abs(dimSlider.getValue() - clampedDim) >= 1f) {
+                    dimSlider.setValue(clampedDim);
+                }
+            } finally {
+                dimSaves.endSync();
             }
-            syncingSlider[0] = false;
 
             boolean isPhoto = wp.hasLocalPhoto() || WallpaperCatalog.isPhotoKey(wp.getPresetKey());
             for (int i = 0; i < swatches.size(); i++) {
