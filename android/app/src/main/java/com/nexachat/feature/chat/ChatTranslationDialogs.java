@@ -136,6 +136,44 @@ final class ChatTranslationDialogs {
         }
     }
 
+    /** Reopens the glossary editor after rotation when a draft was still open. */
+    void restoreOpenGlossaryEditor() {
+        if (!viewModel.isGlossaryEditorOpen()) {
+            return;
+        }
+        showGlossaryEditor();
+    }
+
+    private void persistGlossaryDraft(@NonNull List<View> rows) {
+        List<GlossaryEditorDraft.Row> snapshot = new ArrayList<>(rows.size());
+        for (View rowView : rows) {
+            EditText termField = rowView.findViewById(R.id.glossaryTermInput);
+            EditText replacementField = rowView.findViewById(R.id.glossaryReplacementInput);
+            snapshot.add(new GlossaryEditorDraft.Row(
+                    textOf(termField), textOf(replacementField)));
+        }
+        viewModel.setGlossaryEditorDraft(new GlossaryEditorDraft(snapshot).encode());
+    }
+
+    @NonNull
+    private static String textOf(@NonNull EditText field) {
+        return field.getText() == null ? "" : field.getText().toString();
+    }
+
+    private static boolean hasTerm(@NonNull List<View> rows, @Nullable String term) {
+        String needle = term == null ? "" : term.trim();
+        if (needle.isEmpty()) {
+            return true;
+        }
+        for (View rowView : rows) {
+            EditText termField = rowView.findViewById(R.id.glossaryTermInput);
+            if (textOf(termField).trim().equalsIgnoreCase(needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Glossary editor: add/remove term rows with client-side validation. */
     private void showGlossaryEditor() {
         View content = LayoutInflater.from(context).inflate(R.layout.dialog_translation_glossary, null);
@@ -143,6 +181,11 @@ final class ChatTranslationDialogs {
         View empty = content.findViewById(R.id.glossaryEmpty);
         View addButton = content.findViewById(R.id.glossaryAddButton);
         List<View> rows = new ArrayList<>();
+
+        GlossaryEditorDraft restored = viewModel.isGlossaryEditorOpen()
+                ? GlossaryEditorDraft.decode(viewModel.glossaryEditorDraft()) : null;
+        boolean restoring = restored != null;
+        boolean loadedOnRestore = restoring && viewModel.isGlossaryEditorLoaded();
 
         Runnable refreshEmpty = () -> empty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
         Consumer<TranslationGlossaryDto.Term> addRow = term -> {
@@ -153,25 +196,49 @@ final class ChatTranslationDialogs {
                 if (term.getTerm() != null) termInput.setText(term.getTerm());
                 if (term.getReplacement() != null) replacementInput.setText(term.getReplacement());
             }
+            TextWatcher persist = new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable s) {
+                    persistGlossaryDraft(rows);
+                }
+            };
+            termInput.addTextChangedListener(persist);
+            replacementInput.addTextChangedListener(persist);
             rowView.findViewById(R.id.glossaryRemoveButton).setOnClickListener(v -> {
                 termList.removeView(rowView);
                 rows.remove(rowView);
                 refreshEmpty.run();
+                persistGlossaryDraft(rows);
             });
             termList.addView(rowView);
             rows.add(rowView);
             refreshEmpty.run();
         };
-        addButton.setOnClickListener(v -> addRow.accept(null));
+        addButton.setOnClickListener(v -> {
+            addRow.accept(null);
+            persistGlossaryDraft(rows);
+        });
+        if (restoring) {
+            for (GlossaryEditorDraft.Row row : restored.rows) {
+                addRow.accept(new TranslationGlossaryDto.Term(
+                        row.term, row.replacement.isEmpty() ? null : row.replacement));
+            }
+            refreshEmpty.run();
+        } else {
+            viewModel.beginGlossaryEditor(new GlossaryEditorDraft(List.of()).encode());
+        }
 
         AlertDialog editor = dialogTracker.track(new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.translate_glossary_title)
                 .setView(content)
                 .setPositiveButton(R.string.action_save, null)
-                .setNegativeButton(R.string.action_close, null)
+                .setNegativeButton(R.string.action_close,
+                        (dialog, which) -> viewModel.closeGlossaryEditor())
                 .create());
+        editor.setOnCancelListener(dialog -> viewModel.closeGlossaryEditor());
         CompositeDisposable glossarySubs = new CompositeDisposable();
-        boolean[] glossaryLoaded = new boolean[] { false };
+        boolean[] glossaryLoaded = new boolean[] { loadedOnRestore };
         boolean[] glossarySaving = new boolean[] { false };
         editor.setOnDismissListener(ignored -> glossarySubs.dispose());
         editor.setOnShowListener(ignored -> {
@@ -207,6 +274,7 @@ final class ChatTranslationDialogs {
                         .subscribe(result -> {
                             glossarySaving[0] = false;
                             if (result instanceof Result.Success<?>) {
+                                viewModel.closeGlossaryEditor();
                                 editor.dismiss();
                             } else {
                                 positive.setEnabled(glossaryLoaded[0]);
@@ -220,6 +288,9 @@ final class ChatTranslationDialogs {
             });
         });
         editor.show();
+        if (loadedOnRestore) {
+            return;
+        }
         glossarySubs.add(viewModel.loadGlossary()
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> {
@@ -230,9 +301,14 @@ final class ChatTranslationDialogs {
                         if (dto.getTerms() != null) {
                             for (TranslationGlossaryDto.Term term
                                     : dto.getTerms()) {
+                                if (restoring && hasTerm(rows, term.getTerm())) {
+                                    continue;
+                                }
                                 addRow.accept(term);
                             }
                         }
+                        persistGlossaryDraft(rows);
+                        viewModel.markGlossaryEditorLoaded();
                         Button positive = editor.getButton(AlertDialog.BUTTON_POSITIVE);
                         if (positive != null && !glossarySaving[0]) {
                             positive.setEnabled(true);

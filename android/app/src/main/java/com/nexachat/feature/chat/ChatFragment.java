@@ -277,6 +277,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 getViewLifecycleOwner(), this::renderScheduledResult);
         observeViewModel();
         observeStreak();
+        new ChatTranslationDialogs(requireContext(), viewModel, dialogTracker,
+                () -> feedback.showComposerSnackbar(R.string.translation_error_generic))
+                .restoreOpenGlossaryEditor();
         if (getChildFragmentManager().findFragmentByTag("summary_sheet")
                 instanceof com.nexachat.feature.summary.SummaryBottomSheetFragment existingSheet) {
             attachSummaryListener(existingSheet);
@@ -1053,10 +1056,45 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         for (int i = 0; i < items.size(); i++) {
             labels[i] = getString(items.get(i).label());
         }
-        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
+        AlertDialog overflow = new MaterialAlertDialogBuilder(requireContext())
                 .setItems(labels, (dialog, which) ->
                         onChatMenuItemSelected(items.get(which).action(), flags))
-                .show());
+                .create();
+        overflow.setOnShowListener(ignored -> configureOverflowList(overflow));
+        dialogTracker.track(overflow);
+        overflow.show();
+    }
+
+    /**
+     * The overflow menu can exceed the dialog height (16+ entries, larger at 200% font).
+     * Make the scroll affordance obvious and snap the viewport to whole rows so the last
+     * visible entry is never sliced in half at rest.
+     */
+    private void configureOverflowList(@NonNull AlertDialog dialog) {
+        android.widget.ListView list = dialog.getListView();
+        if (list == null) {
+            return;
+        }
+        list.setVerticalFadingEdgeEnabled(true);
+        list.setFadingEdgeLength(getResources().getDimensionPixelSize(R.dimen.space_md));
+        list.setVerticalScrollBarEnabled(true);
+        list.setScrollbarFadingEnabled(false);
+        list.post(() -> {
+            if (!dialog.isShowing() || list.getChildCount() == 0) {
+                return;
+            }
+            int viewport = list.getHeight();
+            int[] childBottoms = new int[list.getChildCount()];
+            for (int i = 0; i < childBottoms.length; i++) {
+                childBottoms[i] = list.getChildAt(i).getBottom();
+            }
+            int snapped = OverflowMenuLayout.snapHeightToWholeRows(viewport, childBottoms);
+            if (snapped > 0 && snapped < viewport) {
+                ViewGroup.LayoutParams params = list.getLayoutParams();
+                params.height = snapped;
+                list.setLayoutParams(params);
+            }
+        });
     }
 
     private void onChatMenuItemSelected(ChatMenuPolicy.Action action, ChatMenuPolicy.Flags flags) {
@@ -1814,6 +1852,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     @Override public void onDestroyView() {
+        if (viewModel != null && !requireActivity().isChangingConfigurations()) {
+            // Leaving the screen drops the glossary draft; a configuration change
+            // keeps it so onViewCreated can restore the open editor.
+            viewModel.closeGlossaryEditor();
+        }
         dialogTracker.dismissAll();
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (streakRefresh != null && binding != null) binding.getRoot().removeCallbacks(streakRefresh);

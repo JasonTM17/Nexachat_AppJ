@@ -77,7 +77,11 @@ public final class ChatViewModel extends ViewModel {
     public static final int SEARCH_PAGE_SIZE = ChatSearchController.SEARCH_PAGE_SIZE;
     public static final String ERROR_MESSAGE_GONE = "MESSAGE_NOT_FOUND";
     public static final String ERROR_RECALL_WINDOW_EXPIRED = "RECALL_WINDOW_EXPIRED";
+    private static final String KEY_GLOSSARY_OPEN = "chat_glossary_editor_open";
+    private static final String KEY_GLOSSARY_LOADED = "chat_glossary_editor_loaded";
+    private static final String KEY_GLOSSARY_DRAFT = "chat_glossary_editor_draft";
 
+    private final SavedStateHandle savedStateHandle;
     private final String conversationId;
     private final MessageRepository messageRepository;
     private final ConversationRepository conversationRepository;
@@ -195,6 +199,7 @@ public final class ChatViewModel extends ViewModel {
             @Nullable TranslationRepository translationRepository,
             @Nullable ComposerDraftRepository composerDraftRepository) {
         Objects.requireNonNull(savedStateHandle, "savedStateHandle");
+        this.savedStateHandle = savedStateHandle;
         this.messageRepository = Objects.requireNonNull(messageRepository, "messageRepository");
         this.conversationRepository = Objects.requireNonNull(
                 conversationRepository, "conversationRepository");
@@ -859,6 +864,39 @@ public final class ChatViewModel extends ViewModel {
      */
     public void flushComposerDraft() {
         composer.flushComposerDraft();
+    }
+
+    boolean isGlossaryEditorOpen() {
+        return Boolean.TRUE.equals(savedStateHandle.get(KEY_GLOSSARY_OPEN));
+    }
+
+    boolean isGlossaryEditorLoaded() {
+        return Boolean.TRUE.equals(savedStateHandle.get(KEY_GLOSSARY_LOADED));
+    }
+
+    @Nullable
+    String glossaryEditorDraft() {
+        return savedStateHandle.get(KEY_GLOSSARY_DRAFT);
+    }
+
+    void beginGlossaryEditor(@NonNull String encodedDraft) {
+        savedStateHandle.set(KEY_GLOSSARY_OPEN, true);
+        savedStateHandle.set(KEY_GLOSSARY_LOADED, false);
+        savedStateHandle.set(KEY_GLOSSARY_DRAFT, encodedDraft);
+    }
+
+    void setGlossaryEditorDraft(@NonNull String encodedDraft) {
+        savedStateHandle.set(KEY_GLOSSARY_DRAFT, encodedDraft);
+    }
+
+    void markGlossaryEditorLoaded() {
+        savedStateHandle.set(KEY_GLOSSARY_LOADED, true);
+    }
+
+    void closeGlossaryEditor() {
+        savedStateHandle.set(KEY_GLOSSARY_OPEN, false);
+        savedStateHandle.set(KEY_GLOSSARY_LOADED, false);
+        savedStateHandle.set(KEY_GLOSSARY_DRAFT, null);
     }
 
     /** Optimistic send — the outbox row renders SENDING immediately. */
