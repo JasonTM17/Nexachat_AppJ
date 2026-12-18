@@ -18,6 +18,31 @@ def inside_pane(locator):
     }"""), locator.bounding_box()
 
 
+def direct_avatar(browser, width, output):
+    context = browser.new_context(viewport={"width": width, "height": 740}, color_scheme="dark")
+    page = context.new_page()
+    avatar = "/api/v1/files/avatars/" + PEERS[0]["userId"] + ".webp"
+    page.route("**/files/avatars/*", lambda route: route.fulfill(
+        path=str(SITE / "social/chat/stickers/gc-meo-may/hi.webp")))
+    page.route("**/chat/conversations", lambda route: route.fulfill(json=[{
+        **DIRECT, "members": [dict(PEERS[0], avatarUrl=avatar)],
+    }]))
+    errors, _, _, _ = prepare_chat(context, page)
+    image = page.locator(".is-direct-peer .chat-msg-avatar img")
+    expect(image).to_have_count(1)
+    page.locator("#chat-messages-scroll").evaluate("pane => pane.scrollTop = pane.scrollHeight")
+    inside_pane(image)
+    assert image.evaluate("""node => {
+      const row = node.closest('.chat-msg-row');
+      return row.dataset.messageId === '29' && node.naturalWidth > 0 &&
+        node.getBoundingClientRect().right <= row.querySelector('.chat-msg-bubble').getBoundingClientRect().left;
+    }""")
+    if output:
+        page.screenshot(path=output / f"direct-avatar-{width}.png")
+    assert not errors, errors
+    context.close()
+
+
 def exercise(browser, width, height, output):
     context = browser.new_context(viewport={"width": width, "height": height},
                                   color_scheme="dark", timezone_id="Asia/Ho_Chi_Minh")
@@ -187,6 +212,7 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         chrome = pw.chromium.launch(channel="chrome")
         for viewport in ((1440, 810), (1024, 600), (320, 610), (390, 810)):
+            direct_avatar(chrome, viewport[0], args.output)
             exercise(chrome, *viewport, args.output)
         check_large_type(chrome, args.output)
         check_large_type(chrome, None, fallback=True)

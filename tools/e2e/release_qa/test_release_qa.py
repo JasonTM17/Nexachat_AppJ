@@ -776,7 +776,7 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
             self.assertGreaterEqual(contrast_ratio(fg, bg), 4.5)
 
         good_social = {
-            "canvas": "#fcf8fc",
+            "canvas": "#ffffff",
             "primary": "#75436d",
             "container": "#f5dcec",
             "text": "#29232b",
@@ -930,7 +930,7 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
 
             social_css = root / "site" / "social" / "social.css"
             social_source = (
-                ":root { --canvas: #fcf8fc; --primary: #75436d;"
+                ":root { --canvas: #ffffff; --primary: #75436d;"
                 " --primary-tonal: #f5dcec; --accent: #246b57; }\n"
                 '[data-theme="dark"] { --canvas: #151316; --primary: #f4b2e2;'
                 " --primary-tonal: #67355d; --accent: #8cd6b7; }"
@@ -959,7 +959,7 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
                 t3["T3.20"].fn(ctx)
 
                 social_css.write_text(
-                    social_source.replace("--canvas: #fcf8fc;", "/* --canvas: #fcf8fc; */"),
+                    social_source.replace("--canvas: #ffffff;", "/* --canvas: #ffffff; */"),
                     encoding="utf-8",
                 )
                 with self.assertRaisesRegex(E2EFailure, "Social missing --canvas"):

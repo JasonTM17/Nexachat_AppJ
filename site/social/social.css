@@ -8,7 +8,7 @@ html:has(.workspace[data-active-view="chat"]:not([hidden])) {
 
 :root {
   --social-welcome-font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --canvas: #fff;
+  --canvas: #ffffff;
   --surface-lowest: #ffffff;
   --surface-low: oklch(96% 0.012 333);
   --surface-container: oklch(94% 0.015 333);

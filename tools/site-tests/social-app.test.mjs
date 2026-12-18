@@ -436,7 +436,7 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
 }
 
 test('Social has a white canvas and layered surfaces, shared brand colors and a hidden rule', () => {
-  assert.match(CSS, /--canvas:\s*#fff;/);
+  assert.match(CSS, /--canvas:\s*#ffffff;/);
   assert.match(CSS, /--surface-lowest:\s*#ffffff;/);
   assert.match(CSS, /--surface-low:\s*oklch\(96% 0\.012 333\);/);
   assert.match(CSS, /--primary:\s*#75436d;/);
