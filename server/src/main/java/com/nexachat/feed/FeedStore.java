@@ -455,6 +455,18 @@ class FeedStore {
                 single(commentMapper())));
     }
 
+    /** The caller's own live comment, regardless of the parent post's current visibility. */
+    Optional<CommentRow> findOwnLiveComment(UUID authorId, UUID commentId) {
+        return Optional.ofNullable(named.query(
+                COMMENT_COLUMNS + COMMENT_VISIBLE + """
+                          AND c.id = :commentId AND c.author_id = :authorId
+                        """,
+                new MapSqlParameterSource("viewer", authorId)
+                        .addValue("authorId", authorId)
+                        .addValue("commentId", commentId),
+                single(commentMapper())));
+    }
+
     Optional<CommentRow> findOwnCommentByClientId(UUID authorId, UUID postId, UUID clientCommentId) {
         return Optional.ofNullable(named.query(COMMENT_COLUMNS + COMMENT_VISIBLE + PARENT_POST_VISIBLE + """
                           AND c.author_id = :authorId AND c.post_id = :postId
@@ -526,12 +538,11 @@ class FeedStore {
                         UPDATE public_comments c SET body = :body, edited_at = :editedAt
                         WHERE c.id = :commentId AND c.author_id = :authorId
                           AND c.deleted_at IS NULL AND c.hidden_at IS NULL
-                        """ + PARENT_POST_VISIBLE,
+                        """,
                 new MapSqlParameterSource("body", body)
                         .addValue("editedAt", timestamp(editedAt))
                         .addValue("commentId", commentId)
-                        .addValue("authorId", authorId)
-                        .addValue("viewer", authorId));
+                        .addValue("authorId", authorId));
     }
 
     int softDeleteComment(UUID commentId, UUID authorId, Instant now) {
@@ -539,11 +550,10 @@ class FeedStore {
                         UPDATE public_comments c SET deleted_at = :now
                         WHERE c.id = :commentId AND c.author_id = :authorId
                           AND c.deleted_at IS NULL AND c.hidden_at IS NULL
-                        """ + PARENT_POST_VISIBLE,
+                        """,
                 new MapSqlParameterSource("now", timestamp(now))
                         .addValue("commentId", commentId)
-                        .addValue("authorId", authorId)
-                        .addValue("viewer", authorId));
+                        .addValue("authorId", authorId));
     }
 
     // --------------------------------------------------------------- reactions
@@ -578,6 +588,23 @@ class FeedStore {
                 Map.of("viewer", viewer, "id", commentId), commentMapper());
         // READ COMMITTED can wait on c with a stale snapshot of users, post or blocks.
         return locked.isEmpty() ? Optional.empty() : findVisibleComment(viewer, commentId);
+    }
+
+    /** Locks a comment row by id alone so own-reaction retraction can be re-evaluated after waiting. */
+    Optional<UUID> lockCommentRow(UUID commentId) {
+        return jdbc.query("SELECT id FROM public_comments WHERE id = ? FOR UPDATE",
+                rs -> rs.next() ? Optional.of(rs.getObject("id", UUID.class)) : Optional.empty(),
+                commentId);
+    }
+
+    boolean hasCommentReaction(UUID commentId, UUID userId) {
+        Boolean found = jdbc.query("""
+                        SELECT TRUE FROM public_comment_reactions
+                        WHERE comment_id = ? AND user_id = ? LIMIT 1
+                        """,
+                rs -> rs.next() ? Boolean.TRUE : Boolean.FALSE,
+                commentId, userId);
+        return Boolean.TRUE.equals(found);
     }
 
     void reactToComment(UUID comment, UUID viewer, String emoji, boolean add) {
@@ -679,6 +706,23 @@ class FeedStore {
                 DELETE FROM public_post_reactions
                 WHERE post_id = ? AND user_id = ? AND emoji = ?
                 """, postId, userId, emoji);
+    }
+
+    boolean hasReaction(UUID postId, UUID userId) {
+        Boolean found = jdbc.query("""
+                        SELECT TRUE FROM public_post_reactions
+                        WHERE post_id = ? AND user_id = ? LIMIT 1
+                        """,
+                rs -> rs.next() ? Boolean.TRUE : Boolean.FALSE,
+                postId, userId);
+        return Boolean.TRUE.equals(found);
+    }
+
+    /** The post author for reaction activity cleanup, independent of viewer visibility. */
+    Optional<UUID> findPostAuthorId(UUID postId) {
+        return jdbc.query("SELECT author_id FROM public_posts WHERE id = ?",
+                rs -> rs.next() ? Optional.of(rs.getObject("author_id", UUID.class)) : Optional.empty(),
+                postId);
     }
 
     // ------------------------------------------------------------------ images

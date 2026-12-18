@@ -658,6 +658,91 @@ class FeedFlowIT extends FeatureItSupport {
                 .andExpect(jsonPath("$.error.code").value("POST_NOT_FOUND"));
     }
 
+    @Test
+    void ownersCanRetractOwnCommentAndReactionsAfterLosingFriendsAudience() throws Exception {
+        Actor author = newUser("Audience post owner");
+        Actor viewer = newUser("Audience commenter");
+        Actor stranger = newUser("Audience stranger");
+        jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id) VALUES (?, ?)",
+                author.id(), viewer.id());
+        jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id) VALUES (?, ?)",
+                viewer.id(), author.id());
+        UUID postId = UUID.fromString(json(postAs(author, "/api/v1/feed/posts/restricted", Map.of(
+                "body", "mutual friends only", "clientPostId", UUID.randomUUID(), "audience", "FRIENDS"))
+                .andExpect(status().isCreated())).get("id").asText());
+        String postPath = "/api/v1/feed/posts/" + postId;
+        String commentsPath = postPath + "/comments";
+        UUID commentId = UUID.fromString(json(postAs(viewer, commentsPath, Map.of(
+                "body", "viewer comment", "clientCommentId", UUID.randomUUID()))
+                .andExpect(status().isCreated())).get("id").asText());
+        String commentPath = "/api/v1/feed/comments/" + commentId;
+        String postReaction = postPath + "/reactions/\uD83D\uDC4D";
+        String commentReaction = commentPath + "/reactions/\uD83D\uDC4D";
+        putAs(viewer, postReaction).andExpect(status().isOk());
+        putAs(author, postReaction).andExpect(status().isOk());
+        putAs(viewer, commentReaction).andExpect(status().isOk());
+        putAs(author, commentReaction).andExpect(status().isOk());
+        // Visible baseline: a non-owner still gets 403 on a comment they can see.
+        patchAs(author, commentPath, Map.of("body", "not mine"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+        deleteAs(author, commentPath)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+
+        // Removing one direction of the mutual contact hides the post from the commenter.
+        jdbcTemplate.update("DELETE FROM contacts WHERE owner_id = ? AND contact_user_id = ?",
+                author.id(), viewer.id());
+        getAs(viewer, postPath).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("POST_NOT_FOUND"));
+        getAs(viewer, commentsPath).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("POST_NOT_FOUND"));
+        postAs(viewer, commentsPath, Map.of("body", "too late", "clientCommentId", UUID.randomUUID()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("POST_NOT_FOUND"));
+        putAs(viewer, commentReaction).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("COMMENT_NOT_FOUND"));
+        putAs(viewer, postReaction).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("POST_NOT_FOUND"));
+        // Non-owners remain unable to see or mutate the hidden comment.
+        patchAs(stranger, commentPath, Map.of("body", "stranger edit"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("COMMENT_NOT_FOUND"));
+        deleteAs(stranger, commentPath).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("COMMENT_NOT_FOUND"));
+
+        // The owner can still edit and retract their own comment and reactions.
+        patchAs(viewer, commentPath, Map.of("body", "edited after unfriend"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.body").value("edited after unfriend"))
+                .andExpect(jsonPath("$.mine").value(true));
+        assertThat(json(deleteAs(viewer, commentReaction).andExpect(status().isOk()))
+                .get("reactions")).isEmpty();
+        assertThat(countRows(
+                "SELECT count(*) FROM public_comment_reactions WHERE comment_id = ? AND user_id = ?",
+                commentId, viewer.id())).isZero();
+        assertThat(json(deleteAs(viewer, postReaction).andExpect(status().isOk()))
+                .get("reactions")).isEmpty();
+        assertThat(countRows(
+                "SELECT count(*) FROM public_post_reactions WHERE post_id = ? AND user_id = ?",
+                postId, viewer.id())).isZero();
+
+        // The author still sees the edited comment and their own reactions; the
+        // hidden post's remaining aggregate was not disclosed to the retracting viewer.
+        JsonNode authorPost = json(getAs(author, postPath).andExpect(status().isOk()));
+        assertThat(reaction(authorPost, "\uD83D\uDC4D").get("count").asInt()).isEqualTo(1);
+        assertThat(authorPost.get("commentCount").asInt()).isEqualTo(1);
+        JsonNode authorComments = json(getAs(author, commentsPath).andExpect(status().isOk()));
+        assertThat(authorComments.get("items")).hasSize(1);
+        assertThat(authorComments.get("items").get(0).get("body").asText())
+                .isEqualTo("edited after unfriend");
+        assertThat(reaction(authorComments.get("items").get(0), "\uD83D\uDC4D").get("count").asInt())
+                .isEqualTo(1);
+        deleteAs(viewer, commentPath).andExpect(status().isNoContent());
+        assertThat(json(getAs(author, postPath).andExpect(status().isOk()))
+                .get("commentCount").asInt()).isZero();
+    }
+
     // ----------------------------------------------------------------- reports
 
     @Test

@@ -1,5 +1,6 @@
 package com.nexachat.feed;
 
+import com.nexachat.activity.ActivityService;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -11,6 +12,8 @@ import com.nexachat.feed.dto.EditCommentRequest;
 import com.nexachat.feed.dto.EditPostRequest;
 import com.nexachat.feed.dto.PostPageResponse;
 import com.nexachat.feed.dto.PostResponse;
+import com.nexachat.feed.dto.ReactionListResponse;
+import com.nexachat.feed.dto.ReactionSummary;
 import com.nexachat.streak.StreakService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -404,6 +407,271 @@ class FeedServiceTest {
         order.verify(store).findImageForUpdate(smaller);
         order.verify(store).findImageForUpdate(larger);
         verify(store).insertPost(any(), eq(authorId), eq(clientPostId), eq("carousel"), eq(larger), any(), eq("EVERYONE"));
+    }
+
+    @Test
+    void editCommentSucceedsForOwnLiveCommentAfterPostLeavesAudience() {
+        UUID editorId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.findVisibleComment(editorId, commentId)).thenReturn(Optional.empty());
+        when(store.findOwnLiveComment(editorId, commentId))
+                .thenReturn(Optional.of(commentRow(commentId, postId, editorId, "old", null)))
+                .thenReturn(Optional.of(commentRow(commentId, postId, editorId, "edited", NOW)));
+        when(store.updateCommentBody(commentId, editorId, "edited", NOW)).thenReturn(1);
+        when(store.commentReactions(List.of(commentId), editorId)).thenReturn(Map.of());
+
+        CommentResponse updated = service.editComment(editorId, commentId,
+                new EditCommentRequest("  edited  "));
+
+        assertThat(updated.body()).isEqualTo("edited");
+        assertThat(updated.editedAt()).isEqualTo(NOW);
+        assertThat(updated.mine()).isTrue();
+        verify(store).updateCommentBody(commentId, editorId, "edited", NOW);
+        verify(rateLimits).consume(eq("feed:edit:minute:" + editorId),
+                eq((long) FeedService.EDITS_PER_MINUTE), any(), anyString());
+    }
+
+    @Test
+    void editCommentKeepsNotFoundForNonOwnerWhenThePostIsInvisible() {
+        UUID editorId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.findVisibleComment(editorId, commentId)).thenReturn(Optional.empty());
+        when(store.findOwnLiveComment(editorId, commentId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.editComment(editorId, commentId,
+                new EditCommentRequest("edited")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.COMMENT_NOT_FOUND));
+
+        verify(store, never()).updateCommentBody(any(), any(), any(), any());
+        verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
+    }
+
+    @Test
+    void deleteCommentSucceedsForOwnLiveCommentAfterPostLeavesAudience() {
+        UUID authorId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.findCommentPostId(commentId)).thenReturn(Optional.of(postId));
+        when(store.softDeleteComment(commentId, authorId, NOW)).thenReturn(1);
+
+        service.deleteComment(authorId, commentId);
+
+        verify(store).decrementCommentCount(postId);
+        verify(store, never()).findVisibleCommentAuthor(any(), any());
+    }
+
+    @Test
+    void deleteCommentKeepsForbiddenForVisibleNonOwnerAndNotFoundWhenInvisible() {
+        UUID authorId = UUID.randomUUID();
+        UUID otherId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.findCommentPostId(commentId)).thenReturn(Optional.of(postId));
+        when(store.softDeleteComment(commentId, otherId, NOW)).thenReturn(0);
+        when(store.findVisibleCommentAuthor(otherId, commentId))
+                .thenReturn(Optional.of(authorId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.deleteComment(otherId, commentId))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.FORBIDDEN));
+        assertThatThrownBy(() -> service.deleteComment(otherId, commentId))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.COMMENT_NOT_FOUND));
+
+        verify(store, never()).decrementCommentCount(any());
+    }
+
+    @Test
+    void removeOwnPostReactionSucceedsWhenPostIsNoLongerVisible() {
+        UUID authorId = UUID.randomUUID();
+        UUID viewerId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        ActivityService activity = mock(ActivityService.class);
+        when(store.findVisiblePost(viewerId, postId)).thenReturn(Optional.empty());
+        when(store.hasReaction(postId, viewerId)).thenReturn(true);
+        when(store.removeReaction(postId, viewerId, "👍")).thenReturn(1);
+        when(store.findPostAuthorId(postId)).thenReturn(Optional.of(authorId));
+
+        ReactionListResponse response = serviceWithActivity(activity)
+                .react(viewerId, postId, "👍", false);
+
+        assertThat(response.reactions()).isEmpty();
+        verify(store).removeReaction(postId, viewerId, "👍");
+        verify(activity).removeReactionActivity(authorId, viewerId, postId);
+        verify(store, never()).reactionsFor(postId, viewerId);
+        verify(rateLimits).consume(eq("feed:reaction:minute:" + viewerId),
+                eq((long) FeedService.REACTIONS_PER_MINUTE), any(), anyString());
+    }
+
+    @Test
+    void addPostReactionStillRequiresVisiblePost() {
+        UUID viewerId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        when(store.findVisiblePost(viewerId, postId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.react(viewerId, postId, "👍", true))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.POST_NOT_FOUND));
+
+        verify(store, never()).setReaction(any(), any(), anyString());
+        verify(store, never()).hasReaction(any(), any());
+        verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
+    }
+
+    @Test
+    void removePostReactionWithoutOwnReactionOnInvisiblePostIsNotFoundWithoutBurningQuota() {
+        UUID viewerId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        when(store.findVisiblePost(viewerId, postId)).thenReturn(Optional.empty());
+        when(store.hasReaction(postId, viewerId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.react(viewerId, postId, "👍", false))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.POST_NOT_FOUND));
+
+        verify(store, never()).removeReaction(any(), any(), anyString());
+        verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
+    }
+
+    @Test
+    void removeOwnPostReactionOnVisiblePostStillReturnsAggregateAndDropsActivity() {
+        UUID authorId = UUID.randomUUID();
+        UUID viewerId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        ActivityService activity = mock(ActivityService.class);
+        when(store.findVisiblePost(viewerId, postId))
+                .thenReturn(Optional.of(postRow(postId, authorId, "post", null)));
+        when(store.removeReaction(postId, viewerId, "👍")).thenReturn(1);
+        when(store.reactionsFor(postId, viewerId))
+                .thenReturn(List.of(new FeedStore.ReactionRow(postId, "❤️", 1, false)));
+
+        ReactionListResponse response = serviceWithActivity(activity)
+                .react(viewerId, postId, "👍", false);
+
+        assertThat(response.reactions()).containsExactly(new ReactionSummary("❤️", 1, false));
+        verify(activity).removeReactionActivity(authorId, viewerId, postId);
+        verify(store, never()).hasReaction(any(), any());
+        verify(store, never()).findPostAuthorId(any());
+    }
+
+    @Test
+    void addCommentReactionStillRequiresVisibleComment() {
+        UUID viewerId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.lockComment(viewerId, commentId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.reactToComment(viewerId, commentId, "👍", true))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.COMMENT_NOT_FOUND));
+
+        verify(store).lockCommentParticipants(viewerId, viewerId);
+        verify(store, never()).reactToComment(commentId, viewerId, "👍", true);
+        verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
+    }
+
+    @Test
+    void removeOwnCommentReactionSucceedsWhenCommentIsNoLongerVisible() {
+        UUID viewerId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.lockCommentRow(commentId)).thenReturn(Optional.of(commentId));
+        when(store.findVisibleComment(viewerId, commentId)).thenReturn(Optional.empty());
+        when(store.hasCommentReaction(commentId, viewerId)).thenReturn(true);
+
+        ReactionListResponse response = service.reactToComment(viewerId, commentId, "👍", false);
+
+        assertThat(response.reactions()).isEmpty();
+        verify(store).lockCommentParticipants(viewerId, viewerId);
+        verify(store).reactToComment(commentId, viewerId, "👍", false);
+        verify(store, never()).reactToComment(commentId, viewerId, "👍", true);
+        verify(store, never()).commentReactions(any(), any());
+    }
+
+    @Test
+    void removeCommentReactionWithoutOwnReactionOnInvisibleCommentIsNotFound() {
+        UUID viewerId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.lockCommentRow(commentId)).thenReturn(Optional.of(commentId));
+        when(store.findVisibleComment(viewerId, commentId)).thenReturn(Optional.empty());
+        when(store.hasCommentReaction(commentId, viewerId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.reactToComment(viewerId, commentId, "👍", false))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.COMMENT_NOT_FOUND));
+
+        verify(store, never()).reactToComment(commentId, viewerId, "👍", false);
+        verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
+    }
+
+    @Test
+    void removeCommentReactionOnVisibleCommentStillReturnsAggregate() {
+        UUID viewerId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.lockCommentRow(commentId)).thenReturn(Optional.of(commentId));
+        when(store.findVisibleComment(viewerId, commentId))
+                .thenReturn(Optional.of(commentRow(commentId, postId, UUID.randomUUID(), "hello", null)));
+        when(store.commentReactions(List.of(commentId), viewerId)).thenReturn(Map.of(commentId,
+                List.of(new ReactionSummary("❤️", 1, false))));
+
+        ReactionListResponse response = service.reactToComment(viewerId, commentId, "👍", false);
+
+        assertThat(response.reactions()).containsExactly(new ReactionSummary("❤️", 1, false));
+        verify(store).reactToComment(commentId, viewerId, "👍", false);
+        verify(store, never()).hasCommentReaction(any(), any());
+    }
+
+    @Test
+    void removeOwnPostReactionReturnsEmptyAggregateIfPostBecomesInvisibleDuringRemoval() {
+        UUID authorId = UUID.randomUUID();
+        UUID viewerId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        ActivityService activity = mock(ActivityService.class);
+        when(store.findVisiblePost(viewerId, postId))
+                .thenReturn(Optional.of(postRow(postId, authorId, "post", null)))
+                .thenReturn(Optional.empty());
+        when(store.removeReaction(postId, viewerId, "👍")).thenReturn(1);
+
+        ReactionListResponse response = serviceWithActivity(activity)
+                .react(viewerId, postId, "👍", false);
+
+        assertThat(response.reactions()).isEmpty();
+        verify(activity).removeReactionActivity(authorId, viewerId, postId);
+        verify(store, never()).reactionsFor(postId, viewerId);
+    }
+
+    @Test
+    void removeCommentReactionReturnsEmptyAggregateIfCommentBecomesInvisibleDuringRemoval() {
+        UUID viewerId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.lockCommentRow(commentId)).thenReturn(Optional.of(commentId));
+        when(store.findVisibleComment(viewerId, commentId))
+                .thenReturn(Optional.of(commentRow(commentId, postId, UUID.randomUUID(), "hello", null)))
+                .thenReturn(Optional.empty());
+
+        ReactionListResponse response = service.reactToComment(viewerId, commentId, "👍", false);
+
+        assertThat(response.reactions()).isEmpty();
+        verify(store).reactToComment(commentId, viewerId, "👍", false);
+        verify(store, never()).commentReactions(any(), any());
+    }
+
+    private FeedService serviceWithActivity(ActivityService activity) {
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ActivityService> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(activity);
+        return new FeedService(store, rateLimits, streakService, provider,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static FeedStore.PostRow postRow(UUID id, UUID authorId, String body, Instant editedAt) {

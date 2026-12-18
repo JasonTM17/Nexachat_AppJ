@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -443,7 +444,11 @@ public class FeedService {
         return new CommentResult(toResponse(created, authorId), true);
     }
 
-    /** Edits the caller's own visible comment body (parent post must also be visible). */
+    /**
+     * Edits the caller's own live comment body. Ownership stays actionable
+     * after the parent post leaves the caller's audience; non-owners keep the
+     * existing 403 (visible) / 404 (not visible) responses.
+     */
     @Transactional
     public CommentResponse editComment(UUID editorId, UUID commentId, EditCommentRequest request) {
         String body = normalizeBody(request.body(), MAX_COMMENT, "body");
@@ -451,6 +456,7 @@ public class FeedService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "body is required");
         }
         FeedStore.CommentRow existing = store.findVisibleComment(editorId, commentId)
+                .or(() -> store.findOwnLiveComment(editorId, commentId))
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND,
                         "Comment not found"));
         if (!existing.authorId().equals(editorId)) {
@@ -463,13 +469,14 @@ public class FeedService {
             throw ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND, "Comment not found");
         }
         FeedStore.CommentRow updated = store.findVisibleComment(editorId, commentId)
+                .or(() -> store.findOwnLiveComment(editorId, commentId))
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND,
                         "Comment not found"));
         log.info("Feed comment {} edited by its author", commentId);
         return toResponse(updated, editorId);
     }
 
-    /** Soft-deletes the caller's own comment. */
+    /** Soft-deletes the caller's own live comment, even after the post leaves their audience. */
     @Transactional
     public void deleteComment(UUID authorId, UUID commentId) {
         UUID postId = store.findCommentPostId(commentId).orElse(null);
@@ -510,32 +517,57 @@ public class FeedService {
      * <p>A user holds at most one emoji per post: {@code add} with a different
      * emoji replaces the previous reaction (and decrements its count), while a
      * repeat of the current emoji is an idempotent no-op. {@code remove} only
-     * deletes the matching current emoji, so replays stay idempotent.
+     * deletes the matching current emoji, so replays stay idempotent. Adding
+     * requires a visible post; removing an existing own reaction also works
+     * after the post leaves the caller's audience (and then returns no
+     * aggregate so hidden post activity is not disclosed).
      */
     @Transactional
     public ReactionListResponse react(UUID userId, UUID postId, String rawEmoji, boolean add) {
-        FeedStore.PostRow postRow = requireVisiblePost(userId, postId);
+        Optional<FeedStore.PostRow> visiblePost = store.findVisiblePost(userId, postId);
+        if (add || visiblePost.isPresent()) {
+            FeedStore.PostRow postRow = visiblePost.orElseThrow(() ->
+                    ApiException.of(ApiErrorCode.POST_NOT_FOUND, "Post not found"));
+            String emoji = ReactionEmoji.normalize(rawEmoji);
+            consume("feed:reaction:minute:" + userId, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
+                    "Too many reactions");
+            if (add) {
+                int changed = store.setReaction(postId, userId, emoji);
+                if (changed == 1) {
+                    recordActivity(postRow.authorId(), userId,
+                            ActivityModels.ActivityKind.POST_REACTION, postId, null, emoji);
+                }
+            } else {
+                int removed = store.removeReaction(postId, userId, emoji);
+                if (removed > 0) {
+                    ActivityService activity = activity();
+                    if (activity != null) {
+                        activity.removeReactionActivity(postRow.authorId(), userId, postId);
+                    }
+                }
+                if (store.findVisiblePost(userId, postId).isEmpty()) {
+                    return new ReactionListResponse(List.of());
+                }
+            }
+            return new ReactionListResponse(store.reactionsFor(postId, userId).stream()
+                    .map(row -> new ReactionSummary(row.emoji(), row.count(), row.mine()))
+                    .toList());
+        }
+        // Retract an existing own reaction by ownership, not by current read visibility.
+        if (!store.hasReaction(postId, userId)) {
+            throw ApiException.of(ApiErrorCode.POST_NOT_FOUND, "Post not found");
+        }
         String emoji = ReactionEmoji.normalize(rawEmoji);
         consume("feed:reaction:minute:" + userId, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
                 "Too many reactions");
-        if (add) {
-            int changed = store.setReaction(postId, userId, emoji);
-            if (changed == 1) {
-                recordActivity(postRow.authorId(), userId,
-                        ActivityModels.ActivityKind.POST_REACTION, postId, null, emoji);
-            }
-        } else {
-            int removed = store.removeReaction(postId, userId, emoji);
-            if (removed > 0) {
-                ActivityService activity = activity();
-                if (activity != null) {
-                    activity.removeReactionActivity(postRow.authorId(), userId, postId);
-                }
+        if (store.removeReaction(postId, userId, emoji) > 0) {
+            ActivityService activity = activity();
+            if (activity != null) {
+                store.findPostAuthorId(postId).ifPresent(authorId ->
+                        activity.removeReactionActivity(authorId, userId, postId));
             }
         }
-        return new ReactionListResponse(store.reactionsFor(postId, userId).stream()
-                .map(row -> new ReactionSummary(row.emoji(), row.count(), row.mine()))
-                .toList());
+        return new ReactionListResponse(List.of());
     }
 
     // ---------------------------------------------------------------- helpers
@@ -688,12 +720,29 @@ public class FeedService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED);
         }
         store.lockCommentParticipants(viewer, viewer);
-        store.lockComment(viewer, id).orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
+        if (add) {
+            store.lockComment(viewer, id).orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
+            consume("feed:reaction:minute:" + viewer, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
+                    "Too many reactions");
+            store.reactToComment(id, viewer, emoji, true);
+            var totals = store.commentReactions(List.of(id), viewer).getOrDefault(id, List.of());
+            store.findVisibleComment(viewer, id).orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
+            return new ReactionListResponse(totals);
+        }
+        // Removal keeps the user-before-comment lock order but locks the row by id alone,
+        // then re-evaluates visibility and own-reaction ownership under READ COMMITTED.
+        store.lockCommentRow(id).orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
+        boolean visible = store.findVisibleComment(viewer, id).isPresent();
+        if (!visible && !store.hasCommentReaction(id, viewer)) {
+            throw ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND);
+        }
         consume("feed:reaction:minute:" + viewer, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
                 "Too many reactions");
-        store.reactToComment(id, viewer, emoji, add);
+        store.reactToComment(id, viewer, emoji, false);
+        if (store.findVisibleComment(viewer, id).isEmpty()) {
+            return new ReactionListResponse(List.of());
+        }
         var totals = store.commentReactions(List.of(id), viewer).getOrDefault(id, List.of());
-        store.findVisibleComment(viewer, id).orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
         return new ReactionListResponse(totals);
     }
 

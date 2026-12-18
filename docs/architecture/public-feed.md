@@ -105,7 +105,11 @@ post must itself be visible to the viewer, so a comment on a deleted, hidden or
 blocked post is not listed and cannot be reported even when the comment row is
 clean. Failing the predicate answers `POST_NOT_FOUND` /
 `COMMENT_NOT_FOUND` rather than `403`, so a moderated, deleted or blocked row is
-indistinguishable from a missing one.
+indistinguishable from a missing one. Creating comments/reactions and reading
+still require the predicate, but owners can edit or delete their own live
+comment and remove their own post/comment reaction after the post leaves their
+audience; a removal on a target that is no longer visible returns an empty
+reaction aggregate and never exposes its remaining counts.
 
 Android and Social use the same author filter for **My posts** and keyword
 search. Edit and confirmed delete shortcuts are restricted to owned posts.

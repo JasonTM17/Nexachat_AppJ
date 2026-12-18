@@ -270,7 +270,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
         mockMvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/users/me/notices/" + noticeId + "/read")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + target.accessToken()))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
         // Another user cannot mark it read.
         Registered other = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000107"));
         mockMvc.perform(MockMvcRequestBuilders
