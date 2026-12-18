@@ -830,6 +830,16 @@
               </header>
               <div class="chat-ask-body">
                 <p id="chat-ask-privacy"></p>
+                <button id="chat-ask-manage" type="button" aria-controls="chat-ask-settings" aria-expanded="false" hidden></button>
+                <section id="chat-ask-settings" aria-labelledby="chat-ask-heading" hidden>
+                  <h4 id="chat-ask-heading" tabindex="-1"></h4>
+                  <p id="chat-ask-detail" role="status" aria-live="polite"></p>
+                  <div class="chat-ask-decisions">
+                    <button id="chat-ask-cancel" type="button" class="button button-secondary"></button>
+                    <button id="chat-ask-reload" type="button" class="button button-secondary" hidden></button>
+                    <button id="chat-ask-save" type="button" class="button button-primary" hidden></button>
+                  </div>
+                </section>
                 <div id="chat-ask-examples"></div>
                 <form id="chat-ask-form" autocomplete="off">
                   <textarea class="text-input" id="chat-ask-input" rows="2" maxlength="500" required aria-label="Câu hỏi" aria-describedby="chat-ask-count"></textarea>

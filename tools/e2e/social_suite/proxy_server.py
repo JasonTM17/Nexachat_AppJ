@@ -73,6 +73,7 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         "/api/social/v1/session/password-reset/confirm": "/api/v1/auth/password-reset/confirm",
         "/api/social/v1/session/google/nonce": "/api/v1/auth/google/nonce",
         "/api/social/v1/session/google": "/api/social/v1/session/google",
+        "/api/social/v1/account/settings": "/api/v1/users/me/settings",
         "/api/social/v1/account/me": "/api/v1/users/me",
         "/api/social/v1/account/avatar": "/api/v1/users/me/avatar",
         "/api/social/v1/account/cover": "/api/v1/users/me/cover",

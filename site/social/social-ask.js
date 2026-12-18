@@ -19,7 +19,14 @@ const copy = {
     input: 'Nhập câu hỏi về đoạn chat này…', loading: 'Đang tìm trong tin nhắn…',
     retry: 'Thử lại', again: 'Đặt câu hỏi khác', busy: 'Bạn đã hỏi quá nhanh. Vui lòng thử lại sau.',
     unavailable: 'Hiện không thể dùng AI trong cuộc trò chuyện này.',
-    consent: 'Hãy kiểm tra cài đặt quyền riêng tư AI trong ứng dụng rồi thử lại.',
+    consent: 'Câu hỏi này cần kiểm tra lại quyền riêng tư AI. Bạn có thể giữ nguyên cài đặt và hỏi về một tin nhắn cụ thể.',
+    manage: 'Quyền riêng tư AI', checking: 'Đang kiểm tra cài đặt…', saving: 'Đang lưu lựa chọn…',
+    disabled: 'AI bên ngoài đang tắt.', enabled: 'AI bên ngoài đang bật.',
+    already: 'AI bên ngoài đã bật. Quyền có thể vừa thay đổi. Bạn có thể quay lại và hỏi lại.',
+    disclosure: 'Quyền này áp dụng cho cả tài khoản khi hỏi đáp, tóm tắt và dịch. Nhà cung cấp AI có thể nhận câu hỏi, tin nhắn liên quan của bạn và người khác, cùng nguyên văn tin cần dịch. Bạn có thể tắt tại đây bất cứ lúc nào.',
+    approve: 'Cho phép AI bên ngoài', approveRetry: 'Cho phép và hỏi lại', revoke: 'Tắt AI bên ngoài',
+    cancel: 'Giữ nguyên', back: 'Quay lại', reload: 'Kiểm tra lại',
+    checkFailed: 'Chưa xác nhận được cài đặt. Hãy kiểm tra lại trước khi tiếp tục.',
     error: 'Chưa nhận được câu trả lời. Vui lòng thử lại.',
     none: 'Chưa tìm thấy tin nhắn đủ để trả lời. Hãy thêm tên, ngày hoặc từ khóa.',
     blocked: 'Câu hỏi có dấu hiệu bỏ qua quy tắc an toàn nên đã bị chặn.',
@@ -52,7 +59,14 @@ const copy = {
     input: 'Ask a question about this chat…', loading: 'Searching messages…',
     retry: 'Retry', again: 'Ask another question', busy: 'Too many questions. Please try again later.',
     unavailable: 'AI is currently unavailable for this chat.',
-    consent: 'Check your AI privacy settings in the app and try again.',
+    consent: 'Check AI privacy for this question. You can keep your settings and ask about a specific message instead.',
+    manage: 'AI privacy', checking: 'Checking settings…', saving: 'Saving your choice…',
+    disabled: 'External AI is off.', enabled: 'External AI is on.',
+    already: 'External AI is already on. Your permission may have changed. Go back to ask again.',
+    disclosure: 'This account setting covers questions, summaries and translation. An AI provider may receive your question, relevant messages from you and others, and the full text you ask to translate. You can turn this off here at any time.',
+    approve: 'Allow external AI', approveRetry: 'Allow and ask again', revoke: 'Turn off external AI',
+    cancel: 'Keep settings', back: 'Go back', reload: 'Check again',
+    checkFailed: 'Couldn’t confirm your setting. Check again before continuing.',
     error: 'Couldn’t get an answer. Please try again.',
     none: 'There isn’t enough evidence in this chat. Try a name, date or keyword.',
     blocked: 'This question looks like an attempt to bypass safety rules and was blocked.',
@@ -85,6 +99,101 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
   let lookup = null;
   const cited = new Set();
 
+  const manage = get('manage');
+  const panel = get('settings');
+  const save = get('save');
+  const cancel = get('cancel');
+  const reload = get('reload');
+  const detail = get('detail');
+  let decision = null;
+
+  function dismissPrivacy() {
+    decision?.controller.abort();
+    decision = null;
+    panel.hidden = true;
+    manage.setAttribute('aria-expanded', 'false');
+    detail.textContent = '';
+    save.hidden = reload.hidden = true;
+  }
+
+  function isCurrent(choice) {
+    return decision === choice && dialog.open && scope === choice.scope && currentChat()?.id === scope.id;
+  }
+
+  function privacyError(choice, error) {
+    if (!isCurrent(choice) || onError(error)) return;
+    choice.settings = null;
+    choice.saving = false;
+    cancel.disabled = false;
+    save.hidden = true;
+    reload.hidden = false;
+    detail.textContent = text.checkFailed;
+    reload.focus();
+  }
+
+  async function reviewPrivacy(retry) {
+    if (!client.getAiPrivacy || !dialog.open || !scope || currentChat()?.id !== scope.id || decision?.saving) return;
+    dismissPrivacy();
+    const choice = { scope, retry, controller: new AbortController() };
+    decision = choice;
+    panel.hidden = false;
+    manage.setAttribute('aria-expanded', 'true');
+    get('heading').textContent = text.manage;
+    cancel.textContent = text.cancel;
+    cancel.disabled = false;
+    reload.textContent = text.reload;
+    detail.textContent = text.checking;
+    updateForm();
+    get('heading').focus();
+    try {
+      const settings = await client.getAiPrivacy({ signal: choice.controller.signal });
+      if (!isCurrent(choice)) return;
+      choice.settings = settings;
+      detail.textContent = (settings.enabled ? (retry ? text.already : text.enabled) : text.disabled)
+        + ' ' + text.disclosure;
+      save.textContent = settings.enabled ? text.revoke : (retry ? text.approveRetry : text.approve);
+      save.hidden = false;
+      cancel.textContent = settings.enabled && retry ? text.back : text.cancel;
+    } catch (error) {
+      privacyError(choice, error);
+    }
+  }
+
+  manage.addEventListener('click', () => {
+    if (!pending && !decision) void reviewPrivacy(false);
+  });
+  reload.addEventListener('click', () => {
+    if (decision && !reload.hidden) void reviewPrivacy(decision.retry);
+  });
+  cancel.addEventListener('click', () => {
+    if (!decision || decision.saving) return;
+    dismissPrivacy();
+    updateForm();
+    input.focus();
+  });
+  save.addEventListener('click', async () => {
+    const choice = decision;
+    if (!choice?.settings || choice.saving || !isCurrent(choice)) return;
+    choice.saving = true;
+    cancel.disabled = true;
+    save.hidden = true;
+    detail.textContent = text.saving;
+    const enabled = !choice.settings.enabled;
+    try {
+      await choice.settings.save(enabled, { signal: choice.controller.signal });
+    } catch (error) {
+      privacyError(choice, error);
+      return;
+    }
+    if (!isCurrent(choice)) return;
+    dismissPrivacy();
+    clearResult();
+    updateForm();
+    if (enabled && choice.retry) return ask();
+    status.textContent = enabled ? text.enabled : text.disabled;
+    input.focus();
+  });
+
   function clearResult() {
     lookup = null;
     result.removeAttribute('aria-busy');
@@ -96,16 +205,19 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
 
   function updateForm() {
     get('count').textContent = `${input.value.length} / 500`;
-    input.readOnly = Boolean(pending);
-    submit.disabled = Boolean(pending) || !input.value.trim() || input.value.length > 500;
-    submit.hidden = Boolean(pending);
+    manage.hidden = !client.getAiPrivacy || Boolean(decision);
+    manage.disabled = Boolean(pending);
+    input.readOnly = Boolean(pending || decision);
+    submit.disabled = Boolean(pending || decision) || !input.value.trim() || input.value.length > 500;
+    submit.hidden = Boolean(pending || decision);
     stop.hidden = !pending;
-    examples.hidden = input.value.length > 0;
+    examples.hidden = Boolean(decision) || input.value.length > 0;
   }
 
   function reset() {
     pending?.abort();
     pending = null;
+    dismissPrivacy();
     input.value = '';
     clearResult();
     updateForm();
@@ -162,6 +274,7 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
     const chat = currentChat();
     if (!chat || trigger.hidden || dialog.open) return;
     scope = chat;
+    manage.textContent = text.manage;
     get('title').textContent = text.title;
     get('thread').textContent = chat.title;
     get('privacy').textContent = text.privacy + (chat.optedOut ? ' ' + text.optedOut : '');
@@ -244,7 +357,10 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
       typeof c?.messageId === 'string' && c.messageId && typeof c.snippet === 'string' && c.snippet.trim()) : [];
     if (data?.mode === 'NOT_FOUND') {
       if (reason === 'RAG_DISABLED') status.textContent = text.unavailable;
-      else if (reason === 'CONSENT_REQUIRED') status.textContent = text.consent;
+      else if (reason === 'CONSENT_REQUIRED') {
+        status.textContent = text.consent;
+        void reviewPrivacy(true);
+      }
       else if (reason === 'CONTEXT_CHANGED') status.textContent = text.changed;
       else if (reason === 'PROMPT_INJECTION') status.textContent = text.blocked;
       else status.textContent = data.retryable ? text.error : text.none;
@@ -286,8 +402,12 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
     updateForm();
   }
 
-  get('form').addEventListener('submit', async (event) => {
+  get('form').addEventListener('submit', (event) => {
     event.preventDefault();
+    void ask();
+  });
+
+  async function ask() {
     if (!dialog.open || !scope || currentChat()?.id !== scope.id || submit.disabled) return;
     if (cited.size) return fill('');
     const controller = new AbortController();
@@ -303,7 +423,10 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
     } catch (error) {
       if (pending !== controller || !dialog.open || currentChat()?.id !== scope?.id || onError(error)) return;
       const code = error.payload?.error?.code;
-      if (code === 'AI_CONSENT_REQUIRED') status.textContent = text.consent;
+      if (code === 'AI_CONSENT_REQUIRED') {
+        status.textContent = text.consent;
+        void reviewPrivacy(true);
+      }
       else if ([403, 404, 409].includes(error.status)) status.textContent = text.unavailable;
       else status.textContent = error.status === 429 ? text.busy : text.error;
       submit.textContent = text.retry;
@@ -312,10 +435,10 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
         pending = null;
         updateForm();
         status.setAttribute('tabindex', '-1');
-        status.focus();
+        if (!decision) status.focus();
       }
     }
-  });
+  }
 
   input.addEventListener('input', () => {
     clearResult();

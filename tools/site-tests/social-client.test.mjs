@@ -654,6 +654,31 @@ test('requestFile replays once after a 401 refresh and throws SocialSessionError
   assert.equal(refreshCount, 2);
 });
 
+test('AI privacy reads authenticated settings, updates only consent and refuses stale sessions', async () => {
+  const calls = [];
+  const client = createSocialClient(async (url, init) => {
+    if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('acct', 'refresh'));
+    calls.push({ url, init });
+    return jsonResponse(200, { aiSummaryConsent: init.method === 'PATCH', showPresence: true });
+  });
+  await client.login('alice', 'fixture');
+  const snapshot = await client.getAiPrivacy();
+  assert.equal(snapshot.enabled, false);
+  await snapshot.save(true);
+  for (const { url, init } of calls) {
+    assert.equal(url, '/api/social/v1/account/settings');
+    assert.equal(init.headers.Authorization, 'Bearer acct');
+    assert.equal(init.cache, 'no-store');
+  }
+  assert.deepEqual(calls.map(c => c.init.method), ['GET', 'PATCH']);
+  assert.deepEqual(JSON.parse(calls[1].init.body), { aiSummaryConsent: true });
+  await assert.rejects(snapshot.save('false'), TypeError);
+  await assert.rejects(snapshot.save(false), /confirm/i);
+  await client.login('bob', 'fixture');
+  await assert.rejects(snapshot.save(true), SocialSessionError);
+  assert.equal(calls.length, 3);
+});
+
 test('public signup, password reset, and authenticated account-linking methods target exact proxy routes with safe headers', async () => {
   const calls = [];
   let profileAttempt = 0;

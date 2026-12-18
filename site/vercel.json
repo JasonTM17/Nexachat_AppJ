@@ -84,6 +84,10 @@
       "destination": "https://api.nexachat.io.vn/api/social/v1/session/google"
     },
     {
+      "source": "/api/social/v1/account/settings",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/settings"
+    },
+    {
       "source": "/api/social/v1/account/me",
       "destination": "https://api.nexachat.io.vn/api/v1/users/me"
     },
