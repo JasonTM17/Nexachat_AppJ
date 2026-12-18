@@ -19,7 +19,6 @@
     <string name="streak_milestone_done">Xong</string>
     <string name="streak_reminders_title">Nhắc giữ chuỗi</string>
     <string name="streak_reminders_update_failed">Không cập nhật được. Hãy thử lại</string>
-    <string name="cd_streak_reminders">Công tắc nhắc giữ chuỗi</string>
     <string name="streak_notification_title">Chuỗi sắp mất</string>
     <string name="streak_notification_text">Giữ chuỗi %1$d ngày với %2$s</string>
     <string name="streak_notification_text_generic">Hãy giữ chuỗi của bạn nhé</string>

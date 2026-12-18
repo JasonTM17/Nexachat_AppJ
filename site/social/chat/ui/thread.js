@@ -324,7 +324,10 @@ export function createThreadView({
       if (reactions.length > 0 && canReact) {
         const tray = el('div', 'chat-reactions-bar');
         for (const r of reactions) {
-          const pill = el('button', `chat-reaction-pill ${r.byMe ? 'is-mine' : ''}`, `${r.emoji} ${r.count}`);
+          const pill = el('button', `chat-reaction-pill ${r.byMe ? 'is-mine' : ''}`);
+          const label = el('span');
+          label.append(el('span', '', r.emoji), el('span', '', String(r.count)));
+          pill.append(label);
           pill.type = 'button';
           pill.setAttribute('aria-pressed', String(Boolean(r.byMe)));
           pill.setAttribute('aria-label', `${tr('reactWithEmoji', { emoji: r.emoji })} (${r.count})`);

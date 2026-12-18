@@ -172,6 +172,12 @@ class DomNode {
     }
     return false;
   }
+  closest(selector) {
+    for (let cur = this; cur; cur = cur.parentElement) {
+      if (matchesSelector(cur, selector)) return cur;
+    }
+    return null;
+  }
   querySelectorAll(selector) {
     const out = [];
     const visit = (node) => {
@@ -902,10 +908,18 @@ test('Email OTP 2-step registration signs in directly, shows post-signup banner,
   assert.equal(h.doc.getElementById('account-phone-toggle').textContent, 'Thêm số');
   assert.equal(h.doc.getElementById('account-google-value').textContent, 'Chưa liên kết');
 
-  h.doc.getElementById('account-phone-toggle').click();
+  const phoneToggle = h.doc.getElementById('account-phone-toggle');
+  const phoneBadge = h.doc.getElementById('account-phone-badge');
+  assert.equal(phoneBadge.hidden, true);
+  assert.equal(phoneToggle.getAttribute('aria-controls'), 'account-phone-form');
+  assert.equal(phoneToggle.getAttribute('aria-expanded'), 'false');
+  phoneToggle.click();
+  assert.equal(phoneToggle.getAttribute('aria-expanded'), 'true');
   h.doc.getElementById('account-phone-input').value = '0912345678';
   h.doc.getElementById('account-phone-form').dispatchEvent({ type: 'submit' });
   await flush();
+  assert.equal(phoneToggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(phoneBadge.hidden, false);
   assert.equal(h.doc.getElementById('account-phone-value').textContent, '+84 912 345 678');
   assert.equal(h.doc.getElementById('account-phone-status').dataset.accountStatusKey, 'phoneLinkedSuccess');
 });

@@ -23,7 +23,6 @@
     <string name="streak_milestone_done">Done</string>
     <string name="streak_reminders_title">Streak reminders</string>
     <string name="streak_reminders_update_failed">Couldn\'t update. Try again</string>
-    <string name="cd_streak_reminders">Streak reminders switch</string>
     <string name="streak_notification_title">Streak at risk</string>
     <string name="streak_notification_text">Keep your %1$d-day streak with %2$s</string>
     <string name="streak_notification_text_generic">Keep your streak going</string>

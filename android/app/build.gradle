@@ -328,6 +328,14 @@ android {
     }
 }
 
+// CI asserts the encryption policy against both compiled release BuildConfigs.
+// AGP 9 enables only debug unit tests by default.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE].enable = true
+    }
+}
+
 tasks.configureEach { task ->
     if (task.name.startsWith('process') && task.name.contains('Manifest') && task.name.contains('Release')) {
         task.dependsOn(generateReleaseInviteManifest)

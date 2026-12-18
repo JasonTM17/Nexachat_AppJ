@@ -628,7 +628,7 @@ public final class RetrofitFeedRepositoryTest {
 
     private FeedApiException requestFailure(String userId) {
         try {
-            repository.requestFriend(userId).blockingGet();
+            repository.requestFriend(userId).ignoreElement().blockingAwait();
             throw new AssertionError("expected a FeedApiException");
         } catch (FeedApiException expected) {
             return expected;

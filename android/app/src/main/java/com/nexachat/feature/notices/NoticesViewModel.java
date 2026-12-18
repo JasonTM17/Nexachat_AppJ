@@ -171,6 +171,5 @@ public final class NoticesViewModel extends ViewModel {
 
     @Override protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

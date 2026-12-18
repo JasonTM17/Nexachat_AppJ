@@ -409,10 +409,12 @@ export function initSocialAccount({
         : t('statusUnlinked');
     }
     if (els.emailBadge) {
+      els.emailBadge.hidden = !verified;
       els.emailBadge.textContent = verified ? t('statusVerified') : t('statusUnlinked');
       els.emailBadge.classList.toggle('is-verified', verified);
     }
     if (els.emailToggleBtn) {
+      els.emailToggleBtn.setAttribute('aria-expanded', String(emailFormStep !== 0));
       els.emailToggleBtn.hidden = false;
       els.emailToggleBtn.textContent = verified ? t('replaceEmailBtn') : hasEmail ? t('verifyEmailBtn') : t('addEmailBtn');
     }
@@ -428,10 +430,12 @@ export function initSocialAccount({
       els.phoneValue.textContent = hasPhone ? formatPhoneDisplay(profile.phone) : t('statusUnlinked');
     }
     if (els.phoneBadge) {
+      els.phoneBadge.hidden = !hasPhone;
       els.phoneBadge.textContent = hasPhone ? t('statusLinked') : t('statusUnlinked');
       els.phoneBadge.classList.toggle('is-verified', hasPhone);
     }
     if (els.phoneToggleBtn) {
+      els.phoneToggleBtn.setAttribute('aria-expanded', String(phoneFormOpen));
       els.phoneToggleBtn.textContent = hasPhone ? t('replacePhoneBtn') : t('addPhoneBtn');
     }
     if (els.phoneForm) els.phoneForm.hidden = !phoneFormOpen;
@@ -463,10 +467,12 @@ export function initSocialAccount({
       els.googleValue.textContent = hasGoogle ? (googleIdentity.email || t('statusLinked')) : t('statusUnlinked');
     }
     if (els.googleBadge) {
+      els.googleBadge.hidden = !(hasGoogle && googleIdentity.email);
       els.googleBadge.textContent = hasGoogle ? t('statusLinked') : t('statusUnlinked');
       els.googleBadge.classList.toggle('is-verified', hasGoogle);
     }
     if (els.googleToggleBtn) {
+      els.googleToggleBtn.setAttribute('aria-expanded', String(googleFormOpen && canManageGoogle));
       els.googleToggleBtn.hidden = !canManageGoogle;
       els.googleToggleBtn.textContent = hasGoogle ? t('unlinkGoogleBtn') : t('linkGoogleBtn');
     }

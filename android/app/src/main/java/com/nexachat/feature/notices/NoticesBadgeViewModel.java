@@ -45,6 +45,5 @@ public final class NoticesBadgeViewModel extends ViewModel {
 
     @Override protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

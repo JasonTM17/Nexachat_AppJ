@@ -559,6 +559,8 @@ test('social-chat sorts pinned-first inbox, computes unread counts, marks read, 
   await flush();
   const reactionPill = env.doc.getElementById('chat-messages-list').querySelector('.chat-reaction-pill');
   assert.ok(reactionPill);
+  assert.equal(reactionPill.getAttribute('aria-pressed'), 'true');
+  assert.equal(reactionPill.querySelector('span').children.length, 2);
   assert.equal(reactionPill.classList.contains('is-mine'), true);
 
   // Click reaction pill to remove reaction
