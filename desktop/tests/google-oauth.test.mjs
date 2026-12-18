@@ -6,6 +6,16 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createDesktopGoogleOAuthManager, STATE_PATTERN } = require('../google-oauth.js');
 
+// Desktop opens the web start marker first; decode the Google URL it replaces itself with.
+function openedGoogleAuthUrl(openedUrl) {
+  const start = new URL(openedUrl);
+  assert.equal(start.origin, 'https://nexachat.io.vn');
+  assert.equal(start.pathname, '/social/');
+  assert.ok(start.hash.startsWith('#nexachat-desktop-oauth='), `expected start marker, got ${start.hash}`);
+  const encoded = start.hash.slice('#nexachat-desktop-oauth='.length);
+  return new URL(Buffer.from(encoded, 'base64url').toString('utf8'));
+}
+
 function requestJsonOrText(url, options = {}) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
@@ -57,8 +67,10 @@ test('Desktop loopback Google OAuth completes end-to-end, enforces host/origin/s
   for (let i = 0; i < 40 && !openedUrl; i += 1) {
     await new Promise((r) => setTimeout(r, 15));
   }
-  assert.ok(openedUrl.startsWith('https://accounts.google.com/o/oauth2/v2/auth?'));
-  const authParams = new URL(openedUrl).searchParams;
+  const authUrl = openedGoogleAuthUrl(openedUrl);
+  assert.equal(authUrl.origin, 'https://accounts.google.com');
+  assert.equal(authUrl.pathname, '/o/oauth2/v2/auth');
+  const authParams = authUrl.searchParams;
   assert.equal(authParams.get('redirect_uri'), 'https://nexachat.io.vn/social/');
   assert.equal(authParams.get('nonce'), 'nonce-123');
   const state = authParams.get('state');
@@ -179,7 +191,7 @@ test('loopback server rejects malformed request URL with 400 and missing Origin 
     for (let i = 0; i < 40 && !capturedUrl; i++) {
       await new Promise((r) => setTimeout(r, 10));
     }
-    const state = new URL(capturedUrl).searchParams.get('state');
+    const state = openedGoogleAuthUrl(capturedUrl).searchParams.get('state');
     const port = Number(STATE_PATTERN.exec(state)[1]);
 
     const rawResp = await new Promise((resolve, reject) => {
@@ -233,7 +245,7 @@ test('oversized /oauth/complete body gets a readable 413 with Connection: close 
     for (let i = 0; i < 40 && !openedUrl; i += 1) {
       await new Promise((r) => setTimeout(r, 10));
     }
-    const state = new URL(openedUrl).searchParams.get('state');
+    const state = openedGoogleAuthUrl(openedUrl).searchParams.get('state');
     const port = Number(STATE_PATTERN.exec(state)[1]);
     const origin = `http://127.0.0.1:${port}`;
     const bigPayload = JSON.stringify({ state, idToken: 'x'.repeat(20 * 1024) });
@@ -271,7 +283,7 @@ test('successful 200 OK completion is fully readable and announces Connection: c
   for (let i = 0; i < 40 && !openedUrl; i += 1) {
     await new Promise((r) => setTimeout(r, 10));
   }
-  const state = new URL(openedUrl).searchParams.get('state');
+  const state = openedGoogleAuthUrl(openedUrl).searchParams.get('state');
   const port = Number(STATE_PATTERN.exec(state)[1]);
   const origin = `http://127.0.0.1:${port}`;
   const res = await requestJsonOrText(`${origin}/oauth/complete`, {

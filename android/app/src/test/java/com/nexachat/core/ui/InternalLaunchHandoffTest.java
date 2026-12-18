@@ -36,4 +36,22 @@ public final class InternalLaunchHandoffTest {
         assertTrue(InternalLaunchHandoff.consume(nonce, "conversation-2", "clip-2"));
         assertFalse(InternalLaunchHandoff.consume(nonce, "conversation-2", "clip-2"));
     }
+
+    @Test
+    public void activityCenterTargetRequiresPreparedNonceAndIsOneShot() {
+        var target = new InternalLaunchHandoff.ActivityTarget(
+                "row-1", "POST_COMMENT", "post-1", "actor-1", "Actor", 9L);
+        String nonce = InternalLaunchHandoff.prepareActivity(target);
+
+        org.junit.Assert.assertNull(InternalLaunchHandoff.takeActivity(null));
+        org.junit.Assert.assertNull(InternalLaunchHandoff.takeActivity("forged"));
+        org.junit.Assert.assertNull(InternalLaunchHandoff.takeNotification(nonce));
+        org.junit.Assert.assertEquals(target, InternalLaunchHandoff.takeActivity(nonce));
+        org.junit.Assert.assertNull(InternalLaunchHandoff.takeActivity(nonce));
+
+        String chatNonce = InternalLaunchHandoff.prepare("conversation-3", null);
+        org.junit.Assert.assertNull("unprepared activity target must be rejected",
+                InternalLaunchHandoff.takeActivity(chatNonce));
+        assertTrue(InternalLaunchHandoff.consume(chatNonce, "conversation-3", null));
+    }
 }

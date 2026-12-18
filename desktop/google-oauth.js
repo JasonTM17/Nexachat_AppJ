@@ -306,7 +306,21 @@ function createDesktopGoogleOAuthManager({
           finish(new Error('GOOGLE_CANCELLED'), null);
         }, timeoutMs);
 
-        Promise.resolve(openExternal(authUrl.toString())).catch(() => {
+        // Open a same-origin start page first so the system-browser tab records the
+        // pending loopback flow in its own sessionStorage; the page then replaces
+        // itself with Google's consent URL. A direct Google link could not mark the tab.
+        let launchUrl = authUrl.toString();
+        try {
+          const startUrl = new URL(cleanRedirectUri);
+          if (startUrl.protocol === 'https:') {
+            startUrl.hash = `nexachat-desktop-oauth=${Buffer.from(launchUrl, 'utf8').toString('base64url')}`;
+            launchUrl = startUrl.toString();
+          }
+        } catch {
+          // Fall back to opening Google directly when the return URI cannot carry the marker.
+        }
+
+        Promise.resolve(openExternal(launchUrl)).catch(() => {
           finish(new Error('GOOGLE_UNAVAILABLE'), null);
         });
       });

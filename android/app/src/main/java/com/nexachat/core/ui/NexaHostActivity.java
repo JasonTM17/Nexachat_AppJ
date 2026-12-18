@@ -317,13 +317,8 @@ public class NexaHostActivity extends AppCompatActivity {
         String clipPostId = intent.getStringExtra(EXTRA_OPEN_CLIP_POST_ID);
         String conversationId = intent.getStringExtra(EXTRA_OPEN_CONVERSATION_ID);
         String nonce = intent.getStringExtra(InternalLaunchHandoff.EXTRA_NONCE);
-        boolean openActivityCenter = intent.getBooleanExtra(EXTRA_OPEN_ACTIVITY_CENTER, false);
-        String activityNotificationId = intent.getStringExtra(EXTRA_ACTIVITY_NOTIFICATION_ID);
-        String activityKind = intent.getStringExtra(EXTRA_ACTIVITY_KIND);
-        String activityTargetId = intent.getStringExtra(EXTRA_ACTIVITY_TARGET_ID);
-        String activityActorId = intent.getStringExtra(EXTRA_ACTIVITY_ACTOR_ID);
-        String activityActorName = intent.getStringExtra(EXTRA_ACTIVITY_ACTOR_NAME);
-        long activityEpoch = intent.getLongExtra(EXTRA_ACTIVITY_SESSION_EPOCH, -1L);
+        // Strip every navigation extra before any branch so a rejected external intent
+        // cannot leave state behind; targets come only from the in-process handoff.
         intent.removeExtra(EXTRA_OPEN_CLIP_POST_ID);
         intent.removeExtra(EXTRA_OPEN_CONVERSATION_ID);
         intent.removeExtra(InternalLaunchHandoff.EXTRA_NONCE);
@@ -334,23 +329,24 @@ public class NexaHostActivity extends AppCompatActivity {
         intent.removeExtra(EXTRA_ACTIVITY_ACTOR_ID);
         intent.removeExtra(EXTRA_ACTIVITY_ACTOR_NAME);
         intent.removeExtra(EXTRA_ACTIVITY_SESSION_EPOCH);
-        if (openActivityCenter) {
+        // Activity is exported for launcher/deep links; only an in-app handoff
+        // with a matching one-shot nonce may force an Activity Center, conversation or clip open.
+        var activity = InternalLaunchHandoff.takeActivity(nonce);
+        if (activity != null) {
             pendingNotification = null;
             pendingOpenClipPostId = null;
             pendingOpenConversationId = null;
             pendingSocialActivity =
                     new com.nexachat.feature.activity.ActivityNotificationTarget(
-                            activityNotificationId,
-                            activityKind,
-                            activityTargetId,
-                            activityActorId,
-                            activityActorName,
-                            activityEpoch);
+                            activity.notificationId(),
+                            activity.kind(),
+                            activity.targetId(),
+                            activity.actorId(),
+                            activity.actorName(),
+                            activity.sessionEpoch());
             dispatchPendingLaunchExtrasIfReady();
             return;
         }
-        // Activity is exported for launcher/deep links; only an in-app handoff
-        // with a matching one-shot nonce may force a conversation or clip open.
         var notification = InternalLaunchHandoff.takeNotification(nonce);
         if (notification != null) {
             pendingNotification = notification;

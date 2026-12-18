@@ -3,8 +3,10 @@ package com.nexachat.notification;
 import android.content.Intent;
 import android.os.Bundle;
 import androidx.activity.ComponentActivity;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.ui.InternalLaunchHandoff;
+import com.nexachat.core.ui.NexaHostActivity;
 import com.nexachat.MainActivity;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -22,7 +24,14 @@ public final class NotificationOpenActivity extends ComponentActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        NotificationWorkRequest request = NotificationWorkRequest.fromIntent(getIntent());
+        Intent launch = getIntent();
+        if (launch != null
+                && launch.getBooleanExtra(NexaHostActivity.EXTRA_OPEN_ACTIVITY_CENTER, false)) {
+            openActivityCenter(launch);
+            finish();
+            return;
+        }
+        NotificationWorkRequest request = NotificationWorkRequest.fromIntent(launch);
         if (request == null) {
             finish();
             return;
@@ -75,5 +84,26 @@ public final class NotificationOpenActivity extends ComponentActivity {
                 request.getSessionEpoch(), NotificationWorkRequest.TYPE_REMINDER.equals(request.getType()), isGroup);
         startActivity(mainIntent().putExtra(InternalLaunchHandoff.EXTRA_NONCE,
                 InternalLaunchHandoff.prepareNotification(target)));
+    }
+
+    private void openActivityCenter(@NonNull Intent launch) {
+        var target = new InternalLaunchHandoff.ActivityTarget(
+                bound(launch, NexaHostActivity.EXTRA_ACTIVITY_NOTIFICATION_ID),
+                bound(launch, NexaHostActivity.EXTRA_ACTIVITY_KIND),
+                bound(launch, NexaHostActivity.EXTRA_ACTIVITY_TARGET_ID),
+                bound(launch, NexaHostActivity.EXTRA_ACTIVITY_ACTOR_ID),
+                bound(launch, NexaHostActivity.EXTRA_ACTIVITY_ACTOR_NAME),
+                launch.getLongExtra(NexaHostActivity.EXTRA_ACTIVITY_SESSION_EPOCH, -1L));
+        startActivity(mainIntent().putExtra(InternalLaunchHandoff.EXTRA_NONCE,
+                InternalLaunchHandoff.prepareActivity(target)));
+    }
+
+    @Nullable
+    private static String bound(@NonNull Intent launch, @NonNull String key) {
+        String value = launch.getStringExtra(key);
+        if (value == null) return null;
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) return null;
+        return trimmed.length() > 160 ? trimmed.substring(0, 160) : trimmed;
     }
 }
