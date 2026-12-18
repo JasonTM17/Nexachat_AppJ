@@ -34,6 +34,7 @@ export function initPreferences({ $, client, expireSession }) {
   const save = get('save');
   const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders'];
   let text = copy.vi;
+  let statusKey = '';
   let controller;
   let snapshot;
   let values;
@@ -44,6 +45,7 @@ export function initPreferences({ $, client, expireSession }) {
     get('label').textContent = text.title;
     for (const key of ['title', 'scope', 'privacy', 'presence', 'online', 'seen', 'receipts',
       'push', 'social', 'activity', 'streak', 'reminders']) get(key).textContent = text[key];
+    if (dialog.open) update(statusKey);
   }
 
   function changes() {
@@ -52,8 +54,9 @@ export function initPreferences({ $, client, expireSession }) {
   }
 
   function update(status = '') {
+    statusKey = status;
     const dirty = snapshot && Object.keys(changes()).length > 0;
-    get('status').textContent = status;
+    get('status').textContent = statusKey ? text[statusKey] : '';
     get('options').hidden = !snapshot;
     for (const key of fields) get(key).disabled = !snapshot || saving;
     save.disabled = Boolean(controller || (snapshot && !dirty));
@@ -80,11 +83,11 @@ export function initPreferences({ $, client, expireSession }) {
     const timeout = setTimeout(() => {
       if (controller !== active || !dialog.open) return;
       reset();
-      update(patch ? text.uncertain : text.failed);
+      update(patch ? 'uncertain' : 'failed');
       save.focus();
     }, 15000);
     saving = Boolean(patch);
-    update(saving ? text.saving : text.loading);
+    update(saving ? 'saving' : 'loading');
     try {
       const result = patch ? await snapshot.save(patch, { signal })
         : await client.getCommunicationSettings({ signal });
@@ -94,13 +97,13 @@ export function initPreferences({ $, client, expireSession }) {
       for (const key of fields) get(key).checked = values[key];
       controller = null;
       saving = false;
-      update(patch ? text.saved : '');
+      update(patch ? 'saved' : '');
       if (patch) close.focus();
     } catch (error) {
       if (signal.aborted || !dialog.open) return;
       reset();
       if (error instanceof SocialSessionError) return expireSession();
-      update(patch ? text.uncertain : text.failed);
+      update(patch ? 'uncertain' : 'failed');
       save.focus();
     } finally {
       clearTimeout(timeout);
