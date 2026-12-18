@@ -43,6 +43,7 @@ import com.nexachat.data.ThemeMode;
 import com.nexachat.databinding.FragmentProfileBinding;
 import com.nexachat.feature.auth.ApiErrorText;
 import com.nexachat.feature.auth.AuthFieldValidators;
+import com.nexachat.feature.notices.NoticesBadgeViewModel;
 import com.nexachat.feature.ui.FormDialogs;
 import com.nexachat.feature.streak.StreakDto;
 import com.nexachat.feature.streak.StreakMilestoneSheet;
@@ -76,6 +77,7 @@ public final class ProfileFragment extends Fragment {
     private AppSettingsViewModel settingsViewModel;
     private StreakViewModel streakViewModel;
     private StreakSettingsViewModel streakSettingsViewModel;
+    private NoticesBadgeViewModel noticesBadgeViewModel;
     /** True while the reminder switch shows a stored value, so it is not saved back. */
     private boolean syncingStreakReminders;
     private boolean syncingSocialNotifications;
@@ -131,6 +133,7 @@ public final class ProfileFragment extends Fragment {
         settingsViewModel = new ViewModelProvider(requireActivity()).get(AppSettingsViewModel.class);
         streakViewModel = new ViewModelProvider(this).get(StreakViewModel.class);
         streakSettingsViewModel = new ViewModelProvider(this).get(StreakSettingsViewModel.class);
+        noticesBadgeViewModel = new ViewModelProvider(this).get(NoticesBadgeViewModel.class);
         binding.profileToolbar.setTitle(R.string.profile_title);
         if (!com.nexachat.core.ui.BottomNavPolicy.shouldShowToolbarUpNavigation(
                 R.id.profileFragment, false)) {
@@ -266,6 +269,12 @@ public final class ProfileFragment extends Fragment {
         binding.blockedUsersRow.setTitle(getString(R.string.blocked_users_title));
         binding.blockedUsersRow.setLeadingIcon(R.drawable.ic_block);
         binding.blockedUsersRow.setOnClickListener(v -> safeNavigate(R.id.blockedUsersFragment));
+        binding.noticesRow.setTitle(getString(R.string.notices_title));
+        binding.noticesRow.setLeadingIcon(R.drawable.ic_warning);
+        binding.noticesRow.setShowChevron(true);
+        binding.noticesRow.setOnClickListener(v -> safeNavigate(R.id.noticesFragment));
+        noticesBadgeViewModel.getUnreadCount().observe(
+                getViewLifecycleOwner(), this::renderNoticesRow);
         bindPrivacySaving(binding.showSeenRow, binding.showSeen, binding.showSeenStatus,
                 binding.showSeenRetry, R.string.privacy_show_seen,
                 viewModel.getSeenSave(), viewModel::setShowSeen);
@@ -425,6 +434,19 @@ public final class ProfileFragment extends Fragment {
                 streakSettingsViewModel.onUpdateFailureShown();
             }
         });
+    }
+
+    private void renderNoticesRow(@Nullable Integer unreadCount) {
+        if (binding == null) return;
+        int count = unreadCount == null ? 0 : Math.max(0, unreadCount);
+        if (count > 0) {
+            binding.noticesRow.setTrailingValue(getResources()
+                    .getQuantityString(R.plurals.notices_unread_badge, count, count));
+            binding.noticesRow.setTrailingEmphasis(true);
+        } else {
+            binding.noticesRow.setTrailingValue(null);
+            binding.noticesRow.setTrailingEmphasis(false);
+        }
     }
 
     private void renderStreakRow(@Nullable StreakDto loaded) {
@@ -1279,6 +1301,13 @@ public final class ProfileFragment extends Fragment {
         if (googleLinkCancelSignal != null) {
             googleLinkCancelSignal.cancel();
             googleLinkCancelSignal = null;
+        }
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (noticesBadgeViewModel != null) {
+            noticesBadgeViewModel.refresh();
         }
     }
 
