@@ -5,6 +5,7 @@ import { createComments } from '../../site/social/feed/comments.js';
 import { createComposer } from '../../site/social/feed/composer.js';
 import { createMediaCache } from '../../site/social/feed/media-cache.js';
 import { postImageList } from '../../site/social/feed/media.js';
+import { createReportDialog } from '../../site/social/feed/report-dialog.js';
 import { createPostReactions } from '../../site/social/feed/reactions.js';
 
 function newSession() {
@@ -23,6 +24,57 @@ function deferred() {
   const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
   return { promise, resolve, reject };
 }
+
+test('a delayed close or submission cannot dismiss the next report or affect a new session', async () => {
+  const session = newSession();
+  const pending = [];
+  const sent = [];
+  const dialog = Object.assign(new EventTarget(), {
+    open: false,
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    hasAttribute() { return this.open; },
+  });
+  const submit = new EventTarget();
+  const reports = createReportDialog({
+    document: {}, session,
+    client: { request(path, { body }) {
+      const result = deferred();
+      pending.push({ path, body, result });
+      return result.promise;
+    } },
+    els: {
+      reportDialog: dialog, reportSubmit: submit, reportCancel: new EventTarget(),
+      reportReason: { focus() {} },
+    },
+    setStatus() {},
+  });
+  const report = id => {
+    reports.open('POST', id, undefined, () => sent.push(id));
+    submit.dispatchEvent(new Event('click'));
+  };
+  report('one');
+  reports.close();
+  report('two');
+  dialog.dispatchEvent(new Event('close'));
+  pending[0].result.resolve();
+  await pending[0].result.promise;
+  assert.equal(dialog.open, true);
+  assert.equal(submit.disabled, true);
+  assert.deepEqual(sent, []);
+  assert.equal(pending[1].path, '/reports');
+  assert.equal(pending[1].body.targetId, 'two');
+  pending[1].result.resolve();
+  await pending[1].result.promise;
+  assert.deepEqual(sent, ['two']);
+  assert.equal(dialog.open, false);
+
+  report('three');
+  session.switchAccount();
+  pending[2].result.resolve();
+  await pending[2].result.promise;
+  assert.deepEqual(sent, ['two']);
+});
 
 test('media URLs are shared, revoked once and never created for stale account responses', async () => {
   const loads = [];

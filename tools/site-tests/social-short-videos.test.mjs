@@ -978,6 +978,35 @@ test('W-L2: keyboard activation on #shorts-details toggles the caption without b
   assert.match(source, /#shorts-caption, #shorts-details/);
 });
 
+test('late comments from the previous Short cannot replace the current drawer', async () => {
+  let finishFirst;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => mp4()],
+      [`/posts/${postId}/comments?limit=20`, () => new Promise(resolve => { finishFirst = resolve; })],
+      [`/posts/${secondId}/comments?limit=20`, () => ({ items: [{ id: 'new', body: 'Second' }] })],
+    ]),
+  });
+  const list = h.control('comments-list');
+  list.replaceChildren = (...nodes) => { list.children = nodes; };
+  list.append = (...nodes) => { list.children.push(...nodes); };
+  await flush();
+  h.click('comments');
+  await flush();
+  assert.ok(finishFirst);
+  h.click('next');
+  await flush();
+  assert.equal(h.control('caption').textContent, second.body);
+  assert.equal(list.children.length, 1);
+  const current = list.children[0];
+  finishFirst({ items: [{ id: 'old', body: 'First' }] });
+  await flush();
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0], current);
+});
+
 test('W-L3: switching clips resets heart/comment pending state and clears the carried-over comment draft', async () => {
   let releaseHeart;
   const h = viewer(undefined, undefined, undefined, undefined, {
