@@ -123,7 +123,7 @@ class FeedServiceTest {
                         .isEqualTo(ApiErrorCode.COMMENT_NOT_FOUND));
 
         verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
-        verify(store, never()).insertComment(any(), any(), any(), any(), any(), any());
+        verify(store, never()).insertComment(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -328,6 +328,6 @@ class FeedServiceTest {
     private static FeedStore.CommentRow commentRow(UUID id, UUID postId, UUID authorId,
                                                    String body, Instant editedAt) {
         return new FeedStore.CommentRow(id, postId, authorId, "Author", null,
-                body, NOW.minusSeconds(10), editedAt);
+                body, NOW.minusSeconds(10), editedAt, null, null);
     }
 }

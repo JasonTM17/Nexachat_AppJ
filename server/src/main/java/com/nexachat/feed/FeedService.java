@@ -380,8 +380,9 @@ public class FeedService {
                 ? FeedCursor.encode(new FeedCursor.Position(
                         page.get(page.size() - 1).createdAt(), page.get(page.size() - 1).id()))
                 : null;
-        return new CommentPageResponse(
-                page.stream().map(row -> toResponse(row, viewerId)).toList(), nextCursor);
+        var reactions = store.commentReactions(page.stream().map(FeedStore.CommentRow::id).toList(), viewerId);
+        return new CommentPageResponse(page.stream().map(row ->
+                commentResponse(row, viewerId, reactions.getOrDefault(row.id(), List.of()))).toList(), nextCursor);
     }
 
     /** Adds a comment, or returns the row an earlier attempt stored. */
@@ -392,9 +393,16 @@ public class FeedService {
         if (body == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "body is required");
         }
+        store.lockCommentParticipants(authorId, postRow.authorId());
         if (store.existsDeadOrCrossPostCommentByClientId(
                 authorId, postId, request.clientCommentId())) {
             throw ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND, "Comment not found");
+        }
+        if (request.parentCommentId() != null) {
+            var replay = store.findOwnCommentByClientId(authorId, postId, request.clientCommentId());
+            if (replay.isPresent()) return new CommentResult(toResponse(replay.get(), authorId), false);
+            store.lockComment(authorId, request.parentCommentId()).filter(row -> row.postId().equals(postId))
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
         }
         // Quota is consumed only once the target and body passed validation.
         consume("feed:comment:minute:" + authorId, COMMENTS_PER_MINUTE, Duration.ofMinutes(1),
@@ -404,7 +412,7 @@ public class FeedService {
 
         Instant now = clock.instant();
         int inserted = store.insertComment(UUID.randomUUID(), postId, authorId,
-                request.clientCommentId(), body, now);
+                request.clientCommentId(), body, now, request.parentCommentId());
         if (inserted == 0) {
             FeedStore.CommentRow existing = store.findOwnCommentByClientId(
                             authorId, postId, request.clientCommentId())
@@ -418,6 +426,9 @@ public class FeedService {
                         authorId, postId, request.clientCommentId())
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.INTERNAL_ERROR,
                         "Comment insert/read-back inconsistency"));
+        if (request.parentCommentId() != null && !request.parentCommentId().equals(created.parentId())) {
+            throw ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND);
+        }
         recordActivity(postRow.authorId(), authorId,
                 ActivityModels.ActivityKind.POST_COMMENT, postId, created.id(), body);
         log.info("Feed comment {} created on post {} by {}", created.id(), postId, authorId);
@@ -654,9 +665,32 @@ public class FeedService {
                 row.authorId().equals(viewerId), videoDto, images);
     }
 
-    private static CommentResponse toResponse(FeedStore.CommentRow row, UUID viewerId) {
+    @Transactional
+    public ReactionListResponse reactToComment(UUID viewer, UUID id, String raw, boolean add) {
+        String emoji = ReactionEmoji.normalize(raw);
+        if (!java.util.Set.of("👍", "❤️", "😂", "😮", "😢", "🙏").contains(emoji)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED);
+        }
+        store.lockCommentParticipants(viewer, viewer);
+        store.lockComment(viewer, id).orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
+        consume("feed:reaction:minute:" + viewer, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
+                "Too many reactions");
+        store.reactToComment(id, viewer, emoji, add);
+        var totals = store.commentReactions(List.of(id), viewer).getOrDefault(id, List.of());
+        store.findVisibleComment(viewer, id).orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
+        return new ReactionListResponse(totals);
+    }
+
+    private CommentResponse toResponse(FeedStore.CommentRow row, UUID viewerId) {
+        return commentResponse(row, viewerId,
+                store.commentReactions(List.of(row.id()), viewerId).getOrDefault(row.id(), List.of()));
+    }
+
+    private static CommentResponse commentResponse(FeedStore.CommentRow row, UUID viewerId,
+                                                   List<ReactionSummary> reactions) {
         return new CommentResponse(row.id(), row.postId(),
                 new AuthorResponse(row.authorId(), row.authorName(), row.avatarUrl()),
-                row.body(), row.createdAt(), row.editedAt(), row.authorId().equals(viewerId));
+                row.body(), row.createdAt(), row.editedAt(), row.authorId().equals(viewerId),
+                row.parentId(), row.parentName(), reactions);
     }
 }

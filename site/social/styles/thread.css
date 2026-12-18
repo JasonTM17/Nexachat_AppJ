@@ -239,7 +239,8 @@
   align-items: flex-start;
 }
 
-.chat-msg-row.is-group {
+.chat-msg-row.is-group,
+.chat-msg-row.is-direct-peer {
   margin-inline-start: 40px;
   max-width: min(78%, 36rem, calc(100% - 40px - var(--chat-target) - 6px));
 }
@@ -253,6 +254,10 @@
   line-height: 1;
 }
 
+.chat-msg-row.is-direct-peer .chat-msg-avatar {
+  top: auto;
+  bottom: 4px;
+}
 .chat-msg-sender {
   max-width: 100%;
   overflow-wrap: anywhere;

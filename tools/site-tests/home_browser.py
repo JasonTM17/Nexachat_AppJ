@@ -70,7 +70,7 @@ def check(browser, width, theme, lang, scale, output):
     context = browser.new_context(viewport={"width": width, "height": 920}, reduced_motion="reduce")
     context.route("**/*", fixture.route)
     context.route_web_socket("**/*", lambda ws: ws.close())
-    context.add_init_script(f"localStorage.setItem('social.theme', '{theme}')")
+    context.add_init_script(f"localStorage.setItem('social.theme.v2', '{theme}')")
     page = context.new_page()
     page.set_default_timeout(7000)
     errors = []

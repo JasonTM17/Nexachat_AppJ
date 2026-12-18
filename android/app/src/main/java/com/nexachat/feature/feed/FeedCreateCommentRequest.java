@@ -7,7 +7,14 @@ public final class FeedCreateCommentRequest {
     @Json(name = "body") private final String body;
     @Json(name = "clientCommentId") private final String clientCommentId;
 
+    @Json(name = "parentCommentId") private final String parentCommentId;
+
     public FeedCreateCommentRequest(String body, String clientCommentId) {
+        this(body, clientCommentId, null);
+    }
+
+    public FeedCreateCommentRequest(String body, String clientCommentId, String parentCommentId) {
+        this.parentCommentId = parentCommentId;
         this.body = body;
         this.clientCommentId = clientCommentId;
     }

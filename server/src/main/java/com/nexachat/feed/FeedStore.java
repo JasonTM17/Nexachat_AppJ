@@ -1,6 +1,9 @@
 package com.nexachat.feed;
 
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.feed.dto.AuthorResponse;
+import com.nexachat.feed.dto.ReactionSummary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowMapper;
@@ -41,7 +44,8 @@ class FeedStore {
 
     /** One comment joined with its author. */
     record CommentRow(UUID id, UUID postId, UUID authorId, String authorName, String avatarUrl,
-                      String body, Instant createdAt, Instant editedAt) {
+                      String body, Instant createdAt, Instant editedAt,
+                      UUID parentId, String parentName) {
     }
 
     /** One author profile visible to the caller. */
@@ -97,9 +101,20 @@ class FeedStore {
 
     private static final String COMMENT_COLUMNS = """
             SELECT c.id, c.post_id, c.author_id, u.display_name, u.avatar_url, c.body,
-                   c.created_at, c.edited_at
+                   c.created_at, c.edited_at, reply.id AS parent_id, reply.display_name AS parent_name
             FROM public_comments c
             JOIN users u ON u.id = c.author_id
+            LEFT JOIN LATERAL (
+                SELECT parent.id, actor.display_name
+                FROM public_comments parent JOIN users actor ON actor.id = parent.author_id
+                WHERE parent.id = c.parent_comment_id AND parent.post_id = c.post_id
+                  AND parent.deleted_at IS NULL AND parent.hidden_at IS NULL
+                  AND actor.deleted_at IS NULL AND actor.suspended_at IS NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM user_blocks b
+                    WHERE (b.blocker_id = :viewer AND b.blocked_id = actor.id)
+                       OR (b.blocker_id = actor.id AND b.blocked_id = :viewer))
+            ) reply ON true
             """;
 
     private static final String COMMENT_VISIBLE = """
@@ -445,11 +460,11 @@ class FeedStore {
     }
 
     int insertComment(UUID id, UUID postId, UUID authorId, UUID clientCommentId, String body,
-                      Instant createdAt) {
+                      Instant createdAt, UUID parentId) {
         return named.update("""
                         INSERT INTO public_comments
-                            (id, post_id, author_id, client_comment_id, body, created_at)
-                        VALUES (:id, :postId, :authorId, :clientCommentId, :body, :createdAt)
+                            (id, post_id, author_id, client_comment_id, body, created_at, parent_comment_id)
+                        VALUES (:id, :postId, :authorId, :clientCommentId, :body, :createdAt, :parentId)
                         ON CONFLICT (author_id, client_comment_id) DO NOTHING
                         """,
                 new MapSqlParameterSource("id", id)
@@ -457,6 +472,7 @@ class FeedStore {
                         .addValue("authorId", authorId)
                         .addValue("clientCommentId", clientCommentId)
                         .addValue("body", body)
+                        .addValue("parentId", parentId)
                         .addValue("createdAt", timestamp(createdAt)));
     }
 
@@ -513,14 +529,65 @@ class FeedStore {
     // --------------------------------------------------------------- reactions
 
     // Count and name the same audience, including blocks in either direction.
-    private static final String VISIBLE_REACTORS = """
-            FROM public_post_reactions r JOIN users u ON u.id = r.user_id
+    private static final String ACTIVE_REACTOR = """
+            JOIN users u ON u.id = r.user_id
             WHERE u.deleted_at IS NULL AND u.suspended_at IS NULL
               AND NOT EXISTS (
                   SELECT 1 FROM user_blocks b
                   WHERE (b.blocker_id = :viewer AND b.blocked_id = r.user_id)
                      OR (b.blocker_id = r.user_id AND b.blocked_id = :viewer))
             """;
+
+    private static final String VISIBLE_REACTORS = " FROM public_post_reactions r " + ACTIVE_REACTOR;
+
+    // Match deletion's user-before-comment order. Replies also need the post owner
+    // for the activity FK, so take both locks in UUID order before locking a parent.
+    void lockCommentParticipants(UUID writer, UUID recipient) {
+        var active = jdbc.queryForList("""
+                SELECT id FROM users
+                WHERE id IN (?, ?) AND deleted_at IS NULL AND suspended_at IS NULL
+                ORDER BY id FOR SHARE
+                """, UUID.class, writer, recipient);
+        if (!active.contains(writer)) throw ApiException.of(ApiErrorCode.UNAUTHORIZED);
+        if (!active.contains(recipient)) throw ApiException.of(ApiErrorCode.POST_NOT_FOUND);
+    }
+
+    Optional<CommentRow> lockComment(UUID viewer, UUID commentId) {
+        var locked = named.query(COMMENT_COLUMNS + COMMENT_VISIBLE + PARENT_POST_VISIBLE
+                        + " AND c.id = :id FOR UPDATE OF c",
+                Map.of("viewer", viewer, "id", commentId), commentMapper());
+        // READ COMMITTED can wait on c with a stale snapshot of users, post or blocks.
+        return locked.isEmpty() ? Optional.empty() : findVisibleComment(viewer, commentId);
+    }
+
+    void reactToComment(UUID comment, UUID viewer, String emoji, boolean add) {
+        if (add) {
+            jdbc.update("""
+                    INSERT INTO public_comment_reactions(comment_id, user_id, emoji) VALUES (?, ?, ?)
+                    ON CONFLICT (comment_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji
+                    WHERE public_comment_reactions.emoji <> EXCLUDED.emoji
+                    """, comment, viewer, emoji);
+        } else {
+            jdbc.update("DELETE FROM public_comment_reactions WHERE comment_id=? AND user_id=? AND emoji=?",
+                    comment, viewer, emoji);
+        }
+    }
+
+    Map<UUID, List<ReactionSummary>> commentReactions(Collection<UUID> ids, UUID viewer) {
+        Map<UUID, List<ReactionSummary>> result = new HashMap<>();
+        if (ids.isEmpty()) return result;
+        named.query("""
+                SELECT r.comment_id, r.emoji, count(*), bool_or(r.user_id = :viewer)
+                FROM public_comment_reactions r
+                """ + ACTIVE_REACTOR + """
+                AND r.comment_id IN (:ids)
+                GROUP BY r.comment_id, r.emoji ORDER BY r.comment_id, r.emoji
+                """, Map.of("viewer", viewer, "ids", ids), rs -> {
+                    result.computeIfAbsent(rs.getObject(1, UUID.class), id -> new java.util.ArrayList<>())
+                            .add(new ReactionSummary(rs.getString(2), rs.getInt(3), rs.getBoolean(4)));
+                });
+        return result;
+    }
 
     List<AuthorResponse> reactionPeople(UUID viewerId, UUID postId, String emoji, UUID cursor, int limit) {
         String after = cursor == null ? "" : " AND r.user_id > :cursor";
@@ -722,7 +789,8 @@ class FeedStore {
                 rs.getString("avatar_url"),
                 rs.getString("body"),
                 instant(rs, "created_at"),
-                instant(rs, "edited_at"));
+                instant(rs, "edited_at"), rs.getObject("parent_id", UUID.class),
+                rs.getString("parent_name"));
     }
 
     private static RowMapper<ImageRow> imageMapper() {

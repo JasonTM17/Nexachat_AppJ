@@ -23,6 +23,9 @@ public final class CommentAdapter extends ListAdapter<FeedRepository.Comment, Co
 
     /** What the list does when a comment menu or author header is tapped. */
     public interface Listener {
+        default void reply(FeedRepository.Comment row) {}
+        default void react(FeedRepository.Comment row, String emoji) {}
+        default void jumpTo(String id) {}
         void onCommentMenu(@NonNull FeedRepository.Comment comment, @NonNull View anchor);
 
         default void onOpenAuthor(@NonNull FeedRepository.Author author, boolean isMine) { }
@@ -75,6 +78,28 @@ public final class CommentAdapter extends ListAdapter<FeedRepository.Comment, Co
         holder.edited.setVisibility(edited ? View.VISIBLE : View.GONE);
         String body = comment.body() == null ? "" : comment.body();
         holder.body.setText(body);
+        boolean reply = comment.parentCommentId() != null;
+        holder.parent.setVisibility(reply ? View.VISIBLE : View.GONE);
+        holder.parent.setText(reply ? context.getString(R.string.feed_comment_parent,
+                comment.parentAuthorName() == null ? "…" : comment.parentAuthorName()) : "");
+        holder.parent.setOnClickListener(v -> listener.jumpTo(comment.parentCommentId()));
+        holder.reply.setOnClickListener(v -> listener.reply(comment));
+        String mine = null;
+        int total = 0;
+        for (var item : comment.reactions()) {
+            total += item.count();
+            if (item.mine()) mine = item.emoji();
+        }
+        String choice = mine == null ? "👍" : mine;
+        String action = mine == null ? context.getString(R.string.reaction_like) : mine;
+        holder.like.setText(total > 0 ? action + " · " + total : action);
+        holder.like.setSelected(mine != null);
+        holder.like.setOnClickListener(v -> listener.react(comment, choice));
+        var picker = com.nexachat.core.ui.ReactionPicker.bind(holder.itemView,
+                emoji -> FeedRules.hasReaction(comment.reactions(), emoji),
+                emoji -> listener.react(comment, emoji), null);
+        picker.bindLongPress(holder.like);
+        picker.bindLongPress(holder.body);
         holder.menu.setVisibility(View.VISIBLE);
         holder.menu.setOnClickListener(anchor -> listener.onCommentMenu(comment, anchor));
         holder.authorHeader.setContentDescription(author);
@@ -139,7 +164,13 @@ public final class CommentAdapter extends ListAdapter<FeedRepository.Comment, Co
                 epochMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
     }
 
+    @Override public void onViewRecycled(@NonNull Holder holder) {
+        com.nexachat.core.ui.ReactionPicker.clear(holder.itemView);
+        super.onViewRecycled(holder);
+    }
+
     static final class Holder extends RecyclerView.ViewHolder {
+        final TextView parent, reply, like;
         final View authorHeader;
         final AvatarView avatar;
         final TextView author;
@@ -156,6 +187,9 @@ public final class CommentAdapter extends ListAdapter<FeedRepository.Comment, Co
             time = itemView.findViewById(R.id.commentTime);
             edited = itemView.findViewById(R.id.commentEdited);
             body = itemView.findViewById(R.id.commentBody);
+            parent = itemView.findViewById(R.id.commentParent);
+            reply = itemView.findViewById(R.id.commentReply);
+            like = itemView.findViewById(R.id.commentLike);
             menu = itemView.findViewById(R.id.commentMenu);
         }
     }

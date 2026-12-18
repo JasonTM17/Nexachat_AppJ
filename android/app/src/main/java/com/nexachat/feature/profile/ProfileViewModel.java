@@ -199,9 +199,7 @@ public final class ProfileViewModel extends ViewModel {
 
     /** A late bio-save response must not revert a newer name or avatar. */
     private static UserDto mergeSavedBio(@Nullable UserDto current, UserDto saved) {
-        return current == null ? saved
-                : saved.withDisplayName(current.getDisplayName())
-                        .withAvatarUrl(current.getAvatarUrl());
+        return current == null ? saved : current.withBio(saved.getBio());
     }
 
     public void startEditName() {
@@ -230,11 +228,11 @@ public final class ProfileViewModel extends ViewModel {
 
     /** A late name-save response must not revert a newer avatar, and vice versa. */
     private static UserDto mergeSavedName(@Nullable UserDto current, UserDto saved) {
-        return current == null ? saved : saved.withAvatarUrl(current.getAvatarUrl());
+        return current == null ? saved : current.withDisplayName(saved.getDisplayName());
     }
 
     private static UserDto mergeSavedAvatar(@Nullable UserDto current, UserDto saved) {
-        return current == null ? saved : saved.withDisplayName(current.getDisplayName());
+        return current == null ? saved : current.withAvatarUrl(saved.getAvatarUrl());
     }
 
     public void saveDisplayName() {
@@ -491,6 +489,35 @@ public final class ProfileViewModel extends ViewModel {
                                                 ((Result.Failure<?>) result).getError())),
                         error -> updateStateIfCurrent(generation, state -> state.withAvatarUploading(false)
                                 .withAvatarError(new ApiError.Network(error.getMessage())))));
+    }
+
+    /** Keep one photo mutation in flight and merge only its own field. */
+    public void saveCover(String ownerId, @Nullable byte[] jpeg) {
+        UiState before = currentState();
+        if (before.isAvatarUploading() || before.getUser() == null
+                || !ownerId.equals(before.getUser().getId())) return;
+        long generation = currentSessionGeneration();
+        updateStateIfCurrent(generation, state -> state.withAvatarUploading(true).withAvatarError(null));
+        Single<? extends Result<?>> request = jpeg == null
+                ? contactsRepository.removeCover() : contactsRepository.uploadCover(jpeg);
+        disposables.add(request.subscribeOn(Schedulers.io()).subscribe(
+                result -> updateStateIfCurrent(generation, state -> {
+                    UiState done = state.withAvatarUploading(false);
+                    UserDto user = done.getUser();
+                    if (user == null || !ownerId.equals(user.getId())) return done;
+                    if (result instanceof Result.Failure<?> failure) {
+                        return done.withAvatarError(failure.getError());
+                    }
+                    if (jpeg == null) return done.withUser(user.withCoverUrl(null));
+                    Object value = ((Result.Success<?>) result).getValue();
+                    if (!(value instanceof com.nexachat.core.network.dto.CoverResponse response)
+                            || response.getCoverUrl() == null || response.getCoverUrl().isBlank()) {
+                        return done.withAvatarError(new ApiError.Unknown("INVALID_COVER"));
+                    }
+                    return done.withUser(user.withCoverUrl(response.getCoverUrl()));
+                }),
+                error -> updateStateIfCurrent(generation, state -> state.withAvatarUploading(false)
+                        .withAvatarError(new ApiError.Network(error.getMessage())))));
     }
 
     public void consumeAvatarError() {

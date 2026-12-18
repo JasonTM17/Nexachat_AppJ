@@ -135,22 +135,30 @@ public final class SettingsRepositoryTest {
         repository.setThemeMode(ThemeMode.DARK);
 
         assertEquals(ThemeMode.DARK, repository.getThemeMode().blockingFirst());
-        assertEquals("DARK", store.get("theme_mode"));
+        assertEquals("DARK", store.get("theme_mode_v2"));
 
         repository.setThemeMode(ThemeMode.LIGHT);
-        assertEquals("LIGHT", store.get("theme_mode"));
+        assertEquals("LIGHT", store.get("theme_mode_v2"));
+    }
+
+    @Test
+    public void upgradeStartsLightAndKeepsThePreviousSettingIntact() {
+        Map<String, String> store = new HashMap<>(Map.of("theme_mode", "DARK"));
+        build(store);
+        assertEquals(ThemeMode.LIGHT, repository.currentThemeMode());
+        assertEquals("DARK", store.get("theme_mode"));
     }
 
     @Test
     public void explicitSystemChoiceSurvivesRestart() {
-        build(new HashMap<>(Map.of("theme_mode", "SYSTEM")));
+        build(new HashMap<>(Map.of("theme_mode_v2", "SYSTEM")));
         assertEquals(ThemeMode.SYSTEM, repository.currentThemeMode());
         assertEquals(ThemeMode.SYSTEM, repository.getThemeMode().blockingFirst());
     }
 
     @Test
     public void themeIsRestoredFromLastStoredValue() {
-        build(new HashMap<>(Map.of("theme_mode", "DARK")));
+        build(new HashMap<>(Map.of("theme_mode_v2", "DARK")));
 
         assertEquals(ThemeMode.DARK, repository.getThemeMode().blockingFirst());
     }

@@ -5,7 +5,7 @@ const idPattern = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const postIdPattern = new RegExp(`^${idPattern}$`, 'i');
 const clipPath = new RegExp(`^/social/clip/(${idPattern})/?$`, 'i');
 const maxClipDuration = 90_000;
-const swipeDistance = 55;
+const swipeDistance = 44;
 
 const labels = {
   vi: {
@@ -869,6 +869,7 @@ export function initShortVideos({
   }
 
   function open(postId = null, trigger = entry) {
+    wheelAt = -Infinity;
     if (!enabled) return;
     if (active) {
       if (postId && clipIdFromPath(`/social/clip/${postId}`)) {
@@ -1220,13 +1221,16 @@ export function initShortVideos({
     if (!active || commentsOpen || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
     if (event.target?.closest?.('#shorts-details') && captionExpanded && details.scrollHeight > details.clientHeight + 2) return;
     event.preventDefault();
-    if (event.timeStamp - wheelAt > 200) {
+    const elapsed = event.timeStamp - wheelAt;
+    // Ignore the inertia tail but let a deliberate reverse gesture take effect.
+    const reversed = Math.sign(event.deltaY) !== Math.sign(wheelDistance);
+    if (elapsed > 180 || (reversed && (elapsed > 60 || Math.abs(event.deltaY) >= 45))) {
       wheelDistance = 0;
       wheelConsumed = false;
     }
     wheelAt = event.timeStamp;
     wheelDistance += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1);
-    if (!wheelConsumed && Math.abs(wheelDistance) >= 45) {
+    if (!wheelConsumed && Math.abs(wheelDistance) >= 40) {
       wheelConsumed = true;
       step(Math.sign(wheelDistance));
     }

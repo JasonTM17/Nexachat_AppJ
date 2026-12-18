@@ -20,6 +20,15 @@
             android:paddingHorizontal="@dimen/space_md"
             android:paddingBottom="@dimen/space_lg">
 
+            <com.nexachat.core.ui.components.ProfileCoverView
+                android:id="@+id/authorCover"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:background="?attr/colorSurfaceContainerHigh"
+                android:contentDescription="@string/profile_cover"
+                android:visibility="gone" />
+
             <com.nexachat.core.ui.components.AvatarView
         android:id="@+id/authorProfileAvatar"
         android:layout_width="@dimen/avatar_lg"

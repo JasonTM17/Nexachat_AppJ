@@ -401,7 +401,7 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 _open_social_settings(page)
                 page.click("#theme-toggle")
                 check(page.get_attribute("html", "data-theme") == "dark", "theme-toggle did not set data-theme=dark")
-                check(page.evaluate("() => localStorage.getItem('social.theme')") == "dark", "theme not persisted in localStorage")
+                check(page.evaluate("() => localStorage.getItem('social.theme.v2')") == "dark", "theme not persisted in localStorage")
                 check(page.get_attribute("#theme-toggle", "aria-pressed") == "true", "theme-toggle aria-pressed != true")
                 dark_canvas = normalize_hex_color(
                     page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--canvas')")

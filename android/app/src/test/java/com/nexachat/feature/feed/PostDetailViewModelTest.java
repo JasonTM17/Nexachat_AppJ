@@ -39,6 +39,39 @@ public final class PostDetailViewModelTest {
         RxAndroidPlugins.reset();
     }
 
+    @Test public void repliesKeepTheirParentAcrossRetriesButCancelChangesTheKey() {
+        viewModel.load("post-1");
+        repository.getPostCalls.get(0).onSuccess(post("post-1", 1));
+        var parent = comment("c1");
+        repository.listCommentsCalls.get(0).onSuccess(new FeedRepository.CommentPage(List.of(parent), null));
+        viewModel.replyTo(parent);
+        viewModel.sendComment("Hi");
+        repository.addCommentCalls.get(0).onError(new RuntimeException());
+        viewModel.sendComment("Hi");
+        assertEquals("c1", repository.parents.get(1));
+        assertEquals(repository.addCommentClientIds.get(0), repository.addCommentClientIds.get(1));
+        repository.addCommentCalls.get(1).onError(new RuntimeException());
+        viewModel.replyTo(null);
+        viewModel.sendComment("Hi");
+        assertNull(repository.parents.get(2));
+        assertFalse(repository.addCommentClientIds.get(0).equals(repository.addCommentClientIds.get(2)));
+    }
+
+    @Test public void commentReactionSingleFlightAndFailedSwitchKeepConfirmedTally() {
+        viewModel.load("post-1");
+        repository.getPostCalls.get(0).onSuccess(post("post-1", 1));
+        var row = comment("c1");
+        repository.listCommentsCalls.get(0).onSuccess(new FeedRepository.CommentPage(List.of(row), null));
+        viewModel.reactToComment(row, "👍");
+        viewModel.reactToComment(row, "😂");
+        assertEquals(1, repository.commentReactions.size());
+        var tally = List.of(new FeedRepository.Reaction("👍", 1, true));
+        repository.commentReactions.get(0).onSuccess(tally);
+        viewModel.reactToComment(state().getComments().get(0), "😂");
+        repository.commentReactions.get(1).onError(new RuntimeException());
+        assertEquals(tally, state().getComments().get(0).reactions());
+    }
+
     @Test public void loadFetchesThePostThenTheFirstCommentPage() {
         viewModel.load("post-1");
 

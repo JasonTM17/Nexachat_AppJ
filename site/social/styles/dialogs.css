@@ -972,3 +972,13 @@ html:has(#account-dialog[open]) {
 .note-remove {
   color: var(--danger);
 }
+
+#author-dialog[aria-busy="true"] .author-stats-row {
+  border-color: transparent;
+  background: transparent;
+  justify-content: start;
+}
+#author-dialog[aria-busy="true"] #author-cover {
+  background: linear-gradient(115deg, var(--surface-nested), var(--primary-tonal));
+}
+#author-dialog-status .action-pill { margin-inline-start: 8px; }

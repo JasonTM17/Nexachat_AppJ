@@ -59,7 +59,8 @@ import retrofit2.Call;
 public final class SettingsRepository implements AutoCloseable {
 
     private static final String PREFS = "nexachat_settings";
-    private static final String KEY_THEME = "theme_mode";
+    // New white baseline. Leave the old preference intact for older app versions.
+    private static final String KEY_THEME = "theme_mode_v2";
     private static final String KEY_APP_COLOR = "app_color";
     private static final String KEY_CHAT_COLOR = "chat_color";
     private static final String KEY_AMOLED_BLACK = "amoled_black";

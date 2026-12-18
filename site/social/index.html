@@ -44,6 +44,7 @@
   <link rel="stylesheet" href="/social/styles/groups.css">
   <link rel="stylesheet" href="/social/home.css">
   <link rel="modulepreload" href="/social/appearance.js">
+  <link rel="modulepreload" href="/social/personal-background.js">
   <link rel="modulepreload" href="/social/home.js">
   <link rel="modulepreload" href="/social/feed/activity.js">
   <link rel="modulepreload" href="/social/feed/comments.js">
@@ -590,7 +591,7 @@
             <span class="composer-mark" aria-hidden="true"></span>
           </summary>
           <div class="composer-form">
-            <p class="disclosure" data-i18n="disclosure">Mọi tài khoản NexaChat đều có thể xem bài viết. Bài viết không được mã hóa đầu cuối.</p>
+            <p class="sr-only" data-i18n="disclosure">Mọi tài khoản NexaChat đều có thể xem bài viết. Bài viết không được mã hóa đầu cuối.</p>
             <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
             <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
 
@@ -616,7 +617,7 @@
               </div>
               <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
             </div>
-            <p class="muted media-help" id="media-help" data-i18n="mediaHelp">Ảnh JPEG, PNG, WebP tối đa 4 MiB hoặc video MP4 tối đa 25 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
+            <p class="sr-only" id="media-help" data-i18n="mediaHelp">Ảnh JPEG, PNG, WebP tối đa 4 MiB hoặc video MP4 tối đa 25 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
           </div>
         </details>
         <p class="status-message" id="composer-status" role="status" aria-live="polite"></p>
@@ -1006,7 +1007,7 @@
         <div class="friend-filters" id="chat-friends-filters" role="group" aria-labelledby="chat-friends-title"></div>
         <input class="text-input" id="chat-friends-search" type="search" maxlength="100" autocomplete="off" hidden>
         <span id="chat-friends-results" class="subtle" role="status" hidden></span>
-        <p class="friend-hint" id="chat-friends-hint"></p>
+        <p class="sr-only" id="chat-friends-hint"></p>
         <p class="status-message" id="chat-friends-status" role="status" hidden></p>
         <div class="friend-list" id="chat-friends-list"></div>
       </div>
@@ -1023,6 +1024,7 @@
         <button id="look-close" type="button" class="button button-secondary" data-look="cancel">Hủy</button>
       </header>
       <p id="look-scope" class="muted"></p>
+      <label id="look-sync-row" hidden><input id="look-sync" type="checkbox" aria-describedby="look-scope"><span data-look="account">Đồng bộ trên các thiết bị của tôi</span></label>
       <div id="look-preview" class="author-profile-cover look-preview"><img alt="" hidden></div>
       <label id="look-adjust" hidden><span data-look="position">Vị trí ảnh</span><input type="range" id="look-position" min="0" max="100" value="50"></label>
       <div id="look-presets" class="chat-wallpaper-swatches"></div>
@@ -1045,7 +1047,7 @@
           <div class="author-profile-meta">
             <h2 id="account-dialog-title" data-account-i18n="dialogTitle">Tài khoản &amp; Liên kết NexaChat App</h2>
             <p class="muted" id="account-dialog-name"></p>
-            <p class="muted account-dialog-sub" id="account-dialog-sub" data-account-i18n="dialogSubtitle">Thông tin định danh dùng chung giữa NexaChat Social và ứng dụng Android.</p>
+            <p class="sr-only" id="account-dialog-sub" data-account-i18n="dialogSubtitle">Thông tin định danh dùng chung giữa NexaChat Social và ứng dụng Android.</p>
           </div>
         </div>
         <button class="button button-secondary" id="account-dialog-close" type="button" data-account-i18n="closeDialog">Đóng</button>
@@ -1133,7 +1135,7 @@
               <strong class="identity-value" id="account-phone-value"></strong>
               <button class="button button-secondary identity-toggle-btn" id="account-phone-toggle" type="button"></button>
             </div>
-            <p class="muted field-hint" data-account-i18n="phoneHelper">Dùng để đăng nhập và giúp bạn bè tìm thấy bạn trên NexaChat.</p>
+            <p class="sr-only" data-account-i18n="phoneHelper">Dùng để đăng nhập và giúp bạn bè tìm thấy bạn trên NexaChat.</p>
             <form class="identity-inline-form" id="account-phone-form" method="post" novalidate hidden>
               <label class="field-label" for="account-phone-input" data-account-i18n="phoneInputLabel">Số điện thoại mới</label>
               <input class="text-input" id="account-phone-input" type="tel" maxlength="32" data-account-placeholder="phoneInputPlaceholder" required>
@@ -1162,7 +1164,7 @@
               <strong class="identity-value" id="account-google-value"></strong>
               <button class="button button-secondary identity-toggle-btn" id="account-google-toggle" type="button"></button>
             </div>
-            <p class="muted field-hint" id="account-google-hint" data-account-i18n="googleHelper">Đăng nhập một chạm qua Google trên thiết bị đã cấu hình.</p>
+            <p class="sr-only" id="account-google-hint" data-account-i18n="googleHelper">Đăng nhập một chạm qua Google trên thiết bị đã cấu hình.</p>
             <form class="identity-inline-form" id="account-google-form" method="post" novalidate hidden>
               <label class="field-label" for="account-google-password" data-account-i18n="googlePasswordLabel">Mật khẩu hiện tại để xác nhận</label>
               <input class="text-input" id="account-google-password" type="password" autocomplete="current-password" required>
@@ -1314,7 +1316,7 @@
         </select>
         <p class="muted note-hint" id="note-audience-hint"></p>
       </div>
-      <p class="muted note-hint" id="note-hint"></p>
+      <p class="sr-only" id="note-hint"></p>
       <p class="status-message" id="note-dialog-status" role="status"></p>
       <button class="button button-secondary" id="note-reload" type="button" hidden>Thử lại</button>
       <div class="dialog-actions">

@@ -262,6 +262,176 @@ class FeedFlowIT extends FeatureItSupport {
 
     // ---------------------------------------------------------------- comments
 
+    private void waitForRowLock(int blocker) throws Exception {
+        long until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        boolean blocked = false;
+        while (!blocked && System.nanoTime() < until) {
+            blocked = Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                    "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))",
+                    Boolean.class, blocker));
+            if (!blocked) Thread.sleep(20);
+        }
+        assertThat(blocked).as("request reached the locked row").isTrue();
+    }
+
+    @Test
+    void replyTakesTheNotificationRecipientLockBeforeTheParentComment() throws Exception {
+        Actor author = newUser("Post owner");
+        Actor sender = newUser("Replier");
+        String path = "/api/v1/feed/posts/" + createPostId(author, "discussion") + "/comments";
+        String id = json(postAs(author, path, Map.of("body", "first", "clientCommentId", UUID.randomUUID()))
+                .andExpect(status().isCreated())).get("id").asText();
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (var lock = jdbcTemplate.getDataSource().getConnection()) {
+            lock.setAutoCommit(false);
+            try (var owner = lock.prepareStatement("SELECT pg_backend_pid() FROM users WHERE id=? FOR UPDATE");
+                 var comment = lock.prepareStatement("SELECT id FROM public_comments WHERE id=? FOR UPDATE NOWAIT")) {
+                owner.setObject(1, author.id());
+                int blocker;
+                try (var row = owner.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    blocker = row.getInt(1);
+                }
+                var waiting = pool.submit(() -> postAs(sender, path, Map.of("body", "reply",
+                        "clientCommentId", UUID.randomUUID(), "parentCommentId", id))
+                        .andReturn().getResponse().getStatus());
+                waitForRowLock(blocker);
+                // Deletion already owns the user. It must still be able to lock the comment.
+                comment.setObject(1, UUID.fromString(id));
+                try (var row = comment.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                }
+                lock.commit();
+                assertThat(waiting.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(201);
+            } finally {
+                lock.rollback();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void staleReactionCannotRestoreDataAfterAccountErasure() throws Exception {
+        Actor author = newUser("Host");
+        Actor viewer = newUser("Leaving");
+        String list = "/api/v1/feed/posts/" + createPostId(author, "post") + "/comments";
+        String id = json(postAs(author, list, Map.of("body", "hello", "clientCommentId", UUID.randomUUID()))
+                .andExpect(status().isCreated())).get("id").asText();
+        closeWriterDuringRequest(viewer, false, () -> putAs(viewer,
+                "/api/v1/feed/comments/" + id + "/reactions/👍").andReturn().getResponse().getStatus());
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM public_comment_reactions WHERE user_id=?",
+                Integer.class, viewer.id())).isZero();
+    }
+
+    @Test
+    void suspendedOwnerCannotSaveWallpaperAfterWaitingForAccountLock() throws Exception {
+        Actor viewer = newUser("Suspended");
+        closeWriterDuringRequest(viewer, true, () -> saveWallpaper(viewer, Map.of("preset", "mint"))
+                .andReturn().getResponse().getStatus());
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM personal_wallpapers WHERE user_id=?",
+                Integer.class, viewer.id())).isZero();
+    }
+
+    private void closeWriterDuringRequest(Actor actor, boolean suspend, java.util.concurrent.Callable<Integer> action)
+            throws Exception {
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (var lock = jdbcTemplate.getDataSource().getConnection()) {
+            lock.setAutoCommit(false);
+            try (var select = lock.prepareStatement("SELECT pg_backend_pid() FROM users WHERE id=? FOR UPDATE");
+                 var change = lock.prepareStatement(suspend
+                         ? "UPDATE users SET suspended_at=now() WHERE id=?"
+                         : "UPDATE users SET deleted_at=now() WHERE id=?")) {
+                select.setObject(1, actor.id());
+                int blocker;
+                try (var row = select.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    blocker = row.getInt(1);
+                }
+                var waiting = pool.submit(action);
+                waitForRowLock(blocker);
+                change.setObject(1, actor.id());
+                assertThat(change.executeUpdate()).isOne();
+                lock.commit();
+                assertThat(waiting.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(suspend ? 403 : 401);
+            } finally {
+                lock.rollback();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void queuedReactionLosesAccessWhenAuthorBlocksWhileWaitingForTheRow() throws Exception {
+        Actor owner = newUser("Waiter host");
+        Actor author = newUser("Waiter author");
+        Actor viewer = newUser("Waiting viewer");
+        UUID post = createPostId(owner, "wait");
+        String list = "/api/v1/feed/posts/" + post + "/comments";
+        String id = json(postAs(author, list, Map.of("body", "target", "clientCommentId", UUID.randomUUID()))
+                .andExpect(status().isCreated())).get("id").asText();
+        String url = "/api/v1/feed/comments/" + id + "/reactions/👍";
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try (var lock = jdbcTemplate.getDataSource().getConnection()) {
+            lock.setAutoCommit(false);
+            try (var statement = lock.prepareStatement(
+                    "SELECT pg_backend_pid() FROM public_comments WHERE id=? FOR UPDATE")) {
+                statement.setObject(1, UUID.fromString(id));
+                int blocker;
+                try (var row = statement.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    blocker = row.getInt(1);
+                }
+                var waiting = pool.submit(() -> putAs(viewer, url).andReturn().getResponse().getStatus());
+                waitForRowLock(blocker);
+                jdbcTemplate.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?,?)",
+                        author.id(), viewer.id());
+                lock.commit();
+                assertThat(waiting.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(404);
+                assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM public_comment_reactions WHERE comment_id=?",
+                        Integer.class, UUID.fromString(id))).isZero();
+                postAs(viewer, list, Map.of("body", "blocked", "clientCommentId", UUID.randomUUID(),
+                        "parentCommentId", id)).andExpect(status().isNotFound());
+            } finally {
+                lock.rollback();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void repliesStayInTheirPostAndStaleReactionDeletesAreHarmless() throws Exception {
+        Actor owner = newUser("Thread author");
+        Actor peer = newUser("Replier");
+        UUID post = createPostId(owner, "thread");
+        String list = "/api/v1/feed/posts/" + post + "/comments";
+        String parent = json(postAs(owner, list, Map.of("body", "original", "clientCommentId", UUID.randomUUID()))
+                .andExpect(status().isCreated())).get("id").asText();
+        var reply = Map.of("body", "reply", "clientCommentId", UUID.randomUUID(), "parentCommentId", parent);
+        postAs(peer, "/api/v1/feed/posts/" + createPostId(owner, "another") + "/comments", reply)
+                .andExpect(status().isNotFound());
+        String id = json(postAs(peer, list, reply).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.parentAuthorName").value("Thread author"))).get("id").asText();
+        postAs(peer, list, reply).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+        String path = "/api/social/v1/comments/" + id + "/reactions/";
+        putAs(owner, path + "bad").andExpect(status().isBadRequest());
+        putAs(owner, path + "👍").andExpect(status().isOk());
+        putAs(owner, path + "😂").andExpect(status().isOk());
+        deleteAs(owner, path + "👍").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions[0].emoji").value("😂"));
+        putAs(peer, path + "😂").andExpect(jsonPath("$.reactions[0].count").value(2));
+        getAs(owner, list).andExpect(jsonPath("$.items[1].reactions[0].mine").value(true));
+        deleteAs(owner, "/api/v1/feed/comments/" + parent).andExpect(status().isNoContent());
+        getAs(peer, list).andExpect(jsonPath("$.items[0].id").value(id))
+                .andExpect(jsonPath("$.items[0].parentCommentId").doesNotExist())
+                .andExpect(jsonPath("$.items[0].parentAuthorName").doesNotExist());
+        putAs(peer, "/api/v1/feed/comments/" + parent + "/reactions/👍").andExpect(status().isNotFound());
+        postAs(peer, list, reply).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.parentCommentId").doesNotExist());
+    }
+
     @Test
     void commentsAreOldestFirstAndCounted() throws Exception {
         Actor author = newUser("Comment Host");
@@ -1460,6 +1630,47 @@ class FeedFlowIT extends FeatureItSupport {
         patchAs(author, "/api/v1/feed/posts/" + postId, Map.of("body", "after delete"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("POST_NOT_FOUND"));
+    }
+
+    @Test
+    void privateWallpaperIsScopedVersionedAndRemovable() throws Exception {
+        Actor owner = newUser("Wallpaper Owner");
+        Actor peer = newUser("Other Account");
+        String path = "/api/v1/users/me/wallpaper";
+        mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(
+                16, 12, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpeg", bytes);
+        bytes.write("private-metadata".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        JsonNode first = json(saveWallpaper(owner, Map.of("photo", bytes.toByteArray()))
+                .andExpect(status().isOk()));
+        assertThat(first.get("photo").binaryValue().length).isLessThan(bytes.size());
+        String rev = first.get("revision").asText();
+        getAs(peer, path).andExpect(jsonPath("$.photo").doesNotExist())
+                .andExpect(jsonPath("$.revision").doesNotExist());
+        getAs(peer, "/api/social/v1/authors/" + owner.id()).andExpect(jsonPath("$.wallpaper").doesNotExist());
+        saveWallpaper(peer, Map.of("revision", rev)).andExpect(status().isConflict());
+        saveWallpaper(owner, Map.of("preset", "mint")).andExpect(status().isConflict());
+        getAs(owner, path).andExpect(jsonPath("$.revision").value(rev))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
+        JsonNode changed = json(saveWallpaper(owner, Map.of("revision", rev, "preset", "mint"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.photo").doesNotExist()));
+        saveWallpaper(owner, Map.of("revision", rev)).andExpect(status().isConflict());
+        saveWallpaper(owner, Map.of("revision", changed.get("revision").asText())).andExpect(status().isOk());
+        getAs(owner, path).andExpect(jsonPath("$.revision").isString())
+                .andExpect(jsonPath("$.preset").doesNotExist()).andExpect(jsonPath("$.photo").doesNotExist());
+        saveWallpaper(owner, Map.of("photo", bytes.toByteArray())).andExpect(status().isConflict());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT photo IS NULL AND preset IS NULL FROM personal_wallpapers WHERE user_id=?",
+                Boolean.class, owner.id())).isTrue();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions saveWallpaper(Actor actor, Object data)
+            throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/v1/users/me/wallpaper").header("Authorization", bearer(actor))
+                .contentType("application/json").content(objectMapper.writeValueAsBytes(data)));
     }
 
     @Test

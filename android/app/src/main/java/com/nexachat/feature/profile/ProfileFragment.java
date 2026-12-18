@@ -77,6 +77,8 @@ public final class ProfileFragment extends Fragment {
     private boolean syncingStreakReminders;
     private boolean syncingSocialNotifications;
     private ActivityResultLauncher<String> avatarPicker;
+    private final ActivityResultLauncher<String> coverPicker;
+    private ProfileCoverEditor coverEditor;
     private ActivityResultLauncher<String> notificationPermissionRequest;
 
     private boolean syncingAiConsent;
@@ -98,6 +100,11 @@ public final class ProfileFragment extends Fragment {
             new com.nexachat.core.common.ViewDialogTracker();
 
     public ProfileFragment() {
+        coverPicker = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+            if (binding != null && coverEditor != null) {
+                coverEditor.selected(requireContext(), uri, getViewLifecycleOwner().getLifecycle());
+            }
+        });
         avatarPicker = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> { if (uri != null && viewModel != null) viewModel.uploadAvatar(uri); });
         notificationPermissionRequest = registerForActivityResult(
                 new ActivityResultContracts.RequestPermission(),
@@ -139,6 +146,18 @@ public final class ProfileFragment extends Fragment {
         if (config.screenWidthDp < 360 || config.fontScale >= 1.3f) {
             binding.profileSummary.setOrientation(LinearLayout.VERTICAL);
         }
+        coverEditor = new ProfileCoverEditor(dialogTracker, viewModel);
+        binding.editCover.setOnClickListener(v -> {
+            UserDto owner = renderedUser;
+            if (owner == null) return;
+            coverEditor.menu(requireContext(), owner.getId(), owner.getCoverUrl() != null, () -> {
+                try {
+                    coverPicker.launch("image/*");
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    Snackbar.make(binding.getRoot(), R.string.error_attachment_open, Snackbar.LENGTH_SHORT).show();
+                }
+            });
+        });
         binding.profileAvatar.setOnClickListener(v -> launchAvatarPicker());
         if (binding.cameraBadge != null) {
             binding.cameraBadge.setOnClickListener(v -> launchAvatarPicker());
@@ -490,6 +509,10 @@ public final class ProfileFragment extends Fragment {
         }
         binding.profileAvatar.setContentDescription(getString(R.string.profile_change_avatar));
         binding.profileAvatar.setEnabled(!state.isAvatarUploading());
+        binding.editCover.setEnabled(!state.isAvatarUploading());
+        binding.editCover.setText(state.isAvatarUploading() ? R.string.profile_cover_saving
+                : user != null && user.getCoverUrl() != null ? R.string.profile_cover_change
+                : R.string.profile_cover_add);
         if (binding.cameraBadge != null) {
             binding.cameraBadge.setEnabled(!state.isAvatarUploading());
             binding.cameraBadge.setAlpha(state.isAvatarUploading() ? 0.5f : 1f);
@@ -586,6 +609,7 @@ public final class ProfileFragment extends Fragment {
     }
 
     private void renderIdentity(@Nullable UserDto user) {
+        binding.profileCover.bind(user == null ? null : user.getCoverUrl());
         if (user == null) {
             binding.profileAvatar.setName(null);
             binding.profileAvatar.setAvatarUrl(null);
@@ -1235,6 +1259,8 @@ public final class ProfileFragment extends Fragment {
     @Override public void onDestroyView() {
         cancelGoogleLinkSignal();
         consentSession = null;
+        if (coverEditor != null) coverEditor.dispose();
+        coverEditor = null;
         dialogTracker.dismissAll();
         if (aiConsentDialog != null) {
             aiConsentDialog.dismiss();

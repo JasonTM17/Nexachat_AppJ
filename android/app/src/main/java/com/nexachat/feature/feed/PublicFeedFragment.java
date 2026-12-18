@@ -91,6 +91,13 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     @Inject NotesRepository notesRepository;
     @Inject OkHttpClient okHttpClient;
     @Nullable private NotesRail notesRail;
+    private PersonalWallpaperViewModel wallpaperModel;
+    private PersonalWallpaperEditor wallpaperEditor;
+    private final ActivityResultLauncher<PickVisualMediaRequest> wallpaperPicker =
+            registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
+                if (wallpaperEditor != null) wallpaperEditor.selected(uri);
+            });
+
     private final ActivityResultLauncher<PickVisualMediaRequest> notePhotoPicker =
             registerForActivityResult(
                     new ActivityResultContracts.PickVisualMedia(),
@@ -120,7 +127,14 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             binding.feedToolbar.setNavigationOnClickListener(
                     ignored -> NavHostFragment.findNavController(this).navigateUp());
         }
+        wallpaperModel = new ViewModelProvider(this).get(PersonalWallpaperViewModel.class);
+        wallpaperEditor = new PersonalWallpaperEditor(wallpaperModel, binding.feedWallpaper, getViewLifecycleOwner());
         binding.feedToolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_feed_wallpaper) {
+                wallpaperEditor.open(() -> wallpaperPicker.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build()));
+                return true;
+            }
             if (item.getItemId() == R.id.action_activity) {
                 NavHostFragment.findNavController(this).navigate(R.id.activityFragment);
                 return true;
@@ -609,6 +623,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     @Override
     public void onResume() {
         super.onResume();
+        wallpaperModel.refresh();
         refreshActivityUnreadBadge();
     }
 
@@ -781,6 +796,8 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     @Override
     public void onDestroyView() {
         cancelPendingSearch();
+        if (wallpaperEditor != null) wallpaperEditor.dispose();
+        wallpaperEditor = null;
         dialogTracker.dismissAll();
         chatOpens.clear();
         openingChat = false;

@@ -185,6 +185,22 @@ public final class ContactsRepository {
                 }));
     }
 
+    /** The preview creates the exact metadata-free JPEG that the user approved. */
+    @NonNull
+    public Single<Result<com.nexachat.core.network.dto.CoverResponse>> uploadCover(@NonNull byte[] jpeg) {
+        if (jpeg.length == 0 || jpeg.length > 2 * 1024 * 1024) {
+            return Single.just(Result.failure(new ApiError.Unknown("FILE_TOO_LARGE")));
+        }
+        MultipartBody.Part part = MultipartBody.Part.createFormData("file", "cover.jpg",
+                RequestBody.create(okhttp3.MediaType.parse("image/jpeg"), jpeg));
+        return contactRequest(contactScope, tag -> callUntracked(userApi.uploadCover(tag, part), ApiError::from));
+    }
+
+    @NonNull
+    public Single<Result<Void>> removeCover() {
+        return contactRequest(contactScope, tag -> callVoid(userApi.removeCover(tag)));
+    }
+
     @NonNull
     public Single<Result<UserDto>> updateDisplayName(@NonNull String displayName) {
         return call(userApi.updateMe(new UpdateProfileRequest(displayName.trim())));

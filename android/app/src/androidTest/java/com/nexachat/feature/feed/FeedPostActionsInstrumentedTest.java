@@ -36,6 +36,41 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public final class FeedPostActionsInstrumentedTest {
     @Test
+    public void commentsAndCoversFitNarrowScreens() throws Exception {
+        FutureTask<Void> check = new FutureTask<>(() -> {
+            for (Locale locale : List.of(Locale.ENGLISH, Locale.forLanguageTag("vi"))) {
+                Context context = measurePost(locale, 2f, 320).getContext();
+                View row = LayoutInflater.from(context).inflate(R.layout.item_feed_comment, null);
+                TextView target = row.findViewById(R.id.commentParent);
+                target.setText(context.getString(R.string.feed_comment_parent, "Minh An"));
+                target.setVisibility(View.VISIBLE);
+                row.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                row.layout(0, 0, 320, row.getMeasuredHeight());
+                for (int action : new int[]{R.id.commentLike, R.id.commentReply}) {
+                    TextView label = row.findViewById(action);
+                    assertTrue(label.getWidth() >= 48 && label.getHeight() >= 48);
+                    assertTrue(label.getLineCount() > 0);
+                    for (int line = 0; line < label.getLineCount(); line++) {
+                        assertEquals(0, label.getLayout().getEllipsisCount(line));
+                        assertTrue(label.getLayout().getLineWidth(line) <= label.getLayout().getWidth() + 1);
+                    }
+                }
+                View profile = LayoutInflater.from(context).inflate(R.layout.fragment_profile, null);
+                View cover = profile.findViewById(R.id.profileCover);
+                cover.setVisibility(View.VISIBLE);
+                cover.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                assertEquals(100, cover.getMeasuredHeight());
+                assertTrue(profile.findViewById(R.id.editCover).isClickable());
+            }
+            return null;
+        });
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(check);
+        check.get(10, TimeUnit.SECONDS);
+    }
+
+    @Test
     public void actionsWrapWithoutBreakingLabelsAtLargeVietnameseTextSize() throws Exception {
         FutureTask<Void> check = new FutureTask<>(() -> {
             View post = measurePost(Locale.forLanguageTag("vi"), 2f, 320);

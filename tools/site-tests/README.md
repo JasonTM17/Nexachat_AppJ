@@ -37,6 +37,15 @@ visibility changes. It checks DOM identity, geometry, reading position, drafts,
 group creation, request acceptance and paired button alignment at 1536, 390 and
 320 CSS pixels. Use the server's `FriendFlowIT` for real PostgreSQL behavior.
 
+## Appearance and friends
+
+The site CI job runs Python Playwright 1.60.0 with installed Chrome.
+Run `python -B tools/site-tests/appearance_browser.py` for both locales,
+account isolation, cover removal, comment submission and 200% text.
+Run `python -B tools/site-tests/tab_resume_browser.py` to measure scroll
+drift and keyboard focus across native tab changes with configuration and
+presence responses held back. The first-frame time is diagnostic.
+
 ## Native Chrome tab regression
 
 From the repo root, run `python -B tools/site-tests/chat_native_tabs.py` with

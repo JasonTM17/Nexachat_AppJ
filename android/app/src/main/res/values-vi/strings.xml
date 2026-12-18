@@ -1137,4 +1137,25 @@
     <string name="link_preview_load_image_from">Tải ảnh xem trước từ %1$s</string>
     <string name="preview_show_more">Xem thêm</string>
     <string name="preview_show_less">Thu gọn</string>
+    <string name="profile_cover">Ảnh bìa</string>
+    <string name="profile_cover_add">Thêm ảnh bìa</string>
+    <string name="profile_cover_change">Đổi ảnh bìa</string>
+    <string name="profile_cover_choose">Chọn ảnh</string>
+    <string name="profile_cover_remove">Gỡ ảnh bìa</string>
+    <string name="profile_cover_remove_prompt">Gỡ ảnh này khỏi hồ sơ công khai? Hình nền cá nhân vẫn giữ nguyên.</string>
+    <string name="profile_cover_public">Mọi người xem hồ sơ của bạn đều sẽ thấy ảnh này.</string>
+    <string name="profile_cover_publish">Đăng ảnh</string>
+    <string name="profile_cover_failed">Không đọc được ảnh. Hãy chọn ảnh khác.</string>
+    <string name="profile_cover_saving">Đang lưu ảnh…</string>
+    <string name="feed_wallpaper">Hình nền Social</string>
+    <string name="feed_wallpaper_info">Chỉ bạn thấy nền này. Đồng bộ sẽ thay nền Social trên mọi thiết bị của bạn. Nền trò chuyện vẫn giữ nguyên.</string>
+    <string name="feed_wallpaper_sync">Đồng bộ hình nền</string>
+    <string name="feed_wallpaper_photo">Chọn ảnh</string>
+    <string name="feed_wallpaper_remove">Gỡ nền trên mọi thiết bị</string>
+    <string name="feed_wallpaper_failed">Không tải hoặc lưu được nền. Hãy thử lại.</string>
+    <string name="feed_wallpaper_conflict">Nền đã đổi trên thiết bị khác. Mở lại để xem trước khi lưu.</string>
+    <string name="feed_wallpaper_loading">Đang tải nền…</string>
+    <string name="feed_wallpaper_remove_info">Ảnh nền riêng sẽ được gỡ khỏi tài khoản. Các nền lưu riêng trên thiết bị khác vẫn được giữ lại.</string>
+    <string name="feed_comment_parent">Trả lời %1$s</string>
+    <string name="feed_comment_reaction_error">Không lưu được cảm xúc. Hãy thử lại.</string>
 </resources>

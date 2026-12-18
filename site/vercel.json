@@ -100,6 +100,10 @@
       "destination": "https://api.nexachat.io.vn/api/v1/users/me/cover"
     },
     {
+      "source": "/api/social/v1/account/wallpaper",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/wallpaper"
+    },
+    {
       "source": "/api/social/v1/account/phone",
       "destination": "https://api.nexachat.io.vn/api/v1/users/me/phone"
     },
