@@ -169,9 +169,23 @@ class ContactByEmailIT {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "email", "  " + bobVerifiedEmail.toUpperCase() + "  "))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.contactUserId").value(bob.id().toString()));
+                .andExpect(jsonPath("$.contactUserId").value(bob.id().toString()))
+                .andExpect(jsonPath("$.phone").doesNotExist());
 
-        // Once Bob is a contact, the same email lookup may disclose his phone.
+        mockMvc.perform(get("/api/v1/users/search")
+                        .param("email", bobVerifiedEmail)
+                        .header("Authorization", "Bearer " + alice.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(bob.id().toString()))
+                .andExpect(jsonPath("$[0].phone").doesNotExist());
+
+        // Email lookup discloses the phone only after Bob adds Alice too.
+        mockMvc.perform(post("/api/v1/contacts")
+                        .header("Authorization", "Bearer " + bob.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("userId", alice.id()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phone").value(alice.phone()));
         mockMvc.perform(get("/api/v1/users/search")
                         .param("email", bobVerifiedEmail)
                         .header("Authorization", "Bearer " + alice.accessToken()))

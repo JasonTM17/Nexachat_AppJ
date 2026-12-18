@@ -212,9 +212,12 @@ public class SecurityConfig {
             adminConfig.setAllowCredentials(false);
             adminConfig.setMaxAge(3600L);
             source.registerCorsConfiguration("/api/v1/admin/**", adminConfig);
-            source.registerCorsConfiguration("/api/v1/auth/login", adminConfig);
-            source.registerCorsConfiguration("/api/v1/auth/refresh", adminConfig);
-            source.registerCorsConfiguration("/api/v1/auth/logout", adminConfig);
+            CorsConfiguration adminSession = new CorsConfiguration(adminConfig);
+            adminSession.setAllowCredentials(true);
+            adminSession.setAllowedMethods(List.of("POST", "OPTIONS"));
+            source.registerCorsConfiguration("/api/v1/auth/login", adminSession);
+            source.registerCorsConfiguration("/api/v1/auth/refresh", adminSession);
+            source.registerCorsConfiguration("/api/v1/auth/logout", adminSession);
         }
         return source;
     }

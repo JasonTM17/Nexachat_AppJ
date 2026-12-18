@@ -24,6 +24,26 @@ public final class RecoveryEmailFormFragment extends Fragment {
     private FragmentRecoveryEmailFormBinding binding;
     private RecoveryEmailFormViewModel viewModel;
     private boolean rendering;
+    @javax.inject.Inject com.nexachat.core.auth.GoogleSignInClient google;
+    private android.os.CancellationSignal credentialSignal;
+
+    private void sendCode() {
+        if (!google.isConfigured()) {
+            viewModel.sendCode();
+            return;
+        }
+        android.os.CancellationSignal signal = new android.os.CancellationSignal();
+        credentialSignal = signal;
+        var host = new java.lang.ref.WeakReference<>(requireActivity());
+        var client = google;
+        viewModel.sendCode(nonce -> io.reactivex.rxjava3.core.Single.defer(() -> {
+            var activity = host.get();
+            if (activity == null || signal.isCanceled()) {
+                return io.reactivex.rxjava3.core.Single.<String>error(new IllegalStateException());
+            }
+            return client.idToken(activity, nonce, signal);
+        }).subscribeOn(io.reactivex.rxjava3.android.schedulers.AndroidSchedulers.mainThread()));
+    }
 
     @Nullable
     @Override
@@ -49,7 +69,7 @@ public final class RecoveryEmailFormFragment extends Fragment {
                 return true;
             }
             if (actionId == EditorInfo.IME_ACTION_DONE) {
-                viewModel.sendCode();
+                sendCode();
                 return true;
             }
             return false;
@@ -57,12 +77,12 @@ public final class RecoveryEmailFormFragment extends Fragment {
         binding.recoveryFormPasswordInput.addTextChangedListener(new PasswordTextWatcher());
         binding.recoveryFormPasswordInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_DONE) {
-                viewModel.sendCode();
+                sendCode();
                 return true;
             }
             return false;
         });
-        binding.recoveryFormSend.setOnClickListener(v -> viewModel.sendCode());
+        binding.recoveryFormSend.setOnClickListener(v -> sendCode());
         if (binding.recoveryFormLoading.getContentDescription() == null) {
             binding.recoveryFormLoading.setContentDescription(
                     getString(AuthLoadingOverlay.contentDescriptionResId()));
@@ -93,12 +113,14 @@ public final class RecoveryEmailFormFragment extends Fragment {
                 : null);
         binding.recoveryFormEmailInput.setEnabled(!state.isSending());
         binding.recoveryFormPasswordInput.setEnabled(!state.isSending() && !passwordless);
-        binding.recoveryFormSend.setEnabled(!state.isSending() && !passwordless);
+        binding.recoveryFormSend.setEnabled(!state.isSending() && (!passwordless || google.isConfigured()));
+        binding.recoveryFormSend.setText(passwordless
+                ? R.string.recovery_email_google : R.string.recovery_email_send_code);
         ApiError error = state.getError();
         if (error != null) {
             binding.recoveryFormError.setVisibility(View.VISIBLE);
             binding.recoveryFormError.setText(ApiErrorText.text(requireContext(), error));
-        } else if (passwordless) {
+        } else if (passwordless && !google.isConfigured()) {
             binding.recoveryFormError.setVisibility(View.VISIBLE);
             binding.recoveryFormError.setText(R.string.error_reauth_required);
         } else {
@@ -118,6 +140,10 @@ public final class RecoveryEmailFormFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (credentialSignal != null) {
+            credentialSignal.cancel();
+            credentialSignal = null;
+        }
         super.onDestroyView();
         binding = null;
     }

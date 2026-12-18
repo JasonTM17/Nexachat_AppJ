@@ -76,5 +76,7 @@ class SecurityConfigCorsTest {
         assertThat(admin.getAllowCredentials()).isFalse();
         CorsConfiguration other = corsFor(newSource(), "/api/v1/auth/login");
         assertThat(other.getAllowedOrigins()).containsExactly(ADMIN_ORIGIN);
+        assertThat(other.getAllowCredentials()).isTrue();
+        assertThat(other.checkOrigin(PUBLIC_ORIGIN)).isNull();
     }
 }

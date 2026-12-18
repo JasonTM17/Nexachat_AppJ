@@ -334,7 +334,7 @@ public class FeedImageService {
                 presignTokenService.issue(claims), putUrl.expiresAt());
     }
 
-    /** Verifies a presigned feed upload via bounded HEAD/range magic-byte checks and binds the asset row. */
+    /** Verifies the immutable copy, including a full metadata walk for stills, before binding. */
     public PresignUploadDto.FeedMediaFinalizeResponse finalizePresignedMedia(
             UUID ownerId,
             UUID uploadId,
@@ -402,6 +402,17 @@ public class FeedImageService {
                             claims.storageKey(), finalKey, claims.mimeType());
                     StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
                             storageService, copied.storageKey(), claims.mimeType(), maxBytes, video, allowed);
+                    if (!video) {
+                        // Never scan the writable staging key or an already-bound replay.
+                        try (var object = storageService.open(copied.storageKey())) {
+                            if (object.sizeBytes() != verified.sizeBytes()) {
+                                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Incomplete image");
+                            }
+                            FeedImageMetadata.check(object.content(), object.sizeBytes(), verified.sniffedMimeType());
+                        } catch (IOException | UncheckedIOException failure) {
+                            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not verify the uploaded image");
+                        }
+                    }
                     rateLimits.consume("feed:image:minute:" + ownerId, IMAGES_PER_MINUTE,
                             Duration.ofMinutes(1), "Too many image uploads");
                     rateLimits.consume("feed:image:day:" + ownerId, IMAGES_PER_DAY,
@@ -586,11 +597,8 @@ public class FeedImageService {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded " + label);
             }
             if (!video) {
-                try (InputStream header = Files.newInputStream(path)) {
-                    String sniffed = MagicBytes.sniff(header);
-                    if (sniffed == null || !ALLOWED_MIME_TYPES.contains(sniffed)) {
-                        throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
-                    }
+                try (InputStream image = Files.newInputStream(path)) {
+                    FeedImageMetadata.check(image, Files.size(path), null);
                 } catch (IOException | UncheckedIOException failure) {
                     throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not verify the uploaded image");
                 }

@@ -16,6 +16,12 @@ public record AuthResponse(
         String refreshToken,
         long recallWindowSeconds,
         boolean groupAdminMayRecallAfterWindow,
-        Boolean newAccount
+        Boolean newAccount,
+        String sessionProof
 ) {
+    public AuthResponse(UserResponse user, String accessToken, long accessTokenExpiresIn, String refreshToken,
+                        long recallWindowSeconds, boolean groupAdminMayRecallAfterWindow, Boolean newAccount) {
+        this(user, accessToken, accessTokenExpiresIn, refreshToken, recallWindowSeconds,
+                groupAdminMayRecallAfterWindow, newAccount, null);
+    }
 }

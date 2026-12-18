@@ -82,7 +82,7 @@ public class ContactService {
         final String phone = normalizePhone(rawPhone);
         User target = userRepository.findByPhoneAndDeletedAtIsNull(phone)
                 .orElseThrow(ContactService::lookupNotFound);
-        return persistNewContact(ownerId, target, ContactService::lookupNotFound);
+        return persistNewContact(ownerId, target, phone, ContactService::lookupNotFound);
     }
 
     @Transactional
@@ -90,21 +90,20 @@ public class ContactService {
         final String email = EmailOtpService.normalizeEmail(rawEmail);
         User target = userRepository.findActiveByVerifiedEmail(email)
                 .orElseThrow(ContactService::emailLookupNotFound);
-        return persistNewContact(ownerId, target, ContactService::emailLookupNotFound);
+        return persistNewContact(ownerId, target, null, ContactService::emailLookupNotFound);
     }
 
     /**
      * Adds a contact discovered by {@code userId} (search result, QR scan,
-     * profile tap). The id must name an active account; callers never saw the
-     * target's private phone or email, so no redaction surface is added. A
-     * block edge in either direction rejects the add (see
+     * profile tap). The id must name an active account. Knowing the id does
+     * not grant access to the phone. A block in either direction rejects the add (see
      * {@link #persistNewContact}).
      */
     @Transactional
     public ContactResponse addByUserId(UUID ownerId, UUID targetUserId) {
         User target = userRepository.findByIdAndDeletedAtIsNull(targetUserId)
                 .orElseThrow(ContactService::userIdLookupNotFound);
-        return persistNewContact(ownerId, target, ContactService::userIdLookupNotFound);
+        return persistNewContact(ownerId, target, null, ContactService::userIdLookupNotFound);
     }
 
     @Transactional(readOnly = true)
@@ -143,11 +142,7 @@ public class ContactService {
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "Contact not found"));
         contact.changeAlias(normalized);
         contactRepository.save(contact);
-        User target = contact.getContactUser();
-        boolean hidden = hiddenByBlock(ownerId, target.getId());
-        return new ContactResponse(
-                target.getId(), hidden ? null : target.getPhone(), target.getDisplayName(),
-                contact.getAliasName(), hidden ? null : target.getAvatarUrl(), contact.getCreatedAt());
+        return contactResponse(ownerId, contact, null);
     }
 
     /** Idempotent by contract: deleting a non-contact is still 204. */
@@ -158,11 +153,12 @@ public class ContactService {
     }
 
     /**
+     * @param suppliedPhone normalized number from an exact phone lookup, otherwise null
      * @param notFound the path-specific 404 (phone, email or userId wording) used
      *                 when the TARGET has blocked the caller, so the block stays
      *                 indistinguishable from an unknown account on that lookup
      */
-    private ContactResponse persistNewContact(UUID ownerId, User target,
+    private ContactResponse persistNewContact(UUID ownerId, User target, String suppliedPhone,
                                               Supplier<ApiException> notFound) {
         if (target.getId().equals(ownerId)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Cannot add yourself as a contact");
@@ -200,9 +196,21 @@ public class ContactService {
                         ActivityModels.ActivityKind.CONTACT_ADDED, ownerId, null, null);
             }
         }
+        return contactResponse(ownerId, contact, suppliedPhone);
+    }
+
+    private ContactResponse contactResponse(UUID ownerId, Contact contact, String suppliedPhone) {
+        User target = contact.getContactUser();
+        boolean hidden = hiddenByBlock(ownerId, target.getId());
+        // The caller already supplied the exact phone on add-by-phone. All
+        // other writes must observe the reverse edge, just like list reads.
+        String phone = suppliedPhone;
+        if (!hidden && phone == null && contactRepository.existsById(new ContactId(target.getId(), ownerId))) {
+            phone = target.getPhone();
+        }
         return new ContactResponse(
-                target.getId(), target.getPhone(), target.getDisplayName(),
-                contact.getAliasName(), target.getAvatarUrl(), contact.getCreatedAt());
+                target.getId(), hidden ? null : phone, target.getDisplayName(),
+                contact.getAliasName(), hidden ? null : target.getAvatarUrl(), contact.getCreatedAt());
     }
 
     /** V38/M-01: a block edge hides both phone and avatar in either direction. */
