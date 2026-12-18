@@ -89,6 +89,10 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private boolean pendingComposerReopen;
     private boolean editorBusy;
     @Nullable private NoteEditorDraft savedDraftSnapshot;
+    @Nullable private NoteReplyDraft pendingReply;
+    @Nullable private NoteReplyDraft savedReplySnapshot;
+    @Nullable private ReplyDraft replyDraft;
+    private boolean preserveReplySnapshotOnDismiss;
 
     public NotesRail(Fragment host, ViewGroup container, NotesRepository repository, int hostDestination) {
         this.host = host;
@@ -102,12 +106,19 @@ public final class NotesRail implements DefaultLifecycleObserver {
             savedState.unregisterSavedStateProvider(NoteEditorDraft.STATE_KEY);
         }
         savedState.registerSavedStateProvider(NoteEditorDraft.STATE_KEY, this::saveDraftState);
+        savedState.registerSavedStateProvider(NoteReplyDraft.STATE_KEY, this::saveReplyDraftState);
         if (savedState.isRestored()) {
             Bundle restoredState = savedState.consumeRestoredStateForKey(NoteEditorDraft.STATE_KEY);
             NoteEditorDraft restored = NoteEditorDraft.decode(
                     restoredState == null ? null : restoredState.getString(NoteEditorDraft.STATE_KEY));
             if (restored != null) {
                 restoreDraftState(restored);
+            }
+            Bundle restoredReplyState = savedState.consumeRestoredStateForKey(NoteReplyDraft.STATE_KEY);
+            NoteReplyDraft restoredReply = NoteReplyDraft.decode(restoredReplyState == null
+                    ? null : restoredReplyState.getString(NoteReplyDraft.STATE_KEY));
+            if (restoredReply != null) {
+                pendingReply = restoredReply;
             }
         }
         host.getViewLifecycleOwner().getLifecycle().addObserver(this);
@@ -140,6 +151,9 @@ public final class NotesRail implements DefaultLifecycleObserver {
         SavedStateRegistry savedState = host.getSavedStateRegistry();
         if (savedState.getSavedStateProvider(NoteEditorDraft.STATE_KEY) != null) {
             savedState.unregisterSavedStateProvider(NoteEditorDraft.STATE_KEY);
+        }
+        if (savedState.getSavedStateProvider(NoteReplyDraft.STATE_KEY) != null) {
+            savedState.unregisterSavedStateProvider(NoteReplyDraft.STATE_KEY);
         }
     }
 
@@ -232,6 +246,23 @@ public final class NotesRail implements DefaultLifecycleObserver {
         if (pendingComposerReopen && dialog == null) {
             pendingComposerReopen = false;
             edit(own);
+        }
+        if (pendingReply != null && dialog == null) {
+            NoteReplyDraft pending = pendingReply;
+            pendingReply = null;
+            NotesApi.Note target = null;
+            for (NotesApi.Note note : feed.notes) {
+                if (note.id != null && note.id.equals(pending.noteId)) {
+                    target = note;
+                    break;
+                }
+            }
+            if (target != null && target.canReply
+                    && deadline(target) > SystemClock.elapsedRealtime()) {
+                reply(target, pending.text, pending.draftKey);
+            } else {
+                Snackbar.make(view.getRoot(), R.string.notes_unavailable, Snackbar.LENGTH_SHORT).show();
+            }
         }
     }
 
@@ -339,6 +370,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         String initialAudience = pendingDraftAudience != null ? pendingDraftAudience : noteAudience;
         pendingDraftText = null;
         pendingDraftAudience = null;
+        pendingReply = null;
         composerForm = form;
         composerNote = note;
         savedDraftSnapshot = null;
@@ -523,6 +555,11 @@ public final class NotesRail implements DefaultLifecycleObserver {
     }
 
     private void captureDraftForLifecycle() {
+        if (replyForm != null && replyNoteId != null) {
+            savedReplySnapshot = new NoteReplyDraft(
+                    replyNoteId, textOf(replyForm), replyDraftKey());
+            preserveReplySnapshotOnDismiss = true;
+        }
         if (composerForm == null || editorBusy) {
             return;
         }
@@ -532,6 +569,28 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 pendingPhotoUriString(),
                 pendingRemovePhoto,
                 true);
+    }
+
+    @Nullable
+    private String replyDraftKey() {
+        return replyDraft == null ? null : replyDraft.currentKey();
+    }
+
+    @NonNull
+    private Bundle saveReplyDraftState() {
+        NoteReplyDraft draft = null;
+        if (dialog != null && dialog.isShowing() && replyForm != null && replyNoteId != null) {
+            draft = new NoteReplyDraft(replyNoteId, textOf(replyForm), replyDraftKey());
+        } else if (savedReplySnapshot != null) {
+            draft = savedReplySnapshot;
+        } else if (pendingReply != null) {
+            draft = pendingReply;
+        }
+        Bundle state = new Bundle();
+        if (draft != null) {
+            state.putString(NoteReplyDraft.STATE_KEY, draft.encode());
+        }
+        return state;
     }
 
     @Nullable
@@ -867,7 +926,17 @@ public final class NotesRail implements DefaultLifecycleObserver {
     }
 
     private void reply(NotesApi.Note note) {
+        reply(note, "", null);
+    }
+
+    private void reply(NotesApi.Note note, @Nullable String initialText, @Nullable String initialKey) {
+        pendingReply = null;
+        savedReplySnapshot = null;
+        preserveReplySnapshotOnDismiss = false;
         DialogNoteFormBinding form = newForm(R.string.notes_reply_hint, false);
+        String restoredText = initialText == null ? "" : initialText;
+        form.noteInput.setText(restoredText);
+        form.noteInput.setSelection(form.noteInput.length());
         String photoUrl = AppConfig.absoluteMediaUrl(note.imageUrl);
         if (photoUrl != null) {
             form.noteContextPhoto.setVisibility(View.VISIBLE);
@@ -889,7 +958,9 @@ public final class NotesRail implements DefaultLifecycleObserver {
         composer.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(note.reportVersion == null ? View.GONE : View.VISIBLE);
         replyForm = form;
         replyNoteId = note.id;
-        ReplyDraft draft = new ReplyDraft();
+        ReplyDraft draft = initialKey == null && restoredText.isEmpty()
+                ? new ReplyDraft() : new ReplyDraft(restoredText, initialKey);
+        replyDraft = draft;
         composer.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(ignored -> {
             String text = textOf(form);
             if (text.isEmpty()) {
@@ -901,6 +972,8 @@ public final class NotesRail implements DefaultLifecycleObserver {
             NotesApi.Draft body = new NotesApi.Draft(draft.keyFor(text), text);
             request(session -> repository.api.reply(note.id, body, session), sent -> {
                 if (sent != null && sent.conversationId != null && composer.isShowing()) {
+                    savedReplySnapshot = null;
+                    preserveReplySnapshotOnDismiss = false;
                     composer.dismiss();
                     openPrivateChat(sent.conversationId);
                 }
@@ -991,7 +1064,13 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 composerNote = null;
                 replyForm = null;
                 replyNoteId = null;
+                replyDraft = null;
                 previewNoteId = null;
+                if (preserveReplySnapshotOnDismiss) {
+                    preserveReplySnapshotOnDismiss = false;
+                } else {
+                    savedReplySnapshot = null;
+                }
             }
         });
         return opened;
@@ -1091,11 +1170,23 @@ public final class NotesRail implements DefaultLifecycleObserver {
         private String text;
         private String key;
 
+        ReplyDraft() {}
+
+        ReplyDraft(@Nullable String text, @Nullable String key) {
+            this.text = text;
+            this.key = key;
+        }
+
         String keyFor(String draftText) {
-            if (!draftText.equals(text)) {
+            if (!draftText.equals(text) || key == null) {
                 text = draftText;
                 key = UUID.randomUUID().toString();
             }
+            return key;
+        }
+
+        @Nullable
+        String currentKey() {
             return key;
         }
     }
