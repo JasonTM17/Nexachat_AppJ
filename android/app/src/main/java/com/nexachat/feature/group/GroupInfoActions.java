@@ -45,6 +45,7 @@ final class GroupInfoActions {
     private final String conversationId;
     private final Context context;
     private boolean admin;
+    @Nullable private AlertDialog descriptionDialog;
 
     GroupInfoActions(GroupDetailFragment fragment, FragmentGroupDetailBinding binding,
                      ViewDialogTracker dialogs) {
@@ -163,6 +164,7 @@ final class GroupInfoActions {
         if (active) ui.joinCall.setText(context.getResources().getQuantityString(
                 R.plurals.group_info_join, info.callParticipants, info.callParticipants));
         enableSettings();
+        maybeRestoreDescriptionEditor(info);
     }
 
     private void renderConversation(@Nullable ConversationSummary group) {
@@ -182,6 +184,20 @@ final class GroupInfoActions {
     private void editDescription() {
         GroupInfoDto info = model.info().getValue();
         if (!admin || info == null) return;
+        showDescriptionEditor(info.description != null ? info.description : "");
+    }
+
+    private void maybeRestoreDescriptionEditor(@Nullable GroupInfoDto info) {
+        if (!admin || info == null) return;
+        if (descriptionDialog != null && descriptionDialog.isShowing()) return;
+        if (!model.isDescriptionEditorOpen()) return;
+        String draft = model.descriptionDraft();
+        showDescriptionEditor(draft != null ? draft : info.description);
+    }
+
+    private void showDescriptionEditor(@Nullable String initialText) {
+        String text = initialText == null ? "" : initialText;
+        model.openDescriptionEditor(text);
         TextInputLayout field = new TextInputLayout(FormDialogs.dialogContext(context), null,
                 com.google.android.material.R.attr.textInputStyle);
         field.setHint(R.string.group_info_description);
@@ -193,20 +209,35 @@ final class GroupInfoActions {
         input.setMinLines(2);
         input.setMaxLines(6);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(DESCRIPTION_LIMIT)});
-        input.setText(info.description);
+        input.setText(text);
         input.setSelection(input.length());
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                model.setDescriptionDraft(s == null ? "" : s.toString());
+            }
+        });
         field.addView(input);
         LinearLayout container = new LinearLayout(context);
         int pad = context.getResources().getDimensionPixelSize(R.dimen.dialog_padding);
         container.setPadding(pad, pad, pad, 0);
         container.addView(field, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        AlertDialog dialog = dialogs.track(new MaterialAlertDialogBuilder(context)
+        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.group_info_description)
                 .setView(FormDialogs.scrollableBody(container))
-                .setNegativeButton(R.string.action_cancel, null)
+                .setNegativeButton(R.string.action_cancel, (d, w) -> model.closeDescriptionEditor())
                 .setPositiveButton(R.string.action_save, (d, w) -> {
+                    model.closeDescriptionEditor();
                     if (admin) model.saveDescription(Objects.toString(input.getText(), ""));
-                }).show());
+                })
+                .setOnCancelListener(d -> model.closeDescriptionEditor())
+                .setOnDismissListener(d -> {
+                    if (descriptionDialog == d) descriptionDialog = null;
+                })
+                .show();
+        descriptionDialog = dialog;
+        dialogs.track(dialog);
         FormDialogs.resizeAboveIme(dialog);
     }
 

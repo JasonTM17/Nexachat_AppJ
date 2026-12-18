@@ -21,6 +21,10 @@ import javax.inject.Inject;
 /** Member-only group settings. Private aggregates stay out of the shared conversation record. */
 @HiltViewModel
 public final class GroupInfoViewModel extends ViewModel {
+    private static final String KEY_DESCRIPTION_EDITOR_OPEN = "groupInfoDescriptionEditorOpen";
+    private static final String KEY_DESCRIPTION_DRAFT = "groupInfoDescriptionDraft";
+
+    private final SavedStateHandle state;
     private final String id;
     private final MessageRepository messages;
     private final MutableLiveData<List<ChatMessage>> pins = new MutableLiveData<>(List.of());
@@ -38,6 +42,7 @@ public final class GroupInfoViewModel extends ViewModel {
     @Inject
     public GroupInfoViewModel(SavedStateHandle state, GroupInfoRepository groups,
                               ConversationRepository conversations, MessageRepository messages) {
+        this.state = state;
         this.messages = messages;
         id = state.get("conversationId");
         this.groups = groups;
@@ -69,6 +74,29 @@ public final class GroupInfoViewModel extends ViewModel {
 
     void saveDescription(String value) {
         run(groups.update(id, "description", value.trim()), false);
+    }
+
+    boolean isDescriptionEditorOpen() {
+        return Boolean.TRUE.equals(state.get(KEY_DESCRIPTION_EDITOR_OPEN));
+    }
+
+    @Nullable
+    String descriptionDraft() {
+        return state.get(KEY_DESCRIPTION_DRAFT);
+    }
+
+    void openDescriptionEditor(@Nullable String draft) {
+        state.set(KEY_DESCRIPTION_EDITOR_OPEN, true);
+        state.set(KEY_DESCRIPTION_DRAFT, draft);
+    }
+
+    void setDescriptionDraft(@Nullable String draft) {
+        state.set(KEY_DESCRIPTION_DRAFT, draft);
+    }
+
+    void closeDescriptionEditor() {
+        state.set(KEY_DESCRIPTION_EDITOR_OPEN, false);
+        state.set(KEY_DESCRIPTION_DRAFT, null);
     }
 
     void savePhotos(String value) {
