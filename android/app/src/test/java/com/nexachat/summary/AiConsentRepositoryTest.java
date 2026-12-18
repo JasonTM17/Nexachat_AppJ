@@ -73,6 +73,8 @@ public final class AiConsentRepositoryTest {
     @Test
     public void failedOptimisticUpdateRollsBackToConfirmedConsent() throws Exception {
         try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            CountDownLatch patchReceived = new CountDownLatch(1);
+            CountDownLatch releasePatch = new CountDownLatch(1);
             try (SummaryTestServer server = new SummaryTestServer(exchange -> {
                 if ("GET".equals(exchange.getRequestMethod())) {
                     SummaryTestServer.respond(exchange, 200,
@@ -80,6 +82,12 @@ public final class AiConsentRepositoryTest {
                     return;
                 }
                 SummaryTestServer.requestBody(exchange);
+                patchReceived.countDown();
+                try {
+                    releasePatch.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
                 SummaryTestServer.respond(exchange, 500,
                         "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"synthetic\"}}");
             })) {
@@ -90,6 +98,8 @@ public final class AiConsentRepositoryTest {
 
                 repository.setConsent(false);
                 assertFalse(repository.aiSummaryConsent().getValue());
+                assertTrue(patchReceived.await(5, TimeUnit.SECONDS));
+                releasePatch.countDown();
                 awaitError(repository, SummaryError.UNKNOWN);
 
                 assertTrue(repository.aiSummaryConsent().getValue());
@@ -98,6 +108,9 @@ public final class AiConsentRepositoryTest {
 
                 repository.clearUpdateError();
                 assertEquals(null, repository.updateError().getValue());
+            }
+            finally {
+                releasePatch.countDown();
             }
         }
     }
