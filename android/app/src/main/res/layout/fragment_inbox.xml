@@ -202,6 +202,7 @@
                     android:minHeight="@dimen/min_touch_target"
                     android:nextFocusForward="@id/filterAllChip"
                     android:layout_marginStart="@dimen/space_sm"
+                    android:background="?attr/selectableItemBackgroundBorderless"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"

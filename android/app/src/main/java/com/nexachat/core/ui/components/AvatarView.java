@@ -36,6 +36,8 @@ public class AvatarView extends FrameLayout {
     @Nullable private Boolean onlineStatus = null;
     private boolean showStoryRing = false;
     private int avatarInsetPx;
+    private boolean avatarInitialized;
+    private boolean clickRippleApplied;
 
     public AvatarView(Context context) {
         this(context, null);
@@ -76,6 +78,42 @@ public class AvatarView extends FrameLayout {
         int dotPx = dpToPx(AvatarPresenceDotRules.MIN_DOT_DP);
         LayoutParams dotLp = new LayoutParams(dotPx, dotPx, Gravity.BOTTOM | Gravity.END);
         addView(statusDotView, dotLp);
+        avatarInitialized = true;
+        // XML android:clickable is parsed by View's constructor before fields exist,
+        // so apply the press ripple once the avatar has finished initializing.
+        syncClickRipple(isClickable());
+    }
+
+    @Override
+    public void setClickable(boolean clickable) {
+        super.setClickable(clickable);
+        if (avatarInitialized) {
+            syncClickRipple(clickable);
+        }
+    }
+
+    /**
+     * Clickable avatars keep their oval background, so the press state is a
+     * foreground borderless ripple layered over the circle. Non-clickable
+     * avatars never receive a foreground and render exactly as before.
+     */
+    private void syncClickRipple(boolean clickable) {
+        if (clickable) {
+            if (getForeground() != null) {
+                return;
+            }
+            TypedValue ripple = new TypedValue();
+            if (!getContext().getTheme().resolveAttribute(
+                    android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                    || ripple.resourceId == 0) {
+                return;
+            }
+            setForeground(ContextCompat.getDrawable(getContext(), ripple.resourceId));
+            clickRippleApplied = true;
+        } else if (clickRippleApplied) {
+            setForeground(null);
+            clickRippleApplied = false;
+        }
     }
 
     public void setName(String name) {

@@ -37,6 +37,7 @@
         android:layout_width="@dimen/min_touch_target"
         android:layout_height="@dimen/min_touch_target"
         android:layout_marginStart="@dimen/min_touch_target"
+        android:foreground="?attr/selectableItemBackgroundBorderless"
         app:layout_constraintBottom_toBottomOf="@id/chatToolbar"
         app:layout_constraintStart_toStartOf="@id/chatToolbar"
         app:layout_constraintTop_toTopOf="@id/chatToolbar">
