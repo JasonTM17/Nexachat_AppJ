@@ -55,7 +55,7 @@
                     android:ellipsize="end"
                     android:gravity="center"
                     android:maxLines="2"
-                    android:minHeight="36dp"
+                    android:minLines="2"
                     android:paddingHorizontal="@dimen/space_sm"
                     android:paddingVertical="6dp"
                     android:textAppearance="?attr/textAppearanceLabelMedium"
