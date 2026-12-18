@@ -471,7 +471,7 @@ public final class ProfileViewModel extends ViewModel {
     /** Uploads the selected avatar and stores the server-refreshed user record. */
     public void uploadAvatar(Uri uri) {
         Objects.requireNonNull(uri, "uri");
-        if (currentState().isAvatarUploading()) {
+        if (currentState().isAvatarUploading() || currentState().isCoverSaving()) {
             return;
         }
         long generation = currentSessionGeneration();
@@ -494,15 +494,15 @@ public final class ProfileViewModel extends ViewModel {
     /** Keep one photo mutation in flight and merge only its own field. */
     public void saveCover(String ownerId, @Nullable byte[] jpeg) {
         UiState before = currentState();
-        if (before.isAvatarUploading() || before.getUser() == null
+        if (before.isAvatarUploading() || before.isCoverSaving() || before.getUser() == null
                 || !ownerId.equals(before.getUser().getId())) return;
         long generation = currentSessionGeneration();
-        updateStateIfCurrent(generation, state -> state.withAvatarUploading(true).withAvatarError(null));
+        updateStateIfCurrent(generation, state -> state.withCoverSaving(true).withAvatarError(null));
         Single<? extends Result<?>> request = jpeg == null
                 ? contactsRepository.removeCover() : contactsRepository.uploadCover(jpeg);
         disposables.add(request.subscribeOn(Schedulers.io()).subscribe(
                 result -> updateStateIfCurrent(generation, state -> {
-                    UiState done = state.withAvatarUploading(false);
+                    UiState done = state.withCoverSaving(false);
                     UserDto user = done.getUser();
                     if (user == null || !ownerId.equals(user.getId())) return done;
                     if (result instanceof Result.Failure<?> failure) {
@@ -516,7 +516,7 @@ public final class ProfileViewModel extends ViewModel {
                     }
                     return done.withUser(user.withCoverUrl(response.getCoverUrl()));
                 }),
-                error -> updateStateIfCurrent(generation, state -> state.withAvatarUploading(false)
+                error -> updateStateIfCurrent(generation, state -> state.withCoverSaving(false)
                         .withAvatarError(new ApiError.Network(error.getMessage())))));
     }
 
@@ -670,6 +670,7 @@ public final class ProfileViewModel extends ViewModel {
         private final boolean passwordChanged;
         private final boolean avatarUploading;
         @Nullable private final ApiError avatarError;
+        private final boolean coverSaving;
         private final boolean showPhoneDialog;
         private final String phoneInput;
         private final String phonePassword;
@@ -704,6 +705,7 @@ public final class ProfileViewModel extends ViewModel {
             passwordChanged = builder.passwordChanged;
             avatarUploading = builder.avatarUploading;
             avatarError = builder.avatarError;
+            coverSaving = builder.coverSaving;
             showPhoneDialog = builder.showPhoneDialog;
             phoneInput = Objects.requireNonNull(builder.phoneInput, "phoneInput");
             phonePassword = Objects.requireNonNull(builder.phonePassword, "phonePassword");
@@ -752,6 +754,9 @@ public final class ProfileViewModel extends ViewModel {
         public boolean isAvatarUploading() { return avatarUploading; }
         public boolean getAvatarUploading() { return avatarUploading; }
         @Nullable public ApiError getAvatarError() { return avatarError; }
+        public boolean isCoverSaving() { return coverSaving; }
+        /** True while the single in-flight profile photo mutation (avatar or cover) runs. */
+        public boolean isPhotoSaving() { return avatarUploading || coverSaving; }
         public boolean isShowPhoneDialog() { return showPhoneDialog; }
         public boolean getShowPhoneDialog() { return showPhoneDialog; }
         public String getPhoneInput() { return phoneInput; }
@@ -868,6 +873,10 @@ public final class ProfileViewModel extends ViewModel {
             return change(builder -> builder.avatarError = value);
         }
 
+        public UiState withCoverSaving(boolean value) {
+            return change(builder -> builder.coverSaving = value);
+        }
+
         public UiState withShowPhoneDialog(boolean value) {
             return change(builder -> builder.showPhoneDialog = value);
         }
@@ -911,6 +920,7 @@ public final class ProfileViewModel extends ViewModel {
                     && passwordSaving == that.passwordSaving
                     && passwordChanged == that.passwordChanged
                     && avatarUploading == that.avatarUploading
+                    && coverSaving == that.coverSaving
                     && showPhoneDialog == that.showPhoneDialog
                     && phoneInvalid == that.phoneInvalid
                     && phonePasswordMissing == that.phonePasswordMissing
@@ -951,6 +961,7 @@ public final class ProfileViewModel extends ViewModel {
                     passwordChanged,
                     avatarUploading,
                     avatarError,
+                    coverSaving,
                     showPhoneDialog,
                     phoneInput,
                     phonePassword,
@@ -981,6 +992,7 @@ public final class ProfileViewModel extends ViewModel {
                     + ", passwordChanged=" + passwordChanged
                     + ", avatarUploading=" + avatarUploading
                     + ", avatarError=" + avatarError
+                    + ", coverSaving=" + coverSaving
                     + ", showPhoneDialog=" + showPhoneDialog
                     + ", phoneInput=" + phoneInput
                     + ", phonePassword=<redacted>"
@@ -1012,6 +1024,7 @@ public final class ProfileViewModel extends ViewModel {
             private boolean passwordChanged;
             private boolean avatarUploading;
             @Nullable private ApiError avatarError;
+            private boolean coverSaving;
             private boolean showPhoneDialog;
             private String phoneInput = "";
             private String phonePassword = "";
@@ -1044,6 +1057,7 @@ public final class ProfileViewModel extends ViewModel {
                 passwordChanged = source.passwordChanged;
                 avatarUploading = source.avatarUploading;
                 avatarError = source.avatarError;
+                coverSaving = source.coverSaving;
                 showPhoneDialog = source.showPhoneDialog;
                 phoneInput = source.phoneInput;
                 phonePassword = source.phonePassword;

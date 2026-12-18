@@ -5,6 +5,7 @@ import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.dto.CoverResponse;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.AuthRepository;
 import com.nexachat.data.ContactsRepository;
@@ -547,6 +548,99 @@ public final class ProfileViewModelTest {
 
         verify(contactsRepository, never()).uploadAvatar(other);
         assertEquals(withAvatar, viewModel.getUiState().getValue().getUser());
+    }
+
+    @Test
+    public void avatarUploadDoesNotReportTheCoverAsSaving() {
+        Uri uri = mock(Uri.class);
+        SingleSubject<Result<UserDto>> pending = SingleSubject.create();
+        when(contactsRepository.uploadAvatar(uri)).thenReturn(pending);
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+
+        viewModel.uploadAvatar(uri);
+
+        ProfileViewModel.UiState uploading = viewModel.getUiState().getValue();
+        assertTrue(uploading.isAvatarUploading());
+        assertFalse(uploading.isCoverSaving());
+        assertTrue(uploading.isPhotoSaving());
+
+        pending.onSuccess(new Result.Success<>(me.withAvatarUrl("/api/v1/files/avatars/me-1.png")));
+
+        ProfileViewModel.UiState done = viewModel.getUiState().getValue();
+        assertFalse(done.isAvatarUploading());
+        assertFalse(done.isCoverSaving());
+        assertFalse(done.isPhotoSaving());
+    }
+
+    @Test
+    public void coverSaveReportsCoverSavingNotAvatarUploading() {
+        byte[] jpeg = new byte[]{1};
+        SingleSubject<Result<CoverResponse>> pending = SingleSubject.create();
+        when(contactsRepository.uploadCover(jpeg)).thenReturn(pending);
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+
+        viewModel.saveCover(me.getId(), jpeg);
+
+        ProfileViewModel.UiState saving = viewModel.getUiState().getValue();
+        assertTrue(saving.isCoverSaving());
+        assertFalse(saving.isAvatarUploading());
+        assertTrue(saving.isPhotoSaving());
+
+        CoverResponse response = mock(CoverResponse.class);
+        when(response.getCoverUrl()).thenReturn("/api/v1/files/avatars/cover.jpg");
+        pending.onSuccess(new Result.Success<>(response));
+
+        ProfileViewModel.UiState done = viewModel.getUiState().getValue();
+        assertFalse(done.isCoverSaving());
+        assertFalse(done.isAvatarUploading());
+        assertFalse(done.isPhotoSaving());
+        assertEquals("/api/v1/files/avatars/cover.jpg", done.getUser().getCoverUrl());
+    }
+
+    @Test
+    public void coverRemovalReportsCoverSavingUntilThePhotoIsGone() {
+        UserDto before = me.withCoverUrl("/api/v1/files/avatars/cover.jpg");
+        SingleSubject<Result<Void>> pending = SingleSubject.create();
+        when(contactsRepository.removeCover()).thenReturn(pending);
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(before));
+
+        viewModel.saveCover(me.getId(), null);
+
+        ProfileViewModel.UiState saving = viewModel.getUiState().getValue();
+        assertTrue(saving.isCoverSaving());
+        assertFalse(saving.isAvatarUploading());
+        assertTrue(saving.isPhotoSaving());
+
+        pending.onSuccess(new Result.Success<>(null));
+
+        ProfileViewModel.UiState done = viewModel.getUiState().getValue();
+        assertFalse(done.isCoverSaving());
+        assertFalse(done.isPhotoSaving());
+        assertNull(done.getUser().getCoverUrl());
+    }
+
+    @Test
+    public void avatarUploadAndCoverSaveNeverRunAtTheSameTime() {
+        Uri uri = mock(Uri.class);
+        byte[] jpeg = new byte[]{1};
+        SingleSubject<Result<UserDto>> avatarPending = SingleSubject.create();
+        SingleSubject<Result<CoverResponse>> coverPending = SingleSubject.create();
+        when(contactsRepository.uploadAvatar(uri)).thenReturn(avatarPending);
+        when(contactsRepository.uploadCover(jpeg)).thenReturn(coverPending);
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+
+        viewModel.uploadAvatar(uri);
+        viewModel.saveCover(me.getId(), jpeg);
+        verify(contactsRepository, never()).uploadCover(jpeg);
+        avatarPending.onSuccess(new Result.Success<>(me));
+
+        viewModel.saveCover(me.getId(), jpeg);
+        viewModel.saveCover(me.getId(), jpeg);
+        viewModel.uploadAvatar(uri);
+        verify(contactsRepository, times(1)).uploadCover(jpeg);
+        verify(contactsRepository, times(1)).uploadAvatar(uri);
+        assertTrue(viewModel.getUiState().getValue().isCoverSaving());
+        assertFalse(viewModel.getUiState().getValue().isAvatarUploading());
     }
 
     @Test

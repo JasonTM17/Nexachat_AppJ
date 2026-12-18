@@ -515,15 +515,18 @@ public final class ProfileFragment extends Fragment {
             renderedUser = user;
             identityRendered = true;
         }
+        // One photo mutation runs at a time, but only a cover save/remove may
+        // present the cover action as saving; an avatar upload keeps its label.
+        boolean photoSaving = state.isPhotoSaving();
         binding.profileAvatar.setContentDescription(getString(R.string.profile_change_avatar));
-        binding.profileAvatar.setEnabled(!state.isAvatarUploading());
-        binding.editCover.setEnabled(!state.isAvatarUploading());
-        binding.editCover.setText(state.isAvatarUploading() ? R.string.profile_cover_saving
+        binding.profileAvatar.setEnabled(!photoSaving);
+        binding.editCover.setEnabled(!photoSaving);
+        binding.editCover.setText(state.isCoverSaving() ? R.string.profile_cover_saving
                 : user != null && user.getCoverUrl() != null ? R.string.profile_cover_change
                 : R.string.profile_cover_add);
         if (binding.cameraBadge != null) {
-            binding.cameraBadge.setEnabled(!state.isAvatarUploading());
-            binding.cameraBadge.setAlpha(state.isAvatarUploading() ? 0.5f : 1f);
+            binding.cameraBadge.setEnabled(!photoSaving);
+            binding.cameraBadge.setAlpha(photoSaving ? 0.5f : 1f);
         }
         binding.nameLayout.setVisibility(state.isEditingName() ? View.VISIBLE : View.GONE);
         binding.nameActions.setVisibility(state.isEditingName() ? View.VISIBLE : View.GONE);

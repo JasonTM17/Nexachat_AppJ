@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.view.View;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -96,6 +97,11 @@ final class ProfileCoverEditor {
         if (uri == null || owner == null) return;
         Context app = context.getApplicationContext();
         ProfileCoverView preview = new ProfileCoverView(context, null);
+        // The dialog message already describes the photo: keep the preview
+        // decorative so TalkBack reads it once, and mirror the description onto
+        // the image so flat API 36 dumps do not report an unnamed image.
+        preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        preview.setContentDescription(context.getString(R.string.profile_cover_public));
         AlertDialog dialog = dialogs.track(new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.profile_cover)
                 .setMessage(R.string.profile_cover_public)

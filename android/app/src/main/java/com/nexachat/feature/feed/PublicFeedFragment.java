@@ -3,6 +3,7 @@ package com.nexachat.feature.feed;
 import com.nexachat.feature.notes.NotesRail;
 import com.nexachat.feature.notes.NotesRepository;
 
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.os.Bundle;
@@ -138,8 +139,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         }
         binding.feedToolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == R.id.action_feed_wallpaper) {
-                wallpaperEditor.open(() -> wallpaperPicker.launch(new PickVisualMediaRequest.Builder()
-                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build()));
+                wallpaperEditor.open(this::launchWallpaperPicker);
                 return true;
             }
             if (item.getItemId() == R.id.action_activity) {
@@ -598,6 +598,16 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     @Override
     public void onReportSent() {
         snackbar(R.string.feed_report_sent);
+    }
+
+    /** Launches the system photo picker for the feed wallpaper, degrading to a Snackbar. */
+    private void launchWallpaperPicker() {
+        try {
+            wallpaperPicker.launch(new PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+        } catch (ActivityNotFoundException ignored) {
+            snackbar(R.string.error_attachment_open);
+        }
     }
 
     private void snackbar(int message) {
