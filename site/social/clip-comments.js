@@ -75,6 +75,11 @@ export function createClipComments({
     }
   }
 
+  function focusLost(trigger) {
+    const active = document.activeElement;
+    return !active || active === trigger || active === document.body || active === document.documentElement;
+  }
+
   async function deleteClipComment(commentId, trigger) {
     const clip = currentClip();
     if (!clip || !commentId || !isActive()) return;
@@ -82,10 +87,11 @@ export function createClipComments({
     const wasFocused = Boolean(trigger && document.activeElement === trigger);
     if (trigger) trigger.disabled = true;
     commentsError = '';
+    const sameCall = () => isActive() && requestGen === generation() && currentClip()?.id === clip.id;
     try {
       await client.request(`/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
-      if (!isActive() || requestGen !== generation() || currentClip()?.id !== clip.id) return;
-      const shouldRestoreFocus = Boolean(wasFocused && trigger && document.activeElement === trigger);
+      if (!sameCall()) return;
+      const shouldRestoreFocus = Boolean(wasFocused && trigger && focusLost(trigger));
       commentsItems = commentsItems.filter((c) => c.id !== commentId);
       visibleCommentCount = Math.max(0, visibleCommentCount - 1);
       onCommentsChanged?.(clip.id, visibleCommentCount);
@@ -96,7 +102,8 @@ export function createClipComments({
       }
     } catch (error) {
       if (trigger) trigger.disabled = false;
-      if (isActive() && requestGen === generation() && currentClip()?.id === clip.id) {
+      if (sameCall()) {
+        if (wasFocused && trigger && focusLost(trigger)) trigger.focus?.();
         commentsError = 'delete';
         onError(error);
       }
@@ -234,7 +241,8 @@ export function createClipComments({
   commentForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const clip = currentClip();
-    const body = (commentInput?.value || '').trim();
+    const submittedValue = commentInput?.value ?? '';
+    const body = submittedValue.trim();
     if (!clip || !body || commentSending || !isActive()) return;
     const requestGen = generation();
     commentSending = true;
@@ -247,7 +255,7 @@ export function createClipComments({
         body: { body, clientCommentId },
       });
       if (!isActive() || requestGen !== generation() || currentClip()?.id !== clip.id) return;
-      if (commentInput) commentInput.value = '';
+      if (commentInput && commentInput.value === submittedValue) commentInput.value = '';
       if (created?.id && !commentsItems.some((c) => c.id === created.id)) {
         commentsItems = [...commentsItems, created];
         visibleCommentCount = Math.max(visibleCommentCount + 1, commentsItems.length);

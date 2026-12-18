@@ -10,27 +10,42 @@ const clip = { id: postId, author: { displayName: 'QA Author' }, body: 'QA capti
 
 function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button', navigator = {}, fixtures = {}) {
   const elements = new Map();
-  const document = { getElementById, activeElement: null, createElement() {
-    const el = getElementById(Symbol());
-    el.children = [];
-    el.dataset = {};
-    el.append = child => el.children.push(child);
-    el.remove = () => { if (control('dialog').tray === el) control('dialog').tray = null; };
-    el.contains = node => el.children.includes(node);
+  const document = { getElementById, activeElement: null, body: { id: 'body' }, createElement() {
+    const el = createElementFor(Symbol());
     return el;
   } };
+  document.activeElement = document.body;
+  function createElementFor(id) {
+    if (elements.has(id)) return elements.get(id);
+    const attributes = new Map();
+    let disabledState = false;
+    const el = Object.assign(new EventTarget(), {
+      id,
+      dataset: {},
+      children: [],
+      setAttribute(name, value) { attributes.set(name, value); },
+      getAttribute(name) { return attributes.get(name) ?? null; },
+      focus() { if (!this.hidden && !this.disabled) document.activeElement = this; },
+      showModal() { this.open = true; }, close() { this.open = false; },
+      append(...children) { this.children.push(...children); },
+      remove() { if (control('dialog').tray === this) control('dialog').tray = null; },
+      contains(node) { return this.children.includes(node); },
+    });
+    Object.defineProperty(el, 'disabled', {
+      get: () => disabledState,
+      set(value) {
+        disabledState = Boolean(value);
+        // Browsers blur a focused control when it becomes disabled.
+        if (disabledState && document.activeElement === el) document.activeElement = document.body;
+      },
+      enumerable: true,
+      configurable: true,
+    });
+    elements.set(id, el);
+    return el;
+  }
   function getElementById(id) {
-    if (!elements.has(id)) {
-      const attributes = new Map();
-      elements.set(id, Object.assign(new EventTarget(), {
-        id,
-        setAttribute(name, value) { attributes.set(name, value); },
-        getAttribute(name) { return attributes.get(name) ?? null; },
-        focus() { if (!this.hidden) document.activeElement = this; },
-        showModal() { this.open = true; }, close() { this.open = false; },
-      }));
-    }
-    return elements.get(id);
+    return createElementFor(id);
   }
   const control = (name) => getElementById(`shorts-${name}`);
   control('dialog').append = tray => { control('dialog').tray = tray; };
@@ -84,7 +99,7 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
   module.setEnabled(true);
   const click = (name) => control(name).dispatchEvent(new Event('click'));
   getElementById(launcher).dispatchEvent(new Event('click'));
-  return { click, control, player, requests, created, revoked, originalPosts, module, focusedId: () => document.activeElement?.id };
+  return { click, control, player, requests, created, revoked, originalPosts, module, focusedId: () => document.activeElement?.id, activeElement: () => document.activeElement };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -1237,6 +1252,110 @@ test('Shorts comments drawer links commenter to author profile and deletes own c
   assert.deepEqual(deletes, [`/comments/${commentId}`]);
   assert.equal(listEl.children.length, 0);
   assert.equal(h.focusedId(), 'shorts-comment-input', 'deleting focused comment moves focus to comment input');
+});
+
+test('W-1: Shorts comment input keeps text typed while the previous comment POST is in flight', async () => {
+  let releasePost;
+  const h = viewer(undefined, () => clip, undefined, undefined, {
+    firstPage: { items: [clip], nextCursor: null },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => ({ items: [], nextCursor: null })],
+      [`/posts/${postId}/comments`, (_signal, opts) => new Promise((resolve) => {
+        releasePost = () => resolve({
+          id: 'sent-comment-1',
+          author: { displayName: 'QA Author' },
+          body: opts?.body?.body,
+        });
+      })],
+    ]),
+  });
+  await flush();
+  h.click('comments');
+  await flush();
+  const input = h.control('comment-input');
+  input.value = 'first comment';
+  h.control('comment-form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await flush();
+  assert.equal(typeof releasePost, 'function', 'comment POST should be pending');
+  input.value = 'second comment typed during send';
+  releasePost();
+  await flush();
+  assert.equal(input.value, 'second comment typed during send', 'draft typed during the pending POST must survive');
+});
+
+test('W-1: Shorts comment input still clears after an untouched successful send', async () => {
+  let releasePost;
+  const h = viewer(undefined, () => clip, undefined, undefined, {
+    firstPage: { items: [clip], nextCursor: null },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => ({ items: [], nextCursor: null })],
+      [`/posts/${postId}/comments`, () => new Promise((resolve) => {
+        releasePost = () => resolve({ id: 'sent-comment-2', author: { displayName: 'QA Author' } });
+      })],
+    ]),
+  });
+  await flush();
+  h.click('comments');
+  await flush();
+  const input = h.control('comment-input');
+  input.value = '  quick comment  ';
+  h.control('comment-form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await flush();
+  assert.equal(typeof releasePost, 'function', 'comment POST should be pending');
+  assert.equal(input.value, '  quick comment  ');
+  releasePost();
+  await flush();
+  assert.equal(input.value, '', 'untouched input clears once the send succeeds');
+});
+
+test('W-2: a failed Shorts comment delete restores focus to the re-enabled delete button', async () => {
+  const authorId = '66666666-6666-6666-6666-666666666666';
+  const commentAuthorId = '77777777-7777-7777-7777-777777777777';
+  const commentId = 'cccccccc-1111-2222-3333-444444444444';
+  const clipWithComments = { ...clip, author: { id: authorId, displayName: 'Clip Owner' }, commentCount: 1 };
+  const h = viewer(undefined, () => clipWithComments, undefined, undefined, {
+    firstPage: { items: [clipWithComments], nextCursor: null },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => ({
+        items: [{
+          id: commentId,
+          author: { id: commentAuthorId, displayName: 'Commenter A' },
+          body: 'Nice clip',
+          mine: true,
+          createdAt: '2026-12-17T03:00:00Z',
+        }],
+        nextCursor: null,
+      })],
+      [`/comments/${commentId}`, () => Promise.reject(new Error('delete failed'))],
+    ]),
+  });
+  const listEl = h.control('comments-list');
+  listEl.children = [];
+  listEl.replaceChildren = (...nodes) => { listEl.children = nodes; };
+  listEl.append = (...nodes) => { listEl.children.push(...nodes); };
+  await flush();
+  await flush();
+  h.click('comments');
+  await flush();
+  await flush();
+  const findByClass = (root, cls) => {
+    if (!root) return null;
+    if (root.className === cls) return root;
+    for (const child of root.children || []) {
+      const found = findByClass(child, cls);
+      if (found) return found;
+    }
+    return null;
+  };
+  const delBtn = findByClass(listEl.children[0], 'shorts-comment-delete');
+  assert.ok(delBtn, 'own comment should expose delete button');
+  delBtn.focus();
+  assert.equal(h.activeElement(), delBtn);
+  delBtn.dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  assert.equal(delBtn.disabled, false, 'failed delete re-enables the trigger');
+  assert.equal(h.activeElement(), delBtn, 'failed delete restores focus to the delete button');
 });
 
 test('Shorts clears cached followStates and drops stale hydration on session disable/switch', async () => {
