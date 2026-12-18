@@ -44,6 +44,7 @@
   <link rel="stylesheet" href="/social/styles/groups.css">
   <link rel="stylesheet" href="/social/home.css">
   <link rel="modulepreload" href="/social/appearance.js">
+  <link rel="modulepreload" href="/social/preferences.js">
   <link rel="modulepreload" href="/social/personal-background.js">
   <link rel="modulepreload" href="/social/home.js">
   <link rel="modulepreload" href="/social/feed/activity.js">
@@ -202,6 +203,10 @@
           </summary>
           <div class="settings-panel" id="settings-panel" role="group" aria-labelledby="settings-heading">
             <p class="settings-panel-title" id="settings-heading" data-i18n="basicSettingsTitle">Cài đặt</p>
+            <button class="button button-secondary" id="prefs-open" type="button" aria-haspopup="dialog" aria-controls="prefs-dialog" hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>
+              <span id="prefs-label">Quyền riêng tư và thông báo</span>
+            </button>
             <div class="settings-row">
               <span class="settings-row-label" data-i18n="settingsLanguage">Ngôn ngữ</span>
               <div class="lang-switch-group">
@@ -830,7 +835,10 @@
               </header>
               <div class="chat-ask-body">
                 <p id="chat-ask-privacy"></p>
-                <button id="chat-ask-manage" type="button" aria-controls="chat-ask-settings" aria-expanded="false" hidden></button>
+                <div class="chat-ask-controls">
+                  <button id="chat-ask-manage" type="button" aria-controls="chat-ask-settings" aria-expanded="false" hidden></button>
+                  <button id="chat-ask-exclusion" type="button" aria-controls="chat-ask-settings" aria-expanded="false" hidden></button>
+                </div>
                 <section id="chat-ask-settings" aria-labelledby="chat-ask-heading" hidden>
                   <h4 id="chat-ask-heading" tabindex="-1"></h4>
                   <p id="chat-ask-detail" role="status" aria-live="polite"></p>
@@ -1012,6 +1020,36 @@
         <div class="friend-list" id="chat-friends-list"></div>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="prefs-dialog" aria-labelledby="prefs-title" aria-describedby="prefs-scope">
+    <header>
+      <h2 id="prefs-title" tabindex="-1" autofocus></h2>
+      <p id="prefs-scope"></p>
+    </header>
+    <div id="prefs-options" hidden>
+      <fieldset>
+        <legend id="prefs-privacy"></legend>
+        <label><span><strong id="prefs-presence"></strong><small id="prefs-online"></small></span>
+          <input type="checkbox" role="switch" id="prefs-showPresence" aria-labelledby="prefs-presence" aria-describedby="prefs-online"></label>
+        <label><span><strong id="prefs-seen"></strong><small id="prefs-receipts"></small></span>
+          <input type="checkbox" role="switch" id="prefs-showSeen" aria-labelledby="prefs-seen" aria-describedby="prefs-receipts"></label>
+      </fieldset>
+      <fieldset>
+        <legend id="prefs-push"></legend>
+        <label><span><strong id="prefs-social"></strong><small id="prefs-activity"></small></span>
+          <input type="checkbox" role="switch" id="prefs-socialNotifications" aria-labelledby="prefs-social" aria-describedby="prefs-activity"></label>
+        <label><span><strong id="prefs-streak"></strong><small id="prefs-reminders"></small></span>
+          <input type="checkbox" role="switch" id="prefs-streakReminders" aria-labelledby="prefs-streak" aria-describedby="prefs-reminders"></label>
+      </fieldset>
+    </div>
+    <footer>
+      <p id="prefs-status" role="status"></p>
+      <div>
+        <button class="button button-secondary" type="button" id="prefs-close"></button>
+        <button class="button button-primary" type="button" id="prefs-save" disabled></button>
+      </div>
+    </footer>
   </dialog>
 
   <dialog id="look-dialog" class="chat-wallpaper-dialog look-dialog" aria-labelledby="look-title" aria-describedby="look-scope">

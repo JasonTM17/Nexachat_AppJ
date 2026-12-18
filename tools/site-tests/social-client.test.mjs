@@ -654,6 +654,56 @@ test('requestFile replays once after a 401 refresh and throws SocialSessionError
   assert.equal(refreshCount, 2);
 });
 
+test('communication settings isolate valid booleans and confirm changes in the original session', async () => {
+  const values = { showPresence: true, showSeen: true, streakReminders: false, socialNotifications: false };
+  const writes = [];
+  const client = createSocialClient(async (url, init) => {
+    if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('acct', 'refresh'));
+    assert.equal(url, '/api/social/v1/account/settings');
+    assert.equal(init.headers.Authorization, 'Bearer acct');
+    if (init.method === 'PATCH') writes.push(JSON.parse(init.body));
+    return jsonResponse(200, { ...values, aiSummaryConsent: true, translateTargetLang: 'vi' });
+  });
+  await client.login('alice', 'fixture');
+  const prefs = await client.getCommunicationSettings();
+  assert.deepEqual(prefs.values, values);
+  for (const invalid of [{}, null, { aiSummaryConsent: false }, { showSeen: 0 }, { showSeen: true, extra: true }]) {
+    await assert.rejects(prefs.save(invalid), TypeError);
+  }
+  await assert.rejects(prefs.save({ showSeen: false }), /confirm/i);
+  values.showSeen = false;
+  assert.deepEqual(await prefs.save({ showSeen: false }), values);
+  values.showSeen = null;
+  await assert.rejects(client.getCommunicationSettings(), TypeError);
+  await client.login('bob', 'fixture');
+  await assert.rejects(prefs.save({ showPresence: false }), SocialSessionError);
+  assert.deepEqual(writes, [{ showSeen: false }, { showSeen: false }]);
+});
+
+test('AI exclusion is scoped to one chat and never changes account consent', async () => {
+  const verbs = [];
+  let id = 'thread';
+  const client = createSocialClient(async (url, init) => {
+    if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('acct', 'refresh'));
+    assert.equal(url, '/api/social/v1/chat/conversations/thread/ai-opt-out');
+    assert.equal(init.body, undefined);
+    verbs.push(init.method);
+    return jsonResponse(200, { conversationId: id, aiOptOut: init.method === 'PUT' });
+  });
+  await client.login('alice', 'fixture');
+  const chat = await client.getChatAiExclusion('thread');
+  assert.equal(chat.enabled, false);
+  await chat.save(true);
+  await chat.save(false);
+  await assert.rejects(chat.save('false'), TypeError);
+  id = 'wrong';
+  await assert.rejects(chat.save(false), /confirm/i);
+  await assert.rejects(client.getChatAiExclusion('thread'), TypeError);
+  await client.login('bob', 'fixture');
+  await assert.rejects(chat.save(true), SocialSessionError);
+  assert.deepEqual(verbs, ['GET', 'PUT', 'DELETE', 'DELETE', 'GET']);
+});
+
 test('AI privacy reads authenticated settings, updates only consent and refuses stale sessions', async () => {
   const calls = [];
   const client = createSocialClient(async (url, init) => {

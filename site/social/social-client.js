@@ -366,6 +366,54 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     };
   }
 
+  async function getCommunicationSettings({ signal } = {}) {
+    const ownerGeneration = generation;
+    const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders'];
+    function read(settings) {
+      assertFresh(ownerGeneration);
+      return Object.fromEntries(fields.map(key => {
+        if (typeof settings?.[key] !== 'boolean') throw new TypeError('Missing preference');
+        return [key, settings[key]];
+      }));
+    }
+    const path = '/account/settings';
+    return {
+      values: read(await request(path, { signal })),
+      async save(changes, { signal } = {}) {
+        assertFresh(ownerGeneration);
+        const entries = Object.entries(changes ?? {});
+        if (!entries.length || entries.some(([key, value]) => !fields.includes(key) || typeof value !== 'boolean')) {
+          throw new TypeError('Invalid preferences');
+        }
+        const saved = read(await request(path, { method: 'PATCH', body: Object.fromEntries(entries), signal }));
+        if (entries.some(([key, value]) => saved[key] !== value)) throw new Error('Preferences not confirmed');
+        return saved;
+      },
+    };
+  }
+
+  async function getChatAiExclusion(conversationId, { signal } = {}) {
+    const ownerGeneration = generation;
+    const path = `/chat/conversations/${safeSegment(conversationId, 'conversationId')}/ai-opt-out`;
+    const state = await request(path, { signal });
+    assertFresh(ownerGeneration);
+    if (state?.conversationId !== conversationId || typeof state.aiOptOut !== 'boolean') {
+      throw new TypeError('Missing chat preference');
+    }
+    return {
+      enabled: state.aiOptOut,
+      async save(enabled, { signal } = {}) {
+        assertFresh(ownerGeneration);
+        if (typeof enabled !== 'boolean') throw new TypeError('Expected a boolean');
+        const saved = await request(path, { method: enabled ? 'PUT' : 'DELETE', signal });
+        assertFresh(ownerGeneration);
+        if (saved?.conversationId !== conversationId || saved.aiOptOut !== enabled) {
+          throw new Error('Chat preference not confirmed');
+        }
+      },
+    };
+  }
+
   async function getMyProfile() {
     return request('/account/me', { method: 'GET' });
   }
@@ -981,6 +1029,8 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     signInWithGoogle,
     getMyProfile,
     getAiPrivacy,
+    getCommunicationSettings,
+    getChatAiExclusion,
     updateMyProfile,
     listActivity,
     getActivityUnreadCount,

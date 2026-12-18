@@ -1,3 +1,4 @@
+import { initPreferences } from './preferences.js';
 import { initAppearance } from './appearance.js';
 import { bindReactionTray, dismissReactions, reactionName } from './reaction-tray.js';
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
@@ -547,6 +548,7 @@ let shortVideos = null;
 let socialAuth = null;
 let socialAccount = null;
 let appearance = null;
+let preferences = null;
 let socialChat = null;
 let home = null;
 let els = {};
@@ -1142,6 +1144,7 @@ function applyLanguage() {
   socialAuth?.applyLanguage(lang);
   socialAccount?.applyLanguage(lang);
   appearance?.translate(lang);
+  preferences?.translate(lang);
   updateChatUnreadChrome(chatUnreadCount);
   applyVideoGate();
   for (const node of env.document.querySelectorAll('[data-i18n]')) {
@@ -1318,6 +1321,7 @@ function setSignedIn(user, options = {}) {
   account = user;
   applySurfaceState();
   appearance?.setViewer(user?.id ?? user?.userId);
+  preferences?.setSignedIn(true);
   socialAccount?.setSignedIn(user, options);
   socialChat?.setSignedIn(user);
   els.refreshButton.hidden = false;
@@ -1345,6 +1349,7 @@ function clearSocialState() {
   account = null;
   activeWorkspaceView = 'feed';
   pendingHashChat = null;
+  preferences?.setSignedIn(false);
   appearance?.setViewer(null);
   socialAccount?.clear();
   socialChat?.clear();
@@ -3469,6 +3474,7 @@ export function initSocialApp(overrides = {}) {
   chatUnreadCount = 0;
   pendingHashChat = null;
   initialRestoreAttempted = false;
+  preferences?.setSignedIn(false);
   // Invalidate callbacks before binding a fresh client to a new document.
   uiEpoch += 1;
   env.window?.clearInterval?.(activityTimer);
@@ -3567,6 +3573,7 @@ export function initSocialApp(overrides = {}) {
     onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
     getLoginStatusEl: () => els.loginStatus,
   });
+  preferences = initPreferences({ $, client, expireSession });
   appearance = initAppearance({
     $, document: env.document, client, expire: expireSession, updateProfile: patch => socialAccount.updatePhotos(patch),
     openProfile: (id, trigger) => void openAuthorProfile(id, account.displayName, trigger),

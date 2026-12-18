@@ -9,6 +9,9 @@ export function createAskBridge({
   const { messagesByConv, nextBeforeSeqByConv, hasOlderByConv } = history;
   return initChatAsk({
     doc, client, onError: handleChatError,
+    setExclusion(id, aiOptOut) {
+      state.conversations = state.conversations.map(item => item.id === id ? { ...item, aiOptOut } : item);
+    },
     currentChat() {
       if (!isThreadVisible()) return null;
       const conv = state.conversations.find((c) => c.id === state.activeConversationId);

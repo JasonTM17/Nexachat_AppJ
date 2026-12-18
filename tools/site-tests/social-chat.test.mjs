@@ -2961,6 +2961,47 @@ test('Ask cancels pending requests on every scope exit and suppresses stale repl
   }
 });
 
+test('Ask chat exclusion retries the same scope and ignores saves after a thread change', async (t) => {
+  const pending = deferred();
+  const writes = [];
+  const reads = [];
+  let count = 0;
+  const env = await askFixture(t, async () => { count++; }, {
+    getAiPrivacy: async () => { reads.push('account'); },
+    getChatAiExclusion: async id => {
+      reads.push(id);
+      if (reads.length === 1) throw new Error('private');
+      return { enabled: false, save: (enabled, { signal }) => {
+        writes.push({ enabled, signal });
+        return pending.promise;
+      } };
+    },
+  });
+  const { get, input, chat, dialog, trigger } = env;
+  input.value = 'Unsent';
+  get('chat-ask-exclusion').click();
+  await flush();
+  assert.equal(get('chat-ask-reload').hidden, false);
+  assert.doesNotMatch(get('chat-ask-detail').textContent, /private/);
+  get('chat-ask-reload').click();
+  await flush();
+  assert.deepEqual(reads, ['alice', 'alice']);
+  assert.equal(input.value, 'Unsent');
+  get('chat-ask-save').click();
+  get('chat-ask-save').click();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].enabled, true);
+  await chat.openConversation('bob');
+  assert.equal(writes[0].signal.aborted, true);
+  assert.equal(dialog.open, false);
+  trigger.click();
+  pending.resolve();
+  await flush();
+  assert.equal(count, 0);
+  assert.equal(input.value, '');
+  assert.doesNotMatch(get('chat-ask-privacy').textContent, /excluded/);
+});
+
 test('Ask checks consent only on refusal and keeps the question until explicit approval', async (t) => {
   const questions = [];
   const changes = [];

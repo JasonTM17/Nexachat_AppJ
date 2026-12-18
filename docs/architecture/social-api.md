@@ -11,6 +11,23 @@ production same-domain route is **not proven live until an authorized backend
 and Vercel deployment rolls it out**. Do not treat examples here as evidence
 that production is currently serving them.
 
+## Signed-in privacy controls
+
+Settings → Privacy and notifications reads `GET /api/social/v1/account/settings`.
+Only changed boolean fields from `showPresence`, `showSeen`, `socialNotifications`
+and `streakReminders` are sent to `PATCH` on that route. Mobile push preferences
+do not grant OS notification permission. The external AI control in Ask updates
+`aiSummaryConsent` separately.
+
+In an eligible chat, Ask → My messages in this chat reads
+`/api/social/v1/chat/conversations/{id}/ai-opt-out` with `GET`. Explicit
+exclusion uses `PUT` and clearing the exclusion uses `DELETE`. Each response
+must confirm the same conversation and the caller's `aiOptOut` state.
+This choice never submits a question or changes account consent.
+
+Run `python tools/site-tests/privacy_browser.py` with Playwright and Chrome
+for intercepted browser checks, including retry and draft preservation.
+
 ## Canonical and legacy path map
 
 The Spring `FeedController` exposes the same controller, service, security,
