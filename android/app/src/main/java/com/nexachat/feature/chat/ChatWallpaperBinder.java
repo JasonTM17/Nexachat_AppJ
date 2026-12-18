@@ -1,9 +1,11 @@
 package com.nexachat.feature.chat;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -104,6 +106,9 @@ final class ChatWallpaperBinder {
         applyScrim(binding, wp.getDim(), 0.08f);
     }
 
+    // Slider owns its drag, click and accessibility handling; this listener only observes
+    // the raw touch stream to arm the save gate before the DOWN snap, then returns false.
+    @SuppressLint("ClickableViewAccessibility")
     @NonNull
     static Observer<ChatViewModel.WallpaperState> bindSettings(
             @NonNull Fragment fragment,
@@ -186,6 +191,26 @@ final class ChatWallpaperBinder {
         }
 
         WallpaperDimSaveGate dimSaves = new WallpaperDimSaveGate();
+        // Outside a vertical scroller BaseSlider snaps on ACTION_DOWN and sends a fromUser
+        // change before onStartTrackingTouch. Arm the gate first (this listener returns
+        // false, so Slider.onTouchEvent still handles the gesture).
+        dimSlider.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dimSaves.beginTouch();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    // A normal stop already released the gate in the same event. If the
+                    // slider skipped onStopTrackingTouch (for example it became disabled
+                    // mid-gesture), clear the armed state on the next loop.
+                    view.post(() -> dimSaves.endTouch());
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
         dimSlider.addOnChangeListener((slider, value, fromUser) -> {
             if (dimSaves.changeFromUser(fromUser)) {
                 viewModel.setWallpaperDim(Math.round(value));
