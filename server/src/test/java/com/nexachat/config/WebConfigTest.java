@@ -100,5 +100,6 @@ class WebConfigTest {
                 .orElseThrow(() -> new AssertionError("message rate limit interceptor was not registered"));
         assertThat(mapped.matches(request("/api/v1/streaks/check-in"))).isTrue();
         assertThat(mapped.matches(request("/api/v1/conversations/room/disappearing"))).isTrue();
+        assertThat(mapped.matches(request("/api/v1/conversations/direct"))).isTrue();
     }
 }

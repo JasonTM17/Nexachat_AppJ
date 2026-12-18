@@ -213,7 +213,7 @@ Android client can consume the API but no dedicated screen is merged into
 | `nexachat.rate-limit.reminders.create-per-minute` | `30` | Reminder creation budget. |
 | `nexachat.rate-limit.scheduled.create-per-minute` | `30` | Scheduled-message creation budget. |
 | `nexachat.rate-limit.messages.edit-delete-per-minute` | `30` | Shared message edit/delete budget. |
-| `nexachat.rate-limit.messages.conversation-mutation-per-minute` | `10` | Per-user budget for conversation creation/rename, disappearing-timer toggles, the E2EE toggle and `PUT`/`DELETE …/ai-opt-out`. |
+| `nexachat.rate-limit.messages.conversation-mutation-per-minute` | `10` | Per-user budget for conversation creation (direct/group)/rename, disappearing-timer toggles, the E2EE toggle and `PUT`/`DELETE …/ai-opt-out`. |
 | `nexachat.rate-limit.messages.conversation-membership-per-minute` | `30` | Per-user budget for group membership mutations (add, remove, leave) and join-request approve/reject. |
 | `nexachat.rate-limit.group-call.join-per-minute` | `10` | Per-user budget for `POST …/group-call/join`. |
 | `nexachat.rate-limit.group-call.poll-per-minute` | `120` | Per-user budget for `POST …/group-call/poll` (the web client polls every 1–2 s). |
@@ -419,7 +419,13 @@ These keys are Spring properties; override them with the matching
 ### Idempotency and retries
 
 - `POST /conversations/direct` is idempotent by design: `201` on first create,
-  `200` with the same body afterwards.
+  `200` with the same body afterwards. It shares the per-user 10/min
+  conversation-mutation bucket with group creation and conversation rename, so
+  excess requests return `429 RATE_LIMITED` with `details.retryAfterSeconds`.
+- `POST /conversations/{conversationId}/wallpaper/photo` has a 10/min per-user
+  upload bucket (`429 RATE_LIMITED` with `details.retryAfterSeconds`); reading
+  the photo with `GET` stays unlimited. Replaced custom wallpaper objects are
+  deleted after commit, with `pending_storage_deletions` as the retry fallback.
 - `POST /conversations/{id}/messages` is idempotent per `clientMessageId`:
   retrying the same key returns and re-broadcasts the stored message instead of
   duplicating it; receivers deduplicate by message id.
@@ -823,7 +829,7 @@ uses the server-authorized message DELETE.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `POST /conversations/direct` | Bearer | `{phone}` **or** `{userId}` — exactly one (XOR); `phone` ≤32 chars | `201` created / `200` existing — same `ConversationResponse` either way (idempotent) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
+| `POST /conversations/direct` | Bearer | `{phone}` **or** `{userId}` — exactly one (XOR); `phone` ≤32 chars | `201` created / `200` existing — same `ConversationResponse` either way (idempotent) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (10/min per user, shared with conversation creation/rename) |
 | `GET /conversations` | Bearer | Optional `limit?` (1–200; defaults to 50 on the first page and 200 with a cursor), stable opaque `cursor?`, `archived?`, and caller-owned `labelId?`; repeat `limit`, `archived` and `labelId` on each cursor page. If `X-Next-Cursor` is returned, pass it as `cursor` for the next page; omitted parameters do not request an unbounded list | `200` `InboxEntry[]`, pinned conversations first, then `lastMessageSeq DESC` (no-message chats last), each with the caller's `labels: [uuid]`; a non-final page carries `X-Next-Cursor` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
 | `GET /conversations/{conversationId}/messages` | Bearer | Query `beforeSeq?`, `afterSeq?` (mutually exclusive), `limit?` (default 30, clamped to 1–100) | `200` `MessagePageResponse` — `beforeSeq` newest-first; `afterSeq` oldest-first | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `POST /conversations/{conversationId}/messages` | Bearer | `{clientMessageId, type, content?, replyToId?, attachmentIds?, mentions?, mentionAll?}` — content ≤10,000 characters; at most 10 attachment IDs and 20 mentions; E2EE sends add `encryption` and `e2eeEnvelopes` | `201` created / `200` dedup hit — `MessageResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `CONVERSATION_NOT_FOUND` 404 · `MESSAGE_NOT_FOUND` 404 · `FILE_NOT_FOUND` 404 · `E2EE_REQUIRED` 409 · `E2EE_NOT_ENABLED` 409 · `E2EE_MEDIA_UNSUPPORTED` 409 · `E2EE_PEER_NOT_READY` 409 · `E2EE_STALE_DEVICES` 409 |
@@ -840,7 +846,7 @@ uses the server-authorized message DELETE.
 | `PUT /conversations/{conversationId}/pin` | Bearer member | — | `204` empty (idempotent; pinned conversations sort first in the caller's inbox; ≤5 pinned conversations per user) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `CONVERSATION_PIN_LIMIT` 409 |
 | `DELETE /conversations/{conversationId}/pin` | Bearer member | — | `204` empty (idempotent no-op when not pinned) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `PUT /conversations/{conversationId}/wallpaper` | Bearer member | `{key, dim}` (`WallpaperRequest`) | `204` empty (shared 2-sided preset or dim update; broadcasts `WALLPAPER_UPDATED`) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `FORBIDDEN`/`BLOCKED` 403 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
-| `POST /conversations/{conversationId}/wallpaper/photo` | Bearer member | Multipart `file` still image + optional query `dim` (`0..100`) | `200` `WallpaperResponse` (`{wallpaperKey: "photo:...", wallpaperDim}`; broadcasts `WALLPAPER_UPDATED`) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
+| `POST /conversations/{conversationId}/wallpaper/photo` | Bearer member | Multipart `file` still image + optional query `dim` (`0..100`) | `200` `WallpaperResponse` (`{wallpaperKey: "photo:...", wallpaperDim}`; broadcasts `WALLPAPER_UPDATED`) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 (10/min per user) |
 | `GET /conversations/{conversationId}/wallpaper/photo` | Bearer member | Optional query `v` (version token) | `200` still image bytes (private cache when `v` matches) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `FILE_NOT_FOUND` 404 |
 | `DELETE /conversations/{conversationId}/wallpaper` | Bearer member | — | `204` empty (clears shared wallpaper and enqueues custom photo cleanup) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `PUT /conversations/{conversationId}/ai-opt-out` | Bearer member | — | `200` `{conversationId, aiOptOut: true}` (idempotent; sets the caller's own opt-out for this conversation) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `RATE_LIMITED` 429 (10/min per user) |

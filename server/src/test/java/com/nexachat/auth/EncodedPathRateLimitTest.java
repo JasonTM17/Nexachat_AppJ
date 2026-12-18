@@ -84,6 +84,18 @@ class EncodedPathRateLimitTest {
                 10);
     }
 
+    @Test
+    void directConversationRateLimitCannotBeBypassedByEncodingPathLetters() {
+        MessageRateLimitInterceptor interceptor = new MessageRateLimitInterceptor(
+                new RateLimitService(100, Duration.ofMinutes(10)), 1, 10, 1, 1, 60, 60, 30, 120, 10, 10, 30, 10);
+        authenticate();
+        consumeThenLimit(
+                () -> interceptor.preHandle(
+                        new MockHttpServletRequest("POST", "/api/v1/conversations/%64irect"),
+                        new MockHttpServletResponse(), new Object()),
+                10);
+    }
+
     private static void consumeThenLimit(BooleanSupplier call, int capacity) {
         for (int i = 0; i < capacity; i++) {
             assertThat(call.getAsBoolean()).isTrue();

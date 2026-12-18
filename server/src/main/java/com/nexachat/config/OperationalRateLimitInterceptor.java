@@ -18,14 +18,16 @@ import java.util.Map;
 
 /**
  * Per-user short-burst limits on write endpoints previously missing throttling:
- * self avatar (10/min), group avatar (10/min), presence focus (60/min), and
- * FCM device token register/unregister (20/min).
+ * self avatar (10/min), group avatar (10/min), conversation wallpaper photo
+ * upload (10/min), presence focus (60/min), and FCM device token
+ * register/unregister (20/min).
  */
 @Component
 public class OperationalRateLimitInterceptor implements HandlerInterceptor {
 
     static final long AVATAR_PER_MINUTE = 10;
     static final long GROUP_AVATAR_PER_MINUTE = 10;
+    static final long WALLPAPER_UPLOAD_PER_MINUTE = 10;
     static final long PRESENCE_PER_MINUTE = 60;
     static final long DEVICE_TOKEN_PER_MINUTE = 20;
     private static final Duration ONE_MINUTE = Duration.ofMinutes(1);
@@ -76,6 +78,9 @@ public class OperationalRateLimitInterceptor implements HandlerInterceptor {
             }
             if (uri.startsWith("/api/v1/conversations/") && uri.endsWith("/avatar")) {
                 return new Rule("avatar-group", GROUP_AVATAR_PER_MINUTE);
+            }
+            if (uri.startsWith("/api/v1/conversations/") && uri.endsWith("/wallpaper/photo")) {
+                return new Rule("wallpaper-conversation", WALLPAPER_UPLOAD_PER_MINUTE);
             }
             if ("/api/v1/presence/active-conversation".equals(uri)) {
                 return new Rule("presence-active", PRESENCE_PER_MINUTE);

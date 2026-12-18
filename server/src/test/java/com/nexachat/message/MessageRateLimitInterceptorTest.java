@@ -1,11 +1,15 @@
 package com.nexachat.message;
 
 import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.dto.ErrorResponse;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.common.error.GlobalExceptionHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -159,6 +163,41 @@ class MessageRateLimitInterceptorTest {
                 () -> preHandle("POST", "/api/v1/streaks/check-in"));
         assertThat(streakLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
         assertThat(streakLimited.getDetails()).containsEntry("retryAfterSeconds", 8L);
+    }
+
+    @Test
+    void directConversationCreationUsesTenPerMinuteConversationMutationBucket() {
+        RateLimitService realRateLimitService = new RateLimitService();
+        MessageRateLimitInterceptor target = new MessageRateLimitInterceptor(
+                realRateLimitService, 30, 10, 30, 60, 60, 60, 30, 120, 10, 10, 30, 10);
+        authenticate();
+        String directPath = "/api/v1/conversations/direct";
+
+        // First open and idempotent re-open of an existing chat both pass within budget.
+        for (int request = 0; request < 10; request++) {
+            assertThat(preHandle(target, "POST", directPath)).isTrue();
+        }
+        ApiException error = catchThrowableOfType(ApiException.class,
+                () -> preHandle(target, "POST", directPath));
+
+        assertThat(error.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(error.getHttpStatus()).isEqualTo(429);
+        assertThat(error.getDetails()).containsKey("retryAfterSeconds");
+        ResponseEntity<ErrorResponse> rendered = new GlobalExceptionHandler().handleApi(error);
+        assertThat(rendered.getStatusCode().value()).isEqualTo(429);
+        assertThat(rendered.getBody().error().code()).isEqualTo("RATE_LIMITED");
+        assertThat(rendered.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))
+                .isEqualTo(String.valueOf(error.getDetails().get("retryAfterSeconds")));
+
+        // Group creation shares the same conversation-mutation budget.
+        ApiException groupLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle(target, "POST", "/api/v1/conversations/group"));
+        assertThat(groupLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+
+        // Other methods stay unlimited and a second caller has an independent bucket.
+        assertThat(preHandle(target, "GET", directPath)).isTrue();
+        authenticate(UUID.randomUUID());
+        assertThat(preHandle(target, "POST", directPath)).isTrue();
     }
 
     @Test

@@ -1,22 +1,31 @@
 package com.nexachat.config;
 
 import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.dto.ErrorResponse;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.common.error.GlobalExceptionHandler;
 import com.nexachat.testutil.MutableTimeMeter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.handler.MappedInterceptor;
+import org.springframework.web.util.ServletRequestPathUtils;
 
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 class OperationalRateLimitInterceptorTest {
 
@@ -30,14 +39,78 @@ class OperationalRateLimitInterceptorTest {
     }
 
     @Test
-    void enforcesPerUserLimitsAcrossAvatarGroupAvatarPresenceAndDeviceTokens() {
+    void enforcesPerUserLimitsAcrossAvatarGroupAvatarWallpaperPresenceAndDeviceTokens() {
         authenticate(UUID.randomUUID());
 
         assertLimitEnforced("POST", "/api/v1/users/me/avatar", 10);
         assertLimitEnforced("POST", "/api/v1/conversations/" + UUID.randomUUID() + "/avatar", 10);
+        assertLimitEnforced("POST", "/api/v1/conversations/" + UUID.randomUUID() + "/wallpaper/photo", 10);
         assertLimitEnforced("POST", "/api/v1/presence/active-conversation", 60);
         assertLimitEnforced("POST", "/api/v1/users/device-token", 20);
         assertThat(OperationalRateLimitInterceptor.matchRule("DELETE", "/api/v1/devices/token")).isNotNull();
+    }
+
+    @Test
+    void wallpaperPhotoUploadRejectsOverLimitWithRetryAfterButNeverLimitsGet() {
+        authenticate(UUID.randomUUID());
+        String path = "/api/v1/conversations/" + UUID.randomUUID() + "/wallpaper/photo";
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        for (int i = 0; i < 10; i++) {
+            assertThat(interceptor.preHandle(
+                    new MockHttpServletRequest("POST", path), response, new Object())).isTrue();
+        }
+        ApiException limited = catchThrowableOfType(ApiException.class,
+                () -> interceptor.preHandle(
+                        new MockHttpServletRequest("POST", path), response, new Object()));
+
+        assertThat(limited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(limited.getHttpStatus()).isEqualTo(429);
+        assertThat(limited.getDetails()).containsKey("retryAfterSeconds");
+        ResponseEntity<ErrorResponse> rendered = new GlobalExceptionHandler().handleApi(limited);
+        assertThat(rendered.getStatusCode().value()).isEqualTo(429);
+        assertThat(rendered.getBody().error().code()).isEqualTo("RATE_LIMITED");
+        assertThat(rendered.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))
+                .isEqualTo(String.valueOf(limited.getDetails().get("retryAfterSeconds")));
+
+        for (int i = 0; i < 15; i++) {
+            assertThat(interceptor.preHandle(
+                    new MockHttpServletRequest("GET", path), response, new Object())).isTrue();
+        }
+        authenticate(UUID.randomUUID());
+        assertThat(interceptor.preHandle(
+                new MockHttpServletRequest("POST", path), response, new Object())).isTrue();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void operationalWebConfigRegistersWallpaperPhotoUploadRoute() {
+        InterceptorRegistry registry = new InterceptorRegistry();
+        new OperationalRateLimitWebConfig(interceptor).addInterceptors(registry);
+        List<Object> interceptors = (List<Object>) ReflectionTestUtils.invokeMethod(
+                registry, "getInterceptors");
+        MappedInterceptor mapped = interceptors.stream()
+                .filter(MappedInterceptor.class::isInstance)
+                .map(MappedInterceptor.class::cast)
+                .filter(m -> m.getInterceptor() == interceptor)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("operational interceptor was not registered"));
+
+        assertThat(mapped.matches(routeRequest(
+                "POST", "/api/v1/conversations/" + UUID.randomUUID() + "/wallpaper/photo"))).isTrue();
+        assertThat(mapped.matches(routeRequest(
+                "GET", "/api/v1/conversations/" + UUID.randomUUID() + "/wallpaper/photo"))).isTrue();
+        assertThat(mapped.matches(routeRequest("PUT", "/api/v1/users/me/wallpaper"))).isTrue();
+        assertThat(mapped.matches(routeRequest("GET", "/api/v1/users/me/avatar"))).isTrue();
+        assertThat(mapped.matches(routeRequest(
+                "PUT", "/api/v1/conversations/" + UUID.randomUUID() + "/wallpaper"))).isFalse();
+        assertThat(mapped.matches(routeRequest("POST", "/api/v1/conversations/direct"))).isFalse();
+    }
+
+    private static MockHttpServletRequest routeRequest(String method, String path) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        ServletRequestPathUtils.parseAndCache(request);
+        return request;
     }
 
     private void assertLimitEnforced(String method, String uri, int capacity) {

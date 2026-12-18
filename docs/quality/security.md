@@ -295,13 +295,16 @@ the implementing source file.
   120/10 s (shared with the STOMP ack budget) and conversation pin/unpin 30/min
   are registered on the message and conversation routes
   (`/api/v1/messages/**`, `/api/v1/conversations/**`)
-  (MessageRateLimitInterceptor.java). Conversation create/rename and
+  (MessageRateLimitInterceptor.java). Conversation create (group and direct)/rename and
   disappearing-timer and E2EE toggles share a 10/min per-user bucket, group
   membership mutations (add/remove/leave/promote) and join-request
   approve/reject use 30/min, and streak check-in
   (`POST /api/v1/streaks/check-in`, `/api/v1/streaks/**`) uses 10/min
-  (`nexachat.rate-limit.messages.*`, `WebConfig.java`). Keys and
-  defaults are in [`docs/architecture/api-contract.md`](../architecture/api-contract.md#operational-notes).
+  (`nexachat.rate-limit.messages.*`, `WebConfig.java`). Custom conversation
+  wallpaper uploads (`POST /api/v1/conversations/{id}/wallpaper/photo`) are
+  capped at 10/min per user like avatar and cover uploads, with reads unlimited
+  (OperationalRateLimitInterceptor.java). Keys and defaults
+  are in [`docs/architecture/api-contract.md`](../architecture/api-contract.md#operational-notes).
 - STOMP SEND is per-user as well, with independent buckets: 30 messages /
   10 s (`stomp:messages:<userId>`), 60 typing frames / 10 s
   (`stomp:typing:<userId>`), and 120 receipt acknowledgment frames / 10 s
