@@ -659,6 +659,43 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
+    void editingOwnReplyAfterRevocationDoesNotRevealParentOrNewActivity() throws Exception {
+        Actor author = newUser("Post owner");
+        Actor viewer = newUser("Reply owner");
+        jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id) VALUES (?, ?), (?, ?)",
+                author.id(), viewer.id(), viewer.id(), author.id());
+        String post = json(postAs(author, "/api/v1/feed/posts/restricted", Map.of(
+                "body", "For friends", "clientPostId", UUID.randomUUID(), "audience", "FRIENDS"))
+                .andExpect(status().isCreated())).get("id").asText();
+        String comments = "/api/v1/feed/posts/" + post + "/comments";
+        String parent = json(postAs(author, comments, Map.of("body", "Parent",
+                "clientCommentId", UUID.randomUUID())).andExpect(status().isCreated())).get("id").asText();
+        String reply = json(postAs(viewer, comments, Map.of("body", "My reply",
+                "parentCommentId", parent, "clientCommentId", UUID.randomUUID()))
+                .andExpect(status().isCreated())).get("id").asText();
+        String path = "/api/v1/feed/comments/" + reply;
+        patchAs(viewer, path, Map.of("body", "Still visible"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.parentCommentId").value(parent))
+                .andExpect(jsonPath("$.parentAuthorName").isNotEmpty());
+
+        jdbcTemplate.update("DELETE FROM contacts WHERE owner_id = ? AND contact_user_id = ?",
+                author.id(), viewer.id());
+        getAs(viewer, comments).andExpect(status().isNotFound());
+        putAs(author, path + "/reactions/\uD83D\uDC4D")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reactions").isNotEmpty());
+        for (String prefix : List.of("/api/social/v1", "/api/v1/feed")) {
+            patchAs(viewer, prefix + "/comments/" + reply, Map.of("body", "My revision"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.mine").value(true))
+                    .andExpect(jsonPath("$.body").value("My revision"))
+                    .andExpect(jsonPath("$.postId").doesNotExist())
+                    .andExpect(jsonPath("$.parentCommentId").doesNotExist())
+                    .andExpect(jsonPath("$.parentAuthorName").doesNotExist())
+                    .andExpect(jsonPath("$.reactions").isEmpty());
+        }
+        deleteAs(viewer, path).andExpect(status().isNoContent());
+    }
+
+    @Test
     void ownersCanRetractOwnCommentAndReactionsAfterLosingFriendsAudience() throws Exception {
         Actor author = newUser("Audience post owner");
         Actor viewer = newUser("Audience commenter");
@@ -1782,6 +1819,9 @@ class FeedFlowIT extends FeatureItSupport {
         postAs(author, "/api/v1/users/" + other.id() + "/block", null)
                 .andExpect(status().isNoContent());
         patchAs(other, "/api/v1/feed/comments/" + commentId, Map.of("body", "after block"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("COMMENT_NOT_FOUND"));
+        deleteAs(other, "/api/v1/feed/comments/" + commentId)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("COMMENT_NOT_FOUND"));
         patchAs(other, "/api/v1/feed/posts/" + postId, Map.of("body", "after block"))

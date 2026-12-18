@@ -419,7 +419,6 @@ class FeedServiceTest {
                 .thenReturn(Optional.of(commentRow(commentId, postId, editorId, "old", null)))
                 .thenReturn(Optional.of(commentRow(commentId, postId, editorId, "edited", NOW)));
         when(store.updateCommentBody(commentId, editorId, "edited", NOW)).thenReturn(1);
-        when(store.commentReactions(List.of(commentId), editorId)).thenReturn(Map.of());
 
         CommentResponse updated = service.editComment(editorId, commentId,
                 new EditCommentRequest("  edited  "));
@@ -427,6 +426,11 @@ class FeedServiceTest {
         assertThat(updated.body()).isEqualTo("edited");
         assertThat(updated.editedAt()).isEqualTo(NOW);
         assertThat(updated.mine()).isTrue();
+        assertThat(updated.postId()).isNull();
+        assertThat(updated.parentCommentId()).isNull();
+        assertThat(updated.parentAuthorName()).isNull();
+        assertThat(updated.reactions()).isEmpty();
+        verify(store, never()).commentReactions(any(), any());
         verify(store).updateCommentBody(commentId, editorId, "edited", NOW);
         verify(rateLimits).consume(eq("feed:edit:minute:" + editorId),
                 eq((long) FeedService.EDITS_PER_MINUTE), any(), anyString());

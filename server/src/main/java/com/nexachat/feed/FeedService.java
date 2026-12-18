@@ -468,12 +468,18 @@ public class FeedService {
         if (store.updateCommentBody(commentId, editorId, body, now) == 0) {
             throw ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND, "Comment not found");
         }
-        FeedStore.CommentRow updated = store.findVisibleComment(editorId, commentId)
-                .or(() -> store.findOwnLiveComment(editorId, commentId))
+        Optional<FeedStore.CommentRow> visible = store.findVisibleComment(editorId, commentId);
+        FeedStore.CommentRow updated = visible.or(() -> store.findOwnLiveComment(editorId, commentId))
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND,
                         "Comment not found"));
         log.info("Feed comment {} edited by its author", commentId);
-        return toResponse(updated, editorId);
+        if (visible.isPresent()) {
+            return toResponse(updated, editorId);
+        }
+        // Editing one's own reply does not grant access to the thread or its reactions.
+        return new CommentResponse(updated.id(), null,
+                new AuthorResponse(updated.authorId(), updated.authorName(), updated.avatarUrl()),
+                updated.body(), updated.createdAt(), updated.editedAt(), true, null, null, List.of());
     }
 
     /** Soft-deletes the caller's own live comment, even after the post leaves their audience. */

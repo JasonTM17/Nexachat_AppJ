@@ -144,7 +144,7 @@ class FeedStore {
                        OR (b.blocker_id = c.author_id AND b.blocked_id = :viewer))
             """;
 
-    private static final String PARENT_POST_VISIBLE = """
+    private static final String LIVE_PARENT_POST = """
               AND EXISTS (
                     SELECT 1 FROM public_posts p
                     JOIN users pu ON pu.id = p.author_id
@@ -155,7 +155,16 @@ class FeedStore {
                             SELECT 1 FROM user_blocks b
                             WHERE (b.blocker_id = :viewer AND b.blocked_id = p.author_id)
                                OR (b.blocker_id = p.author_id AND b.blocked_id = :viewer))
-            """ + AUDIENCE_VISIBLE + SHORT_VIDEO_VISIBLE + ")\n";
+            """;
+
+    private static final String PARENT_POST_VISIBLE =
+            LIVE_PARENT_POST + AUDIENCE_VISIBLE + SHORT_VIDEO_VISIBLE + ")\n";
+
+    // Former friends may manage only their own comment. Keep block, moderation,
+    // author state and paused-video checks on both lookup and mutation.
+    private static final String PARENT_POST_FOR_OWN_COMMENT = LIVE_PARENT_POST + """
+                      AND (p.author_id = :viewer OR p.audience IN ('EVERYONE', 'FRIENDS'))
+            """ + SHORT_VIDEO_VISIBLE + ")\n";
 
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
@@ -455,10 +464,10 @@ class FeedStore {
                 single(commentMapper())));
     }
 
-    /** The caller's own live comment, regardless of the parent post's current visibility. */
+    /** Own comment on a live, unblocked post, including after loss of mutual contact. */
     Optional<CommentRow> findOwnLiveComment(UUID authorId, UUID commentId) {
         return Optional.ofNullable(named.query(
-                COMMENT_COLUMNS + COMMENT_VISIBLE + """
+                COMMENT_COLUMNS + COMMENT_VISIBLE + PARENT_POST_FOR_OWN_COMMENT + """
                           AND c.id = :commentId AND c.author_id = :authorId
                         """,
                 new MapSqlParameterSource("viewer", authorId)
@@ -538,10 +547,11 @@ class FeedStore {
                         UPDATE public_comments c SET body = :body, edited_at = :editedAt
                         WHERE c.id = :commentId AND c.author_id = :authorId
                           AND c.deleted_at IS NULL AND c.hidden_at IS NULL
-                        """,
+                        """ + PARENT_POST_FOR_OWN_COMMENT,
                 new MapSqlParameterSource("body", body)
                         .addValue("editedAt", timestamp(editedAt))
                         .addValue("commentId", commentId)
+                        .addValue("viewer", authorId)
                         .addValue("authorId", authorId));
     }
 
@@ -550,9 +560,10 @@ class FeedStore {
                         UPDATE public_comments c SET deleted_at = :now
                         WHERE c.id = :commentId AND c.author_id = :authorId
                           AND c.deleted_at IS NULL AND c.hidden_at IS NULL
-                        """,
+                        """ + PARENT_POST_FOR_OWN_COMMENT,
                 new MapSqlParameterSource("now", timestamp(now))
                         .addValue("commentId", commentId)
+                        .addValue("viewer", authorId)
                         .addValue("authorId", authorId));
     }
 
