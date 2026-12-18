@@ -37,9 +37,20 @@ def exercise(browser, width, output):
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()
     trigger.click()
+    expect(page.locator("#chat-wallpaper-btn .wallpaper-icon")).to_be_visible()
     page.locator("#chat-wallpaper-btn").click()
     expect(dialog).to_be_hidden()
     expect(page.locator("#chat-wallpaper-dialog")).to_be_visible()
+    expect(page.locator("#chat-wallpaper-dialog .wallpaper-icon")).to_be_visible()
+    expect(page.locator("#chat-wallpaper-preview span")).to_have_count(2)
+    assert page.locator("#chat-wallpaper-dialog").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert page.locator("#chat-wallpaper-swatches").evaluate("""el => {
+        const rows = Array.from(el.children, button => button.offsetTop);
+        return rows.length === 9 && new Set(rows).size === 3 &&
+            rows.every(y => rows.filter(top => top === y).length === 3);
+    }""")
+    if output:
+        page.locator("#chat-wallpaper-dialog").screenshot(path=output / f"wallpaper-{width}.png")
     page.locator('#chat-wallpaper-swatches [data-preset="ocean"]').click()
     expect(page.locator("#chat-wallpaper-preview")).to_have_attribute("data-preset", "ocean")
     expect(page.locator("#chat-wallpaper-apply")).to_be_enabled()

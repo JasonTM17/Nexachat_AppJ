@@ -121,6 +121,11 @@
   <script type="module" src="/social/social-app.js"></script>
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" class="wallpaper-symbol">
+    <symbol id="icon-wallpaper" viewBox="0 0 24 24">
+      <path d="M6 3.5h12a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3ZM3 16l4-4 4 4 5-6 5 5M10 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/>
+    </symbol>
+  </svg>
   <div class="personal-wallpaper" id="personal-wallpaper" aria-hidden="true" hidden><img alt="" hidden></div>
   <a class="skip-link" href="#main" data-i18n="skip">Bỏ qua đến nội dung</a>
 
@@ -255,7 +260,10 @@
                 </label>
               </div>
             </fieldset>
-            <button class="button button-secondary appearance-link" id="background-open" type="button" aria-haspopup="dialog" data-look="background" hidden>Hình nền Social</button>
+            <button class="button button-secondary appearance-link" id="background-open" type="button" aria-haspopup="dialog" aria-controls="look-dialog" hidden>
+              <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+              <span data-look="background">Hình nền Social</span>
+            </button>
             <section class="settings-android" aria-labelledby="companion-title">
               <h2 id="companion-title" data-account-i18n="companionTitle">NexaChat Android</h2>
               <div class="companion-actions">
@@ -791,7 +799,7 @@
                   <span class="chat-setting-label" data-i18n="chatArchiveBtn">Lưu trữ</span>
                 </button>
                 <button id="chat-wallpaper-btn" class="chat-setting-row" type="button" aria-haspopup="dialog" aria-controls="chat-wallpaper-dialog" aria-label="Hình nền chat" title="Hình nền chat" hidden>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2ZM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5Z"/></svg>
+                  <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
                   <span class="chat-setting-label" data-i18n="chatWallpaperBtn">Hình nền chat</span>
                 </button>
                 <button class="chat-setting-row" type="button" id="chat-remove">
@@ -838,7 +846,10 @@
             <dialog class="chat-wallpaper-dialog" id="chat-wallpaper-dialog" aria-labelledby="chat-wallpaper-title" aria-describedby="chat-wallpaper-subtitle">
               <header class="chat-wallpaper-head">
                 <div>
-                  <h3 id="chat-wallpaper-title">Hình nền cuộc trò chuyện</h3>
+                  <h3 class="wallpaper-heading">
+                    <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+                    <span id="chat-wallpaper-title">Hình nền cuộc trò chuyện</span>
+                  </h3>
                   <p id="chat-wallpaper-subtitle" class="subtle">Đồng bộ với mọi thành viên trong cuộc trò chuyện.</p>
                 </div>
                 <button id="chat-wallpaper-close" class="button button-secondary" type="button" aria-label="Đóng">
@@ -846,7 +857,12 @@
                 </button>
               </header>
               <div class="chat-wallpaper-body">
-                <div class="look-preview shared-preview" id="chat-wallpaper-preview" aria-hidden="true"><img id="chat-wallpaper-preview-photo" alt="" hidden><div id="chat-wallpaper-preview-dim" class="chat-wallpaper-scrim"></div></div>
+                <div class="look-preview shared-preview" id="chat-wallpaper-preview" aria-hidden="true">
+                  <img id="chat-wallpaper-preview-photo" alt="" hidden>
+                  <div id="chat-wallpaper-preview-dim" class="chat-wallpaper-scrim"></div>
+                  <span data-i18n="wallpaperSampleIn">Cà phê nhé?</span>
+                  <span data-i18n="wallpaperSampleOut">Hẹn 9 giờ!</span>
+                </div>
                 <div class="chat-wallpaper-swatches" id="chat-wallpaper-swatches"></div>
                 <label class="chat-wallpaper-dim-row" for="chat-wallpaper-dim">
                   <span id="chat-wallpaper-dim-label">Độ tối nền</span>
@@ -989,7 +1005,13 @@
 
   <dialog id="look-dialog" class="chat-wallpaper-dialog look-dialog" aria-labelledby="look-title" aria-describedby="look-scope">
     <div class="look-body">
-      <header><h2 id="look-title"></h2><button id="look-close" type="button" class="button button-secondary" data-look="cancel">Hủy</button></header>
+      <header>
+        <h2 class="wallpaper-heading">
+          <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+          <span id="look-title"></span>
+        </h2>
+        <button id="look-close" type="button" class="button button-secondary" data-look="cancel">Hủy</button>
+      </header>
       <p id="look-scope" class="muted"></p>
       <div id="look-preview" class="author-profile-cover look-preview"><img alt="" hidden></div>
       <label id="look-adjust" hidden><span data-look="position">Vị trí ảnh</span><input type="range" id="look-position" min="0" max="100" value="50"></label>
@@ -1035,7 +1057,10 @@
         </div>
         <div class="look-tools account-look">
           <button class="button button-secondary" type="button" aria-haspopup="dialog" id="avatar-open" data-look="avatar">Đổi ảnh đại diện</button>
-          <button class="button button-secondary" type="button" aria-haspopup="dialog" id="account-background" data-look="background">Hình nền Social</button>
+          <button class="button button-secondary" type="button" aria-haspopup="dialog" id="account-background" aria-controls="look-dialog">
+            <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+            <span data-look="background">Hình nền Social</span>
+          </button>
           <button class="button button-secondary" type="button" aria-haspopup="dialog" id="public-preview" data-look="profile">Xem hồ sơ</button>
         </div>
         <h3 class="account-section-title" data-account-i18n="profileSection">Hồ sơ công khai</h3>

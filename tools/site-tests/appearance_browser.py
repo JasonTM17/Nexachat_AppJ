@@ -74,6 +74,12 @@ def check(browser, width, lang, theme, scale):
     page.on("pageerror", lambda error: errors.append(error.name))
     loc = page.locator
 
+    def wallpaper_icon(selector):
+        icon = loc(selector + " .wallpaper-icon")
+        expect(icon).to_be_visible()
+        expect(icon).to_have_attribute("aria-hidden", "true")
+        assert icon.evaluate("el => el.getBBox().width >= 16 && el.getBoundingClientRect().width >= 18")
+
     def audit(selector, name):
         view = loc(selector)
         if out := os.getenv("HOME_QA_DIR"):
@@ -111,7 +117,10 @@ def check(browser, width, lang, theme, scale):
     expect(loc("#identities-retry")).to_be_visible()
     expect(loc("#account-google-row")).to_be_hidden()
     loc("#account-profile-bio").fill("Giữ bản nháp")
+    wallpaper_icon("#account-background")
+    expect(loc("#account-background")).to_have_accessible_name("Hình nền Social" if lang == "vi" else "Social wallpaper")
     loc("#account-background").click()
+    wallpaper_icon("#look-dialog header")
     loc('#look-presets [data-preset="mint"]').click()
     audit("#look-dialog", "wallpaper")
     loc("#look-close").click()
@@ -122,6 +131,7 @@ def check(browser, width, lang, theme, scale):
     expect(loc("#personal-wallpaper")).to_have_attribute("data-preset", "ocean")
     assert not fixture.writes
     loc("#cover-open").click()
+    expect(loc("#look-dialog header .wallpaper-icon")).to_be_hidden()
     loc("#look-file").set_input_files({"name": "bad.png", "mimeType": "image/png", "buffer": b"bad"})
     expect(loc("#look-status")).not_to_be_empty()
     expect(loc("#look-save")).to_be_disabled()
@@ -167,6 +177,7 @@ def check(browser, width, lang, theme, scale):
     login(page, "owner")
     expect(loc("#personal-wallpaper")).to_have_attribute("data-preset", "ocean")
     loc("#settings-trigger").click()
+    wallpaper_icon("#background-open")
     loc("#background-open").click()
     loc("#look-reset").click()
     loc("#look-save").click()

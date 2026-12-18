@@ -233,6 +233,28 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   fill: none;
 }
 
+/* Keep the graphic separate from the text replaced on language changes. */
+.wallpaper-symbol { position: absolute; pointer-events: none; }
+.wallpaper-heading, .button[aria-controls="look-dialog"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.button[aria-controls="look-dialog"] { justify-content: center; min-height: 44px; }
+.wallpaper-heading .wallpaper-icon, .button .wallpaper-icon {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wallpaper-heading .wallpaper-icon { color: var(--primary); }
+.look-dialog:not([data-kind="background"]) .wallpaper-icon { display: none; }
 .chat-wallpaper-body {
   display: grid;
   gap: 14px;
@@ -241,12 +263,12 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 
 .chat-wallpaper-swatches {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
 .chat-wallpaper-swatch {
-  width: 48px;
+  width: 100%;
   height: 48px;
   border-radius: 12px;
   border: 2px solid var(--hairline);
@@ -698,8 +720,7 @@ body:has(.personal-wallpaper:not([hidden])) :is(.home-nav, .home-online) {
 .look-body .muted { font-size: .875rem; }
 .look-body input[type=range] { width: 100%; margin: 0; accent-color: var(--primary); }
 .look-body .chat-wallpaper-swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.look-body .chat-wallpaper-swatch { width: 100%; }
-.look-body [aria-pressed=true]::after {
+.chat-wallpaper-swatch[aria-pressed=true]::after {
   content: "✓";
   display: grid;
   place-items: center;
@@ -723,10 +744,32 @@ body:has(.personal-wallpaper:not([hidden])) :is(.home-nav, .home-online) {
 }
 
 .shared-preview {
-  position: relative;
-  overflow: hidden;
-  aspect-ratio: 3;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding: 12px;
+  min-height: 104px;
+  aspect-ratio: auto;
+  border: 1px solid var(--hairline);
   border-radius: 14px;
   background: var(--canvas);
+}
+.shared-preview img { position: absolute; inset: 0; }
+.shared-preview span {
+  position: relative;
+  justify-self: start;
+  padding: 6px 12px;
+  border-radius: 16px 16px 16px 5px;
+  background: var(--surface-container);
+  color: var(--ink);
+  font-size: .84rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.shared-preview span:last-child {
+  justify-self: end;
+  border-radius: 16px 16px 5px;
+  background: var(--cta-bg);
+  color: var(--cta-text);
 }
 #chat-wallpaper-apply { margin: 0; }
