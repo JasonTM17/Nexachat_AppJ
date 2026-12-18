@@ -343,7 +343,6 @@ export function initShortVideos({
       : hasNext ? words.swipeNext : words.swipePrevious;
     muteButton.setAttribute('data-muted', userMuted ? 'true' : 'false');
     muteButton.setAttribute('aria-label', userMuted ? words.unmuteAction : words.muteAction);
-    muteButton.setAttribute('aria-pressed', String(!userMuted));
     setButtonLabel(muteButton, userMuted ? words.unmuteAction : words.muteAction);
     muteButton.disabled = !visibleClip || Boolean(pending);
     const counts = visibleReactions.filter(r => r?.count > 0);

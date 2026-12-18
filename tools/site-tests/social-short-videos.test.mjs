@@ -867,6 +867,29 @@ test('custom Reels controls toggle mute, pause/play on stage tap, scrub progress
   assert.equal(h.control('details').getAttribute('data-expanded'), 'false');
 });
 
+test('W-5: Shorts mute toggle exposes its action label without a contradictory aria-pressed state', async () => {
+  const h = viewer(undefined, () => clip, undefined, undefined, {
+    firstPage: { items: [clip], nextCursor: null },
+  });
+  await flush();
+  const mute = h.control('mute');
+  assert.equal(mute.getAttribute('data-muted'), 'true');
+  assert.equal(mute.getAttribute('aria-label'), 'Unmute audio');
+  assert.equal(mute.getAttribute('aria-pressed'), null, 'muted toggle must not announce pressed/unmute together');
+  mute.dispatchEvent(new Event('click'));
+  assert.equal(mute.getAttribute('data-muted'), 'false');
+  assert.equal(mute.getAttribute('aria-label'), 'Mute audio');
+  assert.equal(mute.getAttribute('aria-pressed'), null);
+  h.module.setLanguage('vi');
+  assert.equal(mute.getAttribute('aria-label'), 'Tắt tiếng');
+  assert.equal(mute.getAttribute('aria-pressed'), null);
+  h.module.setLanguage('en');
+  mute.dispatchEvent(new Event('click'));
+  assert.equal(mute.getAttribute('data-muted'), 'true');
+  assert.equal(mute.getAttribute('aria-label'), 'Unmute audio');
+  assert.equal(mute.getAttribute('aria-pressed'), null);
+});
+
 test('Shorts keeps comments drawer closed and unloaded until user opens comments', async () => {
   const clipWithCount = { ...clip, commentCount: 3 };
   let commentFetchCount = 0;
