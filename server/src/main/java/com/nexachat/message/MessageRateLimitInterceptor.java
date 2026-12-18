@@ -58,6 +58,8 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             Pattern.compile("^/api/v1/conversations/[^/]+/join-requests/[^/]+/(?:approve|reject)$");
     private static final Pattern CONVERSATION_E2EE =
             Pattern.compile("^/api/v1/conversations/[^/]+/e2ee$");
+    private static final Pattern CONVERSATION_AI_OPT_OUT =
+            Pattern.compile("^/api/v1/conversations/[^/]+/ai-opt-out$");
     private static final Pattern STREAK_CHECK_IN =
             Pattern.compile("^/api/v1/streaks/check-in$");
     private static final String SEARCH_PATH = "/messages/search";
@@ -175,6 +177,14 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
                         || ("POST".equals(method) && CONVERSATION_JOIN_REVIEW.matcher(path).matches()))) {
             bucket = "conversation-membership|";
             capacity = conversationMembershipPerMinute;
+            refillPeriod = Duration.ofMinutes(1);
+        } else if (("PUT".equals(method) || "DELETE".equals(method))
+                && CONVERSATION_AI_OPT_OUT.matcher(path).matches()) {
+            // Opting out purges conversation-wide derived caches. Keep repeated
+            // writes from turning idempotent privacy controls into a free purge
+            // loop; reads remain unlimited so the state can always be checked.
+            bucket = "conversation-ai-opt-out|";
+            capacity = conversationMutationPerMinute;
             refillPeriod = Duration.ofMinutes(1);
         } else if ("POST".equals(method) && STREAK_CHECK_IN.matcher(path).matches()) {
             bucket = "streak-check-in|";

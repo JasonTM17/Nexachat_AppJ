@@ -195,6 +195,26 @@ class MessageRateLimitInterceptorTest {
     }
 
     @Test
+    void aiOptOutWritesUseDedicatedBucketButReadsStayUnlimited() {
+        authenticate();
+        RateLimitService.Consumption allowed = new RateLimitService.Consumption(true, 0);
+        when(rateLimitService.tryConsume(
+                "conversation-ai-opt-out|user:" + userId, 10, Duration.ofMinutes(1)))
+                .thenReturn(allowed, allowed, new RateLimitService.Consumption(false, 5));
+
+        assertThat(preHandle("PUT", "/api/v1/conversations/room/ai-opt-out")).isTrue();
+        assertThat(preHandle("DELETE", "/api/v1/conversations/room/ai-opt-out")).isTrue();
+        ApiException limited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("PUT", "/api/v1/conversations/room/ai-opt-out"));
+        assertThat(limited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(limited.getDetails()).containsEntry("retryAfterSeconds", 5L);
+
+        assertThat(preHandle("GET", "/api/v1/conversations/room/ai-opt-out")).isTrue();
+        verify(rateLimitService, org.mockito.Mockito.times(3)).tryConsume(
+                "conversation-ai-opt-out|user:" + userId, 10, Duration.ofMinutes(1));
+    }
+
+    @Test
     void notesMutationsAndAttachmentUploadsUseDedicatedUserBuckets() {
         authenticate();
         when(rateLimitService.tryConsume("notes-write|user:" + userId, 30, Duration.ofMinutes(1)))
