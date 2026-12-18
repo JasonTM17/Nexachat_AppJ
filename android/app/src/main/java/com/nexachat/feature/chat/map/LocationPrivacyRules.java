@@ -27,9 +27,14 @@ public final class LocationPrivacyRules {
     /**
      * Opening the E2EE picker must not auto-center on the device's real position;
      * that would fetch street-zoom tiles for the user's GPS fix from OpenStreetMap
-     * before they chose anything.
+     * before they chose anything. A recreated picker keeps its saved map center.
      */
     public static boolean shouldAutoCenterOnOpen(boolean endToEndEncrypted) {
-        return !endToEndEncrypted;
+        return shouldAutoCenterOnOpen(endToEndEncrypted, false);
+    }
+
+    public static boolean shouldAutoCenterOnOpen(
+            boolean endToEndEncrypted, boolean restoredState) {
+        return !endToEndEncrypted && !restoredState;
     }
 }

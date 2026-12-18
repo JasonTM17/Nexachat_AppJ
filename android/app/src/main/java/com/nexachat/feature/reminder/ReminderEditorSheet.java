@@ -75,8 +75,10 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         viewModel = new ViewModelProvider(requireParentFragment()).get(ReminderViewModel.class);
-        viewModel.clearEditorState();
-        viewModel.openEditor();
+        if (savedInstanceState == null) {
+            viewModel.clearEditorState();
+            viewModel.openEditor();
+        }
         readArguments();
         String title = argumentsTitle();
         if (savedInstanceState != null) {
@@ -120,7 +122,8 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
 
     @Override
     public void onDismiss(@NonNull android.content.DialogInterface dialog) {
-        if (viewModel != null) {
+        android.app.Activity activity = getActivity();
+        if (viewModel != null && (activity == null || !activity.isChangingConfigurations())) {
             viewModel.clearEditorState();
         }
         super.onDismiss(dialog);

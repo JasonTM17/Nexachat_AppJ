@@ -53,10 +53,12 @@ public final class MediaPickerSheetFragment extends NexaBottomSheetFragment {
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
         SheetAttachmentPickerBinding sheet = binding;
         if (sheet == null) {
             return;
         }
+        applySheetInsets(view);
         sheet.pickVisualRow.setOnClickListener(v -> {
             try {
                 visualPicker.launch(new PickVisualMediaRequest.Builder()

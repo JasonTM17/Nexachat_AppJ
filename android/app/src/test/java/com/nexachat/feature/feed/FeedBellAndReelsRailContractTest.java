@@ -24,6 +24,18 @@ public final class FeedBellAndReelsRailContractTest {
     }
 
     @Test
+    public void feedBellAndWallpaperVectorsUseOnSurfaceTintInLightTheme() throws Exception {
+        for (String name : new String[]{"ic_notifications.xml", "ic_image.xml"}) {
+            String xml = read("src/main/res/drawable/" + name);
+            assertTrue(name + " must specify android:tint=\"?attr/colorOnSurface\"",
+                    xml.contains("android:tint=\"?attr/colorOnSurface\""));
+        }
+        String menu = read("src/main/res/menu/menu_public_feed.xml");
+        assertTrue("the feed wallpaper action must keep using the shared image vector",
+                menu.contains("android:icon=\"@drawable/ic_image\""));
+    }
+
+    @Test
     public void reelsOverlayStacksEngagementRailAboveShareActions() throws Exception {
         String source = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
         int at = source.indexOf("private void arrangeOverlayActions()");

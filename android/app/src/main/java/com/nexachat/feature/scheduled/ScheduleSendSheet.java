@@ -82,7 +82,9 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
         super.onViewCreated(view, savedInstanceState);
         viewModel = new ViewModelProvider(requireParentFragment())
                 .get(ScheduledMessagesViewModel.class);
-        viewModel.openScheduler();
+        if (savedInstanceState == null) {
+            viewModel.openScheduler();
+        }
         Bundle args = getArguments() == null ? Bundle.EMPTY : getArguments();
         draftBody = args.getString(ARG_BODY, "");
         editId = args.getString(ARG_EDIT_ID, null);

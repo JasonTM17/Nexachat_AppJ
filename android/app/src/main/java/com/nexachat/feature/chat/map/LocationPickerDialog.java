@@ -44,6 +44,15 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
     public static final String TAG = "location_picker";
 
     private static final String ARG_E2EE = "e2ee";
+    private static final String STATE_CHOSEN_PLACE = "picker.chosenPlace";
+    private static final String STATE_RESOLVED_ADDRESS = "picker.resolvedAddress";
+    private static final String STATE_ADDRESS_FALLBACK = "picker.addressFallback";
+    private static final String STATE_GEOCODER_AVAILABLE = "picker.geocoderAvailable";
+    private static final String STATE_CENTERED_ON_USER = "picker.centeredOnUser";
+    private static final String STATE_HAS_MAP_CENTER = "picker.hasMapCenter";
+    private static final String STATE_MAP_LAT = "picker.mapLat";
+    private static final String STATE_MAP_LON = "picker.mapLon";
+    private static final String STATE_MAP_ZOOM = "picker.mapZoom";
     private static final int WORLD_ZOOM = 2;
     private static final int STREET_ZOOM = 16;
     private static final int SEARCH_LIMIT = 5;
@@ -64,6 +73,7 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
     private boolean endToEndEncrypted;
     private boolean geocoderAvailable = true;
     private boolean centeredOnUser;
+    private boolean restoringMapCenter;
     private DialogLocationPickerBinding binding;
 
     @NonNull
@@ -116,13 +126,35 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
             binding.pickerMap.setMultiTouchControls(false);
             binding.pickerMap.setClickable(false);
         }
-        binding.pickerAddress.setText(R.string.picker_center_hint);
+        boolean restored = savedInstanceState != null;
+        if (restored) {
+            chosenPlaceLabel = savedInstanceState.getString(STATE_CHOSEN_PLACE);
+            resolvedAddress = savedInstanceState.getString(STATE_RESOLVED_ADDRESS);
+            geocoderAvailable = savedInstanceState.getBoolean(STATE_GEOCODER_AVAILABLE, true);
+            centeredOnUser = savedInstanceState.getBoolean(STATE_CENTERED_ON_USER, false);
+            if (savedInstanceState.getBoolean(STATE_HAS_MAP_CENTER, false)) {
+                double lat = savedInstanceState.getDouble(STATE_MAP_LAT);
+                double lon = savedInstanceState.getDouble(STATE_MAP_LON);
+                double zoom = savedInstanceState.getDouble(STATE_MAP_ZOOM, WORLD_ZOOM);
+                if (LocationPickerRules.isPlaceable(lat, lon)) {
+                    restoringMapCenter = true;
+                    binding.pickerMap.getController().setZoom(zoom);
+                    binding.pickerMap.getController().setCenter(new GeoPoint(lat, lon));
+                    // Replaying the saved center must not clear the chosen place or geocode again.
+                    binding.pickerMap.post(() -> restoringMapCenter = false);
+                }
+            }
+        }
         if (endToEndEncrypted) {
             // Never reveal that a position is being looked up in an encrypted chat.
             binding.pickerSearchLayout.setVisibility(View.GONE);
             binding.pickerSearchButton.setVisibility(View.GONE);
             binding.pickerCurrentButton.setVisibility(View.GONE);
             geocoderAvailable = false;
+        } else if (restored && !geocoderAvailable) {
+            // The proxy geocoder answered 404 before rotation; keep search hidden.
+            binding.pickerSearchLayout.setVisibility(View.GONE);
+            binding.pickerSearchButton.setVisibility(View.GONE);
         }
         binding.pickerSearchButton.setOnClickListener(ignored -> submitSearch());
         binding.pickerSearchInput.setOnEditorActionListener((field, actionId, keyEvent) -> {
@@ -135,8 +167,56 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         binding.pickerCurrentButton.setOnClickListener(ignored -> centerOnUser(true));
         binding.pickerCancel.setOnClickListener(ignored -> dismiss());
         binding.pickerShare.setOnClickListener(ignored -> sharePicked());
-        if (LocationPrivacyRules.shouldAutoCenterOnOpen(endToEndEncrypted)) {
+        if (restored) {
+            renderRestoredAddress(savedInstanceState.getString(STATE_ADDRESS_FALLBACK));
+        } else {
+            binding.pickerAddress.setText(R.string.picker_center_hint);
+        }
+        if (LocationPrivacyRules.shouldAutoCenterOnOpen(endToEndEncrypted, restored)) {
             centerOnUser(false);
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString(STATE_CHOSEN_PLACE, chosenPlaceLabel);
+        outState.putString(STATE_RESOLVED_ADDRESS, resolvedAddress);
+        outState.putBoolean(STATE_GEOCODER_AVAILABLE, geocoderAvailable);
+        outState.putBoolean(STATE_CENTERED_ON_USER, centeredOnUser);
+        if (binding == null) {
+            return;
+        }
+        CharSequence displayed = binding.pickerAddress.getText();
+        String addressText = displayed == null ? null : displayed.toString();
+        if (addressText != null && addressText.equals(
+                binding.getRoot().getContext().getString(R.string.picker_address_resolving))) {
+            // A lookup in flight cannot resume after recreation; fall back to the hint.
+            addressText = null;
+        }
+        outState.putString(STATE_ADDRESS_FALLBACK, addressText);
+        IGeoPoint center = binding.pickerMap.getMapCenter();
+        if (center != null && LocationPickerRules.isPlaceable(
+                center.getLatitude(), center.getLongitude())) {
+            outState.putBoolean(STATE_HAS_MAP_CENTER, true);
+            outState.putDouble(STATE_MAP_LAT, center.getLatitude());
+            outState.putDouble(STATE_MAP_LON, center.getLongitude());
+            outState.putDouble(STATE_MAP_ZOOM, binding.pickerMap.getZoomLevelDouble());
+        }
+    }
+
+    private void renderRestoredAddress(@Nullable String fallbackText) {
+        if (binding == null) {
+            return;
+        }
+        if (resolvedAddress != null && !resolvedAddress.isBlank()) {
+            binding.pickerAddress.setText(resolvedAddress);
+        } else if (chosenPlaceLabel != null && !chosenPlaceLabel.isBlank()) {
+            binding.pickerAddress.setText(chosenPlaceLabel);
+        } else if (fallbackText != null) {
+            binding.pickerAddress.setText(fallbackText);
+        } else {
+            binding.pickerAddress.setText(R.string.picker_center_hint);
         }
     }
 
@@ -169,6 +249,9 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
     }
 
     private void onMapMoved() {
+        if (restoringMapCenter) {
+            return;
+        }
         // A hand-moved map is no longer the place that was searched or resolved.
         chosenPlaceLabel = null;
         resolvedAddress = null;

@@ -137,6 +137,17 @@ public final class ChatActionSheetLayoutContractTest {
     }
 
     @Test
+    public void ownMessageActionSheetDropsReportWhilePeerKeepsIt() throws Exception {
+        String source = readSource("feature/chat/MessageActionSheetFragment.java");
+        int guard = source.indexOf("if (ChatBubbleRules.shouldOfferReport(message))");
+        int entry = source.indexOf("MessageActionKind.REPORT");
+        assertTrue("report entry must be guarded by the pure own-message rule",
+                guard >= 0 && entry > guard);
+        assertEquals("report must be added by exactly one guarded entry",
+                1, source.split("MessageActionKind\\.REPORT", -1).length - 1);
+    }
+
+    @Test
     public void deleteActionKeepsErrorTintedTileAndLabel() throws Exception {
         String source = readSource("feature/chat/MessageActionSheetFragment.java");
         int start = source.indexOf("case DELETE ->");
@@ -186,6 +197,8 @@ public final class ChatActionSheetLayoutContractTest {
         String source = readSource("feature/chat/AttachmentPickerSheet.java");
         assertTrue("attachment picker must use the shared bottom-sheet scaffold",
                 source.contains("extends NexaBottomSheetFragment"));
+        assertTrue("attachment picker must lift its rows above the navigation bar",
+                source.contains("applySheetInsets(view)"));
         assertTrue("attachment picker must inflate the designed sheet",
                 source.contains("SheetAttachmentPickerBinding.inflate"));
         assertTrue("attachment rows must be clickable targets",

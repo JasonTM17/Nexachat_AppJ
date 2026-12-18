@@ -61,6 +61,7 @@ public final class AttachmentPickerSheet extends NexaBottomSheetFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        applySheetInsets(view);
         Bundle args = getArguments();
         boolean mediaAllowed = args == null || args.getBoolean(ARG_MEDIA_ALLOWED, true);
         int mediaVisibility = mediaAllowed ? View.VISIBLE : View.GONE;

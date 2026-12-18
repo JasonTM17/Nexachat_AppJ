@@ -32,12 +32,14 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
     private static final String STATE_MULTIPLE = "poll.multiple";
     private static final String STATE_ANONYMOUS = "poll.anonymous";
     private static final String STATE_EXPIRES = "poll.expires";
+    private static final String STATE_LOCAL_ERROR = "poll.localError";
     private static final String EXPIRY_PICKER_TAG = "poll_expiry";
 
     private SheetCreatePollBinding binding;
     private PollViewModel viewModel;
     private final List<OptionRow> optionRows = new ArrayList<>();
     @Nullable private Instant closesAt;
+    @Nullable private PollValidation localValidationError;
     private boolean dismissed;
 
     @Nullable
@@ -54,8 +56,8 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         viewModel = new ViewModelProvider(requireParentFragment()).get(PollViewModel.class);
-        viewModel.clearCreateState();
         if (savedInstanceState == null) {
+            viewModel.clearCreateState();
             addOptionRow();
             addOptionRow();
         } else {
@@ -79,6 +81,9 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (localValidationError != null) {
+            outState.putString(STATE_LOCAL_ERROR, localValidationError.name());
+        }
         if (binding == null) {
             return;
         }
@@ -104,13 +109,26 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
 
     @Override
     public void onDismiss(@NonNull android.content.DialogInterface dialog) {
-        if (viewModel != null) {
+        android.app.Activity activity = getActivity();
+        if (viewModel != null && (activity == null || !activity.isChangingConfigurations())) {
             viewModel.clearCreateState();
         }
         super.onDismiss(dialog);
     }
 
     private void restoreForm(@NonNull Bundle state) {
+        String savedLocalError = state.getString(STATE_LOCAL_ERROR);
+        localValidationError = null;
+        if (savedLocalError != null) {
+            try {
+                PollValidation parsed = PollValidation.valueOf(savedLocalError);
+                if (parsed != PollValidation.OK) {
+                    localValidationError = parsed;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Unknown saved validation value: fall back to no local error.
+            }
+        }
         ArrayList<String> options = state.getStringArrayList(STATE_OPTIONS);
         if (options == null || options.isEmpty()) {
             addOptionRow();
@@ -219,11 +237,14 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
         }
         binding.pollCreateSubmit.setEnabled(!state.isCreating());
         PollRepository.Failure createError = state.getCreateError();
-        if (createError == null) {
-            binding.pollCreateError.setVisibility(View.GONE);
-        } else {
+        if (createError != null) {
             binding.pollCreateError.setText(PollText.createError(createError));
             binding.pollCreateError.setVisibility(View.VISIBLE);
+        } else if (localValidationError != null) {
+            binding.pollCreateError.setText(PollText.validation(localValidationError));
+            binding.pollCreateError.setVisibility(View.VISIBLE);
+        } else {
+            binding.pollCreateError.setVisibility(View.GONE);
         }
         if (state.getCreatedPollId() != null && !dismissed) {
             dismissed = true;
@@ -250,6 +271,7 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
                 closesAt);
         PollValidation validation = draft.validate(Instant.now());
         if (validation != PollValidation.OK) {
+            localValidationError = validation;
             binding.pollCreateError.setText(PollText.validation(validation));
             binding.pollCreateError.setVisibility(View.VISIBLE);
             if (validation == PollValidation.QUESTION_REQUIRED
@@ -258,6 +280,7 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
             }
             return;
         }
+        localValidationError = null;
         binding.pollCreateError.setVisibility(View.GONE);
         viewModel.createPoll(draft);
     }

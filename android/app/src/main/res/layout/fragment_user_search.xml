@@ -55,9 +55,11 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
+                android:ellipsize="end"
                 android:hint="@string/inbox_search_hint"
                 android:imeOptions="actionSearch|flagNoExtractUi"
                 android:inputType="text"
+                android:maxLines="1"
                 android:minHeight="@dimen/min_touch_target"
                 android:textColor="?attr/colorOnSurface"
                 android:textColorHint="?attr/colorOnSurfaceVariant" />

@@ -244,6 +244,29 @@ public final class ChatBubbleRulesTest {
     }
 
     @Test
+    public void reportOfferedOnlyForLivePeerMessages() {
+        ChatMessage own = testMessage("own");
+        assertTrue(own.getMine());
+        assertFalse(ChatBubbleRules.shouldOfferReport(own));
+
+        ChatMessage peer = new ChatMessage("peer", "c1", 1L, "u2", "Peer", "TEXT", "hi",
+                null, null, null, 100L, null, DeliveryStatus.SENT, false,
+                Collections.emptyList(), Collections.emptyList(), null, null);
+        assertTrue(ChatBubbleRules.shouldOfferReport(peer));
+
+        ChatMessage deletedPeer = new ChatMessage("del", "c1", 1L, "u2", "Peer", "TEXT", "hi",
+                null, null, null, 100L, null, DeliveryStatus.SENT, false,
+                Collections.emptyList(), Collections.emptyList(), null, 200L);
+        assertFalse(ChatBubbleRules.shouldOfferReport(deletedPeer));
+
+        ChatMessage failedPeer = new ChatMessage("fail", "c1", 1L, "u2", "Peer", "TEXT", "hi",
+                null, null, null, 100L, null, DeliveryStatus.FAILED, false,
+                Collections.emptyList(), Collections.emptyList(), null, null);
+        assertFalse(ChatBubbleRules.shouldOfferReport(failedPeer));
+        assertFalse(ChatBubbleRules.shouldOfferReport(null));
+    }
+
+    @Test
     public void actionMessageResolvesFromRetainedStateWhileRenderedListIsEmpty() {
         // Recreation restores the child sheet before the host view lifecycle
         // republishes its mirror: the rendered list is still the initial

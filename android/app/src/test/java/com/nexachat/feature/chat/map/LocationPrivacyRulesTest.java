@@ -23,4 +23,12 @@ public final class LocationPrivacyRulesTest {
         assertFalse(LocationPrivacyRules.shouldLoadNetworkTiles(true, false));
         assertFalse(LocationPrivacyRules.shouldLoadNetworkTiles(true, true));
     }
+
+    @Test
+    public void restoredPickerNeverAutoCentersAgain() {
+        assertFalse(LocationPrivacyRules.shouldAutoCenterOnOpen(false, true));
+        assertFalse(LocationPrivacyRules.shouldAutoCenterOnOpen(true, true));
+        assertTrue(LocationPrivacyRules.shouldAutoCenterOnOpen(false, false));
+        assertFalse(LocationPrivacyRules.shouldAutoCenterOnOpen(true, false));
+    }
 }

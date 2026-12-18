@@ -34,9 +34,31 @@ public final class InviteManageFragment extends Fragment {
     private InviteManageViewModel viewModel;
     private InviteRequestAdapter requestAdapter;
     private String conversationId;
-    private int expiryDays = 7;
+    private static final int DEFAULT_EXPIRY_DAYS = 7;
+    private static final String STATE_EXPIRY_DAYS = "invite.expiryDays";
+    private static final String STATE_MAX_USES = "invite.maxUses";
+    private static final String STATE_APPROVAL_DRAFT = "invite.approvalDraft";
+    private int expiryDays = DEFAULT_EXPIRY_DAYS;
     private int maxUses;
     private boolean approvalDraft;
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            expiryDays = savedInstanceState.getInt(STATE_EXPIRY_DAYS, DEFAULT_EXPIRY_DAYS);
+            maxUses = savedInstanceState.getInt(STATE_MAX_USES, 0);
+            approvalDraft = savedInstanceState.getBoolean(STATE_APPROVAL_DRAFT, false);
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_EXPIRY_DAYS, expiryDays);
+        outState.putInt(STATE_MAX_USES, maxUses);
+        outState.putBoolean(STATE_APPROVAL_DRAFT, approvalDraft);
+    }
 
     @Nullable @Override
     public View onCreateView(

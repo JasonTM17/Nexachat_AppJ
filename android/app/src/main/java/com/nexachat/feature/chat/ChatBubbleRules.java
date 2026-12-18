@@ -31,6 +31,18 @@ public final class ChatBubbleRules {
                 || status == DeliveryStatus.READ;
     }
 
+    /**
+     * Only live peer messages can be reported; own messages are managed through
+     * edit, recall or delete instead.
+     */
+    public static boolean shouldOfferReport(@Nullable ChatMessage message) {
+        return message != null
+                && !message.getMine()
+                && isMessageReplyable(message.getStatus())
+                && !message.isDeleted()
+                && !message.isDecryptFailed();
+    }
+
     public static boolean isRetryAffordanceVisible(DeliveryStatus status) {
         return status == DeliveryStatus.FAILED;
     }

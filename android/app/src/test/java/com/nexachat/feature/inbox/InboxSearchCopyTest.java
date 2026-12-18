@@ -13,8 +13,12 @@ public final class InboxSearchCopyTest {
 
     @Test
     public void inboxSearchHintNamesEveryScopeInBothLocales() throws Exception {
-        assertEquals("Find people, groups or messages", stringValue("values/strings.xml", "inbox_search_hint"));
-        assertEquals("Tìm người, nhóm hoặc tin nhắn", stringValue("values-vi/strings.xml", "inbox_search_hint"));
+        assertEquals("Search people or messages", stringValue("values/strings.xml", "inbox_search_hint"));
+        assertEquals("Tìm người hoặc tin nhắn", stringValue("values-vi/strings.xml", "inbox_search_hint"));
+        assertEquals("Search in a chat", stringValue("values/strings_inbox_actions.xml", "inbox_search_messages_in"));
+        assertEquals("Tìm tin nhắn trong chat", stringValue("values-vi/strings_inbox_actions.xml", "inbox_search_messages_in"));
+        assertEquals("Comment", stringValue("values/strings_feed.xml", "feed_comment_count_zero"));
+        assertEquals("Bình luận", stringValue("values-vi/strings_feed.xml", "feed_comment_count_zero"));
     }
 
     @Test

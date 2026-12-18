@@ -148,6 +148,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
             dismissAllowingStateLoss();
             return;
         }
+        applySheetInsets(view);
         bindSheet(args, message, callbacks);
     }
 
@@ -220,7 +221,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                     getString(starred ? R.string.action_unstar_desc : R.string.action_star_desc),
                     () -> callbacks.star(message), MessageActionKind.STAR));
         }
-        if (sent) {
+        if (ChatBubbleRules.shouldOfferReport(message)) {
             entries.add(new MessageActionEntry(getString(R.string.action_report),
                     getString(R.string.action_report_desc),
                     () -> callbacks.report(message), MessageActionKind.REPORT));
