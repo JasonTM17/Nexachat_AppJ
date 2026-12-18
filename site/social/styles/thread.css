@@ -445,6 +445,12 @@
   object-fit: contain;
 }
 
+/* On touch screens the native playback controls can consume a hold at
+   the centre of a short video. Keep the gesture area above that strip. */
+@media (any-pointer: coarse) {
+  .chat-msg-video { min-height: 184px; }
+}
+
 .chat-msg-media-grid .chat-msg-image {
   width: 100%;
   aspect-ratio: 1 / 1;
