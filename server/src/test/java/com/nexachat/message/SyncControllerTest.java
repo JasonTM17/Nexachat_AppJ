@@ -101,7 +101,7 @@ class SyncControllerTest {
 
         when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
                 .thenReturn(List.of(row1));
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(105L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(105L);
 
         SyncRequest request = new SyncRequest(
                 List.of(new SyncRequest.ConversationWatermark(conversationId, 100L)),
@@ -199,7 +199,7 @@ class SyncControllerTest {
                 .containsExactly(reactedMessageId);
         verify(messageRepository, never()).findSyncChangesBetween(
                 eq(userId), eq(conversationId), anyLong(), anyLong(), any(Pageable.class));
-        verify(messageRepository, never()).findMaxSeqByConversationId(conversationId);
+        verify(messageRepository, never()).findMaxSeqByConversationId(eq(conversationId), any());
         InOrder reactionReads = inOrder(reactionEventRepository);
         reactionReads.verify(reactionEventRepository).lockConversationEvents(conversationId);
         reactionReads.verify(reactionEventRepository).findSyncEventIdsSince(
@@ -285,7 +285,7 @@ class SyncControllerTest {
                 .thenReturn(List.of(new ReactionEventIdRow(1L, reactionMsgId)));
         when(reactionRepository.findRowsByMessageIdIn(any()))
                 .thenReturn(List.of(new ReactionRow(reactionMsgId, userId, "❤️")));
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 
         SyncRequest request = new SyncRequest(
                 List.of(new SyncRequest.ConversationWatermark(conversationId, 100L)),
@@ -393,7 +393,7 @@ class SyncControllerTest {
         stubMembership();
         when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
                 .thenReturn(List.of());
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenAnswer(invocation -> {
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenAnswer(invocation -> {
             clock.set(start.plusSeconds(5));
             return 100L;
         });
@@ -442,7 +442,7 @@ class SyncControllerTest {
         when(reactionRepository.findRowsByMessageIdIn(any()))
                 .thenReturn(List.of(new ReactionRow(first, userId, "👍"),
                         new ReactionRow(second, userId, "❤️")));
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 
         SyncRequest request = new SyncRequest(
                 List.of(new SyncRequest.ConversationWatermark(conversationId, 100L)), 50, since);
@@ -479,7 +479,7 @@ class SyncControllerTest {
         stubMembership();
         when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
                 .thenReturn(List.of());
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 
         SyncRequest request = new SyncRequest(
                 List.of(new SyncRequest.ConversationWatermark(conversationId, 100L)), 50, since);
@@ -503,7 +503,7 @@ class SyncControllerTest {
                 .thenReturn(List.of(new ReactionEventIdRow(43L, reactionMsgId)));
         when(reactionRepository.findRowsByMessageIdIn(any()))
                 .thenReturn(List.of(new ReactionRow(reactionMsgId, userId, "👍")));
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 
         SyncRequest request = new SyncRequest(
                 List.of(new SyncRequest.ConversationWatermark(conversationId, 100L, 42L)), 50, since);

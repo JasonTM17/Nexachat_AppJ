@@ -115,7 +115,7 @@ class SyncBatchQueryTest {
         MessageRow rowB = new MessageRow(UUID.randomUUID(), convB, 20L, userId, "Bob",
                 Message.Type.TEXT, "v1 B", UUID.randomUUID(), null, Instant.now(), null, null);
 
-        when(messageRepository.findMaxSeqByConversationIds(any())).thenReturn(List.of(
+        when(messageRepository.findMaxSeqByConversationIds(any(), eq(userId))).thenReturn(List.of(
                 new ConversationMaxSeq(convA, 10L),
                 new ConversationMaxSeq(convB, 20L)
         ));
@@ -141,8 +141,8 @@ class SyncBatchQueryTest {
         assertThat(response.deltas().get(1).maxSeq()).isEqualTo(20L);
         assertThat(response.deltas().get(1).newMessages()).extracting(m -> m.content()).containsExactly("v1 B");
 
-        verify(messageRepository, times(1)).findMaxSeqByConversationIds(any());
-        verify(messageRepository, never()).findMaxSeqByConversationId(any());
+        verify(messageRepository, times(1)).findMaxSeqByConversationIds(any(), eq(userId));
+        verify(messageRepository, never()).findMaxSeqByConversationId(any(), any());
         verify(attachmentRepository, times(1)).findByMessage_IdIn(any());
     }
 }

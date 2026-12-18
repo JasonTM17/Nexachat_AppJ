@@ -304,7 +304,7 @@ public class BackendM1Iteration2RegressionTest {
                 watermarks.add(new SyncRequest.ConversationWatermark(cId, (long) i));
                 lenient().when(messageRepository.findSyncRowsAfter(eq(userId), eq(cId), eq((long) i), any(Pageable.class)))
                         .thenReturn(List.of());
-                lenient().when(messageRepository.findMaxSeqByConversationId(cId)).thenReturn((long) i);
+                lenient().when(messageRepository.findMaxSeqByConversationId(eq(cId), any())).thenReturn((long) i);
             }
 
             SyncRequest request = new SyncRequest(watermarks, 50, null);
@@ -337,7 +337,7 @@ public class BackendM1Iteration2RegressionTest {
             when(messageRepository.findSyncEditedRowsPage(eq(userId), eq(cId), eq(10L), eq(since), eq(50)))
                     .thenReturn(manyEdited.stream().map(row -> projection(row)).toList());
             when(messageRepository.findSyncDeletedChangesPage(eq(userId), eq(cId), eq(10L), eq(since), eq(50))).thenReturn(deletedChanges);
-            when(messageRepository.findMaxSeqByConversationId(cId)).thenReturn(10L);
+            when(messageRepository.findMaxSeqByConversationId(eq(cId), any())).thenReturn(10L);
 
             SyncRequest request = new SyncRequest(List.of(new SyncRequest.ConversationWatermark(cId, 10L)), 50, since);
             SyncResponse response = messageService.syncDelta(userId, request);
@@ -410,7 +410,7 @@ public class BackendM1Iteration2RegressionTest {
                     List.of(new MemberFlagsRow(conversationId, false, null, false, false, null)));
             when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(lastSeq), any(Pageable.class)))
                     .thenReturn(List.of());
-            when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(lastSeq);
+            when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(lastSeq);
             when(messageRepository.findSyncEditedRowsPage(eq(userId), eq(conversationId), eq(lastSeq), any(), eq(50)))
                     .thenAnswer(invocation -> {
                         Instant since = invocation.getArgument(3);

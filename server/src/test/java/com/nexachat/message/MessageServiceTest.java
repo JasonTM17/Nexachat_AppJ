@@ -503,11 +503,12 @@ class MessageServiceTest {
         when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
         when(memberRepository.findReadWatermark(conversationId, senderId)).thenReturn(88L);
 
         messageService.markRead(senderId, conversationId, new ReadRequest(88L));
 
+        verify(messageRepository).findMaxSeqByConversationId(conversationId, senderId);
         verify(memberRepository).advanceReadWatermark(conversationId, senderId, 88L);
         ArgumentCaptor<MessageReadEvent> event = ArgumentCaptor.forClass(MessageReadEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
@@ -520,7 +521,7 @@ class MessageServiceTest {
         when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
         when(memberRepository.findReadWatermark(conversationId, senderId)).thenReturn(50L);
 
         messageService.markRead(senderId, conversationId, new ReadRequest(40L));
@@ -536,7 +537,7 @@ class MessageServiceTest {
         when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> messageService.markRead(senderId, conversationId, new ReadRequest(101L)));

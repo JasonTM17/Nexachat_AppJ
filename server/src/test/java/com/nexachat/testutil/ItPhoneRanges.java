@@ -56,6 +56,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.message.MessageRateLimitFlowIT", "+84853"),
             Map.entry("com.nexachat.message.MessageRecallBoundaryIT", "+84854"),
             Map.entry("com.nexachat.message.SyncDeltaMessageGapIT", "+84855"),
+            Map.entry("com.nexachat.message.SuppressedMessagePrivacyIT", "+84778"),
             Map.entry("com.nexachat.conversation.UnreadCountConcurrencyIT", "+84856"),
             Map.entry("com.nexachat.presence.PresenceFlowIT", "+84857"),
             Map.entry("com.nexachat.auth.AuthRateLimitIT", "+84858"),

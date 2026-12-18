@@ -59,7 +59,7 @@ class SyncControllerRateLimitTest {
                 List.of(new MemberFlagsRow(convA, false, null, false, false, null)));
         when(messageRepo.findSyncRowsAfter(eq(userId), eq(convA), eq(5L), any(Pageable.class)))
                 .thenReturn(List.of());
-        when(messageRepo.findMaxSeqByConversationId(convA)).thenReturn(10L);
+        when(messageRepo.findMaxSeqByConversationId(eq(convA), any())).thenReturn(10L);
 
         // Two duplicate entries for convA deduplicate to one query using the highest lastSeq (9L).
         SyncRequest dupReq = new SyncRequest(

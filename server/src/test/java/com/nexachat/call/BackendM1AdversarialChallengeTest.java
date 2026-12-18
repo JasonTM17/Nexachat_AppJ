@@ -88,7 +88,7 @@ public class BackendM1AdversarialChallengeTest {
         void testDeliveryAckOutOfOrderMonotonicity() {
             when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-            when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(50L);
+            when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
             AtomicLong persistedWatermark = new AtomicLong(0L);
             doAnswer(inv -> {
@@ -121,7 +121,7 @@ public class BackendM1AdversarialChallengeTest {
         void testDuplicateDeliveryAcksAreIdempotent() {
             when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-            when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+            when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
             when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(42L);
 
             // Send duplicate ack 42 twice
@@ -152,7 +152,7 @@ public class BackendM1AdversarialChallengeTest {
         void testDeliveryAckExceedingMaxSeqRejected() {
             when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-            when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(30L);
+            when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(30L);
 
             assertThatThrownBy(() -> wsController.chatDeliveryAck(
                     new DeliveryRequest(conversationId, 31L), principal))
@@ -172,7 +172,7 @@ public class BackendM1AdversarialChallengeTest {
         void testEmptyConversationDeliveryAckBoundary() {
             when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-            when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(0L); // Empty conversation
+            when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(0L); // Empty conversation
             when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(0L);
 
             // Ack seq 0 succeeds
@@ -191,7 +191,7 @@ public class BackendM1AdversarialChallengeTest {
         void testReadAckMonotonicityAndValidation() {
             when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-            when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(50L);
+            when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
             // Ack seq > 50 rejected
             assertThatThrownBy(() -> wsController.chatReadAck(
@@ -295,7 +295,7 @@ public class BackendM1AdversarialChallengeTest {
                 watermarks.add(new SyncRequest.ConversationWatermark(cId, (long) i));
                 lenient().when(messageRepository.findSyncRowsAfter(eq(userId), eq(cId), eq((long) i), any(Pageable.class)))
                         .thenReturn(List.of());
-                lenient().when(messageRepository.findMaxSeqByConversationId(cId)).thenReturn((long) i);
+                lenient().when(messageRepository.findMaxSeqByConversationId(eq(cId), any())).thenReturn((long) i);
             }
 
             SyncRequest request = new SyncRequest(watermarks, 50, null);
@@ -314,7 +314,7 @@ public class BackendM1AdversarialChallengeTest {
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(memberConv, false, null, false, false, null)));
             when(messageRepository.findSyncRowsAfter(eq(userId), eq(memberConv), anyLong(), any(Pageable.class))).thenReturn(List.of());
-            when(messageRepository.findMaxSeqByConversationId(memberConv)).thenReturn(10L);
+            when(messageRepository.findMaxSeqByConversationId(eq(memberConv), any())).thenReturn(10L);
 
             SyncRequest request = new SyncRequest(
                     List.of(
@@ -347,7 +347,7 @@ public class BackendM1AdversarialChallengeTest {
 
             when(messageRepository.findSyncRowsAfter(eq(userId), eq(convId), eq(100L), any(Pageable.class)))
                     .thenReturn(List.of(deletedRow));
-            when(messageRepository.findMaxSeqByConversationId(convId)).thenReturn(101L);
+            when(messageRepository.findMaxSeqByConversationId(eq(convId), any())).thenReturn(101L);
 
             SyncRequest request = new SyncRequest(
                     List.of(new SyncRequest.ConversationWatermark(convId, 100L)),
@@ -372,7 +372,7 @@ public class BackendM1AdversarialChallengeTest {
             UUID convId = UUID.randomUUID();
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(convId, false, null, false, false, null)));
-            when(messageRepository.findMaxSeqByConversationId(convId)).thenReturn(0L);
+            when(messageRepository.findMaxSeqByConversationId(eq(convId), any())).thenReturn(0L);
 
             ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
             when(messageRepository.findSyncRowsAfter(eq(userId), eq(convId), eq(0L), pageableCaptor.capture()))

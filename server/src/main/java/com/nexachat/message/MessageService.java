@@ -953,10 +953,12 @@ public class MessageService {
         }
         requireMember(conversationId, userId);
         long upToSeq = request.upToSeq();
-        long latestSeq = messageRepository.findMaxSeqByConversationId(conversationId);
-        if (upToSeq > latestSeq) {
+        long latestAllowedSeq = Math.max(
+                messageRepository.findMaxSeqByConversationId(conversationId, userId),
+                memberRepository.findReadWatermark(conversationId, userId));
+        if (upToSeq > latestAllowedSeq) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "upToSeq cannot exceed the latest message sequence");
+                    "upToSeq cannot exceed the latest visible message sequence or stored watermark");
         }
         memberRepository.advanceReadWatermark(conversationId, userId, upToSeq);
         // Reading implies delivery: a read receipt without a delivered receipt
@@ -980,10 +982,12 @@ public class MessageService {
             throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
         }
         requireMember(conversationId, userId);
-        long latestSeq = messageRepository.findMaxSeqByConversationId(conversationId);
-        if (upToSeq > latestSeq) {
+        long latestAllowedSeq = Math.max(
+                messageRepository.findMaxSeqByConversationId(conversationId, userId),
+                memberRepository.findDeliveredWatermark(conversationId, userId));
+        if (upToSeq > latestAllowedSeq) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "upToSeq cannot exceed the latest message sequence");
+                    "upToSeq cannot exceed the latest visible message sequence or stored watermark");
         }
         memberRepository.advanceDeliveredWatermark(conversationId, userId, upToSeq);
         long persistedWatermark = memberRepository.findDeliveredWatermark(conversationId, userId);
@@ -1047,9 +1051,9 @@ public class MessageService {
         Map<UUID, Long> maxSeqByConversation = new HashMap<>();
         if (memberIds.size() == 1) {
             UUID onlyId = memberIds.get(0);
-            maxSeqByConversation.put(onlyId, messageRepository.findMaxSeqByConversationId(onlyId));
+            maxSeqByConversation.put(onlyId, messageRepository.findMaxSeqByConversationId(onlyId, userId));
         } else {
-            for (var row : messageRepository.findMaxSeqByConversationIds(memberIds)) {
+            for (var row : messageRepository.findMaxSeqByConversationIds(memberIds, userId)) {
                 maxSeqByConversation.put(row.conversationId(), row.maxSeq());
             }
         }

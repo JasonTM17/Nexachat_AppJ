@@ -51,19 +51,27 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     Integer lockIdempotencyKey(@Param("senderId") UUID senderId,
                                @Param("clientMessageId") UUID clientMessageId);
 
-    /** Latest sequence within one conversation; zero for an empty conversation. */
-    @Query("SELECT COALESCE(MAX(m.seq), 0) FROM Message m WHERE m.conversation.id = :conversationId")
-    long findMaxSeqByConversationId(@Param("conversationId") UUID conversationId);
+    /** Latest caller-visible sequence within one conversation; zero when none is visible. */
+    @Query("""
+            SELECT COALESCE(MAX(m.seq), 0)
+            FROM Message m
+            WHERE m.conversation.id = :conversationId
+              AND (m.peerSuppressed = false OR m.sender.id = :userId)
+            """)
+    long findMaxSeqByConversationId(@Param("conversationId") UUID conversationId,
+                                    @Param("userId") UUID userId);
 
-    /** Batched latest sequence across multiple conversations in a single query. */
+    /** Batched caller-visible latest sequence across multiple conversations in one query. */
     @Query("""
             SELECT new com.nexachat.message.dto.ConversationMaxSeq(
                        m.conversation.id, COALESCE(MAX(m.seq), 0L))
             FROM Message m
             WHERE m.conversation.id IN :conversationIds
+              AND (m.peerSuppressed = false OR m.sender.id = :userId)
             GROUP BY m.conversation.id
             """)
-    List<ConversationMaxSeq> findMaxSeqByConversationIds(@Param("conversationIds") Collection<UUID> conversationIds);
+    List<ConversationMaxSeq> findMaxSeqByConversationIds(@Param("conversationIds") Collection<UUID> conversationIds,
+                                                         @Param("userId") UUID userId);
 
     /**
      * Native send insert. The caller holds the idempotency advisory key and
@@ -343,7 +351,9 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     @Query("""
             SELECT new com.nexachat.message.dto.SyncFence(
                        c.changeVersion, c.syncGeneration,
-                       COALESCE((SELECT MAX(m.seq) FROM Message m WHERE m.conversation.id = c.id), 0L))
+                       COALESCE((SELECT MAX(m.seq) FROM Message m
+                           WHERE m.conversation.id = c.id
+                             AND (m.peerSuppressed = false OR m.sender.id = :userId)), 0L))
             FROM Conversation c, ConversationMember member
             WHERE c.id = :conversationId
               AND member.conversation.id = c.id
@@ -356,7 +366,9 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     @Query("""
             SELECT new com.nexachat.message.dto.ConversationSyncFence(
                        c.id, c.changeVersion, c.syncGeneration,
-                       COALESCE((SELECT MAX(m.seq) FROM Message m WHERE m.conversation.id = c.id), 0L))
+                       COALESCE((SELECT MAX(m.seq) FROM Message m
+                           WHERE m.conversation.id = c.id
+                             AND (m.peerSuppressed = false OR m.sender.id = :userId)), 0L))
             FROM Conversation c, ConversationMember member
             WHERE c.id IN :conversationIds
               AND member.conversation.id = c.id
