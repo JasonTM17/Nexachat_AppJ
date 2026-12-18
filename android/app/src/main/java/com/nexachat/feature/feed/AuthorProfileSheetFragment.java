@@ -142,7 +142,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
                                     && success.getValue() instanceof com.nexachat.core.network.dto.UserDto user) {
                                 return new FeedRepository.AuthorProfile(
                                         user.getId(), user.getDisplayName(), user.getAvatarUrl(),
-                                        user.getBio(), 0L);
+                                        user.getBio(), user.getCoverUrl(), 0L);
                             }
                             throw new IllegalStateException(feedError);
                         }))
@@ -154,6 +154,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
                     }
                     binding.authorProfileProgress.setVisibility(View.GONE);
                     resolvedName = profile.displayName();
+                    binding.authorCover.bind(profile.coverUrl());
                     renderHeader(profile.displayName(), profile.avatarUrl());
                     if (profile.bio() != null && !profile.bio().isBlank()) {
                         binding.authorProfileBio.setText(profile.bio());

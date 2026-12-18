@@ -21,7 +21,7 @@ def check(browser, url, width):
     page.on("pageerror", lambda error: errors.append(error.name))
     page.goto(url)
     page.evaluate("""() => {
-        localStorage.setItem('social.theme', 'dark');
+        localStorage.setItem('social.theme.v2', 'dark');
         localStorage.setItem('nexachat-lang', 'en');
         history.replaceState({marker:42}, '', '?ref=web#lang-vi');
     }""")
@@ -31,7 +31,7 @@ def check(browser, url, width):
     assert page.url == url + "?ref=web", page.url
     assert page.evaluate("history.state.marker") == 42
     expect(root).to_have_attribute("data-theme", "light")
-    assert page.evaluate("localStorage.getItem('social.theme')") == "dark"
+    assert page.evaluate("localStorage.getItem('social.theme.v2')") == "dark"
     expect(page.locator("#hero-title-vi")).to_be_visible()
     expect(page.locator("#hero-title-en")).to_be_hidden()
     assert page.locator("#lang-vi .hero__social-preview img").evaluate(
@@ -67,7 +67,7 @@ def check(browser, url, width):
     expect(root).to_have_attribute("data-theme", "dark")
     page.get_by_role("button", name="Dark mode").click()
     expect(root).to_have_attribute("data-theme", "light")
-    assert page.evaluate("localStorage.getItem('social.theme')") == "dark"
+    assert page.evaluate("localStorage.getItem('social.theme.v2')") == "dark"
     page.goto(url + "#features-vi")
     expect(root).to_have_attribute("lang", "vi")
     assert page.url.endswith("#features-vi")

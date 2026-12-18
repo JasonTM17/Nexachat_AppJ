@@ -166,6 +166,8 @@ Android client can consume the API but no dedicated screen is merged into
 | V74 | `V74__activity_coalesce_and_cleanup.sql` | Preserves existing rows. Partial unique indexes coalesce future activity without overwriting superseded history. |
 | V75 | `V75__presigned_upload_replay.sql` | Adds nullable unique upload IDs to chat and feed media. Each finalization attempt uses a fresh storage key. |
 | V76 | `V76__profile_cover.sql` | Adds nullable `users.cover_url` for an optional public profile image. |
+| V77 | `V77__personal_wallpaper.sql` | One private wallpaper per account. Reset erases content and retains only the account key and a fresh revision to reject stale uploads. |
+| V78 | `V78__comment_replies_and_reactions.sql` | Optional parent reference with deletion setting it to null. At most one reaction per account and comment. |
 
 ## Operational notes
 
@@ -658,6 +660,8 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 | `DELETE /api/v1/presence/active-conversation` | Bearer | — | `204` empty | `UNAUTHORIZED` 401 |
 | `POST /users/me/cover` | Bearer | One multipart `file`, JPEG up to 2 MiB and 1600 × 640 px. The server re-encodes it without source metadata. | `200` `{coverUrl}` | `400`, `401`, `413`, `415`, `429` |
 | `DELETE /users/me/cover` | Bearer | Remove the caller's cover only | `204` | `401`, `429` |
+| `GET /users/me/wallpaper` | Bearer | Private Social appearance for the current account only (V77). No public file URL. | `200` private, no-store, nullable `revision`, `preset`, `photo` | `401` |
+| `PUT /users/me/wallpaper` | Bearer | Supply the last revision (UUID or null for first save) and either a chat palette preset key or a base64 JPEG (512 KiB, ≤1600 px per edge). Neither removes the synced choice. | `200` same shape with fresh revision, or a revision only after removal to reject old uploads | `400`, `401`, `403`, `409` stale revision, `413`, `429` |
 | `POST /users/me/avatar` | Bearer | `multipart/form-data` field `file`; image magic bytes only | `200` `{avatarUrl}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 · `RATE_LIMITED` 429 (upload admission, shared with attachments and group avatars) |
 | `POST /users/device-token` | Bearer | `{token, platform?, deviceLabel?}` (alias: `/devices/token`) — token ≤512 chars, platform `ANDROID` or `IOS` (omitted or unrecognized defaults to `ANDROID`), label ≤100 chars; uniqueness is `(user, token)`, so one physical device may hold a row per account | `200` `DeviceTokenResponse` `{id, token, platform, deviceLabel, updatedAt}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
 | `DELETE /users/device-token` | Bearer | Query `?token=` or body `{token}` (alias: `/devices/token`) | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
@@ -2122,8 +2126,11 @@ keyset-paginate newest first.
 | `PUT /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (post's reaction aggregate; sets the caller's single reaction, replacing a different previous emoji; idempotent when the same emoji is already active) | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 (invalid emoji) · `RATE_LIMITED` 429 (60/min) |
 | `DELETE /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (removes the matching active reaction; no-op when absent) | `POST_NOT_FOUND` 404 |
 | `GET /api/v1/feed/posts/{postId}/comments` | Bearer | `?limit=` `?cursor=` | `200` `CommentPageResponse` `{items, nextCursor}` | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
-| `POST /api/v1/feed/posts/{postId}/comments` | Bearer | `{body, clientCommentId}` — both required; `body` ≤500 chars | `201` `CommentResponse` created; `200` `CommentResponse` on a `clientCommentId` replay | `POST_NOT_FOUND` 404 · `COMMENT_NOT_FOUND` 404 (replayed deleted/hidden/cross-post comment) · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (10/min, 200/day) |
+| `POST /api/v1/feed/posts/{postId}/comments` | Bearer | V78 allows a visible parent in the same post. Responses add filtered `reactions`, `parentCommentId` and `parentAuthorName`. Hidden parent details are omitted. `{body, clientCommentId, parentCommentId?}` — body and clientCommentId required; `body` ≤500 chars | `201` `CommentResponse` created; `200` `CommentResponse` on a `clientCommentId` replay | `POST_NOT_FOUND` 404 · `COMMENT_NOT_FOUND` 404 (replayed deleted/hidden/cross-post comment) · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (10/min, 200/day) |
 | `PATCH /api/v1/feed/comments/{commentId}` | Bearer author | `{body}` — non-blank, ≤500 chars | `200` `CommentResponse` (with `editedAt`) | `COMMENT_NOT_FOUND` 404 (including hidden/deleted/blocked parent post) · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
+| `PUT /api/v1/feed/comments/{commentId}/reactions/{emoji}` | Bearer | 👍 ❤️ 😂 😮 😢 🙏, one per caller | `200` ReactionListResponse | 400, 401, 404, 429 |
+| `DELETE /api/v1/feed/comments/{commentId}/reactions/{emoji}` | Bearer | Remove only the matching emoji | `200` ReactionListResponse | 400, 401, 404, 429 |
+
 | `DELETE /api/v1/feed/comments/{commentId}` | Bearer author | — | `204` empty | `COMMENT_NOT_FOUND` 404 · `FORBIDDEN` 403 |
 | `POST /api/v1/feed/images` | Bearer | `multipart/form-data` single `file` part, `width?`, `height?` | `201` `FeedImageResponse` `{imageId, url, width, height, mimeType}` | `VALIDATION_FAILED` 400 (missing/duplicate `file` part, negative or >16384 dimensions) · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 (over 25 MiB) · `RATE_LIMITED` 429 (10/min, 100/day, ≤20 unbound) |
 | `GET /api/v1/feed/images/{imageId}` | Bearer | — | `200` image bytes (bound assets denied if post hidden/deleted) | `FILE_NOT_FOUND` 404 |
@@ -2139,7 +2146,7 @@ the post has 2+ images (carousel, in upload order) and is omitted otherwise,
 `editedAt` null until edited; the additive `video` field is present only on
 video posts (omitted otherwise).
 `commentCount` counts the post's visible comments (not deleted, not hidden);
-staff hide/unhide moves it. `CommentResponse` = `{id, postId, author:{id, displayName, avatarUrl}, body, createdAt, editedAt, mine}`.
+staff hide/unhide moves it. `CommentResponse` = `{id, postId, author:{id, displayName, avatarUrl}, body, createdAt, editedAt, mine, parentCommentId?, parentAuthorName?, reactions}`.
 `AuthorProfileResponse` = `{userId, displayName, avatarUrl, bio, postCount, followerCount, followingCount, following, followedBy, friendshipStatus, coverUrl}` where `bio` is `null` when unset, `postCount` counts the author's live (non-deleted, non-hidden) posts, `followerCount`/`followingCount` count active unblocked edges, `following`/`followedBy` report the directional follow relationship with the caller, and `friendshipStatus` is one of `SELF`, `FRIENDS`, `OUTGOING_PENDING`, `INCOMING_PENDING`, or `NONE`.
 Hidden and soft-deleted rows are excluded from every list/read predicate;
 `POST_NOT_FOUND`/`COMMENT_NOT_FOUND` is returned for them. Upload-first images
@@ -2211,6 +2218,8 @@ moderation (including the audited report-video preview) is unaffected.
 | `GET /api/social/v1/posts/{postId}/comments` | Bearer | `200` `CommentPageResponse` | as `/api/v1/feed` comments |
 | `POST /api/social/v1/posts/{postId}/comments` | Bearer | `201`/`200` `CommentResponse` | as `/api/v1/feed` comments |
 | `PATCH /api/social/v1/comments/{commentId}` | Bearer author | `200` `CommentResponse` | as `/api/v1/feed/comments/{commentId}` |
+| `PUT /api/social/v1/comments/{commentId}/reactions/{emoji}` | Bearer | `200` ReactionListResponse | Same as native comment reactions |
+| `DELETE /api/social/v1/comments/{commentId}/reactions/{emoji}` | Bearer | `200` ReactionListResponse | Same as native comment reactions |
 | `DELETE /api/social/v1/comments/{commentId}` | Bearer author | `204` empty | as `/api/v1/feed/comments/{commentId}` |
 | `POST /api/social/v1/images` | Bearer | `201` `FeedImageResponse` | as `/api/v1/feed/images` |
 | `GET /api/social/v1/images/{imageId}` | Bearer | `200` image bytes | as `/api/v1/feed/images/{imageId}` |

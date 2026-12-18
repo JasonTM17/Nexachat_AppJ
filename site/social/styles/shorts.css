@@ -1363,3 +1363,17 @@
     .shorts-actions .shorts-rail-btn { gap: 2px; }
   }
 }
+
+/* Keep desktop paging separate from the reaction rail and clear of the drawer. */
+@media (min-width: 56rem) and (min-height: 30rem) and (orientation: landscape) {
+  .shorts-dialog[data-comments-open="false"] .shorts-actions .shorts-navigation {
+    position: fixed;
+    inset-inline-end: max(24px, calc(16px + var(--viewer-safe-right)));
+    inset-block-start: 50%;
+    translate: 0 -50%;
+    padding: 0;
+    border: 0;
+    gap: 12px;
+    z-index: 6;
+  }
+}

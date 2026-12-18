@@ -212,6 +212,18 @@ export function createThreadView({
         && previous.type !== 'SYSTEM';
       if (follows) row.classList.add('is-continuation');
 
+      if (!own && conv?.type === 'DIRECT') {
+        row.classList.add('is-direct-peer');
+        // Move the existing avatar to the last bubble of the run on live append.
+        const previousRow = follows && (nodes.at(-1) || els.messagesList.lastElementChild);
+        const existing = previousRow?.querySelector?.('.chat-msg-avatar');
+        const target = presenter.conversationAvatarTarget(conv);
+        row.append(existing || avatarNodeFor({
+          displayName: target.displayName || msg.senderDisplayName,
+          avatarUrl: target.avatarUrl || msg.senderAvatarUrl,
+        }, 'chat-msg-avatar'));
+      }
+
       if (!own && members) {
         row.classList.add('is-group');
         if (!follows) {

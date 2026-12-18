@@ -1,10 +1,11 @@
 import { SocialApiError, SocialSessionError } from '../social-client.js';
+import { bindReactionTray, reactionName } from '../reaction-tray.js';
 import { displayName } from './media.js';
 
 // One controller per feed. Keep drafts and confirmed writes independent of the
 // latest page read, and reject older counts across feed/short-video refreshes.
 export function createComments({
-  client, session, makeId, document, feedStatus, ui, cards, media, confirmAction,
+  client, session, makeId, document, feedStatus, ui, cards, media, confirmAction, language = () => 'vi',
   openAuthorProfile, openReport, createInlineEditForm, syncInlineEditForm,
 }) {
   const { el, t, actionButton, setStatus, formatTime, handleError } = ui;
@@ -248,7 +249,15 @@ export function createComments({
     formStatus.id = inputId + '-status';
     input.setAttribute('aria-describedby', counter.id + ' ' + formStatus.id);
     row.append(input, send);
-    composerWrap.append(label, row, counter, formStatus);
+    const reply = el('div', 'comment-reply-draft');
+    reply.hidden = true;
+    const target = el('span', 'comment-reply-name');
+    target.setAttribute('role', 'status');
+    const cancel = actionButton(t('cancelReply'));
+    cancel.dataset.action = 'cancel-reply';
+    cancel.addEventListener('click', () => selectReply(post, null));
+    reply.append(target, cancel);
+    composerWrap.append(reply, label, row, counter, formStatus);
 
     region.append(errorBanner, list, emptyNotice, moreBtn, composerWrap);
     return region;
@@ -306,6 +315,14 @@ export function createComments({
     moreBtn.textContent = t('loadMore');
 
     const draft = commentDraft(post.id);
+    const reply = region.querySelector('.comment-reply-draft');
+    reply.hidden = !draft.parent;
+    if (draft.parent) {
+      reply.querySelector('.comment-reply-name').textContent = t('replyTarget', { name: draft.parent.name });
+      const cancel = reply.querySelector('[data-action="cancel-reply"]');
+      cancel.textContent = t('cancelReply');
+      cancel.disabled = draft.sending;
+    }
     const label = region.querySelector('.comment-composer .field-label');
     const input = region.querySelector('.comment-input');
     const counter = region.querySelector('.comment-counter');
@@ -367,6 +384,43 @@ export function createComments({
     }
   }
 
+  function selectReply(post, comment) {
+    const draft = commentDraft(post.id);
+    if (draft.sending) return;
+    if (draft.parent?.id !== comment?.id && draft.submittedBody !== null) {
+      draft.clientCommentId = makeId();
+      draft.submittedBody = null;
+      draft.unconfirmed = false;
+    }
+    draft.parent = comment ? { id: comment.id, name: displayName(comment.author) } : null;
+    const region = findCardForPost(post.id)?.querySelector('.comments-region');
+    if (!region) return;
+    syncCommentsRegion(region, post);
+    region.querySelector('.comment-input')?.focus();
+  }
+
+  async function reactToComment(card, emoji) {
+    const { _post: post, _comment: comment } = card;
+    if (card._savingReaction || !session.signedIn()) return;
+    const epoch = session.epoch();
+    const removing = comment.reactions?.some(item => item.mine && item.emoji === emoji);
+    card._savingReaction = true;
+    syncCommentCard(card, post, comment);
+    try {
+      const result = await client.request('/comments/' + encodeURIComponent(comment.id)
+        + '/reactions/' + encodeURIComponent(emoji), { method: removing ? 'DELETE' : 'PUT' });
+      if (epoch !== session.epoch() || !session.signedIn()) return;
+      if (!Array.isArray(result?.reactions)) throw new Error('Missing reactions');
+      card._comment.reactions = result.reactions;
+      setCardStatus(post.id, '');
+    } catch (error) {
+      if (epoch === session.epoch()) await handleCardError(error, 'reactionFailed', post.id);
+    } finally {
+      card._savingReaction = false;
+      if (epoch === session.epoch() && session.signedIn()) syncCommentCard(card, post, card._comment);
+    }
+  }
+
   function createCommentCard(post, comment) {
     const card = el('article', 'comment-card');
     card.dataset.commentId = comment.id;
@@ -389,7 +443,14 @@ export function createComments({
     if (comment.author && comment.author.id) {
       trigger.addEventListener('click', () => void openAuthorProfile(comment.author.id, displayName(comment.author), trigger));
     }
-    bubble.append(trigger);
+    const parent = el('button', 'comment-parent');
+    parent.type = 'button';
+    parent.addEventListener('click', () => {
+      const row = Array.from(card.parentElement.children)
+        .find(item => item.dataset.commentId === card._comment.parentCommentId);
+      row?.querySelector('.author-trigger')?.focus();
+    });
+    bubble.append(parent, trigger);
 
     const bodyWrap = el('div', 'comment-body-wrap');
     const actions = el('div', 'comment-actions');
@@ -404,6 +465,10 @@ export function createComments({
     card._post = post;
     card._comment = comment;
 
+    const link = card.querySelector('.comment-parent');
+    link.hidden = !comment.parentCommentId;
+    card.classList.toggle('is-reply', !link.hidden);
+    link.textContent = link.hidden ? '' : '↳ ' + t('replyTarget', { name: comment.parentAuthorName || '…' });
     const triggerEl = card.querySelector('.author-trigger');
     syncAvatarNode(triggerEl, comment.author, 'avatar-sm');
     const nameEl = card.querySelector('.author-name');
@@ -475,6 +540,22 @@ export function createComments({
     const actions = card.querySelector('.comment-actions');
     actions.hidden = Boolean(editState);
     if (!actions.children.length) {
+      const like = actionButton(t('like'));
+      like.dataset.action = 'like-comment';
+      const reply = actionButton(t('replyComment'));
+      reply.dataset.action = 'reply-comment';
+      reply.addEventListener('click', () => selectReply(card._post, card._comment));
+      actions.append(like, reply);
+      card._tray = bindReactionTray({
+        doc: document, anchor: like, host: card, language, trigger: like,
+        enabled: () => !card._savingReaction && session.signedIn(),
+        reactions: () => card._comment.reactions || [],
+        choose: emoji => void reactToComment(card, emoji),
+      });
+      like.addEventListener('click', () => {
+        card._tray.close();
+        void reactToComment(card, card._comment.reactions?.find(r => r.mine)?.emoji || '👍');
+      });
       if (comment.mine) {
         const editButton = actionButton(t('edit'));
         editButton.dataset.action = 'edit-comment';
@@ -509,6 +590,18 @@ export function createComments({
       if (deleteBtn) deleteBtn.textContent = t('delete');
       if (reportBtn) reportBtn.textContent = t('report');
     }
+    const like = actions.querySelector('[data-action="like-comment"]');
+    const reactions = comment.reactions || [];
+    const mine = reactions.find(r => r.mine);
+    const count = reactions.reduce((sum, r) => sum + r.count, 0);
+    like.disabled = Boolean(card._savingReaction);
+    like.setAttribute('aria-pressed', String(Boolean(mine)));
+    like.textContent = (mine ? mine.emoji + ' ' + reactionName(mine.emoji, language()) : t('like'))
+      + (count ? ' · ' + count : '');
+    like.title = reactions.map(r => reactionName(r.emoji, language()) + ' ' + r.count).join(', ');
+    const replyButton = actions.querySelector('[data-action="reply-comment"]');
+    replyButton.textContent = t('replyComment');
+    replyButton.disabled = commentDraft(post.id).sending;
   }
 
   async function saveCommentEdit(post, comment, card) {
@@ -605,7 +698,7 @@ export function createComments({
     try {
       acknowledgement = await client.request(`/posts/${encodeURIComponent(post.id)}/comments`, {
         method: 'POST',
-        body: { body, clientCommentId: draft.clientCommentId },
+        body: { body, clientCommentId: draft.clientCommentId, ...(draft.parent && { parentCommentId: draft.parent.id }) },
         withStatus: true,
       });
     } catch (error) {
@@ -664,6 +757,12 @@ export function createComments({
         state.deletedDuringLoad?.add(comment.id);
         state.items = state.items.filter((item) => item.id !== comment.id);
         state.confirmed.delete(comment.id);
+        for (const child of [...state.items, ...state.confirmed.values()]) {
+          if (child.parentCommentId === comment.id) {
+            child.parentCommentId = child.parentAuthorName = null;
+          }
+        }
+        if (commentDraft(post.id).parent?.id === comment.id) selectReply(post, null);
         editingComments.delete(comment.id);
         setCardStatus(post.id, '');
         syncCommentCountAfterMutation(post, state, previousCount, -1);

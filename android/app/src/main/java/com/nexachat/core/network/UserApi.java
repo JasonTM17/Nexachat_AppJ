@@ -16,6 +16,7 @@ import com.nexachat.core.network.dto.SetRecoveryEmailRequest;
 import com.nexachat.core.network.dto.UpdateProfileRequest;
 import com.nexachat.core.network.dto.UpdateUserSettingsRequest;
 import com.nexachat.core.network.dto.UserDto;
+import com.nexachat.core.network.dto.PersonalWallpaperDto;
 import com.nexachat.core.network.dto.UserSettingsDto;
 import com.nexachat.core.network.dto.VerifyRecoveryEmailRequest;
 import com.nexachat.core.network.dto.VerifyRecoveryEmailResponse;
@@ -60,6 +61,12 @@ public interface UserApi {
     @GET("api/v1/users/me")
     Call<UserDto> getMe();
 
+    @GET("api/v1/users/me/wallpaper")
+    Call<PersonalWallpaperDto> getWallpaper(@Tag SessionBoundRequest session);
+
+    @PUT("api/v1/users/me/wallpaper")
+    Call<PersonalWallpaperDto> setWallpaper(@Tag SessionBoundRequest session, @Body PersonalWallpaperDto choice);
+
     @GET("api/v1/users/me/settings")
     Call<UserSettingsDto> getSettings(@Tag SessionBoundRequest session);
 
@@ -81,6 +88,13 @@ public interface UserApi {
     @Multipart
     @POST("api/v1/users/me/avatar")
     Call<AvatarResponse> uploadAvatar(@Part MultipartBody.Part file);
+
+    @Multipart
+    @POST("api/v1/users/me/cover")
+    Call<com.nexachat.core.network.dto.CoverResponse> uploadCover(@Tag SessionBoundRequest session, @Part MultipartBody.Part file);
+
+    @DELETE("api/v1/users/me/cover")
+    Call<Void> removeCover(@Tag SessionBoundRequest session);
 
     @PUT("api/v1/users/me/email")
     Call<Void> requestRecoveryEmailVerification(@Body SetRecoveryEmailRequest body);

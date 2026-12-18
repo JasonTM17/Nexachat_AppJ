@@ -205,8 +205,11 @@ def exercise(browser, width, output=None):
             session.send("Input.dispatchTouchEvent",
                          {"type": kind, "touchPoints": [] if kind == "touchEnd" else [point]})
     else:
+        nav = page.locator(".shorts-navigation").bounding_box()
+        assert 0 <= width - nav["x"] - nav["width"] <= 48, nav
         stage.hover()
         page.mouse.wheel(0, 160)
+        page.mouse.wheel(0, 12)
     expect(page.locator("#shorts-counter")).to_have_text("2 / 4")
     expect(toggle).to_be_hidden()
     assert caption.evaluate("el => el.tabIndex < 0 && !el.hasAttribute('role') && !el.hasAttribute('aria-expanded')")

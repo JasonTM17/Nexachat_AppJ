@@ -76,6 +76,7 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         "/api/social/v1/account/me": "/api/v1/users/me",
         "/api/social/v1/account/avatar": "/api/v1/users/me/avatar",
         "/api/social/v1/account/cover": "/api/v1/users/me/cover",
+        "/api/social/v1/account/wallpaper": "/api/v1/users/me/wallpaper",
         "/api/social/v1/account/phone": "/api/v1/users/me/phone",
         "/api/social/v1/account/email": "/api/v1/users/me/email",
         "/api/social/v1/account/email/verify": "/api/v1/users/me/email/verify",

@@ -301,3 +301,9 @@ POST	/api/v1/admin/users/{userId}/messages	ADMIN_STAFF	admin_message_monitor	res
 POST	/api/v1/admin/users/{userId}/messages/{messageId}/reveal	ADMIN_STAFF	admin_message_monitor	rest-300
 POST	/api/v1/users/me/cover	AUTHENTICATED	authenticated_self	rest-301
 DELETE	/api/v1/users/me/cover	AUTHENTICATED	authenticated_self	rest-302
+GET	/api/v1/users/me/wallpaper	AUTHENTICATED	authenticated_self	rest-303
+PUT	/api/v1/users/me/wallpaper	AUTHENTICATED	authenticated_self	rest-304
+PUT	/api/v1/feed/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-305
+DELETE	/api/v1/feed/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-306
+PUT	/api/social/v1/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-307
+DELETE	/api/social/v1/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-308

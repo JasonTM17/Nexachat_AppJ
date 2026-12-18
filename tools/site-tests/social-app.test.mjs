@@ -432,11 +432,11 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     ...(prepareImage ? { prepareImage } : {}),
   });
 
-  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready };
+  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub };
 }
 
-test('Social has distinct canvas and surface values, shared brand colors and a hidden rule', () => {
-  assert.match(CSS, /--canvas:\s*#fcf8fc;/);
+test('Social has a white canvas and layered surfaces, shared brand colors and a hidden rule', () => {
+  assert.match(CSS, /--canvas:\s*#ffffff;/);
   assert.match(CSS, /--surface-lowest:\s*#ffffff;/);
   assert.match(CSS, /--surface-low:\s*oklch\(96% 0\.012 333\);/);
   assert.match(CSS, /--primary:\s*#75436d;/);
@@ -471,7 +471,7 @@ test('theme starts light on dark systems and restores an explicit dark preferenc
   assert.equal(h.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'false');
 
   h.doc.getElementById('theme-toggle').click();
-  assert.equal(h.storage.getItem('social.theme'), 'dark');
+  assert.equal(h.storage.getItem('social.theme.v2'), 'dark');
   assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'dark');
   assert.equal(h.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'true');
 
@@ -479,7 +479,7 @@ test('theme starts light on dark systems and restores an explicit dark preferenc
   await restored.ready;
   assert.equal(restored.doc.documentElement.getAttribute('data-theme'), 'dark');
   restored.doc.getElementById('theme-toggle').click();
-  assert.equal(restored.storage.getItem('social.theme'), 'light');
+  assert.equal(restored.storage.getItem('social.theme.v2'), 'light');
   assert.equal(restored.doc.documentElement.getAttribute('data-theme'), 'light');
   assert.equal(restored.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'false');
 });
@@ -950,10 +950,23 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   assert.equal(card1.querySelector('video.post-video'), videoEl);
   assert.equal(commentInput.value, 'Draft stays intact');
 
-  // Copy post text
-  card1.querySelector('[data-action="copy"]').click();
+  // Share a stable post URL, without copying the body or leaking the session URL.
+  const share = card1.querySelector('[data-action="share"]');
+  assert.equal((share.querySelector('.action-pill-label') || share).textContent, 'Share');
+  const url = `https://nexachat.io.vn/social/#post-${postId}`;
+  const shared = [];
+  h.navigatorStub.share = async data => shared.push(data);
+  share.click();
   await flush();
-  assert.deepEqual(h.copied, ['Edited post text']);
+  assert.deepEqual(shared, [{url}]);
+  h.navigatorStub.share = async () => { throw new DOMException('cancel', 'AbortError'); };
+  share.click();
+  await flush();
+  assert.deepEqual(h.copied, []);
+  delete h.navigatorStub.share;
+  share.click();
+  await flush();
+  assert.deepEqual(h.copied, [url]);
 
   // Report dialog sends optional details
   card2.querySelector('[data-action="report"]').click();
@@ -1409,8 +1422,14 @@ test('author modal handles 404/500, 401 session expiry, and Escape cancel ignori
 
   // Delayed fetch cancelled by Escape/close must not repopulate dialog
   authorMode = 'delayed';
+  const beforeOpen = h.requests.length;
   trigger.click();
+  await flush();
+  const parallelPage = h.requests.slice(beforeOpen).find(r => r.url.includes('authorId='));
+  assert.ok(parallelPage, 'start posts while profile is pending');
+  assert.equal(h.doc.getElementById('author-profile-posts').children.length, 0);
   h.doc.getElementById('author-dialog').close();
+  assert.equal(parallelPage.init.signal.aborted, true);
   releaseAuthor();
   await flush();
   assert.equal(h.doc.getElementById('author-dialog').open, false);
@@ -1902,7 +1921,7 @@ test('inline card/comment feedback, sign-in validation/password retention, filte
   await flush();
   assert.equal(cardOne.querySelector('.post-card-status').dataset.statusKey, 'reactionFailed');
 
-  cardOne.querySelector('[data-action="copy"]').click();
+  cardOne.querySelector('[data-action="share"]').click();
   await flush();
   assert.equal(cardOne.querySelector('.post-card-status').dataset.statusKey, 'copied');
 

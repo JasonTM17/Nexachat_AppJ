@@ -474,6 +474,33 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void coverIsOwnerBoundAndFailureKeepsPublicPhoto() {
+        UserDto before = me.withCoverUrl("/api/v1/files/avatars/cover.jpg");
+        ProfileViewModel model = createViewModel(new Result.Success<>(before));
+        model.saveCover("another", null);
+        org.mockito.Mockito.verify(contactsRepository, org.mockito.Mockito.never()).removeCover();
+        byte[] jpeg = new byte[]{1};
+        when(contactsRepository.uploadCover(jpeg)).thenReturn(Single.just(
+                Result.failure(new ApiError.Network("offline"))));
+        model.saveCover(me.getId(), jpeg);
+        assertEquals(before, model.getUiState().getValue().getUser());
+        assertFalse(model.getUiState().getValue().isAvatarUploading());
+        assertEquals(new ApiError.Network("offline"), model.getUiState().getValue().getAvatarError());
+    }
+
+    @Test
+    public void removingCoverRetainsAvatar() {
+        UserDto before = me.withAvatarUrl("/api/v1/files/avatars/avatar.jpg")
+                .withCoverUrl("/api/v1/files/avatars/cover.jpg");
+        ProfileViewModel model = createViewModel(new Result.Success<>(before));
+        when(contactsRepository.removeCover()).thenReturn(Single.just(new Result.Success<Void>(null)));
+        model.saveCover(me.getId(), null);
+        var current = model.getUiState().getValue().getUser();
+        assertNull(current.getCoverUrl());
+        assertEquals(before.getAvatarUrl(), current.getAvatarUrl());
+    }
+
+    @Test
     public void avatarUploadSuccessRefreshesUserRecordFromRepository() {
         Uri uri = mock(Uri.class);
         UserDto withAvatar = me.withAvatarUrl("/api/v1/files/avatars/me-1.png");

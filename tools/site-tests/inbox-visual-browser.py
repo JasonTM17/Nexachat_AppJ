@@ -11,7 +11,7 @@ def exercise(browser, width, theme, scale, output):
     context = browser.new_context(viewport={"width": width, "height": 740}, color_scheme=theme,
                                   reduced_motion="reduce")
     if theme == "dark":
-        context.add_init_script("localStorage.setItem('social.theme', 'dark')")
+        context.add_init_script("localStorage.setItem('social.theme.v2', 'dark')")
     page = context.new_page()
     direct = dict(DIRECT, streakCount=2, lastMessage={"createdAt": STAMP, "contentSnippet": "Mình gặp nhau nhé", "type": "TEXT"})
     group = dict(GROUP, title="Nhóm cuối tuần", unreadCount=3, lastMessage={

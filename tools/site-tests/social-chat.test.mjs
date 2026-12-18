@@ -1048,6 +1048,9 @@ test('consecutive messages share a run, preserving timestamps and breaking on ga
   const list = env.get('chat-messages-list');
   assert.equal(list.querySelectorAll('.is-continuation').length, 1);
   assert.equal(list.querySelector('.is-continuation').dataset.messageId, 'group-1');
+  assert.equal(list.querySelectorAll('.chat-msg-avatar').length, 4);
+  assert.equal(list.querySelector('.is-continuation').querySelector('.chat-msg-avatar').textContent, 'AL');
+  assert.equal(list.querySelector('.chat-msg-row').querySelector('.chat-msg-avatar'), null);
   assert.equal(list.querySelectorAll('.chat-msg-time').length, 5);
   list.querySelector('.chat-msg-bubble').click();
   assert.equal(list.querySelector('.chat-msg-time').hidden, false);

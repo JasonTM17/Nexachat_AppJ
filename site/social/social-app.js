@@ -16,7 +16,7 @@ import { createActivity } from './feed/activity.js';
 
 export { avatarPaletteIndex };
 
-const THEME_KEY = 'social.theme';
+const THEME_KEY = 'social.theme.v2';
 const LANGUAGE_KEY = 'social.language';
 const SITE_LANGUAGE_KEY = 'nexachat-lang';
 
@@ -104,6 +104,7 @@ const TEXT = {
     commentsZero: 'Bình luận',
     commentEmpty: 'Chưa có bình luận nào.',
     commentLabel: 'Viết bình luận',
+    replyComment: 'Trả lời', replyTarget: 'Trả lời {name}', cancelReply: 'Hủy trả lời',
     commentPlaceholder: 'Viết bình luận…',
     commentButton: 'Gửi bình luận',
     commenting: 'Đang gửi…',
@@ -114,9 +115,9 @@ const TEXT = {
     commentUnconfirmedRateLimited: 'Chưa xác nhận được bình luận. Hãy chờ rồi thử gửi lại.',
     commentValidation: 'Viết bình luận trước khi gửi.',
     commentTooLong: 'Bình luận không được vượt quá 500 ký tự.',
-    copy: 'Sao chép',
-    copied: 'Đã sao chép.',
-    copyFailed: 'Không sao chép được.',
+    share: 'Chia sẻ',
+    copied: 'Đã sao chép liên kết.',
+    shareFailed: 'Chưa thể chia sẻ liên kết. Hãy thử lại.',
     edit: 'Sửa',
     save: 'Lưu',
     saving: 'Đang lưu…',
@@ -362,6 +363,7 @@ const TEXT = {
     commentsZero: 'Comments',
     commentEmpty: 'No comments yet.',
     commentLabel: 'Write a comment',
+    replyComment: 'Reply', replyTarget: 'Replying to {name}', cancelReply: 'Cancel reply',
     commentPlaceholder: 'Write a comment…',
     commentButton: 'Send comment',
     commenting: 'Sending…',
@@ -372,9 +374,9 @@ const TEXT = {
     commentUnconfirmedRateLimited: 'Could not confirm your comment. Wait before trying again.',
     commentValidation: 'Write a comment before sending.',
     commentTooLong: 'Comment cannot exceed 500 characters.',
-    copy: 'Copy',
-    copied: 'Copied.',
-    copyFailed: 'Could not copy.',
+    share: 'Share',
+    copied: 'Link copied.',
+    shareFailed: 'Could not share the link. Please try again.',
     edit: 'Edit',
     save: 'Save',
     saving: 'Saving…',
@@ -581,6 +583,12 @@ let reportReturnFocus = null;
 let authorDialogReturnFocus = null;
 let authorDialogProfile = null;
 let authorDialogSeq = 0;
+let authorRequest;
+
+function authorRequestSignal() {
+  const signals = [authorRequest?.signal, globalThis.AbortSignal?.timeout?.(12000)].filter(Boolean);
+  return globalThis.AbortSignal?.any?.(signals) ?? signals[0];
+}
 let authorFollowCache = new Map();
 let authorNavStack = [];
 let authorDialogViewMode = 'main';
@@ -1948,7 +1956,7 @@ function syncPostActions(actions, article, post) {
 
   let commentBtn = actions.querySelector('[data-action="comments"]');
   let reactionBar = actions.querySelector('.reaction-pills-group');
-  let copyBtn = actions.querySelector('[data-action="copy"]');
+  let shareBtn = actions.querySelector('[data-action="share"]');
   let editBtn = article.querySelector('[data-action="edit"]');
   let deleteBtn = article.querySelector('[data-action="delete"]');
   let reportBtn = article.querySelector('[data-action="report"]');
@@ -1968,17 +1976,17 @@ function syncPostActions(actions, article, post) {
     }
     commentBtn.addEventListener('click', () => void comments.toggle(article._post));
 
-    copyBtn = actionButton('');
-    copyBtn.dataset.action = 'copy';
-    const copyIcon = createSvgIcon('M9 3h12v14H9zM5 7H3v14h13v-1');
-    if (copyIcon) {
-      copyBtn.append(copyIcon, el('span', 'action-pill-label', t('copy')));
+    shareBtn = actionButton('');
+    shareBtn.dataset.action = 'share';
+    const shareIcon = createSvgIcon('M21 3 3 10.5l7 3 3.5 7.5L21 3Zm0 0L10 13.5');
+    if (shareIcon) {
+      shareBtn.append(shareIcon, el('span', 'action-pill-label', t('share')));
     } else {
-      copyBtn.textContent = t('copy');
+      shareBtn.textContent = t('share');
     }
-    copyBtn.addEventListener('click', () => void copyPost(article._post));
+    shareBtn.addEventListener('click', () => void sharePost(article._post, shareBtn));
 
-    actionRow.append(article._like, commentBtn, copyBtn);
+    actionRow.append(article._like, commentBtn, shareBtn);
     actions.append(reactionBar, actionRow);
 
     const overflowContainer = moreDropdown || actions;
@@ -2035,9 +2043,9 @@ function syncPostActions(actions, article, post) {
   else commentBtn.textContent = commentText;
   commentBtn.setAttribute('aria-expanded', String(commentsOpen));
 
-  const copyLblSpan = copyBtn.querySelector?.('.action-pill-label');
-  if (copyLblSpan) copyLblSpan.textContent = t('copy');
-  else copyBtn.textContent = t('copy');
+  const shareLabel = shareBtn.querySelector?.('.action-pill-label');
+  if (shareLabel) shareLabel.textContent = t('share');
+  else shareBtn.textContent = t('share');
   if (editBtn && deleteBtn && moreDropdown) {
     const quick = post.mine && feedMediaFilter === 'mine';
     const row = actions.querySelector('.post-owner-actions');
@@ -2199,21 +2207,23 @@ async function savePostEdit(post, article) {
   }
 }
 
-async function copyPost(post) {
-  const permalink = `${env.window.location.origin || ''}${env.window.location.pathname || '/social/'}#post-${post.id}`;
-  const textToCopy = (post.body && post.body.trim()) ? post.body.trim() : permalink;
+async function sharePost(post, button) {
+  if (button.disabled) return;
+  const url = `${env.window.location.origin || ''}/social/#post-${encodeURIComponent(post.id)}`;
+  button.disabled = true;
   try {
-    if (env.navigator && env.navigator.clipboard && typeof env.navigator.clipboard.writeText === 'function') {
-      await env.navigator.clipboard.writeText(textToCopy);
-      setCardStatus(post.id, 'copied', true);
-      setStatus(els.feedStatus, 'copied', true);
+    const nav = env.navigator;
+    if (typeof nav?.share === 'function' && (!nav.canShare || nav.canShare({ url }))) {
+      await nav.share({ url });
+      setCardStatus(post.id, '');
     } else {
-      setCardStatus(post.id, 'copyFailed');
-      setStatus(els.feedStatus, 'copyFailed');
+      await nav.clipboard.writeText(url);
+      setCardStatus(post.id, 'copied', true);
     }
-  } catch {
-    setCardStatus(post.id, 'copyFailed');
-    setStatus(els.feedStatus, 'copyFailed');
+  } catch (error) {
+    if (error?.name !== 'AbortError') setCardStatus(post.id, 'shareFailed');
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -2683,7 +2693,14 @@ function renderAuthorContent() {
   }
 }
 
-async function loadAuthorProfileContent(authorId, tab, reset = true) {
+function fetchAuthorPage(authorId, tab, cursor) {
+  const params = new URLSearchParams({ limit: '12', authorId });
+  if (tab === 'shorts') params.set('media', 'SHORT_VIDEO');
+  if (cursor) params.set('cursor', cursor);
+  return client.request(`/posts?${params.toString()}`, { signal: authorRequestSignal() });
+}
+
+async function loadAuthorProfileContent(authorId, tab, reset = true, initialPage = null) {
   if (!authorId || !account || !els.authorProfilePosts) return;
   const targetTab = (tab === 'shorts' && authorProfileShortsEnabled()) ? 'shorts' : 'posts';
   const epoch = uiEpoch;
@@ -2698,10 +2715,7 @@ async function loadAuthorProfileContent(authorId, tab, reset = true) {
   renderAuthorProfileChrome();
   renderAuthorContent();
   try {
-    const params = new URLSearchParams({ limit: '12', authorId });
-    if (targetTab === 'shorts') params.set('media', 'SHORT_VIDEO');
-    if (!reset && authorContentNextCursor) params.set('cursor', authorContentNextCursor);
-    const page = await client.request(`/posts?${params.toString()}`);
+    const page = await (initialPage || fetchAuthorPage(authorId, targetTab, authorContentNextCursor));
     if (epoch !== uiEpoch || dlgSeq !== authorDialogSeq || cSeq !== authorContentSeq || !account) return;
     const incoming = Array.isArray(page?.items) ? page.items : [];
     authorContentItems = reset
@@ -2992,6 +3006,9 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}
   authorDialogProfile = null;
   authorProfileTab = (options.tab === 'shorts' && authorProfileShortsEnabled()) ? 'shorts' : 'posts';
 
+  authorRequest?.abort();
+  authorRequest = new AbortController();
+  els.authorDialog.setAttribute('aria-busy', 'true');
   resetAuthorDialogControls(fallbackName);
 
   if (!els.authorDialog.open && typeof els.authorDialog.showModal === 'function') {
@@ -3002,10 +3019,18 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}
   els.authorDialogClose.focus();
 
   try {
-    const profile = await client.request(`/authors/${encodeURIComponent(authorId)}`);
+    const request = client.request(`/authors/${encodeURIComponent(authorId)}`, { signal: authorRequestSignal() });
+    // Fetch independently but render nothing until the matching profile is authorized.
+    const initialTab = authorProfileTab;
+    const initialPage = (!options.viewMode || options.viewMode === 'main') && els.authorProfilePosts
+      ? fetchAuthorPage(authorId, initialTab) : null;
+    initialPage?.catch(() => {}); // The dialog can be dismissed before this result is consumed.
+    const profile = await request;
     if (epoch !== uiEpoch || seq !== authorDialogSeq || !account) {
       return;
     }
+    if (!profile || (profile.userId && profile.userId !== authorId)) throw new Error('Invalid profile');
+    els.authorDialog.removeAttribute('aria-busy');
     authorDialogProfile = profile;
     if (profile.userId && typeof profile.following === 'boolean') {
       authorFollowCache.set(profile.userId, profile.following);
@@ -3016,7 +3041,8 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}
     if (options.viewMode && options.viewMode !== 'main') {
       void loadAuthorConnections(options.viewMode, true);
     } else {
-      void loadAuthorProfileContent(profile.userId || authorId, authorProfileTab, true);
+      void loadAuthorProfileContent(authorId, authorProfileTab, true,
+        initialTab === authorProfileTab ? initialPage : null);
     }
   } catch (error) {
     if (epoch !== uiEpoch || seq !== authorDialogSeq) {
@@ -3027,12 +3053,24 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}
       expireSession();
       return;
     }
+    authorRequest?.abort();
+    els.authorDialog.removeAttribute('aria-busy');
     els.authorDialogCount.textContent = '';
     setStatus(els.authorDialogStatus, 'authorProfileError');
+    const retry = actionButton(t('retry'));
+    retry.addEventListener('click', () => {
+      if (epoch === uiEpoch && seq === authorDialogSeq) {
+        void openAuthorProfile(authorId, fallbackName, triggerEl, { ...options, pushHistory: false, popHistory: true });
+      }
+    });
+    els.authorDialogStatus.append(retry);
   }
 }
 
 function resetAuthorDialogSessionState() {
+  authorRequest?.abort();
+  authorRequest = null;
+  els.authorDialog?.removeAttribute('aria-busy');
   authorDialogSeq += 1;
   authorContentSeq += 1;
   authorConnectionsSeq += 1;
@@ -3394,6 +3432,7 @@ function initFeedControllers(overrides = {}) {
     onDoubleTap: post => reactions.heartOnPhoto(post),
   });
   comments = createComments({
+    language: () => lang,
     client, session, ui, media, cards, confirmAction, openAuthorProfile, openReport,
     createInlineEditForm, syncInlineEditForm, document: env.document,
     makeId: () => env.crypto.randomUUID(), feedStatus: els.feedStatus,

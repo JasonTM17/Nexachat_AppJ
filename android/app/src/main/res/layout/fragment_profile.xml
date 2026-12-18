@@ -93,6 +93,15 @@
                 android:orientation="vertical"
                 android:padding="@dimen/space_inset">
 
+            <com.nexachat.core.ui.components.ProfileCoverView
+                android:id="@+id/profileCover"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:background="?attr/colorSurfaceContainerHigh"
+                android:contentDescription="@string/profile_cover"
+                android:visibility="gone" />
+
                 <LinearLayout
                     android:id="@+id/profileSummary"
                     android:layout_width="match_parent"
@@ -152,6 +161,15 @@
                             android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/editCover"
+                    style="@style/Widget.NexaChat.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/profile_cover_add"
+                    app:icon="@drawable/ic_image" />
 
                 <TextView
                     android:id="@+id/profileBio"

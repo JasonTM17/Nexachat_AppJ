@@ -125,6 +125,32 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             }
         }, videoController);
         commentAdapter = new CommentAdapter(new CommentAdapter.Listener() {
+            @Override public void react(FeedRepository.Comment row, String emoji) {
+                viewModel.reactToComment(row, emoji);
+            }
+
+            @Override public void reply(FeedRepository.Comment row) {
+                viewModel.replyTo(row);
+                if (viewModel.replyTarget() == row) {
+                    binding.detailInput.requestFocus();
+                    binding.detailInput.post(() -> {
+                        if (binding != null) requireContext().getSystemService(
+                                android.view.inputmethod.InputMethodManager.class)
+                                .showSoftInput(binding.detailInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    });
+                }
+            }
+
+            @Override public void jumpTo(String id) {
+                var rows = commentAdapter.getCurrentList();
+                for (int i = 0; i < rows.size(); i++) {
+                    if (rows.get(i).id().equals(id)) {
+                        binding.detailList.scrollToPosition(postAdapter.getItemCount() + i);
+                        return;
+                    }
+                }
+            }
+
             @Override
             public void onCommentMenu(
                     @NonNull FeedRepository.Comment comment, @NonNull View anchor) {
@@ -163,6 +189,10 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         });
         binding.detailSend.setOnClickListener(ignored -> sendComment());
         binding.detailCancelEdit.setOnClickListener(ignored -> {
+            if (viewModel.replyTarget() != null) {
+                viewModel.replyTo(null);
+                return;
+            }
             viewModel.cancelEditComment();
             binding.detailInput.setText("");
         });
@@ -203,13 +233,24 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         binding.detailSend.setEnabled(!state.isSending());
 
         FeedRepository.Comment editing = state.getEditingComment();
-        if (editing == null) {
+        FeedRepository.Comment reply = viewModel.replyTarget();
+        binding.detailCancelEdit.setEnabled(!state.isSending());
+        binding.detailCancelEdit.setContentDescription(getString(
+                reply == null ? R.string.cd_cancel_edit : R.string.cd_cancel_reply));
+        if (reply != null && editing == null) {
+            binding.detailEditBanner.setVisibility(View.VISIBLE);
+            binding.detailEditLabel.setText(getString(R.string.feed_comment_parent,
+                    reply.author().displayName() == null ? "…" : reply.author().displayName()));
+            binding.detailEditPreview.setMaxLines(2);
+            binding.detailEditPreview.setText(reply.body());
+        } else if (editing == null) {
             binding.detailEditBanner.setVisibility(View.GONE);
             if (lastEditingCommentId != null) {
                 lastEditingCommentId = null;
             }
         } else {
             binding.detailEditBanner.setVisibility(View.VISIBLE);
+            binding.detailEditLabel.setText(R.string.feed_editing_comment);
             binding.detailEditPreview.setText(editing.body() == null ? "" : editing.body());
             if (!Objects.equals(lastEditingCommentId, editing.id())) {
                 lastEditingCommentId = editing.id();
@@ -276,6 +317,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         }
         viewModel.onOutcomeShown();
         switch (outcome) {
+            case COMMENT_REACTION_FAILED -> snackbar(R.string.feed_comment_reaction_error);
             case COMMENT_SENT -> binding.detailInput.setText("");
             case COMMENT_EDITED -> {
                 binding.detailInput.setText("");

@@ -32,6 +32,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   let onFeed = false;
   let snapshot;
   let expiry;
+  let returnPosition;
   let copy = labels.vi;
   let generation = 0;
   let loading = false;
@@ -112,6 +113,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   function forget() {
     clearTimeout(expiry);
     snapshot = null;
+    returnPosition = null;
   }
 
   function showSnapshot() {
@@ -128,6 +130,20 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     if (remaining <= 0) return forget();
     showSnapshot();
     render();
+    if (returnPosition) {
+      const { pageY, panelY, strips, focused } = returnPosition;
+      returnPosition = null;
+      const panel = $('context-panel');
+      if (panel) panel.scrollTop = panelY;
+      groups.forEach(({ list }, i) => {
+        if (list.parentElement) list.parentElement.scrollLeft = strips[i];
+      });
+      // Removing the rail can clamp the document scroll even on a sticky sidebar.
+      if (doc.scrollingElement) doc.scrollingElement.scrollTop = pageY;
+      if (focused && doc.activeElement === search) {
+        focused.section.rows.get(focused.id)?.button.focus({ preventScroll: true });
+      }
+    }
     clearTimeout(expiry);
     expiry = setTimeout(() => {
       forget();
@@ -184,6 +200,20 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   }
 
   function pause() {
+    // Save only geometry and a session-scoped focus key, never detached DOM nodes.
+    returnPosition = null;
+    if (doc.hidden && onFeed && snapshot && !state) {
+      returnPosition = {
+        pageY: doc.scrollingElement?.scrollTop || 0,
+        panelY: $('context-panel')?.scrollTop || 0,
+        strips: groups.map(({ list }) => list.parentElement?.scrollLeft || 0),
+      };
+      for (const section of groups) {
+        for (const [id, row] of section.rows) {
+          if (row.button === doc.activeElement) returnPosition.focused = { section, id };
+        }
+      }
+    }
     generation++;
     clearTimeout(expiry);
     if (snapshot) expiry = setTimeout(forget, Math.max(0, snapshot.until - Date.now()));

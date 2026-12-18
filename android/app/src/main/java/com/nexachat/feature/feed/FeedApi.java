@@ -56,6 +56,14 @@ public interface FeedApi {
             @Path("id") String postId, @Path("emoji") String emoji,
             @Query("limit") int limit, @Query("cursor") @Nullable String cursor);
 
+    @PUT("api/v1/feed/comments/{id}/reactions/{emoji}")
+    Call<FeedReactionsDto> addCommentReaction(
+            @retrofit2.http.Tag com.nexachat.core.network.SessionBoundRequest session, @Path("id") String commentId, @Path("emoji") String emoji);
+
+    @DELETE("api/v1/feed/comments/{id}/reactions/{emoji}")
+    Call<FeedReactionsDto> removeCommentReaction(
+            @retrofit2.http.Tag com.nexachat.core.network.SessionBoundRequest session, @Path("id") String commentId, @Path("emoji") String emoji);
+
     @PUT("api/v1/feed/posts/{id}/reactions/{emoji}")
     Call<FeedReactionsDto> addReaction(
             @Path("id") String postId, @Path("emoji") String emoji);
@@ -72,6 +80,7 @@ public interface FeedApi {
 
     @POST("api/v1/feed/posts/{id}/comments")
     Call<FeedCommentDto> createComment(
+            @retrofit2.http.Tag com.nexachat.core.network.SessionBoundRequest session,
             @Path("id") String postId, @Body FeedCreateCommentRequest body);
 
     @PATCH("api/v1/feed/comments/{id}")

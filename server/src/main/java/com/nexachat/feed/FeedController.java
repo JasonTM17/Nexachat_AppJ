@@ -220,6 +220,18 @@ public class FeedController {
                 .body(result.comment());
     }
 
+    @PutMapping("/comments/{commentId}/reactions/{emoji}")
+    public ReactionListResponse reactToComment(@AuthenticationPrincipal JwtPrincipal principal,
+                                                @PathVariable UUID commentId, @PathVariable String emoji) {
+        return feedService.reactToComment(requireUserId(principal), commentId, emoji, true);
+    }
+
+    @DeleteMapping("/comments/{commentId}/reactions/{emoji}")
+    public ReactionListResponse removeCommentReaction(@AuthenticationPrincipal JwtPrincipal principal,
+                                                       @PathVariable UUID commentId, @PathVariable String emoji) {
+        return feedService.reactToComment(requireUserId(principal), commentId, emoji, false);
+    }
+
     @PatchMapping("/comments/{commentId}")
     public CommentResponse editComment(@AuthenticationPrincipal JwtPrincipal principal,
                                        @PathVariable UUID commentId,

@@ -2984,6 +2984,7 @@ def _t1_f15_05_8_hue_avatar_palette_parity(ctx: ReleaseQaContext) -> None:
 
 def _t2_f15_01_tonal_plum_wcag_aa_contrast_math(ctx: ReleaseQaContext) -> None:
     pairs = [
+        ("#29232b", "#ffffff"),
         ("#29232b", "#fcf8fc"),
         ("#fffcff", "#75436d"),
         ("#35082f", "#f5dcec"),

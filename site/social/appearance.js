@@ -1,3 +1,4 @@
+import { createBackground } from './personal-background.js';
 import { safeAvatarFilePath } from './social-media.js';
 import { WALLPAPER_PRESETS } from './social-wallpaper.js';
 import { SocialSessionError } from './social-client.js';
@@ -9,6 +10,14 @@ const copy = {
     cancel: 'Hủy', choose: 'Chọn ảnh', reset: 'Mặc định', remove: 'Gỡ ảnh bìa', position: 'Vị trí ảnh',
     format: 'JPG, PNG, WebP · Tối đa 5 MB', invalid: 'Ảnh không hợp lệ hoặc quá lớn. Hãy chọn ảnh khác.',
     failed: 'Không lưu được thay đổi. Vui lòng thử lại.', resetHint: 'Lưu để trở về nền mặc định.',
+    removeHint: 'Ảnh bìa sẽ được gỡ khỏi hồ sơ công khai. Hình nền cá nhân vẫn giữ nguyên.',
+    account: 'Đồng bộ trên các thiết bị của tôi',
+    private: 'Chỉ bạn thấy. Khi áp dụng, nền này sẽ được lưu vào tài khoản riêng của bạn.',
+    stopSync: 'Áp dụng để xóa nền đồng bộ trên mọi thiết bị và chỉ lưu lựa chọn ở trình duyệt này.',
+    resetSync: 'Áp dụng để gỡ nền đồng bộ trên mọi thiết bị và đặt lại nền của trình duyệt này.',
+    localOnly: 'Chưa kết nối được tài khoản. Bạn vẫn có thể lưu nền trên trình duyệt này.',
+    conflict: 'Nền vừa thay đổi trên thiết bị khác. Đóng rồi mở lại để xem trước khi lưu.',
+    smaller: 'Ảnh quá lớn để đồng bộ. Chọn ảnh khác hoặc lưu trên trình duyệt này.',
     personal: 'Chỉ bạn thấy trên trình duyệt này. Nền chat dùng chung được đổi trong Tùy chọn trò chuyện.',
     public: 'Ảnh công khai. Người xem hồ sơ của bạn trên NexaChat sẽ thấy ảnh này.',
   },
@@ -18,29 +27,18 @@ const copy = {
     cancel: 'Cancel', choose: 'Choose photo', reset: 'Default', remove: 'Remove cover', position: 'Photo position',
     format: 'JPG, PNG, WebP · Up to 5 MB', invalid: 'Invalid or oversized image. Choose another photo.',
     failed: 'Could not save changes. Please try again.', resetHint: 'Save to restore the default background.',
+    removeHint: 'Your cover will be removed from your public profile. Your personal wallpaper will stay the same.',
+    account: 'Sync across my devices',
+    private: 'Only you can see this. Applying saves this wallpaper to your private account.',
+    stopSync: 'Apply to remove the synced wallpaper on all devices and keep this choice in this browser only.',
+    resetSync: 'Apply to remove the synced wallpaper on all devices and reset this browser’s background.',
+    localOnly: 'Account unavailable. You can still save a background in this browser.',
+    conflict: 'Your wallpaper changed elsewhere. Close and reopen to review it before saving.',
+    smaller: 'Photo too large to sync. Choose another or save it in this browser.',
     personal: 'Only you see this in this browser. Change the shared chat wallpaper in Conversation settings.',
     public: 'Public photo. People who view your NexaChat profile will see this image.',
   },
 };
-
-// Only personal backgrounds are kept locally. Store blobs directly, never data URLs in localStorage.
-async function personalBackground(userId, value) {
-  const db = await new Promise((resolve, reject) => {
-    const request = indexedDB.open('nexa.appearance', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('wallpapers');
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction('wallpapers', value === undefined ? 'readonly' : 'readwrite');
-      const store = tx.objectStore('wallpapers');
-      const op = value === undefined ? store.get(userId) : value ? store.put(value, userId) : store.delete(userId);
-      tx.oncomplete = () => resolve(op.result);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally { db.close(); }
-}
 
 function crop(bitmap, kind, position) {
   const canvas = document.createElement('canvas');
@@ -55,9 +53,17 @@ function crop(bitmap, kind, position) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(bitmap, (bitmap.width - w) * position, (bitmap.height - h) * position,
     w, h, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) => canvas.toBlob(
-    blob => blob && blob.size <= 2 * 1024 * 1024 ? resolve(blob) : reject(new Error('image')),
-    'image/jpeg', .9));
+  return new Promise((resolve, reject) => {
+    function render(quality) {
+      canvas.toBlob(blob => {
+        if (kind === 'background' && blob?.size > 512 * 1024 && quality > .6) {
+          render(quality - .12);
+        } else if (blob && blob.size <= 2 * 1024 * 1024) resolve(blob);
+        else reject(new Error('image'));
+      }, 'image/jpeg', quality);
+    }
+    render(.9);
+  });
 }
 
 export function initAppearance({ $, document, client, updateProfile, openProfile, expire }) {
@@ -80,7 +86,21 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
   let busy = false;
   let revision = 0;
   let session = 0;
-  let backgroundVersion = 0;
+  const account = $('look-sync');
+  let background;
+  let conflict = false;
+  let checking = false;
+  let decoding = false;
+  function refreshBackground(force) {
+    const target = background;
+    if (!target || busy) return;
+    return target.refresh(force).catch(error => {
+      if (target === background && error instanceof SocialSessionError) expire();
+    });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !dialog.open) void refreshBackground(false);
+  });
   const t = key => copy[language][key];
   const urls = new Map();
 
@@ -123,6 +143,7 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
 
   function clearDraft() {
     revision++;
+    decoding = false;
     bitmap?.close();
     bitmap = null;
     input.value = '';
@@ -137,11 +158,16 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
   function sync() {
     const personal = kind === 'background';
     $('look-title').textContent = t(kind);
-    $('look-scope').textContent = t(personal ? 'personal' : 'public');
+    $('look-sync-row').hidden = !personal;
+    const scope = !personal ? 'public' : !background?.available ? 'localOnly'
+      : background.synced && selection === null ? 'resetSync'
+      : account.checked ? 'private' : background.synced ? 'stopSync' : 'personal';
+    $('look-scope').textContent = t(scope);
     reset.textContent = t(personal ? 'reset' : 'remove');
     save.textContent = t(busy ? 'saving' : personal ? 'save' : selection === null ? 'remove' : 'publish');
     for (const button of dialog.querySelectorAll('button,input')) button.disabled = busy;
-    save.disabled = busy || selection === undefined;
+    account.disabled = busy || checking || decoding || !background?.available || selection === null;
+    save.disabled = busy || decoding || conflict || (personal && checking) || selection === undefined;
   }
 
   function choose(value) {
@@ -150,7 +176,7 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
     selection = value;
     paint(preview, value);
     for (const btn of presets.children) btn.setAttribute('aria-pressed', String(value === btn.dataset.preset));
-    if (!value) status.textContent = t('resetHint');
+    if (value === null) status.textContent = t(kind === 'cover' ? 'removeHint' : 'resetHint');
     sync();
   }
 
@@ -167,6 +193,21 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
     if (!userId || busy) return;
     clearDraft();
     kind = next;
+    checking = conflict = false;
+    if (kind === 'background') {
+      checking = true;
+      const owner = background;
+      account.checked = owner.synced;
+      refreshBackground(true).finally(() => {
+        if (background !== owner || !dialog.open || kind !== 'background') return;
+        checking = false;
+        account.checked = owner.synced;
+        if (selection === undefined && !bitmap) paint(preview, owner.current);
+        for (const btn of presets.children) btn.setAttribute('aria-pressed',
+          String((selection === undefined ? owner.current : selection) === btn.dataset.preset));
+        sync();
+      });
+    }
     dialog.dataset.kind = kind;
     presets.hidden = kind !== 'background';
     reset.hidden = kind === 'avatar' || (kind === 'cover' && !hasCover);
@@ -189,6 +230,8 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
   async function renderCrop() {
     if (!bitmap || busy) return;
     const token = ++revision;
+    decoding = true;
+    account.disabled = true;
     save.disabled = true;
     selection = undefined;
     try {
@@ -196,6 +239,7 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
       if (token !== revision) return;
       selection = result;
       paint(preview, result);
+      decoding = false;
       sync();
     } catch {
       if (token === revision) status.textContent = t('invalid');
@@ -211,6 +255,8 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
         throw new Error('invalid');
       }
+      decoding = true;
+      account.disabled = true;
       const image = await createImageBitmap(file);
       if (token !== revision) { image.close(); return; }
       bitmap = image;
@@ -220,6 +266,10 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
     } catch {
       if (token === revision) status.textContent = t('invalid');
     }
+  });
+  account.addEventListener('change', () => {
+    if (!decoding && selection === undefined && background.current) choose(background.current);
+    else sync();
   });
   position.addEventListener('input', renderCrop);
   $('look-choose').addEventListener('click', () => input.click());
@@ -231,9 +281,7 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
     sync();
     try {
       if (kind === 'background') {
-        backgroundVersion++;
-        await personalBackground(userId, selection);
-        if (token === session) paint(layer, selection);
+        await background.save(selection, account.checked);
       } else {
         const key = kind === 'cover' ? 'coverUrl' : 'avatarUrl';
         const form = new FormData();
@@ -249,7 +297,10 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
     } catch (error) {
       if (token !== session) return;
       if (error instanceof SocialSessionError) expire();
-      else status.textContent = t('failed');
+      else if (kind === 'background' && error.status === 409) {
+        conflict = true;
+        status.textContent = t('conflict');
+      } else status.textContent = t(error instanceof RangeError || error.status === 413 ? 'smaller' : 'failed');
     } finally {
       if (token === session) { busy = false; sync(); }
     }
@@ -279,7 +330,9 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
     setViewer(id) {
       session++;
       userId = id;
-      const token = ++backgroundVersion;
+      background?.dispose();
+      background = id ? createBackground(client, id, value => paint(layer, value)) : null;
+      const token = session;
       busy = false;
       dialog.close();
       clearDraft();
@@ -287,9 +340,9 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
       setCover('account-cover', null);
       setCover('author-cover', null);
       $('background-open').hidden = !id;
-      if (id) void personalBackground(id).then(value => {
-        if (token === backgroundVersion) paint(layer, value);
-      }).catch(() => { /* Keep the default if private storage is unavailable. */ });
+      background?.start().catch(error => {
+        if (token === session && error instanceof SocialSessionError) expire();
+      });
     },
   };
 }

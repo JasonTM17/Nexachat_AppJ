@@ -9,6 +9,11 @@ public final class FeedAuthorProfileDto {
     @Nullable private final String avatarUrl;
     /** Public profile text (V57); null = unset. */
     @Nullable private String bio;
+    @Nullable private String coverUrl;
+
+    @Nullable public String getCoverUrl() {
+        return coverUrl == null || coverUrl.isBlank() ? null : coverUrl;
+    }
     @Nullable private final Long postCount;
 
     public FeedAuthorProfileDto() {

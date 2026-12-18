@@ -236,6 +236,7 @@ class AccountDeletionJdbcSupport {
                 LEFT JOIN counts c ON c.post_id = lp.id
                 WHERE p.id = lp.id
                 """, userId, userId, userId);
+        jdbcTemplate.update("DELETE FROM public_comment_reactions WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM public_post_reactions WHERE user_id = ?", userId);
     }
 
@@ -300,6 +301,7 @@ class AccountDeletionJdbcSupport {
                 """, String.class, userId);
         jdbcTemplate.update("DELETE FROM message_stars WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM request_idempotency WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM personal_wallpapers WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM user_streaks WHERE user_id = ?", userId);
         List<String> keysToDelete = new java.util.ArrayList<>();
         if (noteImageKeys != null) {
