@@ -478,7 +478,7 @@ public final class ConversationEntity {
                 otherUserAvatar, avatarUrl, peerReadSeq, myRole, otherUserId, lastMessageDeleted,
                 peerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut, pinned, pinnedAt,
                 labelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds,
-                streakCount, streakAtRisk);
+                streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
     }
 
     /** Returns this row with its group avatar URL replaced. */
@@ -488,7 +488,7 @@ public final class ConversationEntity {
                 otherUserAvatar, newAvatarUrl, peerReadSeq, myRole, otherUserId,
                 lastMessageDeleted, peerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut,
                 pinned, pinnedAt, labelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds,
-                streakCount, streakAtRisk);
+                streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
     }
 
     /** Returns this row with client-only values merged from local state. */
@@ -499,7 +499,7 @@ public final class ConversationEntity {
                 otherUserAvatar, avatarUrl, newPeerReadSeq, newMyRole, newOtherUserId,
                 lastMessageDeleted, peerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut,
                 pinned, pinnedAt, labelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds,
-                streakCount, streakAtRisk);
+                streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
     }
 
     /** Returns this row with updated peerDeliveredSeq. */
@@ -509,7 +509,7 @@ public final class ConversationEntity {
                 otherUserAvatar, avatarUrl, peerReadSeq, myRole, otherUserId,
                 lastMessageDeleted, newPeerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut,
                 pinned, pinnedAt, labelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds,
-                streakCount, streakAtRisk);
+                streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
     }
 
     /** Returns this row with updated pinned state. */
@@ -519,7 +519,7 @@ public final class ConversationEntity {
                 otherUserAvatar, avatarUrl, peerReadSeq, myRole, otherUserId,
                 lastMessageDeleted, peerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut,
                 newPinned, newPinnedAt, labelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds,
-                streakCount, streakAtRisk);
+                streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
     }
 
     /** Returns this row with the disappearing-message timer replaced. */
@@ -529,7 +529,7 @@ public final class ConversationEntity {
                 otherUserAvatar, avatarUrl, peerReadSeq, myRole, otherUserId,
                 lastMessageDeleted, peerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut,
                 pinned, pinnedAt, labelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType,
-                newDisappearingSeconds, streakCount, streakAtRisk);
+                newDisappearingSeconds, streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
     }
 
     /** Returns this row with the streak badge values replaced. */
