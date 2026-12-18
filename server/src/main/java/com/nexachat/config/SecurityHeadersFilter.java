@@ -1,5 +1,10 @@
 package com.nexachat.config;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.springframework.core.io.ClassPathResource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
@@ -34,6 +39,20 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class SecurityHeadersFilter extends OncePerRequestFilter {
 
+    // Only declared product names. Authentication and quotas apply regardless of User-Agent.
+    private static final Pattern DENIED_AGENT = deniedAgentProducts();
+
+    private static Pattern deniedAgentProducts() {
+        try {
+            String products = new ClassPathResource("denied-agent-products.txt")
+                    .getContentAsString(StandardCharsets.UTF_8).lines()
+                    .filter(line -> !line.isBlank()).map(Pattern::quote).collect(Collectors.joining("|"));
+            return Pattern.compile("(?<![a-z0-9_-])(?:" + products + ")(?![a-z0-9_-])", Pattern.CASE_INSENSITIVE);
+        } catch (IOException e) {
+            throw new IllegalStateException("Missing API user agent policy", e);
+        }
+    }
+
     private static final String AUTH_PREFIX = "/api/v1/auth/";
     private static final String SOCIAL_SESSION_PREFIX = "/api/social/v1/session/";
 
@@ -56,6 +75,12 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         }
         if (uri != null && isUntrustedMediaContentUri(uri)) {
             response.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+        }
+        String agent = request.getHeader(HttpHeaders.USER_AGENT);
+        if (uri != null && uri.startsWith("/api/") && agent != null && DENIED_AGENT.matcher(agent).find()) {
+            response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return;
         }
         filterChain.doFilter(request, response);
     }

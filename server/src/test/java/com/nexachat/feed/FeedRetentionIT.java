@@ -6,6 +6,7 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.retention.RetentionJobRunner;
 import com.nexachat.retention.RetentionProperties;
 import com.nexachat.testutil.FeatureItSupport;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,8 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class FeedRetentionIT extends FeatureItSupport {
 
-    private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A"
-            + "0000000D4948445200000010000000100806000000");
+    private static final byte[] PNG_BYTES = FeedImageFixtures.png();
 
     @Autowired
     private RetentionJobRunner retentionJobRunner;
@@ -45,15 +45,6 @@ class FeedRetentionIT extends FeatureItSupport {
     private StorageService storageService;
     @Autowired
     private PasswordEncoder passwordEncoder;
-
-    private static byte[] hex(String value) {
-        byte[] bytes = new byte[value.length() / 2];
-        for (int index = 0; index < bytes.length; index++) {
-            bytes[index] = (byte) Integer.parseInt(
-                    value.substring(index * 2, index * 2 + 2), 16);
-        }
-        return bytes;
-    }
 
     @AfterEach
     void restoreRetentionDefaults() {

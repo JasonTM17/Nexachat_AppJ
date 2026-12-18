@@ -127,12 +127,12 @@ class PhonePrivacyBlockIT extends SecurityITBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
 
-        // Unblock: the same add now succeeds and exposes the phone like any accepted contact.
+        // After unblock, adding by ID succeeds but does not disclose the phone.
         deleteWithAuth("/api/v1/users/" + owner.userId() + "/block", target.accessToken())
                 .andExpect(status().isNoContent());
         postJson("/api/v1/contacts", Map.of("userId", target.userId().toString()), owner.accessToken())
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.phone").value(targetPhone));
+                .andExpect(jsonPath("$.phone").doesNotExist());
 
         // Caller blocked the target: the add is refused with the same typed BLOCKED as direct-open.
         postJson("/api/v1/users/" + target.userId() + "/block", Map.of(), owner.accessToken())
@@ -148,6 +148,61 @@ class PhonePrivacyBlockIT extends SecurityITBase {
     }
 
     @Test
+    void uuidContactRequiresBothEdgesForPhoneAndRevokesOnRemoval() throws Exception {
+        String ownerPhone = nextPhone();
+        String targetPhone = nextPhone();
+        Registered owner = register(ownerPhone);
+        Registered target = register(targetPhone);
+        String targetName = "Privacy" + UUID.randomUUID().toString().substring(0, 8);
+        String avatar = "/api/v1/files/avatars/public.png";
+        patchWithAuth("/api/v1/users/me", Map.of("displayName", targetName), target.accessToken())
+                .andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE users SET avatar_url = ? WHERE id = ?", avatar, target.userId());
+
+        postJson("/api/v1/contacts", Map.of("userId", target.userId()), owner.accessToken())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.avatarUrl").value(avatar))
+                .andExpect(jsonPath("$.phone").doesNotExist());
+        getWithAuth("/api/v1/contacts", owner.accessToken())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].avatarUrl").value(avatar))
+                .andExpect(jsonPath("$[0].phone").doesNotExist());
+        patchWithAuth("/api/v1/contacts/" + target.userId(), Map.of("aliasName", "Friend"), owner.accessToken())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.aliasName").value("Friend"))
+                .andExpect(jsonPath("$.phone").doesNotExist());
+        getWithAuth("/api/v1/users/" + target.userId(), owner.accessToken())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatarUrl").value(avatar))
+                .andExpect(jsonPath("$.phone").doesNotExist());
+        // Having an incoming contact alone must not suffice either.
+        getWithAuth("/api/v1/users/" + owner.userId(), target.accessToken())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").doesNotExist());
+
+        postJson("/api/v1/contacts", Map.of("userId", owner.userId()), target.accessToken())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phone").value(ownerPhone));
+        getWithAuth("/api/v1/contacts", owner.accessToken())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].phone").value(targetPhone));
+        patchWithAuth("/api/v1/contacts/" + target.userId(), Map.of("aliasName", "Bestie"), owner.accessToken())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").value(targetPhone));
+
+        deleteWithAuth("/api/v1/contacts/" + owner.userId(), target.accessToken())
+                .andExpect(status().isNoContent());
+        getWithAuth("/api/v1/contacts", owner.accessToken())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].aliasName").value("Bestie"))
+                .andExpect(jsonPath("$[0].phone").doesNotExist());
+        getWithAuth("/api/v1/users/search?q=" + targetName, owner.accessToken())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(target.userId().toString()))
+                .andExpect(jsonPath("$[0].phone").doesNotExist());
+    }
+
+    @Test
     void blockEdgeHidesPhoneAcrossContactProfileAndSearchSurfaces() throws Exception {
         String targetPhone = nextPhone();
         String targetName = "PrivTarget" + UUID.randomUUID().toString().substring(0, 8);
@@ -160,7 +215,10 @@ class PhonePrivacyBlockIT extends SecurityITBase {
         verifyEmail(target.userId(), targetEmail);
         jdbcTemplate.update("UPDATE users SET avatar_url = ? WHERE id = ?", avatar, target.userId());
 
-        // Before the block, an accepted contact sees the phone on the public profile.
+        // Establish mutual contact, so the block must override an otherwise visible phone.
+        postJson("/api/v1/contacts", Map.of("userId", owner.userId()), target.accessToken())
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phone").doesNotExist());
         postJson("/api/v1/contacts", Map.of("userId", target.userId().toString()), owner.accessToken())
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.phone").value(targetPhone));

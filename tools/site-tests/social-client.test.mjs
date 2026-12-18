@@ -1372,3 +1372,16 @@ test('social chat parity helpers call pins, archive and group endpoints with val
   await assert.rejects(() => client.listConversationPins(''), TypeError);
   assert.equal(calls.length, callsBeforeValidation, 'client-side validation must not issue requests');
 });
+
+test('protected session accepts proof without a JSON refresh credential, including restore', async () => {
+  const calls = [];
+  const client = createSocialClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith('/logout')) return jsonResponse(204);
+    return jsonResponse(200, authPayload('access', undefined), { [LOGOUT_PROOF_HEADER]: ORIGINAL_LOGOUT_PROOF });
+  });
+  await client.login('a@example.com', 'secret');
+  await client.logout();
+  assert.equal(calls[1].init.headers[LOGOUT_PROOF_HEADER], ORIGINAL_LOGOUT_PROOF);
+  assert.equal((await client.restoreSession()).user.id, authPayload().user.id);
+});

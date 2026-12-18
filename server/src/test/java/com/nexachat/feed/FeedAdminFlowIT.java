@@ -2,6 +2,7 @@ package com.nexachat.feed;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.testutil.FeatureItSupport;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -433,9 +434,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
 
         UUID imageId = UUID.fromString(json(mockMvc.perform(multipart("/api/v1/feed/images")
                         .file(new MockMultipartFile("file", "photo.png", "image/png",
-                                new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-                                        0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52,
-                                        0, 0, 0, 16, 0, 0, 0, 16, 8, 6, 0, 0, 0}))
+                                FeedImageFixtures.png()))
                         .header("Authorization", bearer(author)))
                 .andExpect(status().isCreated())).get("imageId").asText());
         UUID imagePostId = UUID.fromString(json(postAs(author, "/api/v1/feed/posts", Map.of(

@@ -441,6 +441,63 @@ class SocialProtectedCookieIT extends SecurityITBase {
         return request;
     }
 
+    @Test
+    void adminSessionRequiresBothCookieAndMatchingTabProof() throws Exception {
+        String phone = PHONE_PREFIX + "52891";
+        Registered owner = register(phone);
+        String path = "/api/v1/auth/";
+        MvcResult login = mockMvc.perform(post(path + "login").secure(true)
+                        .header("X-NexaChat-Admin-Session", "protected")
+                        .contentType(MediaType.APPLICATION_JSON).content(credentials(phone)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refreshToken").doesNotExist()).andReturn();
+        String proof = objectMapper.readTree(login.getResponse().getContentAsString()).path("sessionProof").asText();
+        String cookieName = AdminBrowserSession.cookieName(proof);
+        assertThat(cookieHeader(login, cookieName)).contains("HttpOnly", "Secure", "Path=/api/v1/auth", "SameSite=Strict");
+        Cookie cookie = sessionCookie(login, cookieName);
+        assertThat(proof).matches(PROOF_FORMAT);
+        String body = objectMapper.writeValueAsString(Map.of("refreshToken", "cookie." + proof));
+        mockMvc.perform(post(path + "refresh").secure(true).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized()).andExpect(noSetCookie());
+        mockMvc.perform(post(path + "refresh").secure(true).cookie(cookie).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", "cookie." + "A".repeat(43)))))
+                .andExpect(status().isUnauthorized()).andExpect(noSetCookie());
+        MvcResult rotated = mockMvc.perform(post(path + "refresh").secure(true).cookie(cookie)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(jsonPath("$.sessionProof").value(proof)).andReturn();
+        Registered other = register(PHONE_PREFIX + "52892");
+        MvcResult next = mockMvc.perform(post(path + "login").secure(true).cookie(cookie)
+                        .header("X-NexaChat-Admin-Session", "protected")
+                        .contentType(MediaType.APPLICATION_JSON).content(credentials(PHONE_PREFIX + "52892")))
+                .andExpect(status().isOk()).andReturn();
+        String nextProof = objectMapper.readTree(next.getResponse().getContentAsString()).path("sessionProof").asText();
+        String nextName = AdminBrowserSession.cookieName(nextProof);
+        assertThat(nextName).isNotEqualTo(cookieName);
+        assertThat(cookieHeader(next, cookieName)).contains("Max-Age=0");
+        assertThat(rotated.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(header -> header.startsWith(nextName + "="));
+        long ownerVersion = accessTokenVersion(owner.userId());
+        long otherVersion = accessTokenVersion(other.userId());
+        mockMvc.perform(post(path + "logout").secure(true).cookie(sessionCookie(rotated, cookieName))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + other.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden()).andExpect(noSetCookie());
+        assertThat(accessTokenVersion(owner.userId())).isEqualTo(ownerVersion);
+        assertThat(accessTokenVersion(other.userId())).isEqualTo(otherVersion);
+        String bearer = objectMapper.readTree(rotated.getResponse().getContentAsString()).path("accessToken").asText();
+        MvcResult late = mockMvc.perform(post(path + "logout").secure(true).cookie(sessionCookie(rotated, cookieName))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNoContent()).andReturn();
+        assertThat(cookieHeader(late, cookieName)).contains("Max-Age=0");
+        assertThat(late.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(header -> header.startsWith(nextName + "="));
+        mockMvc.perform(post(path + "refresh").secure(true).cookie(sessionCookie(next, nextName))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", "cookie." + nextProof))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionProof").value(nextProof));
+    }
+
     private String credentials(String phone) throws Exception {
         return objectMapper.writeValueAsString(Map.of("identifier", phone, "password", "secret123"));
     }
