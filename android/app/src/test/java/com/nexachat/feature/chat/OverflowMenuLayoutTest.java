@@ -47,8 +47,11 @@ public final class OverflowMenuLayoutTest {
         assertTrue(body.contains("setVerticalFadingEdgeEnabled(true)"));
         assertTrue(body.contains("setVerticalScrollBarEnabled(true)"));
         assertTrue(body.contains("OverflowMenuLayout.snapHeightToWholeRows"));
+        assertTrue("overflow labels must stay policy-backed in showMoreOptions",
+                source.contains("ChatMenuPolicy.items("));
         assertTrue("menu labels/actions order must stay in showMoreOptions",
-                source.contains(".setItems(labels.toArray(new CharSequence[0]"));
+                source.contains(".setItems(labels, (dialog, which) ->")
+                        && source.contains("onChatMenuItemSelected(items.get(which).action(), flags)"));
     }
 
     private static String read(String relative) throws Exception {
