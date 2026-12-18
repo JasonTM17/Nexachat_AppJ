@@ -49,6 +49,8 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
     private String authorId = "";
     @Nullable private String resolvedName;
     private boolean actionInFlight;
+    private boolean friendRequestInFlight;
+    private FeedRepository.Friendship friendship = FeedRepository.Friendship.UNKNOWN;
 
     @NonNull
     public static AuthorProfileSheetFragment newInstance(
@@ -156,6 +158,9 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
                     resolvedName = profile.displayName();
                     binding.authorCover.bind(profile.coverUrl());
                     renderHeader(profile.displayName(), profile.avatarUrl());
+                    if (profile.friendship() != FeedRepository.Friendship.UNKNOWN) {
+                        applyFriendship(profile.friendship());
+                    }
                     if (profile.bio() != null && !profile.bio().isBlank()) {
                         binding.authorProfileBio.setText(profile.bio());
                         binding.authorProfileBio.setVisibility(View.VISIBLE);
@@ -174,72 +179,99 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
     }
 
     /**
-     * Shows the Add Friend action (R4) unless the author is already a contact:
-     * the id-based add works for users whose private phone/email never reached
-     * this client. An ALREADY_CONTACT server answer lands in the same "Friends"
-     * end state.
+     * Wires Add Friend to the pairwise friend-request route. The author profile reports
+     * the relationship so re-opening the sheet shows the same pending/friends state; the
+     * contacts cache is only a fallback when the profile payload has no friendship field.
      */
     private void bindAddFriend() {
         if (authorId.isBlank() || binding == null) {
             return;
         }
-        binding.authorProfileAddFriend.setOnClickListener(button -> {
-            button.setEnabled(false);
-            disposables.add(contactsRepository.addContactByUserId(authorId)
-                    .subscribeOn(Schedulers.io())
-                    .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(result -> {
-                        if (binding == null) {
-                            return;
-                        }
-                        if (result instanceof Result.Success<?>) {
-                            markAlreadyFriend();
-                        } else {
-                            button.setEnabled(true);
-                            com.nexachat.core.common.ApiError error =
-                                    ((Result.Failure<?>) result).getError();
-                            if (error instanceof com.nexachat.core.common.ApiError.PhoneExists) {
-                                // The repository maps ALREADY_CONTACT to PhoneExists.
-                                markAlreadyFriend();
-                            } else {
-                                binding.authorProfileError.setText(
-                                        R.string.feed_author_add_contact_failed);
-                                binding.authorProfileError.setVisibility(View.VISIBLE);
-                            }
-                        }
-                    }, error -> {
-                        if (binding == null) {
-                            return;
-                        }
-                        button.setEnabled(true);
-                        binding.authorProfileError.setText(R.string.feed_author_add_contact_failed);
-                        binding.authorProfileError.setVisibility(View.VISIBLE);
-                    }));
-        });
+        if (friendship != FeedRepository.Friendship.UNKNOWN) {
+            renderFriendship(friendship);
+        }
+        binding.authorProfileAddFriend.setOnClickListener(button -> requestFriend());
         disposables.add(contactsRepository.getContactsFlow()
                 .firstElement()
                 .subscribe(contacts -> {
-                    if (binding == null) {
+                    if (binding == null || friendship != FeedRepository.Friendship.UNKNOWN) {
                         return;
                     }
                     boolean friend = contacts != null && contacts.orElse(List.of()).stream()
                             .anyMatch(contact -> authorId.equals(contact.getUserId()));
-                    if (friend) {
-                        markAlreadyFriend();
-                    } else {
-                        binding.authorProfileAddFriend.setVisibility(View.VISIBLE);
-                    }
+                    applyFriendship(friend ? FeedRepository.Friendship.FRIENDS
+                            : FeedRepository.Friendship.NONE);
                 }, ignored -> {
-                    if (binding != null) {
-                        binding.authorProfileAddFriend.setVisibility(View.VISIBLE);
+                    if (binding != null && friendship == FeedRepository.Friendship.UNKNOWN) {
+                        applyFriendship(FeedRepository.Friendship.NONE);
                     }
                 }));
     }
 
-    private void markAlreadyFriend() {
-        binding.authorProfileAddFriend.setText(R.string.feed_author_friends);
+    private void requestFriend() {
+        if (binding == null || friendRequestInFlight || authorId.isBlank()
+                || !FeedFriendRules.canRequest(friendship)) {
+            return;
+        }
+        friendRequestInFlight = true;
         binding.authorProfileAddFriend.setEnabled(false);
+        binding.authorProfileError.setVisibility(View.GONE);
+        disposables.add(feedRepository.requestFriend(authorId)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(result -> {
+                    friendRequestInFlight = false;
+                    if (binding == null) {
+                        return;
+                    }
+                    applyFriendship(result);
+                }, error -> {
+                    friendRequestInFlight = false;
+                    if (binding == null) {
+                        return;
+                    }
+                    renderFriendship(friendship);
+                    showError(friendFailureMessage(FeedFriendRules.failureFor(error)));
+                }));
+    }
+
+    private void applyFriendship(FeedRepository.Friendship next) {
+        if (binding == null || next == FeedRepository.Friendship.UNKNOWN) {
+            return;
+        }
+        friendship = next;
+        renderFriendship(next);
+    }
+
+    private void renderFriendship(FeedRepository.Friendship state) {
+        if (binding == null) {
+            return;
+        }
+        FeedFriendRules.ButtonState buttonState = FeedFriendRules.buttonFor(state);
+        if (buttonState == FeedFriendRules.ButtonState.HIDDEN) {
+            binding.authorProfileAddFriend.setVisibility(View.GONE);
+            return;
+        }
         binding.authorProfileAddFriend.setVisibility(View.VISIBLE);
+        binding.authorProfileAddFriend.setEnabled(
+                buttonState == FeedFriendRules.ButtonState.ADD && !friendRequestInFlight);
+        switch (buttonState) {
+            case ADD -> binding.authorProfileAddFriend.setText(R.string.feed_author_add_friend);
+            case REQUEST_SENT ->
+                    binding.authorProfileAddFriend.setText(R.string.feed_author_request_sent);
+            case RESPOND_IN_ACTIVITY ->
+                    binding.authorProfileAddFriend.setText(R.string.feed_author_request_respond);
+            case FRIENDS -> binding.authorProfileAddFriend.setText(R.string.feed_author_friends);
+            case HIDDEN -> { /* handled above */ }
+        }
+    }
+
+    private static int friendFailureMessage(FeedFriendRules.Failure failure) {
+        return switch (failure) {
+            case RATE_LIMITED -> R.string.feed_author_friend_request_rate_limited;
+            case UNAVAILABLE -> R.string.feed_author_friend_request_unavailable;
+            case GENERIC -> R.string.feed_author_friend_request_failed;
+        };
     }
 
     private void renderHeader(@Nullable String name, @Nullable String avatarUrl) {
@@ -341,6 +373,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
     public void onDestroyView() {
         disposables.clear();
         actionInFlight = false;
+        friendRequestInFlight = false;
         binding = null;
         super.onDestroyView();
     }

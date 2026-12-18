@@ -59,7 +59,11 @@
     <string name="feed_open_chat_error">Không mở được cuộc trò chuyện</string>
     <string name="feed_author_add_friend">Thêm bạn</string>
     <string name="feed_author_friends">Đã là bạn</string>
-    <string name="feed_author_add_contact_failed">Không thêm được bạn. Thử lại nhé.</string>
+    <string name="feed_author_request_sent">Đã gửi lời mời</string>
+    <string name="feed_author_request_respond">Phản hồi trong Hoạt động</string>
+    <string name="feed_author_friend_request_failed">Không gửi được lời mời kết bạn. Thử lại nhé.</string>
+    <string name="feed_author_friend_request_rate_limited">Bạn đã gửi quá nhiều lời mời kết bạn. Hãy thử lại sau.</string>
+    <string name="feed_author_friend_request_unavailable">Không thể gửi lời mời kết bạn tới tài khoản này.</string>
     <string name="cd_peer_profile">Xem trang cá nhân</string>
     <string name="feed_author_filter_posts">Lọc bài viết theo tác giả</string>
     <string name="feed_author_voice_call">Gọi thoại</string>

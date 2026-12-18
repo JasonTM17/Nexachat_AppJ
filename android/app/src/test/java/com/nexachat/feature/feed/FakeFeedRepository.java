@@ -18,6 +18,8 @@ final class FakeFeedRepository implements FeedRepository {
     final List<String> listPostsAuthorIds = new ArrayList<>();
     final List<String> listPostsQueries = new ArrayList<>();
     final List<SingleSubject<AuthorProfile>> getAuthorProfileCalls = new ArrayList<>();
+    final List<SingleSubject<Friendship>> requestFriendCalls = new ArrayList<>();
+    final List<String> requestFriendIds = new ArrayList<>();
     final List<SingleSubject<Post>> getPostCalls = new ArrayList<>();
     final List<SingleSubject<Post>> createPostCalls = new ArrayList<>();
     final List<String> createPostBodies = new ArrayList<>();
@@ -69,6 +71,14 @@ final class FakeFeedRepository implements FeedRepository {
     public Single<AuthorProfile> getAuthorProfile(@NonNull String authorId) {
         SingleSubject<AuthorProfile> call = SingleSubject.create();
         getAuthorProfileCalls.add(call);
+        return call;
+    }
+
+    @Override
+    public Single<Friendship> requestFriend(@NonNull String userId) {
+        SingleSubject<Friendship> call = SingleSubject.create();
+        requestFriendCalls.add(call);
+        requestFriendIds.add(userId);
         return call;
     }
 

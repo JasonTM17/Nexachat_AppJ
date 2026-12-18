@@ -125,7 +125,36 @@ public final class RetrofitFeedRepository implements FeedRepository {
                         dto.getAvatarUrl(),
                         dto.getBio(),
                         dto.getCoverUrl(),
-                        dto.resolvedPostCount())));
+                        dto.resolvedPostCount(),
+                        FeedFriendRules.friendshipFromWire(dto.getFriendshipStatus()))));
+    }
+
+    @Override
+    public Single<Friendship> requestFriend(@NonNull String userId) {
+        String target = userId.trim();
+        if (target.isEmpty()) {
+            return Single.error(new FeedApiException(400, "VALIDATION_FAILED"));
+        }
+        return operationTracker.track(requestFriendCall(api.requestFriend(target)));
+    }
+
+    /** 204 means the request is now outgoing; the two conflict codes report the real state. */
+    private Single<Friendship> requestFriendCall(Call<Void> call) {
+        return ApiResult.safeApiCall(call).flatMap(result -> {
+            if (result instanceof ApiResult.Success<?>) {
+                return Single.just(Friendship.OUTGOING_PENDING);
+            }
+            if (result instanceof ApiResult.HttpError<?> http) {
+                if ("ALREADY_CONTACT".equals(http.getErrorCode())) {
+                    return Single.just(Friendship.FRIENDS);
+                }
+                if ("FRIEND_REQUEST_PENDING".equals(http.getErrorCode())) {
+                    return Single.just(Friendship.INCOMING_PENDING);
+                }
+                return Single.error(new FeedApiException(http.getStatus(), http.getErrorCode()));
+            }
+            return Single.error(((ApiResult.NetworkError<?>) result).getCause());
+        });
     }
 
     @Override

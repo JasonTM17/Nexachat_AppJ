@@ -128,6 +128,83 @@ public final class RetrofitFeedRepositoryTest {
         assertEquals(7L, profile.postCount());
     }
 
+    @Test public void getAuthorProfileMapsFriendshipFromWirePayload() throws Exception {
+        var adapter = new Moshi.Builder().build().adapter(FeedAuthorProfileDto.class);
+        for (String status : new String[] {
+                "NONE", "OUTGOING_PENDING", "INCOMING_PENDING", "FRIENDS", "SELF"}) {
+            FeedAuthorProfileDto dto = adapter.fromJson(
+                    "{\"userId\":\"u-1\",\"displayName\":\"An\",\"postCount\":2,"
+                            + "\"friendshipStatus\":\"" + status + "\"}");
+            Call<FeedAuthorProfileDto> call = success(dto);
+            when(api.getAuthorProfile("u-1")).thenReturn(call);
+            assertEquals(FeedRepository.Friendship.valueOf(status),
+                    repository.getAuthorProfile("u-1").blockingGet().friendship());
+        }
+        FeedAuthorProfileDto legacy = adapter.fromJson("{\"userId\":\"u-1\"}");
+        Call<FeedAuthorProfileDto> legacyCall = success(legacy);
+        when(api.getAuthorProfile("u-1")).thenReturn(legacyCall);
+        assertEquals(FeedRepository.Friendship.UNKNOWN,
+                repository.getAuthorProfile("u-1").blockingGet().friendship());
+    }
+
+    @Test public void requestFriendMaps204AndBoth409States() {
+        Call<Void> created = emptyVoidSuccess();
+        when(api.requestFriend("peer")).thenReturn(created);
+        assertEquals(FeedRepository.Friendship.OUTGOING_PENDING,
+                repository.requestFriend(" peer ").blockingGet());
+        verify(api).requestFriend("peer");
+
+        Call<Void> friends = failure(409, "ALREADY_CONTACT");
+        when(api.requestFriend("friend")).thenReturn(friends);
+        assertEquals(FeedRepository.Friendship.FRIENDS,
+                repository.requestFriend("friend").blockingGet());
+
+        Call<Void> incoming = failure(409, "FRIEND_REQUEST_PENDING");
+        when(api.requestFriend("pending")).thenReturn(incoming);
+        assertEquals(FeedRepository.Friendship.INCOMING_PENDING,
+                repository.requestFriend("pending").blockingGet());
+    }
+
+    @Test public void requestFriendKeepsErrorsForHonestFeedback() throws Exception {
+        Call<Void> limitedCall = failure(429, "RATE_LIMITED");
+        when(api.requestFriend("limited")).thenReturn(limitedCall);
+        FeedApiException limited = requestFailure("limited");
+        assertEquals(429, limited.getStatus());
+        assertEquals("RATE_LIMITED", limited.getCode());
+        assertEquals(FeedFriendRules.Failure.RATE_LIMITED, FeedFriendRules.failureFor(limited));
+
+        Call<Void> blockedCall = failure(404, "USER_NOT_FOUND");
+        when(api.requestFriend("blocked")).thenReturn(blockedCall);
+        FeedApiException blocked = requestFailure("blocked");
+        assertEquals(404, blocked.getStatus());
+        assertEquals("USER_NOT_FOUND", blocked.getCode());
+        assertEquals(FeedFriendRules.Failure.UNAVAILABLE, FeedFriendRules.failureFor(blocked));
+
+        Call<Void> serverCall = failure(500, "INTERNAL_ERROR");
+        when(api.requestFriend("server")).thenReturn(serverCall);
+        assertEquals(FeedFriendRules.Failure.GENERIC, FeedFriendRules.failureFor(requestFailure("server")));
+
+        Call<Void> offline = mock(Call.class);
+        when(offline.execute()).thenThrow(new IOException("offline"));
+        when(api.requestFriend("offline")).thenReturn(offline);
+        try {
+            repository.requestFriend("offline").blockingGet();
+            fail("expected a transport failure");
+        } catch (Throwable failure) {
+            Throwable cause = failure instanceof RuntimeException && failure.getCause() != null
+                    ? failure.getCause() : failure;
+            assertTrue(String.valueOf(cause), cause instanceof IOException);
+            assertEquals(FeedFriendRules.Failure.GENERIC, FeedFriendRules.failureFor(cause));
+        }
+    }
+
+    @Test public void requestFriendRejectsABlankUserIdBeforeTouchingTheApi() {
+        FeedApiException blank = requestFailure("  ");
+        assertEquals(400, blank.getStatus());
+        assertEquals("VALIDATION_FAILED", blank.getCode());
+        verify(api, never()).requestFriend(anyString());
+    }
+
     @Test public void getPostMapsAuthorImageVideoEditedAtAndNonZeroReactions() {
         Call<FeedPostDto> call = success(parsePost(POST_JSON));
         when(api.getPost("post-1")).thenReturn(call);
@@ -529,6 +606,19 @@ public final class RetrofitFeedRepositoryTest {
             throw new AssertionError(impossible);
         }
         return call;
+    }
+
+    private static Call<Void> emptyVoidSuccess() {
+        return emptySuccess();
+    }
+
+    private FeedApiException requestFailure(String userId) {
+        try {
+            repository.requestFriend(userId).blockingGet();
+            throw new AssertionError("expected a FeedApiException");
+        } catch (FeedApiException expected) {
+            return expected;
+        }
     }
 
     @SuppressWarnings("unchecked")
