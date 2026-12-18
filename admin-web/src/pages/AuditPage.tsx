@@ -3,7 +3,7 @@ import { api, type AuditEntry, type Page } from '../api';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import { expectPage } from '../lib/shape';
-import { Chip, Empty, ErrorBlock, Loading, Pager, fmtTime, truncateJson } from '../components/ui';
+import { Chip, Empty, ErrorBlock, Loading, Pager, fmtTime, truncateJson, useApiErrorMessage } from '../components/ui';
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -14,6 +14,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export default function AuditPage() {
   const { t } = useI18n();
+  const formatError = useApiErrorMessage();
   const [actor, setActor] = useState('');
   const [action, setAction] = useState('');
   const [target, setTarget] = useState('');
@@ -133,104 +134,121 @@ export default function AuditPage() {
         </button>
       </div>
 
-      {failed ? (
-        <ErrorBlock onRetry={load} error={loadError} />
+      {failed && !data ? (
+        <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
       ) : !data ? (
         <Loading />
-      ) : data.items.length === 0 ? (
-        <Empty
-          title={!(actorApplied || action || target) ? t('audit.empty.title') : undefined}
-          hint={actorApplied || action || target ? t('common.empty.filtered') : t('audit.empty.hint')}
-          onClearFilters={
-            actor || action || target
-              ? () => {
-                  setActor('');
-                  setAction('');
-                  setTarget('');
-                  setPage(0);
-                }
-              : undefined
-          }
-        />
       ) : (
         <>
-          <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t('audit.col.time')}</th>
-                  <th scope="col" className="col-lo">{t('audit.col.actor')}</th>
-                  <th scope="col">{t('audit.col.action')}</th>
-                  <th scope="col" className="col-lo">{t('audit.col.target')}</th>
-                  <th scope="col" className="col-lo">{t('audit.col.reason')}</th>
-                  <th scope="col" className="col-lo">{t('audit.col.detail')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((e) => (
-                  <tr className="plain" key={e.id}>
-                    <td data-label={t('audit.col.time')} className="col-time">{fmtTime(e.createdAt)}</td>
-                    <td data-label={t('audit.col.actor')} className="col-lo">
-                      <div className="mono micro-copy">{e.actorId}</div>
-                      <Chip>{labelFromMap(ROLE_KEYS, e.actorRole, t)}</Chip>
-                    </td>
-                    <td data-label={t('audit.col.action')}>
-                      <Chip tone={e.action.endsWith('_DENIED') ? 'high' : undefined}>
-                        {e.action}
-                      </Chip>
-                    </td>
-                    <td data-label={t('audit.col.target')} className="col-lo">
-                      <div>{e.targetType}</div>
-                      {e.targetId && (
-                        <div className="muted mono micro-copy">{e.targetId}</div>
-                      )}
-                    </td>
-                    <td data-label={t('audit.col.reason')} className="truncate col-lo" title={e.reason ?? undefined}>
-                      {e.reason ?? '—'}
-                    </td>
-                    <td
-                      className="muted mono micro-copy col-lo"
-                      data-label={t('audit.col.detail')}
-                      style={{ maxWidth: 240 }}
-                      title={e.detail ? JSON.stringify(e.detail) : undefined}
-                    >
-                      {e.detail ? (
-                        (() => {
-                          const raw = JSON.stringify(e.detail);
-                          const isLong = raw.length > 36;
-                          const isOpen = expandedDetailIds.has(e.id);
-                          if (!isLong) return raw;
-                          return (
-                            <>
-                              <span>{isOpen ? raw : truncateJson(raw, 36)}</span>{' '}
-                              <button
-                                type="button"
-                                className="btn ghost sm"
-                                aria-expanded={isOpen}
-                                onClick={() => {
-                                  setExpandedDetailIds((prev) => {
-                                    const next = new Set(prev);
-                                    if (next.has(e.id)) next.delete(e.id);
-                                    else next.add(e.id);
-                                    return next;
-                                  });
-                                }}
-                              >
-                                {t(isOpen ? 'feed.collapse' : 'feed.expand')}
-                              </button>
-                            </>
-                          );
-                        })()
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <Pager page={effectivePage} totalPages={totalPages} onPage={setPage} />
+          {failed && (
+            <div className="form-error" role="alert">
+              <span>{formatError(loadError)}</span>{' '}
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={load}
+                disabled={refreshing}
+              >
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
+          {data.items.length === 0 ? (
+            <Empty
+              title={!(actorApplied || action || target) ? t('audit.empty.title') : undefined}
+              hint={actorApplied || action || target ? t('common.empty.filtered') : t('audit.empty.hint')}
+              onClearFilters={
+                actor || action || target
+                  ? () => {
+                      setActor('');
+                      setAction('');
+                      setTarget('');
+                      setPage(0);
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <>
+              <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('audit.col.time')}</th>
+                      <th scope="col" className="col-lo">{t('audit.col.actor')}</th>
+                      <th scope="col">{t('audit.col.action')}</th>
+                      <th scope="col" className="col-lo">{t('audit.col.target')}</th>
+                      <th scope="col" className="col-lo">{t('audit.col.reason')}</th>
+                      <th scope="col" className="col-lo">{t('audit.col.detail')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.items.map((e) => (
+                      <tr className="plain" key={e.id}>
+                        <td data-label={t('audit.col.time')} className="col-time">{fmtTime(e.createdAt)}</td>
+                        <td data-label={t('audit.col.actor')} className="col-lo">
+                          <div className="mono micro-copy">{e.actorId}</div>
+                          <Chip>{labelFromMap(ROLE_KEYS, e.actorRole, t)}</Chip>
+                        </td>
+                        <td data-label={t('audit.col.action')}>
+                          <Chip tone={e.action.endsWith('_DENIED') ? 'high' : undefined}>
+                            {e.action}
+                          </Chip>
+                        </td>
+                        <td data-label={t('audit.col.target')} className="col-lo">
+                          <div>{e.targetType}</div>
+                          {e.targetId && (
+                            <div className="muted mono micro-copy">{e.targetId}</div>
+                          )}
+                        </td>
+                        <td data-label={t('audit.col.reason')} className="truncate col-lo" title={e.reason ?? undefined}>
+                          {e.reason ?? '—'}
+                        </td>
+                        <td
+                          className="muted mono micro-copy col-lo"
+                          data-label={t('audit.col.detail')}
+                          style={{ maxWidth: 240 }}
+                          title={e.detail ? JSON.stringify(e.detail) : undefined}
+                        >
+                          {e.detail ? (
+                            (() => {
+                              const raw = JSON.stringify(e.detail);
+                              const isLong = raw.length > 36;
+                              const isOpen = expandedDetailIds.has(e.id);
+                              if (!isLong) return raw;
+                              return (
+                                <>
+                                  <span>{isOpen ? raw : truncateJson(raw, 36)}</span>{' '}
+                                  <button
+                                    type="button"
+                                    className="btn ghost sm"
+                                    aria-expanded={isOpen}
+                                    onClick={() => {
+                                      setExpandedDetailIds((prev) => {
+                                        const next = new Set(prev);
+                                        if (next.has(e.id)) next.delete(e.id);
+                                        else next.add(e.id);
+                                        return next;
+                                      });
+                                    }}
+                                  >
+                                    {t(isOpen ? 'feed.collapse' : 'feed.expand')}
+                                  </button>
+                                </>
+                              );
+                            })()
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pager page={effectivePage} totalPages={totalPages} onPage={setPage} />
+            </>
+          )}
         </>
       )}
     </>

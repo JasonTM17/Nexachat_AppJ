@@ -128,6 +128,29 @@ describe('OverviewPage', () => {
     expect(await screen.findByText('Signups today')).toBeInTheDocument();
   });
 
+  it('shows busy feedback on Retry and disables it while the initial load retries', async () => {
+    const user = userEvent.setup();
+    apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
+    renderPage();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(retry).toBeEnabled();
+
+    let resolveRetry!: (value: Overview) => void;
+    apiMock.mockImplementationOnce(
+      () => new Promise<Overview>((resolve) => { resolveRetry = resolve; }),
+    );
+    await user.click(retry);
+
+    expect(retry).toBeDisabled();
+    expect(retry.closest('.error-block')).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      resolveRetry(overview());
+    });
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   it('keeps server codes and messages out of the localized reload error', async () => {
     localStorage.setItem('admin.lang', 'vi');
     apiMock.mockRejectedValueOnce(new ApiException(400, 'UNRECOGNIZED_FIXTURE_CODE', 'Internal fixture text'));

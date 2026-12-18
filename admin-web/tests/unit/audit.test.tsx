@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AuditPage from '../../src/pages/AuditPage';
 import { I18nProvider } from '../../src/i18n';
-import { type AuditEntry, type Page } from '../../src/api';
+import { type AuditEntry, type Page, ApiException } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/api')>();
@@ -181,5 +181,27 @@ describe('AuditPage', () => {
 
     const calledPaths = apiMock.mock.calls.map((c) => c[0]);
     expect(calledPaths).not.toContain('/api/v1/admin/audit?action=EXPORT&page=1&size=25');
+  });
+
+  it('keeps loaded rows visible with an inline retry banner when a refresh fails', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValueOnce(page([entry()]));
+    renderPage();
+    expect(await screen.findByText('u-admin')).toBeInTheDocument();
+
+    apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
+    // The rows the operator was reading stay in place instead of being
+    // swapped for the full error block.
+    expect(screen.getByText('u-admin')).toBeInTheDocument();
+    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+
+    apiMock.mockResolvedValueOnce(page([entry({ id: 2, actorId: 'u-moderator' })]));
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('u-moderator')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

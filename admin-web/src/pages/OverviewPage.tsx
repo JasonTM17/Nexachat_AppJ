@@ -175,7 +175,7 @@ export default function OverviewPage() {
   }, [load]);
   useVisiblePolling(load, POLL_MS);
 
-  if (failed) return <ErrorBlock onRetry={load} error={error} />;
+  if (failed) return <ErrorBlock onRetry={load} error={error} retrying={refreshing} />;
   if (!data) return <Loading />;
 
   const k = data.kpis;
