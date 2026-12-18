@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.widget.Toast;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.lifecycle.Lifecycle;
 import com.bumptech.glide.Glide;
@@ -30,6 +31,14 @@ final class ProfileCoverEditor {
     ProfileCoverEditor(ViewDialogTracker dialogs, ProfileViewModel model) {
         this.dialogs = dialogs;
         this.model = model;
+    }
+
+    @Nullable String pendingOwner() {
+        return pickingFor;
+    }
+
+    void restorePendingOwner(@Nullable String owner) {
+        if (owner != null && !owner.isBlank()) pickingFor = owner;
     }
 
     void menu(Context context, String owner, boolean hasPhoto, Runnable launch) {

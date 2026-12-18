@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.widget.ImageView;
 import android.widget.Toast;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.lifecycle.LifecycleOwner;
 import com.bumptech.glide.Glide;
@@ -14,6 +15,7 @@ import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
 import com.nexachat.core.common.ViewDialogTracker;
+import com.nexachat.core.network.dto.PersonalWallpaperDto;
 import com.nexachat.feature.chat.WallpaperCatalog;
 import com.nexachat.feature.feed.PersonalWallpaperViewModel.State;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -31,9 +33,23 @@ final class PersonalWallpaperEditor {
     private final ViewDialogTracker dialogs = new ViewDialogTracker();
     private final SerialDisposable conversion = new SerialDisposable();
     private State picking;
+    private PendingPick pendingPick;
+    private Runnable pendingOpen;
     private String painted;
     private long renderedEpoch = Long.MIN_VALUE;
     private boolean requested;
+
+    /** The revision a system picker was opened against, kept across activity recreation. */
+    record PendingPick(long epoch, String revision) {
+        @Nullable static PendingPick fromSaved(long epoch, @Nullable String revision) {
+            if (epoch == Long.MIN_VALUE || revision == null || revision.isBlank()) return null;
+            return new PendingPick(epoch, revision);
+        }
+
+        State source() {
+            return new State(epoch, new PersonalWallpaperDto(revision, null, null), false, false, false);
+        }
+    }
 
     PersonalWallpaperEditor(PersonalWallpaperViewModel model, ImageView layer, LifecycleOwner owner) {
         this.model = model;
@@ -60,14 +76,20 @@ final class PersonalWallpaperEditor {
     }
 
     private void render(State state) {
+        boolean hadEpoch = renderedEpoch != Long.MIN_VALUE;
         if (state == null || state.epoch() != renderedEpoch) {
             renderedEpoch = state == null ? Long.MIN_VALUE : state.epoch();
-            dialogs.dismissAll();
-            picking = null;
-            painted = null;
-            requested = false;
-            conversion.set(null);
-            draw(layer, null, null);
+            // The first loaded state after a process-death restore must not dismiss
+            // the preview opened from the restored picker result.
+            if (hadEpoch || state == null) {
+                dialogs.dismissAll();
+                picking = null;
+                pendingOpen = null;
+                painted = null;
+                requested = false;
+                conversion.set(null);
+                draw(layer, null, null);
+            }
             if (state == null) return;
         }
         if (state.value() != null && !java.util.Objects.equals(painted, state.value().revision)) {
@@ -81,11 +103,21 @@ final class PersonalWallpaperEditor {
                 if (state.conflict()) model.refresh();
             }
         }
+        if (!state.busy() && pendingOpen != null) {
+            if (state.value() != null && !state.failed() && !state.conflict()) {
+                Runnable next = pendingOpen;
+                pendingOpen = null;
+                open(next);
+                return;
+            }
+            if (state.failed() || state.conflict()) pendingOpen = null;
+        }
     }
 
     void open(Runnable pick) {
         State state = model.state().getValue();
         if (state == null || state.busy() || state.value() == null || state.conflict()) {
+            pendingOpen = pick;
             toast(R.string.feed_wallpaper_loading);
             requested = true;
             model.refresh();
@@ -102,6 +134,8 @@ final class PersonalWallpaperEditor {
                 .setItems(choices.toArray(new String[0]), (dialog, index) -> {
                     if (index == 0) {
                         picking = state;
+                        String revision = state.value().revision;
+                        pendingPick = revision == null ? null : new PendingPick(state.epoch(), revision);
                         pick.run();
                     } else {
                         String key = index <= WallpaperCatalog.PRESETS.size()
@@ -112,8 +146,11 @@ final class PersonalWallpaperEditor {
     }
 
     void selected(Uri uri) {
-        State source = picking;
+        State restoredSource = picking;
+        if (restoredSource == null && pendingPick != null) restoredSource = pendingPick.source();
+        State source = restoredSource;
         picking = null;
+        pendingPick = null;
         if (uri == null || source == null) return;
         Context app = context.getApplicationContext();
         conversion.set(Single.fromCallable(() -> jpeg(app, uri)).subscribeOn(Schedulers.io())
@@ -137,6 +174,18 @@ final class PersonalWallpaperEditor {
         } finally {
             loader.clear(task);
         }
+    }
+
+    long pendingPickEpoch() {
+        return pendingPick == null ? Long.MIN_VALUE : pendingPick.epoch();
+    }
+
+    @Nullable String pendingPickRevision() {
+        return pendingPick == null ? null : pendingPick.revision();
+    }
+
+    void restorePendingPick(long epoch, @Nullable String revision) {
+        pendingPick = PendingPick.fromSaved(epoch, revision);
     }
 
     private void preview(State source, String key, String photo) {
@@ -163,6 +212,8 @@ final class PersonalWallpaperEditor {
 
     void dispose() {
         conversion.dispose();
+        pendingPick = null;
+        pendingOpen = null;
         dialogs.dismissAll();
         Glide.with(context.getApplicationContext()).clear(layer);
     }

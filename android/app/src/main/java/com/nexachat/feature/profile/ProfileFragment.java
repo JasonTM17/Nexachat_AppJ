@@ -56,6 +56,7 @@ import javax.inject.Inject;
 public final class ProfileFragment extends Fragment {
 
     private static final String STATE_GOOGLE_PASSWORD_DIALOG = "googlePasswordDialogShowing";
+    private static final String STATE_COVER_PICKING_FOR = "profile_cover_picking_for";
     /** Swatch cell ids in {@link ChatColor} declaration order. */
     private static final int[] CHAT_COLOR_CELLS = {
             R.id.chatColorSwatchPlum, R.id.chatColorSwatchIndigo, R.id.chatColorSwatchBlue,
@@ -147,6 +148,9 @@ public final class ProfileFragment extends Fragment {
             binding.profileSummary.setOrientation(LinearLayout.VERTICAL);
         }
         coverEditor = new ProfileCoverEditor(dialogTracker, viewModel);
+        if (state != null) {
+            coverEditor.restorePendingOwner(state.getString(STATE_COVER_PICKING_FOR));
+        }
         binding.editCover.setOnClickListener(v -> {
             UserDto owner = renderedUser;
             if (owner == null) return;
@@ -362,6 +366,10 @@ public final class ProfileFragment extends Fragment {
     @Override public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean(STATE_GOOGLE_PASSWORD_DIALOG, googlePasswordDialogShowing);
+        if (coverEditor != null) {
+            String owner = coverEditor.pendingOwner();
+            if (owner != null) outState.putString(STATE_COVER_PICKING_FOR, owner);
+        }
     }
 
     private void bindStreak() {

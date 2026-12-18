@@ -69,6 +69,8 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     private static final int MENU_MESSAGE = 4;
     private static final int MENU_COPY = 5;
     private static final long SEARCH_DEBOUNCE_MS = 300L;
+    private static final String STATE_WALLPAPER_PICK_EPOCH = "wallpaper_pick_epoch";
+    private static final String STATE_WALLPAPER_PICK_REVISION = "wallpaper_pick_revision";
 
     private FragmentPublicFeedBinding binding;
     private FeedViewModel viewModel;
@@ -129,6 +131,11 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         }
         wallpaperModel = new ViewModelProvider(this).get(PersonalWallpaperViewModel.class);
         wallpaperEditor = new PersonalWallpaperEditor(wallpaperModel, binding.feedWallpaper, getViewLifecycleOwner());
+        if (savedInstanceState != null) {
+            wallpaperEditor.restorePendingPick(
+                    savedInstanceState.getLong(STATE_WALLPAPER_PICK_EPOCH, Long.MIN_VALUE),
+                    savedInstanceState.getString(STATE_WALLPAPER_PICK_REVISION));
+        }
         binding.feedToolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == R.id.action_feed_wallpaper) {
                 wallpaperEditor.open(() -> wallpaperPicker.launch(new PickVisualMediaRequest.Builder()
@@ -789,6 +796,15 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             NavHostFragment.findNavController(this).navigate(R.id.mediaViewerFragment, args);
         } catch (RuntimeException ignored) {
             openPost(post);
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (wallpaperEditor != null && wallpaperEditor.pendingPickRevision() != null) {
+            outState.putLong(STATE_WALLPAPER_PICK_EPOCH, wallpaperEditor.pendingPickEpoch());
+            outState.putString(STATE_WALLPAPER_PICK_REVISION, wallpaperEditor.pendingPickRevision());
         }
     }
 
