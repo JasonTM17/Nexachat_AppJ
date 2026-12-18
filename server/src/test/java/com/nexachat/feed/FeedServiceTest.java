@@ -1,5 +1,6 @@
 package com.nexachat.feed;
 
+import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.feed.dto.AuthorProfileResponse;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -32,6 +34,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class FeedServiceTest {
@@ -124,6 +127,89 @@ class FeedServiceTest {
 
         verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
         verify(store, never()).insertComment(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void replyReplayConsumesCommentQuotaAndIsRateLimitedAfterTheMinuteBudget() {
+        UUID authorId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID parentId = UUID.randomUUID();
+        UUID clientCommentId = UUID.randomUUID();
+        UUID storedId = UUID.randomUUID();
+        FeedStore.CommentRow stored = new FeedStore.CommentRow(storedId, postId, authorId,
+                "Author", null, "reply body", NOW.minusSeconds(30), null, parentId, "Parent");
+        when(store.findVisiblePost(authorId, postId))
+                .thenReturn(Optional.of(postRow(postId, authorId, "post", null)));
+        when(store.findOwnCommentByClientId(authorId, postId, clientCommentId))
+                .thenReturn(Optional.of(stored));
+        when(store.commentReactions(List.of(storedId), authorId)).thenReturn(Map.of());
+
+        RateLimitService limiter = new RateLimitService();
+        FeedService quotaService = new FeedService(store,
+                new FeedRateLimits(limiter), streakService,
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        CreateCommentRequest request = new CreateCommentRequest("reply body", clientCommentId, parentId);
+
+        for (int replayNumber = 1; replayNumber <= FeedService.COMMENTS_PER_MINUTE; replayNumber++) {
+            FeedService.CommentResult replay = quotaService.createComment(authorId, postId, request);
+            assertThat(replay.created()).isFalse();
+            assertThat(replay.comment().id()).isEqualTo(storedId);
+        }
+
+        // U-3: an idempotent reply replay counts toward the quota, so the next
+        // replay in the same minute is rejected instead of returning the stored row.
+        assertThatThrownBy(() -> quotaService.createComment(authorId, postId, request))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.RATE_LIMITED));
+
+        verify(store, never()).insertComment(any(), any(), any(), any(), any(), any(), any());
+        verify(store, never()).lockComment(any(), any());
+        verify(store, never()).incrementCommentCount(any());
+
+        // Both comment buckets were charged once per replay.
+        int remainingDaily = 0;
+        while (limiter.tryConsume("feed:comment:day:" + authorId,
+                FeedService.COMMENTS_PER_DAY, Duration.ofDays(1)).allowed()) {
+            remainingDaily++;
+        }
+        assertThat(remainingDaily)
+                .isEqualTo(FeedService.COMMENTS_PER_DAY - FeedService.COMMENTS_PER_MINUTE);
+    }
+
+    @Test
+    void freshReplyConsumesCommentQuotaOnceAndInserts() {
+        UUID authorId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID parentId = UUID.randomUUID();
+        UUID clientCommentId = UUID.randomUUID();
+        UUID createdId = UUID.randomUUID();
+        FeedStore.CommentRow parent = new FeedStore.CommentRow(parentId, postId, authorId,
+                "Author", null, "parent", NOW.minusSeconds(60), null, null, null);
+        FeedStore.CommentRow created = new FeedStore.CommentRow(createdId, postId, authorId,
+                "Author", null, "reply", NOW, null, parentId, "Author");
+        when(store.findVisiblePost(authorId, postId))
+                .thenReturn(Optional.of(postRow(postId, authorId, "post", null)));
+        when(store.findOwnCommentByClientId(authorId, postId, clientCommentId))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(created));
+        when(store.lockComment(authorId, parentId)).thenReturn(Optional.of(parent));
+        when(store.insertComment(any(), eq(postId), eq(authorId), eq(clientCommentId),
+                eq("reply"), eq(NOW), eq(parentId))).thenReturn(1);
+        when(store.commentReactions(List.of(createdId), authorId)).thenReturn(Map.of());
+
+        FeedService.CommentResult result = service.createComment(authorId, postId,
+                new CreateCommentRequest("reply", clientCommentId, parentId));
+
+        assertThat(result.created()).isTrue();
+        assertThat(result.comment().id()).isEqualTo(createdId);
+        verify(rateLimits).consume(eq("feed:comment:minute:" + authorId),
+                eq((long) FeedService.COMMENTS_PER_MINUTE), eq(Duration.ofMinutes(1)),
+                eq("Too many comments"));
+        verify(rateLimits).consume(eq("feed:comment:day:" + authorId),
+                eq((long) FeedService.COMMENTS_PER_DAY), eq(Duration.ofDays(1)),
+                eq("Daily comment limit reached"));
+        verifyNoMoreInteractions(rateLimits);
     }
 
     @Test

@@ -400,15 +400,16 @@ public class FeedService {
         }
         if (request.parentCommentId() != null) {
             var replay = store.findOwnCommentByClientId(authorId, postId, request.clientCommentId());
-            if (replay.isPresent()) return new CommentResult(toResponse(replay.get(), authorId), false);
+            if (replay.isPresent()) {
+                // A live reply replay returns before parent validation but still counts.
+                consumeCommentQuota(authorId);
+                return new CommentResult(toResponse(replay.get(), authorId), false);
+            }
             store.lockComment(authorId, request.parentCommentId()).filter(row -> row.postId().equals(postId))
                     .orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));
         }
         // Quota is consumed only once the target and body passed validation.
-        consume("feed:comment:minute:" + authorId, COMMENTS_PER_MINUTE, Duration.ofMinutes(1),
-                "Too many comments");
-        consume("feed:comment:day:" + authorId, COMMENTS_PER_DAY, Duration.ofDays(1),
-                "Daily comment limit reached");
+        consumeCommentQuota(authorId);
 
         Instant now = clock.instant();
         int inserted = store.insertComment(UUID.randomUUID(), postId, authorId,
@@ -547,6 +548,14 @@ public class FeedService {
 
     private void consume(String bucket, long capacity, Duration period, String message) {
         rateLimits.consume(bucket, capacity, period, message);
+    }
+
+    /** Charges both comment buckets; an idempotent replay counts toward them too. */
+    private void consumeCommentQuota(UUID authorId) {
+        consume("feed:comment:minute:" + authorId, COMMENTS_PER_MINUTE, Duration.ofMinutes(1),
+                "Too many comments");
+        consume("feed:comment:day:" + authorId, COMMENTS_PER_DAY, Duration.ofDays(1),
+                "Daily comment limit reached");
     }
 
     private static int normalizeLimit(Integer limit, int fallback, int maximum) {
