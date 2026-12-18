@@ -50,6 +50,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     private static final int MENU_MESSAGE = 4;
     private static final int MENU_COPY = 5;
     private static final String STATE_EDITING_COMMENT_ID = "editing_comment_id";
+    private static final String STATE_DRAFT_BEFORE_EDIT = "draft_before_edit";
     private static final String STATE_PLACE_NEW_POST_AT_TOP = "state_place_new_post_at_top";
 
     private FragmentPostDetailBinding binding;
@@ -59,6 +60,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     private CommentsEmptyAdapter commentsEmptyAdapter;
     @Nullable private FeedVideoController videoController;
     @Nullable private String lastEditingCommentId;
+    @Nullable private String draftBeforeEdit;
     private boolean commentsErrorShown;
     private boolean placeNewPostAtTop = true;
     private final CompositeDisposable chatOpens = new CompositeDisposable();
@@ -87,6 +89,9 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         super.onViewCreated(view, savedInstanceState);
         if (savedInstanceState != null) {
             lastEditingCommentId = savedInstanceState.getString(STATE_EDITING_COMMENT_ID);
+            if (savedInstanceState.containsKey(STATE_DRAFT_BEFORE_EDIT)) {
+                draftBeforeEdit = savedInstanceState.getString(STATE_DRAFT_BEFORE_EDIT, "");
+            }
         }
         binding = FragmentPostDetailBinding.bind(view);
         viewModel = new ViewModelProvider(this).get(PostDetailViewModel.class);
@@ -130,8 +135,11 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             }
 
             @Override public void reply(FeedRepository.Comment row) {
+                PostDetailViewModel.UiState before = viewModel.getUiState().getValue();
+                boolean wasEditing = before != null && before.getEditingComment() != null;
                 viewModel.replyTo(row);
                 if (viewModel.replyTarget() == row) {
+                    if (wasEditing) restoreDraftAfterEdit();
                     binding.detailInput.requestFocus();
                     binding.detailInput.post(() -> {
                         if (binding != null) requireContext().getSystemService(
@@ -194,7 +202,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                 return;
             }
             viewModel.cancelEditComment();
-            binding.detailInput.setText("");
+            restoreDraftAfterEdit();
         });
         binding.detailError.setMessage(getString(R.string.feed_error));
         binding.detailError.setOnRetry(() -> viewModel.load(requirePostId()));
@@ -311,6 +319,34 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         viewModel.sendComment(body);
     }
 
+    private void beginEditComment(@NonNull FeedRepository.Comment comment) {
+        PostDetailViewModel.UiState before = viewModel.getUiState().getValue();
+        boolean wasEditing = before != null && before.getEditingComment() != null;
+        String baseDraft = wasEditing ? draftBeforeEdit : composerText();
+        viewModel.startEditComment(comment);
+        PostDetailViewModel.UiState after = viewModel.getUiState().getValue();
+        if (!wasEditing) {
+            // Keep the original composer text only when editing actually started;
+            // a rejected start (for example while another comment is sending) changes nothing.
+            draftBeforeEdit = after != null && after.getEditingComment() != null ? baseDraft : null;
+        }
+    }
+
+    @NonNull
+    private String composerText() {
+        if (binding == null) return "";
+        CharSequence text = binding.detailInput.getText();
+        return text == null ? "" : text.toString();
+    }
+
+    private void restoreDraftAfterEdit() {
+        if (binding == null) return;
+        String draft = draftBeforeEdit == null ? "" : draftBeforeEdit;
+        draftBeforeEdit = null;
+        binding.detailInput.setText(draft);
+        binding.detailInput.setSelection(draft.length());
+    }
+
     private void handleOutcome(@Nullable PostDetailViewModel.Outcome outcome) {
         if (outcome == null || binding == null) {
             return;
@@ -318,15 +354,24 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         viewModel.onOutcomeShown();
         switch (outcome) {
             case COMMENT_REACTION_FAILED -> snackbar(R.string.feed_comment_reaction_error);
-            case COMMENT_SENT -> binding.detailInput.setText("");
-            case COMMENT_EDITED -> {
+            case COMMENT_SENT -> {
+                draftBeforeEdit = null;
                 binding.detailInput.setText("");
+            }
+            case COMMENT_EDITED -> {
+                restoreDraftAfterEdit();
                 snackbar(R.string.feed_comment_edited);
             }
             case COMMENT_FAILED, COMMENT_EDIT_FAILED -> snackbar(R.string.feed_comment_failed);
             case COMMENT_RATE_LIMITED, COMMENT_EDIT_RATE_LIMITED ->
                     snackbar(R.string.feed_comment_rate_limited);
-            case COMMENT_DELETED -> snackbar(R.string.feed_comment_deleted);
+            case COMMENT_DELETED -> {
+                PostDetailViewModel.UiState state = viewModel.getUiState().getValue();
+                if (draftBeforeEdit != null && state != null && state.getEditingComment() == null) {
+                    restoreDraftAfterEdit();
+                }
+                snackbar(R.string.feed_comment_deleted);
+            }
             case COMMENT_DELETE_FAILED -> snackbar(R.string.feed_comment_failed);
             case POST_DELETED -> {
                 snackbar(R.string.feed_post_deleted);
@@ -418,7 +463,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         menu.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
             if (id == MENU_EDIT) {
-                viewModel.startEditComment(comment);
+                beginEditComment(comment);
                 return true;
             }
             if (id == MENU_DELETE) {
@@ -639,6 +684,9 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean(STATE_PLACE_NEW_POST_AT_TOP, placeNewPostAtTop);
+        if (draftBeforeEdit != null) {
+            outState.putString(STATE_DRAFT_BEFORE_EDIT, draftBeforeEdit);
+        }
         if (lastEditingCommentId != null) {
             outState.putString(STATE_EDITING_COMMENT_ID, lastEditingCommentId);
         }

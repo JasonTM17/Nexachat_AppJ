@@ -230,14 +230,22 @@ public final class PostDetailViewModel extends ViewModel {
 
     public void replyTo(@Nullable FeedRepository.Comment comment) {
         UiState state = uiState.getValue();
-        if (state == null || state.sending || state.editingComment != null) return;
+        if (state == null || state.sending) return;
         if (comment != null && !state.comments.contains(comment)) return;
+        boolean changed = false;
+        // Picking a reply switches the composer out of edit mode. Tapping Reply while
+        // editing used to leave both the edit banner and the tapped action unchanged.
+        if (comment != null && state.editingComment != null) {
+            state = state.withEditingComment(null);
+            changed = true;
+        }
         if (!Objects.equals(replyTarget, comment)) {
             clientCommentId = UUID.randomUUID().toString();
             submittedBody = null;
             replyTarget = comment;
-            uiState.setValue(state);
+            changed = true;
         }
+        if (changed) uiState.setValue(state);
     }
 
     private void updateComments(java.util.function.UnaryOperator<FeedRepository.Comment> change) {

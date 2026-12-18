@@ -247,6 +247,26 @@ public final class PostDetailViewModelTest {
         assertNull(state().getEditingComment());
     }
 
+    @Test public void choosingAReplyWhileEditingLeavesEditModeAndUsesTheChosenParent() {
+        viewModel.load("post-1");
+        repository.getPostCalls.get(0).onSuccess(post("post-1", 3));
+        FeedRepository.Comment own = ownComment("comment-1", "before");
+        FeedRepository.Comment other = comment("comment-2");
+        repository.listCommentsCalls.get(0).onSuccess(
+                new FeedRepository.CommentPage(List.of(own, other), null));
+
+        viewModel.startEditComment(own);
+        viewModel.replyTo(other);
+
+        assertNull(state().getEditingComment());
+        assertEquals(other, viewModel.replyTarget());
+        viewModel.sendComment("a reply");
+        assertTrue(repository.editCommentCalls.isEmpty());
+        assertEquals(1, repository.addCommentCalls.size());
+        assertEquals("a reply", repository.addCommentBodies.get(0));
+        assertEquals(other.id(), repository.parents.get(0));
+    }
+
     @Test public void detailMutationsPublishSyncEventsForFeedList() {
         List<FeedSyncBus.Event> events = new ArrayList<>();
         var sub = syncBus.observe().subscribe(events::add);
