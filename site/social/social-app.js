@@ -597,6 +597,7 @@ let authorContentItems = [];
 let authorContentNextCursor = null;
 let authorContentSeq = 0;
 let authorContentLoading = false;
+let authorContentFailed = false;
 let authorConnectionsItems = [];
 let authorConnectionsNextCursor = null;
 let authorConnectionsSeq = 0;
@@ -2681,6 +2682,8 @@ function renderAuthorContent() {
   if (els.authorProfileContentStatus) {
     if (authorContentLoading) {
       setStatus(els.authorProfileContentStatus, 'loading', true);
+    } else if (authorContentFailed) {
+      setStatus(els.authorProfileContentStatus, 'profileContentError');
     } else if (!visibleItems.length) {
       setStatus(els.authorProfileContentStatus, isShorts ? 'profileShortsEmpty' : 'profilePostsEmpty', true);
     } else {
@@ -2688,7 +2691,8 @@ function renderAuthorContent() {
     }
   }
   if (els.authorProfileMore) {
-    els.authorProfileMore.hidden = !authorContentNextCursor || authorContentLoading;
+    els.authorProfileMore.textContent = t(authorContentFailed ? 'retry' : 'loadMore');
+    els.authorProfileMore.hidden = (!authorContentFailed && !authorContentNextCursor) || authorContentLoading;
     els.authorProfileMore.disabled = authorContentLoading;
   }
 }
@@ -2711,6 +2715,7 @@ async function loadAuthorProfileContent(authorId, tab, reset = true, initialPage
     authorContentItems = [];
     authorContentNextCursor = null;
   }
+  authorContentFailed = false;
   authorContentLoading = true;
   renderAuthorProfileChrome();
   renderAuthorContent();
@@ -2730,8 +2735,8 @@ async function loadAuthorProfileContent(authorId, tab, reset = true, initialPage
       return;
     }
     authorContentLoading = false;
-    setStatus(els.authorProfileContentStatus, 'profileContentError');
-    if (els.authorProfileMore) els.authorProfileMore.hidden = true;
+    authorContentFailed = true;
+    renderAuthorContent();
     return;
   }
   authorContentLoading = false;
@@ -2975,6 +2980,7 @@ function resetAuthorDialogControls(fallbackName) {
   authorContentItems = [];
   authorContentNextCursor = null;
   authorContentLoading = false;
+  authorContentFailed = false;
   authorConnectionsListGen += 1;
   authorConnectionsInFlight.clear();
   authorConnectionsItems = [];
@@ -3082,6 +3088,7 @@ function resetAuthorDialogSessionState() {
   authorContentItems = [];
   authorContentNextCursor = null;
   authorContentLoading = false;
+  authorContentFailed = false;
   authorDialogProfile = null;
   authorNavStack = [];
   els.authorProfilePosts?.replaceChildren();
@@ -3928,7 +3935,9 @@ export function initSocialApp(overrides = {}) {
       switchAuthorProfileTab(targetTab);
     });
     els.authorProfileMore?.addEventListener('click', () => {
-      if (authorDialogProfile?.userId) void loadAuthorProfileContent(authorDialogProfile.userId, authorProfileTab, false);
+      if (!authorDialogProfile?.userId || authorContentLoading) return;
+      if (!authorContentFailed && !authorContentNextCursor) return;
+      void loadAuthorProfileContent(authorDialogProfile.userId, authorProfileTab, !authorContentNextCursor);
     });
     els.authorConnectionsMore?.addEventListener('click', () => {
       if (authorDialogViewMode !== 'main') void loadAuthorConnections(authorDialogViewMode, false);
