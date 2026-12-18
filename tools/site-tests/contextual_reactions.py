@@ -1,5 +1,6 @@
 """Local Chrome. Use actual mouse, keyboard and CDP touch with intercepted APIs."""
 import argparse
+import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -57,6 +58,19 @@ def video_message(page, session, width, output):
     page.wait_for_function("document.querySelector('.chat-msg-video').currentTime > 0")
     expect(tray).to_be_hidden()
     print(f"PASS video message {width}, picker, reply menu and playback")
+
+
+def expect_chat_pills(pills, expected):
+    expect(pills).to_have_count(len(expected))
+    for index, (emoji, count) in enumerate(expected):
+        pill = pills.nth(index)
+        expect(pill).to_have_text(re.compile(rf"^{re.escape(emoji)}\s*{count}$"))
+        expect(pill).to_have_accessible_name(f"Thả cảm xúc {emoji} ({count})")
+        expect(pill).to_have_attribute("aria-pressed", "true")
+        parts = pill.locator("span > span")
+        expect(parts).to_have_count(2)
+        expect(parts.nth(0)).to_have_text(emoji)
+        expect(parts.nth(1)).to_have_text(str(count))
 
 
 def quick_like(page, session, card, calls, mobile, output):
@@ -240,7 +254,10 @@ def exercise(browser, width, output):
             choice.tap()
         else:
             choice.click()
-        expect(summary).to_have_text("❤️ 1")
+        if chat:
+            expect_chat_pills(summary, [("❤️", 1)])
+        else:
+            expect(summary).to_have_text("❤️ 1")
         expect(tray).to_be_hidden()
         expect(anchor).to_be_focused()
         anchor.press("ArrowDown")
@@ -255,12 +272,14 @@ def exercise(browser, width, output):
         page.keyboard.press("ArrowRight")
         page.keyboard.press("Enter")
         if chat:
-            expect(summary).to_have_text(["❤️ 1", "😂 1"])
+            expect_chat_pills(summary, [("❤️", 1), ("😂", 1)])
             anchor.press("ArrowDown")
             page.keyboard.press("Enter")
-        # Chat keeps both pills until the DELETE response arrives. Wait for the
-        # exact one-item list instead of resolving a strict single locator early.
-        expect(summary).to_have_text(["😂 1"])
+            # Chat keeps both pills until the DELETE response arrives. Wait for the
+            # exact one-item list instead of resolving a strict single locator early.
+            expect_chat_pills(summary, [("😂", 1)])
+        else:
+            expect(summary).to_have_text(["😂 1"])
         anchor.press("ArrowDown")
         page.keyboard.press("Enter")
         expect(summary).to_have_count(0)
