@@ -268,6 +268,7 @@ public final class PostComposeFragment extends Fragment {
                 NavHostFragment.findNavController(this).navigateUp();
             }
             case RATE_LIMITED -> snackbar(R.string.feed_rate_limited);
+            case RESTRICTED_FAILED -> snackbar(R.string.feed_restricted_post_failed);
             case IMAGE_FAILED -> snackbar(R.string.feed_image_failed);
             case VIDEO_DISABLED -> snackbar(R.string.feed_video_disabled);
             case VIDEO_TOO_LARGE -> snackbar(R.string.feed_video_too_large);

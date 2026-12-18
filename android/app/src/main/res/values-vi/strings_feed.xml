@@ -40,6 +40,8 @@
     <string name="feed_post_edited">Đã cập nhật bài viết</string>
     <string name="feed_comment_edited">Đã cập nhật bình luận</string>
     <string name="feed_only_me">Chỉ mình tôi</string>
+    <string name="feed_audience_friends">Bạn bè</string>
+    <string name="feed_audience_only_me">Chỉ mình tôi</string>
     <string name="feed_notice_title">Ai có thể xem bài viết?</string>
     <string name="feed_notice_body">Mặc định là mọi người trên NexaChat. Bạn có thể chọn Bạn bè hoặc Chỉ mình tôi trước khi đăng.</string>
     <string name="feed_notice_ok">Đã hiểu</string>
@@ -74,6 +76,7 @@
     <string name="feed_react_cd">Bày tỏ cảm xúc</string>
     <string name="feed_post_image_cd">Ảnh của bài viết</string>
     <string name="feed_post_failed">Không đăng được. Hãy thử lại</string>
+    <string name="feed_restricted_post_failed">Chưa đăng được với người xem đã chọn. Bài viết không được chuyển sang công khai.</string>
     <string name="feed_comment_failed">Không gửi được. Hãy thử lại</string>
     <string name="feed_image_failed">Không tải được ảnh lên</string>
     <string name="feed_rate_limited">Bạn đăng quá nhiều. Hãy thử lại sau</string>

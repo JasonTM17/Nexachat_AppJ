@@ -35,6 +35,7 @@ public final class PostComposeViewModel extends ViewModel {
         POSTED,
         EDITED,
         FAILED,
+        RESTRICTED_FAILED,
         RATE_LIMITED,
         IMAGE_FAILED,
         VIDEO_FAILED,
@@ -452,6 +453,10 @@ public final class PostComposeViewModel extends ViewModel {
                         finish(Outcome.VIDEO_DISABLED);
                     } else if (FeedRules.isRateLimited(error)) {
                         finish(Outcome.RATE_LIMITED);
+                    } else if (audience != FeedRepository.Audience.EVERYONE) {
+                        // A restricted publish is never retried on the public route. Tell the
+                        // user plainly instead of inviting an impossible "try again".
+                        finish(Outcome.RESTRICTED_FAILED);
                     } else {
                         finish(Outcome.FAILED);
                     }

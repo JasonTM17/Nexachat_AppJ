@@ -16,6 +16,8 @@ public final class FeedPostDto {
     @Nullable private final Integer commentCount;
     @Nullable private final List<FeedReactionDto> reactions;
     @Nullable private final Boolean mine;
+    /** EVERYONE, FRIENDS, or ONLY_ME; null on payloads from a server before V80. */
+    @Nullable private final String audience;
 
     public FeedPostDto() {
         this(null, null, null, null, null, null, null, null, null, null, null);
@@ -59,6 +61,22 @@ public final class FeedPostDto {
             @Nullable Integer commentCount,
             @Nullable List<FeedReactionDto> reactions,
             @Nullable Boolean mine) {
+        this(id, author, body, image, images, video, createdAt, editedAt, commentCount, reactions, mine, null);
+    }
+
+    public FeedPostDto(
+            @Nullable String id,
+            @Nullable FeedAuthorDto author,
+            @Nullable String body,
+            @Nullable FeedImageRefDto image,
+            @Nullable List<FeedImageRefDto> images,
+            @Nullable FeedVideoRefDto video,
+            @Nullable String createdAt,
+            @Nullable String editedAt,
+            @Nullable Integer commentCount,
+            @Nullable List<FeedReactionDto> reactions,
+            @Nullable Boolean mine,
+            @Nullable String audience) {
         this.id = id;
         this.author = author;
         this.body = body;
@@ -70,6 +88,7 @@ public final class FeedPostDto {
         this.commentCount = commentCount;
         this.reactions = reactions;
         this.mine = mine;
+        this.audience = audience;
     }
 
     @Nullable public String getId() { return id; }
@@ -99,4 +118,9 @@ public final class FeedPostDto {
     }
 
     public boolean isMine() { return Boolean.TRUE.equals(mine); }
+
+    /** EVERYONE, FRIENDS, or ONLY_ME; null or blank when the payload predates V80. */
+    @Nullable public String getAudience() {
+        return audience == null || audience.isBlank() ? null : audience;
+    }
 }

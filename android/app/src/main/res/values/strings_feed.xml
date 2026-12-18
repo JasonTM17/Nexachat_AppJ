@@ -41,6 +41,8 @@
     <string name="feed_post_edited">Post updated</string>
     <string name="feed_comment_edited">Comment updated</string>
     <string name="feed_only_me">Only me</string>
+    <string name="feed_audience_friends">Friends</string>
+    <string name="feed_audience_only_me">Only me</string>
     <string name="feed_notice_title">Who can see your posts?</string>
     <string name="feed_notice_body">Everyone on NexaChat by default. Choose Friends or Only me before posting.</string>
     <string name="feed_notice_ok">Got it</string>
@@ -75,6 +77,7 @@
     <string name="feed_react_cd">React</string>
     <string name="feed_post_image_cd">Post photo</string>
     <string name="feed_post_failed">Couldn\'t post. Try again</string>
+    <string name="feed_restricted_post_failed">Could not post for this audience. Your selection was not changed to public.</string>
     <string name="feed_comment_failed">Couldn\'t send. Try again</string>
     <string name="feed_image_failed">Couldn\'t upload the photo</string>
     <string name="feed_rate_limited">Too many posts. Try again later</string>

@@ -131,6 +131,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         holder.time.setText(relativeTime(context, post.createdAt()));
         boolean edited = post.editedAt() != null && !post.editedAt().isBlank();
         holder.edited.setVisibility(edited ? View.VISIBLE : View.GONE);
+        bindAudience(holder.audience, post.audience());
 
         String body = post.body();
         boolean hasBody = body != null && !body.isBlank();
@@ -443,6 +444,17 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         }
     }
 
+    /** Shows the restricted-audience label on its own secondary line, or hides the badge. */
+    static void bindAudience(@NonNull TextView badge, @Nullable String audience) {
+        int label = FeedAudienceRules.labelRes(audience);
+        if (label == 0) {
+            badge.setVisibility(View.GONE);
+            return;
+        }
+        badge.setText(label);
+        badge.setVisibility(View.VISIBLE);
+    }
+
     private static CharSequence relativeTime(Context context, @Nullable String createdAt) {
         long epochMs = FeedTimeRules.epochMillis(createdAt);
         if (epochMs <= 0L) {
@@ -461,6 +473,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final TextView author;
         final TextView time;
         final TextView edited;
+        final TextView audience;
         final TextView body;
         final View imageFrame;
         final ImageView image;
@@ -492,6 +505,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             author = itemView.findViewById(R.id.postAuthor);
             time = itemView.findViewById(R.id.postTime);
             edited = itemView.findViewById(R.id.postEdited);
+            audience = itemView.findViewById(R.id.postAudience);
             body = itemView.findViewById(R.id.postBody);
             imageFrame = itemView.findViewById(R.id.postImageFrame);
             image = itemView.findViewById(R.id.postImage);

@@ -30,6 +30,26 @@ import org.mockito.ArgumentCaptor;
 public final class PostAdapterTest {
 
     @Test
+    public void audienceBadgeShowsOnlyForFriendsAndOnlyMe() {
+        TextView friends = mock(TextView.class);
+        PostAdapter.bindAudience(friends, "FRIENDS");
+        verify(friends).setText(R.string.feed_audience_friends);
+        verify(friends).setVisibility(View.VISIBLE);
+
+        TextView onlyMe = mock(TextView.class);
+        PostAdapter.bindAudience(onlyMe, "ONLY_ME");
+        verify(onlyMe).setText(R.string.feed_audience_only_me);
+        verify(onlyMe).setVisibility(View.VISIBLE);
+
+        for (String audience : new String[] {null, "", "EVERYONE", "friends", "CLOSE_FRIENDS"}) {
+            TextView hidden = mock(TextView.class);
+            PostAdapter.bindAudience(hidden, audience);
+            verify(hidden).setVisibility(View.GONE);
+            verify(hidden, never()).setText(anyInt());
+        }
+    }
+
+    @Test
     public void rebindingVideoHolderToNonVideoPostReleasesVideoControllerSlot() {
         Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);

@@ -61,7 +61,25 @@ public interface FeedRepository {
             @Nullable String editedAt,
             int commentCount,
             @NonNull List<Reaction> reactions,
-            boolean mine) {
+            boolean mine,
+            @Nullable String audience) {
+
+        /** Compatibility constructor for payloads without a wire audience (legacy or tests). */
+        public Post(
+                @NonNull String id,
+                @NonNull Author author,
+                @Nullable String body,
+                @Nullable Image image,
+                @NonNull List<Image> images,
+                @Nullable Video video,
+                @Nullable String createdAt,
+                @Nullable String editedAt,
+                int commentCount,
+                @NonNull List<Reaction> reactions,
+                boolean mine) {
+            this(id, author, body, image, images, video, createdAt, editedAt, commentCount,
+                    reactions, mine, null);
+        }
 
         public Post(
                 @NonNull String id,
@@ -103,14 +121,14 @@ public interface FeedRepository {
         @NonNull
         public Post withReactions(@NonNull List<Reaction> nextReactions) {
             return new Post(id, author, body, image, images, video, createdAt, editedAt,
-                    commentCount, nextReactions, mine);
+                    commentCount, nextReactions, mine, audience);
         }
 
         /** Copies the post with a new comment count while preserving every other field. */
         @NonNull
         public Post withCommentCount(int nextCommentCount) {
             return new Post(id, author, body, image, images, video, createdAt, editedAt,
-                    nextCommentCount, reactions, mine);
+                    nextCommentCount, reactions, mine, audience);
         }
     }
 

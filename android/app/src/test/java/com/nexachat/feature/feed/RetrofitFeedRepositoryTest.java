@@ -236,7 +236,31 @@ public final class RetrofitFeedRepositoryTest {
         assertNull(post.video());
         assertNull(post.editedAt());
         assertNull(post.author().id());
+        assertNull(post.audience());
         assertTrue(post.reactions().isEmpty());
+    }
+
+    @Test public void restrictedPostAudienceParsesFromTheWirePayload() throws Exception {
+        var adapter = new Moshi.Builder().build().adapter(FeedPostDto.class);
+        for (String audience : new String[] {"EVERYONE", "FRIENDS", "ONLY_ME"}) {
+            FeedPostDto dto = adapter.fromJson(
+                    "{\"id\":\"post-1\",\"body\":\"hello\",\"audience\":\"" + audience + "\"}");
+            assertEquals(audience, dto.getAudience());
+            Call<FeedPostDto> call = success(dto);
+            when(api.getPost("post-1")).thenReturn(call);
+            assertEquals(audience, repository.getPost("post-1").blockingGet().audience());
+        }
+        assertNull(adapter.fromJson("{\"id\":\"post-2\",\"body\":\"legacy\"}").getAudience());
+        assertEquals(null, adapter.fromJson("{\"id\":\"post-3\",\"audience\":\"  \"}").getAudience());
+    }
+
+    @Test public void postDtoOverloadKeepsAudienceForCallersThatPassIt() {
+        FeedPostDto dto = new FeedPostDto(
+                "post-1", null, "hello", null, null, null, null, null, 0, List.of(), true, "FRIENDS");
+        assertEquals("FRIENDS", dto.getAudience());
+        Call<FeedPostDto> call = success(dto);
+        when(api.getPost("post-1")).thenReturn(call);
+        assertEquals("FRIENDS", repository.getPost("post-1").blockingGet().audience());
     }
 
     @Test public void privatePostNeverUsesTheLegacyPublicRoute() {

@@ -166,6 +166,65 @@ public final class PostComposeViewModelTest {
         assertEquals(PostComposeViewModel.Outcome.RATE_LIMITED, outcome());
     }
 
+    @Test public void publicSocialFeatureDisabledStillReportsVideoDisabled() {
+        viewModel.setBody("hello");
+        viewModel.submit();
+
+        repository.createPostCalls.get(0).onError(new FeedApiException(403, "SOCIAL_FEATURE_DISABLED"));
+
+        assertEquals(PostComposeViewModel.Outcome.VIDEO_DISABLED, outcome());
+        assertEquals(FeedRepository.Audience.EVERYONE, repository.audiences.get(0));
+    }
+
+    @Test public void restrictedSocialFeatureDisabledReportsRestrictedFailureAndKeepsAudience() {
+        viewModel.setBody("hello");
+        viewModel.submit(FeedRepository.Audience.FRIENDS);
+
+        repository.createPostCalls.get(0).onError(new FeedApiException(403, "SOCIAL_FEATURE_DISABLED"));
+
+        assertEquals(PostComposeViewModel.Outcome.RESTRICTED_FAILED, outcome());
+        assertEquals(FeedRepository.Audience.FRIENDS, repository.audiences.get(0));
+        assertFalse(state().isBusy());
+        assertTrue(state().canSubmit());
+
+        // Retrying keeps the chosen audience and its idempotency key; nothing became public.
+        viewModel.submit();
+        assertEquals(2, repository.audiences.size());
+        assertEquals(FeedRepository.Audience.FRIENDS, repository.audiences.get(1));
+        assertFalse(repository.audiences.contains(FeedRepository.Audience.EVERYONE));
+        assertEquals(repository.createPostClientIds.get(0), repository.createPostClientIds.get(1));
+    }
+
+    @Test public void restrictedGenericFailureReportsRestrictedFailure() {
+        viewModel.setBody("hello");
+        viewModel.submit(FeedRepository.Audience.ONLY_ME);
+
+        repository.createPostCalls.get(0).onError(new IllegalStateException("offline"));
+
+        assertEquals(PostComposeViewModel.Outcome.RESTRICTED_FAILED, outcome());
+        assertEquals(FeedRepository.Audience.ONLY_ME, repository.audiences.get(0));
+    }
+
+    @Test public void restrictedRateLimitedStillReportsRateLimited() {
+        viewModel.setBody("hello");
+        viewModel.submit(FeedRepository.Audience.FRIENDS);
+
+        repository.createPostCalls.get(0).onError(new FeedApiException(429, null));
+
+        assertEquals(PostComposeViewModel.Outcome.RATE_LIMITED, outcome());
+    }
+
+    @Test public void restrictedSuccessfulPostReportsPosted() {
+        viewModel.setBody("hello");
+        viewModel.submit(FeedRepository.Audience.ONLY_ME);
+
+        repository.createPostCalls.get(0).onSuccess(post("post-1"));
+
+        assertEquals(PostComposeViewModel.Outcome.POSTED, outcome());
+        assertEquals(FeedRepository.Audience.ONLY_ME, repository.audiences.get(0));
+        assertFalse(state().isBusy());
+    }
+
     @Test public void anImageIsUploadedBeforeThePostIsCreated() {
         viewModel.setImage(mock(Uri.class));
         viewModel.setBody("hello");

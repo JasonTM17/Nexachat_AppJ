@@ -573,7 +573,8 @@ public final class RetrofitFeedRepository implements FeedRepository {
                 dto.getEditedAt(),
                 dto.resolvedCommentCount(),
                 toReactions(dto.getReactions()),
-                dto.isMine());
+                dto.isMine(),
+                dto.getAudience());
     }
 
     private static Comment toComment(FeedCommentDto dto, String fallbackPostId) {

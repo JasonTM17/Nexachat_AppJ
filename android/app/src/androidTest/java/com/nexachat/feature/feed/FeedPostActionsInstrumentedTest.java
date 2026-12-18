@@ -40,16 +40,19 @@ public final class FeedPostActionsInstrumentedTest {
         FutureTask<Void> check = new FutureTask<>(() -> {
             for (Locale locale : List.of(Locale.ENGLISH, Locale.forLanguageTag("vi"))) {
                 Context context = measurePost(locale, 2f, 320).getContext();
+                int widthPx = dpToPx(context, 320);
+                int touchTargetPx = dpToPx(context, 48);
                 View row = LayoutInflater.from(context).inflate(R.layout.item_feed_comment, null);
                 TextView target = row.findViewById(R.id.commentParent);
                 target.setText(context.getString(R.string.feed_comment_parent, "Minh An"));
                 target.setVisibility(View.VISIBLE);
-                row.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                row.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                row.layout(0, 0, 320, row.getMeasuredHeight());
+                row.layout(0, 0, widthPx, row.getMeasuredHeight());
                 for (int action : new int[]{R.id.commentLike, R.id.commentReply}) {
                     TextView label = row.findViewById(action);
-                    assertTrue(label.getWidth() >= 48 && label.getHeight() >= 48);
+                    assertTrue(label.getWidth() >= touchTargetPx
+                            && label.getHeight() >= touchTargetPx);
                     assertTrue(label.getLineCount() > 0);
                     for (int line = 0; line < label.getLineCount(); line++) {
                         assertEquals(0, label.getLayout().getEllipsisCount(line));
@@ -59,18 +62,18 @@ public final class FeedPostActionsInstrumentedTest {
                 View profile = LayoutInflater.from(context).inflate(R.layout.fragment_profile, null);
                 View cover = profile.findViewById(R.id.profileCover);
                 cover.setVisibility(View.VISIBLE);
-                cover.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                cover.measure(View.MeasureSpec.makeMeasureSpec(dpToPx(context, 300), View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                assertEquals(100, cover.getMeasuredHeight());
+                assertEquals(dpToPx(context, 100), cover.getMeasuredHeight());
                 assertTrue(profile.findViewById(R.id.editProfile).isClickable());
                 View sheet = LayoutInflater.from(context).inflate(R.layout.sheet_profile_edit, null);
-                sheet.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                sheet.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                sheet.layout(0, 0, 320, sheet.getMeasuredHeight());
+                sheet.layout(0, 0, widthPx, sheet.getMeasuredHeight());
                 for (int id : new int[]{R.id.editName, R.id.editBio, R.id.editCover, R.id.editAvatar}) {
                     TextView action = sheet.findViewById(id);
                     assertTrue(action.isClickable());
-                    assertTrue(action.getHeight() >= 48);
+                    assertTrue(action.getHeight() >= touchTargetPx);
                     assertTrue(action.getLineCount() > 0);
                     for (int line = 0; line < action.getLineCount(); line++) {
                         assertEquals(0, action.getLayout().getEllipsisCount(line));
@@ -87,17 +90,18 @@ public final class FeedPostActionsInstrumentedTest {
     public void actionsWrapWithoutBreakingLabelsAtLargeVietnameseTextSize() throws Exception {
         FutureTask<Void> check = new FutureTask<>(() -> {
             View post = measurePost(Locale.forLanguageTag("vi"), 2f, 320);
+            int touchTargetPx = dpToPx(post.getContext(), 48);
             TextView like = post.findViewById(R.id.postLike);
             assertEquals("Thích", like.getText().toString());
             assertEquals(1, like.getLineCount());
-            assertTrue(like.getHeight() >= 48);
+            assertTrue(like.getHeight() >= touchTargetPx);
             TextView share = post.findViewById(R.id.postShare);
             TextView comments = post.findViewById(R.id.postComments);
             assertTrue(comments.getBottom() <= share.getTop());
             assertEquals(1, share.getLineCount());
             assertEquals(1, comments.getLineCount());
-            assertTrue(share.getHeight() >= 48);
-            assertTrue(comments.getHeight() >= 48);
+            assertTrue(share.getHeight() >= touchTargetPx);
+            assertTrue(comments.getHeight() >= touchTargetPx);
             return null;
         });
         InstrumentationRegistry.getInstrumentation().runOnMainSync(check);
@@ -215,6 +219,40 @@ public final class FeedPostActionsInstrumentedTest {
         check.get(10, TimeUnit.SECONDS);
     }
 
+    @Test
+    public void restrictedPostAudienceBadgeMatchesWireAudience() throws Exception {
+        FutureTask<Void> check = new FutureTask<>(() -> {
+            Context context = new ContextThemeWrapper(ApplicationProvider.getApplicationContext(),
+                    R.style.Theme_NexaChat_Views);
+            PostAdapter adapter = new PostAdapter(new PostAdapter.Listener() {
+                @Override public void onOpenPost(FeedRepository.Post post) { }
+                @Override public void onPostMenu(FeedRepository.Post post, View anchor) { }
+                @Override public void onReactionTap(FeedRepository.Post post, String emoji) { }
+                @Override public void onReactionPeople(FeedRepository.Post post, String emoji) { }
+            });
+            PostAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+            FeedRepository.Author author = new FeedRepository.Author("author", "Test author", null);
+            for (String audience : new String[]{null, "EVERYONE", "FRIENDS", "ONLY_ME", "CUSTOM"}) {
+                FeedRepository.Post post = new FeedRepository.Post(
+                        "post-" + audience, author, "body", null, null, null, null, null,
+                        0, List.of(), true, audience);
+                adapter.submitList(List.of(post));
+                adapter.onBindViewHolder(holder, 0);
+                int expected = "FRIENDS".equals(audience) ? R.string.feed_audience_friends
+                        : "ONLY_ME".equals(audience) ? R.string.feed_audience_only_me : 0;
+                if (expected == 0) {
+                    assertEquals(View.GONE, holder.audience.getVisibility());
+                } else {
+                    assertEquals(View.VISIBLE, holder.audience.getVisibility());
+                    assertEquals(context.getString(expected), holder.audience.getText().toString());
+                }
+            }
+            return null;
+        });
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(check);
+        check.get(10, TimeUnit.SECONDS);
+    }
+
     @Test public void longPressSlideToHeartCommitsOnceAndDragAwayCancels() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         List<String> choices = new ArrayList<>();
@@ -260,22 +298,27 @@ public final class FeedPostActionsInstrumentedTest {
         }
     }
 
-    private static View measurePost(Locale locale, float fontScale, int width) {
+    private static int dpToPx(Context context, float dp) {
+        return Math.round(dp * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static View measurePost(Locale locale, float fontScale, int widthDp) {
         Context app = ApplicationProvider.getApplicationContext();
         Configuration config = new Configuration(app.getResources().getConfiguration());
         config.setLocales(new LocaleList(locale));
         config.orientation = Configuration.ORIENTATION_PORTRAIT;
-        config.screenWidthDp = width;
+        config.screenWidthDp = widthDp;
         config.densityDpi = DisplayMetrics.DENSITY_DEFAULT;
         config.fontScale = fontScale;
         Context context = new ContextThemeWrapper(app.createConfigurationContext(config),
                 R.style.Theme_NexaChat_Views);
+        int widthPx = dpToPx(context, widthDp);
         View post = LayoutInflater.from(context).inflate(R.layout.item_feed_post, null);
         TextView comments = post.findViewById(R.id.postComments);
         comments.setText(R.string.feed_comment_count_zero);
-        post.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+        post.measure(View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        post.layout(0, 0, width, post.getMeasuredHeight());
+        post.layout(0, 0, widthPx, post.getMeasuredHeight());
         return post;
     }
 }
