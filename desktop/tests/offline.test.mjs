@@ -64,3 +64,105 @@ test('the offline screen distinguishes crash recovery and retry failures cleanly
   assert.ok(crashNodes['offline-heading'].textContent.includes('stopped unexpectedly'));
   assert.ok(crashNodes['offline-status'].textContent.includes('Still offline'));
 });
+
+function loadWithTimers(language, { retryOnline, search = '' } = {}) {
+  const nodes = {
+    'offline-heading': { textContent: '' },
+    'offline-instruction': { textContent: '' },
+    'offline-status': { textContent: '' },
+    'retry-btn': {
+      textContent: '',
+      disabled: false,
+      addEventListener(name, callback) {
+        if (name === 'click') this.click = callback;
+      },
+    },
+  };
+  const listeners = new Map();
+  const timers = new Map();
+  let nextTimerId = 1;
+  const window = {
+    location: { href: 'file:///offline.html', search },
+    nexachatDesktop: retryOnline ? { retryOnline } : undefined,
+    addEventListener(name, callback) {
+      const list = listeners.get(name) || [];
+      list.push(callback);
+      listeners.set(name, list);
+    },
+  };
+  const setTimeout = (fn, ms) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, ms });
+    return id;
+  };
+  const clearTimeout = (id) => {
+    timers.delete(id);
+  };
+  runInNewContext(pageScript, {
+    document: { documentElement: {}, getElementById: (id) => nodes[id] },
+    navigator: { language },
+    window,
+    setTimeout,
+    clearTimeout,
+  });
+  return {
+    nodes,
+    timers,
+    dispatch(name, event) {
+      for (const callback of listeners.get(name) || []) callback(event);
+    },
+  };
+}
+
+test('a slow retry stays busy and the watchdog never reports still offline', () => {
+  let retries = 0;
+  const page = loadWithTimers('en-US', { retryOnline: () => retries++ });
+  page.nodes['retry-btn'].click();
+  assert.equal(retries, 1);
+  assert.equal(page.nodes['retry-btn'].disabled, true);
+  assert.equal(page.nodes['offline-status'].textContent, 'Trying to reconnect…');
+  assert.equal(page.timers.size, 1);
+  const [watchdog] = [...page.timers.values()];
+  assert.equal(watchdog.ms, 8000);
+
+  watchdog.fn();
+  assert.doesNotMatch(page.nodes['offline-status'].textContent, /Still offline/);
+  assert.match(page.nodes['offline-status'].textContent, /taking longer than expected/);
+  assert.equal(page.nodes['retry-btn'].disabled, false);
+});
+
+test('navigation start cancels the watchdog and keeps the busy state honest', () => {
+  const page = loadWithTimers('vi-VN', { retryOnline: () => {} });
+  page.nodes['retry-btn'].click();
+  assert.equal(page.nodes['offline-status'].textContent, 'Đang thử kết nối lại…');
+  const watchdog = [...page.timers.values()][0];
+  assert.ok(watchdog);
+
+  page.dispatch('pagehide');
+  assert.equal(page.timers.size, 0);
+
+  // Even a captured callback cannot overwrite the state once unloading began.
+  watchdog.fn();
+  assert.equal(page.nodes['retry-btn'].disabled, true);
+  assert.equal(page.nodes['offline-status'].textContent, 'Đang thử kết nối lại…');
+
+  // Restoring from the back/forward cache re-enables Retry cleanly.
+  page.dispatch('pageshow', { persisted: true });
+  assert.equal(page.nodes['retry-btn'].disabled, false);
+  assert.equal(page.nodes['offline-status'].textContent, '');
+});
+
+test('a failing retry bridge reports still offline immediately and restores Retry', () => {
+  const page = loadWithTimers('en-US', {
+    retryOnline: () => {
+      throw new Error('bridge unavailable');
+    },
+  });
+  page.nodes['retry-btn'].click();
+  assert.equal(page.nodes['retry-btn'].disabled, false);
+  assert.equal(
+    page.nodes['offline-status'].textContent,
+    'Still offline. Check your connection and try again.',
+  );
+  assert.equal(page.timers.size, 0);
+});

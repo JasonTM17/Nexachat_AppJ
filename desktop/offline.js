@@ -7,6 +7,7 @@ const copy = {
     action: 'Thử lại',
     retrying: 'Đang thử kết nối lại…',
     stillOffline: 'Vẫn chưa kết nối được. Kiểm tra mạng rồi thử lại.',
+    retrySlow: 'Kết nối lại đang mất nhiều thời gian hơn dự kiến. Kiểm tra mạng rồi thử lại.',
   },
   en: {
     heading: 'Can’t connect to NexaChat',
@@ -16,9 +17,11 @@ const copy = {
     action: 'Retry',
     retrying: 'Trying to reconnect…',
     stillOffline: 'Still offline. Check your connection and try again.',
+    retrySlow: 'Reconnecting is taking longer than expected. Check your connection and try again.',
   },
 };
 
+const RETRY_TIMEOUT_MS = 8000;
 const language = navigator.language.toLowerCase().split('-')[0] === 'vi' ? 'vi' : 'en';
 const search = window.location?.search || '';
 const isCrash = /[?&]reason=crash(?:&|$)/.test(search);
@@ -26,6 +29,8 @@ const retryFailed = /[?&]retryFailed=1(?:&|$)/.test(search);
 const retryButton = document.getElementById('retry-btn');
 const status = document.getElementById('offline-status');
 let retryTimer = null;
+let retryPending = false;
+let navigationPending = false;
 
 document.documentElement.lang = language;
 document.getElementById('offline-heading').textContent = isCrash
@@ -39,20 +44,65 @@ if (retryFailed && status) {
   status.textContent = copy[language].stillOffline;
 }
 
+function clearRetryTimer() {
+  if (retryTimer === null) return;
+  if (typeof clearTimeout === 'function') clearTimeout(retryTimer);
+  retryTimer = null;
+}
+
+function markNavigationPending() {
+  if (!retryPending) return;
+  navigationPending = true;
+  clearRetryTimer();
+}
+
+if (typeof window.addEventListener === 'function') {
+  window.addEventListener('pagehide', markNavigationPending);
+  window.addEventListener('beforeunload', markNavigationPending);
+  window.addEventListener('pageshow', (event) => {
+    // Restoring this page from the back/forward cache must not leave Retry
+    // stuck disabled from a previous attempt.
+    if (!event?.persisted || !retryPending) return;
+    retryPending = false;
+    navigationPending = false;
+    retryButton.disabled = false;
+    if (status) status.textContent = '';
+  });
+}
+
+function handleRetryTimeout() {
+  retryTimer = null;
+  if (!retryPending || navigationPending) return;
+  // The host owns the reload and reports a hard failure by reopening this
+  // page with ?retryFailed=1. We cannot tell a slow reload from a stalled one,
+  // so never claim the app is unreachable while the navigation may still be
+  // in flight; restore Retry with honest slow-connection guidance instead.
+  retryPending = false;
+  retryButton.disabled = false;
+  if (status) status.textContent = copy[language].retrySlow;
+}
+
 function triggerRetry() {
   if (retryButton.disabled) return;
   retryButton.disabled = true;
+  retryPending = true;
+  navigationPending = false;
   if (status) status.textContent = copy[language].retrying;
-  if (retryTimer) clearTimeout(retryTimer);
+  clearRetryTimer();
   if (typeof setTimeout === 'function') {
-    retryTimer = setTimeout(() => {
-      retryButton.disabled = false;
-      if (status) status.textContent = copy[language].stillOffline;
-    }, 8000);
+    retryTimer = setTimeout(handleRetryTimeout, RETRY_TIMEOUT_MS);
   }
   if (typeof window.nexachatDesktop?.retryOnline === 'function') {
-    window.nexachatDesktop.retryOnline();
-    return;
+    try {
+      window.nexachatDesktop.retryOnline();
+      return;
+    } catch {
+      clearRetryTimer();
+      retryPending = false;
+      retryButton.disabled = false;
+      if (status) status.textContent = copy[language].stillOffline;
+      return;
+    }
   }
   window.location.href = 'https://nexachat.io.vn/social/';
 }
