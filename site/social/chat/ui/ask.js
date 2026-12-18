@@ -10,6 +10,10 @@ export function createAskBridge({
   return initChatAsk({
     doc, client, onError: handleChatError,
     setExclusion(id, aiOptOut) {
+      const current = state.conversations.find(item => item.id === id);
+      if (current && Boolean(current.aiOptOut) !== Boolean(aiOptOut)) {
+        state.aiOptOutRevision = (state.aiOptOutRevision || 0) + 1;
+      }
       state.conversations = state.conversations.map(item => item.id === id ? { ...item, aiOptOut } : item);
     },
     currentChat() {

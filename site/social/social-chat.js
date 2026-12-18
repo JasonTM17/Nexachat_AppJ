@@ -77,6 +77,7 @@ export function initSocialChat({
     pageForeground: true,
     sessionEpoch: 0,
     conversations: [],
+    aiOptOutRevision: 0,
     activeConversationId: null,
     threadSelection: 0,
     filterMode: 'all',

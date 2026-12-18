@@ -1,6 +1,7 @@
 """Exercise Social privacy controls with synthetic requests only."""
 import argparse
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -18,6 +19,7 @@ def exercise(browser, width, lang, theme, output):
                     streakReminders=False, aiSummaryConsent=False)
     calls, verbs = [], []
     fail = ["GET", "PATCH"]
+    opt_out = {"value": False}
 
     def prefs(route):
         req = route.request
@@ -32,12 +34,25 @@ def exercise(browser, width, lang, theme, output):
 
     def chat(route):
         verbs.append(route.request.method)
-        route.fulfill(json={"conversationId": DIRECT["id"], "aiOptOut": verbs[-1] == "PUT"
-                            or (verbs[-1] == "GET" and "PUT" in verbs)})
+        if route.request.method == "PUT":
+            opt_out["value"] = True
+        elif route.request.method == "DELETE":
+            opt_out["value"] = False
+        route.fulfill(json={"conversationId": DIRECT["id"], "aiOptOut": opt_out["value"]})
 
     page.route("**/account/settings", prefs)
     page.route("**/conversations/" + DIRECT["id"] + "/ai-opt-out", chat)
     errors, *_ = prepare_chat(ctx, page)
+    held = {"next": False, "route": None}
+
+    def conversations(route):
+        if route.request.method == "GET" and held["next"]:
+            held["next"] = False
+            held["route"] = route
+            return
+        route.fallback()
+
+    page.route(lambda url: urlsplit(url).path.endswith("/chat/conversations"), conversations)
     element = lambda key: page.locator("#" + key)
 
     def open_settings():
@@ -103,7 +118,25 @@ def exercise(browser, width, lang, theme, output):
         expect(element("chat-ask-settings")).to_be_hidden()
         expect(element("chat-ask-input")).to_have_value("Draft")
         assert verbs[-1] == verb
-    assert verbs == ["GET", "PUT", "GET", "DELETE"]
+    # The fallback poll refreshes the inbox. Hold its GET, save the exclusion, then
+    # release the now-stale response: the dialog and draft must survive.
+    held["next"] = True
+    for _ in range(120):
+        if held["route"] is not None:
+            break
+        page.wait_for_timeout(100)
+    assert held["route"] is not None, "chat inbox fallback poll did not issue a list request"
+    element("chat-ask-exclusion").click()
+    expect(element("chat-ask-save")).to_be_visible()
+    element("chat-ask-save").click()
+    expect(element("chat-ask-settings")).to_be_hidden()
+    expect(element("chat-ask-input")).to_have_value("Draft")
+    held["route"].fulfill(json=[{**DIRECT, "aiOptOut": False}])
+    expect(element("chat-ask")).to_be_visible()
+    expect(element("chat-ask-input")).to_have_value("Draft")
+    expect(element("chat-ask-settings")).to_be_hidden()
+    element("chat-ask-close").click()
+    assert verbs == ["GET", "PUT", "GET", "DELETE", "GET", "PUT"]
     assert calls == before and settings["aiSummaryConsent"] is False
     assert not errors, errors
     ctx.close()

@@ -84,6 +84,32 @@ test('duplicate inbox callers share one flight, recover from synchronous failure
   assert.deepEqual(state.conversations, []);
 });
 
+test('a stale inbox read cannot revert a per-chat AI exclusion confirmed during the read', async () => {
+  const state = session();
+  state.aiOptOutRevision = 0;
+  state.conversations = [{ id: 'a', lastMessage: { seq: 4 }, unreadCount: 1, aiOptOut: false }];
+  let resolve;
+  const pages = createPageController({
+    state, history: createHistory(), threadLoads: new Map(), pendingOpenedConvs: new Map(),
+    failedHistory: new Set(), readReceiptByConv: new Map(), deliveredReceiptByConv: new Map(),
+    thread: { renderMessages: noop }, inbox: { renderInboxStatus: noop, renderInbox: noop },
+    editor: { applyComposerAvailability: noop, setComposerStatus: noop },
+    notifyUnreadCount: noop, renderThreadHeader: noop, handleChatError: () => false,
+    repository: { list: () => new Promise(done => { resolve = done; }) },
+  });
+
+  const pending = pages.refreshInbox();
+  // The Ask bridge's setExclusion does exactly this after a confirmed save.
+  state.aiOptOutRevision += 1;
+  state.conversations = state.conversations.map(conv => conv.id === 'a'
+    ? { ...conv, aiOptOut: true } : conv);
+  resolve([{ id: 'a', aiOptOut: false }, { id: 'b', aiOptOut: false }]);
+  await pending;
+
+  assert.equal(state.conversations.find(conv => conv.id === 'a').aiOptOut, true);
+  assert.equal(state.conversations.find(conv => conv.id === 'b').aiOptOut, false);
+});
+
 test('expired typing timer and malformed envelopes leave newer state intact', () => {
   const state = session();
   const timers = [];

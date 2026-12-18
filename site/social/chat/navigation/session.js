@@ -86,6 +86,7 @@ export function createChatSession({
     editor.clearStoredDrafts(state.account?.id);
     state.account = null;
     state.conversations = [];
+    state.aiOptOutRevision = 0;
     state.activeConversationId = null;
     state.threadSelection += 1;
     setActiveMobileView('inbox');

@@ -94,6 +94,7 @@ export function createPageController({
     const epoch = state.sessionEpoch;
     state.loadingInbox = true;
     if (!state.inboxLoaded || state.inboxLoadFailed) renderInboxStatus();
+    const aiOptOutRevisionAtStart = state.aiOptOutRevision || 0;
     const run = (async () => {
       try {
         const data = await repository.list();
@@ -116,15 +117,23 @@ export function createPageController({
         for (const conv of state.conversations) {
           if (conv?.archived) byId.set(conv.id, conv);
         }
+        // A confirmed local exclusion can land while this read is in flight.
+        // Overlay it so a stale response cannot revert the chat or close Ask.
+        const localAiOptOut = (state.aiOptOutRevision || 0) !== aiOptOutRevisionAtStart
+          ? new Map(state.conversations.filter(conv => conv?.id)
+              .map(conv => [conv.id, Boolean(conv.aiOptOut)]))
+          : null;
+        const keepLocalAiOptOut = conv => localAiOptOut?.has(conv.id)
+          ? { ...conv, aiOptOut: localAiOptOut.get(conv.id) } : conv;
         for (const conv of data) {
-          if (conv?.id) byId.set(conv.id, conv);
+          if (conv?.id) byId.set(conv.id, keepLocalAiOptOut(conv));
         }
         if (archivedList) {
           for (const [id, conv] of [...byId]) {
             if (conv.archived) byId.delete(id);
           }
           for (const conv of archivedList) {
-            if (conv?.id) byId.set(conv.id, { ...conv, archived: true });
+            if (conv?.id) byId.set(conv.id, { ...keepLocalAiOptOut(conv), archived: true });
           }
         }
         state.conversations = reconcileInbox([...byId.values()], pendingOpenedConvs);
