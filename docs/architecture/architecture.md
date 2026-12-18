@@ -1,9 +1,9 @@
 # NexaChat Architecture
 
 > Current implementation view: Android app (Java 21 LTS, XML Views + Fragments +
-> ViewBinding, ViewModel + LiveData, RxJava 3, offline-first Room v23) → REST
+> ViewBinding, ViewModel + LiveData, RxJava 3, offline-first Room v24) → REST
 > `/api/v1` + STOMP over WebSocket → Spring Boot 4 modular monolith → PostgreSQL 16
-> (Flyway V1–V20 + V22 + V24–V76; V21/V23 reserved) + local or S3-compatible file storage. Conversation RAG is available through the
+> (Flyway V1–V20 + V22 + V24–V79; V21/V23 reserved) + local or S3-compatible file storage. Conversation RAG is available through the
 > server API (`POST /api/v1/conversations/{id}/ask`) and Android Ask screen
 > ([docs/architecture/rag.md](rag.md)).
 > Call signaling shares STOMP (`server/call`,
@@ -231,9 +231,9 @@ sequenceDiagram
   not hide the peers from that user. Last-disconnect offline notification is
   coalesced for five seconds.
 
-## 5. V12–V72 feature modules & realtime extensions
+## 5. V12–V79 feature modules & realtime extensions
 
-V36–V72 (admin console, message translation, blocks/reports/stars,
+V36–V79 (admin console, message translation, blocks/reports/stars,
 disappearing messages, call media type, signup email OTP, chat streaks, public
 feed, streak run floors, applied-migration repair, scheduled messages, RAG
 context revision, model-keyed message embeddings, access-token revocation,
