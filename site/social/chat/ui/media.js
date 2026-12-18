@@ -64,6 +64,10 @@ export function createMediaView({
     }
   }
 
+  function translate() {
+    els.imageLightbox?.setAttribute('aria-label', tr('lightboxLabel'));
+  }
+
   function closeImageLightbox() {
     lightboxState = null;
     if (els.imageLightboxImg) els.imageLightboxImg.removeAttribute('src');
@@ -81,6 +85,7 @@ export function createMediaView({
     if (els.imageLightboxCaption) els.imageLightboxCaption.textContent = label;
     if (els.imageLightboxDownload) els.imageLightboxDownload.textContent = tr('lightboxDownload');
     els.imageLightboxClose?.setAttribute('aria-label', tr('lightboxClose'));
+    translate();
     const entry = attachmentUrls.get(path);
     if (entry?.objectUrl) {
       els.imageLightboxImg.src = entry.objectUrl;
@@ -340,8 +345,9 @@ export function createMediaView({
     displayedAttachmentPaths.clear();
   }
 
+  translate();
   return {
     beginRender, buildAttachmentView, buildLocationView, evictOldestAttachmentUrls,
-    closeImageLightbox, revokeAttachmentUrls,
+    closeImageLightbox, revokeAttachmentUrls, translate,
   };
 }

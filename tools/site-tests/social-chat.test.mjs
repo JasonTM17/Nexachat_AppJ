@@ -3470,6 +3470,12 @@ test('inline image attachments resolve from id when url uses /api/v1/files, supp
   assert.equal(env.doc.getElementById('chat-wallpaper-layer').getAttribute('data-preset'), 'sunset');
   assert.equal(env.doc.getElementById('chat-wallpaper-scrim').getAttribute('data-dim'), '30');
 
+  // W-4: chat image lightbox dialog name follows language sync
+  env.chat.setLanguage('en');
+  assert.equal(env.doc.getElementById('chat-image-lightbox').getAttribute('aria-label'), 'View image in message');
+  env.chat.setLanguage('vi');
+  assert.equal(env.doc.getElementById('chat-image-lightbox').getAttribute('aria-label'), 'Xem ảnh trong tin nhắn');
+
   env.chat.clear();
 });
 

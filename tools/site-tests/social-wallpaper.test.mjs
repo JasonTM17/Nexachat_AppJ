@@ -277,6 +277,13 @@ test('initChatWallpaper applies presets, uploads custom photo, rejects invalid f
   assert.equal(doc.getElementById('chat-wallpaper-img').src, 'blob:wp-preview-1');
   assert.equal(doc.getElementById('chat-wallpaper-scrim').getAttribute('data-dim'), '40');
 
+  // W-4: wallpaper dialog accessible labels follow language sync
+  controller.sync('en');
+  assert.equal(doc.getElementById('chat-wallpaper-close').getAttribute('aria-label'), 'Close');
+  assert.equal(doc.getElementById('chat-wallpaper-close').title, 'Close');
+  controller.sync('vi');
+  assert.equal(doc.getElementById('chat-wallpaper-close').getAttribute('aria-label'), 'Đóng');
+
   // Clear revokes object URLs
   controller.clear();
   assert.deepEqual(revoked, ['blob:local-draft', 'blob:wp-preview-1']);

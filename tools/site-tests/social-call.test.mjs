@@ -8,7 +8,11 @@ const CALL_JS = readFileSync(new URL('../../site/social/social-call.js', import.
 
 const VOID_TAGS = new Set(['meta', 'link', 'input', 'img', 'br', 'hr', 'path', 'circle']);
 
-function matchesSimple(el, sel) {
+function matchesSimple(el, selector) {
+  return selector.split(',').some((part) => matchesSingle(el, part.trim()));
+}
+
+function matchesSingle(el, sel) {
   let rest = sel.trim();
   if (!rest) return false;
   const tagMatch = /^[a-zA-Z][\w-]*/.exec(rest);
@@ -25,11 +29,31 @@ function matchesSimple(el, sel) {
       const m = /^\.([\w-]+)/.exec(rest);
       if (!m || !el.classList.contains(m[1])) return false;
       rest = rest.slice(m[0].length);
+    } else if (rest.startsWith('[')) {
+      const m = /^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/.exec(rest);
+      if (!m) return false;
+      const name = m[1];
+      const expected = m[2] ?? m[3] ?? m[4];
+      if (expected === undefined) {
+        if (!el.hasAttribute(name)) return false;
+      } else if (el.getAttribute(name) !== expected) {
+        return false;
+      }
+      rest = rest.slice(m[0].length);
     } else {
       return false;
     }
   }
   return true;
+}
+
+function isHiddenNode(node, stopAt = null) {
+  let cur = node;
+  while (cur && cur !== stopAt) {
+    if (cur.hidden === true) return true;
+    cur = cur.parentElement;
+  }
+  return false;
 }
 
 class DomNode {
@@ -42,6 +66,8 @@ class DomNode {
     this._listeners = new Map();
     this._text = '';
     this.srcObject = null;
+    this.disabled = false;
+    this.inert = false;
     this.dataset = new Proxy({}, {
       get: (_, prop) => this._attrs.get(`data-${String(prop).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`),
       set: (_, prop, val) => {
@@ -72,6 +98,12 @@ class DomNode {
   }
   get id() { return this._attrs.get('id') || ''; }
   set id(v) { this._attrs.set('id', String(v)); }
+  get children() { return this._children; }
+  get isConnected() {
+    let node = this;
+    while (node.parentElement) node = node.parentElement;
+    return node === this.ownerDocument?.documentElement;
+  }
   get hidden() { return this._attrs.has('hidden'); }
   set hidden(v) {
     if (v) this._attrs.set('hidden', '');
@@ -81,6 +113,25 @@ class DomNode {
   set textContent(v) { this._children = []; this._text = v == null ? '' : String(v); }
   getAttribute(n) { return this._attrs.get(String(n).toLowerCase()) ?? null; }
   setAttribute(n, v) { this._attrs.set(String(n).toLowerCase(), String(v)); }
+  hasAttribute(n) { return this._attrs.has(String(n).toLowerCase()); }
+  removeAttribute(n) { this._attrs.delete(String(n).toLowerCase()); }
+  focus() {
+    if (this.disabled || isHiddenNode(this, this.ownerDocument?.documentElement)) return;
+    if (this.ownerDocument) this.ownerDocument.activeElement = this;
+  }
+  blur() {
+    if (this.ownerDocument?.activeElement === this) {
+      this.ownerDocument.activeElement = this.ownerDocument.body || this.ownerDocument.documentElement;
+    }
+  }
+  contains(node) {
+    let cur = node;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
   appendChild(c) { if (c.parentElement) c.remove(); c.parentElement = this; this._children.push(c); return c; }
   remove() {
     if (!this.parentElement) return;
@@ -98,8 +149,22 @@ class DomNode {
     if (!this._listeners.has(type)) this._listeners.set(type, []);
     this._listeners.get(type).push(fn);
   }
+  removeEventListener(type, fn) {
+    const list = this._listeners.get(type);
+    if (!list) return;
+    const idx = list.indexOf(fn);
+    if (idx >= 0) list.splice(idx, 1);
+  }
+  dispatchEvent(event) {
+    if (!event.target) {
+      try { event.target = this; } catch { /* Event.target is read-only on real Event instances */ }
+    }
+    for (const fn of [...(this._listeners.get(event.type) || [])]) fn(event);
+    return !event.defaultPrevented;
+  }
   click() {
-    for (const fn of (this._listeners.get('click') || [])) fn({ type: 'click', preventDefault() {} });
+    if (this.disabled) return;
+    this.dispatchEvent({ type: 'click', target: this, preventDefault() {}, stopPropagation() {} });
   }
   querySelectorAll(selector) {
     const out = [];
@@ -117,8 +182,25 @@ class DomNode {
 function parseDoc(html) {
   const doc = {
     documentElement: null,
+    body: null,
+    activeElement: null,
+    _listeners: new Map(),
     createElement: (tag) => new DomNode(tag, doc),
     getElementById: (id) => doc.documentElement.querySelectorAll(`#${id}`)[0] || null,
+    addEventListener(type, fn) {
+      if (!doc._listeners.has(type)) doc._listeners.set(type, []);
+      doc._listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = doc._listeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatchEvent(event) {
+      for (const fn of [...(doc._listeners.get(event.type) || [])]) fn(event);
+      return !event.defaultPrevented;
+    },
   };
   const root = new DomNode('html', doc);
   doc.documentElement = root;
@@ -146,7 +228,15 @@ function parseDoc(html) {
       stack[stack.length - 1]._text += m[4];
     }
   }
+  doc.body = doc.documentElement.querySelectorAll('body')[0] || null;
+  doc.activeElement = doc.body;
   return doc;
+}
+
+function pressKey(doc, key, { shiftKey = false } = {}) {
+  const event = Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key, shiftKey });
+  doc.dispatchEvent(event);
+  return event;
 }
 
 function makeFakeTrack(kind) {
@@ -207,6 +297,7 @@ function makeEnv({
   getPeerDisplay = () => ({ displayName: 'Quyen Ngoc', avatarUrl: null }),
   makeAvatar = undefined,
   timers = makeTimers(),
+  getLang = () => 'vi',
 } = {}) {
   const doc = parseDoc(HTML);
   const sentSignals = [];
@@ -269,7 +360,7 @@ function makeEnv({
     sendSignal: (cid, sig) => { sentSignals.push({ cid, sig }); return true; },
     isStompConnected: () => stompConnected,
     onCallEnded: (cid) => endedConvs.push(cid),
-    getLang: () => 'vi',
+    getLang,
     PeerConnectionImpl: FakePeerConnection,
     mediaDevices,
     AudioContextImpl: null,
@@ -852,3 +943,158 @@ for (const stage of ['media', 'ICE', 'offer']) {
     assert.ok(env.streams[0].getTracks().every(track => track.stopped));
   });
 }
+
+test('W-3: incoming call overlay traps focus, makes background inert, and Escape declines with focus restore', () => {
+  const env = makeEnv();
+  const trigger = env.doc.getElementById('theme-toggle');
+  trigger.focus();
+  assert.equal(env.doc.activeElement?.id, trigger.id);
+  const main = env.doc.getElementById('main');
+  const header = env.doc.documentElement.querySelectorAll('header.social-header')[0];
+  const overlay = env.doc.getElementById('chat-call-overlay');
+  assert.equal(main.hasAttribute('inert'), false);
+
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-a11y-incoming',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-a11y-incoming', mediaType: 'VIDEO' },
+  });
+
+  assert.equal(overlay.hidden, false);
+  const decline = env.doc.getElementById('chat-call-decline-btn');
+  const accept = env.doc.getElementById('chat-call-accept-video');
+  assert.equal(env.doc.activeElement?.id, accept.id, 'incoming ring moves focus to the primary accept action');
+
+  // Background siblings are inert while the overlay is modal; the overlay itself is not.
+  assert.equal(main.inert, true);
+  assert.equal(main.hasAttribute('inert'), true);
+  assert.equal(header.inert, true);
+  assert.equal(overlay.hasAttribute('inert'), false);
+  assert.equal(env.doc.getElementById('chat-call-mini-bar').hasAttribute('inert'), false);
+
+  // Focusable order: decline, accept-audio, accept-video.
+  let tab = pressKey(env.doc, 'Tab');
+  assert.equal(tab.defaultPrevented, true, 'Tab from the last control is handled');
+  assert.equal(env.doc.activeElement?.id, decline.id, 'Tab from last wraps to first');
+  const shiftTab = pressKey(env.doc, 'Tab', { shiftKey: true });
+  assert.equal(shiftTab.defaultPrevented, true, 'Shift+Tab from the first control is handled');
+  assert.equal(env.doc.activeElement?.id, accept.id, 'Shift+Tab from first wraps to last');
+
+  decline.focus();
+  tab = pressKey(env.doc, 'Tab');
+  assert.equal(tab.defaultPrevented, false, 'Tab between controls stays native');
+
+  const escape = pressKey(env.doc, 'Escape');
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.sentSignals.at(-1).sig.type, 'REJECT');
+  assert.equal(overlay.hidden, true);
+  assert.equal(main.inert, false);
+  assert.equal(main.hasAttribute('inert'), false);
+  assert.equal(header.inert, false);
+  assert.equal(env.doc.activeElement?.id, trigger.id, 'focus returns to the previously focused element');
+});
+
+test('W-3: accepting an incoming call moves focus from the hidden accept action to a visible control', async () => {
+  const env = makeEnv();
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-a11y-accept',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-a11y-accept', mediaType: 'VIDEO' },
+  });
+  const accept = env.doc.getElementById('chat-call-accept-video');
+  assert.equal(env.doc.activeElement?.id, accept.id);
+  accept.click();
+  await flush();
+  const overlay = env.doc.getElementById('chat-call-overlay');
+  assert.equal(env.controller.getCallSnapshot().state, 'CONNECTING');
+  assert.equal(overlay.contains(env.doc.activeElement), true, 'focus stays inside the overlay');
+  assert.notEqual(env.doc.activeElement?.id, accept.id, 'focus leaves the now-hidden accept control');
+  assert.equal(env.doc.activeElement?.id, env.doc.getElementById('chat-call-end-btn').id);
+});
+
+test('W-3: active call Escape minimizes without hanging up, expand refocuses overlay, and ending restores focus', async () => {
+  const env = makeEnv();
+  const trigger = env.doc.getElementById('theme-toggle');
+  trigger.focus();
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  const overlay = env.doc.getElementById('chat-call-overlay');
+  const main = env.doc.getElementById('main');
+  const miniBar = env.doc.getElementById('chat-call-mini-bar');
+  const endBtn = env.doc.getElementById('chat-call-end-btn');
+  const muteBtn = env.doc.getElementById('chat-call-mute-btn');
+  assert.equal(overlay.hidden, false);
+  assert.equal(env.doc.activeElement?.id, endBtn.id, 'outgoing ring focuses the end control');
+  assert.equal(main.inert, true);
+
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED',
+    callId: env.sentSignals[0].sig.callId,
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'ACCEPT', callId: env.sentSignals[0].sig.callId },
+  });
+  await flush();
+  env.peerConnections[0].connectionState = 'connected';
+  env.peerConnections[0].onconnectionstatechange();
+  assert.equal(env.controller.getCallSnapshot().state, 'ACTIVE');
+  assert.equal(env.doc.activeElement?.id, endBtn.id, 'focus stays on a control that remains visible');
+
+  const hangupSignals = () => env.sentSignals.filter((s) => s.sig.type === 'END' || s.sig.type === 'CANCEL').length;
+  const before = hangupSignals();
+  pressKey(env.doc, 'Escape');
+  assert.equal(env.controller.hasActiveCall(), true, 'Escape on an active call must not hang up');
+  assert.equal(env.controller.getCallSnapshot().minimized, true);
+  assert.equal(hangupSignals(), before);
+  assert.equal(overlay.hidden, true);
+  assert.equal(miniBar.hidden, false);
+  assert.equal(main.inert, false, 'minimized call releases background inert');
+  assert.equal(env.doc.activeElement?.id, env.doc.getElementById('chat-call-mini-expand').id);
+
+  env.doc.getElementById('chat-call-mini-expand').click();
+  assert.equal(env.controller.getCallSnapshot().minimized, false);
+  assert.equal(overlay.hidden, false);
+  assert.equal(main.inert, true);
+  assert.equal(env.doc.activeElement?.id, muteBtn.id, 'expanded active call focuses the mute control');
+
+  env.doc.getElementById('chat-call-end-btn').click();
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(overlay.hidden, true);
+  assert.equal(miniBar.hidden, true);
+  assert.equal(main.inert, false);
+  assert.equal(env.doc.activeElement?.id, trigger.id, 'ending the call restores the previous focus');
+});
+
+test('W-3: ending a minimized call restores the previously focused element', async () => {
+  const env = makeEnv();
+  const trigger = env.doc.getElementById('theme-toggle');
+  trigger.focus();
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  pressKey(env.doc, 'Escape');
+  assert.equal(env.controller.getCallSnapshot().minimized, true);
+  env.doc.getElementById('chat-call-mini-end').click();
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.doc.getElementById('chat-call-overlay').hidden, true);
+  assert.equal(env.doc.getElementById('chat-call-mini-bar').hidden, true);
+  assert.equal(env.doc.getElementById('main').inert, false);
+  assert.equal(env.doc.activeElement?.id, trigger.id);
+});
+
+test('W-4: call mini bar accessible name follows language sync', async () => {
+  let lang = 'vi';
+  const env = makeEnv({ getLang: () => lang });
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  const miniBar = env.doc.getElementById('chat-call-mini-bar');
+  assert.equal(miniBar.getAttribute('aria-label'), 'Cuộc gọi đang diễn ra');
+  lang = 'en';
+  env.controller.syncLanguage();
+  assert.equal(miniBar.getAttribute('aria-label'), 'Call in progress');
+  lang = 'vi';
+  env.controller.syncLanguage();
+  assert.equal(miniBar.getAttribute('aria-label'), 'Cuộc gọi đang diễn ra');
+  env.controller.clear();
+});

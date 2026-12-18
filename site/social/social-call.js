@@ -41,6 +41,7 @@ const CALL_LABELS = {
     alreadyInCall: 'Bạn đang trong một cuộc gọi khác.',
     micMutedBadge: 'Đã tắt micro',
     cameraOffBadge: 'Đã tắt camera',
+    callInProgress: 'Cuộc gọi đang diễn ra',
   },
   en: {
     audioCallLabel: 'Voice call',
@@ -80,6 +81,7 @@ const CALL_LABELS = {
     alreadyInCall: 'You are already in another call.',
     micMutedBadge: 'Mic muted',
     cameraOffBadge: 'Camera off',
+    callInProgress: 'Call in progress',
   },
 };
 
@@ -201,6 +203,10 @@ export function initSocialCall({
   let toastTimerId = null;
   let ringToneTimerId = null;
   let audioCtx = null;
+  let wasOverlayVisible = false;
+  let hadCallUi = false;
+  let previousFocus = null;
+  const inertBackground = new Map();
 
   function tr(key, vars = {}) {
     const lang = getLang() === 'en' ? 'en' : 'vi';
@@ -380,6 +386,159 @@ export function initSocialCall({
     }
   }
 
+  function nodeShown(node) {
+    let cur = node;
+    while (cur) {
+      if (cur.hidden) return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
+  function focusableOverlayControls() {
+    if (!els.overlay?.querySelectorAll) return [];
+    const nodes = els.overlay.querySelectorAll('button, [href], input, select, textarea, [tabindex]');
+    return Array.from(nodes).filter((node) => {
+      if (!node || node.disabled) return false;
+      if (node.getAttribute?.('tabindex') === '-1') return false;
+      if (node.getAttribute?.('aria-hidden') === 'true') return false;
+      const tag = String(node.tagName || '').toUpperCase();
+      if (!['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA'].includes(tag) && !node.hasAttribute?.('tabindex')) {
+        return false;
+      }
+      return nodeShown(node);
+    });
+  }
+
+  function moveFocusIntoOverlay(items = focusableOverlayControls()) {
+    if (!items.length) return;
+    let candidates;
+    if (call?.state === 'INCOMING_RINGING') {
+      candidates = [els.acceptVideoBtn, els.acceptAudioBtn, els.declineBtn];
+    } else if (call?.state === 'OUTGOING_RINGING' || call?.state === 'CONNECTING') {
+      candidates = [els.endBtn, els.muteBtn];
+    } else {
+      candidates = [els.muteBtn, els.endBtn];
+    }
+    const target = candidates.find((node) => node && items.includes(node)) || items[0];
+    target.focus?.();
+  }
+
+  function setNodeInert(node, on) {
+    if (on) {
+      node.inert = true;
+      node.setAttribute?.('inert', '');
+    } else {
+      node.inert = false;
+      node.removeAttribute?.('inert');
+    }
+  }
+
+  function setBackgroundInert(on) {
+    if (on) {
+      if (inertBackground.size > 0) return;
+      const body = doc?.body;
+      if (!body?.children) return;
+      const keep = new Set([els.overlay, els.miniBar, els.toast].filter(Boolean));
+      for (const node of Array.from(body.children)) {
+        if (!node || keep.has(node)) continue;
+        const tag = String(node.tagName || '').toUpperCase();
+        if (['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE', 'NOSCRIPT'].includes(tag)) continue;
+        const useInert = 'inert' in node;
+        const record = useInert
+          ? { useInert, hadInert: Boolean(node.inert || node.hasAttribute?.('inert')) }
+          : { useInert, previousAriaHidden: node.getAttribute?.('aria-hidden') ?? null };
+        if (useInert) setNodeInert(node, true);
+        else node.setAttribute?.('aria-hidden', 'true');
+        inertBackground.set(node, record);
+      }
+      return;
+    }
+    for (const [node, record] of inertBackground) {
+      if (record.useInert) {
+        setNodeInert(node, record.hadInert);
+      } else if (record.previousAriaHidden == null) {
+        node.removeAttribute?.('aria-hidden');
+      } else {
+        node.setAttribute?.('aria-hidden', record.previousAriaHidden);
+      }
+    }
+    inertBackground.clear();
+  }
+
+  function restorePreviousFocus() {
+    const target = previousFocus;
+    previousFocus = null;
+    if (!target || target.isConnected === false || !nodeShown(target) || target.disabled) return;
+    target.focus?.();
+  }
+
+  function syncCallFocus() {
+    const hasCall = Boolean(call);
+    const overlayVisible = Boolean(hasCall && !call.minimized && els.overlay && !els.overlay.hidden);
+    if (overlayVisible) {
+      setBackgroundInert(true);
+      const items = focusableOverlayControls();
+      const active = doc?.activeElement;
+      const focusInsideOverlay = Boolean(active && els.overlay.contains?.(active));
+      const activeIsFocusable = Boolean(active && items.includes(active));
+      if (!wasOverlayVisible) {
+        if (!hadCallUi) {
+          previousFocus = active && active !== doc.body && active !== doc.documentElement ? active : null;
+        }
+        moveFocusIntoOverlay(items);
+      } else if (!activeIsFocusable
+        && (!active || active === doc.body || active === doc.documentElement || focusInsideOverlay)) {
+        moveFocusIntoOverlay(items);
+      }
+    } else {
+      setBackgroundInert(false);
+      if (wasOverlayVisible) {
+        if (hasCall && call.minimized) {
+          (els.miniExpandBtn || els.miniBar)?.focus?.();
+        } else if (!hasCall) {
+          restorePreviousFocus();
+        }
+      } else if (hadCallUi && !hasCall) {
+        restorePreviousFocus();
+      }
+    }
+    wasOverlayVisible = overlayVisible;
+    hadCallUi = hasCall;
+  }
+
+  function handleKeydown(event) {
+    if (!call || call.minimized || !els.overlay || els.overlay.hidden) return;
+    if (event.key === 'Escape') {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      // Escape declines a ringing call; during an active/outgoing call it only minimizes.
+      if (call.state === 'INCOMING_RINGING') hangup(null);
+      else setMinimized(true);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const items = focusableOverlayControls();
+    if (!items.length) {
+      event.preventDefault?.();
+      return;
+    }
+    const active = doc?.activeElement;
+    const index = items.indexOf(active);
+    if (index === -1) {
+      event.preventDefault?.();
+      (event.shiftKey ? items[items.length - 1] : items[0]).focus?.();
+      return;
+    }
+    if (!event.shiftKey && index === items.length - 1) {
+      event.preventDefault?.();
+      items[0].focus?.();
+    } else if (event.shiftKey && index === 0) {
+      event.preventDefault?.();
+      items[items.length - 1].focus?.();
+    }
+  }
+
   function renderUi() {
     if (!els.overlay) return;
     if (!call) {
@@ -394,6 +553,7 @@ export function initSocialCall({
       if (els.remoteAudio) attachStream(els.remoteAudio, null);
       if (els.localVideo) attachStream(els.localVideo, null);
       if (els.localWrap) els.localWrap.hidden = true;
+      syncCallFocus();
       return;
     }
 
@@ -403,6 +563,9 @@ export function initSocialCall({
     els.overlay.dataset.mediaType = call.mediaType;
     if (els.miniBar) {
       els.miniBar.hidden = !minimized;
+      const miniLabel = tr('callInProgress');
+      els.miniBar.setAttribute('aria-label', miniLabel);
+      els.miniBar.title = miniLabel;
     }
 
     if (els.peerName) els.peerName.textContent = call.peerName;
@@ -505,6 +668,7 @@ export function initSocialCall({
       els.miniEndBtn.setAttribute('aria-label', tr('endCall'));
       els.miniEndBtn.title = tr('endCall');
     }
+    syncCallFocus();
   }
 
   function cleanupCall({ toast = null, refreshConvId = null } = {}) {
@@ -1268,6 +1432,7 @@ export function initSocialCall({
   els.miniExpandBtn?.addEventListener('click', () => setMinimized(false));
   els.endBtn?.addEventListener('click', () => hangup('endedStatus'));
   els.miniEndBtn?.addEventListener('click', () => hangup('endedStatus'));
+  doc?.addEventListener?.('keydown', handleKeydown, true);
 
   return {
     startCall,

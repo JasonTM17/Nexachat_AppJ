@@ -19,6 +19,7 @@ const COPY = {
   vi: {
     apply: 'Áp dụng cho mọi người',
     button: 'Hình nền chat',
+    close: 'Đóng',
     title: 'Hình nền cuộc trò chuyện',
     subtitle: 'Đồng bộ với mọi thành viên trong cuộc trò chuyện.',
     defaultName: 'Mặc định',
@@ -32,6 +33,7 @@ const COPY = {
   en: {
     apply: 'Apply for everyone',
     button: 'Chat wallpaper',
+    close: 'Close',
     title: 'Conversation wallpaper',
     subtitle: 'Shared with everyone in this conversation.',
     defaultName: 'Default',
@@ -425,6 +427,11 @@ export function initChatWallpaper({
       const label = t('button');
       els.openBtn.setAttribute('aria-label', label);
       els.openBtn.title = label;
+    }
+    if (els.closeBtn) {
+      const label = t('close');
+      els.closeBtn.setAttribute('aria-label', label);
+      els.closeBtn.title = label;
     }
     syncSwatchLabels();
     renderDialogState(currentConv?.());

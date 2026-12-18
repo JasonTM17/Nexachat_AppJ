@@ -168,6 +168,7 @@ export function createChatSession({
     direct.translate();
     editor.translate();
     pins.translate();
+    media.translate();
     if (els.filterArchived) els.filterArchived.textContent = tr('filterArchived');
     if (els.filterGroups) els.filterGroups.textContent = tr('filterGroups');
     if (els.workspaceSection && state.enabled && state.account) {
