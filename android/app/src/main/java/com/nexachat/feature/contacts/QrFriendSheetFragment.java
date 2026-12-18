@@ -1,6 +1,7 @@
 package com.nexachat.feature.contacts;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -36,6 +37,7 @@ import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
@@ -74,6 +76,9 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     private static final String ARG_DISPLAY_NAME = "displayName";
     private static final String ARG_START_SCAN = "startOnScan";
     private static final String ARG_PRE_SCANNED_USER_ID = "scannedUserId";
+    private static final String STATE_PENDING_EXTERNAL_SCAN = "pendingExternalScanPayload";
+    private static final String PREFS_CAMERA_PERMISSION = "qr_camera_permission";
+    private static final String KEY_CAMERA_REQUESTED = "camera_requested";
     private static final long SCAN_THROTTLE_MS = 250L;
 
     @Inject ContactsRepository contactsRepository;
@@ -86,6 +91,9 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     @Nullable private String ownUserId;
     @Nullable private String ownDisplayName;
     @Nullable private String lastResolvedFriendId;
+    @Nullable private String pendingExternalScanPayload;
+    @Nullable private AlertDialog externalScanDialog;
+    @Nullable private AlertDialog cameraPermissionDialog;
     private boolean scanMode;
 
     @Nullable private HandlerThread cameraThread;
@@ -106,9 +114,10 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
                     granted -> {
                         if (binding == null) return;
                         if (Boolean.TRUE.equals(granted)) {
+                            hideCameraPermissionBlocked();
                             tryStartCamera();
                         } else {
-                            binding.qrScanHint.setText(R.string.qr_camera_permission_required);
+                            showCameraPermissionBlocked();
                         }
                     });
 
@@ -173,6 +182,12 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         if (args != null) {
             args.remove(ARG_PRE_SCANNED_USER_ID);
         }
+        if (savedInstanceState != null) {
+            String restoredPending = savedInstanceState.getString(STATE_PENDING_EXTERNAL_SCAN);
+            if (restoredPending != null && !restoredPending.isBlank()) {
+                preScanned = restoredPending;
+            }
+        }
 
         binding.qrModeToggle.check(scanMode ? R.id.qrTabScan : R.id.qrTabMyCode);
         binding.qrModeToggle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
@@ -230,19 +245,44 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
      */
     private void confirmExternalScan(@NonNull String payload) {
         if (QrFriendCodec.extractUserId(payload) == null) {
+            pendingExternalScanPayload = null;
             handleDecodedPayload(payload);
             return;
         }
         if (!isAdded()) {
             return;
         }
-        new MaterialAlertDialogBuilder(requireContext())
+        pendingExternalScanPayload = payload;
+        if (externalScanDialog != null && externalScanDialog.isShowing()) {
+            return;
+        }
+        externalScanDialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.qr_confirm_add_title)
                 .setMessage(R.string.qr_confirm_add_message)
-                .setNegativeButton(R.string.action_cancel, (dialog, which) -> { })
-                .setPositiveButton(R.string.qr_confirm_add_button,
-                        (dialog, which) -> handleDecodedPayload(payload))
+                .setNegativeButton(R.string.action_cancel,
+                        (dialog, which) -> pendingExternalScanPayload = null)
+                .setPositiveButton(R.string.qr_confirm_add_button, (dialog, which) -> {
+                    String confirmed = pendingExternalScanPayload;
+                    pendingExternalScanPayload = null;
+                    if (confirmed != null) {
+                        handleDecodedPayload(confirmed);
+                    }
+                })
+                .setOnCancelListener(dialog -> pendingExternalScanPayload = null)
+                .setOnDismissListener(dialog -> {
+                    if (externalScanDialog == dialog) {
+                        externalScanDialog = null;
+                    }
+                })
                 .show();
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (pendingExternalScanPayload != null) {
+            outState.putString(STATE_PENDING_EXTERNAL_SCAN, pendingExternalScanPayload);
+        }
     }
 
     @Override
@@ -264,6 +304,14 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         stopCamera();
         mainHandler.removeCallbacksAndMessages(null);
         disposables.clear();
+        if (externalScanDialog != null) {
+            externalScanDialog.dismiss();
+            externalScanDialog = null;
+        }
+        if (cameraPermissionDialog != null) {
+            cameraPermissionDialog.dismiss();
+            cameraPermissionDialog = null;
+        }
         binding = null;
         super.onDestroyView();
     }
@@ -530,18 +578,87 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         if (!isAdded() || binding == null) return;
         if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
                 == PackageManager.PERMISSION_GRANTED) {
+            hideCameraPermissionBlocked();
             if (binding.qrCameraPreview.isAvailable()) {
                 tryStartCamera();
             }
             return;
         }
-        if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
-            binding.qrScanHint.setText(R.string.qr_camera_permission_required);
-            binding.qrScanHint.setOnClickListener(v -> startActivity(new Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + requireContext().getPackageName()))));
+        boolean rationale = shouldShowRequestPermissionRationale(Manifest.permission.CAMERA);
+        if (!rationale && cameraPermissionRequested()) {
+            // Permanently denied: relaunching the request would resolve denied
+            // immediately and leave the sheet stuck with a dead hint.
+            showCameraPermissionBlocked();
+            return;
         }
+        if (rationale) {
+            binding.qrScanHint.setText(R.string.qr_camera_permission_required);
+            binding.qrScanHint.setOnClickListener(v -> openAppSettings());
+        }
+        markCameraPermissionRequested();
         cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+    }
+
+    private void showCameraPermissionBlocked() {
+        if (binding == null || !isAdded()) return;
+        binding.qrScanHint.setText(getString(R.string.qr_camera_permission_required)
+                + "\n" + getString(R.string.action_open_app_settings));
+        binding.qrScanHint.setTextColor(MaterialColors.getColor(
+                binding.qrScanHint, com.google.android.material.R.attr.colorPrimary));
+        binding.qrScanHint.setClickable(true);
+        binding.qrScanHint.setFocusable(true);
+        binding.qrScanHint.setOnClickListener(v -> openAppSettings());
+        if (cameraPermissionDialog != null && cameraPermissionDialog.isShowing()) {
+            return;
+        }
+        cameraPermissionDialog = new MaterialAlertDialogBuilder(requireContext())
+                .setMessage(R.string.qr_camera_permission_required)
+                .setPositiveButton(R.string.action_open_app_settings,
+                        (dialog, which) -> openAppSettings())
+                .setNegativeButton(R.string.action_cancel, null)
+                .setOnDismissListener(dialog -> {
+                    if (cameraPermissionDialog == dialog) {
+                        cameraPermissionDialog = null;
+                    }
+                })
+                .show();
+    }
+
+    private void hideCameraPermissionBlocked() {
+        if (binding == null) return;
+        if (cameraPermissionDialog != null) {
+            cameraPermissionDialog.dismiss();
+            cameraPermissionDialog = null;
+        }
+        binding.qrScanHint.setText(R.string.qr_scan_hint);
+        binding.qrScanHint.setTextColor(MaterialColors.getColor(
+                binding.qrScanHint, com.google.android.material.R.attr.colorOnSurfaceVariant));
+        binding.qrScanHint.setOnClickListener(null);
+        binding.qrScanHint.setClickable(false);
+        binding.qrScanHint.setFocusable(false);
+    }
+
+    private void openAppSettings() {
+        if (!isAdded()) return;
+        try {
+            startActivity(new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + requireContext().getPackageName())));
+        } catch (ActivityNotFoundException ignored) {
+            // No system settings handler; the hint still explains the requirement.
+        }
+    }
+
+    private boolean cameraPermissionRequested() {
+        return requireContext()
+                .getSharedPreferences(PREFS_CAMERA_PERMISSION, Context.MODE_PRIVATE)
+                .getBoolean(KEY_CAMERA_REQUESTED, false);
+    }
+
+    private void markCameraPermissionRequested() {
+        requireContext()
+                .getSharedPreferences(PREFS_CAMERA_PERMISSION, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_CAMERA_REQUESTED, true).apply();
     }
 
     @SuppressWarnings("MissingPermission")
