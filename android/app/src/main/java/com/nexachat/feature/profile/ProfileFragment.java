@@ -21,6 +21,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.appcompat.app.AlertDialog;
@@ -36,6 +37,7 @@ import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.ui.AppPalette;
+import com.nexachat.core.ui.components.SwitchRowAccessibility;
 import com.nexachat.data.ChatColor;
 import com.nexachat.data.ThemeMode;
 import com.nexachat.databinding.FragmentProfileBinding;
@@ -230,12 +232,15 @@ public final class ProfileFragment extends Fragment {
         binding.themeChipLight.setOnClickListener(onThemeChipClick);
         binding.themeChipDark.setOnClickListener(onThemeChipClick);
         binding.amoledBlackSwitch.setSaveEnabled(false);
+        binding.amoledBlackRow.setOnClickListener(v -> binding.amoledBlackSwitch.toggle());
+        SwitchRowAccessibility.describe(binding.amoledBlackRow, amoledBlackRowLabel(),
+                binding.amoledBlackSwitch.isChecked());
         binding.amoledBlackSwitch.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(binding.amoledBlackRow, amoledBlackRowLabel(), checked);
             if (!syncingAmoled) {
                 settingsViewModel.setAmoledBlack(checked);
             }
         });
-        binding.amoledBlackRow.setOnClickListener(v -> binding.amoledBlackSwitch.toggle());
         binding.appColorRow.setTitle(getString(R.string.settings_app_color));
         binding.appColorRow.setLeadingIcon(R.drawable.ic_palette);
         binding.appColorRow.setOnClickListener(v -> showAppColorDialog());
@@ -253,7 +258,8 @@ public final class ProfileFragment extends Fragment {
         // Save every user change, including TalkBack, keyboard and Switch Access toggles that never
         // press the view; only values pushed in from storage are skipped.
         bindPrivacySaving(binding.showPresenceRow, binding.showPresence, binding.showPresenceStatus,
-                binding.showPresenceRetry, viewModel.getPresenceSave(), viewModel::setShowPresence);
+                binding.showPresenceRetry, R.string.privacy_show_presence,
+                viewModel.getPresenceSave(), viewModel::setShowPresence);
         binding.starredMessagesRow.setTitle(getString(R.string.starred_messages_title));
         binding.starredMessagesRow.setLeadingIcon(R.drawable.ic_star_outline);
         binding.starredMessagesRow.setOnClickListener(v -> safeNavigate(R.id.starredMessagesFragment));
@@ -261,7 +267,8 @@ public final class ProfileFragment extends Fragment {
         binding.blockedUsersRow.setLeadingIcon(R.drawable.ic_block);
         binding.blockedUsersRow.setOnClickListener(v -> safeNavigate(R.id.blockedUsersFragment));
         bindPrivacySaving(binding.showSeenRow, binding.showSeen, binding.showSeenStatus,
-                binding.showSeenRetry, viewModel.getSeenSave(), viewModel::setShowSeen);
+                binding.showSeenRetry, R.string.privacy_show_seen,
+                viewModel.getSeenSave(), viewModel::setShowSeen);
         binding.notificationRow.setTitle(getString(R.string.settings_notifications));
         binding.notificationRow.setLeadingIcon(R.drawable.ic_notifications);
         binding.notificationRow.setOnClickListener(v -> openNotificationSettings());
@@ -284,6 +291,8 @@ public final class ProfileFragment extends Fragment {
             }
         });
         binding.aiConsentRow.setOnClickListener(v -> binding.aiSummaryConsent.toggle());
+        SwitchRowAccessibility.describe(binding.aiConsentRow,
+                R.string.settings_ai_summary_consent_title, binding.aiSummaryConsent.isChecked());
         binding.aiSummaryConsent.setOnCheckedChangeListener(this::onAiConsentToggled);
         binding.logoutRow.setTitle(getString(R.string.action_logout));
         binding.logoutRow.setLeadingIcon(R.drawable.ic_logout);
@@ -379,7 +388,11 @@ public final class ProfileFragment extends Fragment {
         renderStreakRow(null);
         binding.streakReminders.setSaveEnabled(false);
         binding.streakRemindersRow.setOnClickListener(v -> binding.streakReminders.toggle());
+        SwitchRowAccessibility.describe(binding.streakRemindersRow,
+                R.string.streak_reminders_title, binding.streakReminders.isChecked());
         binding.streakReminders.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(binding.streakRemindersRow,
+                    R.string.streak_reminders_title, checked);
             if (!syncingStreakReminders) streakSettingsViewModel.setReminders(checked);
         });
         StreakMilestoneSheet.bind(this, streakViewModel);
@@ -393,7 +406,11 @@ public final class ProfileFragment extends Fragment {
         });
         binding.socialNotifications.setSaveEnabled(false);
         binding.socialNotificationsRow.setOnClickListener(v -> binding.socialNotifications.toggle());
+        SwitchRowAccessibility.describe(binding.socialNotificationsRow,
+                R.string.social_notifications_title, binding.socialNotifications.isChecked());
         binding.socialNotifications.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(binding.socialNotificationsRow,
+                    R.string.social_notifications_title, checked);
             if (!syncingSocialNotifications) streakSettingsViewModel.setSocialNotifications(checked);
         });
         streakSettingsViewModel.getSocialNotifications().observe(getViewLifecycleOwner(), value -> {
@@ -463,6 +480,7 @@ public final class ProfileFragment extends Fragment {
     }
 
     private void bindPrivacySaving(View row, CompoundButton control, TextView status, View retry,
+            @StringRes int labelRes,
             androidx.lifecycle.LiveData<ProfileViewModel.PrivacySaveState> saveState, Consumer<Boolean> save) {
         Consumer<Boolean> requestSave = checked -> {
             row.setEnabled(false);
@@ -473,7 +491,9 @@ public final class ProfileFragment extends Fragment {
         row.setOnClickListener(view -> {
             if (control.isEnabled()) control.toggle();
         });
+        SwitchRowAccessibility.describe(row, labelRes, control.isChecked());
         control.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(row, labelRes, checked);
             if (!syncingPrivacy && button.isEnabled()) requestSave.accept(checked);
         });
         retry.setOnClickListener(view -> {
@@ -1170,7 +1190,14 @@ public final class ProfileFragment extends Fragment {
         return ApiErrorText.text(requireContext(), error);
     }
 
+    private CharSequence amoledBlackRowLabel() {
+        return getString(R.string.settings_amoled_black_title) + ", "
+                + getString(R.string.settings_amoled_black_summary);
+    }
+
     private void onAiConsentToggled(CompoundButton button, boolean checked) {
+        SwitchRowAccessibility.describe(binding.aiConsentRow,
+                R.string.settings_ai_summary_consent_title, checked);
         if (syncingAiConsent) {
             return;
         }
