@@ -18,15 +18,10 @@ import android.os.Looper;
 import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.text.Editable;
-import android.text.Spannable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.text.style.BackgroundColorSpan;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.StyleSpan;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -38,7 +33,6 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
@@ -67,7 +61,6 @@ import com.nexachat.call.core.CallMediaType;
 import com.nexachat.core.common.PhoneNormalizer;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.AttachmentDto;
-import com.nexachat.core.network.dto.MessageMention;
 import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.core.ui.SnackbarDurations;
@@ -79,7 +72,6 @@ import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
-import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.MessageJump;
@@ -90,14 +82,12 @@ import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
 import com.nexachat.feature.media.MediaViewerItem;
 import java.io.File;
-import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import com.nexachat.feature.chat.adapter.ChatActionImageButton;
 import com.nexachat.feature.chat.adapter.MessageListAdapter;
 import com.nexachat.feature.chat.adapter.MessageListItem;
 import com.nexachat.feature.chat.adapter.MessageListMapper;
 import com.nexachat.feature.ask.AskBottomSheetFragment;
-import com.nexachat.feature.ask.AskCitationJump;
 import com.nexachat.feature.feed.ShortVideoLinks;
 import com.nexachat.feature.inbox.InboxUiState;
 import com.nexachat.feature.inbox.InboxViewModel;
@@ -115,8 +105,6 @@ import com.nexachat.feature.streak.StreakMilestoneSheet;
 import com.nexachat.feature.streak.StreakReminderSheet;
 import com.nexachat.feature.streak.StreakViewModel;
 import com.nexachat.notification.ForegroundConversationTracker;
-import com.nexachat.summary.SummaryResponse;
-import com.nexachat.summary.SummaryScope;
 import com.nexachat.summary.SummaryUiState;
 import com.nexachat.summary.SummaryViewModel;
 import com.nexachat.summary.UnreadBannerRule;
@@ -125,7 +113,6 @@ import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -231,8 +218,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     };
     @Nullable private Snackbar jumpProgressSnackbar;
     private MentionDraft composerMentionDraft = MentionDraft.empty("");
-    private MentionDraft.Query mentionQuery;
-    private MentionSuggestionAdapter mentionAdapter;
+    @Nullable private ChatMentionPicker mentionPicker;
     private List<GroupMember> groupMembers = List.of();
     private boolean groupMembersRequested;
     private int pinIndex;
@@ -655,9 +641,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.composerBar.messageInput.setOnKeyListener((v, keyCode, event) -> {
             if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
                     && event.getAction() == android.view.KeyEvent.ACTION_DOWN
-                    && binding.mentionPicker.getVisibility() == View.VISIBLE
-                    && mentionAdapter != null) {
-                return mentionAdapter.focusFirst();
+                    && mentionPicker != null) {
+                return mentionPicker.focusFirst();
             }
             return false;
         });
@@ -811,10 +796,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void configureMentionPicker() {
-        binding.mentionPicker.setLayoutManager(new LinearLayoutManager(requireContext()));
-        mentionAdapter = new MentionSuggestionAdapter(this::insertMention);
-        binding.mentionPicker.setAdapter(mentionAdapter);
-        binding.mentionPicker.setNestedScrollingEnabled(false);
+        mentionPicker = new ChatMentionPicker(binding.mentionPicker,
+                new MentionSuggestionAdapter(this::insertMention));
         binding.mentionPicker.setFocusable(false);
         binding.mentionPicker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
@@ -824,48 +807,28 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void updateMentionPicker(String text, int selectionStart) {
-        if (binding == null || mentionAdapter == null || !state.isGroup()) {
-            mentionQuery = null;
-            if (binding != null) binding.mentionPicker.setVisibility(View.GONE);
-            return;
-        }
-        mentionQuery = MentionDraft.findActiveQuery(text, selectionStart);
-        if (mentionQuery == null) {
-            mentionAdapter.submit(List.of());
-            binding.mentionPicker.setVisibility(View.GONE);
-            return;
-        }
+        if (binding == null || mentionPicker == null) return;
         InboxUiState inbox = inboxViewModel == null ? null : inboxViewModel.getUiState().getValue();
-        List<MentionPickerRules.Suggestion> suggestions = MentionPickerRules.suggestions(
-                true, groupMembers, inbox == null ? null : inbox.getCurrentUserId(),
-                mentionQuery.getValue(), currentMentionDraft().getMentions(),
-                currentMentionDraft().isMentionAll());
-        mentionAdapter.submit(suggestions);
-        binding.mentionPicker.setVisibility(suggestions.isEmpty() ? View.GONE : View.VISIBLE);
+        mentionPicker.update(text, selectionStart, state.isGroup(), groupMembers,
+                inbox == null ? null : inbox.getCurrentUserId(), currentMentionDraft());
     }
 
     private void insertMention(MentionPickerRules.Suggestion suggestion) {
-        if (binding == null || mentionQuery == null || suggestion == null) return;
+        if (binding == null || mentionPicker == null || suggestion == null) return;
+        MentionDraft.Query query = mentionPicker.takeQuery();
+        if (query == null) return;
         MentionDraft draft = currentMentionDraft();
         int total = draft.getMentions().size() + (draft.isMentionAll() ? 1 : 0);
         if (total >= MentionDraft.MAX_MENTIONS) {
-            clearComposerAfterMentionLimit();
+            mentionPicker.dismiss();
+            anchoredSnackbar(binding.getRoot(), R.string.mention_limit_exceeded, Snackbar.LENGTH_LONG).show();
             return;
         }
-        String text = binding.composerBar.messageInput.getText().toString();
-        String token = suggestion.isAll() ? MentionDraft.ALL_TOKEN : "@" + suggestion.getDisplayName();
-        String insertion = token + " ";
-        String nextText = text.substring(0, mentionQuery.getStart()) + insertion
-                + text.substring(mentionQuery.getEnd());
-        MentionDraft next = draft.afterEdit(mentionQuery.getStart(),
-                mentionQuery.getEnd() - mentionQuery.getStart(), insertion.length(), nextText);
-        if (suggestion.isAll()) {
-            next = next.withMentionAll(nextText, mentionQuery.getStart());
-        } else {
-            next = next.withMention(nextText, suggestion.getUserId(), mentionQuery.getStart(), token.length());
-        }
-        int cursor = mentionQuery.getStart() + insertion.length();
-        mentionQuery = null;
+        var insertion = ChatMentionPicker.insert(
+                binding.composerBar.messageInput.getText().toString(), draft, query, suggestion);
+        String nextText = insertion.text();
+        MentionDraft next = insertion.draft();
+        int cursor = insertion.cursor();
         settingDraft = true;
         binding.composerBar.messageInput.setText(nextText);
         binding.composerBar.messageInput.setSelection(Math.min(cursor, nextText.length()));
@@ -882,32 +845,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         updateMentionPicker(nextText, cursor);
     }
 
-    private void clearComposerAfterMentionLimit() {
-        mentionQuery = null;
-        binding.mentionPicker.setVisibility(View.GONE);
-        anchoredSnackbar(binding.getRoot(), R.string.mention_limit_exceeded, Snackbar.LENGTH_LONG).show();
-    }
-
     private void applyMentionSpans(EditText input, MentionDraft draft) {
-        Editable editable = input.getText();
-        for (BackgroundColorSpan span : editable.getSpans(0, editable.length(), BackgroundColorSpan.class)) editable.removeSpan(span);
-        for (ForegroundColorSpan span : editable.getSpans(0, editable.length(), ForegroundColorSpan.class)) editable.removeSpan(span);
-        for (StyleSpan span : editable.getSpans(0, editable.length(), StyleSpan.class)) editable.removeSpan(span);
-        int background = themeColor(com.google.android.material.R.attr.colorSecondaryContainer);
-        int foreground = themeColor(com.google.android.material.R.attr.colorOnSecondaryContainer);
-        for (MessageMention mention : draft.getMentions()) {
-            addMentionSpan(editable, mention.getOffset(), mention.getLength(), background, foreground);
-        }
-        if (draft.isMentionAll()) {
-            addMentionSpan(editable, draft.getMentionAllOffset(), draft.getMentionAllLength(), background, foreground);
-        }
-    }
-
-    private void addMentionSpan(Editable editable, int start, int length, int background, int foreground) {
-        if (!MentionDraft.isValidRange(editable.toString(), start, length)) return;
-        editable.setSpan(new BackgroundColorSpan(background), start, start + length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        editable.setSpan(new ForegroundColorSpan(foreground), start, start + length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-        editable.setSpan(new StyleSpan(Typeface.BOLD), start, start + length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ChatMentionPicker.highlight(input, draft,
+                themeColor(com.google.android.material.R.attr.colorSecondaryContainer),
+                themeColor(com.google.android.material.R.attr.colorOnSecondaryContainer));
     }
 
     private int themeColor(int attribute) {
@@ -2023,7 +1964,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         View root = binding.replyEditBanner.getRoot();
         ChatEditSession editing = viewModel.currentEditSession();
         if (editing != null) {
-            ChatInteractionsViews.bindReplyBanner(root, getString(R.string.action_edit) + ": " + SharedContentUi.previewText(requireContext(), editing.getOriginalContent()), () -> { viewModel.cancelEdit(); mentionQuery = null; render(); });
+            ChatInteractionsViews.bindReplyBanner(root, getString(R.string.action_edit) + ": "
+                    + SharedContentUi.previewText(requireContext(), editing.getOriginalContent()), () -> {
+                viewModel.cancelEdit();
+                if (mentionPicker != null) mentionPicker.dismiss();
+                render();
+            });
             root.findViewById(R.id.cancelReplyEdit).setContentDescription(getString(R.string.cd_cancel_edit));
             ((android.widget.ImageView) root.findViewById(R.id.replyIcon)).setImageResource(R.drawable.ic_edit);
             return;
@@ -3410,7 +3356,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void showEdit(ChatMessage message) {
         viewModel.beginEdit(message);
-        mentionQuery = null;
+        if (mentionPicker != null) mentionPicker.dismiss();
         render();
         binding.composerBar.messageInput.requestFocus();
     }
@@ -3812,6 +3758,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         pulsingMessageId = null;
         lastHeaderAvatarKey = null;
         adapter = null;
+        mentionPicker = null;
         binding = null;
         jumpProgressSnackbar = null;
         unreadDividerLocalReadSeq = null;

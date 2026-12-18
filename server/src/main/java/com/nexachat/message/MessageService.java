@@ -55,7 +55,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -121,6 +120,7 @@ public class MessageService {
     private final ReactionEventRepository reactionEventRepository;
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository memberRepository;
+    private final GroupMentionValidator mentionValidator;
     private final UserRepository userRepository;
     private final UserBlockRepository blockRepository;
     private final PinnedMessageRepository pinnedMessageRepository;
@@ -267,6 +267,7 @@ public class MessageService {
         this.reactionEventRepository = reactionEventRepository;
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
+        this.mentionValidator = new GroupMentionValidator(conversationRepository, memberRepository);
         this.userRepository = userRepository;
         this.pinnedMessageRepository = pinnedMessageRepository;
         this.storageService = storageService;
@@ -394,7 +395,7 @@ public class MessageService {
 
         E2eePayload e2ee = validateE2eeSend(conversation, type, request);
         validateAttachmentsReady(senderId, type, attachmentIds, lockedAttachments);
-        MentionState mentionState = validateMentions(conversationId, senderId, type, content,
+        var mentionState = mentionValidator.validate(conversationId, senderId, type, content,
                 request.mentions(), Boolean.TRUE.equals(request.mentionAll()), List.of());
         UUID replyToId = resolveReplyTo(conversationId, senderId, request.replyToId());
         allocateChangeVersion(conversationId);
@@ -688,7 +689,7 @@ public class MessageService {
         if (contentChanged && !mentionsProvided && !existingMentions.isEmpty()) {
             // Stored mention offsets point into the OLD text. When content
             // moves, keep them only if every stored mention targets a member
-            // who has since left (those are stripped by validateMentions, not
+            // who has since left (those are stripped by the mention validator, not
             // carried forward); otherwise the client must resend the ranges.
             Set<UUID> currentMemberIds =
                     new HashSet<>(memberRepository.findMemberUserIds(conversationId));
@@ -707,7 +708,7 @@ public class MessageService {
                         .toList();
         boolean mentionAll = request.mentionAll() == null
                 ? message.isMentionAll() : request.mentionAll();
-        MentionState mentionState = validateMentions(conversationId, userId, message.getType(),
+        var mentionState = mentionValidator.validate(conversationId, userId, message.getType(),
                 normalized, requestedMentions, mentionAll, existingMentions);
         boolean mentionsChanged = !mentionState.mentions().equals(existingMentions)
                 || mentionState.mentionAll() != message.isMentionAll();
@@ -1678,111 +1679,6 @@ public class MessageService {
                 row.getClientMessageId(), row.getReplyToId(), row.getCreatedAt(),
                 row.getEditedAt(), row.getDeletedAt(), Boolean.TRUE.equals(row.getMentionAll()),
                 row.getChangeVersion(), row.getGeneration(), row.getExpiresAt());
-    }
-
-    private record MentionRange(int start, int end, MessageMentionResponse mention) {
-    }
-
-    private record MentionState(List<MessageMentionResponse> mentions, boolean mentionAll) {
-    }
-
-    private MentionState validateMentions(UUID conversationId, UUID actorId, Message.Type type,
-                                          String content, List<MessageMentionRequest> rawMentions,
-                                          boolean mentionAll,
-                                          List<MessageMentionResponse> existingMentions) {
-        List<MessageMentionRequest> requested = rawMentions == null ? List.of() : rawMentions;
-        if (requested.size() > 20) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "At most 20 members can be mentioned");
-        }
-        if (requested.isEmpty() && !mentionAll) {
-            return new MentionState(List.of(), false);
-        }
-        if (type != Message.Type.TEXT) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mentions are supported on TEXT messages only");
-        }
-
-        Conversation conversation = conversationRepository.findById(conversationId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND,
-                        "Conversation not found"));
-        if (conversation.getType() != Conversation.Type.GROUP) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mentions are supported in groups only");
-        }
-        if (mentionAll) {
-            ConversationMember actor = memberRepository.findByConversation_IdAndUser_Id(conversationId, actorId)
-                    .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a conversation member"));
-            if (actor.getRole() != ConversationMember.Role.ADMIN) {
-                throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Only group admins can mention all members");
-            }
-        }
-
-        Set<UUID> currentMemberIds = requested.isEmpty()
-                ? Set.of() : new HashSet<>(memberRepository.findMemberUserIds(conversationId));
-        Set<UUID> targetIds = new HashSet<>();
-        List<MentionRange> ranges = new ArrayList<>();
-        for (MessageMentionRequest request : requested) {
-            if (request == null || request.userId() == null || request.offset() == null
-                    || request.length() == null || request.offset() < 0 || request.length() <= 0) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mention range is invalid");
-            }
-            // A stored mention whose target has since left the group is
-            // stripped rather than treated as a new mention of a non-member:
-            // text-only edits must keep working for the remaining members.
-            // Any other non-member target (including a new range for someone
-            // who left) is still refused below.
-            if (!currentMemberIds.contains(request.userId())
-                    && isExistingMention(existingMentions, request)) {
-                continue;
-            }
-            long endLong = (long) request.offset() + request.length();
-            if (content == null || endLong > content.length()) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mention range is outside message content");
-            }
-            int end = (int) endLong;
-            if (!isCodePointBoundary(content, request.offset()) || !isCodePointBoundary(content, end)) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Mention range cannot split a Unicode surrogate pair");
-            }
-            if (!currentMemberIds.contains(request.userId())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Mention target must be a current group member");
-            }
-            if (!targetIds.add(request.userId())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "A member can be mentioned only once");
-            }
-            ranges.add(new MentionRange(request.offset(), end,
-                    new MessageMentionResponse(request.userId(), request.offset(), request.length())));
-        }
-
-        ranges.sort(Comparator.comparingInt(MentionRange::start));
-        for (int index = 1; index < ranges.size(); index++) {
-            if (ranges.get(index).start() < ranges.get(index - 1).end()) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mention ranges cannot overlap");
-            }
-        }
-        List<MessageMentionResponse> mentions = ranges.stream().map(MentionRange::mention).toList();
-        return new MentionState(mentions, mentionAll);
-    }
-
-    private static boolean isExistingMention(List<MessageMentionResponse> existingMentions,
-                                             MessageMentionRequest request) {
-        if (existingMentions == null || existingMentions.isEmpty()) {
-            return false;
-        }
-        for (MessageMentionResponse existing : existingMentions) {
-            if (existing != null && existing.userId() != null
-                    && existing.userId().equals(request.userId())
-                    && existing.offset() == request.offset()
-                    && existing.length() == request.length()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isCodePointBoundary(String content, int index) {
-        return index == 0 || index == content.length()
-                || !(Character.isHighSurrogate(content.charAt(index - 1))
-                && Character.isLowSurrogate(content.charAt(index)));
     }
 
     private MessageMentionRepository requireMentionRepository() {

@@ -37,8 +37,6 @@ import com.nexachat.core.network.dto.EditMessageRequest;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.dto.MessageMention;
-import com.nexachat.core.network.dto.PinRequest;
-import com.nexachat.core.network.dto.ReactionRequest;
 import com.nexachat.core.network.dto.ReactionSummaryDto;
 import com.nexachat.core.network.dto.ReadRequest;
 import com.nexachat.core.network.dto.SendMessageRequest;
@@ -46,7 +44,6 @@ import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.core.storage.Tokens;
 import com.squareup.moshi.JsonAdapter;
 import com.squareup.moshi.Moshi;
 import com.squareup.moshi.Types;
@@ -69,7 +66,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -140,10 +136,6 @@ public final class MessageRepository {
     public static final String ERROR_INTERNAL = "INTERNAL_ERROR";
     public static final long RATE_LIMIT_RETRY_DELAY_MS = 10_000L;
     private static final long REALTIME_SEND_ACK_TIMEOUT_MS = 10_000L;
-    private static final String STAGED_ATTACHMENT_REJECTION = "uploadRejection";
-    /** Envelope keys that may wrap the id list returned by {@code GET /pins}. */
-    private static final List<String> PIN_LIST_KEYS =
-            List.of("items", "pins", "messageIds", "pinnedMessageIds");
 
     private final MessageApi messageApi;
     private final MessageDao messageDao;
@@ -164,10 +156,10 @@ public final class MessageRepository {
     private final SessionOperationTracker operationTracker;
     private final Moshi moshi;
     private final JsonAdapter<List<AttachmentDto>> attachmentsAdapter;
-    /** Reads loose JSON as maps, lists, and scalar values for the pin endpoint. */
     private final JsonAdapter<Object> anyAdapter;
-    /** Reads embedded {@code message} objects inside GET /pins entries. */
-    private final JsonAdapter<MessageDto> messageAdapter;
+    private final PinResponseParser pinParser;
+    private final ChatMessageMapper messageMapper;
+    private final StagedUploadMetadata uploadMetadata;
     private final Scheduler timerScheduler;
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     /** Conversation currently visible; its incoming messages must not bump unread count. */
@@ -393,7 +385,9 @@ public final class MessageRepository {
         this.timerScheduler = timerScheduler;
         this.attachmentsAdapter = moshi.adapter(Types.newParameterizedType(List.class, AttachmentDto.class));
         this.anyAdapter = moshi.adapter(Object.class);
-        this.messageAdapter = moshi.adapter(MessageDto.class);
+        this.pinParser = new PinResponseParser(moshi);
+        this.uploadMetadata = new StagedUploadMetadata(anyAdapter);
+        this.messageMapper = new ChatMessageMapper(attachmentsAdapter, uploadMetadata, System::currentTimeMillis);
         if (networkMonitor != null) {
             collectInBackground(networkMonitor.getIsOnline()
                     .filter(online -> !online)
@@ -472,7 +466,7 @@ public final class MessageRepository {
                     Map<String, List<ReactionChip>> chips = new java.util.HashMap<>();
                     for (MessageReactionEntity reaction : snapshot.reactions) {
                         chips.computeIfAbsent(reaction.getMessageId(), ignored -> new ArrayList<>())
-                                .add(toChip(reaction));
+                                .add(messageMapper.toChip(reaction));
                     }
                     List<ChatMessage> result = new ArrayList<>(snapshot.messages.size() + snapshot.pending.size());
                     java.util.Set<String> storedClientIds = new java.util.HashSet<>();
@@ -481,13 +475,13 @@ public final class MessageRepository {
                             storedClientIds.add(message.getClientMessageId());
                         }
                         if (snapshot.hiddenIds.contains(message.getId())) continue;
-                        result.add(toChatMessage(message, snapshot.ownerUserId,
+                        result.add(messageMapper.toChatMessage(message, snapshot.ownerUserId,
                                 chips.getOrDefault(message.getId(), Collections.emptyList())));
                     }
                     snapshot.pending.stream()
                             .filter(item -> conversationId.equals(item.getConversationId()))
                             .filter(item -> !storedClientIds.contains(item.getClientMessageId()))
-                            .map(this::toChatMessage).forEach(result::add);
+                            .map(messageMapper::toChatMessage).forEach(result::add);
                     return result;
                 }))
                 // Drain observer counter (issue #266 phase 0): counting only,
@@ -540,7 +534,7 @@ public final class MessageRepository {
                     for (PinnedMessageEntity pin : snapshot.pins) {
                         if (snapshot.hiddenIds.contains(pin.getMessageId())) continue;
                         MessageEntity stored = byId.get(pin.getMessageId());
-                        result.add(stored == null ? pinStub(pin) : toChatMessage(stored, myId.orElse(null),
+                        result.add(stored == null ? messageMapper.pinStub(pin) : messageMapper.toChatMessage(stored, myId.orElse(null),
                                 Collections.emptyList()));
                     }
                     return result;
@@ -1101,10 +1095,10 @@ public final class MessageRepository {
                                         for (ReactionSummaryDto summary : dto.getReactions()) {
                                             MessageReactionEntity reaction = toReactionEntity(summary,
                                                     entity.getId(), conversationId, myIdOpt.orElse(null));
-                                            if (reaction != null) chips.add(toChip(reaction));
+                                            if (reaction != null) chips.add(messageMapper.toChip(reaction));
                                         }
                                     }
-                                    items.add(toChatMessage(entity, myIdOpt.orElse(null), chips));
+                                    items.add(messageMapper.toChatMessage(entity, myIdOpt.orElse(null), chips));
                                 }
                                 return new Result.Success<>(new MessageSearchResult(items,
                                         page.getHasMore(), page.getNextBeforeSeq()));
@@ -1308,7 +1302,7 @@ public final class MessageRepository {
                             }
                             if (OutboxState.WAITING_UPLOAD.equals(old.getState())
                                     || OutboxState.UPLOAD_READY.equals(old.getState())
-                                    || stagedAttachmentRejection(old) != null) {
+                                    || uploadMetadata.rejectionOf(old) != null) {
                                 return Completable.complete();
                             }
                             return nextOutboxCreatedAt(ownerUserId).flatMapCompletable(createdAt -> {
@@ -1354,7 +1348,7 @@ public final class MessageRepository {
                 boundSession(owner).flatMapCompletable(bound -> outboxDao.byId(id, owner)
                         .filter(row -> message.getConversationId().equals(row.getConversationId())
                                 && message.getCreatedAtEpochMs() == row.getCreatedAt()
-                                && stagedAttachmentRejection(row) == rejection)
+                                && uploadMetadata.rejectionOf(row) == rejection)
                         .flatMapCompletable(row -> Completable.fromAction(() -> {
                             AtomicBoolean removed = new AtomicBoolean();
                             tokenRefresher.runIfSessionCurrent(bound.epoch(), () -> removed.set(
@@ -1459,9 +1453,9 @@ public final class MessageRepository {
                         if (event instanceof AttachmentUploadEvent.Failed failed) {
                             ApiError error = failed.getError();
                             ChatMessage.AttachmentRejection rejection = error instanceof ApiError.Unknown unknown
-                                    ? attachmentRejection(unknown.getCode()) : null;
+                                    ? StagedUploadMetadata.attachmentRejection(unknown.getCode()) : null;
                             return failStagedUpload(row, bound, error,
-                                    rejection == null ? null : rejectedUploadMetadata(fields, rejection));
+                                    rejection == null ? null : uploadMetadata.withRejection(fields, rejection));
                         }
                         AttachmentDto attachment = ((AttachmentUploadEvent.Uploaded) event).getAttachment();
                         AtomicBoolean promoted = new AtomicBoolean();
@@ -1526,35 +1520,6 @@ public final class MessageRepository {
                 discardStagedUpload(owner, id);
             }
         });
-    }
-
-    private String rejectedUploadMetadata(Map<?, ?> fields, ChatMessage.AttachmentRejection rejection) {
-        // Awaiting uploads carry a metadata object. Preserve its kind and existing fields.
-        Map<Object, Object> metadata = new LinkedHashMap<>(fields);
-        metadata.put(STAGED_ATTACHMENT_REJECTION, rejection.name());
-        return anyAdapter.toJson(metadata);
-    }
-
-    @Nullable
-    private ChatMessage.AttachmentRejection stagedAttachmentRejection(OutboxEntity row) {
-        if (!OutboxState.FAILED_UPLOAD.equals(row.getState())) return null;
-        try {
-            Object data = anyAdapter.fromJson(row.getAttachmentsJson());
-            return data instanceof Map<?, ?> fields
-                    ? attachmentRejection(fields.get(STAGED_ATTACHMENT_REJECTION)) : null;
-        } catch (IOException | com.squareup.moshi.JsonDataException invalid) {
-            return null;
-        }
-    }
-
-    @Nullable
-    private static ChatMessage.AttachmentRejection attachmentRejection(@Nullable Object code) {
-        if (!(code instanceof String value)) return null;
-        return switch (value) {
-            case "FILE_TOO_LARGE" -> ChatMessage.AttachmentRejection.FILE_TOO_LARGE;
-            case AttachmentRepository.ERROR_MIME_NOT_ALLOWED -> ChatMessage.AttachmentRejection.MIME_NOT_ALLOWED;
-            default -> null;
-        };
     }
 
     private void discardStagedUpload(String owner, String id) {
@@ -2029,7 +1994,7 @@ public final class MessageRepository {
 
     private List<String> attachmentIds(OutboxEntity entry) {
         List<String> ids = new ArrayList<>();
-        for (AttachmentDto attachment : attachments(entry.getAttachmentsJson())) {
+        for (AttachmentDto attachment : messageMapper.attachments(entry.getAttachmentsJson())) {
             if (attachment.getId() != null) ids.add(attachment.getId());
         }
         return ids;
@@ -2709,10 +2674,10 @@ public final class MessageRepository {
             if (!(result instanceof Result.Success<?> success)) return Single.just(Result.cast(result));
             try {
                 String body = ((ResponseBody) success.getValue()).string();
-                PinsBody parsed = parsePinsBody(conversationId, body);
-                Completable embedded = parsed.embedded.isEmpty() ? Completable.complete()
-                        : messageDao.upsertAll(mapEntities(parsed.embedded, conversationId));
-                return embedded.andThen(pinDao.replaceForConversation(conversationId, parsed.pins))
+                var parsed = pinParser.parse(conversationId, body, System.currentTimeMillis());
+                Completable embedded = parsed.embedded().isEmpty() ? Completable.complete()
+                        : messageDao.upsertAll(mapEntities(parsed.embedded(), conversationId));
+                return embedded.andThen(pinDao.replaceForConversation(conversationId, parsed.pins()))
                         .andThen(Single.just(new Result.Success<>(Unit.INSTANCE)));
             } catch (IOException | RuntimeException error) {
                 return Single.just(Result.failure(new ApiError.Network("body read failed")));
@@ -2830,49 +2795,6 @@ public final class MessageRepository {
         return currentUserId().map(senderId::equals).defaultIfEmpty(false);
     }
 
-    /** Builds the render model from a persisted message and its reaction rows. */
-    private ChatMessage toChatMessage(MessageEntity row, @Nullable String myId, List<ReactionChip> reactions) {
-        // An expired row that the server sweep has not tombstoned yet renders as
-        // a tombstone locally so its content cannot linger on screen.
-        boolean expired = row.getDeletedAtEpochMs() == null
-                && row.isExpired(System.currentTimeMillis());
-        Long deletedAt = row.getDeletedAtEpochMs() != null
-                ? row.getDeletedAtEpochMs() : expired ? row.getExpiresAtEpochMs() : null;
-        return new ChatMessage(row.getId(), row.getConversationId(), row.getSeq(), row.getSenderId(),
-                row.getSenderDisplayName(), row.getType(), expired ? "" : row.getContent(),
-                row.getReplyToId(), row.getReplyToSenderName(), row.getReplyToSnippet(),
-                row.getCreatedAt(), row.getClientMessageId(), DeliveryStatus.SENT,
-                Objects.equals(row.getSenderId(), myId),
-                expired ? Collections.emptyList() : attachments(row.getAttachmentsJson()),
-                expired ? Collections.emptyList() : reactions, row.getEditedAtEpochMs(),
-                deletedAt, MessageMentionCodec.decode(row.getMentionsJson()),
-                row.isMentionAll(), row.isEncrypted(), row.isDecryptFailed(),
-                row.isReplyToEncrypted(), false, row.getExpiresAtEpochMs());
-    }
-
-    private ChatMessage toChatMessage(OutboxEntity row) {
-        boolean pausedRefusal = OutboxState.FAILED_PAUSED.equals(row.getState());
-        boolean awaitingUpload = OutboxState.WAITING_UPLOAD.equals(row.getState())
-                || OutboxState.FAILED_UPLOAD.equals(row.getState());
-        return new ChatMessage(row.getClientMessageId(), row.getConversationId(), null, "", null,
-                awaitingUpload ? MessageDto.TYPE_TEXT : row.getType(), row.getContent(), row.getReplyToId(),
-                null, null, row.getCreatedAt(),
-                row.getClientMessageId(), pausedRefusal || OutboxState.FAILED.equals(row.getState())
-                        || OutboxState.FAILED_UPLOAD.equals(row.getState())
-                        || OutboxState.FAILED_UPLOAD_SEND.equals(row.getState())
-                        ? DeliveryStatus.FAILED : DeliveryStatus.SENDING,
-                true, awaitingUpload ? Collections.emptyList() : attachments(row.getAttachmentsJson()),
-                Collections.emptyList(), null, null,
-                MessageMentionCodec.decode(row.getMentionsJson()), row.isMentionAll(),
-                false, false, false, pausedRefusal, null, stagedAttachmentRejection(row));
-    }
-
-    private ChatMessage pinStub(PinnedMessageEntity pin) {
-        return new ChatMessage(pin.getMessageId(), pin.getConversationId(), null, "", null,
-                MessageDto.TYPE_TEXT, null, null, null, null, pin.getPinnedAt(), null,
-                DeliveryStatus.SENT, false, Collections.emptyList(), Collections.emptyList(), null, null);
-    }
-
     @Nullable
     private MessageEntity toEntity(MessageDto dto, @Nullable String fallbackConversationId) {
         String conversationId = firstNonNull(dto.getConversationId(), fallbackConversationId);
@@ -2902,17 +2824,6 @@ public final class MessageRepository {
                 TimeAndJwt.isoToEpochMsOrNull(dto.getExpiresAt()));
     }
 
-    /** Parses attachmentsJson; missing, blank, or malformed data becomes an empty list. */
-    private List<AttachmentDto> attachments(@Nullable String json) {
-        if (json == null || json.isBlank()) return Collections.emptyList();
-        try {
-            List<AttachmentDto> parsed = attachmentsAdapter.fromJson(json);
-            return parsed == null ? Collections.emptyList() : parsed;
-        } catch (IOException | RuntimeException ignored) {
-            return Collections.emptyList();
-        }
-    }
-
     @Nullable
     /**
      * Converts a REST or realtime summary to a Room row. Explicit reactedByMe
@@ -2928,66 +2839,6 @@ public final class MessageRepository {
         if (reactedByMe == null) reactedByMe = myId != null && summary.getUserIds().contains(myId);
         return new MessageReactionEntity(messageId, conversationId, emoji,
                 Math.max(0, count == null ? summary.getUserIds().size() : count), reactedByMe);
-    }
-
-    private ReactionChip toChip(MessageReactionEntity row) {
-        return new ReactionChip(row.getEmoji(), row.getCount(), row.getReactedByMe());
-    }
-
-    /**
-     * Parses GET /pins variants into rows, preserving wire order through
-     * descending pinnedAt timestamps for deterministic banner ordering.
-     */
-    private PinsBody parsePinsBody(String conversationId, String body) throws IOException {
-        Object parsed = anyAdapter.fromJson(body);
-        List<?> entries;
-        if (parsed instanceof List<?> list) {
-            entries = list;
-        } else if (parsed instanceof Map<?, ?> map) {
-            List<?> found = null;
-            for (String key : PIN_LIST_KEYS) if (map.get(key) instanceof List<?> list) { found = list; break; }
-            if (found == null) {
-                for (Object value : map.values()) if (value instanceof List<?> list) { found = list; break; }
-            }
-            if (found == null) return new PinsBody(Collections.emptyList(), Collections.emptyList());
-            entries = found;
-        } else {
-            return new PinsBody(Collections.emptyList(), Collections.emptyList());
-        }
-        long now = System.currentTimeMillis();
-        List<PinnedMessageEntity> pins = new ArrayList<>();
-        List<MessageDto> embedded = new ArrayList<>();
-        for (int i = 0; i < entries.size(); i++) {
-            Object entry = entries.get(i);
-            String id = pinMessageIdOf(entry);
-            if (id != null) pins.add(new PinnedMessageEntity(conversationId, id, now - i));
-            if (entry instanceof Map<?, ?> map && map.containsKey("message")) {
-                try {
-                    MessageDto dto = messageAdapter.fromJsonValue(map.get("message"));
-                    if (dto != null) embedded.add(dto);
-                } catch (RuntimeException ignored) {
-                    // Ignore malformed embedded rows, while retaining valid pin ids.
-                }
-            }
-        }
-        return new PinsBody(pins, embedded);
-    }
-
-    @Nullable
-    /** Extracts a pin id from a bare string or an object containing the id. */
-    private String pinMessageIdOf(Object entry) {
-        if (entry instanceof String value) return value.isBlank() ? null : value;
-        if (!(entry instanceof Map<?, ?> map)) return null;
-        Object value = map.get("messageId");
-        if (!(value instanceof String)) value = map.get("id");
-        if (value instanceof String id) return id;
-        Object message = map.get("message");
-        if (message instanceof Map<?, ?> nested) {
-            value = nested.get("id");
-            if (!(value instanceof String)) value = nested.get("messageId");
-            if (value instanceof String id) return id;
-        }
-        return null;
     }
 
     /**
@@ -3157,13 +3008,6 @@ public final class MessageRepository {
         }
         PinSnapshot withHiddenIds(Set<String> hiddenIds) {
             return new PinSnapshot(pins, messages, hiddenIds);
-        }
-    }
-    private static final class PinsBody {
-        final List<PinnedMessageEntity> pins;
-        final List<MessageDto> embedded;
-        PinsBody(List<PinnedMessageEntity> pins, List<MessageDto> embedded) {
-            this.pins = pins; this.embedded = embedded;
         }
     }
     private static final class ReactionUpdateDtoBox {
