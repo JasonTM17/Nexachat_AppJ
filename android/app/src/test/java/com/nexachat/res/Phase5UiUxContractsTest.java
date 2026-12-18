@@ -216,10 +216,13 @@ public final class Phase5UiUxContractsTest {
                 pinnedRoot.getAttributeNS(NS_ANDROID, "foreground"));
         Element pinnedText = findById(pinnedBanner, "pinnedText");
         assertNotNull(pinnedText);
-        // Bounded preview: a long pinned message ellipsizes instead of pushing
-        // the thread and toolbar off the composer.
-        assertEquals("2", pinnedText.getAttributeNS(NS_ANDROID, "maxLines"));
-        assertEquals("end", pinnedText.getAttributeNS(NS_ANDROID, "ellipsize"));
+        Element viewport = findById(pinnedBanner, "pinnedViewport");
+        assertEquals("com.nexachat.feature.chat.PinnedPreviewScrollView", viewport.getTagName());
+        assertEquals(viewport, pinnedText.getParentNode());
+        assertEquals("vertical", viewport.getAttributeNS(NS_ANDROID, "scrollbars"));
+        assertEquals("false", viewport.getAttributeNS(NS_ANDROID, "fadeScrollbars"));
+        assertEquals("", pinnedText.getAttributeNS(NS_ANDROID, "maxLines"));
+        assertEquals("", pinnedText.getAttributeNS(NS_ANDROID, "ellipsize"));
 
         for (String layout : List.of(
                 "layout/item_message_text_incoming.xml",

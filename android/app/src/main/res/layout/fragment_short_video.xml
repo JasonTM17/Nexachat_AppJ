@@ -238,8 +238,6 @@
                             android:id="@+id/clipAuthor"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:maxLines="2"
-                            android:ellipsize="end"
                             android:textAppearance="?attr/textAppearanceTitleSmall"
                             android:textStyle="bold"
                             android:textColor="@color/nexa_on_media_meta" />

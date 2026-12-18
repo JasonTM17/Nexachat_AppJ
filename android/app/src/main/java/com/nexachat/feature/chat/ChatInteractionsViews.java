@@ -38,7 +38,13 @@ public final class ChatInteractionsViews {
             int position,
             int total,
             @NonNull Runnable jump) {
-        ((TextView) root.findViewById(R.id.pinnedText)).setText(text);
+        TextView preview = root.findViewById(R.id.pinnedText);
+        if (!TextUtils.equals(preview.getText(), text)) {
+            preview.setText(text);
+            root.findViewById(R.id.pinnedViewport).scrollTo(0, 0);
+        }
+        // A drag scrolls the preview. A tap still activates the single accessible banner.
+        preview.setOnClickListener(v -> root.performClick());
         TextView count = root.findViewById(R.id.pinnedCount);
         View refresh = root.findViewById(R.id.pinnedRefreshIcon);
         String spoken;

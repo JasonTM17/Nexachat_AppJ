@@ -17,9 +17,13 @@ public final class ChatPinnedBannerLayoutContractTest {
     public void pinnedTextIsBoundedAndHiddenFromAccessibilityTree() throws Exception {
         Document layout = parse("src/main/res/layout/include_chat_pinned_banner.xml");
         Element pinnedText = findById(layout, "pinnedText");
-        // A long pinned message must not stretch the banner over the thread.
-        assertEquals("2", pinnedText.getAttributeNS(ANDROID, "maxLines"));
-        assertEquals("end", pinnedText.getAttributeNS(ANDROID, "ellipsize"));
+        Element viewport = findById(layout, "pinnedViewport");
+        assertEquals("com.nexachat.feature.chat.PinnedPreviewScrollView", viewport.getTagName());
+        assertEquals(viewport, pinnedText.getParentNode());
+        assertEquals("vertical", viewport.getAttributeNS(ANDROID, "scrollbars"));
+        assertEquals("false", viewport.getAttributeNS(ANDROID, "fadeScrollbars"));
+        assertEquals("", pinnedText.getAttributeNS(ANDROID, "maxLines"));
+        assertEquals("", pinnedText.getAttributeNS(ANDROID, "ellipsize"));
         assertEquals("no", pinnedText.getAttributeNS(ANDROID, "importantForAccessibility"));
     }
 

@@ -95,6 +95,23 @@ public final class ShortVideoDetailsViewInstrumentedTest {
     }
 
     @Test
+    public void longAuthorRemainsReadableAtDoubleFontSize() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            FragmentShortVideoBinding binding = bindAtLargeTextSize(Locale.forLanguageTag("vi"));
+            binding.clipAuthor.setText("Người đăng\nNexaChat\nNhóm cộng đồng\nĐà Lạt\nViệt Nam");
+            binding.clipCaption.setText("Video");
+            binding.clipDetails.setTextPreviewHeight(binding.clipAuthor, binding.clipCaption);
+            measureDetails(binding.clipDetails);
+            assertTrue(binding.clipAuthor.getLineCount() >= 5);
+            assertTrue(binding.clipDetails.canScrollVertically(1));
+            binding.clipDetails.scrollTo(0, binding.clipCaption.getBottom());
+            assertFalse(binding.clipDetails.canScrollVertically(1));
+            assertTrue(binding.clipAuthor.getBottom() <= binding.clipDetails.getScrollY()
+                    + binding.clipDetails.getHeight());
+        });
+    }
+
+    @Test
     public void longDetailsStayScrollableInsideTheCompactPreview() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             FragmentShortVideoBinding binding = bindAtLargeTextSize(Locale.forLanguageTag("vi"));
