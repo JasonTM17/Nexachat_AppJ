@@ -51,6 +51,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     private static final int MENU_COPY = 5;
     private static final String STATE_EDITING_COMMENT_ID = "editing_comment_id";
     private static final String STATE_DRAFT_BEFORE_EDIT = "draft_before_edit";
+    private static final String STATE_PENDING_SUBMISSION_TEXT = "pending_submission_text";
     private static final String STATE_PLACE_NEW_POST_AT_TOP = "state_place_new_post_at_top";
 
     private FragmentPostDetailBinding binding;
@@ -61,6 +62,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     @Nullable private FeedVideoController videoController;
     @Nullable private String lastEditingCommentId;
     @Nullable private String draftBeforeEdit;
+    @Nullable private String pendingSubmissionText;
     private boolean commentsErrorShown;
     private boolean placeNewPostAtTop = true;
     private final CompositeDisposable chatOpens = new CompositeDisposable();
@@ -91,6 +93,9 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             lastEditingCommentId = savedInstanceState.getString(STATE_EDITING_COMMENT_ID);
             if (savedInstanceState.containsKey(STATE_DRAFT_BEFORE_EDIT)) {
                 draftBeforeEdit = savedInstanceState.getString(STATE_DRAFT_BEFORE_EDIT, "");
+            }
+            if (savedInstanceState.containsKey(STATE_PENDING_SUBMISSION_TEXT)) {
+                pendingSubmissionText = savedInstanceState.getString(STATE_PENDING_SUBMISSION_TEXT, "");
             }
         }
         binding = FragmentPostDetailBinding.bind(view);
@@ -316,7 +321,12 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         if (!FeedRules.canSubmitComment(body)) {
             return;
         }
+        PostDetailViewModel.UiState before = viewModel.getUiState().getValue();
         viewModel.sendComment(body);
+        PostDetailViewModel.UiState after = viewModel.getUiState().getValue();
+        if ((before == null || !before.isSending()) && after != null && after.isSending()) {
+            pendingSubmissionText = body;
+        }
     }
 
     private void beginEditComment(@NonNull FeedRepository.Comment comment) {
@@ -347,6 +357,15 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         binding.detailInput.setSelection(draft.length());
     }
 
+    private void finishSubmission(boolean edited) {
+        String next = CommentComposerDraft.afterSuccess(
+                edited, pendingSubmissionText, composerText(), draftBeforeEdit);
+        pendingSubmissionText = null;
+        draftBeforeEdit = null;
+        binding.detailInput.setText(next);
+        binding.detailInput.setSelection(next.length());
+    }
+
     private void handleOutcome(@Nullable PostDetailViewModel.Outcome outcome) {
         if (outcome == null || binding == null) {
             return;
@@ -355,16 +374,20 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         switch (outcome) {
             case COMMENT_REACTION_FAILED -> snackbar(R.string.feed_comment_reaction_error);
             case COMMENT_SENT -> {
-                draftBeforeEdit = null;
-                binding.detailInput.setText("");
+                finishSubmission(false);
             }
             case COMMENT_EDITED -> {
-                restoreDraftAfterEdit();
+                finishSubmission(true);
                 snackbar(R.string.feed_comment_edited);
             }
-            case COMMENT_FAILED, COMMENT_EDIT_FAILED -> snackbar(R.string.feed_comment_failed);
-            case COMMENT_RATE_LIMITED, COMMENT_EDIT_RATE_LIMITED ->
-                    snackbar(R.string.feed_comment_rate_limited);
+            case COMMENT_FAILED, COMMENT_EDIT_FAILED -> {
+                pendingSubmissionText = null;
+                snackbar(R.string.feed_comment_failed);
+            }
+            case COMMENT_RATE_LIMITED, COMMENT_EDIT_RATE_LIMITED -> {
+                pendingSubmissionText = null;
+                snackbar(R.string.feed_comment_rate_limited);
+            }
             case COMMENT_DELETED -> {
                 PostDetailViewModel.UiState state = viewModel.getUiState().getValue();
                 if (draftBeforeEdit != null && state != null && state.getEditingComment() == null) {
@@ -686,6 +709,9 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         outState.putBoolean(STATE_PLACE_NEW_POST_AT_TOP, placeNewPostAtTop);
         if (draftBeforeEdit != null) {
             outState.putString(STATE_DRAFT_BEFORE_EDIT, draftBeforeEdit);
+        }
+        if (pendingSubmissionText != null) {
+            outState.putString(STATE_PENDING_SUBMISSION_TEXT, pendingSubmissionText);
         }
         if (lastEditingCommentId != null) {
             outState.putString(STATE_EDITING_COMMENT_ID, lastEditingCommentId);

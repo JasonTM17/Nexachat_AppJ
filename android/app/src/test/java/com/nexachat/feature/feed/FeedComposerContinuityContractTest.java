@@ -28,6 +28,23 @@ public final class FeedComposerContinuityContractTest {
     }
 
     @Test
+    public void sendAndEditSuccessPreserveTextTypedWhilePending() throws Exception {
+        String fragment = readSource(
+                "com/nexachat/feature/feed/PostDetailFragment.java");
+
+        assertTrue(fragment.contains("STATE_PENDING_SUBMISSION_TEXT"));
+        assertTrue(fragment.contains("pendingSubmissionText = body;"));
+        assertTrue(fragment.contains("if (pendingSubmissionText != null)"));
+        assertTrue(fragment.contains("outState.putString(STATE_PENDING_SUBMISSION_TEXT, pendingSubmissionText);"));
+        assertTrue(fragment.contains("CommentComposerDraft.afterSuccess("));
+        assertTrue(fragment.contains("case COMMENT_SENT -> {"));
+        assertTrue(fragment.contains("finishSubmission(false);"));
+        assertTrue(fragment.contains("finishSubmission(true);"));
+        assertTrue("old unconditional send clear must stay removed",
+                !fragment.contains("case COMMENT_SENT -> binding.detailInput.setText(\"\")"));
+    }
+
+    @Test
     public void replyParentLinkMeetsThe48dpTouchTargetContract() throws Exception {
         String layout = readResource("layout/item_feed_comment.xml");
         int start = layout.indexOf("android:id=\"@+id/commentParent\"");
