@@ -168,6 +168,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V76 | `V76__profile_cover.sql` | Adds nullable `users.cover_url` for an optional public profile image. |
 | V77 | `V77__personal_wallpaper.sql` | One private wallpaper per account. Reset erases content and retains only the account key and a fresh revision to reject stale uploads. |
 | V78 | `V78__comment_replies_and_reactions.sql` | Optional parent reference with deletion setting it to null. At most one reaction per account and comment. |
+| V79 | `V79__rag_media_context_revision.sql` | Extends the RAG context watermark trigger to indexed media (`IMAGE`/`VIDEO`/`AUDIO`/`FILE`) and bumps conversations holding eligible media once so pre-migration cached answers and history receipts cannot replay. |
 
 ## Operational notes
 

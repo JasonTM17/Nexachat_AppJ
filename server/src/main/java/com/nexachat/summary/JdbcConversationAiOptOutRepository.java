@@ -55,6 +55,10 @@ public class JdbcConversationAiOptOutRepository implements ConversationAiOptOuts
         if (jdbcTemplate == null) {
             return false;
         }
+        // Keep this predicate in sync with JdbcRagMessageIndex.ELIGIBLE_TYPE_AND_PAYLOAD:
+        // RAG now indexes IMAGE/VIDEO/AUDIO/FILE rows (and TEXT rows backed by an
+        // attachment), so an opted-out member with only media was never reported as
+        // omitted even though retrieval excluded it.
         Boolean exists = jdbcTemplate.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1
@@ -62,13 +66,22 @@ public class JdbcConversationAiOptOutRepository implements ConversationAiOptOuts
                     JOIN messages m
                       ON m.conversation_id = o.conversation_id
                      AND m.sender_id = o.user_id
+                    JOIN users u
+                      ON u.id = m.sender_id
+                     AND u.deleted_at IS NULL
                     WHERE o.conversation_id = ?
-                      AND m.type = 'TEXT'
+                      AND m.type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE')
                       AND NOT m.peer_suppressed
                       AND m.deleted_at IS NULL
                       AND (m.expires_at IS NULL OR m.expires_at > now())
-                      AND m.content IS NOT NULL
-                      AND btrim(m.content) <> ''
+                      AND m.encryption IS NULL
+                      AND (
+                          (m.content IS NOT NULL AND btrim(m.content) <> '')
+                          OR m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                          OR EXISTS (
+                              SELECT 1 FROM message_attachments a WHERE a.message_id = m.id
+                          )
+                      )
                 )
                 """, Boolean.class, conversationId);
         return Boolean.TRUE.equals(exists);

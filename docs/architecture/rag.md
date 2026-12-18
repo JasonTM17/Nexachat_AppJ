@@ -31,10 +31,12 @@ answers pending the receipt handling described below.
 ## Retrieval pipeline
 
 1. **Candidate set.** The most recent 5,000 eligible messages of the one
-   conversation (`TEXT`, not deleted, non-blank) plus a pg_trgm lexical
-   pre-filter (top 300) built from the folded question terms. The trigram
-   predicate uses the `f_unaccent` IMMUTABLE wrapper so it is served by
-   `idx_msg_conv_content_trgm` (Flyway V8).
+   conversation (`TEXT`, `IMAGE`, `VIDEO`, `AUDIO` or `FILE`; not deleted,
+   suppressed, expired or encrypted; a `TEXT` row needs non-blank content or an
+   attachment) plus a pg_trgm lexical pre-filter (top 300) built from the
+   folded question terms. Media rows are formatted from their placeholder,
+   caption and attachment names. The trigram predicate uses the `f_unaccent`
+   IMMUTABLE wrapper so it is served by `idx_msg_conv_content_trgm` (Flyway V8).
 2. **Embeddings.** The question and the candidate messages are embedded with
    the selected provider. Missing vectors are indexed lazily at query time
    (bounded per request) and by a background backfill (bounded per minute).
@@ -267,7 +269,13 @@ rename can leave the message revision unchanged.
 - Sender-only messages are excluded from shared Ask evidence, embeddings,
   citation hashes and summary windows. The sender can still read them in
   chat. Changes confined to those messages do not advance the Ask context
-  revision. Moving a message into or out of the shared source set does.
+  revision. Moving a message into or out of the shared source set does. The
+  same revision covers every RAG-indexed media message: inserting an eligible
+  `IMAGE`/`VIDEO`/`AUDIO`/`FILE` row advances the append-only sequence (so old
+  exact cache keys stop matching), and editing, deleting, expiring, encrypting
+  or suppressing it advances the mutation epoch (so history receipts and
+  extractive answers are revalidated). V79 also bumps conversations that
+  already held eligible media before the trigger covered it.
 - `Redactor` masks selected details in message excerpts, the question, and
   verified recent questions and answers before they are sent to an external
   answer model. It covers patterns such as phone numbers, email addresses,

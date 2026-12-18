@@ -6,6 +6,12 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Ask AI now advances its context watermark for RAG-indexed media messages
+  (`IMAGE`/`VIDEO`/`AUDIO`/`FILE`) as it does for shared text, invalidates
+  caches and history receipts for pre-existing media conversations (Flyway
+  V79), and reports `contextOmitted` for opted-out members whose eligible
+  messages are media.
+
 ## [1.2.83] - 2026-12-18
 
 - Start Social and Android in light mode after upgrade, keep later theme choices
