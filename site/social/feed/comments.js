@@ -694,6 +694,12 @@ export function createComments({
     draft.sending = true;
     updateSendButton(button, true);
     input.disabled = true;
+    // Disable the reply picker and cancel-reply while the POST is in flight:
+    // they both ignore clicks during send, so leaving them active is a dead control.
+    const sendingCard = findCardForPost(post.id);
+    if (sendingCard) {
+      syncCommentsRegion(sendingCard.querySelector('.comments-region'), sendingCard._post);
+    }
     let acknowledgement;
     try {
       acknowledgement = await client.request(`/posts/${encodeURIComponent(post.id)}/comments`, {

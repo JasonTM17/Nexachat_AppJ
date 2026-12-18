@@ -21,6 +21,9 @@ class Fixture(HomeFixture):
         self.failed_upload = True
         self.fail_cover_read = False
         self.links = None
+        self.hold_comment_post = False
+        self.held_comment = None
+        self.posted_comments = 0
 
     def route(self, route):
         req = route.request
@@ -74,8 +77,14 @@ class Fixture(HomeFixture):
                         "createdAt": instant(datetime.now(timezone.utc))}
             if req.method == "POST":
                 posted = item("An", req.post_data_json["body"], True)
+                self.posted_comments += 1
+                posted["id"] = "posted-" + str(self.posted_comments)
                 assert req.post_data_json["parentCommentId"] == "Minh An"
                 posted.update(parentCommentId="Minh An", parentAuthorName="Minh An")
+                if self.hold_comment_post:
+                    self.hold_comment_post = False
+                    self.held_comment = (route, posted)
+                    return
                 return self.fulfill(route, posted, 201)
             return self.fulfill(route, {"items": [item("Minh An", "Hẹn mọi người lúc 9 giờ nhé!", True),
                                                    item("Quyên Ngọc", "Hẹn gặp bạn ☕", False)]})
@@ -147,6 +156,27 @@ def check(browser, width, lang, theme, scale):
     expect(loc(".comment-reply-draft")).to_be_hidden()
     audit(".comments-region", "replied")
     expect(field).to_have_value("")
+    # While a comment POST is pending, Reply and Cancel reply must be inert
+    # controls rather than buttons that silently ignore clicks.
+    reply.click()
+    fixture.hold_comment_post = True
+    field.fill("Đang gửi bình luận")
+    loc(".comment-send").click()
+    expect(loc(".comment-send")).to_be_disabled()
+    expect(reply).to_be_disabled()
+    expect(loc('[data-action="cancel-reply"]')).to_be_disabled()
+    for _ in range(50):
+        if fixture.held_comment is not None:
+            break
+        page.wait_for_timeout(50)
+    assert fixture.held_comment is not None
+    held_route, held_posted = fixture.held_comment
+    fixture.held_comment = None
+    fixture.fulfill(held_route, held_posted, 201)
+    expect(loc(".comment-card")).to_have_count(4)
+    expect(loc(".comment-reply-draft")).to_be_hidden()
+    expect(field).to_have_value("")
+    expect(reply).to_be_enabled()
     loc("#home-all").click()
     loc("#chat-friends-search").fill("quyen")
     expect(loc(".friend-row")).to_be_visible()
