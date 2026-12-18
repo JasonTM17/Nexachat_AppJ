@@ -48,6 +48,7 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
     private static final Pattern PIN_MUTATION =
             Pattern.compile("^/api/v1/conversations/[^/]+/pins(?:/[^/]+)?$");
     private static final String CONVERSATION_GROUP_CREATE = "/api/v1/conversations/group";
+    private static final String CONVERSATION_DIRECT_CREATE = "/api/v1/conversations/direct";
     private static final Pattern CONVERSATION_RENAME =
             Pattern.compile("^/api/v1/conversations/[^/]+$");
     private static final Pattern CONVERSATION_DISAPPEARING =
@@ -165,10 +166,15 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             bucket = "firebase-realtime|";
             capacity = searchPerMinute;
             refillPeriod = Duration.ofMinutes(1);
-        } else if (("POST".equals(method) && CONVERSATION_GROUP_CREATE.equals(path))
+        } else if (("POST".equals(method) && (CONVERSATION_GROUP_CREATE.equals(path)
+                || CONVERSATION_DIRECT_CREATE.equals(path)))
                 || ("PATCH".equals(method) && CONVERSATION_RENAME.matcher(path).matches())
                 || ("PUT".equals(method) && (CONVERSATION_DISAPPEARING.matcher(path).matches()
                         || CONVERSATION_E2EE.matcher(path).matches()))) {
+            // Group/direct creation, rename, disappearing-timer and E2EE toggles
+            // share one mutation budget. Direct open stays idempotent for an
+            // existing pair but still charges the budget so opening chats with
+            // many distinct targets cannot grow conversation/member rows freely.
             bucket = "conversation-mutation|";
             capacity = conversationMutationPerMinute;
             refillPeriod = Duration.ofMinutes(1);

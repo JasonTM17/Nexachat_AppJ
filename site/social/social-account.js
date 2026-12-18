@@ -22,6 +22,7 @@ const ACCOUNT_TEXT = {
     companionTitle: 'NexaChat Android',
     companionManageBtn: 'Quản lý liên kết',
     companionDownloadBtn: 'Tải APK',
+    deleteAccountLink: 'Xóa tài khoản',
     qrCaption: 'Quét mã để mở trang tải chính thức',
     qrAria: 'Mã QR tải ứng dụng NexaChat Android tại nexachat.io.vn',
     dialogTitle: 'Tài khoản & Liên kết NexaChat',
@@ -110,6 +111,7 @@ const ACCOUNT_TEXT = {
     companionTitle: 'NexaChat for Android',
     companionManageBtn: 'Manage sign-in methods',
     companionDownloadBtn: 'Get APK',
+    deleteAccountLink: 'Delete account',
     qrCaption: 'Scan to open the official download page',
     qrAria: 'QR code to download NexaChat Android at nexachat.io.vn',
     dialogTitle: 'NexaChat Account & App Linking',
@@ -238,6 +240,7 @@ export function initSocialAccount({
     settingsTrigger: $('settings-trigger'),
     companionManageBtn: $('companion-manage-btn'),
     companionDownloadBtn: $('companion-download-btn'),
+    deleteAccountLink: $('settings-delete-account'),
     companionQrSlot: $('companion-qr-slot'),
 
     dialog: $('account-dialog'),
@@ -321,6 +324,7 @@ export function initSocialAccount({
   const renderAndroidDownload = () => {
     const href = '/download.html#lang-' + lang;
     if (els.companionDownloadBtn) els.companionDownloadBtn.href = href;
+    if (els.deleteAccountLink) els.deleteAccountLink.href = '/delete-account.html#lang-' + lang;
     if (els.companionQrSlot) {
       const url = 'https://nexachat.io.vn' + href;
       els.companionQrSlot.replaceChildren(buildQrSvg(doc, url, t('qrAria')));

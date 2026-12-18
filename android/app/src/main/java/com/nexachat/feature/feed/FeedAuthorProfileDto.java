@@ -10,6 +10,8 @@ public final class FeedAuthorProfileDto {
     /** Public profile text (V57); null = unset. */
     @Nullable private String bio;
     @Nullable private String coverUrl;
+    /** Pairwise friendship for the caller (V68); null on older payloads. */
+    @Nullable private String friendshipStatus;
 
     @Nullable public String getCoverUrl() {
         return coverUrl == null || coverUrl.isBlank() ? null : coverUrl;
@@ -41,6 +43,11 @@ public final class FeedAuthorProfileDto {
     @Nullable public String getBio() { return bio == null || bio.isBlank() ? null : bio; }
 
     public void setBio(@Nullable String nextBio) { this.bio = nextBio; }
+
+    /** One of NONE, OUTGOING_PENDING, INCOMING_PENDING, FRIENDS, SELF; null when absent. */
+    @Nullable public String getFriendshipStatus() {
+        return friendshipStatus == null || friendshipStatus.isBlank() ? null : friendshipStatus;
+    }
 
     public long resolvedPostCount() { return postCount == null ? 0L : Math.max(0L, postCount); }
 }

@@ -24,7 +24,16 @@ public final class InternalLaunchHandoff {
 
     public record NotificationTarget(String conversationId, long epoch, boolean reminder, boolean group) {}
 
+    public record ActivityTarget(
+            String notificationId,
+            String kind,
+            String targetId,
+            String actorId,
+            String actorName,
+            long sessionEpoch) {}
+
     private static NotificationTarget pendingNotification;
+    private static ActivityTarget pendingActivityTarget;
     private static byte[] pendingNonce;
     private static String pendingConversationId;
     private static String pendingClipPostId;
@@ -38,6 +47,7 @@ public final class InternalLaunchHandoff {
         RANDOM.nextBytes(nonce);
         synchronized (LOCK) {
             pendingNotification = null;
+            pendingActivityTarget = null;
             pendingNonce = nonce;
             pendingConversationId = normalize(conversationId);
             pendingClipPostId = normalize(clipPostId);
@@ -63,6 +73,25 @@ public final class InternalLaunchHandoff {
         }
     }
 
+    /** Stores a pending Activity Center target; the exported host receives only the nonce. */
+    public static String prepareActivity(ActivityTarget target) {
+        synchronized (LOCK) {
+            String nonce = prepare(null, null);
+            pendingActivityTarget = target;
+            return nonce;
+        }
+    }
+
+    public static ActivityTarget takeActivity(String nonce) {
+        synchronized (LOCK) {
+            if (pendingActivityTarget == null) return null;
+            ActivityTarget target = pendingActivityTarget;
+            if (!consume(nonce, null, null)) return null;
+            pendingActivityTarget = null;
+            return target;
+        }
+    }
+
     /**
      * Accepts the target only when the nonce and both target fields match the
      * last in-app preparation. A mismatch leaves a legitimate pending handoff
@@ -84,6 +113,7 @@ public final class InternalLaunchHandoff {
             pendingNonce = null;
             pendingConversationId = null;
             pendingClipPostId = null;
+            pendingActivityTarget = null;
             return fieldsMatch;
         }
     }

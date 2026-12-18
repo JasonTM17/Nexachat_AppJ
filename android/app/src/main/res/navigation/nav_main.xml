@@ -189,6 +189,11 @@
         android:label="@string/blocked_users_title" />
 
     <fragment
+        android:id="@+id/noticesFragment"
+        android:name="com.nexachat.feature.notices.NoticesFragment"
+        android:label="@string/notices_title" />
+
+    <fragment
         android:id="@+id/starredMessagesFragment"
         android:name="com.nexachat.feature.safety.StarredMessagesFragment"
         android:label="@string/starred_messages_title" />

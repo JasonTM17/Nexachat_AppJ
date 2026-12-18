@@ -793,6 +793,24 @@ test('Android downloads and their QR stay inside Settings and follow the selecte
   assert.notEqual(qr.querySelector('svg.qr-svg path').getAttribute('d'), viMatrix);
 });
 
+test('Settings link to account deletion uses localized copy and a language-matched target', async () => {
+  const h = makeHarness();
+  await h.ready;
+
+  const settings = h.doc.getElementById('settings-panel');
+  const link = h.doc.getElementById('settings-delete-account');
+  assert.ok(link, 'the settings panel must expose an account deletion link');
+  assert.equal(settings.querySelector('#settings-delete-account'), link);
+  assert.equal(link.getAttribute('rel'), 'noopener');
+  assert.equal(link.getAttribute('target'), null);
+  assert.equal(link.href, '/delete-account.html#lang-vi');
+  assert.equal(link.textContent, 'Xóa tài khoản');
+
+  h.doc.getElementById('lang-en-button').click();
+  assert.equal(link.href, '/delete-account.html#lang-en');
+  assert.equal(link.textContent, 'Delete account');
+});
+
 test('Email OTP 2-step registration signs in directly, shows post-signup banner, and opens Account Hub dialog', async () => {
   let profileData = {
     id: '11111111-1111-1111-1111-111111111111',
@@ -1506,17 +1524,118 @@ test('Account Hub hides redundant unlinked Google card when email is already ver
     redirectUri: 'https://nexachat.io.vn/social/',
   });
 
-  // Verify completeGooglePopupCallback scrubs fragment before !opener and relays desk.<port> callbacks
+  // Verify unsolicited desk.<port> fragments do NOT navigate to loopback without a pending flow
+  const deskState = 'desk.45123.0123456789abcdef0123456789abcdef.fedcba9876543210fedcba9876543210';
+  const deskOtherState = 'desk.45124.0123456789abcdef0123456789abcdef.fedcba9876543210fedcba9876543210';
+  const pendingKey = 'nexachat.desktopOauthPendingState';
+  const createStorage = () => {
+    const values = new Map();
+    return {
+      getItem: (key) => (values.has(key) ? values.get(key) : null),
+      setItem: (key, value) => { values.set(key, String(value)); },
+      removeItem: (key) => { values.delete(key); },
+    };
+  };
+  let unsolicitedReplaced = '';
+  let unsolicitedHistory = '';
+  const unsolicitedStorage = createStorage();
+  initSocialAuth({
+    document: h.doc,
+    window: {
+      sessionStorage: unsolicitedStorage,
+      location: {
+        origin: 'https://nexachat.io.vn',
+        pathname: '/social/',
+        search: '',
+        hash: `#state=${deskState}&id_token=loopback-jwt`,
+        replace(u) { unsolicitedReplaced = u; },
+      },
+      history: { replaceState(_s, _t, u) { unsolicitedHistory = u; } },
+    },
+    client: {},
+  });
+  assert.equal(unsolicitedReplaced, '', 'unsolicited desk.<port> fragment must not navigate to loopback');
+  assert.equal(unsolicitedHistory, '/social/');
+
+  // Legitimate Desktop flow: the web start marker records the pending state in this tab,
+  // replaces itself with Google, then the matching callback relays to loopback exactly once.
+  const flowStorage = createStorage();
+  const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=desktop-client.apps.googleusercontent.com&redirect_uri=${encodeURIComponent('https://nexachat.io.vn/social/')}&response_type=id_token&scope=openid%20email%20profile&nonce=desktop-nonce&state=${deskState}&prompt=select_account`;
+  let startedReplaced = '';
+  const startApi = initSocialAuth({
+    document: h.doc,
+    window: {
+      sessionStorage: flowStorage,
+      location: {
+        origin: 'https://nexachat.io.vn',
+        pathname: '/social/',
+        search: '',
+        hash: `#nexachat-desktop-oauth=${Buffer.from(googleAuthUrl, 'utf8').toString('base64url')}`,
+        replace(u) { startedReplaced = u; },
+      },
+      history: { replaceState() { throw new Error('start marker must not rewrite history'); } },
+    },
+    client: {},
+  });
+  assert.equal(startApi.isGooglePopupCallback(), false);
+  assert.equal(startedReplaced, googleAuthUrl);
+  assert.equal(flowStorage.getItem(pendingKey), deskState);
+
+  // A foreign/forged start marker is ignored entirely.
+  const hostileStorage = createStorage();
+  let hostileReplaced = '';
+  const hostileStart = `https://evil.example/o/oauth2/v2/auth?state=${deskState}`;
+  initSocialAuth({
+    document: h.doc,
+    window: {
+      sessionStorage: hostileStorage,
+      location: {
+        origin: 'https://nexachat.io.vn',
+        pathname: '/social/',
+        search: '',
+        hash: `#nexachat-desktop-oauth=${Buffer.from(hostileStart, 'utf8').toString('base64url')}`,
+        replace(u) { hostileReplaced = u; },
+      },
+      history: { replaceState() {} },
+    },
+    client: {},
+  });
+  assert.equal(hostileReplaced, '');
+  assert.equal(hostileStorage.getItem(pendingKey), null);
+
+  // A mismatched callback state neither relays nor consumes the pending marker.
+  let mismatchedReplaced = '';
+  let mismatchedHistory = '';
+  initSocialAuth({
+    document: h.doc,
+    window: {
+      sessionStorage: flowStorage,
+      location: {
+        origin: 'https://nexachat.io.vn',
+        pathname: '/social/',
+        search: '',
+        hash: `#state=${deskOtherState}&id_token=other-jwt`,
+        replace(u) { mismatchedReplaced = u; },
+      },
+      history: { replaceState(_s, _t, u) { mismatchedHistory = u; } },
+    },
+    client: {},
+  });
+  assert.equal(mismatchedReplaced, '');
+  assert.equal(mismatchedHistory, '/social/');
+  assert.equal(flowStorage.getItem(pendingKey), deskState);
+
   let replacedUrl = '';
   let historyStateUrl = '';
   initSocialAuth({
     document: h.doc,
     window: {
+      sessionStorage: flowStorage,
       location: {
         origin: 'https://nexachat.io.vn',
         pathname: '/social/',
         search: '',
-        hash: '#state=desk.45123.0123456789abcdef0123456789abcdef.fedcba9876543210fedcba9876543210&id_token=loopback-jwt',
+        hash: `#state=${deskState}&id_token=loopback-jwt`,
         replace(u) { replacedUrl = u; },
       },
       history: {
@@ -1530,7 +1649,29 @@ test('Account Hub hides redundant unlinked Google card when email is already ver
   const relayHash = new URL(replacedUrl).hash.slice(1);
   const relayParams = new URLSearchParams(relayHash);
   assert.equal(relayParams.get('id_token'), 'loopback-jwt');
-  assert.equal(relayParams.get('state'), 'desk.45123.0123456789abcdef0123456789abcdef.fedcba9876543210fedcba9876543210');
+  assert.equal(relayParams.get('state'), deskState);
+  assert.equal(flowStorage.getItem(pendingKey), null);
+
+  // Replaying the same callback after the one-shot marker is consumed must not relay again.
+  let replayReplaced = '';
+  let replayHistory = '';
+  initSocialAuth({
+    document: h.doc,
+    window: {
+      sessionStorage: flowStorage,
+      location: {
+        origin: 'https://nexachat.io.vn',
+        pathname: '/social/',
+        search: '',
+        hash: `#state=${deskState}&id_token=loopback-jwt`,
+        replace(u) { replayReplaced = u; },
+      },
+      history: { replaceState(_s, _t, u) { replayHistory = u; } },
+    },
+    client: {},
+  });
+  assert.equal(replayReplaced, '');
+  assert.equal(replayHistory, '/social/');
 
   // Verify fragment is STILL scrubbed even when opener is missing and state is not a desktop loopback state
   let orphanHistoryUrl = '';

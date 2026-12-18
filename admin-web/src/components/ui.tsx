@@ -79,22 +79,24 @@ export function ErrorBlock({
   onRetry,
   hint,
   error,
+  retrying = false,
 }: {
   onRetry?: () => void;
   hint?: string;
   error?: unknown;
+  retrying?: boolean;
 }) {
   const { t } = useI18n();
   const formatError = useApiErrorMessage();
   return (
-    <div className="error-block" role="alert">
+    <div className="error-block" role="alert" aria-busy={retrying || undefined}>
       <div className="state-icon" aria-hidden="true">!</div>
       <p className="state-title">{t('common.error')}</p>
       <p className="state-hint">
         {error ? formatError(error) : (hint ?? t('common.error.hint'))}
       </p>
       {onRetry && (
-        <button className="btn ghost" onClick={onRetry}>
+        <button className="btn ghost" onClick={onRetry} disabled={retrying}>
           {t('common.retry')}
         </button>
       )}

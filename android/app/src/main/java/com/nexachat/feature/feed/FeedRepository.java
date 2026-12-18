@@ -16,13 +16,27 @@ public interface FeedRepository {
     /** Public author identity; never carries phone or email. */
     record Author(@Nullable String id, @Nullable String displayName, @Nullable String avatarUrl) { }
 
+    /** Pairwise friendship reported by the author profile and friend-request routes. */
+    enum Friendship { UNKNOWN, NONE, OUTGOING_PENDING, INCOMING_PENDING, FRIENDS, SELF }
+
     record AuthorProfile(
             @NonNull String userId,
             @Nullable String displayName,
             @Nullable String avatarUrl,
             @Nullable String bio,
             @Nullable String coverUrl,
-            long postCount) { }
+            long postCount,
+            @NonNull Friendship friendship) {
+        public AuthorProfile(
+                @NonNull String userId,
+                @Nullable String displayName,
+                @Nullable String avatarUrl,
+                @Nullable String bio,
+                @Nullable String coverUrl,
+                long postCount) {
+            this(userId, displayName, avatarUrl, bio, coverUrl, postCount, Friendship.UNKNOWN);
+        }
+    }
 
     record SocialConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean mapsEnabled) { }
 
@@ -164,6 +178,15 @@ public interface FeedRepository {
     Single<PostPage> listShortVideos(int limit, @Nullable String cursor);
 
     Single<AuthorProfile> getAuthorProfile(@NonNull String authorId);
+
+    /**
+     * Sends (or retries) a pairwise friend request. Resolves to the honest relationship the
+     * server reports: {@code OUTGOING_PENDING} on 204, {@code FRIENDS} on 409
+     * {@code ALREADY_CONTACT}, and {@code INCOMING_PENDING} on 409
+     * {@code FRIEND_REQUEST_PENDING}. Other failures keep the status and code in
+     * {@link FeedApiException}.
+     */
+    Single<Friendship> requestFriend(@NonNull String userId);
 
     Single<Post> getPost(@NonNull String postId);
 

@@ -239,6 +239,7 @@ export function extractAuthApiError(error) {
 }
 
 const GOOGLE_OAUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_OAUTH_ENDPOINT = new URL(GOOGLE_OAUTH_URL);
 
 export function readGoogleWebClientId(doc) {
   const meta = typeof doc?.querySelector === 'function'
@@ -355,6 +356,56 @@ export async function acquireGoogleOidcToken({
   });
 }
 
+const DESKTOP_START_HASH_PREFIX = '#nexachat-desktop-oauth=';
+const DESKTOP_PENDING_STATE_KEY = 'nexachat.desktopOauthPendingState';
+
+function desktopStatePort(state) {
+  const match = /^desk\.([0-9]{4,5})\.([0-9a-f]{32})\.([0-9a-f]{32})$/.exec(state || '');
+  if (!match) return null;
+  const port = Number(match[1]);
+  return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : null;
+}
+
+function decodeBase64UrlUtf8(value) {
+  if (typeof globalThis.atob !== 'function') return null;
+  const normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+  const binary = globalThis.atob(normalized + '='.repeat((4 - (normalized.length % 4)) % 4));
+  const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Desktop opens the system browser on this start URL first. The page records the
+ * pending flow state in that tab's sessionStorage and immediately replaces itself
+ * with Google's authorization URL; the callback page relays to loopback only when
+ * the pending state matches, then clears it.
+ */
+function startDesktopGoogleOAuth(win) {
+  try {
+    const hash = win?.location?.hash;
+    if (typeof hash !== 'string' || !hash.startsWith(DESKTOP_START_HASH_PREFIX)) return false;
+    if (!win?.location?.origin || typeof win.location?.replace !== 'function') return false;
+    const raw = decodeBase64UrlUtf8(hash.slice(DESKTOP_START_HASH_PREFIX.length));
+    if (!raw) return false;
+    const googleUrl = new URL(raw);
+    if (googleUrl.protocol !== GOOGLE_OAUTH_ENDPOINT.protocol
+        || googleUrl.origin !== GOOGLE_OAUTH_ENDPOINT.origin
+        || googleUrl.pathname !== GOOGLE_OAUTH_ENDPOINT.pathname) {
+      return false;
+    }
+    const state = googleUrl.searchParams.get('state') || '';
+    if (desktopStatePort(state) === null) return false;
+    if (googleUrl.searchParams.get('redirect_uri') !== `${win.location.origin}/social/`) return false;
+    const storage = win.sessionStorage;
+    if (!storage || typeof storage.setItem !== 'function') return false;
+    storage.setItem(DESKTOP_PENDING_STATE_KEY, state);
+    win.location.replace(googleUrl.toString());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function completeGooglePopupCallback(win) {
   try {
     const data = googleCallback(win?.location?.hash);
@@ -366,19 +417,30 @@ function completeGooglePopupCallback(win) {
       win.close?.();
       return true;
     }
-    const desktopMatch = /^desk\.([0-9]{4,5})\.([0-9a-f]{32})\.([0-9a-f]{32})$/.exec(state);
-    if (desktopMatch) {
-      const port = Number(desktopMatch[1]);
-      if (Number.isInteger(port) && port >= 1024 && port <= 65535 && typeof win.location?.replace === 'function') {
-        const relay = new URLSearchParams();
-        relay.set('state', state);
-        if (idToken) relay.set('id_token', idToken);
-        if (error) relay.set('error', error);
-        win.location.replace(`http://127.0.0.1:${port}/oauth/callback#${relay.toString()}`);
-        return true;
-      }
+    const port = desktopStatePort(state);
+    if (port === null || typeof win.location?.replace !== 'function') return false;
+    const storage = win.sessionStorage;
+    if (!storage || typeof storage.getItem !== 'function') return false;
+    let pending = null;
+    try {
+      pending = storage.getItem(DESKTOP_PENDING_STATE_KEY) || null;
+    } catch {
+      pending = null;
     }
-    return false;
+    // Unsolicited desk.<port> fragments must never navigate an ordinary web tab
+    // to loopback; only the flow started in this tab/session can be relayed, once.
+    if (!pending || pending !== state) return false;
+    try {
+      if (typeof storage.removeItem === 'function') storage.removeItem(DESKTOP_PENDING_STATE_KEY);
+    } catch {
+      // The one-shot state is still consumed by the navigation below.
+    }
+    const relay = new URLSearchParams();
+    relay.set('state', state);
+    if (idToken) relay.set('id_token', idToken);
+    if (error) relay.set('error', error);
+    win.location.replace(`http://127.0.0.1:${port}/oauth/callback#${relay.toString()}`);
+    return true;
   } catch {
     return false;
   }
@@ -395,7 +457,8 @@ export function initSocialAuth({
   onFeatureDisabled,
   getLoginStatusEl,
 }) {
-  const handledPopupCallback = completeGooglePopupCallback(win);
+  const startedDesktopOAuth = startDesktopGoogleOAuth(win);
+  const handledPopupCallback = startedDesktopOAuth ? false : completeGooglePopupCallback(win);
   const $ = (id) => doc.getElementById(id);
 
   let lang = 'vi';

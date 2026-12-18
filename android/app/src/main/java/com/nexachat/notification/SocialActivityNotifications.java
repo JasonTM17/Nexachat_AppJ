@@ -15,7 +15,6 @@ import androidx.annotation.VisibleForTesting;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
-import com.nexachat.MainActivity;
 import com.nexachat.R;
 import com.nexachat.core.ui.NexaHostActivity;
 import dagger.hilt.android.qualifiers.ApplicationContext;
@@ -63,7 +62,9 @@ public final class SocialActivityNotifications {
         String safeActor = (actorName == null || actorName.isBlank()) ? "NexaChat" : actorName.trim();
         String body = localized.getString(bodyStringRes(kind), safeActor);
         int id = MessageNotifications.stableId("activity:" + notificationIdKey);
-        Intent intent = new Intent(localized, MainActivity.class)
+        // Non-exported trampoline: mints the one-shot launch nonce at tap time so the
+        // exported MainActivity never accepts these target extras from external intents.
+        Intent intent = new Intent(localized, NotificationOpenActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(NexaHostActivity.EXTRA_OPEN_ACTIVITY_CENTER, true)

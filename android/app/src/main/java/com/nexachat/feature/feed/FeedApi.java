@@ -38,6 +38,9 @@ public interface FeedApi {
     @GET("api/v1/feed/authors/{id}")
     Call<FeedAuthorProfileDto> getAuthorProfile(@Path("id") String authorId);
 
+    @POST("api/v1/friends/{userId}/request")
+    Call<Void> requestFriend(@Path("userId") String userId);
+
     @POST("api/v1/feed/posts")
     Call<FeedPostDto> createPost(@Body FeedCreatePostRequest body);
 

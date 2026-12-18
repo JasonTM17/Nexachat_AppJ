@@ -59,7 +59,11 @@
     <string name="feed_open_chat_error">Couldn&#8217;t open the chat</string>
     <string name="feed_author_add_friend">Add friend</string>
     <string name="feed_author_friends">Friends</string>
-    <string name="feed_author_add_contact_failed">Could not add this friend. Try again.</string>
+    <string name="feed_author_request_sent">Request sent</string>
+    <string name="feed_author_request_respond">Respond in Activity</string>
+    <string name="feed_author_friend_request_failed">Couldn\'t send friend request. Try again.</string>
+    <string name="feed_author_friend_request_rate_limited">Too many friend requests. Try again later.</string>
+    <string name="feed_author_friend_request_unavailable">Can\'t send a friend request to this account.</string>
     <string name="feed_author_filter_posts">Filter posts by author</string>
     <string name="feed_author_voice_call">Voice call</string>
     <string name="feed_author_video_call">Video call</string>

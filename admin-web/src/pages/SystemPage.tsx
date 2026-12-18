@@ -253,7 +253,7 @@ export default function SystemPage() {
 
   // A transient poll failure must not blank a monitoring dashboard that
   // already holds data — only the never-loaded state gets the full block.
-  if (failed && !health) return <ErrorBlock error={error} onRetry={load} />;
+  if (failed && !health) return <ErrorBlock error={error} onRetry={load} retrying={refreshing} />;
   if (!health) return <Loading />;
 
   return (

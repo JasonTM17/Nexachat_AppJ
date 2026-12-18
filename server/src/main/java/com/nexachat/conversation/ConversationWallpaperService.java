@@ -254,11 +254,19 @@ public class ConversationWallpaperService {
     }
 
     private void enqueueOldImage(String oldImageKey, String replacementKey) {
-        if (jdbcTemplate == null || oldImageKey == null || oldImageKey.isBlank()
+        if (oldImageKey == null || oldImageKey.isBlank()
                 || oldImageKey.equals(replacementKey)) {
             return;
         }
-        jdbcTemplate.update(ENQUEUE_STORAGE_DELETE, oldImageKey);
+        if (jdbcTemplate != null) {
+            jdbcTemplate.update(ENQUEUE_STORAGE_DELETE, oldImageKey);
+        }
+        if (storageService != null) {
+            // Delete the superseded object right after commit like avatar/cover
+            // replacement; the durable queue row above remains the retry path
+            // for an operator-enabled retention sweep if this delete fails.
+            StorageTransactionCleanup.deleteAfterCommit(storageService, oldImageKey);
+        }
     }
 
     private void publishWallpaperUpdate(Conversation conversation) {

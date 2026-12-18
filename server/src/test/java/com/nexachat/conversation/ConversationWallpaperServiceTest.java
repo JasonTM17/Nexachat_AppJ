@@ -28,12 +28,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -138,6 +140,7 @@ class ConversationWallpaperServiceTest {
         assertThat(conversation.getWallpaperKey()).isEqualTo("sunset");
         assertThat(conversation.getWallpaperImageKey()).isNull();
         verify(jdbcTemplate).update(contains("pending_storage_deletions"), eq("wallpapers/old.png"));
+        verify(storageService).deleteIfExists("wallpapers/old.png");
     }
 
     @Test
@@ -219,7 +222,26 @@ class ConversationWallpaperServiceTest {
         assertThat(conversation.getWallpaperKey()).isEqualTo(response.wallpaperKey());
         assertThat(conversation.getWallpaperImageKey()).isEqualTo("wallpapers/new.png");
         verify(jdbcTemplate).update(contains("pending_storage_deletions"), eq("wallpapers/old.png"));
+        verify(storageService).deleteIfExists("wallpapers/old.png");
         verify(eventPublisher).publishEvent(any(ConversationUpdatedEvent.class));
+    }
+
+    @Test
+    void uploadWallpaperPhoto_rollbackKeepsReplacedImage() throws Exception {
+        when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+        givenLockedMember();
+        when(storageService.store(eq("wallpapers"), any(), any(), any(byte[].class)))
+                .thenReturn(new StorageService.StoredFile("wallpapers/new.png", PNG_BYTES.length, "image/png"));
+        when(storageService.exists("wallpapers/new.png")).thenReturn(true);
+        conversation.setWallpaper("photo:oldkey", 20, "wallpapers/old.png");
+        doThrow(new IllegalStateException("publish failed"))
+                .when(eventPublisher).publishEvent(any(ConversationUpdatedEvent.class));
+
+        MockMultipartFile file = new MockMultipartFile("file", "bg.png", "image/png", PNG_BYTES);
+
+        assertThatThrownBy(() -> service.uploadWallpaperPhoto(userId, conversationId, file, 45))
+                .isInstanceOf(IllegalStateException.class);
+        verify(storageService, never()).deleteIfExists("wallpapers/old.png");
     }
 
     @Test
@@ -298,6 +320,7 @@ class ConversationWallpaperServiceTest {
         assertThat(conversation.getWallpaperDim()).isZero();
         assertThat(conversation.getWallpaperImageKey()).isNull();
         verify(jdbcTemplate).update(contains("pending_storage_deletions"), eq("wallpapers/abc.png"));
+        verify(storageService).deleteIfExists("wallpapers/abc.png");
         verify(conversationRepository).save(conversation);
     }
 }

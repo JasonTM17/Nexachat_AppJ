@@ -42,6 +42,7 @@ import com.nexachat.core.ui.AppPalette;
 import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.core.ui.RecallWindowRules;
 import com.nexachat.core.ui.SnackbarDurations;
+import com.nexachat.core.ui.components.SwitchRowAccessibility;
 import com.nexachat.data.ChatColor;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ContactsRepository;
@@ -1318,6 +1319,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             toggle.setOnCheckedChangeListener(null);
             toggle.setChecked(state.getOptOut());
             toggle.setEnabled(!state.isBusy());
+            SwitchRowAccessibility.describe(row, R.string.conversation_ai_opt_out_title,
+                    state.getOptOut());
             status.setVisibility(state.getError() == null ? View.GONE : View.VISIBLE);
             if (state.getError() != null) {
                 status.setText(ChatErrorText.messageId(state.getError()));

@@ -24,6 +24,7 @@ import com.nexachat.databinding.ItemGlossaryTermBinding;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.core.network.dto.TranslationGlossaryDto;
+import com.nexachat.core.ui.components.SwitchRowAccessibility;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import java.util.ArrayList;
@@ -60,6 +61,8 @@ final class ChatTranslationDialogs {
             autoSwitch.setOnCheckedChangeListener(null);
             autoSwitch.setChecked(state.getAutoTranslate());
             autoSwitch.setEnabled(!state.isBusy());
+            SwitchRowAccessibility.describe(autoRow, R.string.translate_auto_title,
+                    state.getAutoTranslate());
             langRow.setEnabled(!state.isBusy());
             String langName;
             if (state.getTargetLang() != null) {

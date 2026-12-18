@@ -20,6 +20,7 @@ public class OperationalRateLimitWebConfig implements WebMvcConfigurer {
                 .addPathPatterns(
                         "/api/v1/users/me/avatar", "/api/v1/users/me/cover", "/api/v1/users/me/wallpaper",
                         "/api/v1/conversations/*/avatar",
+                        "/api/v1/conversations/*/wallpaper/photo",
                         "/api/v1/presence/active-conversation",
                         "/api/v1/users/device-token",
                         "/api/v1/devices/token"

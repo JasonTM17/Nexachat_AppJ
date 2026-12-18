@@ -180,7 +180,6 @@
                     android:textColor="?attr/colorOnSurface"
                     android:textStyle="bold"
                     app:backgroundTint="?attr/colorSurfaceContainerHigh"
-                    app:cornerRadius="14dp"
                     app:icon="@drawable/ic_edit"
                     app:iconGravity="textStart"
                     app:iconSize="@dimen/icon_size_sm"
@@ -426,7 +425,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
                     android:contentDescription="@string/streak_reminders_title"
+                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
@@ -449,6 +450,7 @@
                     </FrameLayout>
 
                     <TextView
+                        android:importantForAccessibility="no"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="@dimen/space_md"
@@ -461,7 +463,7 @@
                         android:id="@+id/streakReminders"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:contentDescription="@string/cd_streak_reminders" />
+                        android:importantForAccessibility="no" />
                 </LinearLayout>
 
                 <View
@@ -472,7 +474,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
                     android:contentDescription="@string/social_notifications_title"
+                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
@@ -495,6 +499,7 @@
                     </FrameLayout>
 
                     <TextView
+                        android:importantForAccessibility="no"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="@dimen/space_md"
@@ -507,7 +512,7 @@
                         android:id="@+id/socialNotifications"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:contentDescription="@string/cd_social_notifications" />
+                        android:importantForAccessibility="no" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -585,7 +590,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
                     android:contentDescription="@string/settings_amoled_black_title"
+                    android:focusable="true"
                     android:gravity="top"
                     android:minHeight="56dp"
                     android:orientation="horizontal"
@@ -618,6 +625,7 @@
                         android:orientation="vertical">
 
                         <TextView
+                            android:importantForAccessibility="no"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/settings_amoled_black_title"
@@ -625,6 +633,7 @@
                             android:textColor="?attr/colorOnSurface" />
 
                         <TextView
+                            android:importantForAccessibility="no"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/settings_amoled_black_summary"
@@ -636,7 +645,7 @@
                         android:id="@+id/amoledBlackSwitch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:contentDescription="@string/settings_amoled_black_title" />
+                        android:importantForAccessibility="no" />
                 </LinearLayout>
 
                 <View
@@ -928,7 +937,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
                     android:contentDescription="@string/settings_ai_summary_consent_title"
+                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
@@ -952,6 +963,7 @@
                     </FrameLayout>
 
                     <TextView
+                        android:importantForAccessibility="no"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="@dimen/space_md"
@@ -964,7 +976,7 @@
                         android:id="@+id/aiSummaryConsent"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:contentDescription="@string/settings_ai_summary_consent_title" />
+                        android:importantForAccessibility="no" />
                 </LinearLayout>
 
                 <View
@@ -976,7 +988,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
                     android:contentDescription="@string/privacy_show_presence"
+                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
@@ -1000,6 +1014,7 @@
                     </FrameLayout>
 
                     <TextView
+                        android:importantForAccessibility="no"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="@dimen/space_md"
@@ -1012,7 +1027,7 @@
                         android:id="@+id/showPresence"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:contentDescription="@string/privacy_show_presence" />
+                        android:importantForAccessibility="no" />
                 </LinearLayout>
 
                 <TextView
@@ -1045,7 +1060,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
                     android:contentDescription="@string/cd_show_seen"
+                    android:focusable="true"
                     android:gravity="center_vertical"
                     android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
@@ -1069,6 +1086,7 @@
                     </FrameLayout>
 
                     <TextView
+                        android:importantForAccessibility="no"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="@dimen/space_md"
@@ -1081,7 +1099,7 @@
                         android:id="@+id/showSeen"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:contentDescription="@string/cd_show_seen" />
+                        android:importantForAccessibility="no" />
                 </LinearLayout>
 
                 <TextView
@@ -1110,6 +1128,14 @@
 
                 <com.nexachat.core.ui.components.SettingsRowView
                     android:id="@+id/blockedUsersRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <View
+                    style="@style/ProfileDivider" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/noticesRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
             </LinearLayout>

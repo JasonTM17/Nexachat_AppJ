@@ -39,4 +39,16 @@
     <string name="cd_starred_message_row">Tin nhắn từ %1$s: %2$s</string>
     <string name="cd_contact_row">%1$s, %2$s</string>
     <string name="cd_contact_row_name_only">%1$s</string>
+    <string name="notices_title">Thông báo</string>
+    <string name="notices_kind_warning">Cảnh báo từ quản trị viên</string>
+    <string name="notices_kind_generic">Thông báo</string>
+    <string name="notices_badge_new">Mới</string>
+    <string name="notices_mark_read">Đánh dấu đã đọc</string>
+    <string name="notices_empty">Không có thông báo</string>
+    <string name="notices_empty_hint">Cảnh báo từ quản trị viên về tài khoản của bạn sẽ hiện ở đây.</string>
+    <string name="notices_error">Không thể tải thông báo. Vui lòng kiểm tra kết nối và thử lại.</string>
+    <string name="notices_mark_read_failed">Không thể đánh dấu đã đọc. Vui lòng thử lại.</string>
+    <plurals name="notices_unread_badge">
+        <item quantity="other">%d mới</item>
+    </plurals>
 </resources>
