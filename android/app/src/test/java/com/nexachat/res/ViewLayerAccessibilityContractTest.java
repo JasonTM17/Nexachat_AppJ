@@ -382,6 +382,12 @@ public final class ViewLayerAccessibilityContractTest {
                                 + attr(descendant, "id")
                                 + " must be importantForAccessibility=\"no\"");
                     }
+                    if (!"false".equals(attr(descendant, "clickable"))
+                            || !"false".equals(attr(descendant, "focusable"))) {
+                        violations.add(layout + ": " + rowId + " inner switch "
+                                + attr(descendant, "id")
+                                + " must be clickable=\"false\" and focusable=\"false\"");
+                    }
                     if (!attr(descendant, "contentDescription").isEmpty()) {
                         violations.add(layout + ": " + rowId + " inner switch "
                                 + attr(descendant, "id")

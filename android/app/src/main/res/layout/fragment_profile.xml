@@ -463,6 +463,8 @@
                         android:id="@+id/streakReminders"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:clickable="false"
+                        android:focusable="false"
                         android:importantForAccessibility="no" />
                 </LinearLayout>
 
@@ -512,6 +514,8 @@
                         android:id="@+id/socialNotifications"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:clickable="false"
+                        android:focusable="false"
                         android:importantForAccessibility="no" />
                 </LinearLayout>
             </LinearLayout>
@@ -645,6 +649,8 @@
                         android:id="@+id/amoledBlackSwitch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:clickable="false"
+                        android:focusable="false"
                         android:importantForAccessibility="no" />
                 </LinearLayout>
 
@@ -976,6 +982,8 @@
                         android:id="@+id/aiSummaryConsent"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:clickable="false"
+                        android:focusable="false"
                         android:importantForAccessibility="no" />
                 </LinearLayout>
 
@@ -1027,6 +1035,8 @@
                         android:id="@+id/showPresence"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:clickable="false"
+                        android:focusable="false"
                         android:importantForAccessibility="no" />
                 </LinearLayout>
 
@@ -1099,6 +1109,8 @@
                         android:id="@+id/showSeen"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:clickable="false"
+                        android:focusable="false"
                         android:importantForAccessibility="no" />
                 </LinearLayout>
 
