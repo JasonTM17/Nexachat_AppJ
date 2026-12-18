@@ -63,6 +63,10 @@ public class OperationalRateLimitInterceptor implements HandlerInterceptor {
         if (method == null || uri == null) {
             return null;
         }
+        if ("/api/v1/users/me/cover".equals(uri)
+                && (HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))) {
+            return new Rule("cover-user", AVATAR_PER_MINUTE);
+        }
         if (HttpMethod.POST.matches(method)) {
             if ("/api/v1/users/me/avatar".equals(uri)) {
                 return new Rule("avatar-user", AVATAR_PER_MINUTE);

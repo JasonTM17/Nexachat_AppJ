@@ -480,18 +480,21 @@ class BackupCaptureTest(unittest.TestCase):
         }
         note_key = "notes/33333333-3333-3333-3333-333333333333.jpg"
         note_bytes = b"note image"
+        cover_key = "avatars/44444444-4444-4444-4444-444444444444.jpg"
+        cover_bytes = b"cover image"
         inventory = sqlite3.connect(":memory:")
         self.addCleanup(inventory.close)
         inventory.executescript(
             """
             CREATE TABLE message_attachments (storage_key TEXT);
-            CREATE TABLE users (avatar_url TEXT);
+            CREATE TABLE users (avatar_url TEXT, cover_url TEXT);
             CREATE TABLE conversations (avatar_url TEXT, wallpaper_image_key TEXT);
             CREATE TABLE public_images (storage_key TEXT, mime_type TEXT);
             CREATE TABLE account_notes (image_key TEXT);
             CREATE TABLE pending_presigned_uploads (storage_key TEXT);
             """
         )
+        inventory.execute("INSERT INTO users (cover_url) VALUES (?)", ("/api/v1/files/" + cover_key,))
         inventory.executemany(
             "INSERT INTO public_images (storage_key, mime_type) VALUES (?, ?)",
             [(key, mime_type) for key, (mime_type, _) in media.items()],
@@ -513,6 +516,8 @@ class BackupCaptureTest(unittest.TestCase):
             for key, (_, content) in media.items():
                 (storage / key).write_bytes(content)
             (storage / note_key).write_bytes(note_bytes)
+            (storage / "avatars").mkdir()
+            (storage / cover_key).write_bytes(cover_bytes)
 
             with (
                 mock.patch.dict(os.environ, _backup_env(storage)),
@@ -524,9 +529,9 @@ class BackupCaptureTest(unittest.TestCase):
 
             manifest_file = manifest.manifest_path(output)
             data = manifest.load_manifest(manifest_file)
-            expected_objects = set(media) | {note_key}
+            expected_objects = set(media) | {note_key, cover_key}
             self.assertEqual(set(data["objects"]), expected_objects)
-            self.assertEqual(data["reconciliation"], {"referenced": 3, "present": 3, "missing": []})
+            self.assertEqual(data["reconciliation"], {"referenced": 4, "present": 4, "missing": []})
 
             with (
                 mock.patch.dict(os.environ, {
@@ -542,6 +547,7 @@ class BackupCaptureTest(unittest.TestCase):
             for key, (_, content) in media.items():
                 self.assertEqual((restored / key).read_bytes(), content)
             self.assertEqual((restored / note_key).read_bytes(), note_bytes)
+            self.assertEqual((restored / cover_key).read_bytes(), cover_bytes)
 
     def test_distinct_canonical_keys_do_not_overwrite_backup_objects(self) -> None:
         # Flattening slash to "__" is not injective. Both paths are accepted

@@ -5,6 +5,9 @@ import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -25,6 +28,23 @@ public class AvatarController {
 
     public AvatarController(AvatarUploadService avatarUploadService) {
         this.avatarUploadService = avatarUploadService;
+    }
+
+    public record CoverResponse(String coverUrl) {}
+
+    @PostMapping("/me/cover")
+    public CoverResponse uploadCover(@AuthenticationPrincipal JwtPrincipal principal,
+                                     @RequestParam("file") List<MultipartFile> files) throws IOException {
+        if (principal == null) throw ApiException.of(ApiErrorCode.UNAUTHORIZED);
+        return new CoverResponse(avatarUploadService.uploadCover(principal.userId(),
+                MultipartRequests.requireSingleFile(files)));
+    }
+
+    @DeleteMapping("/me/cover")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeCover(@AuthenticationPrincipal JwtPrincipal principal) {
+        if (principal == null) throw ApiException.of(ApiErrorCode.UNAUTHORIZED);
+        avatarUploadService.removeCover(principal.userId());
     }
 
     @PostMapping("/me/avatar")

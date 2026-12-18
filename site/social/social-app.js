@@ -1,3 +1,4 @@
+import { initAppearance } from './appearance.js';
 import { bindReactionTray, dismissReactions, reactionName } from './reaction-tray.js';
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
 import { initHome } from './home.js';
@@ -259,6 +260,8 @@ const TEXT = {
     chatEmptyBody: 'Tin nhắn được đồng bộ tức thì với ứng dụng NexaChat trên điện thoại.',
     chatBackToInbox: 'Hộp thư',
     chatWallpaperBtn: 'Hình nền chat',
+    wallpaperSampleIn: 'Cà phê nhé?',
+    wallpaperSampleOut: 'Hẹn 9 giờ!',
     chatLoadOlder: 'Tải tin nhắn cũ hơn',
     chatAttach: 'Đính kèm',
     chatComposerLabel: 'Nhập tin nhắn',
@@ -515,6 +518,8 @@ const TEXT = {
     chatEmptyBody: 'Messages stay synchronized live with your NexaChat mobile app.',
     chatBackToInbox: 'Inbox',
     chatWallpaperBtn: 'Chat wallpaper',
+    wallpaperSampleIn: 'Coffee?',
+    wallpaperSampleOut: 'See you at 9!',
     chatLoadOlder: 'Load older messages',
     chatAttach: 'Attach',
     chatComposerLabel: 'Write a message',
@@ -539,6 +544,7 @@ let notesPanel = null;
 let shortVideos = null;
 let socialAuth = null;
 let socialAccount = null;
+let appearance = null;
 let socialChat = null;
 let home = null;
 let els = {};
@@ -1126,6 +1132,7 @@ function applyLanguage() {
   shortVideos.setLanguage(lang);
   socialAuth?.applyLanguage(lang);
   socialAccount?.applyLanguage(lang);
+  appearance?.translate(lang);
   updateChatUnreadChrome(chatUnreadCount);
   applyVideoGate();
   for (const node of env.document.querySelectorAll('[data-i18n]')) {
@@ -1301,6 +1308,7 @@ function setSignedIn(user, options = {}) {
   uiEpoch += 1;
   account = user;
   applySurfaceState();
+  appearance?.setViewer(user?.id ?? user?.userId);
   socialAccount?.setSignedIn(user, options);
   socialChat?.setSignedIn(user);
   els.refreshButton.hidden = false;
@@ -1328,6 +1336,7 @@ function clearSocialState() {
   account = null;
   activeWorkspaceView = 'feed';
   pendingHashChat = null;
+  appearance?.setViewer(null);
   socialAccount?.clear();
   socialChat?.clear();
   socialAuth?.resetFormStates();
@@ -2430,6 +2439,7 @@ function setAuthorDialogView(mode) {
 function renderAuthorProfileChrome() {
   const profile = authorDialogProfile;
   if (!profile) return;
+  appearance?.setCover('author-cover', profile.coverUrl);
   const targetUserId = profile.userId;
   const isSelf = !targetUserId || targetUserId === account?.id || profile.friendshipStatus === 'SELF';
   const name = displayName(profile);
@@ -2922,6 +2932,7 @@ async function performAuthorFriendAction(action, nextStatus) {
 }
 
 function resetAuthorDialogControls(fallbackName) {
+  appearance?.setCover('author-cover', null);
   els.authorDialogAvatar.replaceChildren(media.createAvatarNode({ displayName: fallbackName }, 'avatar-lg'));
   els.authorDialogTitle.textContent = fallbackName;
   els.authorDialogCount.textContent = t('loading');
@@ -3372,7 +3383,7 @@ function initFeedControllers(overrides = {}) {
     enabled: () => surfaceState === 'enabled',
     expire: expireSession,
   };
-  const ui = { el, t, actionButton, setStatus, formatTime, handleError };
+  const ui = { el, t, actionButton, setStatus, formatTime, handleError, createSvgIcon };
   const cards = {
     findPost: id => posts.find(item => item.id === id),
     findCardForPost, syncPostCard, setCardStatus, handleCardError,
@@ -3510,6 +3521,10 @@ export function initSocialApp(overrides = {}) {
     onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
     getLoginStatusEl: () => els.loginStatus,
   });
+  appearance = initAppearance({
+    $, document: env.document, client, expire: expireSession, updateProfile: patch => socialAccount.updatePhotos(patch),
+    openProfile: (id, trigger) => void openAuthorProfile(id, account.displayName, trigger),
+  });
   socialAccount = initSocialAccount({
     document: env.document,
     window: env.window,
@@ -3520,7 +3535,9 @@ export function initSocialApp(overrides = {}) {
     onSessionExpired: expireSession,
     onProfileUpdated: (profileData) => {
       if (account && profileData?.displayName) {
-        account = { ...account, displayName: profileData.displayName };
+        account = { ...account, displayName: profileData.displayName,
+          avatarUrl: profileData.avatarUrl ?? account.avatarUrl };
+        if ('coverUrl' in profileData) appearance?.setCover('account-cover', profileData.coverUrl);
         updateUserIdentityChrome();
       }
     },

@@ -4,7 +4,7 @@ const batchSize = 24;
 const snapshotLifetime = 30_000;
 const labels = {
   vi: {
-    nav: 'Lối tắt', aside: 'Ghi chú và bạn bè', profile: 'Xem hồ sơ', more: 'Xem thêm', mine: 'Bài viết của tôi',
+    nav: 'Lối tắt', aside: 'Ghi chú và bạn bè', profile: 'Chỉnh sửa tài khoản', more: 'Xem thêm', mine: 'Bài viết của tôi',
     friends: 'Bạn bè', messages: 'Tin nhắn', requests: 'Lời mời kết bạn', discover: 'Tìm bạn mới',
     active: 'Bạn bè đang hoạt động', offline: 'Bạn bè ngoại tuyến', search: 'Tìm bạn bè', all: 'Xem tất cả bạn bè',
     noOffline: 'Không có bạn nào ngoại tuyến.', unavailable: 'Chưa có dữ liệu ngoại tuyến.',
@@ -12,7 +12,7 @@ const labels = {
     empty: 'Chưa có bạn nào đang hoạt động.', missing: 'Không tìm thấy tên này.', chat: 'Nhắn tin với ',
   },
   en: {
-    nav: 'Shortcuts', aside: 'Notes and friends', profile: 'View profile', more: 'Show more', mine: 'My posts',
+    nav: 'Shortcuts', aside: 'Notes and friends', profile: 'Edit account', more: 'Show more', mine: 'My posts',
     friends: 'Friends', messages: 'Messages', requests: 'Friend requests', discover: 'Find friends',
     active: 'Active friends', offline: 'Offline friends', search: 'Find friends', all: 'View all friends',
     noOffline: 'No friends are offline.', unavailable: 'Offline list unavailable.',
@@ -21,7 +21,7 @@ const labels = {
   },
 };
 
-const fold = value => value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+export const fold = value => value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
 export function initHome({ $, doc, el, client, avatar, chat, profile, expireSession }) {
   const get = name => $('home-' + name);

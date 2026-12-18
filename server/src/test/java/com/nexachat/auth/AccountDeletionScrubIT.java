@@ -25,6 +25,8 @@ class AccountDeletionScrubIT extends SecurityITBase {
         // SecurityITBase truncates users before each test, so fixed phones are safe.
         String phone = ItPhoneRanges.phoneFor(AccountDeletionScrubIT.class, "victim");
         Registered user = register(phone);
+        jdbcTemplate.update("UPDATE users SET cover_url = ? WHERE id = ?",
+                "/api/v1/files/avatars/" + UUID.randomUUID() + ".jpg", user.userId());
         UUID actorId = register(ItPhoneRanges.phoneFor(AccountDeletionScrubIT.class, "actor")).userId();
 
         patchWithAuth("/api/v1/users/me", Map.of("bio", "private bio text"),
@@ -56,6 +58,8 @@ class AccountDeletionScrubIT extends SecurityITBase {
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT bio FROM users WHERE id = ?", String.class, user.userId())).isNull();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT cover_url FROM users WHERE id = ?", String.class, user.userId())).isNull();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM account_login_events WHERE user_id = ?",
                 Integer.class, user.userId())).isZero();
         assertThat(jdbcTemplate.queryForObject(

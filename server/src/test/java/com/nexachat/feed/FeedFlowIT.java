@@ -1463,6 +1463,42 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
+    void profileCoverIsOwnerManagedAndVisibleToOtherViewersWithProfileAccess() throws Exception {
+        Actor author = newUser("Cover Author");
+        Actor viewer = newUser("Cover Viewer");
+        String path = "/api/v1/users/me/cover";
+        String profile = "/api/social/v1/authors/" + author.id();
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(
+                32, 12, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpeg", bytes);
+        var file = new MockMultipartFile("file", "cover.jpg", "image/jpeg", bytes.toByteArray());
+        mockMvc.perform(multipart(path).file(file)).andExpect(status().isUnauthorized());
+        mockMvc.perform(multipart(path).file(file).file(file).header("Authorization", bearer(author)))
+                .andExpect(status().isBadRequest());
+        String first = json(mockMvc.perform(multipart(path).file(file).header("Authorization", bearer(author)))
+                .andExpect(status().isOk())).get("coverUrl").asText();
+        assertThat(first).startsWith("/api/v1/files/avatars/");
+        getAs(author, "/api/v1/users/me").andExpect(jsonPath("$.coverUrl").value(first));
+        getAs(viewer, profile).andExpect(jsonPath("$.coverUrl").value(first))
+                .andExpect(jsonPath("$.email").doesNotExist());
+        getAs(viewer, first).andExpect(status().isOk());
+        deleteAs(viewer, path).andExpect(status().isNoContent());
+        mockMvc.perform(multipart(path).file(new MockMultipartFile("file", "bad.jpg", "image/jpeg", PNG_BYTES))
+                        .header("Authorization", bearer(author))).andExpect(status().is4xxClientError());
+        getAs(viewer, profile).andExpect(jsonPath("$.coverUrl").value(first));
+        String second = json(mockMvc.perform(multipart(path).file(file).header("Authorization", bearer(author)))
+                .andExpect(status().isOk())).get("coverUrl").asText();
+        assertThat(second).isNotEqualTo(first);
+        getAs(viewer, first).andExpect(status().isNotFound());
+        getAs(viewer, profile).andExpect(jsonPath("$.coverUrl").value(second));
+        postAs(author, "/api/v1/users/" + viewer.id() + "/block", null).andExpect(status().isNoContent());
+        getAs(viewer, profile).andExpect(status().isNotFound());
+        deleteAs(author, path).andExpect(status().isNoContent());
+        getAs(author, "/api/v1/users/me").andExpect(jsonPath("$.coverUrl").doesNotExist());
+        getAs(author, second).andExpect(status().isNotFound());
+    }
+
+    @Test
     void authorProfileCountsLivePostsAndRespectsBlocksAndDeletes() throws Exception {
         Actor author = newUser("Profile Author");
         Actor viewer = newUser("Profile Viewer");

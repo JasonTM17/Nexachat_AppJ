@@ -299,3 +299,5 @@ GET	/api/social/v1/authors/{authorId}/followers	AUTHENTICATED	authenticated_publ
 GET	/api/social/v1/authors/{authorId}/following	AUTHENTICATED	authenticated_public_feed	rest-298
 POST	/api/v1/admin/users/{userId}/messages	ADMIN_STAFF	admin_message_monitor	rest-299
 POST	/api/v1/admin/users/{userId}/messages/{messageId}/reveal	ADMIN_STAFF	admin_message_monitor	rest-300
+POST	/api/v1/users/me/cover	AUTHENTICATED	authenticated_self	rest-301
+DELETE	/api/v1/users/me/cover	AUTHENTICATED	authenticated_self	rest-302

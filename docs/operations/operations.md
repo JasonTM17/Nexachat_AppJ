@@ -5,6 +5,19 @@ checks. Compose reads its settings from the ignored root `.env` file; use
 `.env.example` as a placeholder-only template and replace the password and JWT
 secret before starting the stack. Do not commit `.env` or signing files.
 
+## Temporary API maintenance during writer-incompatible migrations
+
+Set `NEXACHAT_MAINTENANCE_ONLY=true` only on a replica being drained. This starts
+a small HTTP listener on `PORT` (default 8080) without Spring, database access,
+scheduled tasks or Flyway. Only GET `/actuator/health/liveness` returns 200.
+Other requests return 503 with Retry-After. Verify the maintenance header and
+wait for the old replica to terminate. Stop all remaining writers and verify
+the final encrypted backup before starting the migrated primary. Unset the
+flag or set it to false and redeploy the same revision on the drained replica.
+Check full health and schema before promoting the website. Never restart a
+pre-V74 writer against V74 or newer, or a pre-V76 avatar sweep after covers
+are in use.
+
 ## Configuration
 
 Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,

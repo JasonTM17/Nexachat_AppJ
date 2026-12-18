@@ -33,7 +33,7 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
 
         JsonNode profile = objectMapper.readTree(getWithAuth("/api/v1/users/me", owner.accessToken())
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertKeys(profile, Set.of("id", "phone", "displayName", "bio", "avatarUrl", "email", "emailVerified",
+        assertKeys(profile, Set.of("id", "phone", "displayName", "bio", "avatarUrl", "coverUrl", "email", "emailVerified",
                 "passwordSet"));
 
         MvcResult groupResult = postJson("/api/v1/conversations/group",

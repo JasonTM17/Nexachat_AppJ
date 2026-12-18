@@ -363,6 +363,8 @@ COPY (
   UNION
   SELECT storage_key FROM pending_presigned_uploads WHERE storage_key IS NOT NULL AND trim(storage_key) <> ''
   UNION
+  SELECT cover_url FROM users WHERE cover_url LIKE '%/api/v1/files/%'
+  UNION
   SELECT avatar_url FROM users WHERE avatar_url LIKE '%/api/v1/files/%'
   UNION
   SELECT avatar_url FROM conversations WHERE avatar_url LIKE '%/api/v1/files/%'

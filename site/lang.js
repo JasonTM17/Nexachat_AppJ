@@ -52,6 +52,11 @@ function applyDocumentLanguage(language) {
   document.documentElement.dataset.lang = resolved;
   document.documentElement.lang = resolved;
   if (isLandingPage()) {
+    const toggle = document.getElementById('home-theme');
+    if (toggle) {
+      toggle.title = resolved === 'en' ? 'Dark mode' : 'Giao diện tối';
+      toggle.setAttribute('aria-label', toggle.title);
+    }
     for (const link of document.querySelectorAll('.home-lang')) {
       if (link.lang === resolved) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');

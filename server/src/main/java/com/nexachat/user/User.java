@@ -55,6 +55,9 @@ public class User {
     @Column(name = "avatar_url")
     private String avatarUrl;
 
+    @Column(name = "cover_url")
+    private String coverUrl;
+
     @Column(name = "last_seen_at")
     private Instant lastSeenAt;
 
@@ -199,6 +202,10 @@ public class User {
     public void changeBio(String bio) {
         this.bio = bio == null || bio.isBlank() ? null : bio.trim();
     }
+
+    public String getCoverUrl() { return coverUrl; }
+
+    public void changeCoverUrl(String coverUrl) { this.coverUrl = coverUrl; }
 
     public String getAvatarUrl() {
         return avatarUrl;
@@ -388,6 +395,7 @@ public class User {
         this.displayName = DeletedAccountPolicy.DISPLAY_NAME;
         this.bio = null;
         this.avatarUrl = null;
+        this.coverUrl = null;
         this.showPresence = false;
         this.showSeen = false;
         aiSummaryConsent = false;

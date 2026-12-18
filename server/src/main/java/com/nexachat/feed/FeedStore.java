@@ -47,9 +47,9 @@ class FeedStore {
     /** One author profile visible to the caller. */
     record AuthorProfileRow(UUID userId, String displayName, String avatarUrl, String bio, long postCount,
                             long followerCount, long followingCount, boolean following,
-                            boolean followedBy, String friendshipStatus) {
+                            boolean followedBy, String friendshipStatus, String coverUrl) {
         AuthorProfileRow(UUID userId, String displayName, String avatarUrl, String bio, long postCount) {
-            this(userId, displayName, avatarUrl, bio, postCount, 0L, 0L, false, false, "NONE");
+            this(userId, displayName, avatarUrl, bio, postCount, 0L, 0L, false, false, "NONE", null);
         }
     }
 
@@ -306,7 +306,7 @@ class FeedStore {
 
     Optional<AuthorProfileRow> findVisibleAuthorProfile(UUID viewerId, UUID authorId) {
         return Optional.ofNullable(named.query("""
-                        SELECT u.id, u.display_name, u.avatar_url, u.bio,
+                        SELECT u.id, u.display_name, u.avatar_url, u.bio, u.cover_url,
                                (SELECT count(*) FROM public_posts p
                                 WHERE p.author_id = u.id
                                   AND p.deleted_at IS NULL
@@ -380,7 +380,7 @@ class FeedStore {
                         rs.getLong("following_count"),
                         rs.getBoolean("is_following"),
                         rs.getBoolean("is_followed_by"),
-                        rs.getString("friendship_status")))));
+                        rs.getString("friendship_status"), rs.getString("cover_url")))));
     }
 
     // ---------------------------------------------------------------- comments
