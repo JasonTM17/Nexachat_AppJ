@@ -252,10 +252,11 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  width: min(100%, var(--site-width));
+  /* The feed and chat use different content widths. Keep the header at the viewport edge. */
+  width: 100%;
   min-height: 58px;
-  margin-inline: auto;
   padding: 6px var(--gutter);
+  padding-inline-start: max(16px, env(safe-area-inset-left, 0px));
 }
 
 .brand {
@@ -555,7 +556,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 .settings-panel {
   position: absolute;
   inset-block-start: calc(100% + var(--space) / 2);
-  inset-inline-end: max(var(--gutter), calc((100% - var(--site-width)) / 2 + var(--gutter)));
+  inset-inline-end: var(--gutter);
   z-index: 30;
   inline-size: min(var(--settings-width), calc(100% - 2 * var(--gutter)));
   max-block-size: min(46rem, calc(100dvh - 5.5rem));

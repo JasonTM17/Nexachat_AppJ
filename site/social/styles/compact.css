@@ -92,7 +92,7 @@
      account actions when the signed-in header uses large type. */
   .header-inner:has(.header-session:not([hidden])) .brand {
     width: 48px;
-    justify-content: center;
+    justify-content: flex-start;
   }
 
   .header-inner:has(.header-session:not([hidden])) .brand__name {

@@ -6,6 +6,13 @@ import { readFileSync } from 'node:fs';
 const SOCIAL_CSS = socialStyles();
 const SITE_CSS = readFileSync(new URL('../../site/style.css', import.meta.url), 'utf8');
 
+test('Social keeps the logo at the viewport edge when feed and chat swap content widths', () => {
+  const header = SOCIAL_CSS.match(/\.header-inner\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(header, /width:\s*100%;/);
+  assert.doesNotMatch(header, /--site-width/);
+  assert.match(SOCIAL_CSS, /\.header-inner:has\(\.header-session:not\(\[hidden\]\)\) \.brand\s*\{[^}]*justify-content:\s*flex-start;/);
+});
+
 test('social.css enforces responsive modal/filter wrapping, search cancel suppression, and outline input border', () => {
   assert.match(SOCIAL_CSS, /\.dialog-actions\s*\{[^}]*flex-wrap:\s*wrap;/);
   assert.match(SOCIAL_CSS, /\.header-session\s*\{[^}]*flex-wrap:\s*wrap;/);
