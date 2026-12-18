@@ -32,6 +32,7 @@ const TEXT = {
     messagePrivacy: 'Quyền riêng tư · Khi nào quản trị viên có thể xem tin nhắn?',
     signingIn: 'Đang đăng nhập…',
     signinFailed: 'Không đăng nhập được. Kiểm tra thông tin đăng nhập rồi thử lại.',
+    restoringSession: 'Đang kiểm tra phiên đăng nhập…',
     signInConnection: 'Chưa kết nối được với NexaChat. Kiểm tra mạng rồi thử lại.',
     signInUnavailable: 'Hiện chưa đăng nhập được. Hãy thử lại sau.',
     signInRateLimited: 'Bạn đã thử đăng nhập quá nhiều lần. Hãy thử lại sau.',
@@ -291,6 +292,7 @@ const TEXT = {
     messagePrivacy: 'Privacy · When can an administrator read a message?',
     signingIn: 'Signing in…',
     signinFailed: 'Could not sign in. Check the account details and try again.',
+    restoringSession: 'Checking your session…',
     signInConnection: 'Could not connect to NexaChat. Check your internet connection and try again.',
     signInUnavailable: 'Sign-in is currently unavailable. Try again later.',
     signInRateLimited: 'Too many sign-in attempts. Try again later.',
@@ -616,7 +618,7 @@ let surfaceState = 'loading';
 let featureConfig = null;
 let updateNotice = null;
 let configRequest = 0;
-let initialRestoreAttempted = false;
+let pendingRestore = null;
 let lastBootstrapVisualSignature = null;
 
 let env = {};
@@ -1060,16 +1062,49 @@ function toggleTheme() {
   updateThemeToggleUi();
 }
 
+// This is a display budget, not a network timeout. Aborting a cookie rotation
+// could strand the browser with an already consumed refresh token.
+const RESTORE_DISPLAY_BUDGET_MS = 1200;
+
+async function restoreOnStartup() {
+  const owner = client;
+  const timer = setTimeout(() => {
+    if (owner !== client || surfaceState !== 'loading' || !featureConfig?.webEnabled || account) return;
+    surfaceState = 'enabled';
+    applySurfaceState();
+    applyLanguage();
+    setStatus(els.loginStatus, 'restoringSession', true);
+  }, RESTORE_DISPLAY_BUDGET_MS);
+  try {
+    return await owner.restoreSession().catch(() => null);
+  } finally {
+    clearTimeout(timer);
+    if (owner === client && els.loginStatus.dataset.statusKey === 'restoringSession') {
+      setStatus(els.loginStatus, '');
+    }
+  }
+}
+
+// A manual choice wins even before a Google popup returns or a pending
+// foreground config finishes. Invalidate memory only, never revoke the cookie.
+function discardStartupRestore() {
+  if (!pendingRestore || account) return;
+  pendingRestore = null;
+  client.discardRestore();
+  if (els.loginStatus.dataset.statusKey === 'restoringSession') setStatus(els.loginStatus, '');
+}
+
 async function bootstrapConfig({ attemptRestore = false } = {}) {
   // A Google OAuth popup callback window must not race its own session restore:
   // the opener owns the sign-in, so this window aborts config/restore work.
   if (typeof socialAuth?.isGooglePopupCallback === 'function' && socialAuth.isGooglePopupCallback()) {
     return;
   }
+  const bootClient = client;
   const request = ++configRequest;
   const config = await fetchSocialConfig(env.fetch).catch(() => null);
   // An earlier refresh can finish after the current tab's config read.
-  if (request !== configRequest) {
+  if (request !== configRequest || bootClient !== client) {
     return;
   }
   // Foreground checks must still honor kill switches and update prompts.
@@ -1083,20 +1118,23 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
   featureConfig = config;
   socialAuth?.syncGoogleVisibility();
   socialAccount?.syncGoogleVisibility();
-  if (config && config.webEnabled && attemptRestore && !initialRestoreAttempted && !account) {
-    initialRestoreAttempted = true;
-    const restored = await client.restoreSession().catch(() => null);
-    if (request !== configRequest) {
-      return;
-    }
-    surfaceState = 'enabled';
-    if (restored && restored.user && !account) {
+  // A foreground config check may supersede the bootstrap request while the
+  // rotating cookie is in flight. Only the newest config may consume the result.
+  if (config?.webEnabled && !account && (surfaceState === 'loading' || pendingRestore)) {
+    pendingRestore ??= restoreOnStartup();
+    const current = pendingRestore;
+    const restored = await current;
+    if (request !== configRequest || bootClient !== client || pendingRestore !== current) return;
+    pendingRestore = null;
+    if (account) return;
+    if (restored?.user) {
+      surfaceState = 'enabled';
       await completeSignIn(restored, { justRegistered: false });
       return;
     }
-    applySurfaceState();
-    applyLanguage();
-    return;
+    if (surfaceState === 'enabled') return;
+  } else if (!config?.webEnabled) {
+    discardStartupRestore();
   }
   if (config) {
     surfaceState = config.webEnabled ? 'enabled' : 'disabled';
@@ -3191,6 +3229,7 @@ async function signIn(event) {
     (!identifier ? els.loginIdentifier : els.loginPassword).focus();
     return;
   }
+  discardStartupRestore();
   const focusedAtSubmit = env.document.activeElement;
   els.loginButton.disabled = true;
   els.loginButton.textContent = t('signingIn');
@@ -3473,7 +3512,7 @@ export function initSocialApp(overrides = {}) {
   activeWorkspaceView = 'feed';
   chatUnreadCount = 0;
   pendingHashChat = null;
-  initialRestoreAttempted = false;
+  pendingRestore = null;
   preferences?.setSignedIn(false);
   // Invalidate callbacks before binding a fresh client to a new document.
   uiEpoch += 1;
@@ -3569,6 +3608,7 @@ export function initSocialApp(overrides = {}) {
     client,
     acquireGoogleIdToken: overrides.acquireGoogleIdToken,
     getGoogleWebClientId,
+    onAuthIntent: discardStartupRestore,
     onSignedIn: (payload, options) => completeSignIn(payload, options),
     onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
     getLoginStatusEl: () => els.loginStatus,
@@ -3788,6 +3828,7 @@ export function initSocialApp(overrides = {}) {
       }
     });
     env.window.addEventListener('pagehide', () => {
+      resumeInFlight = null;
       notesPanel.setForeground(false);
       notesPanel.clear();
       shortVideos.clear();
@@ -3980,9 +4021,20 @@ export function initSocialApp(overrides = {}) {
     });
   }
 
+  // BFCache can fire pageshow and visibilitychange for one return. Share the
+  // check only within that visible interval, never across a new background trip.
+  let resumeInFlight = null;
   async function resumeWorkspace() {
+    if (resumeInFlight) return;
     home?.resume();
-    await bootstrapConfig();
+    const current = bootstrapConfig();
+    resumeInFlight = current;
+    try {
+      await current;
+      if (resumeInFlight !== current) return;
+    } finally {
+      if (resumeInFlight === current) resumeInFlight = null;
+    }
     // A restored page can return to the background while configuration loads.
     if (env.document.hidden) return;
     notesPanel.setForeground(true);
@@ -3992,6 +4044,7 @@ export function initSocialApp(overrides = {}) {
 
   env.document.addEventListener('visibilitychange', () => {
     if (env.document.hidden) {
+      resumeInFlight = null;
       home?.pause();
       notesPanel.setForeground(false);
       shortVideos.pause();

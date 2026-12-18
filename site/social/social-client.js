@@ -1017,6 +1017,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
   return {
     login,
     restoreSession,
+    discardRestore: clearSession,
     logout,
     request,
     requestFile,

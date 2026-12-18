@@ -391,6 +391,7 @@ export function initSocialAuth({
   acquireGoogleIdToken,
   getGoogleWebClientId,
   onSignedIn,
+  onAuthIntent,
   onFeatureDisabled,
   getLoginStatusEl,
 }) {
@@ -586,6 +587,7 @@ export function initSocialAuth({
   };
 
   const switchMode = (nextMode, focusTarget) => {
+    if (nextMode !== 'login') onAuthIntent?.();
     if (mode === 'register' && nextMode !== 'register' && emailCodeRequest) cancelEmailCodeRequest();
     mode = nextMode;
     renderMode();
@@ -987,6 +989,7 @@ export function initSocialAuth({
       return;
     }
 
+    onAuthIntent?.();
     googleAuthInFlight = true;
     const labelSpan = typeof activeBtn?.querySelector === 'function'
       ? activeBtn.querySelector('[data-auth-i18n]')

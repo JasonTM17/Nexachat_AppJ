@@ -2183,6 +2183,120 @@ test('replayed acknowledgement reconciles its count without accepting an older F
   assert.equal(commentsButton.textContent, '27 comments');
 });
 
+test('slow restore shows sign-in without a second POST, keeps input after 204', async () => {
+  const pending = Promise.withResolvers();
+  const h = makeHarness({ handler: (url) => url.endsWith('/session/restore') ? pending.promise : null });
+  const byId = (id) => h.doc.getElementById(id);
+  try {
+    await flush();
+    assert.equal(byId('signed-out-panel').hidden, true);
+    await new Promise((resolve) => setTimeout(resolve, 1350));
+    assert.equal(byId('signed-out-panel').hidden, false);
+    assert.equal(byId('workspace').hidden, true);
+    assert.equal(byId('login-status').dataset.statusKey, 'restoringSession');
+    byId('login-identifier').value = 'waiting@example.test';
+  } finally {
+    pending.resolve(new Response(null, { status: 204 }));
+    await h.ready;
+  }
+  assert.equal(byId('login-identifier').value, 'waiting@example.test');
+  assert.equal(byId('login-status').textContent, '');
+  assert.equal(h.requests.filter((r) => r.url.endsWith('/session/restore')).length, 1);
+});
+
+test('foreground config refresh shares the pending restore and accepts the late session once', async () => {
+  const pending = Promise.withResolvers();
+  const user = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Mai Anh' };
+  const h = makeHarness({ handler: (url) => {
+    if (url.endsWith('/session/restore')) return pending.promise;
+    if (url.includes('/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+    return null;
+  } });
+  await flush();
+  h.windowStub.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  await flush();
+  pending.resolve(jsonRes(200, { user, accessToken: 'fixture', refreshToken: 'fixture-refresh', accessTokenExpiresIn: 900 }));
+  await h.ready;
+  await flush();
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+  assert.equal(h.doc.getElementById('session-user').textContent, 'Mai Anh');
+  assert.equal(h.requests.filter((r) => r.url.endsWith('/session/restore')).length, 1);
+  assert.equal(h.requests.filter((r) => r.url.includes('/posts?')).length, 1);
+});
+
+test('concurrent resume events share one Azure config read and honor disabled Social during restore', async () => {
+  const pending = Promise.withResolvers();
+  const disabled = Promise.withResolvers();
+  const h = makeHarness({ handler: (url, init, requests) => {
+    if (url.endsWith('/session/restore')) return pending.promise;
+    if (url.endsWith('/config') && requests.length > 1) return disabled.promise;
+    return null;
+  } });
+  await flush();
+  h.windowStub.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  h.doc.dispatchEvent({ type: 'visibilitychange' });
+  disabled.resolve(jsonRes(200, { webEnabled: false, videoUploadsEnabled: false }));
+  await flush();
+  pending.resolve(jsonRes(200, {
+    user: { id: '11111111-1111-1111-1111-111111111111', displayName: 'Mai Anh' },
+    accessToken: 'access', refreshToken: 'refresh', accessTokenExpiresIn: 900,
+  }));
+  await h.ready;
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
+  assert.equal(h.doc.getElementById('signed-out-panel').hidden, true);
+  assert.equal(h.doc.getElementById('unavailable-panel').hidden, false);
+  assert.equal(h.requests.filter((r) => r.url.includes('/posts?')).length, 0);
+  assert.equal(h.requests.filter((r) => r.url.endsWith('/config')).length, 2);
+  assert.equal(h.doc.getElementById('unavailable-body').dataset.statusKey, 'socialDisabled');
+});
+
+for (const method of ['Google', 'password']) {
+  test(`manual ${method} sign-in takes precedence over an outstanding startup restore`, async () => {
+    const restore = Promise.withResolvers();
+    const config = Promise.withResolvers();
+    const manual = Promise.withResolvers();
+    const flags = { webEnabled: true, videoUploadsEnabled: true, googleWebClientId: 'local-test' };
+    const h = makeHarness({ config: flags, handler: (url, init, requests) => {
+      if (url.endsWith('/config') && requests.length > 1) return config.promise;
+      if (url.endsWith('/session/restore')) return restore.promise;
+      if (url.endsWith('/session/google/nonce') || url.endsWith('/session/login')) return manual.promise;
+      return null;
+    } });
+    const old = jsonRes(200, {
+      user: { id: '11111111-1111-1111-1111-111111111111', displayName: 'Previous' },
+      accessToken: 'access-old', refreshToken: 'refresh-old', accessTokenExpiresIn: 900,
+    });
+    const el = (id) => h.doc.getElementById(id);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+      assert.equal(el('signed-out-panel').hidden, false);
+      if (method === 'Google') {
+        el('login-google-btn').click();
+        await flush();
+        restore.resolve(old);
+      } else {
+        h.windowStub.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+        restore.resolve(old);
+        await h.ready;
+        el('login-identifier').value = 'new@example.test';
+        el('login-password').value = 'test-password';
+        el('login-form').dispatchEvent({ type: 'submit' });
+        config.resolve(jsonRes(200, flags));
+      }
+      await flush();
+      assert.ok(h.requests.some((r) => r.url.endsWith(method === 'Google' ? '/google/nonce' : '/session/login')));
+      assert.equal(el('workspace').hidden, true);
+      assert.equal(h.requests.filter((r) => r.url.includes('/posts?')).length, 0);
+    } finally {
+      restore.resolve(old);
+      config.resolve(jsonRes(200, flags));
+      manual.resolve(jsonRes(503, { error: { code: 'UNAVAILABLE' } }));
+      await h.ready;
+      await flush();
+    }
+  });
+}
+
 test('initSocialApp restores active session automatically when /session/restore returns 200', async () => {
   const userId = '11111111-1111-1111-1111-111111111111';
   const h = makeHarness({
