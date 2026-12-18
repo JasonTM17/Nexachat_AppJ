@@ -793,6 +793,24 @@ test('Android downloads and their QR stay inside Settings and follow the selecte
   assert.notEqual(qr.querySelector('svg.qr-svg path').getAttribute('d'), viMatrix);
 });
 
+test('Settings link to account deletion uses localized copy and a language-matched target', async () => {
+  const h = makeHarness();
+  await h.ready;
+
+  const settings = h.doc.getElementById('settings-panel');
+  const link = h.doc.getElementById('settings-delete-account');
+  assert.ok(link, 'the settings panel must expose an account deletion link');
+  assert.equal(settings.querySelector('#settings-delete-account'), link);
+  assert.equal(link.getAttribute('rel'), 'noopener');
+  assert.equal(link.getAttribute('target'), null);
+  assert.equal(link.href, '/delete-account.html#lang-vi');
+  assert.equal(link.textContent, 'Xóa tài khoản');
+
+  h.doc.getElementById('lang-en-button').click();
+  assert.equal(link.href, '/delete-account.html#lang-en');
+  assert.equal(link.textContent, 'Delete account');
+});
+
 test('Email OTP 2-step registration signs in directly, shows post-signup banner, and opens Account Hub dialog', async () => {
   let profileData = {
     id: '11111111-1111-1111-1111-111111111111',
