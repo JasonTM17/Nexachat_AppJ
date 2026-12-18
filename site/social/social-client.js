@@ -346,6 +346,26 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return establishSession('/session/google', { idToken, nonce });
   }
 
+  // Bind the decision to the session that displayed the setting, including after a refresh.
+  async function getAiPrivacy({ signal } = {}) {
+    const ownerGeneration = generation;
+    const settings = await request('/account/settings', { signal });
+    assertFresh(ownerGeneration);
+    if (typeof settings?.aiSummaryConsent !== 'boolean') throw new TypeError('Missing AI setting');
+    return {
+      enabled: settings.aiSummaryConsent,
+      async save(enabled, { signal } = {}) {
+        assertFresh(ownerGeneration);
+        if (typeof enabled !== 'boolean') throw new TypeError('Expected a boolean');
+        const saved = await request('/account/settings', {
+          method: 'PATCH', body: { aiSummaryConsent: enabled }, signal,
+        });
+        assertFresh(ownerGeneration);
+        if (saved?.aiSummaryConsent !== enabled) throw new Error('AI setting not confirmed');
+      },
+    };
+  }
+
   async function getMyProfile() {
     return request('/account/me', { method: 'GET' });
   }
@@ -960,6 +980,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     requestGoogleSignInNonce,
     signInWithGoogle,
     getMyProfile,
+    getAiPrivacy,
     updateMyProfile,
     listActivity,
     getActivityUnreadCount,

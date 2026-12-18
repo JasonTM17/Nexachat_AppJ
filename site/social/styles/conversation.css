@@ -64,6 +64,35 @@
   line-height: 1.5;
   color: var(--muted);
 }
+#chat-ask-manage {
+  min-height: 44px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+#chat-ask-settings {
+  background: var(--surface-nested);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  padding: 14px;
+  margin-top: 12px;
+  scroll-margin-top: 7rem;
+}
+#chat-ask-heading { scroll-margin-top: 7rem; }
+#chat-ask-detail { margin: 8px 0 12px; font-size: .9rem; line-height: 1.5; }
+.chat-ask-decisions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-ask-decisions .button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  height: auto;
+  padding: 10px 12px;
+  margin: 0;
+  white-space: normal;
+}
 #chat-ask-examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 #chat-ask-examples button {
   color: var(--primary);

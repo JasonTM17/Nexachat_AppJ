@@ -2958,6 +2958,105 @@ test('Ask cancels pending requests on every scope exit and suppresses stale repl
   }
 });
 
+test('Ask checks consent only on refusal and keeps the question until explicit approval', async (t) => {
+  const questions = [];
+  const changes = [];
+  const env = await askFixture(t, async (id, question) => {
+    questions.push([id, question]);
+    return questions.length === 1 ? { mode: 'NOT_FOUND', notFoundReason: 'CONSENT_REQUIRED' } : citedAnswer;
+  }, { getAiPrivacy: async () => ({ enabled: false, save: async (enabled) => changes.push(enabled) }) });
+  const { get, ask, input, status, result, submit } = env;
+  ask('Summarize this chat');
+  await flush();
+  assert.equal(get('chat-ask-settings').hidden, false);
+  assert.match(get('chat-ask-detail').textContent, /account/);
+  assert.match(get('chat-ask-save').textContent, /ask again/i);
+  submit();
+  assert.equal(questions.length, 1);
+  get('chat-ask-cancel').click();
+  assert.equal(get('chat-ask-settings').hidden, true);
+  assert.deepEqual(changes, []);
+  assert.equal(input.value, 'Summarize this chat');
+  get('chat-ask-manage').click();
+  await flush();
+  get('chat-ask-save').click();
+  await flush();
+  assert.deepEqual(changes, [true]);
+  assert.equal(questions.length, 1, 'managing privacy by itself cannot resend the draft');
+  submit();
+  await flush();
+  assert.deepEqual(questions[1], questions[0]);
+  assert.match(status.textContent, /AI answer/);
+  assert.match(result.textContent, /At 7/);
+});
+
+test('Ask retries once after explicit approval, never on stale or failed saves', async (t) => {
+  const pending = deferred();
+  let asks = 0;
+  let saves = 0;
+  const env = await askFixture(t, async () => {
+    asks++;
+    throw new SocialApiError(403, { error: { code: 'AI_CONSENT_REQUIRED' } }, 'internal');
+  }, { getAiPrivacy: async () => ({ enabled: false, save: async () => {
+    saves++;
+    if (saves === 1) throw new Error('internal');
+    if (saves === 3) return pending.promise;
+  } }) });
+  const { get, ask, chat, dialog } = env;
+  ask();
+  await flush();
+  get('chat-ask-save').click();
+  await flush();
+  assert.equal(asks, 1);
+  assert.doesNotMatch(get('chat-ask-detail').textContent, /internal/);
+  get('chat-ask-reload').click();
+  await flush();
+  get('chat-ask-save').click();
+  await flush();
+  assert.equal(asks, 2);
+  assert.equal(saves, 2);
+  get('chat-ask-save').click();
+  get('chat-ask-save').click();
+  assert.equal(saves, 3);
+  chat.setSignedIn({ id: 'new-user' });
+  pending.resolve();
+  await flush();
+  assert.equal(dialog.open, false);
+  assert.equal(asks, 2);
+  assert.equal(get('chat-ask-input').value, '');
+});
+
+test('Ask permits revocation, preserves local answers and handles changed or unreadable consent', async (t) => {
+  const changes = [];
+  let reads = 0;
+  const { get, ask, submit, result } = await askFixture(t, async () =>
+    reads ? { mode: 'NOT_FOUND', notFoundReason: 'CONSENT_REQUIRED' }
+          : { ...citedAnswer, mode: 'EXTRACTIVE', degradationReason: 'CONSENT_REQUIRED' },
+  { getAiPrivacy: async () => {
+    if (++reads === 2) throw new Error('internal');
+    return { enabled: true, save: async (enabled) => changes.push(enabled) };
+  } });
+  ask();
+  await flush();
+  assert.equal(reads, 0);
+  assert.match(result.textContent, /At 7/);
+  get('chat-ask-manage').click();
+  await flush();
+  assert.match(get('chat-ask-save').textContent, /turn off/i);
+  get('chat-ask-save').click();
+  await flush();
+  assert.deepEqual(changes, [false]);
+  ask();
+  await flush();
+  assert.equal(get('chat-ask-save').hidden, true);
+  assert.doesNotMatch(get('chat-ask-detail').textContent, /internal/);
+  get('chat-ask-reload').click();
+  await flush();
+  assert.match(get('chat-ask-detail').textContent, /already on/i);
+  submit();
+  assert.deepEqual(changes, [false]);
+});
+
 test('Ask handles provider, privacy, malformed and empty answers without leaking details, and recovers in Vietnamese', async (t) => {
   const outcomes = [
     new SocialApiError(403, { error: { code: 'AI_CONSENT_REQUIRED' } }, 'internal'),
