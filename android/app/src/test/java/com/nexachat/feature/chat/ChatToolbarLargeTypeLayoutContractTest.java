@@ -65,8 +65,11 @@ public final class ChatToolbarLargeTypeLayoutContractTest {
                 source.contains("videoCallToolbarAvailable(toolbarWidthDp, toolbarFontScale)"));
         assertTrue("Ask visibility must follow the font-scale-aware policy",
                 source.contains("state.isE2eeEnabled(), toolbarWidthDp, toolbarFontScale"));
+        String menu = read("src/main/java/com/nexachat/feature/chat/ChatMenuPolicy.java");
         assertTrue("demoted video call must remain reachable in overflow",
-                source.contains("actions.add(MENU_VIDEO_CALL)"));
+                menu.contains("new Item(R.string.cd_video_call, Action.VIDEO_CALL)")
+                        && source.contains("case VIDEO_CALL -> startCall(CallMediaType.VIDEO)")
+                        && source.contains("onChatMenuItemSelected(items.get(which).action(), flags)"));
         assertTrue("overflow must only demote video call when the policy asks",
                 source.contains("ChatToolbarPolicy.videoCallInOverflow("));
         assertFalse("the old hidden-presence fallback must be gone",

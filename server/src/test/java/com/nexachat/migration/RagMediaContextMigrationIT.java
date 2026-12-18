@@ -1,5 +1,6 @@
 package com.nexachat.migration;
 
+import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -26,8 +27,8 @@ class RagMediaContextMigrationIT {
 
             UUID alice = UUID.randomUUID();
             UUID bob = UUID.randomUUID();
-            insertUser(jdbc, alice, "+84900666101", "Migration Alice");
-            insertUser(jdbc, bob, "+84900666102", "Migration Bob");
+            insertUser(jdbc, alice, ItPhoneRanges.nextPhone(RagMediaContextMigrationIT.class), "Migration Alice");
+            insertUser(jdbc, bob, ItPhoneRanges.nextPhone(RagMediaContextMigrationIT.class), "Migration Bob");
 
             UUID mediaConversation = conversation(jdbc, alice, "v79-media");
             UUID textConversation = conversation(jdbc, alice, "v79-text");

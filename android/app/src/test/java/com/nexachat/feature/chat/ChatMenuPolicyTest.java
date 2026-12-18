@@ -6,6 +6,8 @@ import static org.junit.Assert.assertTrue;
 
 import com.nexachat.R;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.feature.chat.ChatMenuPolicy.Action;
+import com.nexachat.feature.chat.ChatMenuPolicy.LocalInbox;
 import java.util.List;
 import org.junit.Test;
 
@@ -17,7 +19,7 @@ public final class ChatMenuPolicyTest {
     public void hydratedArchivedGroupRowWinsOverDefaultChatState() {
         // First open of an archived group: the inbox row is hydrated while the
         // chat UiState still carries its defaults.
-        ChatFragment.ChatMenuPolicy.Flags flags = ChatFragment.ChatMenuPolicy.resolve(
+        ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(
                 conversation("GROUP", false, false, true, false, null),
                 false, false, false, NOW);
 
@@ -32,7 +34,7 @@ public final class ChatMenuPolicyTest {
     public void staleChatStateCannotOverrideAHydratedRow() {
         // After a toggle the chat state can lag the row, so a hydrated row wins
         // even when the state flags disagree upward.
-        ChatFragment.ChatMenuPolicy.Flags flags = ChatFragment.ChatMenuPolicy.resolve(
+        ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, false, false, false, null),
                 true, true, true, NOW);
 
@@ -43,7 +45,7 @@ public final class ChatMenuPolicyTest {
 
     @Test
     public void missingRowFallsBackToChatState() {
-        ChatFragment.ChatMenuPolicy.Flags flags = ChatFragment.ChatMenuPolicy.resolve(
+        ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(
                 null, true, true, true, NOW);
 
         assertTrue(flags.group);
@@ -56,7 +58,7 @@ public final class ChatMenuPolicyTest {
 
     @Test
     public void missingRowAndMissingStateResolvesAllFalse() {
-        ChatFragment.ChatMenuPolicy.Flags flags = ChatFragment.ChatMenuPolicy.resolve(
+        ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(
                 null, false, false, false, NOW);
 
         assertFalse(flags.group);
@@ -68,56 +70,56 @@ public final class ChatMenuPolicyTest {
 
     @Test
     public void groupFlagFollowsTheRowType() {
-        assertTrue(ChatFragment.ChatMenuPolicy.resolve(
+        assertTrue(ChatMenuPolicy.resolve(
                 conversation("GROUP", false, false, false, false, null),
                 false, false, false, NOW).group);
-        assertFalse(ChatFragment.ChatMenuPolicy.resolve(
+        assertFalse(ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, false, false, false, null),
                 false, false, false, NOW).group);
     }
 
     @Test
     public void e2eeFlagFollowsTheRowThenTheState() {
-        assertTrue(ChatFragment.ChatMenuPolicy.resolve(
+        assertTrue(ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, true, false, false, null),
                 false, false, false, NOW).e2ee);
         // A hydrated row reporting clear wins over a stale state flag.
-        assertFalse(ChatFragment.ChatMenuPolicy.resolve(
+        assertFalse(ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, false, false, false, null),
                 false, false, true, NOW).e2ee);
         // Without the row the state flag still applies.
-        assertTrue(ChatFragment.ChatMenuPolicy.resolve(
+        assertTrue(ChatMenuPolicy.resolve(
                 null, false, false, true, NOW).e2ee);
     }
 
     @Test
     public void e2eePredicateLetsTheRowWinOverTheState() {
-        assertTrue(ChatFragment.ChatMenuPolicy.e2ee(
+        assertTrue(ChatMenuPolicy.e2ee(
                 conversation("DIRECT", false, true, false, false, null), false));
-        assertFalse(ChatFragment.ChatMenuPolicy.e2ee(
+        assertFalse(ChatMenuPolicy.e2ee(
                 conversation("DIRECT", false, false, false, false, null), true));
-        assertTrue(ChatFragment.ChatMenuPolicy.e2ee(null, true));
-        assertFalse(ChatFragment.ChatMenuPolicy.e2ee(null, false));
+        assertTrue(ChatMenuPolicy.e2ee(null, true));
+        assertFalse(ChatMenuPolicy.e2ee(null, false));
     }
 
     @Test
     public void pinFlagFollowsTheRowThenTheState() {
-        assertTrue(ChatFragment.ChatMenuPolicy.resolve(
+        assertTrue(ChatMenuPolicy.resolve(
                 conversation("DIRECT", true, false, false, false, null),
                 false, false, false, NOW).pinned);
-        assertFalse(ChatFragment.ChatMenuPolicy.resolve(
+        assertFalse(ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, false, false, false, null),
                 false, true, false, NOW).pinned);
-        assertTrue(ChatFragment.ChatMenuPolicy.resolve(
+        assertTrue(ChatMenuPolicy.resolve(
                 null, false, true, false, NOW).pinned);
     }
 
     @Test
     public void mutedRowReadsItsExpiryAgainstTheClock() {
-        assertTrue(ChatFragment.ChatMenuPolicy.resolve(
+        assertTrue(ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, false, false, true, NOW + 1_000L),
                 false, false, false, NOW).muted);
-        assertFalse(ChatFragment.ChatMenuPolicy.resolve(
+        assertFalse(ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, false, false, true, NOW - 1_000L),
                 false, false, false, NOW).muted);
     }
@@ -126,27 +128,74 @@ public final class ChatMenuPolicyTest {
     public void pinLabelAndActionReadTheSameResolvedFlag() {
         // The label the menu shows and the mutation the tap sends are both
         // derived from flags.pinned, so they can never disagree.
-        ChatFragment.ChatMenuPolicy.Flags pinned = ChatFragment.ChatMenuPolicy.resolve(
+        ChatMenuPolicy.Flags pinned = ChatMenuPolicy.resolve(
                 conversation("DIRECT", true, false, false, false, null),
                 false, false, false, NOW);
         assertEquals(R.string.action_unpin_conversation,
-                ChatFragment.ChatMenuPolicy.pinLabelRes(pinned));
+                ChatMenuPolicy.pinLabelRes(pinned));
         assertFalse(pinned.pinTarget());
 
-        ChatFragment.ChatMenuPolicy.Flags unpinned = ChatFragment.ChatMenuPolicy.resolve(
+        ChatMenuPolicy.Flags unpinned = ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, false, false, false, null),
                 false, true, false, NOW);
         assertEquals(R.string.action_pin_conversation,
-                ChatFragment.ChatMenuPolicy.pinLabelRes(unpinned));
+                ChatMenuPolicy.pinLabelRes(unpinned));
         assertTrue(unpinned.pinTarget());
     }
 
     @Test
     public void askLeavesTheToolbarBelowFourHundredDp() {
-        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 320));
-        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 399));
-        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 400));
-        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(true, 480));
+        assertFalse(ChatToolbarPolicy.askToolbarAvailable(false, 320));
+        assertFalse(ChatToolbarPolicy.askToolbarAvailable(false, 399));
+        assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 400));
+        assertFalse(ChatToolbarPolicy.askToolbarAvailable(true, 480));
+    }
+
+    @Test
+    public void encryptedPeerKeepsSearchAndReportingButNoServerSideAiOrScheduledSend() {
+        ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(null, false, false, true, NOW);
+        List<ChatMenuPolicy.Item> items = ChatMenuPolicy.items(flags,
+                new ChatMenuPolicy.Controls(false, true, "peer", true),
+                ChatToolbarPolicy.videoCallInOverflow(320, 2f), true, LocalInbox.HIDDEN);
+
+        assertEquals(new ChatMenuPolicy.Item(R.string.cd_video_call, Action.VIDEO_CALL), items.get(0));
+        assertTrue(items.contains(new ChatMenuPolicy.Item(R.string.unblock_user, Action.UNBLOCK_PEER)));
+        assertTrue(items.contains(new ChatMenuPolicy.Item(R.string.chat_restore_local, Action.RESTORE_LOCAL)));
+        assertTrue(items.contains(new ChatMenuPolicy.Item(R.string.action_report, Action.REPORT)));
+        assertTrue(items.contains(new ChatMenuPolicy.Item(R.string.cd_search_in_chat, Action.SEARCH)));
+        assertFalse(has(items, Action.ASK, Action.SUMMARY, Action.SCHEDULED,
+                Action.BLOCK_PEER, Action.REMOVE_LOCAL, Action.GROUP_AVATAR));
+    }
+
+    @Test
+    public void hydratedGroupRequiresLiveAdminRightsForAvatarAndTimer() {
+        ChatMenuPolicy.Flags group = ChatMenuPolicy.resolve(
+                conversation("GROUP", true, false, false, true, null), false, false, true, NOW);
+        List<ChatMenuPolicy.Item> member = ChatMenuPolicy.items(group,
+                new ChatMenuPolicy.Controls(true, false, "stale-peer", false),
+                false, false, LocalInbox.UNAVAILABLE);
+        assertTrue(member.contains(new ChatMenuPolicy.Item(R.string.unmute, Action.MUTE)));
+        assertTrue(member.contains(new ChatMenuPolicy.Item(R.string.action_unpin_conversation, Action.PIN)));
+        assertTrue(member.contains(new ChatMenuPolicy.Item(R.string.chat_ask_ai, Action.ASK)));
+        assertTrue(member.contains(new ChatMenuPolicy.Item(R.string.summary_overflow_action, Action.SUMMARY)));
+        assertTrue(member.contains(new ChatMenuPolicy.Item(R.string.scheduled_menu_title, Action.SCHEDULED)));
+        assertFalse(has(member, Action.GROUP_AVATAR, Action.DISAPPEARING, Action.REPORT,
+                Action.COLOR, Action.VIDEO_CALL, Action.REMOVE_LOCAL, Action.RESTORE_LOCAL));
+
+        List<ChatMenuPolicy.Item> admin = ChatMenuPolicy.items(group,
+                new ChatMenuPolicy.Controls(true, true, null, false), false, true, LocalInbox.VISIBLE);
+        assertTrue(admin.contains(new ChatMenuPolicy.Item(R.string.group_change_avatar, Action.GROUP_AVATAR)));
+        assertTrue(admin.contains(new ChatMenuPolicy.Item(R.string.disappearing_menu_title, Action.DISAPPEARING)));
+        assertTrue(admin.contains(new ChatMenuPolicy.Item(R.string.chat_remove_local, Action.REMOVE_LOCAL)));
+        assertFalse(has(admin, Action.RESTORE_LOCAL));
+
+        List<ChatMenuPolicy.Item> pending = ChatMenuPolicy.items(group,
+                new ChatMenuPolicy.Controls(false, true, null, false), false, true, LocalInbox.VISIBLE);
+        assertFalse(has(pending, Action.GROUP_AVATAR));
+    }
+
+    private static boolean has(List<ChatMenuPolicy.Item> items, Action... actions) {
+        return items.stream().anyMatch(item -> List.of(actions).contains(item.action()));
     }
 
     private static ConversationSummary conversation(

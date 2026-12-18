@@ -22,6 +22,8 @@ public final class UndoSnackbarDurationContractTest {
     private static final List<String> UNDO_SNACKBAR_FILES = List.of(
             "src/main/java/com/nexachat/feature/inbox/InboxFragment.java",
             "src/main/java/com/nexachat/feature/chat/ChatFragment.java",
+            "src/main/java/com/nexachat/feature/chat/ChatArchiveExit.java",
+            "src/main/java/com/nexachat/feature/chat/ChatFeedback.java",
             "src/main/java/com/nexachat/feature/group/GroupDetailFragment.java");
 
     @Test

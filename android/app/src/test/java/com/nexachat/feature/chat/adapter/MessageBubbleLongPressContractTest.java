@@ -19,6 +19,9 @@ public final class MessageBubbleLongPressContractTest {
     private static final String BINDER =
             "feature/chat/adapter/MessageBubbleBinder.java";
 
+    private static final String PREVIEW =
+            "feature/chat/adapter/MessageLinkPreviewBinder.java";
+
     @Test
     public void clickableBubbleChildrenForwardTheLongPress() throws Exception {
         String source = readSource(BINDER);
@@ -29,7 +32,10 @@ public final class MessageBubbleLongPressContractTest {
         assertTrue("video/audio play control", source.contains("forwardMessageLongPress(play, message)"));
         assertTrue("file tile", source.contains("forwardMessageLongPress(fileName, message)"));
         assertTrue("album cells", source.contains("forwardMessageLongPress(cell, message)"));
-        assertTrue("link-preview card", source.contains("forwardMessageLongPress(card, message)"));
+        assertTrue("link-preview card uses the same long-press handler",
+                source.contains("new MessageLinkPreviewBinder(this::sharedCardPalette, this::forwardMessageLongPress)"));
+        assertTrue(source.contains("linkPreviews.bind(root, message)"));
+        assertTrue("link-preview card", readSource(PREVIEW).contains("forwardLongPress.accept(card, message)"));
     }
 
     @Test
@@ -53,7 +59,7 @@ public final class MessageBubbleLongPressContractTest {
         assertTrue("file tap still opens the file",
                 source.contains("openAttachment(message, attachment, false)"));
         assertTrue("link-preview tap still opens the browser",
-                source.contains("startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))"));
+                readSource(PREVIEW).contains("startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)))"));
     }
 
     @Test

@@ -86,8 +86,10 @@ public final class ChatRowAccessibilitySourceTest {
                 "A11yContainerRules.suppressFocusTarget(list)");
         assertCallsContainerSuppression(source,
                 "A11yContainerRules.suppressFocusTarget(\n                binding.chatToolbarActions)");
+        assertTrue(source.contains("composer.bind();"));
+        String composer = read("src/main/java/com/nexachat/feature/chat/ChatComposer.java");
         assertTrue("the mention picker suppression must stay",
-                source.contains("binding.mentionPicker.setFocusable(false)"));
+                composer.contains("binding.mentionPicker.setFocusable(false)"));
     }
 
     @Test

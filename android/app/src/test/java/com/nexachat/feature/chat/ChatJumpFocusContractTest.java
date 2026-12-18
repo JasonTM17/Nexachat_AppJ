@@ -12,9 +12,9 @@ import org.junit.Test;
 public final class ChatJumpFocusContractTest {
     @Test
     public void citationJumpKeepsRoomAboveTheFirstLineOnCompactScreens() throws IOException {
-        String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
-        String scroll = fragment.substring(fragment.indexOf("private void scrollToPendingCitation"),
-                fragment.indexOf("private int citationPosition"));
+        String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
+        String scroll = timeline.substring(timeline.indexOf("private void scrollToPendingCitation"),
+                timeline.indexOf("private int citationPosition"));
         assertTrue(scroll.contains("list.getHeight() - list.getPaddingTop() - list.getPaddingBottom()"));
         assertTrue(scroll.contains("Math.min(viewport / 6,"));
         assertTrue(scroll.contains("manager.scrollToPositionWithOffset(position, contextOffset)"));
@@ -22,11 +22,14 @@ public final class ChatJumpFocusContractTest {
 
     @Test
     public void chatResolvesTheCurrentSourceRowAfterScrollingAndBeforeFocusing() throws IOException {
-        String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
-        assertTrue(fragment.contains("viewModel.getCitationJumps().observe(getViewLifecycleOwner()"));
-        assertTrue(fragment.contains("OneShotPreDrawListener.add(list, () -> focusAttachedCitation(list, jump))"));
-        String focus = fragment.substring(fragment.indexOf("private boolean focusAttachedCitation"),
-                fragment.indexOf("private void clearPendingCitationFocus"));
+        String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
+        String chat = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        assertTrue(chat.contains("viewModel.getCitationJumps().observe(getViewLifecycleOwner()"));
+        assertTrue(chat.contains("timeline.renderCitationJump(jump);"));
+        assertTrue(chat.contains("timeline.detach();"));
+        assertTrue(timeline.contains("OneShotPreDrawListener.add(list, () -> focusAttachedCitation(list, jump))"));
+        String focus = timeline.substring(timeline.indexOf("private boolean focusAttachedCitation"),
+                timeline.indexOf("private void clearPendingCitationFocus"));
         assertTrue(focus.contains("pendingCitationFocus != jump"));
         assertTrue(focus.contains("citationPosition(jump.messageId())"));
         assertTrue(focus.indexOf("finishIfCitationWasRecalled") < focus.indexOf("focusChatView"));
@@ -36,11 +39,11 @@ public final class ChatJumpFocusContractTest {
 
     @Test
     public void citationFocusResumesAfterSheetWindowClosesBeforeTheDeadline() throws IOException {
-        String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
-        assertTrue(fragment.contains("focusAttachedCitation(binding.messageList, pendingCitationFocus)"));
-        String clear = fragment.substring(fragment.indexOf("private void clearPendingCitationFocus"),
-                fragment.indexOf("private void cancelPendingCitationFocus"));
-        assertTrue(fragment.contains("citationFocusObserver.addOnWindowFocusChangeListener(citationWindowFocus)"));
+        String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
+        assertTrue(timeline.contains("focusAttachedCitation(binding.messageList, pendingCitationFocus)"));
+        String clear = timeline.substring(timeline.indexOf("private void clearPendingCitationFocus"),
+                timeline.indexOf("private void cancelPendingCitationFocus"));
+        assertTrue(timeline.contains("citationFocusObserver.addOnWindowFocusChangeListener(citationWindowFocus)"));
         assertTrue(clear.contains("ViewTreeObserver observer = citationFocusObserver;"));
         assertTrue(clear.contains("citationFocusObserver = null;"));
         assertTrue(clear.contains("observer.removeOnWindowFocusChangeListener(citationWindowFocus)"));

@@ -1,0 +1,495 @@
+package com.nexachat.feature.chat;
+
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.view.accessibility.AccessibilityManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.view.OneShotPreDrawListener;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.snackbar.Snackbar;
+import com.nexachat.R;
+import com.nexachat.core.ui.components.DateSeparatorLabels;
+import com.nexachat.data.ChatMessage;
+import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.MessageJump;
+import com.nexachat.databinding.FragmentChatBinding;
+import com.nexachat.feature.chat.adapter.MessageListAdapter;
+import com.nexachat.feature.chat.adapter.MessageListItem;
+import com.nexachat.feature.chat.adapter.MessageListMapper;
+import com.nexachat.feature.inbox.InboxUiState;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/** Owns one adapter's history, scroll anchoring, unread divider and jump focus. */
+final class ChatTimeline {
+    private final ChatViewModel viewModel;
+    private final ChatFeedback feedback;
+    private final Supplier<ChatViewModel.UiState> currentState;
+    private final Supplier<ConversationSummary> currentConversation;
+    private final Supplier<Set<String>> currentStars;
+    private final Function<String, ChatMessage> resolveOriginal;
+    private final BooleanSupplier searching;
+    private final Runnable closeSearch;
+    private FragmentChatBinding binding;
+    private MessageListAdapter adapter;
+    private final ChatRowRenderInputs rowRenderInputs = new ChatRowRenderInputs();
+    @Nullable private Long unreadDividerLocalReadSeq;
+    private boolean unreadDividerDismissed;
+    private boolean unreadDividerWasVisible;
+    private int cachedUnreadDividerAdapterPos = -1;
+    private int cachedFirstUnreadAdapterPos = -1;
+    private String pulsingMessageId;
+    @Nullable private ChatViewModel.CitationJumpResult pendingCitationFocus;
+    @Nullable private ViewTreeObserver citationFocusObserver;
+    private final Runnable citationFocusDeadline = this::finishPendingCitationOrRetry;
+    // The first draw can run while the closing Ask sheet still owns window focus.
+    // Finish as soon as the chat regains it, before opening the IME can recycle the row.
+    private final ViewTreeObserver.OnWindowFocusChangeListener citationWindowFocus = hasFocus -> {
+        if (hasFocus && binding != null && pendingCitationFocus != null) {
+            focusAttachedCitation(binding.messageList, pendingCitationFocus);
+        }
+    };
+    @Nullable private Snackbar jumpProgressSnackbar;
+
+    ChatTimeline(FragmentChatBinding binding, MessageListAdapter adapter, ChatViewModel viewModel,
+            ChatFeedback feedback, Supplier<ChatViewModel.UiState> currentState,
+            Supplier<ConversationSummary> currentConversation, Supplier<Set<String>> currentStars,
+            Function<String, ChatMessage> resolveOriginal, BooleanSupplier searching, Runnable closeSearch) {
+        this.binding = binding;
+        this.adapter = adapter;
+        this.viewModel = viewModel;
+        this.feedback = feedback;
+        this.currentState = currentState;
+        this.currentConversation = currentConversation;
+        this.currentStars = currentStars;
+        this.resolveOriginal = resolveOriginal;
+        this.searching = searching;
+        this.closeSearch = closeSearch;
+    }
+
+    void detach() {
+        clearPendingCitationFocus();
+        hideJumpProgress();
+        binding = null;
+        adapter = null;
+    }
+
+    @Nullable ChatViewModel.CitationJumpResult pendingCitation() {
+        return pendingCitationFocus;
+    }
+
+    void submitSearch(ChatSearchState searchState) {
+        adapter.submitList(ChatSearchBinder.render(binding, searchState, viewModel::search));
+        // Restoring the history after a search must resubmit rows even if the data didn't change.
+        rowRenderInputs.invalidate();
+    }
+
+    void jumpToMessage(String id) {
+        cancelPendingCitationFocus();
+        jumpToLoadedMessage(id);
+    }
+
+    void setJumpInFlight(boolean inFlight) {
+        if (inFlight) {
+            showJumpProgress();
+        } else {
+            hideJumpProgress();
+        }
+    }
+
+    void submitMessages(List<ChatMessage> messages) {
+        ChatViewModel.UiState state = currentState.get();
+        Set<String> starredIds = currentStars.get();
+        LinearLayoutManager manager = (LinearLayoutManager) binding.messageList.getLayoutManager();
+        int oldCount = adapter.getItemCount();
+        boolean wasAtBottom = manager == null || oldCount == 0 || manager.findLastVisibleItemPosition() >= oldCount - 3;
+        String anchorId = null;
+        int anchorOffset = 0;
+        if (manager != null && oldCount > 0) {
+            int anchor = manager.findFirstVisibleItemPosition();
+            View anchorView = manager.findViewByPosition(anchor);
+            if (anchor >= 0 && anchor < oldCount && anchorView != null) {
+                anchorId = adapter.getCurrentList().get(anchor).getStableId();
+                anchorOffset = manager.getDecoratedTop(anchorView) - binding.messageList.getPaddingTop();
+            }
+        }
+        long effectivePeerReadSeq = state != null && state.isShowSeen() ? state.getPeerReadSeq() : 0L;
+        long localReadSeq = resolveUnreadDividerLocalReadSeq();
+        int unreadBeforeIndex = -1;
+        int unreadCount = 0;
+        if (localReadSeq >= 0L) {
+            unreadCount = UnreadDividerRule.countUnreadIncoming(messages, localReadSeq);
+            unreadBeforeIndex = UnreadDividerRule.indexOfFirstUnread(messages, localReadSeq);
+        }
+        ConversationSummary inboxRow = currentConversation.get();
+        int inboxUnread = inboxRow == null ? 0 : inboxRow.getUnreadCount();
+        boolean firstUnreadVisible = isFirstUnreadVisible(messages, localReadSeq, manager, oldCount);
+        boolean showDivider = localReadSeq >= 0L
+                && UnreadDividerRule.shouldShowDivider(
+                        unreadCount, unreadDividerDismissed, firstUnreadVisible, inboxUnread);
+        int dividerIndex = showDivider ? unreadBeforeIndex : -1;
+        int dividerCount = showDivider ? unreadCount : 0;
+        long nowEpochMs = System.currentTimeMillis();
+        if (!rowRenderInputs.requiresRebuild(
+                messages,
+                state.isGroup(),
+                effectivePeerReadSeq,
+                state.getPeerDeliveredSeq(),
+                pulsingMessageId,
+                dividerIndex,
+                dividerCount,
+                starredIds,
+                nowEpochMs)) {
+            return;
+        }
+        var resources = binding.getRoot().getResources();
+        List<MessageListItem> rows = MessageListMapper.buildDisplayItems(
+                messages,
+                state.isGroup(),
+                effectivePeerReadSeq,
+                state.getPeerDeliveredSeq(),
+                pulsingMessageId,
+                new DateSeparatorLabels(resources.getString(R.string.time_today), resources.getString(R.string.time_yesterday)),
+                nowEpochMs,
+                dividerIndex,
+                dividerCount,
+                starredIds);
+        cacheUnreadDividerAdapterPositions(rows, messages, localReadSeq);
+        String stableAnchor = anchorId;
+        int stableAnchorOffset = anchorOffset;
+        boolean dividerShown = showDivider;
+        adapter.submitList(rows, () -> {
+            if (binding == null || rows.isEmpty()) return;
+            // A pending jump owns the scroll position: re-rendering for the
+            // pulse highlight must not yank the list back under it.
+            if (wasAtBottom && pulsingMessageId == null)
+                binding.messageList.scrollToPosition(rows.size() - 1);
+            else if (stableAnchor != null && pulsingMessageId == null) {
+                for (int i = 0; i < rows.size(); i++) if (stableAnchor.equals(rows.get(i).getStableId())) {
+                    manager.scrollToPositionWithOffset(i, stableAnchorOffset);
+                    break;
+                }
+            }
+            LinearLayoutManager layoutManager = (LinearLayoutManager) binding.messageList.getLayoutManager();
+            if (dividerShown && wasAtBottom) {
+                binding.messageList.post(() -> {
+                    if (binding == null || unreadDividerDismissed) return;
+                    if (isFirstUnreadVisible(messages, localReadSeq, layoutManager, adapter.getItemCount())) {
+                        submitMessages(messages);
+                        return;
+                    }
+                    updateUnreadDividerReached(layoutManager);
+                });
+            } else {
+                updateUnreadDividerReached(layoutManager);
+            }
+            scrollToPendingCitation();
+        });
+    }
+
+    void captureUnreadDividerBaseline(@NonNull InboxUiState inbox, String conversationId) {
+        if (unreadDividerLocalReadSeq != null) {
+            return;
+        }
+        ConversationSummary row = null;
+        for (ConversationSummary candidate : inbox.getConversations()) {
+            if (conversationId.equals(candidate.getId())) {
+                row = candidate;
+                break;
+            }
+        }
+        long watermark = computeUnreadDividerWatermark(row);
+        if (watermark <= 0L) {
+            return;
+        }
+        unreadDividerLocalReadSeq = watermark;
+    }
+
+    private long computeUnreadDividerWatermark(@Nullable ConversationSummary row) {
+        ChatViewModel.UiState state = currentState.get();
+        long inboxSeq = row != null ? row.getMyLastReadSeq() : viewModel.peekMyLastReadSeq();
+        Long snapshot = viewModel.getUnreadDividerReadSnapshot();
+        if (snapshot != null) {
+            inboxSeq = Math.max(inboxSeq, snapshot);
+        }
+        long memorySeq = viewModel.peekLocalReadSeq();
+        List<ChatMessage> messages = state == null ? List.of() : state.getMessages();
+        boolean hasMoreOlder = state != null && state.getHasMore();
+        return UnreadDividerRule.resolveReadWatermark(inboxSeq, memorySeq, messages, hasMoreOlder);
+    }
+
+    private long resolveUnreadDividerLocalReadSeq() {
+        if (unreadDividerLocalReadSeq != null) {
+            return unreadDividerLocalReadSeq;
+        }
+        long watermark = computeUnreadDividerWatermark(currentConversation.get());
+        if (watermark > 0L) {
+            unreadDividerLocalReadSeq = watermark;
+            return watermark;
+        }
+        return -1L;
+    }
+
+    private boolean isFirstUnreadVisible(
+            @NonNull List<ChatMessage> messages,
+            long localReadSeq,
+            @Nullable LinearLayoutManager manager,
+            int previousItemCount
+    ) {
+        if (manager == null || previousItemCount <= 0 || localReadSeq < 0L || adapter == null) {
+            return false;
+        }
+        int firstVisible = manager.findFirstVisibleItemPosition();
+        int lastVisible = manager.findLastVisibleItemPosition();
+        if (firstVisible < 0 || lastVisible < 0) {
+            return false;
+        }
+        List<MessageListItem> current = adapter.getCurrentList();
+        for (int i = firstVisible; i <= lastVisible && i < current.size(); i++) {
+            MessageListItem item = current.get(i);
+            if (item.getKind() == MessageListItem.Kind.MESSAGE
+                    && UnreadDividerRule.countsAsUnread(item.getMessage(), localReadSeq)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void updateUnreadDividerReached(@Nullable LinearLayoutManager manager) {
+        if (unreadDividerDismissed || unreadDividerLocalReadSeq == null || manager == null || binding == null) {
+            return;
+        }
+        int dividerPos = cachedUnreadDividerAdapterPos;
+        if (dividerPos < 0) {
+            return;
+        }
+        int firstVisible = manager.findFirstVisibleItemPosition();
+        int lastVisible = manager.findLastVisibleItemPosition();
+        if (UnreadDividerRule.isDividerAdapterPositionVisible(dividerPos, firstVisible, lastVisible)) {
+            unreadDividerWasVisible = true;
+            return;
+        }
+        if (UnreadDividerRule.shouldDismissDivider(
+                dividerPos, firstVisible, lastVisible, unreadDividerWasVisible)) {
+            unreadDividerDismissed = true;
+            submitMessages(currentState.get().getMessages());
+        }
+    }
+
+    private void cacheUnreadDividerAdapterPositions(
+            @NonNull List<MessageListItem> rows,
+            @NonNull List<ChatMessage> messages,
+            long localReadSeq
+    ) {
+        cachedUnreadDividerAdapterPos = -1;
+        cachedFirstUnreadAdapterPos = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            MessageListItem row = rows.get(i);
+            if (row.getKind() == MessageListItem.Kind.UNREAD_DIVIDER) {
+                cachedUnreadDividerAdapterPos = i;
+            } else if (row.getKind() == MessageListItem.Kind.MESSAGE
+                    && cachedFirstUnreadAdapterPos < 0
+                    && UnreadDividerRule.countsAsUnread(row.getMessage(), localReadSeq)) {
+                cachedFirstUnreadAdapterPos = i;
+            }
+        }
+    }
+
+    /**
+     * Transient progress while a citation or quote target outside the loaded window is
+     * paged in: without it the sheet just vanishes and the chat sits silent until the
+     * success pulse lands. Dismissed as soon as the jump resolves one way or the other.
+     */
+    private void showJumpProgress() {
+        if (binding == null || jumpProgressSnackbar != null) {
+            return;
+        }
+        jumpProgressSnackbar = feedback.anchoredSnackbar(
+                binding.getRoot(), R.string.chat_opening_message, Snackbar.LENGTH_INDEFINITE);
+        jumpProgressSnackbar.show();
+    }
+
+    private void hideJumpProgress() {
+        if (jumpProgressSnackbar != null) {
+            jumpProgressSnackbar.dismiss();
+            jumpProgressSnackbar = null;
+        }
+    }
+
+    private void jumpToLoadedMessage(String messageId) {
+        jumpToLoadedMessage(messageId, 0);
+    }
+
+    private void jumpToLoadedMessage(String messageId, int attempt) {
+        if (binding == null || adapter == null) return;
+        if (attempt > 5) {
+            clearMessagePulse(messageId);
+            return;
+        }
+        List<MessageListItem> items = new ArrayList<>();
+        for (int i = 0; i < adapter.getItemCount(); i++) items.add(adapter.getCurrentList().get(i));
+        for (int i = 0; i < items.size(); i++) {
+            ChatMessage item = items.get(i).getMessage();
+            if (item != null && item.getId().equals(messageId)) {
+                pulsingMessageId = messageId;
+                submitMessages(currentState.get().getMessages());
+                binding.messageList.post(() -> {
+                    if (binding == null || adapter == null) return;
+                    for (int index = 0; index < adapter.getItemCount(); index++) {
+                        ChatMessage candidate = adapter.getCurrentList().get(index).getMessage();
+                        if (candidate != null && candidate.getId().equals(messageId)) {
+                            binding.messageList.smoothScrollToPosition(index);
+                            break;
+                        }
+                    }
+                });
+                binding.messageList.postDelayed(() -> {
+                    clearMessagePulse(messageId);
+                }, 1200L);
+                return;
+            }
+        }
+        pulsingMessageId = messageId;
+        submitMessages(currentState.get().getMessages());
+        binding.messageList.post(() -> jumpToLoadedMessage(messageId, attempt + 1));
+    }
+
+    void renderCitationJump(@NonNull ChatViewModel.CitationJumpResult jump) {
+        if (binding == null) return;
+        cancelPendingCitationFocus();
+        if (jump.result() != MessageJump.Found.INSTANCE) {
+            showCitationJumpFeedback(jump, jump.result() == MessageJump.NotFound.INSTANCE);
+            return;
+        }
+        ChatMessage knownSource = resolveOriginal.apply(jump.messageId());
+        if (knownSource != null && knownSource.isDeleted()) {
+            showCitationJumpFeedback(jump, true);
+            return;
+        }
+        pendingCitationFocus = jump;
+        pulsingMessageId = jump.messageId();
+        citationFocusObserver = binding.messageList.getViewTreeObserver();
+        citationFocusObserver.addOnWindowFocusChangeListener(citationWindowFocus);
+        binding.messageList.postDelayed(citationFocusDeadline, 2500L);
+        if (searching.getAsBoolean()) {
+            closeSearch.run();
+        } else {
+            submitMessages(currentState.get().getMessages());
+        }
+        scrollToPendingCitation();
+    }
+
+    private void scrollToPendingCitation() {
+        if (binding == null || adapter == null || pendingCitationFocus == null || searching.getAsBoolean()) return;
+        ChatViewModel.CitationJumpResult jump = pendingCitationFocus;
+        int position = citationPosition(jump.messageId());
+        if (position == RecyclerView.NO_POSITION || finishIfCitationWasRecalled(position, jump)) return;
+        RecyclerView list = binding.messageList;
+        if (!(list.getLayoutManager() instanceof LinearLayoutManager manager)) return;
+
+        list.stopScroll();
+        // Leave a little context above the source. Removing the pulse can regroup
+        // adjacent bubbles and otherwise push the first line under the toolbar.
+        int viewport = Math.max(0, list.getHeight() - list.getPaddingTop() - list.getPaddingBottom());
+        int contextOffset = Math.min(viewport / 6, Math.round(72 * list.getResources().getDisplayMetrics().density));
+        manager.scrollToPositionWithOffset(position, contextOffset);
+        OneShotPreDrawListener.add(list, () -> focusAttachedCitation(list, jump));
+    }
+
+    private int citationPosition(String messageId) {
+        List<MessageListItem> items = adapter.getCurrentList();
+        for (int index = 0; index < items.size(); index++) {
+            ChatMessage message = items.get(index).getMessage();
+            if (message != null && messageId.equals(message.getId())) return index;
+        }
+        return RecyclerView.NO_POSITION;
+    }
+
+    private boolean focusAttachedCitation(@NonNull RecyclerView list,
+            @NonNull ChatViewModel.CitationJumpResult jump) {
+        if (binding == null || binding.messageList != list || adapter == null
+                || pendingCitationFocus != jump || searching.getAsBoolean() || !list.hasWindowFocus()) return false;
+        int position = citationPosition(jump.messageId());
+        if (position == RecyclerView.NO_POSITION) return false;
+        if (finishIfCitationWasRecalled(position, jump)) return true;
+        RecyclerView.ViewHolder holder = list.findViewHolderForAdapterPosition(position);
+        if (holder == null || !holder.itemView.isShown() || !focusChatView(holder.itemView)) return false;
+        clearPendingCitationFocus();
+        list.postDelayed(() -> {
+            if (binding != null && binding.messageList == list) clearMessagePulse(jump.messageId());
+        }, 1200L);
+        return true;
+    }
+
+    private boolean finishIfCitationWasRecalled(int position,
+            @NonNull ChatViewModel.CitationJumpResult jump) {
+        ChatMessage source = adapter.getCurrentList().get(position).getMessage();
+        ChatMessage latest = resolveOriginal.apply(jump.messageId());
+        // Room retains the tombstone for timeline continuity, so paging can still report Found.
+        if ((source == null || !source.isDeleted()) && (latest == null || !latest.isDeleted())) return false;
+        cancelPendingCitationFocus();
+        showCitationJumpFeedback(jump, true);
+        return true;
+    }
+
+    private void clearPendingCitationFocus() {
+        if (binding != null) binding.messageList.removeCallbacks(citationFocusDeadline);
+        // After detachment the list can already return a different observer.
+        ViewTreeObserver observer = citationFocusObserver;
+        citationFocusObserver = null;
+        if (observer != null && observer.isAlive()) {
+            observer.removeOnWindowFocusChangeListener(citationWindowFocus);
+        }
+        pendingCitationFocus = null;
+    }
+
+    private void cancelPendingCitationFocus() {
+        ChatViewModel.CitationJumpResult jump = pendingCitationFocus;
+        clearPendingCitationFocus();
+        if (jump != null) clearMessagePulse(jump.messageId());
+    }
+
+    private void finishPendingCitationOrRetry() {
+        ChatViewModel.CitationJumpResult jump = pendingCitationFocus;
+        if (binding != null && jump != null && !focusAttachedCitation(binding.messageList, jump)) {
+            clearPendingCitationFocus();
+            clearMessagePulse(jump.messageId());
+            if (!searching.getAsBoolean()) showCitationJumpFeedback(jump, false);
+        }
+    }
+
+    private void clearMessagePulse(String messageId) {
+        if (!messageId.equals(pulsingMessageId)) return;
+        pulsingMessageId = null;
+        if (binding != null && adapter != null && !searching.getAsBoolean()) submitMessages(currentState.get().getMessages());
+    }
+
+    private void showCitationJumpFeedback(@NonNull ChatViewModel.CitationJumpResult jump,
+            boolean unavailable) {
+        if (binding == null) return;
+        Snackbar notice = feedback.anchoredSnackbar(binding.getRoot(),
+                unavailable ? R.string.ask_source_unavailable : R.string.ask_source_load_failed,
+                Snackbar.LENGTH_LONG);
+        if (!unavailable) {
+            notice.setAction(R.string.action_retry,
+                    view -> viewModel.jumpToCitation(jump.messageId(), jump.seq()));
+        }
+        notice.show();
+    }
+
+    static boolean focusChatView(@NonNull View view) {
+        AccessibilityManager accessibility = view.getContext().getSystemService(AccessibilityManager.class);
+        if (accessibility != null && accessibility.isTouchExplorationEnabled()) {
+            return view.isAccessibilityFocused() || view.performAccessibilityAction(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS.getId(), null);
+        }
+        return view.isInTouchMode() || view.requestFocus();
+    }
+}

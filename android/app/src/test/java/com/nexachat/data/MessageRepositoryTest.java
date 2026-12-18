@@ -2283,6 +2283,23 @@ public class MessageRepositoryTest {
         verify(messageApi).markRead(org.mockito.ArgumentMatchers.eq(CONVERSATION_ID), any());
     }
 
+    @Test public void sessionBoundariesReleaseThePreviousAccountsReadWatermark() {
+        repository.adoptInboxReadSeqFromCache(CONVERSATION_ID, 42L);
+        repository.adoptInboxReadSeq(CONVERSATION_ID, 7L);
+        assertEquals(42L, repository.peekLocalReadSeq(CONVERSATION_ID));
+
+        logoutEvents.onNext(SessionEvents.Event.LoggedOut.INSTANCE);
+        assertEquals(0L, repository.peekLocalReadSeq(CONVERSATION_ID));
+        repository.adoptInboxReadSeq(CONVERSATION_ID, 12L);
+        logoutEvents.onNext(SessionEvents.Event.SessionAvailable.INSTANCE);
+        assertEquals(0L, repository.peekLocalReadSeq(CONVERSATION_ID));
+
+        await(conversationDao.upsert(conversation(4, "hi")));
+        await(repository.sendRead(CONVERSATION_ID, 4L));
+        verify(messageApi).markRead(eqConversation(), any());
+        assertEquals(4L, repository.peekLocalReadSeq(CONVERSATION_ID));
+    }
+
     @Test public void sendReadClampsToConversationLastMessageSeq() {
         await(conversationDao.upsert(conversation(4, "hi")));
         await(repository.sendRead(CONVERSATION_ID, 999L));

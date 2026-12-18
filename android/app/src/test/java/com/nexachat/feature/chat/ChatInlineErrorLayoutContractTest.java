@@ -126,8 +126,9 @@ public final class ChatInlineErrorLayoutContractTest {
         String source = new String(
                 java.nio.file.Files.readAllBytes(
                         java.nio.file.Path.of(
-                                "src/main/java/com/nexachat/feature/chat/ChatFragment.java")),
+                                "src/main/java/com/nexachat/feature/chat/ChatComposer.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(source.contains("excludeAttachFromBackGesture();"));
         assertTrue(
                 "attach must keep a system-gesture exclusion so edge-back cannot steal the tap",
                 source.contains("setSystemGestureExclusionRects"));

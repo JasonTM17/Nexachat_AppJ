@@ -11,10 +11,7 @@ import androidx.lifecycle.ViewModel;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.crypto.KeysetTrustStore;
-import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.network.dto.AttachmentDto;
-import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.core.ui.ForwardFilter;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.core.storage.RecallWindowConfig;
@@ -25,20 +22,14 @@ import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.AttachmentSendTicket;
-import com.nexachat.data.AttachmentUploadEvent;
-import com.nexachat.data.LocalAttachment;
 import com.nexachat.data.MessageJump;
 import com.nexachat.data.MessageRepository;
 import com.nexachat.data.GroupDetail;
 import com.nexachat.data.GroupMember;
-import com.nexachat.data.MessageMentionCodec;
 import com.nexachat.data.PeerPresence;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.TranslationRepository;
-import com.nexachat.data.TypingEvent;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
-import com.nexachat.feature.feed.ShortVideoLinks;
 import com.nexachat.feature.media.PendingAttachment;
 import com.nexachat.feature.safety.SafetyRepository;
 import dagger.hilt.android.lifecycle.HiltViewModel;
@@ -48,26 +39,14 @@ import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
-import io.reactivex.rxjava3.disposables.Disposable;
-import io.reactivex.rxjava3.disposables.SerialDisposable;
-import io.reactivex.rxjava3.functions.Consumer;
 import io.reactivex.rxjava3.schedulers.Schedulers;
-import io.reactivex.rxjava3.subjects.PublishSubject;
-import io.reactivex.rxjava3.subjects.Subject;
 import java.io.File;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.UnaryOperator;
 import javax.inject.Inject;
 
 /**
@@ -78,8 +57,6 @@ import javax.inject.Inject;
  */
 @HiltViewModel
 public final class ChatViewModel extends ViewModel {
-    private final MutableLiveData<String> clipLinkToCopy = new MutableLiveData<>();
-
     public enum ErrorOperation {
         INITIAL_HISTORY,
         OLDER_PAGE,
@@ -100,18 +77,11 @@ public final class ChatViewModel extends ViewModel {
     public static final int SEARCH_PAGE_SIZE = ChatSearchController.SEARCH_PAGE_SIZE;
     public static final String ERROR_MESSAGE_GONE = "MESSAGE_NOT_FOUND";
     public static final String ERROR_RECALL_WINDOW_EXPIRED = "RECALL_WINDOW_EXPIRED";
-    private static final String KEY_INPUT = "chat_input";
-    private static final String KEY_MENTIONS = "chat_mentions";
-    private static final String KEY_MENTION_ALL_OFFSET = "chat_mention_all_offset";
-    private static final String KEY_MENTION_ALL_LENGTH = "chat_mention_all_length";
 
     private final String conversationId;
-    private final SavedStateHandle savedStateHandle;
     private final MessageRepository messageRepository;
     private final ConversationRepository conversationRepository;
-    private final AttachmentRepository attachmentRepository;
     private final RealtimeSession session;
-    @Nullable private final EphemeralStateRouter ephemeralRouter;
     private final MutableLiveData<RecallWindowConfig> recallWindowConfig =
             new MutableLiveData<>(RecallWindowConfig.DEFAULT);
     private final MutableLiveData<Boolean> serverStarting = new MutableLiveData<>(false);
@@ -122,18 +92,19 @@ public final class ChatViewModel extends ViewModel {
             new MutableLiveData<>(Set.of());
     /** Per-peer block probe for direct chats; stays false for groups and misses. */
     private final MutableLiveData<Boolean> peerBlocked = new MutableLiveData<>(false);
-    private final MutableLiveData<UiState> mutableUiState;
-    private final MutableLiveData<ChatEditSession> editSession;
-    private boolean editSubmitInFlight;
+    private final ChatUiStore ui;
+    private final ChatHistoryController history;
+    private final ChatJumpController jumps;
+    private final ChatEditController edits;
+    private final ChatTypingController typing;
+    private final ChatComposerController composer;
+    private final ChatAttachmentController attachments;
+    private final ChatMessageActions actions;
     private final MutableLiveData<AiOptOutState> aiOptOutState =
             new MutableLiveData<>(new AiOptOutState());
     private final ChatWallpaperController wallpaper;
     private final ChatTranslations translations;
     private final ChatSearchController searchController;
-    @Nullable private final ComposerDraftRepository composerDraftRepository;
-    private final MutableLiveData<List<GroupMember>> mutableGroupMembers =
-            new MutableLiveData<>(List.of());
-    private Set<String> groupTypingIds = Set.of();
     private final ChatSingleLiveEvent<ChatActionEvent> actionEvents =
             new ChatSingleLiveEvent<>();
 
@@ -142,40 +113,7 @@ public final class ChatViewModel extends ViewModel {
     @Nullable private VoiceRecorder voiceRecorder;
     @Nullable private ExecutorService voiceStartExecutor;
     private boolean voiceRetainedForConfigChange;
-    private final ChatSingleLiveEvent<String> jumpTargets = new ChatSingleLiveEvent<>();
-    private final ChatSingleLiveEvent<CitationJumpResult> citationJumps = new ChatSingleLiveEvent<>();
-    private long messageJumpRequest;
-    private final MutableLiveData<Boolean> jumpInFlight = new MutableLiveData<>(false);
-    private final AtomicLong jumpInFlightCount = new AtomicLong();
     private final CompositeDisposable disposables = new CompositeDisposable();
-    private final SerialDisposable initialHistoryDisposable = new SerialDisposable();
-    private final SerialDisposable draftPersistDisposable = new SerialDisposable();
-    // Every composer-draft Room write is funneled through this single lane so a
-    // slow debounced save can never commit after a send-time clear and
-    // resurrect the sent text. Kept out of `disposables` so onCleared() can
-    // drain the queued flush instead of cancelling it mid-write.
-    private final Subject<Completable> draftWrites =
-            PublishSubject.<Completable>create().toSerialized();
-    private final Disposable draftWriteLane = draftWrites
-            .concatMapCompletable(op -> op.onErrorComplete())
-            .subscribe();
-    private boolean restoringComposerDraft;
-    private boolean composerDraftMayBePersisted;
-    private boolean initialHistoryReloadInFlight;
-    private final Map<String, CompositeDisposable> uploadDisposables = new LinkedHashMap<>();
-    /** Reply id captured when an upload batch starts, keyed by that batch's local ids. */
-    private final Map<String, AttachmentSelection> attachmentSelections = new HashMap<>();
-    private final Map<String, AlbumSelection> albumSelections = new HashMap<>();
-
-    private final Map<String, Disposable> typingTtlDisposables = new LinkedHashMap<>();
-    private final Map<String, String> activeTypingUsers = new LinkedHashMap<>();
-    private final Map<String, Long> latestTypingVersions = new HashMap<>();
-    private long typingEventVersion;
-    private long typingLifecycleVersion;
-    private long lastTypingSentMs;
-    private long lastReadSeq;
-    @Nullable private Long unreadDividerReadSnapshot;
-    private boolean loadingOlder;
     private boolean webSocketOpen;
     private boolean restReachable;
 
@@ -256,15 +194,13 @@ public final class ChatViewModel extends ViewModel {
             @Nullable SafetyRepository safetyRepository,
             @Nullable TranslationRepository translationRepository,
             @Nullable ComposerDraftRepository composerDraftRepository) {
-        this.savedStateHandle = Objects.requireNonNull(savedStateHandle, "savedStateHandle");
+        Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.messageRepository = Objects.requireNonNull(messageRepository, "messageRepository");
         this.conversationRepository = Objects.requireNonNull(
                 conversationRepository, "conversationRepository");
-        this.attachmentRepository = Objects.requireNonNull(
+        Objects.requireNonNull(
                 attachmentRepository, "attachmentRepository");
         this.session = Objects.requireNonNull(session, "session");
-        this.ephemeralRouter = ephemeralRouter;
-        this.composerDraftRepository = composerDraftRepository;
         if (tokenStore != null) {
             disposables.add(tokenStore.observeRecallWindowConfig()
                     .subscribeOn(Schedulers.io())
@@ -284,21 +220,27 @@ public final class ChatViewModel extends ViewModel {
                     .observeOn(AndroidSchedulers.mainThread())
                     .subscribe(starredIds::setValue, ignored -> { }));
         }
-        String input = savedStateHandle.get(KEY_INPUT);
-        this.mutableUiState = new MutableLiveData<>(new UiState(
-                input == null ? "" : input));
-        this.editSession = new MutableLiveData<>(restoreEditSession());
+        String input = savedStateHandle.get(ChatComposerController.KEY_INPUT);
+        ui = new ChatUiStore(new UiState(input == null ? "" : input));
+        edits = new ChatEditController(conversationId, messageRepository, savedStateHandle,
+                actionEvents, ui, disposables);
+        history = new ChatHistoryController(conversationId, messageRepository,
+                conversationRepository, ui, disposables);
+        jumps = new ChatJumpController(conversationId, messageRepository, ui, disposables);
+        typing = new ChatTypingController(conversationId, messageRepository, session,
+                ephemeralRouter, ui, disposables);
+        composer = new ChatComposerController(conversationId, messageRepository, savedStateHandle,
+                composerDraftRepository, typing, edits::isEditing, ui, disposables);
+        attachments = new ChatAttachmentController(conversationId, messageRepository,
+                attachmentRepository, ui, disposables);
+        actions = new ChatMessageActions(conversationId, messageRepository, attachmentRepository,
+                actionEvents, ui, disposables);
         translations = new ChatTranslations(conversationId, translationRepository,
-                settingsRepository, () -> currentUiState().getMessages());
+                settingsRepository, () -> ui.current().getMessages());
         searchController = new ChatSearchController(conversationId, messageRepository);
-        disposables.add(initialHistoryDisposable);
-        disposables.add(draftPersistDisposable);
         observeRepositoryState();
-        initializeConversation();
-        String clipId = ShortVideoLinks.postId(savedStateHandle.get(ShortVideoLinks.ARG_SHARE_LINK));
-        String clipUrl = ShortVideoLinks.shareUrl(clipId);
-        String sharedText = clipUrl != null ? clipUrl : savedStateHandle.get("shareText");
-        restoreComposerDraftIfNeeded(input, sharedText);
+        history.initializeConversation();
+        composer.restore(input);
     }
 
     /** True when the initial-history error screen may offer retry. */
@@ -324,42 +266,26 @@ public final class ChatViewModel extends ViewModel {
      * cached or a reload is already in flight.
      */
     public void reloadInitialHistory() {
-        UiState state = currentUiState();
-        if (!state.getMessages().isEmpty() || !state.getSending().isEmpty() || initialHistoryReloadInFlight) {
-            return;
-        }
-        beginInitialHistoryReload();
+        history.reloadInitialHistory();
     }
 
     /** Retries only the operation carried by the current chat error. */
     public void retryChatError() {
-        UiState state = currentUiState();
+        UiState state = ui.current();
         ChatError error = state.getChatError();
         if (error == null || !state.canRetryError()) {
             return;
         }
         switch (error.getOperation()) {
             case INITIAL_HISTORY -> {
-                if (!currentUiState().isLoading()) {
-                    beginInitialHistoryReload();
+                if (!ui.current().isLoading()) {
+                    history.beginInitialHistoryReload();
                 }
             }
-            case OLDER_PAGE -> loadOlder(error.getOldestSequence());
+            case OLDER_PAGE -> history.loadOlder(error.getOldestSequence());
             case SEND -> retryFailed(error.getClientMessageId());
             case OTHER -> { }
         }
-    }
-
-    private void beginInitialHistoryReload() {
-        if (initialHistoryReloadInFlight) {
-            return;
-        }
-        initialHistoryReloadInFlight = true;
-        updateUiState(current -> current.withoutErrorIf(ErrorOperation.INITIAL_HISTORY, null, null)
-                .withLoading(true));
-        initialHistoryDisposable.set(refreshInitialHistoryPage()
-                .doFinally(() -> initialHistoryReloadInFlight = false)
-                .subscribe(this::applyInitialHistoryPage, this::applyInitialHistoryFailure));
     }
 
     public ChatViewModel(
@@ -399,7 +325,7 @@ public final class ChatViewModel extends ViewModel {
     }
 
     public LiveData<UiState> getUiState() {
-        return mutableUiState;
+        return ui.state();
     }
 
     public LiveData<RecallWindowConfig> getRecallWindowConfig() {
@@ -432,12 +358,12 @@ public final class ChatViewModel extends ViewModel {
         disposables.add(operation
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> { }, error -> surfaceStreamFailure(error)));
+                .subscribe(() -> { }, error -> ui.surfaceStreamFailure(error)));
     }
 
     /** Re-probes the directed block edge for the current direct peer. */
     public void refreshPeerBlocked() {
-        UiState state = currentUiState();
+        UiState state = ui.current();
         String otherUserId = state == null ? null : state.getOtherUserId();
         if (safetyRepository == null || state == null || state.isGroup()
                 || otherUserId == null || otherUserId.isBlank()) {
@@ -452,7 +378,7 @@ public final class ChatViewModel extends ViewModel {
 
     /** Removes the caller's block edge on the direct peer, then re-probes. */
     public void unblockPeer() {
-        UiState state = currentUiState();
+        UiState state = ui.current();
         String otherUserId = state == null ? null : state.getOtherUserId();
         if (safetyRepository == null || otherUserId == null || otherUserId.isBlank()) {
             return;
@@ -460,12 +386,12 @@ public final class ChatViewModel extends ViewModel {
         disposables.add(safetyRepository.unblockUser(otherUserId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(this::refreshPeerBlocked, error -> surfaceStreamFailure(error)));
+                .subscribe(this::refreshPeerBlocked, error -> ui.surfaceStreamFailure(error)));
     }
 
     /** Blocks the direct peer; the callback runs only after the server confirms. */
     public void blockPeer(@Nullable Runnable onBlocked) {
-        UiState state = currentUiState();
+        UiState state = ui.current();
         String otherUserId = state == null ? null : state.getOtherUserId();
         if (safetyRepository == null || otherUserId == null || otherUserId.isBlank()) {
             return;
@@ -478,7 +404,7 @@ public final class ChatViewModel extends ViewModel {
                     if (onBlocked != null) {
                         onBlocked.run();
                     }
-                }, error -> surfaceStreamFailure(error)));
+                }, error -> ui.surfaceStreamFailure(error)));
     }
 
     /** Live per-conversation AI opt-out state used by the settings dialog. */
@@ -514,17 +440,12 @@ public final class ChatViewModel extends ViewModel {
         return searchController.state();
     }
 
-    public LiveData<List<GroupMember>> getGroupMembers() { return mutableGroupMembers; }
+    public LiveData<List<GroupMember>> getGroupMembers() {
+        return typing.members();
+    }
 
     public MentionDraft getMentionDraft() {
-        UiState state = currentUiState();
-        String content = state.getInput();
-        String json = savedStateHandle.get(KEY_MENTIONS);
-        int allOffset = savedStateHandle.get(KEY_MENTION_ALL_OFFSET) == null
-                ? -1 : savedStateHandle.get(KEY_MENTION_ALL_OFFSET);
-        int allLength = savedStateHandle.get(KEY_MENTION_ALL_LENGTH) == null
-                ? 0 : savedStateHandle.get(KEY_MENTION_ALL_LENGTH);
-        return MentionDraft.restore(content, MessageMentionCodec.decode(json), allOffset, allLength);
+        return composer.getMentionDraft();
     }
 
     public void loadGroupMembers() {
@@ -534,15 +455,9 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(result -> {
                     if (result instanceof Result.Success<?> success
                             && success.getValue() instanceof GroupDetail detail) {
-                        groupTypingIds = detail.getMembers().stream()
-                                .map(GroupMember::getUserId)
-                                .collect(java.util.stream.Collectors.toSet());
-                        mutableGroupMembers.setValue(detail.getMembers());
-                        if (ephemeralRouter != null && currentUiState().isGroup()) {
-                            ephemeralRouter.setTypingScope(conversationId, groupTypingIds);
-                        }
+                        typing.setMembers(detail.getMembers());
                     }
-                }, this::surfaceStreamFailure));
+                }, ui::surfaceStreamFailure));
     }
 
     public ChatSingleLiveEvent<ChatActionEvent> getActionEvents() {
@@ -550,18 +465,18 @@ public final class ChatViewModel extends ViewModel {
     }
 
     public ChatSingleLiveEvent<String> getJumpTargets() {
-        return jumpTargets;
+        return jumps.getJumpTargets();
     }
 
     record CitationJumpResult(@NonNull String messageId, @Nullable Long seq, @NonNull MessageJump result) {}
 
     ChatSingleLiveEvent<CitationJumpResult> getCitationJumps() {
-        return citationJumps;
+        return jumps.getCitationJumps();
     }
 
     /** True while a jump target outside the loaded window is still being paged in. */
     public LiveData<Boolean> getJumpInFlight() {
-        return jumpInFlight;
+        return jumps.getJumpInFlight();
     }
 
     private void observeRepositoryState() {
@@ -569,16 +484,16 @@ public final class ChatViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(messages -> {
-                    translations.reconcileTranslations(currentUiState().getMessages(), messages);
+                    translations.reconcileTranslations(ui.current().getMessages(), messages);
                     applyMessages(messages);
-                    markNewestIncomingRead(messages);
+                    history.markNewestIncomingRead(messages);
                     translations.maybeAutoTranslate(messages);
-                }, this::surfaceStreamFailure));
+                }, ui::surfaceStreamFailure));
         disposables.add(conversationRepository.conversationFlow(conversationId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(summary -> summary.ifPresent(this::applyConversation),
-                        this::surfaceStreamFailure));
+                        ui::surfaceStreamFailure));
         disposables.add(session.getIsOpen()
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
@@ -586,23 +501,15 @@ public final class ChatViewModel extends ViewModel {
                     webSocketOpen = Boolean.TRUE.equals(connected);
                     updateConnectivityState();
                 },
-                        this::surfaceStreamFailure));
+                        ui::surfaceStreamFailure));
         Flowable<Boolean> wakeState = session.getIsServerStarting();
         if (wakeState != null) {
             disposables.add(wakeState
                     .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(serverStarting::setValue, this::surfaceStreamFailure));
+                    .subscribe(serverStarting::setValue, ui::surfaceStreamFailure));
         }
-        Flowable<MessageRepository.UploadProgress> uploadProgress = messageRepository.uploadProgressFlow();
-        if (uploadProgress != null) {
-            disposables.add(uploadProgress
-                    .subscribeOn(Schedulers.io())
-                    .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(p -> updatePending(rows -> mapPending(rows, p.clientMessageId(),
-                                    row -> row.withProgress(p.progress()))),
-                            ignored -> { }));
-        }
+        attachments.observeProgress();
         disposables.add(messageRepository.getRestReachability()
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
@@ -610,27 +517,27 @@ public final class ChatViewModel extends ViewModel {
                     restReachable = Boolean.TRUE.equals(reachable);
                     updateConnectivityState();
                 },
-                        this::surfaceStreamFailure));
+                        ui::surfaceStreamFailure));
         if (settingsRepository != null) {
             disposables.add(settingsRepository.getShowSeen()
                     .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(show -> updateUiState(state -> state.withShowSeen(Boolean.TRUE.equals(show))),
-                            this::surfaceStreamFailure));
+                    .subscribe(show -> ui.update(state -> state.withShowSeen(Boolean.TRUE.equals(show))),
+                            ui::surfaceStreamFailure));
             io.reactivex.rxjava3.core.Flowable<Long> wpRev = settingsRepository.getLocalWallpaperRevision();
             if (wpRev != null) {
                 disposables.add(wpRev
                         .subscribeOn(Schedulers.io())
                         .observeOn(AndroidSchedulers.mainThread())
-                        .subscribe(rev -> syncWallpaperState(currentUiState()),
-                                this::surfaceStreamFailure));
+                        .subscribe(rev -> syncWallpaperState(ui.current()),
+                                ui::surfaceStreamFailure));
             }
         }
         disposables.add(messageRepository.pinsFlow(conversationId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(pins -> updateUiState(state -> state.withPins(pins)),
-                        this::surfaceStreamFailure));
+                .subscribe(pins -> ui.update(state -> state.withPins(pins)),
+                        ui::surfaceStreamFailure));
         disposables.add(messageRepository.getInteractionEvents()
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
@@ -641,24 +548,16 @@ public final class ChatViewModel extends ViewModel {
                         // all follow the new truth.
                         refreshKeysetNotice();
                     }
-                    updateUiState(state -> state.withError(error));
+                    ui.update(state -> state.withError(error));
                 },
-                        this::surfaceStreamFailure));
+                        ui::surfaceStreamFailure));
         disposables.add(messageRepository.getSendValidationFailures()
                 .filter(failure -> conversationId.equals(failure.conversationId()))
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(failure -> updateUiState(state ->
+                .subscribe(failure -> ui.update(state ->
                                 state.withSendValidationFailure(failure.clientMessageId())),
-                        this::surfaceStreamFailure));
-        disposables.add(messageRepository.getTypingEvents()
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(this::onTypingEvent, this::surfaceStreamFailure));
-        if (ephemeralRouter != null) {
-            disposables.add(ephemeralRouter.selectionChanges()
-                    .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(ignored -> clearTypingIndicator(), this::surfaceStreamFailure));
-        }
+                        ui::surfaceStreamFailure));
+        typing.observe();
         refreshKeysetNotice();
     }
 
@@ -695,7 +594,7 @@ public final class ChatViewModel extends ViewModel {
                                                 .orElse(false)))))
                 .defaultIfEmpty(new KeysetVerdict(KeysetTrust.NONE, false))
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(verdict -> updateUiState(state -> state.withKeysetVerdict(
+                .subscribe(verdict -> ui.update(state -> state.withKeysetVerdict(
                         verdict.trust(), verdict.invalidMarked())),
                         ignored -> { }));
     }
@@ -704,58 +603,19 @@ public final class ChatViewModel extends ViewModel {
     private record KeysetVerdict(KeysetTrust trust, boolean invalidMarked) { }
 
     private void updateConnectivityState() {
-        UiState before = currentUiState();
+        UiState before = ui.current();
         boolean connected = webSocketOpen || restReachable;
-        updateUiState(state -> state.withConnected(connected));
+        ui.update(state -> state.withConnected(connected));
         ChatError error = before.getChatError();
         if (connected && !before.isConnected() && !before.isLoading()
                 && error != null && error.getOperation() == ErrorOperation.INITIAL_HISTORY
                 && error.getError() instanceof ApiError.Network) {
-            beginInitialHistoryReload();
+            history.beginInitialHistoryReload();
         }
-    }
-
-    private void initializeConversation() {
-        if (!conversationId.isBlank()) {
-            long inbox = conversationRepository.peekMyLastReadSeq(conversationId);
-            long memory = messageRepository.peekLocalReadSeq(conversationId);
-            long snapshot = UnreadDividerRule.resolveReadWatermark(inbox, memory, null, false);
-            if (snapshot > 0L) {
-                unreadDividerReadSnapshot = snapshot;
-            }
-        }
-        disposables.add(messageRepository.openConversation(conversationId)
-                .subscribeOn(Schedulers.io())
-                .andThen(refreshInitialHistoryPage())
-                .subscribe(this::applyInitialHistoryPage, this::applyInitialHistoryFailure));
-    }
-
-    private Single<Result<com.nexachat.core.network.dto.MessagePageDto>> refreshInitialHistoryPage() {
-        return messageRepository.refreshHistory(conversationId, null)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread());
-    }
-
-    private void applyInitialHistoryPage(Result<com.nexachat.core.network.dto.MessagePageDto> result) {
-        if (result instanceof Result.Success<?> success
-                && success.getValue() instanceof com.nexachat.core.network.dto.MessagePageDto page) {
-            updateUiState(state -> state.withoutErrorIf(ErrorOperation.INITIAL_HISTORY, null, null)
-                    .withHasMore(page.getHasMore()));
-        } else if (result instanceof Result.Failure<?> failure) {
-            updateUiState(state -> state.withHistoryError(
-                    failure.getError(), ErrorOperation.INITIAL_HISTORY, null));
-        }
-        updateUiState(state -> state.withLoading(false));
-    }
-
-    private void applyInitialHistoryFailure(Throwable error) {
-        updateUiState(state -> state.withHistoryError(
-                toApiError(error), ErrorOperation.INITIAL_HISTORY, null));
-        updateUiState(state -> state.withLoading(false));
     }
 
     private void applyMessages(List<ChatMessage> messages) {
-        updateUiState(state -> state.withMessages(messages));
+        ui.update(state -> state.withMessages(messages));
     }
 
     private void applyConversation(ConversationSummary conversation) {
@@ -766,19 +626,9 @@ public final class ChatViewModel extends ViewModel {
         if (current != null && !current.isBusy()) {
             aiOptOutState.setValue(current.withOptOut(conversation.isAiOptOut()));
         }
-        if (ephemeralRouter != null) {
-            if (conversation.isGroup()) {
-                // Inbox metadata refreshes do not include the member roster.
-                ephemeralRouter.setTypingScope(conversationId, groupTypingIds);
-            } else if (conversation.getOtherUserId() != null) {
-                ephemeralRouter.setTypingScope(conversationId,
-                        java.util.Set.of(conversation.getOtherUserId()));
-            } else {
-                ephemeralRouter.setTypingScope(conversationId, java.util.Set.of());
-            }
-        }
-        updateUiState(state -> state.withConversation(conversation));
-        syncWallpaperState(currentUiState());
+        typing.syncScope(conversation);
+        ui.update(state -> state.withConversation(conversation));
+        syncWallpaperState(ui.current());
     }
 
     /** Reads the caller's own AI opt-out state; called when the settings dialog opens. */
@@ -801,7 +651,7 @@ public final class ChatViewModel extends ViewModel {
                         },
                         error -> aiOptOutState.setValue(currentAiOptOutState()
                                 .withLoading(false)
-                                .withError(toApiError(error)))));
+                                .withError(ChatUiStore.toApiError(error)))));
     }
 
     /**
@@ -831,7 +681,7 @@ public final class ChatViewModel extends ViewModel {
                         error -> aiOptOutState.setValue(currentAiOptOutState()
                                 .withSaving(false)
                                 .withOptOut(before.getOptOut())
-                                .withError(toApiError(error)))));
+                                .withError(ChatUiStore.toApiError(error)))));
     }
 
     // ------------------------------------------------------------------
@@ -916,14 +766,14 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(
                         result -> {
                             if (result instanceof Result.Failure<?> failure) {
-                                updateUiState(state -> state.withError(failure.getError()));
+                                ui.update(state -> state.withError(failure.getError()));
                             }
                         },
-                        error -> updateUiState(state -> state.withError(toApiError(error)))));
+                        error -> ui.update(state -> state.withError(ChatUiStore.toApiError(error)))));
     }
 
     void updateGroupAvatar(@NonNull Uri uri) {
-        UiState state = currentUiState();
+        UiState state = ui.current();
         if (!state.isGroup() || !state.getCanPin()) return;
         runPreference(conversationRepository.setGroupAvatar(conversationId, uri),
                 ChatActionEvent.PreferenceChanged.Kind.AVATAR_UPDATED, null);
@@ -953,10 +803,10 @@ public final class ChatViewModel extends ViewModel {
                                 actionEvents.emit(
                                         new ChatActionEvent.PreferenceChanged(successKind, undo));
                             } else if (result instanceof Result.Failure<?> failure) {
-                                updateUiState(state -> state.withError(failure.getError()));
+                                ui.update(state -> state.withError(failure.getError()));
                             }
                         },
-                        error -> updateUiState(state -> state.withError(toApiError(error)))));
+                        error -> ui.update(state -> state.withError(ChatUiStore.toApiError(error)))));
     }
 
     private AiOptOutState currentAiOptOutState() {
@@ -966,210 +816,39 @@ public final class ChatViewModel extends ViewModel {
 
     /** Read watermark retained for the unread divider before this screen marks messages read. */
     public long peekLocalReadSeq() {
-        return conversationId.isBlank() ? 0L : messageRepository.peekLocalReadSeq(conversationId);
+        return history.peekLocalReadSeq();
     }
 
     @Nullable
     public Long getUnreadDividerReadSnapshot() {
-        return unreadDividerReadSnapshot;
+        return history.getUnreadDividerReadSnapshot();
     }
 
     public long peekMyLastReadSeq() {
-        return conversationId.isBlank()
-                ? 0L
-                : conversationRepository.peekMyLastReadSeq(conversationId);
-    }
-
-    private void markNewestIncomingRead(List<ChatMessage> messages) {
-        long newestIncoming = -1L;
-        for (ChatMessage message : messages) {
-            Long sequence = message.getSeq();
-            if (!message.getMine() && sequence != null && sequence > newestIncoming) {
-                newestIncoming = sequence;
-            }
-        }
-        if (newestIncoming <= lastReadSeq) {
-            return;
-        }
-        lastReadSeq = newestIncoming;
-        disposables.add(messageRepository.sendRead(conversationId, newestIncoming)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> { }, this::surfaceStreamFailure));
+        return history.peekMyLastReadSeq();
     }
 
     /** Resolve display names from the roster, falling back to named STOMP events. */
     List<String> typingNames() {
-        List<String> names = new ArrayList<>();
-        List<GroupMember> members = mutableGroupMembers.getValue();
-        activeTypingUsers.forEach((id, fallback) -> {
-            String name = fallback;
-            if (members != null) {
-                for (GroupMember member : members) {
-                    if (id.equals(member.getUserId()) && !member.getDisplayName().isBlank()) {
-                        name = member.getDisplayName();
-                        break;
-                    }
-                }
-            }
-            if (name != null && !name.isBlank()) names.add(name.trim());
-        });
-        return names;
-    }
-
-    private void onTypingEvent(TypingEvent event) {
-        if (!conversationId.equals(event.getConversationId())) {
-            return;
-        }
-        String typingUser = event.getUserId() == null ? "\u0000" : event.getUserId();
-        long eventVersion = ++typingEventVersion;
-        latestTypingVersions.put(typingUser, eventVersion);
-        if (!event.isActive()) {
-            clearTypingUser(typingUser);
-            return;
-        }
-        Long expiresAt = event.getExpiresAtEpochMs();
-        long ttlMs = expiresAt == null
-                ? PEER_TYPING_TTL_MS
-                : Math.min(PEER_TYPING_TTL_MS, Math.max(0L, expiresAt - System.currentTimeMillis()));
-        if (ttlMs <= 0L) {
-            clearTypingUser(typingUser);
-            return;
-        }
-        long lifecycleVersion = typingLifecycleVersion;
-        disposables.add(messageRepository.isMine(event.getUserId())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(isMine -> {
-                    if (isMine || lifecycleVersion != typingLifecycleVersion
-                            || !Objects.equals(latestTypingVersions.get(typingUser), eventVersion)) {
-                        return;
-                    }
-                    activeTypingUsers.put(typingUser, event.getDisplayName());
-                    updateUiState(state -> state.withPeerTyping(true));
-                    Disposable oldTimer = typingTtlDisposables.remove(typingUser);
-                    if (oldTimer != null) oldTimer.dispose();
-                    Disposable timer = Flowable.timer(
-                                    ttlMs, TimeUnit.MILLISECONDS, Schedulers.computation())
-                            .observeOn(AndroidSchedulers.mainThread())
-                            .subscribe(ignored -> expireTypingUser(
-                                            typingUser, eventVersion, lifecycleVersion),
-                                    this::surfaceStreamFailure);
-                    typingTtlDisposables.put(typingUser, timer);
-                    disposables.add(timer);
-                }, this::surfaceStreamFailure));
+        return typing.typingNames();
     }
 
     // ---- user actions ----
 
     public void onInputChange(String value) {
-        updateUiState(state -> state.withInput(value));
-        // The SavedStateHandle is owned by the constructor but intentionally
-        // does not leak into the ViewModel's public API.
-        savedState().set(KEY_INPUT, value);
-        if (value.isBlank()) clearOwnTypingSignal();
-        long now = System.currentTimeMillis();
-        if (!value.isBlank() && now - lastTypingSentMs >= TYPING_SEND_INTERVAL_MS) {
-            lastTypingSentMs = now;
-            if (ephemeralRouter != null) ephemeralRouter.sendTyping(conversationId);
-            else session.sendTyping(conversationId);
-        }
-    }
-
-    private void clearOwnTypingSignal() {
-        if (ephemeralRouter != null) ephemeralRouter.clearTyping(conversationId);
-    }
-
-    private void clearTypingIndicator() {
-        typingLifecycleVersion++;
-        for (Disposable timer : typingTtlDisposables.values()) timer.dispose();
-        typingTtlDisposables.clear();
-        activeTypingUsers.clear();
-        latestTypingVersions.clear();
-        updateUiState(state -> state.withPeerTyping(false));
-    }
-
-    private void clearTypingUser(String userId) {
-        Disposable timer = typingTtlDisposables.remove(userId);
-        if (timer != null) timer.dispose();
-        activeTypingUsers.remove(userId);
-        updateUiState(state -> state.withPeerTyping(!activeTypingUsers.isEmpty()));
-    }
-
-    private void expireTypingUser(String userId, long eventVersion, long lifecycleVersion) {
-        if (lifecycleVersion != typingLifecycleVersion
-                || !Objects.equals(latestTypingVersions.get(userId), eventVersion)) return;
-        typingTtlDisposables.remove(userId);
-        activeTypingUsers.remove(userId);
-        updateUiState(state -> state.withPeerTyping(!activeTypingUsers.isEmpty()));
+        composer.onInputChange(value);
     }
 
     public void onComposerDraftChange(MentionDraft draft) {
-        MentionDraft safe = draft == null ? MentionDraft.empty("") : draft;
-        savedStateHandle.set(KEY_MENTIONS, MessageMentionCodec.encode(safe.getMentions()));
-        savedStateHandle.set(KEY_MENTION_ALL_OFFSET, safe.getMentionAllOffset());
-        savedStateHandle.set(KEY_MENTION_ALL_LENGTH, safe.getMentionAllLength());
-        onInputChange(safe.getContent());
-        persistComposerDraftDebounced(safe);
+        composer.onComposerDraftChange(draft);
     }
 
-    private void restoreComposerDraftIfNeeded(@Nullable String savedInput, @Nullable String clipLink) {
-        if (composerDraftRepository == null || conversationId.isBlank()) {
-            stageSharedClip(clipLink, false);
-            return;
-        }
-        if (savedInput != null && !savedInput.isEmpty()) {
-            stageSharedClip(clipLink, false);
-            return;
-        }
-        disposables.add(composerDraftRepository.load(conversationId)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(draft -> {
-                    if (getMentionDraft().getContent().isEmpty()) {
-                        composerDraftMayBePersisted = true;
-                        restoringComposerDraft = true;
-                        onComposerDraftChange(draft);
-                        restoringComposerDraft = false;
-                    }
-                    stageSharedClip(clipLink, true);
-                }, ignored -> stageSharedClip(clipLink, false), () -> stageSharedClip(clipLink, true)));
+    LiveData<String> getClipLinkToCopy() {
+        return composer.getClipLinkToCopy();
     }
 
-    private void stageSharedClip(@Nullable String clipLink, boolean draftReadable) {
-        if (clipLink == null) return;
-        savedStateHandle.set(ShortVideoLinks.ARG_SHARE_LINK, null);
-        if (draftReadable && !isEditing() && getMentionDraft().getContent().isEmpty()) {
-            onComposerDraftChange(MentionDraft.empty(clipLink));
-        } else {
-            clipLinkToCopy.setValue(clipLink);
-        }
-    }
-
-    LiveData<String> getClipLinkToCopy() { return clipLinkToCopy; }
-
-    void onClipCopyPromptShown() { clipLinkToCopy.setValue(null); }
-
-    private void persistComposerDraftDebounced(@NonNull MentionDraft draft) {
-        if (composerDraftRepository == null || conversationId.isBlank() || restoringComposerDraft) {
-            return;
-        }
-        if (!draft.getContent().isEmpty()) {
-            composerDraftMayBePersisted = true;
-        }
-        draftPersistDisposable.set(
-                Completable.timer(400, TimeUnit.MILLISECONDS, Schedulers.io())
-                        .subscribe(() -> draftWrites.onNext(
-                                composerDraftRepository.save(conversationId, draft)),
-                                ignored -> {}));
-    }
-
-    private void clearPersistedComposerDraft() {
-        if (composerDraftRepository == null || conversationId.isBlank()) {
-            return;
-        }
-        draftPersistDisposable.set(Disposable.empty());
-        draftWrites.onNext(composerDraftRepository.clear(conversationId));
+    void onClipCopyPromptShown() {
+        composer.onClipCopyPromptShown();
     }
 
     /**
@@ -1179,83 +858,12 @@ public final class ChatViewModel extends ViewModel {
      * skipped entirely when nothing was ever drafted or restored.
      */
     public void flushComposerDraft() {
-        if (composerDraftRepository == null || conversationId.isBlank()) {
-            return;
-        }
-        MentionDraft draft = getMentionDraft();
-        if (draft.getContent().isEmpty() && !composerDraftMayBePersisted) {
-            return;
-        }
-        draftPersistDisposable.set(Disposable.empty());
-        draftWrites.onNext(composerDraftRepository.save(conversationId, draft));
-    }
-
-    private SavedStateHandle savedState() {
-        return savedStateHandle;
+        composer.flushComposerDraft();
     }
 
     /** Optimistic send — the outbox row renders SENDING immediately. */
     public void send() {
-        UiState state = currentUiState();
-        KeysetPause pause = state.getKeysetPause();
-        if (pause != KeysetPause.NONE) {
-            // The durable verdict refuses this send before the outbox row is
-            // even written; keep the draft in the box and re-announce the
-            // reason instead of minting another FAILED row.
-            updateUiState(current -> current.withError(new ApiError.Unknown(
-                    switch (pause) {
-                        case CHANGED -> MessageRepository.ERROR_E2EE_KEYSET_CHANGED;
-                        case INVALID -> MessageRepository.ERROR_E2EE_KEYSET_INVALID;
-                        default -> MessageRepository.ERROR_E2EE_DOWNGRADE_BLOCKED;
-                    })));
-            return;
-        }
-        MentionDraft original = getMentionDraft();
-        MentionDraft draft = original.trimmed();
-        String text = draft.getContent();
-        if (text.isEmpty()) {
-            clearOwnTypingSignal();
-            return;
-        }
-        clearOwnTypingSignal();
-        ReplyTarget replyTarget = state.getReplyTarget();
-        String replyToId = replyTarget == null ? null : replyTarget.getMessageId();
-        // Keep a durable copy of the text until the outbox row exists: a kill
-        // between clearing the box and the insert used to drop the message
-        // with no draft and no outbox row.
-        flushComposerDraft();
-        savedState().set(KEY_INPUT, "");
-        clearMentionDraft();
-        updateUiState(current -> current.withInput("").withReplyTarget(null));
-        io.reactivex.rxjava3.core.Completable send = draft.getMentions().isEmpty() && !draft.isMentionAll()
-                ? messageRepository.send(conversationId, text, replyToId, MessageDto.TYPE_TEXT, List.of())
-                : messageRepository.send(conversationId, text, replyToId, MessageDto.TYPE_TEXT,
-                        List.of(), draft.getMentions(), draft.isMentionAll());
-        disposables.add(send
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> {
-                    clearUiError(ErrorOperation.SEND, null, null);
-                    clearPersistedComposerDraft();
-                },
-                        error -> {
-                            boolean queued = error instanceof MessageRepository.QueuedForDeliveryException;
-                            Throwable surface = queued ? error.getCause() : error;
-                            // Only an unqueued refusal belongs back in the box, and
-                            // never over text the user typed after pressing send.
-                            if (!queued && currentUiState().getInput().isEmpty()) {
-                                restoreComposerDraft(original, replyTarget);
-                            }
-                            updateUiState(current -> current.withSendError(toApiError(surface), null));
-                        }));
-    }
-
-    private void restoreComposerDraft(@NonNull MentionDraft draft, @Nullable ReplyTarget replyTarget) {
-        savedState().set(KEY_INPUT, draft.getContent());
-        savedStateHandle.set(KEY_MENTIONS, MessageMentionCodec.encode(draft.getMentions()));
-        savedStateHandle.set(KEY_MENTION_ALL_OFFSET, draft.getMentionAllOffset());
-        savedStateHandle.set(KEY_MENTION_ALL_LENGTH, draft.getMentionAllLength());
-        updateUiState(current -> current.withInput(draft.getContent()).withReplyTarget(replyTarget));
-        persistComposerDraftDebounced(draft);
+        composer.send();
     }
 
     /**
@@ -1264,11 +872,7 @@ public final class ChatViewModel extends ViewModel {
      * post-send clearing exactly.
      */
     public void clearComposerDraft() {
-        clearOwnTypingSignal();
-        savedState().set(KEY_INPUT, "");
-        clearMentionDraft();
-        clearPersistedComposerDraft();
-        updateUiState(current -> current.withInput("").withReplyTarget(null));
+        composer.clearComposerDraft();
     }
 
     /**
@@ -1277,46 +881,12 @@ public final class ChatViewModel extends ViewModel {
      * The composer draft is untouched; the pending reply target is consumed.
      */
     public void sendSharedContent(@NonNull SharedContent.Shared shared) {
-        UiState state = currentUiState();
-        KeysetPause pause = state.getKeysetPause();
-        if (pause != KeysetPause.NONE) {
-            updateUiState(current -> current.withError(new ApiError.Unknown(
-                    switch (pause) {
-                        case CHANGED -> MessageRepository.ERROR_E2EE_KEYSET_CHANGED;
-                        case INVALID -> MessageRepository.ERROR_E2EE_KEYSET_INVALID;
-                        default -> MessageRepository.ERROR_E2EE_DOWNGRADE_BLOCKED;
-                    })));
-            return;
-        }
-        ReplyTarget replyTarget = state.getReplyTarget();
-        String replyToId = replyTarget == null ? null : replyTarget.getMessageId();
-        updateUiState(current -> current.withReplyTarget(null));
-        io.reactivex.rxjava3.core.Completable send = messageRepository.send(
-                conversationId,
-                SharedContent.encode(shared),
-                replyToId,
-                MessageDto.TYPE_TEXT,
-                List.of());
-        disposables.add(send
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> clearUiError(ErrorOperation.SEND, null, null),
-                        error -> updateUiState(current -> current.withSendError(toApiError(error), null))));
+        composer.sendSharedContent(shared);
     }
 
     /** Tap a FAILED bubble to requeue it in the outbox. */
     public void retryFailed(String clientMessageId) {
-        if (currentUiState().getKeysetPause() != KeysetPause.NONE) {
-            // Bubble-level retry affordances already hide while paused; this
-            // guards the chat-error retry path reaching the same refusal.
-            return;
-        }
-        clearUiError(ErrorOperation.SEND, null, clientMessageId);
-        disposables.add(messageRepository.retry(clientMessageId)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> {},
-                        error -> updateUiState(state -> state.withSendError(
-                                toApiError(error), clientMessageId))));
+        composer.retryFailed(clientMessageId);
     }
 
     /** Loads a bounded history window before emitting the one-shot scroll target. */
@@ -1332,159 +902,62 @@ public final class ChatViewModel extends ViewModel {
      * {@link #getJumpInFlight()} reports them while they load.
      */
     public void jumpToMessage(String messageId, @Nullable Long targetSeq) {
-        loadMessageJump(messageId, targetSeq, jump -> {
-            if (jump == MessageJump.Found.INSTANCE) {
-                jumpTargets.emit(messageId);
-            } else if (jump == MessageJump.NotFound.INSTANCE) {
-                updateUiState(state -> state.withError(new ApiError.Unknown(ERROR_MESSAGE_GONE)));
-            } else if (jump instanceof MessageJump.Failed failed) {
-                updateUiState(state -> state.withError(failed.getError()));
-            }
-        }, this::surfaceStreamFailure);
+        jumps.jumpToMessage(messageId, targetSeq);
     }
 
     /** Reports Ask source outcomes separately from timeline errors. */
     void jumpToCitation(@NonNull String messageId, @Nullable Long targetSeq) {
-        Consumer<MessageJump> report = result ->
-                citationJumps.emit(new CitationJumpResult(messageId, targetSeq, result));
-        loadMessageJump(messageId, targetSeq, report,
-                failure -> report.accept(new MessageJump.Failed(toApiError(failure))));
-    }
-
-    private void loadMessageJump(String messageId, @Nullable Long targetSeq,
-            Consumer<MessageJump> onResult, Consumer<Throwable> onFailure) {
-        long request = ++messageJumpRequest;
-        Single<MessageJump> loader = targetSeq != null && targetSeq > 0L
-                ? messageRepository.loadUntilLoaded(
-                        conversationId, messageId, targetSeq, MessageRepository.MAX_JUMP_PAGES)
-                : messageRepository.loadUntilLoaded(
-                        conversationId, messageId, MessageRepository.MAX_JUMP_PAGES);
-        boolean pagesExpected = !isMessageInWindow(messageId);
-        if (pagesExpected) {
-            jumpInFlightCount.incrementAndGet();
-            jumpInFlight.setValue(true);
-        }
-        disposables.add(loader
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .doFinally(() -> {
-                    if (pagesExpected && jumpInFlightCount.decrementAndGet() <= 0) {
-                        jumpInFlight.setValue(false);
-                    }
-                })
-                .subscribe(
-                        result -> {
-                            if (request == messageJumpRequest) onResult.accept(result);
-                        },
-                        failure -> {
-                            if (request == messageJumpRequest) onFailure.accept(failure);
-                        }));
-    }
-
-    private boolean isMessageInWindow(String messageId) {
-        if (messageId == null) {
-            return true;
-        }
-        for (ChatMessage message : currentUiState().getMessages()) {
-            if (messageId.equals(message.getId())) {
-                return true;
-            }
-        }
-        return false;
+        jumps.jumpToCitation(messageId, targetSeq);
     }
 
     /** Server edit affordance: own, delivered, live TEXT messages only. Encrypted
      *  messages cannot be re-keyed per recipient, so the server rejects edits. */
     public boolean canEdit(ChatMessage message) {
-        return message.getMine()
-                && ChatBubbleRules.isMessageReplyable(message.getStatus())
-                && !message.isDeleted()
-                && !message.isEncrypted()
-                && MessageDto.TYPE_TEXT.equals(message.getType());
+        return edits.canEdit(message);
     }
 
     /** Delete is author-only but includes attachment messages. */
     public boolean canDelete(ChatMessage message) {
-        return message.getMine()
-                && ChatBubbleRules.isMessageReplyable(message.getStatus())
-                && !message.isDeleted();
+        return actions.canDelete(message);
     }
 
     public void editMessage(String messageId, String newContent) {
-        String trimmed = newContent.trim();
-        if (trimmed.isEmpty()) {
-            return;
-        }
-        disposables.add(messageRepository.editMessage(conversationId, messageId, trimmed)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(result -> {
-                    if (result instanceof Result.Success<?>) {
-                        actionEvents.emit(new ChatActionEvent.MessageEdited(messageId));
-                    } else if (result instanceof Result.Failure<?> failure) {
-                        updateUiState(state -> state.withError(failure.getError()));
-                    }
-                }, this::surfaceStreamFailure));
+        edits.editMessage(messageId, newContent);
     }
 
     public void editMessage(String messageId, MentionDraft draft) {
-        MentionDraft trimmed = draft == null ? MentionDraft.empty("") : draft.trimmed();
-        if (trimmed.getContent().isEmpty()) return;
-        disposables.add(messageRepository.editMessage(conversationId, messageId,
-                        trimmed.getContent(), trimmed.getMentions(), trimmed.isMentionAll())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(result -> {
-                    if (result instanceof Result.Success<?>) {
-                        actionEvents.emit(new ChatActionEvent.MessageEdited(messageId));
-                    } else if (result instanceof Result.Failure<?> failure) {
-                        updateUiState(state -> state.withError(failure.getError()));
-                    }
-                }, this::surfaceStreamFailure));
+        edits.editMessage(messageId, draft);
     }
 
     public LiveData<ChatEditSession> getEditSession() {
-        return editSession;
+        return edits.getEditSession();
     }
 
     @Nullable
     public ChatEditSession currentEditSession() {
-        return editSession.getValue();
+        return edits.currentEditSession();
     }
 
     public boolean isEditing() {
-        return currentEditSession() != null;
+        return edits.isEditing();
     }
 
     public MentionDraft currentEditDraft() {
-        ChatEditSession current = currentEditSession();
-        return current == null ? MentionDraft.empty("") : current.getDraft();
+        return edits.currentEditDraft();
     }
 
     /** Opens an edit without replacing the ordinary composer draft. */
     public void beginEdit(ChatMessage message) {
-        if (message == null || !canEdit(message)) {
-            return;
-        }
-        String content = message.getContent() == null ? "" : message.getContent();
-        publishEditSession(new ChatEditSession(
-                message.getId(),
-                content,
-                MentionDraft.fromMessage(content, message.getMentions(), message.isMentionAll())));
+        edits.beginEdit(message);
     }
 
     public void onEditDraftChange(@Nullable MentionDraft draft) {
-        ChatEditSession current = currentEditSession();
-        if (current == null) {
-            return;
-        }
-        publishEditSession(current.withDraft(draft == null ? MentionDraft.empty("") : draft));
+        edits.onEditDraftChange(draft);
     }
 
     /** Drops the edit and leaves the ordinary composer draft in place. */
     public void cancelEdit() {
-        editSubmitInFlight = false;
-        publishEditSession(null);
+        edits.cancelEdit();
     }
 
     /**
@@ -1492,189 +965,23 @@ public final class ChatViewModel extends ViewModel {
      * failure or a second result does not clear the ordinary composer draft.
      */
     public void submitEdit() {
-        if (editSubmitInFlight) {
-            return;
-        }
-        ChatEditSession current = currentEditSession();
-        if (current == null) {
-            return;
-        }
-        MentionDraft trimmed = current.getDraft().trimmed();
-        if (trimmed.getContent().isEmpty()) {
-            return;
-        }
-        String messageId = current.getMessageId();
-        editSubmitInFlight = true;
-        disposables.add(messageRepository.editMessage(conversationId, messageId,
-                        trimmed.getContent(), trimmed.getMentions(), trimmed.isMentionAll())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(result -> {
-                    editSubmitInFlight = false;
-                    if (result instanceof Result.Success<?>) {
-                        clearEditIfMatches(messageId, trimmed);
-                        actionEvents.emit(new ChatActionEvent.MessageEdited(messageId));
-                    } else if (result instanceof Result.Failure<?> failure) {
-                        updateUiState(state -> state.withError(failure.getError()));
-                    }
-                }, error -> {
-                    editSubmitInFlight = false;
-                    surfaceStreamFailure(error);
-                }));
-    }
-
-    private void clearEditIfMatches(String messageId, MentionDraft submitted) {
-        ChatEditSession current = currentEditSession();
-        if (current != null && messageId.equals(current.getMessageId())
-                && submitted.getContent().equals(current.getDraft().trimmed().getContent())
-                && submitted.getMentions().equals(current.getDraft().getMentions())
-                && submitted.isMentionAll() == current.getDraft().isMentionAll()) {
-            publishEditSession(null);
-        }
-    }
-
-    private void publishEditSession(@Nullable ChatEditSession session) {
-        if (session == null) {
-            savedStateHandle.set(ChatEditSession.KEY_MESSAGE_ID, null);
-            savedStateHandle.set(ChatEditSession.KEY_ORIGINAL, null);
-            savedStateHandle.set(ChatEditSession.KEY_DRAFT, null);
-            savedStateHandle.set(ChatEditSession.KEY_MENTIONS, null);
-            savedStateHandle.set(ChatEditSession.KEY_MENTION_ALL_OFFSET, null);
-            savedStateHandle.set(ChatEditSession.KEY_MENTION_ALL_LENGTH, null);
-        } else {
-            MentionDraft draft = session.getDraft();
-            savedStateHandle.set(ChatEditSession.KEY_MESSAGE_ID, session.getMessageId());
-            savedStateHandle.set(ChatEditSession.KEY_ORIGINAL, session.getOriginalContent());
-            savedStateHandle.set(ChatEditSession.KEY_DRAFT, draft.getContent());
-            savedStateHandle.set(ChatEditSession.KEY_MENTIONS,
-                    MessageMentionCodec.encode(draft.getMentions()));
-            savedStateHandle.set(ChatEditSession.KEY_MENTION_ALL_OFFSET, draft.getMentionAllOffset());
-            savedStateHandle.set(ChatEditSession.KEY_MENTION_ALL_LENGTH, draft.getMentionAllLength());
-        }
-        editSession.setValue(session);
-    }
-
-    @Nullable
-    private ChatEditSession restoreEditSession() {
-        String messageId = savedStateHandle.get(ChatEditSession.KEY_MESSAGE_ID);
-        if (messageId == null || messageId.isBlank()) {
-            return null;
-        }
-        String original = savedStateHandle.get(ChatEditSession.KEY_ORIGINAL);
-        String draft = savedStateHandle.get(ChatEditSession.KEY_DRAFT);
-        String mentions = savedStateHandle.get(ChatEditSession.KEY_MENTIONS);
-        Integer allOffset = savedStateHandle.get(ChatEditSession.KEY_MENTION_ALL_OFFSET);
-        Integer allLength = savedStateHandle.get(ChatEditSession.KEY_MENTION_ALL_LENGTH);
-        return new ChatEditSession(
-                messageId,
-                original == null ? "" : original,
-                MentionDraft.restore(
-                        draft == null ? "" : draft,
-                        MessageMentionCodec.decode(mentions),
-                        allOffset == null ? -1 : allOffset,
-                        allLength == null ? 0 : allLength));
-    }
-
-    private void clearMentionDraft() {
-        savedStateHandle.set(KEY_MENTIONS, "[]");
-        savedStateHandle.set(KEY_MENTION_ALL_OFFSET, -1);
-        savedStateHandle.set(KEY_MENTION_ALL_LENGTH, 0);
+        edits.submitEdit();
     }
 
     public void deleteMessage(String messageId) {
-        disposables.add(messageRepository.deleteMessage(conversationId, messageId)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(result -> {
-                    if (result instanceof Result.Failure<?> failure) {
-                        if (failure.getError() instanceof ApiError.Unknown unknown
-                                && ERROR_RECALL_WINDOW_EXPIRED.equals(unknown.getCode())) {
-                            updateUiState(state -> state.withError(
-                                    new ApiError.Unknown(ERROR_RECALL_WINDOW_EXPIRED)));
-                            disposables.add(messageRepository.refreshHistory(conversationId)
-                                    .subscribeOn(Schedulers.io())
-                                    .observeOn(AndroidSchedulers.mainThread())
-                                    .subscribe(ignored -> {}, this::surfaceStreamFailure));
-                        } else {
-                            updateUiState(state -> state.withError(failure.getError()));
-                        }
-                    }
-                }, this::surfaceStreamFailure));
+        actions.deleteMessage(messageId);
     }
 
     public void deleteMessageForMe(String messageId) {
-        disposables.add(messageRepository.hideMessageForMe(messageId)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> {}, this::surfaceStreamFailure));
+        actions.deleteMessageForMe(messageId);
     }
 
     public void discardRejectedAttachment(ChatMessage message) {
-        if (!ChatBubbleRules.canDiscardRejectedAttachment(message)
-                || !conversationId.equals(message.getConversationId())) return;
-        disposables.add(messageRepository.discardRejectedAttachment(message)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> {}, this::surfaceStreamFailure));
+        actions.discardRejectedAttachment(message);
     }
 
     public void forwardMessage(String messageId, String targetConversationId) {
-        ChatMessage message = null;
-        for (ChatMessage candidate : currentUiState().getMessages()) {
-            if (candidate.getId().equals(messageId)) {
-                message = candidate;
-                break;
-            }
-        }
-        if (message == null || !ChatBubbleRules.isMessageReplyable(message.getStatus())
-                || message.isEncrypted()
-                || !ForwardFilter.canForward(message.getType(), message.isDeleted())) {
-            return;
-        }
-        String content = message.getContent() == null ? "" : message.getContent().trim();
-        if (MessageDto.TYPE_TEXT.equalsIgnoreCase(message.getType())) {
-            if (content.isEmpty()) {
-                return;
-            }
-            disposables.add(messageRepository.send(
-                            targetConversationId, content, null, MessageDto.TYPE_TEXT, List.of())
-                    .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(() -> actionEvents.emit(
-                                    new ChatActionEvent.MessageForwarded(targetConversationId)),
-                            this::surfaceStreamFailure));
-            return;
-        }
-        List<AttachmentDto> sourceAttachments = message.getAttachments();
-        if (sourceAttachments == null || sourceAttachments.isEmpty()) {
-            return;
-        }
-        List<Single<AttachmentDto>> copies = new ArrayList<>();
-        for (AttachmentDto att : sourceAttachments) {
-            if (att.getId() != null && !att.getId().isBlank()) {
-                copies.add(attachmentRepository.copyAttachmentForForward(att.getId())
-                        .flatMap(result -> {
-                            if (result instanceof Result.Success<?> success
-                                    && success.getValue() instanceof AttachmentDto copied) {
-                                return Single.just(copied);
-                            }
-                            return Single.error(new IllegalStateException("Forward attachment copy failed"));
-                        }));
-            }
-        }
-        if (copies.isEmpty()) {
-            return;
-        }
-        String caption = content.isEmpty() ? null : content;
-        String wireType = message.getType();
-        disposables.add(Flowable.fromIterable(copies)
-                .concatMapEager(Single::toFlowable)
-                .toList()
-                .flatMapCompletable(copied -> messageRepository.send(
-                        targetConversationId, caption, null, wireType, copied))
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> actionEvents.emit(
-                                new ChatActionEvent.MessageForwarded(targetConversationId)),
-                        this::surfaceStreamFailure));
+        actions.forwardMessage(messageId, targetConversationId);
     }
 
     // ---- in-conversation search ----
@@ -1699,34 +1006,20 @@ public final class ChatViewModel extends ViewModel {
             return;
         }
         String snippet = message.getContent() == null ? message.getType() : message.getContent();
-        updateUiState(state -> state.withReplyTarget(new ReplyTarget(
+        ui.update(state -> state.withReplyTarget(new ReplyTarget(
                 message.getId(), message.getSenderDisplayName(), snippet)));
     }
 
     public void clearReplyTarget() {
-        updateUiState(state -> state.withReplyTarget(null));
+        ui.update(state -> state.withReplyTarget(null));
     }
 
     public void toggleReaction(ChatMessage message, String emoji) {
-        if (!ChatBubbleRules.isMessageReplyable(message.getStatus()) || message.isDeleted()) {
-            return;
-        }
-        disposables.add(messageRepository.toggleReaction(message.getId(), conversationId, emoji)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> { }, this::surfaceStreamFailure));
+        actions.toggleReaction(message, emoji);
     }
 
     public void togglePin(ChatMessage message) {
-        if (!ChatBubbleRules.isMessageReplyable(message.getStatus()) || message.isDeleted()) {
-            return;
-        }
-        Completable operation = currentUiState().isPinned(message.getId())
-                ? messageRepository.unpinMessage(conversationId, message.getId())
-                : messageRepository.pinMessage(conversationId, message.getId());
-        disposables.add(operation.subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> { }, this::surfaceStreamFailure));
+        actions.togglePin(message);
     }
 
     /** Pins or unpins this conversation for the caller. */
@@ -1737,9 +1030,9 @@ public final class ChatViewModel extends ViewModel {
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> {
                     if (result instanceof Result.Failure<?> failure) {
-                        updateUiState(state -> state.withError(failure.getError()));
+                        ui.update(state -> state.withError(failure.getError()));
                     }
-                }, error -> updateUiState(state -> state.withError(new ApiError.Network(error.getMessage())))));
+                }, error -> ui.update(state -> state.withError(new ApiError.Network(error.getMessage())))));
     }
 
     // ---- attachments ----
@@ -1749,353 +1042,30 @@ public final class ChatViewModel extends ViewModel {
     }
 
     public void sendAttachments(List<Uri> uris, @Nullable Long durationMs) {
-        if (uris == null || uris.isEmpty()) {
-            return;
-        }
-        ReplyTarget batchReply = currentUiState().getReplyTarget();
-        String batchReplyId = batchReply == null ? null : batchReply.getMessageId();
-        if (durationMs != null || uris.size() == 1) {
-            for (int index = 0; index < uris.size(); index++) {
-                Uri uri = uris.get(index);
-                Long attachmentDurationMs = index == 0 ? durationMs : null;
-                startUpload(uri, uri.getLastPathSegment(), attachmentDurationMs, batchReplyId);
-            }
-            return;
-        }
-        List<Uri> snapshot = new ArrayList<>(uris);
-        disposables.add(Flowable.fromIterable(snapshot)
-                .concatMapSingle(uri -> attachmentRepository.describe(uri))
-                .toList()
-                .onErrorReturn(ignored -> java.util.Collections.emptyList())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(described -> {
-                    boolean allImages = described != null && described.size() == snapshot.size();
-                    if (allImages) {
-                        for (LocalAttachment item : described) {
-                            if (!MessageDto.TYPE_IMAGE.equals(item.getType())) {
-                                allImages = false;
-                                break;
-                            }
-                        }
-                    }
-                    if (!allImages) {
-                        for (Uri uri : snapshot) {
-                            startUpload(uri, uri.getLastPathSegment(), null, batchReplyId);
-                        }
-                        return;
-                    }
-                    for (int offset = 0; offset < snapshot.size(); offset += 10) {
-                        int end = Math.min(snapshot.size(), offset + 10);
-                        List<Uri> chunk = snapshot.subList(offset, end);
-                        if (chunk.size() == 1) {
-                            startUpload(chunk.get(0), chunk.get(0).getLastPathSegment(), null, batchReplyId);
-                        } else {
-                            startAlbumUpload(chunk, batchReplyId);
-                        }
-                    }
-                }, ignored -> {
-                    for (Uri uri : snapshot) {
-                        startUpload(uri, uri.getLastPathSegment(), null, batchReplyId);
-                    }
-                }));
-    }
-
-    private void startAlbumUpload(List<Uri> uris, @Nullable String replyToId) {
-        List<Uri> batch = new ArrayList<>(uris);
-        if (batch.isEmpty()) {
-            return;
-        }
-        String localId = "album-" + UUID.randomUUID();
-        albumSelections.put(localId, new AlbumSelection(batch, replyToId));
-        CompositeDisposable uploadTask = new CompositeDisposable();
-        uploadDisposables.put(localId, uploadTask);
-        disposables.add(uploadTask);
-        updatePending(rows -> {
-            List<PendingAttachment> next = new ArrayList<>(rows);
-            next.add(new PendingAttachment(
-                    localId,
-                    batch.get(0),
-                    batch.get(0).getLastPathSegment(),
-                    "image/*",
-                    MessageDto.TYPE_IMAGE,
-                    0f,
-                    PendingAttachment.PendingState.UPLOADING));
-            return next;
-        });
-        final int total = batch.size();
-        uploadTask.add(Flowable.range(0, total)
-                .concatMapSingle(index -> attachmentRepository.upload(batch.get(index))
-                        .doOnNext(event -> {
-                            if (event instanceof AttachmentUploadEvent.Progress progress) {
-                                float fraction = Math.max(0f, Math.min(1f,
-                                        (index + progress.getFraction()) / (float) total));
-                                AndroidSchedulers.mainThread().scheduleDirect(() -> {
-                                    if (!uploadTask.isDisposed()) {
-                                        updatePending(rows -> mapPending(rows, localId,
-                                                row -> row.withProgress(fraction)));
-                                    }
-                                });
-                            }
-                        })
-                        .filter(event -> !(event instanceof AttachmentUploadEvent.Progress))
-                        .firstOrError()
-                        .flatMap(event -> {
-                            if (event instanceof AttachmentUploadEvent.Failed failed) {
-                                return Single.error(new AlbumUploadFailedException(failed.getError()));
-                            }
-                            return Single.just(((AttachmentUploadEvent.Uploaded) event).getAttachment());
-                        }))
-                .toList()
-                .flatMapCompletable(attachments -> messageRepository.send(
-                        conversationId, null, replyToId, MessageDto.TYPE_IMAGE, attachments))
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> {
-                    albumSelections.remove(localId);
-                    updatePending(rows -> filterPending(rows, localId));
-                    uploadDisposables.remove(localId);
-                    consumeReplyTarget(replyToId);
-                }, error -> {
-                    if (error instanceof MessageRepository.QueuedForDeliveryException queued) {
-                        albumSelections.remove(localId);
-                        updatePending(rows -> filterPending(rows, localId));
-                        uploadDisposables.remove(localId);
-                        consumeReplyTarget(replyToId);
-                        updateUiState(current -> current.withSendError(toApiError(queued.getCause()), null));
-                        return;
-                    }
-                    ApiError apiError = error instanceof AlbumUploadFailedException failed
-                            ? failed.apiError
-                            : toApiError(error);
-                    markUploadFailed(localId, apiError);
-                }));
-    }
-
-    private void startUpload(
-            Uri uri,
-            @Nullable String displayName,
-            @Nullable Long durationMs,
-            @Nullable String replyToId) {
-        AttachmentSendTicket ticket = new AttachmentSendTicket();
-        String localId = ticket.id();
-        attachmentSelections.put(localId, new AttachmentSelection(ticket, durationMs, replyToId));
-        CompositeDisposable uploadTask = new CompositeDisposable();
-        uploadDisposables.put(localId, uploadTask);
-        disposables.add(uploadTask);
-        String provisionalMime = com.nexachat.core.network.dto.AttachmentDto
-                .inferMimeFromNameOrUri(displayName, uri.toString());
-        String provisionalType = com.nexachat.core.network.dto.AttachmentDto
-                .messageTypeForMime(provisionalMime);
-        updatePending(rows -> {
-            List<PendingAttachment> next = new ArrayList<>(rows);
-            next.add(new PendingAttachment(
-                    localId,
-                    uri,
-                    displayName,
-                    provisionalMime,
-                    provisionalType,
-                    0f,
-                    PendingAttachment.PendingState.UPLOADING));
-            return next;
-        });
-        uploadTask.add(messageRepository.queueAttachment(conversationId, uri, durationMs, replyToId, ticket)
-                .observeOn(AndroidSchedulers.mainThread())
-                .doFinally(() -> messageRepository.finishAttachmentStaging(ticket))
-                .subscribe(() -> {
-                    attachmentSelections.remove(localId);
-                    updatePending(rows -> filterPending(rows, localId));
-                    uploadDisposables.remove(localId);
-                    consumeReplyTarget(replyToId);
-                },
-                error -> markUploadFailed(localId, error instanceof EncryptedAttachmentStore.OversizeException
-                        ? new ApiError.Unknown(AttachmentRepository.ERROR_TOO_LARGE)
-                        : new ApiError.Network(error.getMessage()))));
-    }
-
-    private void consumeReplyTarget(@Nullable String replyToId) {
-        if (replyToId == null) {
-            return;
-        }
-        updateUiState(state -> {
-            ReplyTarget current = state.getReplyTarget();
-            if (current != null && replyToId.equals(current.getMessageId())) {
-                return state.withReplyTarget(null);
-            }
-            return state;
-        });
-    }
-
-    private void markUploadFailed(String localId, @Nullable ApiError error) {
-        updatePending(rows -> mapPending(rows, localId, row -> row.withError(
-                PendingAttachment.PendingState.FAILED, error)));
-        uploadDisposables.remove(localId);
+        attachments.sendAttachments(uris, durationMs);
     }
 
     public void removePendingAttachment(String localId) {
-        AttachmentSelection selection = attachmentSelections.get(localId);
-        if (selection == null) {
-            dismissPendingAttachment(localId);
-            return;
-        }
-        disposables.add(messageRepository.cancelAttachmentStaging(selection.ticket())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(cancelled -> {
-                    if (cancelled) dismissPendingAttachment(localId);
-                }, this::surfaceStreamFailure));
-    }
-
-    private void dismissPendingAttachment(String localId) {
-        attachmentSelections.remove(localId);
-        albumSelections.remove(localId);
-        CompositeDisposable task = uploadDisposables.remove(localId);
-        if (task != null) {
-            task.dispose();
-        }
-        updatePending(rows -> filterPending(rows, localId));
+        attachments.removePendingAttachment(localId);
     }
 
     /** Re-runs the upload for a FAILED pending row, keeping its retained Uri. */
     public void retryPendingAttachment(String localId) {
-        PendingAttachment row = null;
-        for (PendingAttachment candidate : currentUiState().getPendingAttachments()) {
-            if (localId.equals(candidate.getLocalId())) {
-                row = candidate;
-                break;
-            }
-        }
-        if (row == null || !canRetryPendingAttachment(row)) {
-            return;
-        }
-        AlbumSelection album = albumSelections.remove(localId);
-        if (album != null) {
-            updatePending(rows -> filterPending(rows, localId));
-            startAlbumUpload(album.uris(), album.replyToId());
-            return;
-        }
-        AttachmentSelection selection = attachmentSelections.remove(localId);
-        updatePending(rows -> filterPending(rows, localId));
-        startUpload(row.getUri(), row.getDisplayName(), selection == null ? null : selection.durationMs(),
-                selection == null ? null : selection.replyToId());
+        attachments.retryPendingAttachment(localId);
     }
 
     static boolean canRetryPendingAttachment(PendingAttachment row) {
-        if (row.getState() != PendingAttachment.PendingState.FAILED) return false;
-        return !(row.getError() instanceof ApiError.Unknown unknown
-                && (AttachmentRepository.ERROR_TOO_LARGE.equals(unknown.getCode())
-                || AttachmentRepository.ERROR_MIME_NOT_ALLOWED.equals(unknown.getCode())));
-    }
-
-    private record AttachmentSelection(AttachmentSendTicket ticket, @Nullable Long durationMs,
-                                       @Nullable String replyToId) {}
-
-    private record AlbumSelection(List<Uri> uris, @Nullable String replyToId) {}
-
-    private static final class AlbumUploadFailedException extends RuntimeException {
-        final ApiError apiError;
-
-        AlbumUploadFailedException(ApiError apiError) {
-            this.apiError = apiError;
-        }
-    }
-
-    private static List<PendingAttachment> filterPending(
-            List<PendingAttachment> rows, String localId) {
-        List<PendingAttachment> next = new ArrayList<>();
-        for (PendingAttachment row : rows) {
-            if (!localId.equals(row.getLocalId())) {
-                next.add(row);
-            }
-        }
-        return next;
-    }
-
-    private static List<PendingAttachment> mapPending(
-            List<PendingAttachment> rows,
-            String localId,
-            java.util.function.Function<PendingAttachment, PendingAttachment> mapper) {
-        List<PendingAttachment> next = new ArrayList<>(rows.size());
-        for (PendingAttachment row : rows) {
-            next.add(localId.equals(row.getLocalId()) ? mapper.apply(row) : row);
-        }
-        return next;
-    }
-
-    private void updatePending(UnaryOperator<List<PendingAttachment>> transform) {
-        updateUiState(state -> state.withPendingAttachments(transform.apply(state.getPendingAttachments())));
+        return ChatAttachmentController.canRetryPendingAttachment(row);
     }
 
     /** FILE bubble tap. The empty case represents a download failure. */
     public Maybe<File> attachmentFile(AttachmentDto attachment) {
-        String id = attachment.getId();
-        if (id == null) {
-            return Maybe.empty();
-        }
-        return attachmentRepository.downloadToCache(id, attachment.getOriginalName())
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .flatMapMaybe(result -> {
-                    if (result instanceof Result.Success<?> success
-                            && success.getValue() instanceof File file) {
-                        return Maybe.just(file);
-                    }
-                    return Maybe.empty();
-                });
+        return attachments.attachmentFile(attachment);
     }
 
     /** Loads one older page using the oldest currently rendered sequence. */
     public void loadOlder() {
-        loadOlder(ChatPages.minimumSequence(currentUiState().getMessages()));
-    }
-
-    private void loadOlder(@Nullable Long oldest) {
-        if (loadingOlder) {
-            return;
-        }
-        if (oldest == null) {
-            return;
-        }
-        loadingOlder = true;
-        disposables.add(messageRepository.refreshHistory(conversationId, oldest)
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(result -> {
-                    loadingOlder = false;
-                    if (result instanceof Result.Success<?> success
-                            && success.getValue() instanceof com.nexachat.core.network.dto.MessagePageDto page) {
-                        updateUiState(state -> state.withoutErrorIf(ErrorOperation.OLDER_PAGE, oldest, null)
-                                .withHasMore(page.getHasMore()));
-                    } else if (result instanceof Result.Failure<?> failure) {
-                        updateUiState(state -> state.withHistoryError(
-                                failure.getError(), ErrorOperation.OLDER_PAGE, oldest));
-                    }
-                }, error -> {
-                    loadingOlder = false;
-                    updateUiState(state -> state.withHistoryError(
-                            toApiError(error), ErrorOperation.OLDER_PAGE, oldest));
-                }));
-    }
-
-    private UiState currentUiState() {
-        UiState state = mutableUiState.getValue();
-        return state == null ? new UiState() : state;
-    }
-
-    private void updateUiState(UnaryOperator<UiState> transform) {
-        mutableUiState.setValue(transform.apply(currentUiState()));
-    }
-
-    private void surfaceStreamFailure(Throwable error) {
-        updateUiState(state -> state.withError(toApiError(error)));
-    }
-
-    private void clearUiError(
-            ErrorOperation operation, @Nullable Long oldestSequence, @Nullable String clientMessageId) {
-        updateUiState(state -> state.withoutErrorIf(operation, oldestSequence, clientMessageId));
-    }
-
-    private static ApiError toApiError(Throwable error) {
-        return new ApiError.Network(error.getMessage());
+        history.loadOlder();
     }
 
     /**
@@ -2159,20 +1129,12 @@ public final class ChatViewModel extends ViewModel {
 
     @Override
     protected void onCleared() {
-        flushComposerDraft();
-        // Completing upstream drains every queued draft write through the lane
-        // before it terminates, so the final flush still reaches Room.
-        draftWrites.onComplete();
+        composer.finishWrites();
         disposables.clear();
         translations.dispose();
         searchController.dispose();
-        uploadDisposables.clear();
-        attachmentSelections.clear();
-        clearTypingIndicator();
-        if (ephemeralRouter != null) {
-            clearOwnTypingSignal();
-            ephemeralRouter.clearTypingScope(conversationId);
-        }
+        attachments.clearSelections();
+        typing.clear();
         releaseVoiceRecorder();
         messageRepository.closeConversation(conversationId);
         super.onCleared();
@@ -2636,14 +1598,14 @@ public final class ChatViewModel extends ViewModel {
                     conversation.getWallpaperDim()));
         }
 
-        private UiState withInput(String nextInput) {
+        UiState withInput(String nextInput) {
             return copy(loading, messages, sending, nextInput, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
-        private UiState withPeerTyping(boolean nextPeerTyping) {
+        UiState withPeerTyping(boolean nextPeerTyping) {
             return copy(loading, messages, sending, input, nextPeerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
@@ -2657,31 +1619,31 @@ public final class ChatViewModel extends ViewModel {
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
-        private UiState withHasMore(boolean nextHasMore) {
+        UiState withHasMore(boolean nextHasMore) {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, nextHasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
-        private UiState withLoading(boolean nextLoading) {
+        UiState withLoading(boolean nextLoading) {
             return copy(nextLoading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
-        private UiState withError(@Nullable ApiError nextError) {
+        UiState withError(@Nullable ApiError nextError) {
             return withChatError(nextError == null
                     ? null : new ChatError(nextError, ErrorOperation.OTHER, null, null));
         }
 
-        private UiState withHistoryError(
+        UiState withHistoryError(
                 ApiError nextError, ErrorOperation operation, @Nullable Long oldestSequence) {
             return withChatError(new ChatError(nextError, operation, oldestSequence, null));
         }
 
-        private UiState withSendError(ApiError nextError, @Nullable String clientMessageId) {
+        UiState withSendError(ApiError nextError, @Nullable String clientMessageId) {
             return withChatError(new ChatError(nextError, ErrorOperation.SEND, null, clientMessageId));
         }
 
@@ -2698,7 +1660,7 @@ public final class ChatViewModel extends ViewModel {
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
-        private UiState withoutErrorIf(
+        UiState withoutErrorIf(
                 ErrorOperation operation,
                 @Nullable Long oldestSequence,
                 @Nullable String clientMessageId) {
@@ -2710,14 +1672,14 @@ public final class ChatViewModel extends ViewModel {
             return withChatError(null);
         }
 
-        private UiState withPendingAttachments(List<PendingAttachment> pending) {
+        UiState withPendingAttachments(List<PendingAttachment> pending) {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pending, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
-        private UiState withReplyTarget(@Nullable ReplyTarget target) {
+        UiState withReplyTarget(@Nullable ReplyTarget target) {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, target, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,

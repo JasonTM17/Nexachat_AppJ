@@ -22,6 +22,8 @@ public final class SnackbarFabAnchorSourceTest {
     private static final List<String> SCREENS_WITH_FAB = List.of(
             "src/main/java/com/nexachat/feature/inbox/InboxFragment.java",
             "src/main/java/com/nexachat/feature/chat/ChatFragment.java",
+            "src/main/java/com/nexachat/feature/chat/ChatArchiveExit.java",
+            "src/main/java/com/nexachat/feature/chat/ChatFeedback.java",
             "src/main/java/com/nexachat/feature/feed/PublicFeedFragment.java",
             "src/main/java/com/nexachat/feature/poll/PollFragment.java",
             "src/main/java/com/nexachat/feature/reminder/ReminderFragment.java");

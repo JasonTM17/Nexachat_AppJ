@@ -1,12 +1,14 @@
 package com.nexachat.data;
 
+import static com.nexachat.data.MessageEntityMapper.firstNonNull;
+import static com.nexachat.data.MessageEntityMapper.hasSyncVersion;
+
 import android.net.Uri;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.crypto.E2eeCrypto;
-import com.nexachat.core.crypto.E2eeMessageMapping;
 import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.crypto.KeysetTrustStore;
 import com.nexachat.core.database.ConversationDao;
@@ -33,12 +35,9 @@ import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
-import com.nexachat.core.network.dto.EditMessageRequest;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.dto.MessageMention;
-import com.nexachat.core.network.dto.ReactionSummaryDto;
-import com.nexachat.core.network.dto.ReadRequest;
 import com.nexachat.core.network.dto.SendMessageRequest;
 import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
@@ -54,7 +53,6 @@ import io.reactivex.rxjava3.core.Scheduler;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
-import io.reactivex.rxjava3.exceptions.Exceptions;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.processors.PublishProcessor;
@@ -81,8 +79,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import com.nexachat.core.common.Unit;
-import okhttp3.ResponseBody;
-import retrofit2.Call;
 
 /**
  * The message pipeline: {@code send()} writes an outbox row as SENDING, sends
@@ -143,9 +139,13 @@ public final class MessageRepository {
     private final OutboxDao outboxDao;
     private final ReactionDao reactionDao;
     private final PinDao pinDao;
-    private final AppDatabase appDatabase;
-    private final OfflineOutboxDao offlineOutboxDao;
-    private final OfflineActionApi offlineActionApi;
+    private final MessageCalls calls;
+    private final MessageEntityMapper entities;
+    private final MessageInteractionOutbox interactions;
+    private final MessageHistoryStore historyStore;
+    private final MessageHistory history;
+    private final MessageMutations mutations;
+    private final MessageReadReceipts receipts;
     @Nullable private final OfflineOutboxScheduler offlineOutboxScheduler;
     private final RealtimeSession session;
     private final TokenStore tokenStore;
@@ -157,7 +157,6 @@ public final class MessageRepository {
     private final Moshi moshi;
     private final JsonAdapter<List<AttachmentDto>> attachmentsAdapter;
     private final JsonAdapter<Object> anyAdapter;
-    private final PinResponseParser pinParser;
     private final ChatMessageMapper messageMapper;
     private final StagedUploadMetadata uploadMetadata;
     private final Scheduler timerScheduler;
@@ -166,11 +165,6 @@ public final class MessageRepository {
     private final AtomicReference<String> activeConversation = new AtomicReference<>();
     /** Conversations the server proved the caller no longer belongs to. */
     private final java.util.Set<String> removedConversations = ConcurrentHashMap.newKeySet();
-    /** Server-confirmed read watermark per conversation, used to deduplicate POST /read. */
-    private final ConcurrentHashMap<String, Long> lastMarkedRead = new ConcurrentHashMap<>();
-    /** A delete broadcast racing an optimistic DELETE must win over its rollback. */
-    private final java.util.Set<String> pendingDeleteIds = ConcurrentHashMap.newKeySet();
-    private final java.util.Set<String> confirmedDeleteIds = ConcurrentHashMap.newKeySet();
     /** Coalesces RATE_LIMITED responses into one delayed outbox flush. */
     private final Object rateLimitRetryLock = new Object();
     /**
@@ -371,9 +365,6 @@ public final class MessageRepository {
         this.outboxDao = outboxDao;
         this.reactionDao = reactionDao;
         this.pinDao = pinDao;
-        this.appDatabase = appDatabase;
-        this.offlineOutboxDao = offlineOutboxDao;
-        this.offlineActionApi = offlineActionApi;
         this.offlineOutboxScheduler = offlineOutboxScheduler;
         this.session = session;
         this.tokenStore = tokenStore;
@@ -385,9 +376,21 @@ public final class MessageRepository {
         this.timerScheduler = timerScheduler;
         this.attachmentsAdapter = moshi.adapter(Types.newParameterizedType(List.class, AttachmentDto.class));
         this.anyAdapter = moshi.adapter(Object.class);
-        this.pinParser = new PinResponseParser(moshi);
+        PinResponseParser pinParser = new PinResponseParser(moshi);
         this.uploadMetadata = new StagedUploadMetadata(anyAdapter);
         this.messageMapper = new ChatMessageMapper(attachmentsAdapter, uploadMetadata, System::currentTimeMillis);
+        this.calls = new MessageCalls(restReachabilityEvents::onNext);
+        this.entities = new MessageEntityMapper(attachmentsAdapter, e2eeSession);
+        this.interactions = new MessageInteractionOutbox(appDatabase, offlineOutboxDao, offlineActionApi,
+                offlineOutboxScheduler, moshi, operationTracker, interactionEvents::onNext);
+        this.historyStore = new MessageHistoryStore(messageDao, conversationDao, reactionDao, pinDao,
+                syncEngine, entities, this::currentUserId);
+        this.history = new MessageHistory(messageApi, calls, messageDao, tokenStore, operationTracker,
+                entities, messageMapper, historyStore, pinParser, this::currentUserId);
+        this.mutations = new MessageMutations(messageApi, calls, messageDao, conversationDao,
+                reactionDao, pinDao, syncEngine, entities, operationTracker, this::isMine, this::scheduleDetached);
+        this.receipts = new MessageReadReceipts(messageApi, calls, messageDao, conversationDao,
+                session, operationTracker, this::currentUserId);
         if (networkMonitor != null) {
             collectInBackground(networkMonitor.getIsOnline()
                     .filter(online -> !online)
@@ -553,7 +556,7 @@ public final class MessageRepository {
      * can observe the returned {@code hasMore} value.
      */
     public Completable openConversation(String conversationId) {
-        return operationTracker.track(cleanupJumpIslandFloor(conversationId)
+        return operationTracker.track(history.cleanupJumpIslandFloor(conversationId)
                 .andThen(Completable.fromAction(() -> {
                     activeConversation.set(conversationId);
                     session.ensureConnected();
@@ -573,8 +576,7 @@ public final class MessageRepository {
 
     /** In-memory read watermark used before a chat marks messages read; for UI anchoring only. */
     public long peekLocalReadSeq(@NonNull String conversationId) {
-        Long seq = lastMarkedRead.get(conversationId);
-        return seq == null ? 0L : seq;
+        return receipts.peekLocalReadSeq(conversationId);
     }
 
     /**
@@ -582,10 +584,7 @@ public final class MessageRepository {
      * sending a read receipt. Values only move forward.
      */
     public void adoptInboxReadSeq(@NonNull String conversationId, long lastReadSeq) {
-        if (lastReadSeq <= 0L) {
-            return;
-        }
-        lastMarkedRead.merge(conversationId, lastReadSeq, Math::max);
+        receipts.adoptInboxReadSeq(conversationId, lastReadSeq);
     }
 
     void adoptInboxReadSeqFromCache(@NonNull String conversationId, long lastReadSeq) {
@@ -610,16 +609,7 @@ public final class MessageRepository {
     /** Fetches one history page with an explicit page limit and writes it through to Room. */
     public Single<Result<MessagePageDto>> refreshHistory(
             String conversationId, @Nullable Long beforeSeq, int limit) {
-        return operationTracker.track(call(messageApi.getMessages(
-                conversationId, beforeSeq, null, limit))
-                .flatMap(result -> {
-                    if (result instanceof Result.Success<?> success) {
-                        MessagePageDto page = (MessagePageDto) success.getValue();
-                        return storeHistoryItems(conversationId, page.getItems())
-                                .andThen(Single.just(result));
-                    }
-                    return Single.just(result);
-                }).subscribeOn(Schedulers.io()));
+        return history.refreshHistory(conversationId, beforeSeq, limit);
     }
 
     public Single<MessageJump> loadUntilLoaded(String conversationId, String messageId) {
@@ -632,20 +622,7 @@ public final class MessageRepository {
      * write-through path and is bounded by {@code maxPages}.
      */
     public Single<MessageJump> loadUntilLoaded(String conversationId, String messageId, int maxPages) {
-        return operationTracker.track(messageDao.exists(messageId).flatMap(found -> {
-            if (found) return Single.just(MessageJump.Found);
-            return messageDao.minSeq(conversationId).flatMap(min -> {
-                if (min > 0L) return loadOlderPages(conversationId, messageId, maxPages);
-                return refreshHistory(conversationId).flatMap(first -> {
-                    if (first instanceof Result.Failure<?> failure) {
-                        return Single.just(new MessageJump.Failed(failure.getError()));
-                    }
-                    return messageDao.exists(messageId).flatMap(nowFound -> nowFound
-                            ? Single.just(MessageJump.Found)
-                            : loadOlderPages(conversationId, messageId, maxPages));
-                });
-            });
-        }).subscribeOn(Schedulers.io()));
+        return history.loadUntilLoaded(conversationId, messageId, maxPages);
     }
 
     /**
@@ -657,212 +634,7 @@ public final class MessageRepository {
      */
     public Single<MessageJump> loadUntilLoaded(
             String conversationId, String messageId, @Nullable Long targetSeq, int maxPages) {
-        if (targetSeq == null || targetSeq <= 0L) {
-            return loadUntilLoaded(conversationId, messageId, maxPages);
-        }
-        return operationTracker.track(messageDao.exists(messageId).flatMap(found -> {
-            if (found) return Single.just(MessageJump.Found);
-            return messageDao.minSeq(conversationId).flatMap(min -> {
-                if (min > 0L) {
-                    return loadTargetedBySeq(conversationId, messageId, targetSeq, min, maxPages);
-                }
-                return refreshHistory(conversationId).flatMap(first -> {
-                    if (first instanceof Result.Failure<?> failure) {
-                        return Single.just(new MessageJump.Failed(failure.getError()));
-                    }
-                    return messageDao.exists(messageId).flatMap(nowFound -> {
-                        if (nowFound) return Single.just(MessageJump.Found);
-                        return messageDao.minSeq(conversationId).flatMap(nextMin -> nextMin > 0L
-                                ? loadTargetedBySeq(conversationId, messageId, targetSeq, nextMin, maxPages)
-                                : Single.just(MessageJump.NotFound));
-                    });
-                });
-            });
-        }).subscribeOn(Schedulers.io()));
-    }
-
-    private Single<MessageJump> loadTargetedBySeq(
-            String conversationId, String messageId, long targetSeq, long minSeq, int maxPages) {
-        if (targetSeq >= minSeq) {
-            return fetchAnchoredAtSeq(conversationId, messageId, targetSeq, 0L);
-        }
-        long contiguousHorizon = (long) Math.max(1, maxPages) * MessageApi.MAX_PAGE_SIZE;
-        if (minSeq - targetSeq <= contiguousHorizon) {
-            return loadOlderPages(
-                    conversationId, messageId, targetSeq, Math.max(1, maxPages), MessageApi.MAX_PAGE_SIZE);
-        }
-        return fetchAnchoredAtSeq(conversationId, messageId, targetSeq, minSeq);
-    }
-
-    private Single<MessageJump> fetchAnchoredAtSeq(
-            String conversationId, String messageId, long targetSeq, long floorIfOlder) {
-        long anchorBeforeSeq = targetSeq > Long.MAX_VALUE - JUMP_ANCHOR_LOOKAHEAD
-                ? Long.MAX_VALUE
-                : targetSeq + JUMP_ANCHOR_LOOKAHEAD;
-        return fetchAndPersistAnchoredPage(conversationId, messageId, targetSeq, anchorBeforeSeq, floorIfOlder, true);
-    }
-
-    private Single<MessageJump> fetchAndPersistAnchoredPage(
-            String conversationId,
-            String messageId,
-            long targetSeq,
-            long beforeSeq,
-            long floorIfOlder,
-            boolean allowExactRetry) {
-        return call(messageApi.getMessages(conversationId, beforeSeq, null, MessageApi.DEFAULT_PAGE_SIZE))
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?> failure) {
-                        return Single.just(new MessageJump.Failed(failure.getError()));
-                    }
-                    MessagePageDto page = (MessagePageDto) ((Result.Success<?>) result).getValue();
-                    List<MessageDto> items = page.getItems() == null ? Collections.emptyList() : page.getItems();
-                    Completable recordFloor = shouldRecordJumpFloor(floorIfOlder, items)
-                            ? recordHistoryJumpFloorIfAbsent(conversationId, floorIfOlder)
-                            : Completable.complete();
-                    return recordFloor
-                            .andThen(storeHistoryItems(conversationId, items))
-                            .andThen(messageDao.exists(messageId))
-                            .flatMap(found -> {
-                                if (found) return Single.just(MessageJump.Found);
-                                if (allowExactRetry && page.getHasMore() && !items.isEmpty()
-                                        && lowestSeqInPage(items) > targetSeq && beforeSeq > targetSeq + 1L) {
-                                    return fetchAndPersistAnchoredPage(
-                                            conversationId, messageId, targetSeq, targetSeq + 1L, floorIfOlder, false);
-                                }
-                                return Single.just(MessageJump.NotFound);
-                            });
-                });
-    }
-
-    private static boolean shouldRecordJumpFloor(long floorIfOlder, List<MessageDto> items) {
-        return floorIfOlder > 0L && lowestSeqInPage(items) < floorIfOlder;
-    }
-
-    private static long lowestSeqInPage(List<MessageDto> items) {
-        long lowest = Long.MAX_VALUE;
-        for (MessageDto dto : items) {
-            if (dto != null && dto.getSeq() != null && dto.getSeq() < lowest) {
-                lowest = dto.getSeq();
-            }
-        }
-        return lowest;
-    }
-
-    private Completable recordHistoryJumpFloorIfAbsent(String conversationId, long floorSeq) {
-        Completable write = tokenStore == null ? null : tokenStore.recordHistoryJumpFloorIfAbsent(conversationId, floorSeq);
-        return write == null ? Completable.complete() : write;
-    }
-
-    private Completable cleanupJumpIslandFloor(String conversationId) {
-        Single<Long> consume = tokenStore == null ? null : tokenStore.consumeHistoryJumpFloor(conversationId);
-        if (consume == null) {
-            return Completable.complete();
-        }
-        return consume.flatMapCompletable(floor -> {
-            if (floor == null || floor <= 0L) {
-                return Completable.complete();
-            }
-            Completable delete = messageDao.deleteBelowSeq(conversationId, floor);
-            return delete == null ? Completable.complete() : delete;
-        });
-    }
-
-    private Single<MessageJump> loadOlderPages(String conversationId, String messageId, int pagesLeft) {
-        return loadOlderPages(conversationId, messageId, null, pagesLeft, MessageApi.DEFAULT_PAGE_SIZE);
-    }
-
-    private Single<MessageJump> loadOlderPages(
-            String conversationId, String messageId, @Nullable Long stopAtSeq, int pagesLeft, int limit) {
-        if (pagesLeft <= 0) return Single.just(MessageJump.NotFound);
-        return messageDao.minSeq(conversationId).flatMap(oldest -> {
-            if (oldest <= 0L || (stopAtSeq != null && oldest <= stopAtSeq)) {
-                return Single.just(MessageJump.NotFound);
-            }
-            return refreshHistory(conversationId, oldest, limit).flatMap(pageResult -> {
-                if (pageResult instanceof Result.Failure<?> failure) {
-                    return Single.just(new MessageJump.Failed(failure.getError()));
-                }
-                MessagePageDto page = (MessagePageDto) ((Result.Success<?>) pageResult).getValue();
-                return messageDao.exists(messageId).flatMap(found -> {
-                    if (found) return Single.just(MessageJump.Found);
-                    if (!page.getHasMore()) return Single.just(MessageJump.NotFound);
-                    return loadOlderPages(conversationId, messageId, stopAtSeq, pagesLeft - 1, limit);
-                });
-            });
-        });
-    }
-
-    /**
-     * Shared write-through for history and reconnect resync. Message rows
-     * upsert by id. Reaction summaries replace stored rows only when the DTO
-     * actually contains the field; absent ({@code null}) summaries preserve
-     * local reaction state.
-     */
-    private Completable storeHistoryItems(String conversationId, List<MessageDto> items) {
-        List<MessageEntity> deletedEntities = new ArrayList<>();
-        Completable writes = Flowable.fromIterable(items).concatMapCompletable(dto -> {
-            if (syncEngine != null) return syncEngine.applyServerHistoryOrEvent(dto, conversationId, false, true);
-            if (hasSyncVersion(dto)) return Completable.complete();
-            MessageEntity entity = toEntity(dto, conversationId);
-            if (entity == null) return Completable.complete();
-            return messageDao.byId(entity.getId()).map(Optional::of).defaultIfEmpty(Optional.empty())
-                    .flatMapCompletable(existingOpt -> {
-                        Completable write = Completable.complete();
-                        if (existingOpt.isEmpty()) {
-                            write = messageDao.upsert(entity);
-                        } else {
-                            MessageEntity existing = existingOpt.get();
-                            if (existing.getGeneration() > 0) return Completable.complete();
-                            if (existing.getDeletedAtEpochMs() == null && entity.getDeletedAtEpochMs() != null) {
-                                write = messageDao.update(copyMessage(existing, "", null,
-                                        existing.getEditedAtEpochMs(), entity.getDeletedAtEpochMs(),
-                                        existing.getReplyToSnippet()));
-                            } else if (existing.getDeletedAtEpochMs() == null
-                                    && (!Objects.equals(existing.getContent(), entity.getContent())
-                                    || !Objects.equals(existing.getEditedAtEpochMs(), entity.getEditedAtEpochMs()))) {
-                                write = messageDao.update(copyMessage(existing, entity.getContent(),
-                                        existing.getAttachmentsJson(), entity.getEditedAtEpochMs() != null
-                                                ? entity.getEditedAtEpochMs() : existing.getEditedAtEpochMs(),
-                                        existing.getDeletedAtEpochMs(), existing.getReplyToSnippet()));
-                            }
-                        }
-                        if (entity.getDeletedAtEpochMs() != null) {
-                            deletedEntities.add(entity);
-                                    write = write.andThen(conversationDao.byId(entity.getConversationId())
-                                    .flatMapCompletable(row -> Objects.equals(row.getLastMessageSeq(), entity.getSeq())
-                                            ? conversationDao.markLastMessageDeleted(entity.getConversationId())
-                                            : Completable.complete()));
-                        }
-                        return write;
-                    });
-        });
-        Completable cleanup = Flowable.fromIterable(deletedEntities).concatMapCompletable(entity ->
-                reactionDao.deleteForMessage(entity.getId())
-                        .andThen(pinDao.delete(entity.getConversationId(), entity.getId()))
-                        .andThen(messageDao.clearReplySnippets(entity.getId())));
-        return writes.andThen(cleanup).andThen(currentUserId().map(Optional::of)
-                .defaultIfEmpty(Optional.empty()).flatMapCompletable(myIdOpt -> {
-                    List<String> owners = new ArrayList<>();
-                    List<MessageReactionEntity> rows = new ArrayList<>();
-                    Completable collect = Flowable.fromIterable(items).concatMapMaybe(dto -> {
-                        if (hasSyncVersion(dto)) return Maybe.empty();
-                        if (dto.getDeletedAt() != null && !dto.getDeletedAt().isBlank()) return Maybe.empty();
-                        List<ReactionSummaryDto> summaries = dto.getReactions();
-                        if (summaries == null) return Maybe.empty();
-                        return messageDao.byId(dto.getId()).filter(row -> row.getDeletedAtEpochMs() == null && row.getGeneration() == 0)
-                                .map(row -> new HistoryReactions(dto, row));
-                    }).doOnNext(entry -> {
-                        owners.add(entry.dto.getId());
-                        String resolvedConversationId = entry.dto.getConversationId() != null
-                                ? entry.dto.getConversationId() : conversationId;
-                        for (ReactionSummaryDto summary : entry.dto.getReactions()) {
-                            MessageReactionEntity reaction = toReactionEntity(summary, entry.dto.getId(),
-                                    resolvedConversationId, myIdOpt.orElse(null));
-                            if (reaction != null) rows.add(reaction);
-                        }
-                    }).ignoreElements();
-                    return collect.andThen(Completable.defer(() -> reactionDao.replaceForMessages(owners, rows)));
-                }));
+        return history.loadUntilLoaded(conversationId, messageId, targetSeq, maxPages);
     }
 
     /**
@@ -877,79 +649,7 @@ public final class MessageRepository {
     public Single<Result<Unit>> editMessage(String conversationId, String messageId,
             String newContent, @Nullable List<MessageMention> mentions,
             @Nullable Boolean mentionAll) {
-        String trimmed = newContent.trim();
-        if (trimmed.isEmpty()) return Single.just(Result.failure(new ApiError.Unknown(ERROR_VALIDATION_FAILED)));
-        AtomicReference<MessageEntity> optimisticRef = new AtomicReference<>();
-        AtomicReference<MessageEntity> beforeRef = new AtomicReference<>();
-        return operationTracker.track(messageDao.byId(messageId).map(Optional::of)
-                .defaultIfEmpty(Optional.empty()).<Result<Unit>>flatMap(beforeOpt -> {
-            if (beforeOpt.isEmpty()) return Single.just(Result.failure(new ApiError.Unknown(ERROR_MESSAGE_NOT_FOUND)));
-            MessageEntity before = beforeOpt.get();
-            beforeRef.set(before);
-            return isMine(before.getSenderId()).<Result<Unit>>flatMap(mine -> {
-                if (!mine) return Single.just(Result.failure(new ApiError.Unknown(ERROR_NOT_MESSAGE_AUTHOR)));
-                if (!MessageDto.TYPE_TEXT.equals(before.getType())) {
-                    return Single.just(Result.failure(new ApiError.Unknown(ERROR_VALIDATION_FAILED)));
-                }
-                if (before.getDeletedAtEpochMs() != null) {
-                    return Single.just(Result.failure(new ApiError.Unknown(ERROR_MESSAGE_DELETED)));
-                }
-                String nextMentionsJson = mentions == null
-                        ? before.getMentionsJson() : MessageMentionCodec.encode(mentions);
-                boolean nextMentionAll = mentionAll == null ? before.isMentionAll() : mentionAll;
-                if (Objects.equals(before.getContent(), trimmed)
-                        && Objects.equals(before.getMentionsJson(), nextMentionsJson)
-                        && before.isMentionAll() == nextMentionAll) {
-                    return Single.just(new Result.Success<>(Unit.INSTANCE));
-                }
-                MessageEntity optimistic = copyMessage(before, trimmed, before.getAttachmentsJson(),
-                        System.currentTimeMillis(), before.getDeletedAtEpochMs(), before.getReplyToSnippet(),
-                        nextMentionsJson, nextMentionAll);
-                optimisticRef.set(optimistic);
-                return messageDao.update(optimistic).andThen(call(messageApi.editMessage(conversationId,
-                                messageId, new EditMessageRequest(trimmed, mentions, mentionAll))))
-                        .<Result<Unit>>flatMap(result -> {
-                            if (result instanceof Result.Success<?> success) {
-                                MessageDto dto = (MessageDto) success.getValue();
-                                MessageEntity server = toEntity(dto, conversationId);
-                                if (server == null || server.getDeletedAtEpochMs() != null) {
-                                    return Single.just(new Result.Success<>(Unit.INSTANCE));
-                                }
-                                MessageEntity authoritative = copyMessage(server, server.getContent(),
-                                        server.getAttachmentsJson(), server.getEditedAtEpochMs() != null
-                                                ? server.getEditedAtEpochMs() : optimistic.getEditedAtEpochMs(),
-                                        server.getDeletedAtEpochMs(), server.getReplyToSnippet(),
-                                        server.getMentionsJson(), server.isMentionAll());
-                                return messageDao.byId(messageId).map(Optional::of).defaultIfEmpty(Optional.empty())
-                                        .<Result<Unit>>flatMap(current -> {
-                                            if (current.isEmpty() || !sameMessage(current.get(), optimistic)) {
-                                                return Single.just(new Result.Success<>(Unit.INSTANCE));
-                                            }
-                                            return messageDao.update(authoritative)
-                                                    .andThen(refreshLastMessagePreview(authoritative))
-                                                    .andThen(Single.just(new Result.Success<>(Unit.INSTANCE)));
-                                        });
-                            }
-                            return rollbackEdit(messageId, before, optimistic)
-                                    .andThen(Single.just(Result.cast(result)));
-                        });
-            });
-        }).onErrorResumeNext(error -> {
-            MessageEntity optimistic = optimisticRef.get();
-            MessageEntity before = beforeRef.get();
-            Completable rollback = optimistic != null && before != null
-                    ? rollbackEdit(messageId, before, optimistic) : Completable.complete();
-            return rollback.andThen(Single.error(error));
-        }).doOnDispose(() -> {
-            MessageEntity optimistic = optimisticRef.get();
-            MessageEntity before = beforeRef.get();
-            if (optimistic != null && before != null) scheduleDetached(rollbackEdit(messageId, before, optimistic));
-        }).subscribeOn(Schedulers.io()));
-    }
-
-    private Completable rollbackEdit(String messageId, MessageEntity before, MessageEntity optimistic) {
-        return messageDao.byId(messageId).flatMapCompletable(current -> sameMessage(current, optimistic)
-                ? messageDao.update(before) : Completable.complete());
+        return mutations.editMessage(conversationId, messageId, newContent, mentions, mentionAll);
     }
 
     /**
@@ -959,99 +659,7 @@ public final class MessageRepository {
      * current group-admin permission. A concurrent delete event wins.
      */
     public Single<Result<Unit>> deleteMessage(String conversationId, String messageId) {
-        return operationTracker.track(Single.defer(() -> {
-            if (!pendingDeleteIds.add(messageId)) return Single.just(new Result.Success<>(Unit.INSTANCE));
-            confirmedDeleteIds.remove(messageId);
-            AtomicReference<DeleteRollback> rollbackRef = new AtomicReference<>();
-            Single<Result<Unit>> operation = messageDao.byId(messageId).map(Optional::of)
-                .defaultIfEmpty(Optional.empty()).flatMap(beforeOpt -> {
-                    if (beforeOpt.isEmpty()) return Single.just(Result.failure(new ApiError.Unknown(ERROR_MESSAGE_NOT_FOUND)));
-                    MessageEntity before = beforeOpt.get();
-                    if (before.getDeletedAtEpochMs() != null) {
-                        return Single.just(new Result.Success<>(Unit.INSTANCE));
-                    }
-                    return reactionDao.forMessage(messageId).flatMap(reactions ->
-                            pinDao.find(conversationId, messageId).map(Optional::of)
-                                    .defaultIfEmpty(Optional.empty()).flatMap(pinOpt ->
-                                            isLastMessage(before).flatMap(wasLast -> {
-                                                MessageEntity optimistic = copyMessage(before, "", null,
-                                                        before.getEditedAtEpochMs(), System.currentTimeMillis(),
-                                                        before.getReplyToSnippet());
-                                                DeleteRollback state = new DeleteRollback(before, optimistic,
-                                                        reactions, pinOpt.orElse(null), wasLast);
-                                                rollbackRef.set(state);
-                                                Completable prepare = messageDao.update(optimistic)
-                                                        .andThen(reactionDao.deleteForMessage(messageId))
-                                                        .andThen(pinDao.delete(conversationId, messageId));
-                                                if (wasLast) prepare = prepare.andThen(
-                                                        conversationDao.markLastMessageDeleted(conversationId));
-                                                return prepare.andThen(call(messageApi.deleteMessage(conversationId, messageId)))
-                                                        .flatMap(result -> {
-                                                            if (result instanceof Result.Success<?>) {
-                                                                return messageDao.clearReplySnippets(messageId)
-                                                                        .andThen(Single.just(new Result.Success<>(Unit.INSTANCE)));
-                                                            }
-                                                            return (confirmedDeleteIds.contains(messageId)
-                                                                    ? Completable.complete()
-                                                                    : rollbackDeleteIfUnchanged(conversationId, state))
-                                                                    .andThen(Single.just(Result.cast(result)));
-                                                        });
-                                            })));
-                });
-        return operation.onErrorResumeNext(error -> {
-                    DeleteRollback state = rollbackRef.get();
-                    Completable rollback = state != null && !confirmedDeleteIds.contains(messageId)
-                            ? rollbackDeleteIfUnchanged(conversationId, state) : Completable.complete();
-                    return rollback.andThen(Single.error(error));
-                }).doOnDispose(() -> {
-                    DeleteRollback state = rollbackRef.get();
-                    if (state == null) {
-                        pendingDeleteIds.remove(messageId);
-                        confirmedDeleteIds.remove(messageId);
-                    } else {
-                        Completable cleanup = Completable.defer(() -> confirmedDeleteIds.contains(messageId)
-                                        ? Completable.complete() : rollbackDeleteIfUnchanged(conversationId, state))
-                                .doFinally(() -> {
-                                    pendingDeleteIds.remove(messageId);
-                                    confirmedDeleteIds.remove(messageId);
-                                });
-                        scheduleDetached(cleanup);
-                    }
-                })
-                .doOnSuccess(ignored -> clearDeleteState(messageId))
-                .doOnError(ignored -> clearDeleteState(messageId))
-                .subscribeOn(Schedulers.io());
-        }));
-    }
-
-    private void clearDeleteState(String messageId) {
-        pendingDeleteIds.remove(messageId);
-        confirmedDeleteIds.remove(messageId);
-    }
-
-    private Completable rollbackDeleteIfUnchanged(String conversationId, DeleteRollback state) {
-        return messageDao.byId(state.before.getId()).flatMapCompletable(current -> {
-            if (!sameMessage(current, state.optimistic)) return Completable.complete();
-            Completable restore = messageDao.update(state.before)
-                    .andThen(reactionDao.forMessage(state.before.getId()).flatMapCompletable(existing ->
-                            existing.isEmpty() ? reactionDao.upsertAll(state.reactions) : Completable.complete()));
-            if (state.pin != null) {
-                restore = restore.andThen(pinDao.find(conversationId, state.before.getId()).isEmpty()
-                        .flatMapCompletable(absent -> absent ? pinDao.upsert(state.pin) : Completable.complete()));
-            }
-            if (!state.wasLast) return restore;
-            return restore.andThen(conversationDao.byId(conversationId).map(Optional::of)
-                    .defaultIfEmpty(Optional.empty()).flatMapCompletable(conversation -> {
-                        if (conversation.isPresent()
-                                && Objects.equals(conversation.get().getLastMessageSeq(), state.before.getSeq())
-                                && conversation.get().getLastMessageDeleted()) {
-                            return conversationDao.updateLastMessageContent(conversationId,
-                                    state.before.getSeq(), state.before.getContent() != null
-                                            ? state.before.getContent() : state.before.getType());
-                        }
-                        return Completable.complete();
-                    }));
-        });
+        return mutations.deleteMessage(conversationId, messageId);
     }
 
     public Single<Result<MessageSearchResult>> searchMessages(String conversationId, String query) {
@@ -1069,55 +677,7 @@ public final class MessageRepository {
 
     public Single<Result<MessageSearchResult>> searchMessages(String conversationId, String query,
             @Nullable Long beforeSeq, int limit) {
-        String trimmed = query.trim();
-        if (trimmed.length() < MIN_SEARCH_CHARS) {
-            return Single.just(new Result.Success<>(new MessageSearchResult(Collections.emptyList(), false, null)));
-        }
-        return operationTracker.track(call(messageApi.searchMessages(conversationId, trimmed,
-                        Math.max(1, Math.min(limit, MAX_SEARCH_LIMIT)), beforeSeq))
-                .<Result<MessageSearchResult>>flatMap(result -> {
-                    if (!(result instanceof Result.Success<?> success)) return Single.just(Result.cast(result));
-                    MessagePageDto page = (MessagePageDto) success.getValue();
-                    return storeHistoryItems(conversationId, page.getItems())
-                            .andThen(tokenStore.observeLocallyHiddenMessageIds()
-                                    .first(Collections.emptySet()))
-                            .flatMap(hiddenIds -> currentUserId().map(Optional::of)
-                                    .defaultIfEmpty(Optional.empty())
-                                    .toFlowable()
-                                    .firstOrError()
-                                    .<Result<MessageSearchResult>>map(myIdOpt -> {
-                                List<ChatMessage> items = new ArrayList<>();
-                                for (MessageDto dto : page.getItems()) {
-                                    MessageEntity entity = toEntity(dto, conversationId);
-                                    if (entity == null || hiddenIds.contains(entity.getId())) continue;
-                                    List<ReactionChip> chips = new ArrayList<>();
-                                    if (dto.getReactions() != null) {
-                                        for (ReactionSummaryDto summary : dto.getReactions()) {
-                                            MessageReactionEntity reaction = toReactionEntity(summary,
-                                                    entity.getId(), conversationId, myIdOpt.orElse(null));
-                                            if (reaction != null) chips.add(messageMapper.toChip(reaction));
-                                        }
-                                    }
-                                    items.add(messageMapper.toChatMessage(entity, myIdOpt.orElse(null), chips));
-                                }
-                                return new Result.Success<>(new MessageSearchResult(items,
-                                        page.getHasMore(), page.getNextBeforeSeq()));
-                            }));
-                }).subscribeOn(Schedulers.io()));
-    }
-
-    /** True when {@code row} is the inbox preview used by edit and delete. */
-    private Single<Boolean> isLastMessage(MessageEntity row) {
-        return conversationDao.byId(row.getConversationId()).map(conversation ->
-                Objects.equals(conversation.getLastMessageSeq(), row.getSeq())).defaultIfEmpty(false);
-    }
-
-    /** Rewrites the inbox snippet after an edit, guarded by the same sequence. */
-    private Completable refreshLastMessagePreview(MessageEntity row) {
-        return isLastMessage(row).flatMapCompletable(last -> last
-                ? conversationDao.updateLastMessageContent(row.getConversationId(), row.getSeq(),
-                        row.getContent() != null ? row.getContent() : row.getType())
-                : Completable.complete());
+        return history.searchMessages(conversationId, query, beforeSeq, limit);
     }
 
     /**
@@ -1402,7 +962,7 @@ public final class MessageRepository {
 
     private Completable dispatchUpload(OutboxEntity row, SessionBoundRequest bound) {
         String conversationId = row.getConversationId();
-        return call(mediaEligibilityApi.getE2ee(conversationId, bound))
+        return calls.call(mediaEligibilityApi.getE2ee(conversationId, bound))
                 .flatMapCompletable(eligibility -> {
                     if (eligibility instanceof Result.Success<?> success) {
                         if (((ConversationE2eeDto) success.getValue()).isEnabled()) {
@@ -1481,7 +1041,7 @@ public final class MessageRepository {
         String conversationId = row.getConversationId();
         SendMessageRequest request = new SendMessageRequest(row.getClientMessageId(), row.getType(),
                 row.getContent(), row.getReplyToId(), attachmentIds(row), List.of(), false);
-        return call(messageApi.sendMessage(conversationId, request, bound)).flatMapCompletable(result -> {
+        return calls.call(messageApi.sendMessage(conversationId, request, bound)).flatMapCompletable(result -> {
             if (result instanceof Result.Success<?> success) {
                 return syncEngine.applyServerMessage((MessageDto) success.getValue(),
                         conversationId, bound.epoch());
@@ -1630,7 +1190,7 @@ public final class MessageRepository {
                 if (offlineOutboxScheduler != null) offlineOutboxScheduler.schedule();
                 return Completable.complete();
             }
-            return call(messageApi.sendMessage(entry.getConversationId(), request)).flatMapCompletable(result -> {
+            return calls.call(messageApi.sendMessage(entry.getConversationId(), request)).flatMapCompletable(result -> {
                 if (result instanceof Result.Success<?> success) {
                     return acknowledge(ownerUserId, entry.getConversationId(),
                             (MessageDto) success.getValue());
@@ -1647,7 +1207,7 @@ public final class MessageRepository {
                             })
                             .andThen(prepareSendRequest(entry, ownerUserId, true))
                             .flatMapCompletable(retry ->
-                                    call(messageApi.sendMessage(entry.getConversationId(), retry))
+                                    calls.call(messageApi.sendMessage(entry.getConversationId(), retry))
                                             .flatMapCompletable(retryResult ->
                                                     completeSend(entry, ownerUserId, retryResult, workerAttempt)));
                 }
@@ -1656,7 +1216,7 @@ public final class MessageRepository {
                     return e2eeRefreshFlag(entry.getConversationId())
                             .andThen(prepareSendRequest(entry, ownerUserId, true))
                             .flatMapCompletable(retry ->
-                                    call(messageApi.sendMessage(entry.getConversationId(), retry))
+                                    calls.call(messageApi.sendMessage(entry.getConversationId(), retry))
                                             .flatMapCompletable(retryResult ->
                                                     completeSend(entry, ownerUserId, retryResult,
                                                             workerAttempt)));
@@ -2009,7 +1569,7 @@ public final class MessageRepository {
     private Completable acknowledge(String ownerUserId, String conversationId, MessageDto dto) {
         if (syncEngine != null) return syncEngine.applyServerMessage(dto, conversationId);
         if (hasSyncVersion(dto)) return Completable.complete();
-        MessageEntity entity = toEntity(dto, conversationId);
+        MessageEntity entity = entities.toEntity(dto, conversationId);
         if (entity == null) return Completable.complete();
         Completable ack = entity.getClientMessageId() == null ? Completable.complete()
                 : outboxDao.delete(entity.getClientMessageId(), ownerUserId);
@@ -2033,77 +1593,13 @@ public final class MessageRepository {
      * server's markRead is monotonic.
      */
     public Completable sendRead(String conversationId, long upToSeq) {
-        return operationTracker.track(readCeilingSeq(conversationId).flatMapCompletable(lastSeq -> {
-            long clamped = Math.min(upToSeq, lastSeq);
-            if (clamped <= 0L) return Completable.complete();
-            // Non-mutating peek: only suppress an acknowledged duplicate. The
-            // advance happens below, after the REST receipt succeeds.
-            long previous = lastMarkedRead.getOrDefault(conversationId, 0L);
-            if (clamped <= previous) return Completable.complete();
-            session.sendReadAck(conversationId, clamped);
-            return call(messageApi.markRead(conversationId, new ReadRequest(clamped)))
-                    .flatMapCompletable(result -> {
-                        if (!(result instanceof Result.Success<?>)) return Completable.complete();
-                        lastMarkedRead.compute(conversationId, (key, last) -> {
-                            long before = last == null ? 0L : last;
-                            return clamped > before ? clamped : before;
-                        });
-                        return applyLocalUnread(conversationId, clamped);
-                    })
-                    .subscribeOn(Schedulers.io());
-        }));
-    }
-
-    /**
-     * Sets unread to the number of someone else's live rows above {@code acknowledgedSeq}.
-     * When the inbox preview is already past both that watermark and the stored
-     * rows, the current badge stays until those rows arrive.
-     */
-    private Completable applyLocalUnread(String conversationId, long acknowledgedSeq) {
-        return currentUserId().defaultIfEmpty("").flatMapCompletable(ownerId ->
-                messageDao.messagesForConversation(conversationId).firstOrError().flatMapCompletable(rows ->
-                        conversationDao.byId(conversationId).map(Optional::of).defaultIfEmpty(Optional.empty())
-                                .flatMapCompletable(optional -> {
-                                    int unread = 0;
-                                    long maxStoredSeq = 0L;
-                                    for (MessageEntity row : rows) {
-                                        if (row.getSeq() > maxStoredSeq) maxStoredSeq = row.getSeq();
-                                        if (row.getSeq() <= acknowledgedSeq || row.getDeletedAtEpochMs() != null) {
-                                            continue;
-                                        }
-                                        if (!ownerId.isEmpty() && ownerId.equals(row.getSenderId())) continue;
-                                        unread++;
-                                    }
-                                    ConversationEntity conversation = optional.orElse(null);
-                                    if (unread == 0 && conversation != null
-                                            && conversation.getLastMessageSeq() > acknowledgedSeq
-                                            && conversation.getLastMessageSeq() > maxStoredSeq) {
-                                        return Completable.complete();
-                                    }
-                                    int current = conversation == null ? 0 : conversation.getUnreadCount();
-                                    if (unread == current) return Completable.complete();
-                                    if (unread == 0) return conversationDao.clearUnread(conversationId);
-                                    return conversationDao.incrementUnread(conversationId, unread - current);
-                                })));
-    }
-
-    /**
-     * Upper bound for a read receipt. The conversation row carries the last
-     * sequence confirmed for the inbox, while the message store can be ahead
-     * after a forward resync; both are bounded by the server's latest sequence,
-     * so the higher of the two is still a valid watermark.
-     */
-    private Single<Long> readCeilingSeq(String conversationId) {
-        return messageDao.maxSeq(conversationId).flatMap(localMax ->
-                conversationDao.byId(conversationId)
-                        .map(conversation -> Math.max(conversation.getLastMessageSeq(), localMax))
-                        .defaultIfEmpty(localMax));
+        return receipts.sendRead(conversationId, upToSeq);
     }
 
     private Completable routeSessionEvent(ChatEvent event) {
         if (event instanceof ChatEvent.MessageCreated created) return onMessageCreated(created);
-        if (event instanceof ChatEvent.MessageUpdated updated) return onMessageUpdated(updated);
-        if (event instanceof ChatEvent.MessageDeleted deleted) return onMessageDeleted(deleted);
+        if (event instanceof ChatEvent.MessageUpdated updated) return mutations.onMessageUpdated(updated);
+        if (event instanceof ChatEvent.MessageDeleted deleted) return mutations.onMessageDeleted(deleted);
         if (event instanceof ChatEvent.UserTyping typing) {
             if (ephemeralRouter == null && typing.getConversationId() != null) {
                 typingEvents.onNext(new TypingEvent(typing.getConversationId(), typing.getUserId(), typing.getDisplayName()));
@@ -2196,8 +1692,8 @@ public final class MessageRepository {
         if (event instanceof ChatEvent.ConversationUpdated updated) {
             return onConversationUpdated(updated);
         }
-        if (event instanceof ChatEvent.ReactionUpdated reaction) return onReactionUpdated(reaction);
-        if (event instanceof ChatEvent.PinUpdated pin) return onPinUpdated(pin);
+        if (event instanceof ChatEvent.ReactionUpdated reaction) return historyStore.onReactionUpdated(reaction);
+        if (event instanceof ChatEvent.PinUpdated pin) return historyStore.onPinUpdated(pin);
         return Completable.complete();
     }
 
@@ -2235,7 +1731,7 @@ public final class MessageRepository {
         MessageDto dto = event.getMessage();
         String conversationId = firstNonNull(dto.getConversationId(), event.getConversationId());
         if (conversationId == null) return Completable.complete();
-        MessageEntity entity = toEntity(dto, conversationId);
+        MessageEntity entity = entities.toEntity(dto, conversationId);
         if (entity == null) return Completable.complete();
         Completable acknowledge = Completable.complete();
         if (entity.getClientMessageId() != null) {
@@ -2278,80 +1774,6 @@ public final class MessageRepository {
         });
     }
 
-    /**
-     * Applies the authoritative MESSAGE_UPDATED content and timestamp. Late or
-     * duplicate broadcasts are idempotent; tombstoned rows never resurrect.
-     */
-    private static boolean hasSyncVersion(MessageDto dto) {
-        return dto.getChangeVersion() != null || dto.getGeneration() != null;
-    }
-
-    private Completable onMessageUpdated(ChatEvent.MessageUpdated event) {
-        MessageDto dto = event.getMessage();
-        String conversationId = firstNonNull(dto.getConversationId(), event.getConversationId());
-        if (conversationId == null) return Completable.complete();
-        if (syncEngine != null) return syncEngine.applyServerMessage(dto, conversationId);
-        if (hasSyncVersion(dto)) return Completable.complete();
-        MessageEntity server = toEntity(dto, conversationId);
-        if (server == null) return Completable.complete();
-        return messageDao.byId(server.getId()).map(Optional::of).defaultIfEmpty(Optional.empty())
-                .flatMapCompletable(rowOpt -> {
-                    if (rowOpt.isEmpty()) return messageDao.upsert(server);
-                    MessageEntity row = rowOpt.get();
-                    if (row.getGeneration() > 0 || row.getDeletedAtEpochMs() != null) return Completable.complete();
-                    long editedAt = server.getEditedAtEpochMs() != null
-                            ? server.getEditedAtEpochMs() : System.currentTimeMillis();
-                    MessageEntity updated = copyMessage(row, server.getContent(), row.getAttachmentsJson(),
-                            editedAt, row.getDeletedAtEpochMs(), row.getReplyToSnippet(),
-                            server.getMentionsJson(), server.isMentionAll());
-                    Completable write = sameMessage(updated, row) ? Completable.complete() : messageDao.update(updated);
-                    return write.andThen(refreshLastMessagePreview(updated));
-                });
-    }
-
-    /**
-     * Applies MESSAGE_DELETED as a tombstone, removing reaction and pin rows.
-     * Duplicate broadcasts retain the first deletion timestamp.
-     */
-    private Completable onMessageDeleted(ChatEvent.MessageDeleted event) {
-        String messageId = event.getMessageId();
-        String conversationId = event.getConversationId();
-        if (messageId == null || conversationId == null) return Completable.complete();
-        if (syncEngine != null) {
-            boolean versioned = event.getChangeVersion() != null || event.getGeneration() != null;
-            if (versioned && (event.getChangeVersion() == null || event.getGeneration() == null)) {
-                return Completable.complete();
-            }
-            return syncEngine.applyServerDelete(messageId, conversationId,
-                    versioned ? event.getChangeVersion() : 0, versioned ? event.getGeneration() : 0,
-                    Optional.ofNullable(TimeAndJwt.isoToEpochMsOrNull(event.getDeletedAt()))
-                            .orElse(System.currentTimeMillis()))
-                    .andThen(messageDao.byId(messageId).doOnSuccess(row -> {
-                        if (row.getDeletedAtEpochMs() != null && pendingDeleteIds.contains(messageId)) {
-                            confirmedDeleteIds.add(messageId);
-                        }
-                    }).ignoreElement());
-        }
-        if (event.getChangeVersion() != null || event.getGeneration() != null) return Completable.complete();
-        if (pendingDeleteIds.contains(messageId)) confirmedDeleteIds.add(messageId);
-        long deletedAt = Optional.ofNullable(TimeAndJwt.isoToEpochMsOrNull(event.getDeletedAt()))
-                .orElse(System.currentTimeMillis());
-        Completable update = messageDao.byId(messageId).flatMapCompletable(row -> {
-            if (!conversationId.equals(row.getConversationId())) return Completable.complete();
-            Completable write = row.getDeletedAtEpochMs() == null
-                    ? messageDao.update(copyMessage(row, "", null, row.getEditedAtEpochMs(), deletedAt,
-                            row.getReplyToSnippet()))
-                    : Completable.complete();
-            return write.andThen(isLastMessage(row).flatMapCompletable(last -> last
-                    ? conversationDao.markLastMessageDeleted(conversationId) : Completable.complete()));
-        });
-        Completable legacyDelete = update.andThen(reactionDao.deleteForMessage(messageId))
-                .andThen(pinDao.delete(conversationId, messageId))
-                .andThen(messageDao.clearReplySnippets(messageId));
-        return messageDao.byId(messageId).map(row -> row.getGeneration() > 0).defaultIfEmpty(false)
-                .flatMapCompletable(versioned -> versioned ? Completable.complete() : legacyDelete);
-    }
-
     private void scheduleRateLimitRetry() {
         synchronized (rateLimitRetryLock) {
             if (rateLimitRetry != null && !rateLimitRetry.isDisposed()) return;
@@ -2373,296 +1795,24 @@ public final class MessageRepository {
                         .andThen(refreshPins(conversationId).ignoreElement())));
     }
 
-    /**
-     * Replaces the stored reaction summary. Events can arrive before their
-     * message row because reactions are keyed by message id and joined at render.
-     */
-    private Completable onReactionUpdated(ChatEvent.ReactionUpdated event) {
-        if (event.getMessageId() == null || event.getConversationId() == null) return Completable.complete();
-        String messageId = event.getMessageId();
-        String conversationId = event.getConversationId();
-        return currentUserId().map(Optional::of).defaultIfEmpty(Optional.empty()).flatMapCompletable(myIdOpt -> {
-            List<MessageReactionEntity> rows = new ArrayList<>();
-            for (ReactionSummaryDto summary : event.getReactions()) {
-                MessageReactionEntity row = toReactionEntity(summary, messageId, conversationId, myIdOpt.orElse(null));
-                if (row != null) rows.add(row);
-            }
-            return reactionDao.replaceForMessage(messageId, rows);
-        });
-    }
-
-    /** Upserts a pin on {@code pinned=true} and removes it on {@code false}. */
-    private Completable onPinUpdated(ChatEvent.PinUpdated event) {
-        if (event.getMessageId() == null || event.getConversationId() == null || event.getPinned() == null) {
-            return Completable.complete();
-        }
-        if (event.getPinned()) {
-            return pinDao.upsert(new PinnedMessageEntity(event.getConversationId(), event.getMessageId(),
-                    System.currentTimeMillis()));
-        }
-        return pinDao.delete(event.getConversationId(), event.getMessageId());
-    }
-
     /** Flips the local reaction and durably queues the desired server state. */
     public Completable toggleReaction(String messageId, String conversationId, String emoji) {
-        return operationTracker.track(Completable.fromAction(() -> {
-            requireOfflineOutbox();
-            AtomicReference<Boolean> schedule = new AtomicReference<>(false);
-            appDatabase.runInTransaction(() -> {
-                List<MessageReactionEntity> before = offlineOutboxDao.getReactionsBlocking(messageId);
-                MessageReactionEntity existing = reactionForEmoji(before, emoji);
-                boolean wasReacted = existing != null && existing.getReactedByMe();
-                int previousCount = existing == null ? 0 : existing.getCount();
-                boolean desired = !wasReacted;
-                List<MessageReactionEntity> optimistic = toggledCopy(
-                        before, messageId, conversationId, emoji);
-                QueuedInteraction previous = latestInteractionBlocking(
-                        messageId, conversationId, emoji, true);
-                long createdAt = nextOfflineActionCreatedAtBlocking();
-
-                if (previous != null && isUnleased(previous.row)
-                        && previous.action.desiredState() != desired) {
-                    offlineOutboxDao.deleteByIdBlocking(previous.row.getId());
-                    replaceReactionsBlocking(messageId, optimistic);
-                    return;
-                }
-
-                boolean stateBefore = previous == null ? wasReacted : previous.action.desiredState();
-                int countBefore = previous == null ? previousCount : reactionCountAfter(previous.action);
-                String actionType = desired
-                        ? OfflineOutboxAction.REACTION_ADD : OfflineOutboxAction.REACTION_REMOVE;
-                OfflineOutboxAction action = newOfflineAction(actionType, messageId,
-                        conversationId, emoji, createdAt, stateBefore, countBefore, 0L);
-                replaceReactionsBlocking(messageId, optimistic);
-                insertOfflineActionBlocking(action);
-                schedule.set(true);
-            });
-            if (schedule.get() && offlineOutboxScheduler != null) offlineOutboxScheduler.schedule();
-        }).subscribeOn(Schedulers.io()));
+        return interactions.toggleReaction(messageId, conversationId, emoji);
     }
 
     /** One set endpoint dispatches a persisted action; the idempotency key never changes. */
     public Single<ApiResult<?>> dispatchOfflineAction(OfflineOutboxEntity item) {
-        try {
-            OfflineOutboxAction action = OfflineOutboxAction.fromJson(item.getPayloadJson(), moshi);
-            if (!item.getActionType().equals(action.getActionType())
-                    || !item.getIdempotencyKey().equals(action.getIdempotencyKey())
-                    || item.getCreatedAtEpochMs() != action.getCreatedAt()) {
-                return Single.error(new IOException("offline outbox payload does not match row"));
-            }
-            return operationTracker.track(offlineActionApi.dispatch(action));
-        } catch (IOException | RuntimeException invalidPayload) {
-            return Single.error(new IOException("invalid offline outbox payload", invalidPayload));
-        }
+        return interactions.dispatchOfflineAction(item);
     }
 
     /** Re-encodes a persisted action with the next attempt count, preserving its idempotency key. */
     public String payloadWithAttemptCount(OfflineOutboxEntity item, int attempts) throws IOException {
-        OfflineOutboxAction action = OfflineOutboxAction.fromJson(item.getPayloadJson(), moshi);
-        return action.withAttemptCount(attempts).toJson(moshi);
+        return interactions.payloadWithAttemptCount(item, attempts);
     }
 
     /** Marks a terminal action failure and restores/rebases local state atomically. */
     public Completable failOfflineAction(OfflineOutboxEntity item, ApiError error) {
-        return operationTracker.track(Completable.fromAction(() -> {
-            requireOfflineOutbox();
-            AtomicReference<Boolean> changed = new AtomicReference<>(false);
-            appDatabase.runInTransaction(() -> {
-                OfflineOutboxEntity current = offlineOutboxDao.findByIdBlocking(item.getId());
-                if (current == null || !com.nexachat.core.database.OutboxState.IN_PROGRESS
-                        .equals(current.getState())) return;
-                OfflineOutboxAction action = null;
-                try {
-                    action = OfflineOutboxAction.fromJson(current.getPayloadJson(), moshi);
-                } catch (IOException ignored) {
-                    // A corrupt action cannot safely mutate a reaction or pin row.
-                }
-                if (offlineOutboxDao.markFailedBlocking(current.getId(), System.currentTimeMillis()) == 0) {
-                    return;
-                }
-                if (action != null) rebaseAfterFailureBlocking(action);
-                changed.set(true);
-            });
-            if (changed.get()) interactionEvents.onNext(error);
-        }).subscribeOn(Schedulers.io()));
-    }
-
-    private void rebaseAfterFailureBlocking(OfflineOutboxAction failed) {
-        boolean state = failed.getStateBefore();
-        int count = failed.getReactionCountBefore();
-        long pinnedAt = failed.getPinnedAtBefore();
-        for (OfflineOutboxEntity queued : offlineOutboxDao.getActiveInteractionsBlocking()) {
-            if (!isActive(queued) || queued.getCreatedAtEpochMs() <= failed.getCreatedAt()) continue;
-            OfflineOutboxAction action;
-            try {
-                action = OfflineOutboxAction.fromJson(queued.getPayloadJson(), moshi);
-            } catch (IOException ignored) {
-                continue;
-            }
-            if (!sameTarget(action, failed)) continue;
-            OfflineOutboxAction rebased = action.withBeforeState(state, count, pinnedAt);
-            if (action.desiredState() == state) {
-                offlineOutboxDao.deleteByIdBlocking(queued.getId());
-                continue;
-            }
-            try {
-                offlineOutboxDao.updatePayloadBlocking(queued.getId(), rebased.toJson(moshi));
-            } catch (IOException ignored) {
-                continue;
-            }
-            if (action.isReaction()) {
-                count = Math.max(0, count + (action.desiredState() ? 1 : -1));
-            }
-            state = action.desiredState();
-            pinnedAt = OfflineOutboxAction.PIN.equals(action.getActionType())
-                    ? action.getCreatedAt() : 0L;
-        }
-        if (failed.isReaction()) {
-            List<MessageReactionEntity> current = offlineOutboxDao.getReactionsBlocking(failed.getMessageId());
-            List<MessageReactionEntity> restored = new ArrayList<>();
-            for (MessageReactionEntity row : current) {
-                if (!failed.getEmoji().equals(row.getEmoji())) restored.add(row);
-            }
-            if (count > 0) restored.add(new MessageReactionEntity(failed.getMessageId(),
-                    failed.getConversationId(), failed.getEmoji(), count, state));
-            replaceReactionsBlocking(failed.getMessageId(), restored);
-        } else if (state) {
-            offlineOutboxDao.insertPinBlocking(new PinnedMessageEntity(failed.getConversationId(),
-                    failed.getMessageId(), pinnedAt > 0L ? pinnedAt : failed.getCreatedAt()));
-        } else {
-            offlineOutboxDao.deletePinBlocking(failed.getConversationId(), failed.getMessageId());
-        }
-    }
-
-    private OfflineOutboxAction newOfflineAction(String actionType, String messageId,
-            String conversationId, @Nullable String emoji, long createdAt,
-            boolean stateBefore, int reactionCountBefore, long pinnedAtBefore) {
-        String key = UUID.randomUUID().toString();
-        return new OfflineOutboxAction(actionType, messageId, conversationId, emoji,
-                key, createdAt, 0, stateBefore, reactionCountBefore, pinnedAtBefore);
-    }
-
-    private void insertOfflineActionBlocking(OfflineOutboxAction action) {
-        try {
-            String json = action.toJson(moshi);
-            offlineOutboxDao.insertBlocking(new OfflineOutboxEntity(
-                    UUID.randomUUID().toString(), action.getIdempotencyKey(), action.getActionType(),
-                    json, com.nexachat.core.database.OutboxState.PENDING, 0,
-                    action.getCreatedAt(), 0L));
-        } catch (IOException failure) {
-            throw new IllegalStateException("could not encode offline outbox action", failure);
-        }
-    }
-
-    private long nextOfflineActionCreatedAtBlocking() {
-        long lastCreatedAt = offlineOutboxDao.maxCreatedAtBlocking();
-        return Math.max(System.currentTimeMillis(), lastCreatedAt + 1L);
-    }
-
-    private QueuedInteraction latestInteractionBlocking(String messageId, String conversationId,
-            @Nullable String emoji, boolean reaction) {
-        QueuedInteraction latest = null;
-        for (OfflineOutboxEntity row : offlineOutboxDao.getActiveInteractionsBlocking()) {
-            if (!isActive(row)) continue;
-            try {
-                OfflineOutboxAction action = OfflineOutboxAction.fromJson(row.getPayloadJson(), moshi);
-                if (sameTarget(action, messageId, conversationId, emoji, reaction)
-                        && (latest == null || action.getCreatedAt() > latest.action.getCreatedAt())) {
-                    latest = new QueuedInteraction(row, action);
-                }
-            } catch (IOException ignored) {
-                // Leave malformed rows for the dispatcher to mark as failed.
-            }
-        }
-        return latest;
-    }
-
-    private void replaceReactionsBlocking(String messageId, List<MessageReactionEntity> rows) {
-        offlineOutboxDao.deleteReactionsBlocking(messageId);
-        if (!rows.isEmpty()) offlineOutboxDao.insertReactionsBlocking(rows);
-    }
-
-    private static MessageReactionEntity reactionForEmoji(List<MessageReactionEntity> rows, String emoji) {
-        for (MessageReactionEntity row : rows) if (emoji.equals(row.getEmoji())) return row;
-        return null;
-    }
-
-    private static int reactionCountAfter(OfflineOutboxAction action) {
-        if (action.desiredState() == action.getStateBefore()) return action.getReactionCountBefore();
-        return Math.max(0, action.getReactionCountBefore() + (action.desiredState() ? 1 : -1));
-    }
-
-    private static boolean isActive(OfflineOutboxEntity row) {
-        String state = row.getState();
-        return com.nexachat.core.database.OutboxState.PENDING.equals(state)
-                || com.nexachat.core.database.OutboxState.SENDING.equals(state)
-                || com.nexachat.core.database.OutboxState.IN_PROGRESS.equals(state);
-    }
-
-    private static boolean isUnleased(OfflineOutboxEntity row) {
-        return com.nexachat.core.database.OutboxState.PENDING.equals(row.getState())
-                || com.nexachat.core.database.OutboxState.SENDING.equals(row.getState());
-    }
-
-    private static boolean sameTarget(OfflineOutboxAction left, OfflineOutboxAction right) {
-        return sameTarget(left, right.getMessageId(), right.getConversationId(),
-                right.getEmoji(), right.isReaction());
-    }
-
-    private static boolean sameTarget(OfflineOutboxAction action, String messageId,
-            String conversationId, @Nullable String emoji, boolean reaction) {
-        return action.getMessageId().equals(messageId)
-                && action.getConversationId().equals(conversationId)
-                && action.isReaction() == reaction
-                && (!reaction || Objects.equals(action.getEmoji(), emoji));
-    }
-
-    private void requireOfflineOutbox() {
-        if (appDatabase == null || offlineOutboxDao == null || offlineActionApi == null) {
-            throw new IllegalStateException("offline outbox dependencies are unavailable");
-        }
-    }
-
-    private static final class QueuedInteraction {
-        final OfflineOutboxEntity row;
-        final OfflineOutboxAction action;
-        QueuedInteraction(OfflineOutboxEntity row, OfflineOutboxAction action) {
-            this.row = row;
-            this.action = action;
-        }
-    }
-
-    private ReactionUpdateDtoBox optionalReactionPayload(Object body) {
-        try {
-            if (body == null) return new ReactionUpdateDtoBox(null);
-            return new ReactionUpdateDtoBox(((com.nexachat.core.network.dto.ReactionUpdateDto) body).getReactions());
-        } catch (ClassCastException ignored) {
-            return new ReactionUpdateDtoBox(null);
-        }
-    }
-
-    /** Returns an optimistic copy of {@code before} with the current user's emoji flipped. */
-    private List<MessageReactionEntity> toggledCopy(List<MessageReactionEntity> before,
-            String messageId, String conversationId, String emoji) {
-        MessageReactionEntity existing = null;
-        for (MessageReactionEntity row : before) if (emoji.equals(row.getEmoji())) { existing = row; break; }
-        List<MessageReactionEntity> result = new ArrayList<>();
-        if (existing != null && existing.getReactedByMe()) {
-            int remaining = existing.getCount() - 1;
-            for (MessageReactionEntity row : before) {
-                if (!emoji.equals(row.getEmoji())) result.add(row);
-                else if (remaining > 0) result.add(new MessageReactionEntity(messageId, conversationId,
-                        emoji, remaining, false));
-            }
-        } else {
-            for (MessageReactionEntity row : before) {
-                if (emoji.equals(row.getEmoji())) continue;
-                result.add(row);
-            }
-            result.add(new MessageReactionEntity(messageId, conversationId, emoji,
-                    existing == null ? 1 : existing.getCount() + 1, true));
-        }
-        return result;
+        return interactions.failOfflineAction(item, error);
     }
 
     /**
@@ -2670,105 +1820,30 @@ public final class MessageRepository {
      * and writes the complete set through Room.
      */
     public Single<Result<Unit>> refreshPins(String conversationId) {
-        return operationTracker.track(call(messageApi.getPins(conversationId)).<Result<Unit>>flatMap(result -> {
-            if (!(result instanceof Result.Success<?> success)) return Single.just(Result.cast(result));
-            try {
-                String body = ((ResponseBody) success.getValue()).string();
-                var parsed = pinParser.parse(conversationId, body, System.currentTimeMillis());
-                Completable embedded = parsed.embedded().isEmpty() ? Completable.complete()
-                        : messageDao.upsertAll(mapEntities(parsed.embedded(), conversationId));
-                return embedded.andThen(pinDao.replaceForConversation(conversationId, parsed.pins()))
-                        .andThen(Single.just(new Result.Success<>(Unit.INSTANCE)));
-            } catch (IOException | RuntimeException error) {
-                return Single.just(Result.failure(new ApiError.Network("body read failed")));
-            }
-        }).subscribeOn(Schedulers.io()));
+        return history.refreshPins(conversationId);
     }
 
     /** Optimistically pins a message and queues the desired state in the same Room transaction. */
     public Completable pinMessage(String conversationId, String messageId) {
-        return operationTracker.track(setPinState(conversationId, messageId, true));
+        return interactions.pinMessage(conversationId, messageId);
     }
 
     /** Optimistically removes a pin and queues the desired state in the same Room transaction. */
     public Completable unpinMessage(String conversationId, String messageId) {
-        return operationTracker.track(setPinState(conversationId, messageId, false));
-    }
-
-    private Completable setPinState(String conversationId, String messageId, boolean desired) {
-        return Completable.fromAction(() -> {
-            requireOfflineOutbox();
-            AtomicReference<Boolean> schedule = new AtomicReference<>(false);
-            appDatabase.runInTransaction(() -> {
-                PinnedMessageEntity current = offlineOutboxDao.findPinBlocking(conversationId, messageId);
-                boolean wasPinned = current != null;
-                QueuedInteraction previous = latestInteractionBlocking(
-                        messageId, conversationId, null, false);
-                if (wasPinned == desired) return;
-                long createdAt = nextOfflineActionCreatedAtBlocking();
-                if (previous != null && isUnleased(previous.row)
-                        && previous.action.desiredState() != desired) {
-                    offlineOutboxDao.deleteByIdBlocking(previous.row.getId());
-                    writePinStateBlocking(conversationId, messageId, desired, createdAt);
-                    return;
-                }
-                boolean stateBefore = previous == null ? wasPinned : previous.action.desiredState();
-                long pinnedAtBefore = previous == null
-                        ? (current == null ? 0L : current.getPinnedAt())
-                        : (previous.action.desiredState() ? previous.action.getCreatedAt() : 0L);
-                String actionType = desired ? OfflineOutboxAction.PIN : OfflineOutboxAction.UNPIN;
-                OfflineOutboxAction action = newOfflineAction(actionType, messageId,
-                        conversationId, null, createdAt, stateBefore, 0, pinnedAtBefore);
-                writePinStateBlocking(conversationId, messageId, desired, createdAt);
-                insertOfflineActionBlocking(action);
-                schedule.set(true);
-            });
-            if (schedule.get() && offlineOutboxScheduler != null) offlineOutboxScheduler.schedule();
-        }).subscribeOn(Schedulers.io());
-    }
-
-    private void writePinStateBlocking(
-            String conversationId, String messageId, boolean pinned, long pinnedAt) {
-        if (pinned) {
-            offlineOutboxDao.insertPinBlocking(new PinnedMessageEntity(
-                    conversationId, messageId, pinnedAt));
-        } else {
-            offlineOutboxDao.deletePinBlocking(conversationId, messageId);
-        }
+        return interactions.unpinMessage(conversationId, messageId);
     }
 
     /** Forward resync pages until the server reports no further history. */
     public Completable resyncForward(String conversationId) {
-        return operationTracker.track(messageDao.maxSeq(conversationId).flatMapCompletable(afterSeq -> {
-            if (afterSeq <= 0L) return refreshHistory(conversationId).ignoreElement();
-            return resyncForwardPage(conversationId, afterSeq);
-        }).subscribeOn(Schedulers.io()));
-    }
-
-    private Completable resyncForwardPage(String conversationId, long afterSeq) {
-        return call(messageApi.getMessages(conversationId, null, afterSeq, MessageApi.DEFAULT_PAGE_SIZE))
-                .flatMapCompletable(result -> {
-                    if (!(result instanceof Result.Success<?> success)) return Completable.complete();
-                    MessagePageDto page = (MessagePageDto) success.getValue();
-                    return storeHistoryItems(conversationId, page.getItems()).andThen(Single.fromCallable(() -> {
-                        long lastSeq = afterSeq;
-                        for (MessageDto dto : page.getItems()) {
-                            MessageEntity entity = toEntity(dto, conversationId);
-                            if (entity != null) lastSeq = Math.max(lastSeq, entity.getSeq());
-                        }
-                        return lastSeq;
-                    })).flatMapCompletable(lastSeq -> !page.getHasMore() || lastSeq <= afterSeq
-                            ? Completable.complete() : resyncForwardPage(conversationId, lastSeq));
-                });
+        return history.resyncForward(conversationId);
     }
 
     /** Resets process-local account state after logout or the next successful login. */
     private void resetSessionState() {
-        lastMarkedRead.clear();
+        receipts.clearForSessionBoundary();
         activeConversation.set(null);
         removedConversations.clear();
-        pendingDeleteIds.clear();
-        confirmedDeleteIds.clear();
+        mutations.clearForSessionBoundary();
         keysetPauseNotified.clear();
         tokenToUser = null;
         lastOutboxCreatedAt.set(0L);
@@ -2795,83 +1870,6 @@ public final class MessageRepository {
         return currentUserId().map(senderId::equals).defaultIfEmpty(false);
     }
 
-    @Nullable
-    private MessageEntity toEntity(MessageDto dto, @Nullable String fallbackConversationId) {
-        String conversationId = firstNonNull(dto.getConversationId(), fallbackConversationId);
-        if (conversationId == null) return null;
-        boolean deleted = dto.getDeletedAt() != null && !dto.getDeletedAt().isBlank();
-        String attachmentsJson = null;
-        if (!deleted && !dto.getAttachments().isEmpty()) {
-            try { attachmentsJson = attachmentsAdapter.toJson(dto.getAttachments()); }
-            catch (RuntimeException ignored) { attachmentsJson = null; }
-        }
-        E2eeMessageMapping.Resolved resolved = deleted
-                ? new E2eeMessageMapping.Resolved("", false, false)
-                : E2eeMessageMapping.resolve(dto, conversationId, null, e2eeSession);
-        boolean replyToEncrypted = E2eeMessageMapping.replyTargetEncrypted(dto.getReplyTo());
-        return new MessageEntity(dto.getId(), conversationId, dto.getSeq() == null ? 0L : dto.getSeq(),
-                Optional.ofNullable(dto.getResolvedSenderId()).orElse(""), dto.getResolvedSenderName(),
-                dto.getResolvedType(), deleted ? "" : resolved.content(), dto.getClientMessageId(),
-                dto.getResolvedReplyToId(), dto.getReplyTo() == null ? null : dto.getReplyTo().getResolvedSenderName(),
-                dto.getReplyTo() == null || replyToEncrypted ? null : dto.getReplyTo().getResolvedSnippet(),
-                TimeAndJwt.isoToEpochMs(dto.getCreatedAt()), attachmentsJson,
-                TimeAndJwt.isoToEpochMsOrNull(dto.getEditedAt()), TimeAndJwt.isoToEpochMsOrNull(dto.getDeletedAt()),
-                deleted ? "[]" : MessageMentionCodec.encode(dto.getMentions()),
-                !deleted && dto.isMentionAll(),
-                dto.getChangeVersion() == null ? 0 : dto.getChangeVersion(),
-                dto.getGeneration() == null ? 0 : dto.getGeneration(),
-                resolved.encrypted(), resolved.decryptFailed(), replyToEncrypted,
-                TimeAndJwt.isoToEpochMsOrNull(dto.getExpiresAt()));
-    }
-
-    @Nullable
-    /**
-     * Converts a REST or realtime summary to a Room row. Explicit reactedByMe
-     * wins; otherwise userIds is used when the current user id is known.
-     */
-    private MessageReactionEntity toReactionEntity(ReactionSummaryDto summary, String messageId,
-            String conversationId, @Nullable String myId) {
-        String emoji = summary.getEmoji();
-        if (emoji == null || emoji.isBlank()) return null;
-        Integer count = summary.getCount();
-        Boolean reactedByMe = summary.getReactedByMe();
-        if (reactedByMe == null) reactedByMe = summary.getByMe();
-        if (reactedByMe == null) reactedByMe = myId != null && summary.getUserIds().contains(myId);
-        return new MessageReactionEntity(messageId, conversationId, emoji,
-                Math.max(0, count == null ? summary.getUserIds().size() : count), reactedByMe);
-    }
-
-    /**
-     * Adapts the shared network result into the repository Result contract.
-     * Retrofit and mapping work remain cancellable through the returned Single.
-     */
-    /**
-     * Adapts safeApiCall into the repository Result contract. Empty successful
-     * bodies can surface as an erased cast later, so they become a typed
-     * unexpected-empty-body failure instead of escaping the stream.
-     */
-    private <T> Single<Result<T>> call(Call<T> call) {
-        return ApiResult.safeApiCall(call)
-                .doOnSuccess(result ->
-                        restReachabilityEvents.onNext(!(result instanceof ApiResult.NetworkError<?>)))
-                .<Result<T>>map(result -> {
-            if (result instanceof ApiResult.Success<?> success) {
-                @SuppressWarnings("unchecked") T body = (T) success.getBody();
-                return new Result.Success<>(body);
-            }
-            if (result instanceof ApiResult.HttpError<?> http) {
-                return Result.failure(ApiError.from(http.getStatus(), http.getErrorCode()));
-            }
-            ApiResult.NetworkError<?> network = (ApiResult.NetworkError<?>) result;
-            return Result.failure(new ApiError.Network(network.getCause().getMessage()));
-        }).onErrorReturn(error -> {
-            Exceptions.throwIfFatal(error);
-            return Result.failure(error instanceof ClassCastException
-                    ? new ApiError.Unknown("UNEXPECTED_EMPTY_BODY")
-                    : new ApiError.Network(error.getMessage()));
-        }).subscribeOn(Schedulers.io());
-    }
-
     private void collectInBackground(Completable stream) {
         Disposable disposable = stream.subscribeOn(Schedulers.io()).subscribe(() -> {}, RxJavaPlugins::onError);
         subscriptions.add(disposable);
@@ -2896,86 +1894,10 @@ public final class MessageRepository {
         if (retry != null) retry.dispose();
     }
 
-    private static String firstNonNull(@Nullable String first, @Nullable String second) {
-        return first != null ? first : second;
-    }
-
-    private static boolean samePin(PinnedMessageEntity left, PinnedMessageEntity right) {
-        return left.getConversationId().equals(right.getConversationId())
-                && left.getMessageId().equals(right.getMessageId()) && left.getPinnedAt() == right.getPinnedAt();
-    }
-
-    private static boolean sameMessage(MessageEntity left, MessageEntity right) {
-        return Objects.equals(left.getId(), right.getId())
-                && Objects.equals(left.getConversationId(), right.getConversationId())
-                && left.getSeq() == right.getSeq() && Objects.equals(left.getSenderId(), right.getSenderId())
-                && Objects.equals(left.getSenderDisplayName(), right.getSenderDisplayName())
-                && Objects.equals(left.getType(), right.getType()) && Objects.equals(left.getContent(), right.getContent())
-                && Objects.equals(left.getClientMessageId(), right.getClientMessageId())
-                && Objects.equals(left.getReplyToId(), right.getReplyToId())
-                && Objects.equals(left.getReplyToSenderName(), right.getReplyToSenderName())
-                && Objects.equals(left.getReplyToSnippet(), right.getReplyToSnippet())
-                && left.getCreatedAt() == right.getCreatedAt()
-                && Objects.equals(left.getAttachmentsJson(), right.getAttachmentsJson())
-                && Objects.equals(left.getEditedAtEpochMs(), right.getEditedAtEpochMs())
-                && Objects.equals(left.getDeletedAtEpochMs(), right.getDeletedAtEpochMs())
-                && Objects.equals(left.getMentionsJson(), right.getMentionsJson())
-                && left.isMentionAll() == right.isMentionAll()
-                && left.getChangeVersion() == right.getChangeVersion()
-                && left.getGeneration() == right.getGeneration();
-    }
-
-    private static MessageEntity copyMessage(MessageEntity source, @Nullable String content,
-            @Nullable String attachmentsJson, @Nullable Long editedAtEpochMs,
-            @Nullable Long deletedAtEpochMs, @Nullable String replyToSnippet) {
-        return copyMessage(source, content, attachmentsJson, editedAtEpochMs, deletedAtEpochMs,
-                replyToSnippet, deletedAtEpochMs == null ? source.getMentionsJson() : "[]",
-                deletedAtEpochMs == null && source.isMentionAll());
-    }
-
-    private static MessageEntity copyMessage(MessageEntity source, @Nullable String content,
-            @Nullable String attachmentsJson, @Nullable Long editedAtEpochMs,
-            @Nullable Long deletedAtEpochMs, @Nullable String replyToSnippet,
-            String mentionsJson, boolean mentionAll) {
-        return new MessageEntity(source.getId(), source.getConversationId(), source.getSeq(),
-                source.getSenderId(), source.getSenderDisplayName(), source.getType(), content,
-                source.getClientMessageId(), source.getReplyToId(), source.getReplyToSenderName(),
-                replyToSnippet, source.getCreatedAt(), attachmentsJson, editedAtEpochMs, deletedAtEpochMs,
-                mentionsJson, mentionAll, source.getChangeVersion(), source.getGeneration(),
-                source.isEncrypted(), source.isDecryptFailed(), source.isReplyToEncrypted(),
-                source.getExpiresAtEpochMs());
-    }
-
-    private List<MessageEntity> mapEntities(List<MessageDto> dtos, String conversationId) {
-        List<MessageEntity> entities = new ArrayList<>(dtos.size());
-        for (MessageDto dto : dtos) {
-            MessageEntity entity = toEntity(dto, conversationId);
-            if (entity != null) entities.add(entity);
-        }
-        return entities;
-    }
-
     private static final class TokenUser {
         final String token;
         final String userId;
         TokenUser(String token, String userId) { this.token = token; this.userId = userId; }
-    }
-    private static final class DeleteRollback {
-        final MessageEntity before;
-        final MessageEntity optimistic;
-        final List<MessageReactionEntity> reactions;
-        @Nullable final PinnedMessageEntity pin;
-        final boolean wasLast;
-        DeleteRollback(MessageEntity before, MessageEntity optimistic, List<MessageReactionEntity> reactions,
-                @Nullable PinnedMessageEntity pin, boolean wasLast) {
-            this.before = before; this.optimistic = optimistic; this.reactions = reactions;
-            this.pin = pin; this.wasLast = wasLast;
-        }
-    }
-    private static final class HistoryReactions {
-        final MessageDto dto;
-        final MessageEntity row;
-        HistoryReactions(MessageDto dto, MessageEntity row) { this.dto = dto; this.row = row; }
     }
     private static final class MessageSnapshot {
         final List<MessageEntity> messages;
@@ -3009,9 +1931,5 @@ public final class MessageRepository {
         PinSnapshot withHiddenIds(Set<String> hiddenIds) {
             return new PinSnapshot(pins, messages, hiddenIds);
         }
-    }
-    private static final class ReactionUpdateDtoBox {
-        @Nullable final List<ReactionSummaryDto> value;
-        ReactionUpdateDtoBox(@Nullable List<ReactionSummaryDto> value) { this.value = value; }
     }
 }

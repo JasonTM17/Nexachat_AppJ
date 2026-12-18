@@ -233,7 +233,10 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void liveLocationShareIsScopedToThisConversation() throws Exception {
-        String src = read("com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("com/nexachat/feature/chat/ChatFragment.java");
+        assertTrue(chat.contains("location.onShareLiveLocationRequested(latitude, longitude, durationSeconds)"));
+        assertTrue(chat.contains("liveLocationSender, liveLocationTracker, conversationId, () -> state"));
+        String src = read("com/nexachat/feature/chat/ChatLocationController.java");
         assertTrue("must reject when another conversation is already sharing",
                 src.contains("active.isSharing() && !conversationId.equals(active.conversationId())"));
         assertTrue("shares observer must filter strictly on conversationId",

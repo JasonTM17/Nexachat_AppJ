@@ -47,8 +47,12 @@ public final class LocationViewerPrivacyContractTest {
         assertTrue("live instance must persist the E2EE flag in arguments",
                 viewer.contains("args.putBoolean(ARG_E2EE, endToEndEncrypted)"));
         String chat = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        assertTrue(chat.contains("liveLocationSender, liveLocationTracker, conversationId, () -> state"));
+        assertTrue(chat.contains("location.observeLiveLocationBanner()"));
+        String controller = read("src/main/java/com/nexachat/feature/chat/ChatLocationController.java");
+        assertTrue(controller.contains("ChatViewModel.UiState state = currentState.get();"));
         assertTrue("ChatFragment must pass state.isE2eeEnabled() to the live viewer",
                 Pattern.compile("newLiveInstance\\([^)]*state\\.isE2eeEnabled\\(\\)",
-                        Pattern.DOTALL).matcher(chat).find());
+                        Pattern.DOTALL).matcher(controller).find());
     }
 }

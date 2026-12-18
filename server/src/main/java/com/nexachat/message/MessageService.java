@@ -14,7 +14,6 @@ import com.nexachat.e2ee.E2eeDeviceService;
 import com.nexachat.e2ee.E2eeEnvelopes;
 import com.nexachat.e2ee.dto.E2eeDeviceView;
 import com.nexachat.e2ee.dto.E2eeEnvelopeRequest;
-import com.nexachat.message.dto.AttachmentResponse;
 import com.nexachat.message.dto.EditMessageRequest;
 import com.nexachat.message.dto.MessageDeletionChange;
 import com.nexachat.message.dto.MessagePageResponse;
@@ -29,11 +28,8 @@ import com.nexachat.message.dto.ReactionEventId;
 import com.nexachat.message.dto.ReactionRow;
 import com.nexachat.message.dto.ReactionSlice;
 import com.nexachat.message.dto.ReactionUpdatedPayload;
-import com.nexachat.message.dto.ReactionView;
 import com.nexachat.message.dto.ReadRequest;
 import com.nexachat.message.dto.ReplyRefResponse;
-import com.nexachat.message.dto.MessageE2eeRow;
-import com.nexachat.message.dto.ReplyRefRow;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.message.dto.SyncRequest;
 import com.nexachat.message.dto.SyncResponse;
@@ -54,17 +50,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * Message use cases — the single enforcement point for send authZ,
@@ -101,8 +94,6 @@ public class MessageService {
     /** V2 negotiated change feed page ceiling (matches the shipped Android decoder). */
     public static final int SYNC_V2_CHANGE_PAGE_MAX = 200;
 
-    /** Cap on {@code attachmentIds} per send (phase-09) — bounds the bind work per message. */
-    static final int MAX_ATTACHMENTS_PER_MESSAGE = 10;
     static final int MAX_CONTENT_LENGTH = 10_000;
     /**
      * E2EE wire ceiling for a maximal plaintext: {@code e2ee1:} +
@@ -124,7 +115,7 @@ public class MessageService {
     private final UserRepository userRepository;
     private final UserBlockRepository blockRepository;
     private final PinnedMessageRepository pinnedMessageRepository;
-    private final StorageService storageService;
+    private final MessageResponseAssembler responses;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final SyncProperties syncProperties;
@@ -270,7 +261,8 @@ public class MessageService {
         this.mentionValidator = new GroupMentionValidator(conversationRepository, memberRepository);
         this.userRepository = userRepository;
         this.pinnedMessageRepository = pinnedMessageRepository;
-        this.storageService = storageService;
+        this.responses = new MessageResponseAssembler(messageRepository, attachmentRepository,
+                reactionRepository, mentionRepository, storageService, clock);
         this.eventPublisher = eventPublisher;
         this.syncProperties = syncProperties;
         this.clock = clock;
@@ -328,9 +320,8 @@ public class MessageService {
         validatePayload(request);
 
         Message.Type type = parseType(request.type());
-        List<UUID> attachmentIds = distinctIds(request.attachmentIds());
-        validateAttachmentContract(type, attachmentIds);
-        List<MessageAttachment> lockedAttachments = lockAttachments(attachmentIds);
+        MessageAttachmentClaim attachments = MessageAttachmentClaim.lock(
+                type, request.attachmentIds(), attachmentRepository);
         String content = normalizedContent(type, request.content(),
                 isEncryptedScheme(request.encryption()) ? MAX_E2EE_CONTENT_LENGTH : MAX_CONTENT_LENGTH);
 
@@ -394,7 +385,7 @@ public class MessageService {
         boolean peerSuppressed = blockState.peerBlockedCaller();
 
         E2eePayload e2ee = validateE2eeSend(conversation, type, request);
-        validateAttachmentsReady(senderId, type, attachmentIds, lockedAttachments);
+        var validatedAttachments = attachments.validateFor(senderId);
         var mentionState = mentionValidator.validate(conversationId, senderId, type, content,
                 request.mentions(), Boolean.TRUE.equals(request.mentionAll()), List.of());
         UUID replyToId = resolveReplyTo(conversationId, senderId, request.replyToId());
@@ -441,7 +432,7 @@ public class MessageService {
             }
             // You have trivially "read" what you sent — keep your own unread at 0.
             memberRepository.advanceReadWatermark(conversationId, senderId, row.seq());
-            bindAttachments(row.id(), lockedAttachments);
+            validatedAttachments.bindTo(row.id(), messageRepository);
             // A suppressed (blocked) send never counts toward a streak: the peer
             // never receives it, so it cannot be half of "both of us wrote today".
             if (!peerSuppressed && streakService != null && type != Message.Type.SYSTEM) {
@@ -635,7 +626,7 @@ public class MessageService {
         boolean hasMore = rows.size() > pageSize;
         List<MessageRow> page = hasMore ? rows.subList(0, pageSize) : rows;
 
-        List<MessageResponse> items = hydrateResponses(page, userId, true);
+        List<MessageResponse> items = responses.forPage(page, userId);
         Long nextBeforeSeq = (afterSeq != null || items.isEmpty())
                 ? null : items.get(items.size() - 1).seq();
         return new MessagePageResponse(items, nextBeforeSeq, hasMore);
@@ -861,7 +852,7 @@ public class MessageService {
                 .toList();
         boolean hasMore = rows.size() > pageSize;
         List<MessageRow> page = hasMore ? rows.subList(0, pageSize) : rows;
-        List<MessageResponse> items = hydrateResponses(page, userId, true);
+        List<MessageResponse> items = responses.forPage(page, userId);
         Long nextBeforeSeq = items.isEmpty() ? null : items.get(items.size() - 1).seq();
         return new MessagePageResponse(items, nextBeforeSeq, hasMore);
     }
@@ -1172,7 +1163,7 @@ public class MessageService {
                     flags));
         }
 
-        List<MessageResponse> hydratedAll = hydrateResponses(allRowsToHydrate, userId, true);
+        List<MessageResponse> hydratedAll = responses.forPage(allRowsToHydrate, userId);
         List<SyncResponse.ConversationDelta> deltas = new ArrayList<>(pendingDeltas.size());
         for (PendingV1Delta pending : pendingDeltas) {
             List<MessageResponse> newMessages = pending.newStart() == pending.newEnd()
@@ -1424,7 +1415,7 @@ public class MessageService {
                     reactionsFullRefresh));
         }
 
-        List<MessageResponse> hydratedAll = hydrateResponses(allChangeRows, userId, true);
+        List<MessageResponse> hydratedAll = responses.forPage(allChangeRows, userId);
         List<SyncResponse.ConversationDelta> deltas = new ArrayList<>(pendingDeltas.size());
         for (PendingV2Delta pending : pendingDeltas) {
             List<MessageResponse> changes = pending.changeStart() == pending.changeEnd()
@@ -1753,103 +1744,6 @@ public class MessageService {
         return replyToId;
     }
 
-    private static List<UUID> distinctIds(List<UUID> attachmentIds) {
-        if (attachmentIds == null) {
-            return List.of();
-        }
-        return attachmentIds.stream().filter(Objects::nonNull).distinct().toList();
-    }
-
-    /**
-     * Static type contract (phase-09): TEXT carries no attachments; every
-     * media type (IMAGE/VIDEO/AUDIO/FILE) carries at least one — a media
-     * message with nothing to render is a client bug, not a state the API
-     * stores. The list is capped so one send cannot fan out into unbounded
-     * bind work. Runs BEFORE the insert so bad payloads fail fast.
-     */
-    private static void validateAttachmentContract(Message.Type type, List<UUID> attachmentIds) {
-        if (type == Message.Type.TEXT) {
-            if (!attachmentIds.isEmpty()) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "TEXT messages do not carry attachments");
-            }
-            return;
-        }
-        // SYSTEM never reaches here — parseType already rejected it.
-        if (attachmentIds.isEmpty()) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    type.name() + " messages require attachmentIds");
-        }
-        if (attachmentIds.size() > MAX_ATTACHMENTS_PER_MESSAGE) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Too many attachments (max " + MAX_ATTACHMENTS_PER_MESSAGE + ")");
-        }
-    }
-
-    /**
-     * Locks attachment rows in stable ID order before the message INSERT, so
-     * validation and single-use binding form one claim across concurrent sends.
-     */
-    private List<MessageAttachment> lockAttachments(List<UUID> attachmentIds) {
-        if (attachmentIds.isEmpty()) {
-            return List.of();
-        }
-        return attachmentRepository.findAllByIdForUpdateOrderById(attachmentIds);
-    }
-
-    /**
-     * A claimable row must exist, belong to the sender, and remain unbound;
-     * the sniffed MIME must also match the declared message type. Runs after
-     * the row lock and before INSERT, so invalid claims cannot consume seq.
-     */
-    private void validateAttachmentsReady(UUID senderId, Message.Type type, List<UUID> attachmentIds,
-                                          List<MessageAttachment> found) {
-        if (attachmentIds.isEmpty()) {
-            return;
-        }
-        if (found.size() != attachmentIds.size()) {
-            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND, "Attachment not found");
-        }
-        for (MessageAttachment attachment : found) {
-            if (!senderId.equals(attachment.getOwner().getId())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Attachment is owned by another user");
-            }
-            if (attachment.getMessage() != null) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Attachment is already bound to a message");
-            }
-            if (!mimeMatchesType(type, attachment.getMimeType())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Attachment content does not match message type " + type.name());
-            }
-        }
-    }
-
-    /** The same managed rows locked and validated before INSERT are bound here. */
-    private void bindAttachments(UUID messageId, List<MessageAttachment> lockedAttachments) {
-        if (lockedAttachments.isEmpty()) {
-            return;
-        }
-        Message target = messageRepository.getReferenceById(messageId);
-        for (MessageAttachment attachment : lockedAttachments) {
-            attachment.bindTo(target);
-        }
-    }
-
-    /** IMAGE/VIDEO/AUDIO accept only their own sniffed family; FILE is the catch-all. */
-    private static boolean mimeMatchesType(Message.Type type, String mimeType) {
-        if (mimeType == null) {
-            return false;
-        }
-        return switch (type) {
-            case IMAGE -> mimeType.startsWith("image/");
-            case VIDEO -> mimeType.startsWith("video/");
-            case AUDIO -> mimeType.startsWith("audio/");
-            default -> true; // FILE accepts any whitelisted sniff
-        };
-    }
-
     private static int normalizeLimit(Integer limit) {
         if (limit == null) {
             return DEFAULT_PAGE_LIMIT;
@@ -1872,7 +1766,7 @@ public class MessageService {
      * reflects the sender — reaction state is cosmetic on a fresh frame.
      */
     MessageResponse toBroadcastResponse(MessageRow row) {
-        return hydrateResponses(List.of(row), row.senderId(), false, false).get(0);
+        return responses.forBroadcast(row);
     }
 
     /**
@@ -1899,141 +1793,11 @@ public class MessageService {
      * not the message author).
      */
     MessageResponse toResponse(MessageRow row, UUID viewerId) {
-        return hydrateResponses(List.of(row), viewerId).get(0);
+        return responses.forViewer(row, viewerId);
     }
 
     /** Batch hydration shared by history and pinned-message read models. */
     List<MessageResponse> toResponses(List<MessageRow> rows, UUID viewerId) {
-        return hydrateResponses(rows, viewerId, true);
-    }
-
-    private List<MessageResponse> hydrateResponses(List<MessageRow> rows, UUID viewerId) {
-        return hydrateResponses(rows, viewerId, false);
-    }
-
-    private List<MessageResponse> hydrateResponses(List<MessageRow> rows, UUID viewerId, boolean sync) {
-        return hydrateResponses(rows, viewerId, sync, true);
-    }
-
-    private List<MessageResponse> hydrateResponses(List<MessageRow> rows, UUID viewerId,
-                                                   boolean sync, boolean scopeReplyRefsToViewer) {
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-        List<UUID> messageIds = rows.stream().map(MessageRow::id).toList();
-        Map<UUID, List<AttachmentResponse>> attachmentsByMessage =
-                attachmentRepository.findByMessage_IdIn(messageIds).stream()
-                        .collect(Collectors.groupingBy(
-                                attachment -> attachment.getMessage().getId(),
-                                Collectors.mapping(this::toAttachmentResponse, Collectors.toList())));
-        Map<UUID, List<ReactionView>> reactionsByMessage = reactionsByMessage(messageIds, viewerId);
-        Map<UUID, List<MessageMentionResponse>> mentionsByMessage = mentionRepository == null
-                ? Map.of() : mentionRepository.findByMessageIds(messageIds);
-        Map<UUID, ReplyRefResponse> replyRefsById = replyRefsById(rows.stream()
-                .map(MessageRow::replyToId)
-                .filter(Objects::nonNull)
-                .toList(), viewerId, scopeReplyRefsToViewer);
-        Map<UUID, MessageE2eeRow> e2eeById = new HashMap<>();
-        for (MessageE2eeRow e2eeRow : messageRepository.findE2eeByIdIn(messageIds)) {
-            e2eeById.put(e2eeRow.id(), e2eeRow);
-        }
-
-        return rows.stream()
-                .map(row -> toResponse(row,
-                        attachmentsByMessage.getOrDefault(row.id(), List.of()),
-                        reactionsByMessage.getOrDefault(row.id(), List.of()),
-                        row.replyToId() == null ? null : replyRefsById.get(row.replyToId()),
-                        mentionsByMessage.getOrDefault(row.id(), List.of()),
-                        e2eeById.get(row.id()), sync))
-                .toList();
-    }
-
-    private static MessageResponse toResponse(MessageRow row,
-                                              List<AttachmentResponse> attachments,
-                                              List<ReactionView> reactions,
-                                              ReplyRefResponse replyTo,
-                                              List<MessageMentionResponse> mentions,
-                                              MessageE2eeRow e2ee,
-                                              boolean sync) {
-        boolean deleted = row.deletedAt() != null;
-        return new MessageResponse(
-                row.id(), row.conversationId(), row.seq(), row.senderId(), row.senderDisplayName(),
-                row.type().name(), deleted ? null : row.content(), row.clientMessageId(),
-                sync && replyTo == null ? null : row.replyToId(),
-                replyTo, deleted ? List.of() : attachments, deleted ? List.of() : reactions,
-                row.createdAt(), row.editedAt(), row.deletedAt(), deleted ? List.of() : mentions,
-                !deleted && row.mentionAll(), row.changeVersion(), row.generation(),
-                e2ee == null ? null : e2ee.encryption(),
-                e2ee == null || deleted ? null : E2eeEnvelopes.parse(e2ee.e2eeEnvelopes()),
-                row.expiresAt());
-    }
-
-    /**
-     * One IN query → per-message emoji summaries, ordered by emoji for a
-     * stable wire array. {@code byMe} is computed against {@code viewerId}.
-     */
-    private Map<UUID, List<ReactionView>> reactionsByMessage(Collection<UUID> messageIds,
-                                                           UUID viewerId) {
-        if (messageIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, Map<String, List<UUID>>> grouped = new LinkedHashMap<>();
-        for (ReactionRow row : reactionRepository.findRowsByMessageIdIn(messageIds)) {
-            grouped.computeIfAbsent(row.messageId(), k -> new TreeMap<>())
-                    .computeIfAbsent(row.emoji(), k -> new ArrayList<>())
-                    .add(row.userId());
-        }
-        Map<UUID, List<ReactionView>> result = new LinkedHashMap<>();
-        grouped.forEach((messageId, byEmoji) -> result.put(messageId,
-                byEmoji.entrySet().stream()
-                        .map(e -> new ReactionView(
-                                e.getKey(), e.getValue().size(), e.getValue().contains(viewerId)))
-                        .toList()));
-        return result;
-    }
-
-    /**
-     * One IN query → reply-target previews. A soft-deleted target keeps its
-     * id and sender but loses its content ({@code deleted=true} renders the
-     * "Tin nhắn đã bị xóa" placeholder — plan §9.3.6).
-     *
-     * <p>Every read model is admission-scoped: a target the viewer was not a
-     * member for is dropped, the same strip the realtime fan-out applies per
-     * recipient. Shared broadcast frames cannot encode one admission answer
-     * per recipient, so {@link #toBroadcastResponse} passes
-     * {@code scopeToViewer=false} and lets delivery filter instead.
-     */
-    private Map<UUID, ReplyRefResponse> replyRefsById(Collection<UUID> replyToIds, UUID viewerId,
-                                                    boolean scopeToViewer) {
-        if (replyToIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, ReplyRefResponse> result = new LinkedHashMap<>();
-        List<ReplyRefRow> refs = scopeToViewer
-                ? messageRepository.findAdmittedReplyRefsByIdIn(viewerId, replyToIds)
-                : messageRepository.findReplyRefsByIdIn(replyToIds);
-        for (ReplyRefRow row : refs) {
-            // An expired target previews as deleted even before the purge lands.
-            boolean deleted = row.deletedAt() != null
-                    || (row.expiresAt() != null && !row.expiresAt().isAfter(clock.instant()));
-            boolean encrypted = row.encryption() != null;
-            result.put(row.id(), new ReplyRefResponse(
-                    row.id(), row.senderId(), row.senderDisplayName(), row.type().name(),
-                    deleted || encrypted ? null : row.content(), deleted, row.createdAt(), encrypted));
-        }
-        return result;
-    }
-
-    private AttachmentResponse toAttachmentResponse(MessageAttachment attachment) {
-        return new AttachmentResponse(
-                attachment.getId(),
-                storageService.resolveUrl(attachment.getStorageKey()),
-                attachment.getOriginalName(),
-                attachment.getMimeType(),
-                attachment.getSizeBytes(),
-                attachment.getWidth(),
-                attachment.getHeight(),
-                attachment.getDurationMs(),
-                attachment.getBlurHash());
+        return responses.forPage(rows, viewerId);
     }
 }

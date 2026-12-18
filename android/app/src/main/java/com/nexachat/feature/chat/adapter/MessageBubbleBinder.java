@@ -1,10 +1,7 @@
 package com.nexachat.feature.chat.adapter;
 
 import com.nexachat.feature.safety.SafetyWarningView;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.net.Uri;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -61,13 +58,8 @@ import com.nexachat.core.media.BlurHashCache;
 import com.nexachat.core.media.ImageAttachmentBinding;
 import com.nexachat.core.media.VideoThumbnailLoader;
 import com.nexachat.core.network.dto.AttachmentDto;
-import com.nexachat.core.network.dto.LinkPreviewDto;
 import com.nexachat.core.network.dto.MessageMention;
-import com.nexachat.feature.chat.link.LinkPreviewImagePolicy;
 import com.nexachat.feature.chat.link.LinkPreviewRepository;
-import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
-import io.reactivex.rxjava3.disposables.Disposable;
-import okhttp3.HttpUrl;
 import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.core.ui.ReactionPicker;
@@ -192,14 +184,15 @@ public final class MessageBubbleBinder {
 
     /** Supplies the shared OpenGraph repository so plaintext bubbles can render link previews. */
     public void setLinkPreviewRepository(@Nullable LinkPreviewRepository repository) {
-        this.linkPreviewRepository = repository;
+        linkPreviews.setRepository(repository);
     }
 
     @NonNull private java.util.Map<String, com.nexachat.feature.chat.TranslationUiState>
             translations = java.util.Map.of();
     private final java.util.Set<String> announcedTranslationIds = new java.util.HashSet<>();
     @Nullable private Function<String, Boolean> translationRetry;
-    @Nullable private LinkPreviewRepository linkPreviewRepository;
+    private final MessageLinkPreviewBinder linkPreviews =
+            new MessageLinkPreviewBinder(this::sharedCardPalette, this::forwardMessageLongPress);
 
     /**
      * Renders the translation block under the message body. LOADING shows the
@@ -471,7 +464,7 @@ public final class MessageBubbleBinder {
         bindReplyQuote(root, message);
         bindPrimaryContent(root, message);
         bindTranslation(root, message);
-        bindLinkPreview(root, message);
+        linkPreviews.bind(root, message);
         applyMessageTextColors(root, message, item.isPulsing());
         applyMentionHighlights(root, message, mentionedMe);
         if (ShortVideoLinks.messagePostId(message) != null) {
@@ -1869,7 +1862,7 @@ public final class MessageBubbleBinder {
     }
 
     @Nullable
-    private static View inflateStub(@NonNull View root, @IdRes int id) {
+    static View inflateStub(@NonNull View root, @IdRes int id) {
         ViewStub stub = root.findViewById(id);
         return stub == null ? null : stub.inflate();
     }
@@ -1962,250 +1955,6 @@ public final class MessageBubbleBinder {
                 cell.setOnLongClickListener(null);
             }
         }
-    }
-
-    private void bindLinkPreview(@NonNull View root, @NonNull ChatMessage message) {
-        View existingCard = root.findViewById(R.id.linkPreviewCard);
-        LinkPreviewBindingState state = linkPreviewBindingState(root);
-        if (state.disposable != null) {
-            state.disposable.dispose();
-            state.disposable = null;
-        }
-        state.boundUrl = null;
-
-        boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
-        MessageContentKind kind = MessageViewTypeMapper.resolveContentKind(message);
-        String raw = message.getContent();
-        if (linkPreviewRepository == null || kind != MessageContentKind.TEXT
-                || tombstone || message.isEncrypted() || message.isDecryptFailed()
-                || raw == null || SharedContent.parse(raw) != null
-                || raw.startsWith("CALL|")) {
-            if (existingCard != null) existingCard.setVisibility(View.GONE);
-            return;
-        }
-        String extractedUrl = LinkPreviewRepository.extractFirstHttpUrl(raw);
-        if (extractedUrl == null) {
-            if (existingCard != null) existingCard.setVisibility(View.GONE);
-            return;
-        }
-        state.boundUrl = extractedUrl;
-        java.util.Optional<LinkPreviewDto> cached = linkPreviewRepository.peekCached(extractedUrl);
-        if (cached != null) {
-            if (cached.isPresent()) {
-                View card = existingCard != null ? existingCard : inflateStub(root, R.id.linkPreviewStub);
-                if (card != null) {
-                    renderLinkPreviewCard(root, card, cached.get(), extractedUrl, message);
-                }
-            } else if (existingCard != null) {
-                existingCard.setVisibility(View.GONE);
-            }
-            return;
-        }
-        if (existingCard != null) {
-            existingCard.setVisibility(View.GONE);
-        }
-        final String targetUrl = extractedUrl;
-        state.disposable = linkPreviewRepository.fetchPreview(targetUrl)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(opt -> {
-                    if (!targetUrl.equals(state.boundUrl) || !root.isAttachedToWindow()) {
-                        return;
-                    }
-                    View card = root.findViewById(R.id.linkPreviewCard);
-                    if (opt.isPresent()) {
-                        if (card == null) {
-                            card = inflateStub(root, R.id.linkPreviewStub);
-                        }
-                        if (card != null) {
-                            renderLinkPreviewCard(root, card, opt.get(), targetUrl, message);
-                        }
-                    } else if (card != null) {
-                        card.setVisibility(View.GONE);
-                    }
-                }, ignored -> {});
-    }
-
-    private void renderLinkPreviewCard(
-            @NonNull View root,
-            @NonNull View card,
-            @NonNull LinkPreviewDto preview,
-            @NonNull String fallbackUrl,
-            @NonNull ChatMessage message) {
-        card.setVisibility(View.VISIBLE);
-        android.content.Context context = root.getContext();
-        int[] palette = sharedCardPalette(context, message.getMine());
-        GradientDrawable background = new GradientDrawable();
-        background.setShape(GradientDrawable.RECTANGLE);
-        background.setCornerRadius(card.getResources().getDimension(R.dimen.corner_lg));
-        background.setColor(palette[0]);
-        card.setBackground(background);
-
-        ImageView image = card.findViewById(R.id.linkPreviewImage);
-        View imageFrame = card.findViewById(R.id.linkPreviewImageFrame);
-        TextView loadImage = card.findViewById(R.id.linkPreviewLoadImage);
-        TextView site = card.findViewById(R.id.linkPreviewSite);
-        TextView title = card.findViewById(R.id.linkPreviewTitle);
-        TextView description = card.findViewById(R.id.linkPreviewDescription);
-        TextView urlView = card.findViewById(R.id.linkPreviewUrl);
-
-        String imageUrl = LinkPreviewRepository.normalizeExternalHttpUrl(preview.imageUrl);
-        bindLinkPreviewImage(image, imageFrame, loadImage, imageUrl);
-        if (site != null) {
-            if (preview.siteName != null && !preview.siteName.isBlank()) {
-                site.setVisibility(View.VISIBLE);
-                site.setText(preview.siteName);
-                site.setTextColor(palette[1]);
-            } else {
-                site.setVisibility(View.GONE);
-            }
-        }
-        String resolvedUrl = LinkPreviewRepository.normalizeExternalHttpUrl(
-                preview.url != null ? preview.url : fallbackUrl);
-        if (resolvedUrl == null) {
-            resolvedUrl = fallbackUrl;
-        }
-        HttpUrl parsedUrl = HttpUrl.parse(resolvedUrl);
-        String hostLabel = parsedUrl != null ? parsedUrl.host() : resolvedUrl;
-
-        if (title != null) {
-            String titleText = (preview.title != null && !preview.title.isBlank())
-                    ? preview.title
-                    : hostLabel;
-            title.setText(titleText);
-            title.setTextColor(palette[2]);
-        }
-        if (description != null) {
-            if (preview.description != null && !preview.description.isBlank()) {
-                description.setVisibility(View.VISIBLE);
-                description.setText(preview.description);
-                description.setTextColor(palette[2]);
-            } else {
-                description.setVisibility(View.GONE);
-            }
-        }
-        if (urlView != null) {
-            urlView.setText(hostLabel);
-            urlView.setTextColor(palette[1]);
-        }
-
-        final String clickUrl = resolvedUrl;
-        card.setOnClickListener(v -> {
-            String safeUrl = LinkPreviewRepository.normalizeExternalHttpUrl(clickUrl);
-            if (safeUrl == null) return;
-            try {
-                v.getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)));
-            } catch (ActivityNotFoundException ignored) {
-                // Device has no browser installed.
-            }
-        });
-        forwardMessageLongPress(card, message);
-    }
-
-    /**
-     * Loads a preview image only from the API origin. Any other external image shows a
-     * tap-to-load control naming its host; the request is issued only from the click
-     * listener, so simply viewing a message leaks nothing to third-party hosts.
-     */
-    private static void bindLinkPreviewImage(
-            @Nullable ImageView image,
-            @Nullable View imageFrame,
-            @Nullable TextView loadImage,
-            @Nullable String imageUrl) {
-        if (image == null) {
-            if (imageFrame != null) imageFrame.setVisibility(View.GONE);
-            return;
-        }
-        Glide.with(image).clear(image);
-        image.setImageDrawable(null);
-        image.setVisibility(View.GONE);
-        if (loadImage != null) {
-            loadImage.setOnClickListener(null);
-            loadImage.setVisibility(View.GONE);
-        }
-        if (imageFrame != null) imageFrame.setVisibility(View.GONE);
-        if (imageUrl == null) {
-            return;
-        }
-        LinkPreviewImagePolicy.Mode mode = LinkPreviewImagePolicy.modeFor(imageUrl);
-        if (mode == LinkPreviewImagePolicy.Mode.NONE) {
-            return;
-        }
-        if (imageFrame != null) imageFrame.setVisibility(View.VISIBLE);
-        if (mode == LinkPreviewImagePolicy.Mode.AUTO) {
-            loadLinkPreviewImage(image, null, imageUrl);
-            return;
-        }
-        if (loadImage == null) {
-            // Without a tap target, never fall back to an automatic third-party request.
-            if (imageFrame != null) imageFrame.setVisibility(View.GONE);
-            return;
-        }
-        loadImage.setText(image.getContext().getString(
-                R.string.link_preview_load_image_from,
-                LinkPreviewImagePolicy.hostLabel(imageUrl)));
-        loadImage.setVisibility(View.VISIBLE);
-        loadImage.setOnClickListener(v -> {
-            loadImage.setVisibility(View.GONE);
-            loadLinkPreviewImage(image, loadImage, imageUrl);
-        });
-    }
-
-    private static void loadLinkPreviewImage(
-            @NonNull ImageView image,
-            @Nullable TextView retryButton,
-            @NonNull String imageUrl) {
-        image.setVisibility(View.VISIBLE);
-        RequestListener<Drawable> listener = new RequestListener<>() {
-            @Override
-            public boolean onLoadFailed(
-                    @Nullable GlideException exception,
-                    Object model,
-                    @NonNull Target<Drawable> requestTarget,
-                    boolean firstResource) {
-                image.setVisibility(View.GONE);
-                if (retryButton != null) {
-                    retryButton.setVisibility(View.VISIBLE);
-                }
-                return false;
-            }
-
-            @Override
-            public boolean onResourceReady(
-                    @NonNull Drawable resource,
-                    Object model,
-                    @NonNull Target<Drawable> requestTarget,
-                    @NonNull DataSource dataSource,
-                    boolean firstResource) {
-                return false;
-            }
-        };
-        Glide.with(image)
-                .load(imageUrl)
-                .centerCrop()
-                // Preview images can be unique per message; keep them out of disk cache.
-                .diskCacheStrategy(DiskCacheStrategy.NONE)
-                .listener(listener)
-                .into(image);
-    }
-
-    @NonNull
-    private static LinkPreviewBindingState linkPreviewBindingState(@NonNull View root) {
-        View target = root.findViewById(R.id.bubbleContainer);
-        if (target == null) {
-            target = root;
-        }
-        Object existing = target.getTag();
-        if (existing instanceof LinkPreviewBindingState state) {
-            return state;
-        }
-        LinkPreviewBindingState created = new LinkPreviewBindingState();
-        target.setTag(created);
-        return created;
-    }
-
-    private static final class LinkPreviewBindingState {
-        @Nullable String boundUrl;
-        @Nullable Disposable disposable;
     }
 
     private static void hideAll(View... views) {

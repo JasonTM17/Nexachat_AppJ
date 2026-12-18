@@ -104,6 +104,13 @@ public final class ChatInboxSweepContractTest {
     public void chatAreaShowsAnchoredSnackbarsNotRawToasts() throws Exception {
         for (String file : new String[]{
                 "feature/chat/ChatFragment.java",
+                "feature/chat/ChatFeedback.java",
+                "feature/chat/ChatAttachmentActions.java",
+                "feature/chat/ChatVoiceController.java",
+                "feature/chat/ChatLocationController.java",
+                "feature/chat/ChatComposer.java",
+                "feature/chat/ChatTimeline.java",
+                "feature/chat/ChatArchiveExit.java",
                 "feature/archive/ArchiveFragment.java",
                 "feature/summary/SummaryBottomSheetFragment.java"}) {
             String source = readSource(file);
@@ -111,8 +118,9 @@ public final class ChatInboxSweepContractTest {
                     source.contains("Toast.makeText"));
         }
         String chat = readSource("feature/chat/ChatFragment.java");
+        assertTrue(chat.contains("feedback = new ChatFeedback(this, binding)"));
         assertTrue("composer feedback must anchor to the composer bar",
-                chat.contains("setAnchorView(binding.composerBar.getRoot())"));
+                readSource("feature/chat/ChatFeedback.java").contains("setAnchorView(binding.composerBar.getRoot())"));
     }
 
     @Test
@@ -156,15 +164,20 @@ public final class ChatInboxSweepContractTest {
                 vm.contains("releaseVoiceRecorder();"));
 
         String fragment = readSource("feature/chat/ChatFragment.java");
+        String voice = readSource("feature/chat/ChatVoiceController.java");
         assertTrue("fragment must distinguish config change from real destroy",
-                fragment.contains("isChangingConfigurations()"));
+                fragment.contains("voice.detach(requireActivity().isChangingConfigurations())"));
+        assertTrue(fragment.contains("voice.bind()"));
+        assertFalse(voice.contains("new VoiceRecorder("));
         assertFalse("fragment must not construct recorders directly",
                 fragment.contains("new VoiceRecorder("));
         assertTrue("recreated view must re-attach the recording HUD",
-                fragment.contains("resumeVoiceRecordingAfterConfigChange"));
+                voice.contains("resumeVoiceRecordingAfterConfigChange"));
         assertTrue("teardown-cancelled touch must retain, not cancel, the capture",
-                fragment.indexOf("isChangingConfigurations()") > 0
-                        && fragment.contains("setVoiceRetainedForConfigChange(true)"));
+                voice.indexOf("isChangingConfigurations()") > 0
+                        && voice.contains("setVoiceRetainedForConfigChange(true)")
+                        && voice.contains("if (configChange)")
+                        && voice.contains("viewModel.releaseVoiceRecorder();"));
     }
 
     @Test

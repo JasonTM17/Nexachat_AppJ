@@ -151,9 +151,14 @@ public final class ConversationRepositoryTest {
         setField("pendingSelfRemoval", pending);
         long generationBefore = (Long) field("inboxPageGeneration").get(repository);
         // A preference write still in flight for the old account.
-        ConversationPreferenceLanes lanes = (ConversationPreferenceLanes) field("preferenceLanes").get(repository);
+        Object preferences = field("preferences").get(repository);
+        java.lang.reflect.Field lanesField = ConversationPreferences.class.getDeclaredField("preferenceLanes");
+        java.lang.reflect.Field networkField = ConversationPreferences.class.getDeclaredField("preferenceNetwork");
+        lanesField.setAccessible(true);
+        networkField.setAccessible(true);
+        ConversationPreferenceLanes lanes = (ConversationPreferenceLanes) lanesField.get(preferences);
         ConversationPreferenceNetworkQueue network =
-                (ConversationPreferenceNetworkQueue) field("preferenceNetwork").get(repository);
+                (ConversationPreferenceNetworkQueue) networkField.get(preferences);
         lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
         network.seedArchiveIfUnknown("c-1", true);
         assertTrue(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));

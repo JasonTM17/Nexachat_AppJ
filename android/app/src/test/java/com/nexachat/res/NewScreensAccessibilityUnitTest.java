@@ -10,6 +10,8 @@ import org.w3c.dom.NodeList;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -118,8 +120,10 @@ public final class NewScreensAccessibilityUnitTest {
         File chatFragment = new File(resDir.getParentFile(),
                 "java/com/nexachat/feature/chat/ChatFragment.java");
         assertTrue("ChatFragment.java must exist", chatFragment.isFile());
-        String source = new String(java.nio.file.Files.readAllBytes(chatFragment.toPath()),
-                java.nio.charset.StandardCharsets.UTF_8);
+        String chat = new String(Files.readAllBytes(chatFragment.toPath()), StandardCharsets.UTF_8);
+        assertTrue(chat.contains("composer.bind();"));
+        File composer = new File(chatFragment.getParentFile(), "ChatComposer.java");
+        String source = new String(Files.readAllBytes(composer.toPath()), StandardCharsets.UTF_8);
         int handlerStart = source.indexOf("binding.composerBar.sendButton.setOnClickListener");
         int handlerEnd = source.indexOf(
                 "binding.composerBar.messageInput.setOnEditorActionListener", handlerStart);
@@ -135,7 +139,7 @@ public final class NewScreensAccessibilityUnitTest {
                 countOccurrences(sendBranch, "announceForAccessibility("));
         assertTrue("send branch must announce the sending state",
                 sendBranch.contains("binding.composerBar.sendButton.announceForAccessibility("
-                        + "getString(R.string.cd_sending));"));
+                        + "fragment.getString(R.string.cd_sending));"));
     }
 
     private int countOccurrences(String source, String needle) {

@@ -45,7 +45,10 @@ public final class LinkPreviewImagePolicyTest {
     @Test
     public void bindingOnlyIssuesExternalRequestFromTapListener() throws Exception {
         String source = read(
-                "src/main/java/com/nexachat/feature/chat/adapter/MessageBubbleBinder.java");
+                "src/main/java/com/nexachat/feature/chat/adapter/MessageLinkPreviewBinder.java");
+        assertTrue(source.contains("bindLinkPreviewImage(image, imageFrame, loadImage, imageUrl)"));
+        assertTrue(source.contains(".diskCacheStrategy(DiskCacheStrategy.NONE)"));
+        assertFalse(source.contains("DiskCacheStrategy.AUTOMATIC"));
         int start = source.indexOf("private static void bindLinkPreviewImage(");
         int end = source.indexOf("private static void loadLinkPreviewImage(", start);
         assertTrue(start >= 0 && end > start);

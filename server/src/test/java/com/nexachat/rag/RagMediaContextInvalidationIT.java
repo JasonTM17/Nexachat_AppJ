@@ -6,6 +6,7 @@ import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.SummaryLanguage;
 import com.nexachat.testutil.FeatureItSupport;
+import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.user.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,9 +59,9 @@ class RagMediaContextInvalidationIT extends FeatureItSupport {
 
     @BeforeEach
     void setUpDirectConversation() {
-        sender = userRepository.saveAndFlush(User.create("+84900666001",
+        sender = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(RagMediaContextInvalidationIT.class),
                 "x".repeat(60), "Media Sender"));
-        recipient = userRepository.saveAndFlush(User.create("+84900666002",
+        recipient = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(RagMediaContextInvalidationIT.class),
                 "x".repeat(60), "Media Recipient"));
         String directKey = sender.getId() + ":" + recipient.getId();
         conversationId = conversations.saveAndFlush(Conversation.direct(sender, directKey)).getId();

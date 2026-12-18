@@ -9,15 +9,15 @@ public final class ChatEmptyStateContractTest {
 
     @Test
     public void trueEmptyIsDistinctFromLoadingErrorAndCachedRefresh() {
-        assertTrue(ChatFragment.ChatEmptyPolicy.showEmpty(false, false, false));
-        assertFalse(ChatFragment.ChatEmptyPolicy.showEmpty(true, false, false));
-        assertFalse(ChatFragment.ChatEmptyPolicy.showEmpty(false, true, false));
-        assertFalse(ChatFragment.ChatEmptyPolicy.showEmpty(false, false, true));
-        assertTrue(ChatFragment.ChatEmptyPolicy.showLoading(true, false, false));
-        assertFalse(ChatFragment.ChatEmptyPolicy.showLoading(true, false, true));
-        assertFalse(ChatFragment.ChatEmptyPolicy.showLoading(true, true, false));
-        assertTrue(ChatFragment.ChatEmptyPolicy.showError(true, false));
-        assertFalse(ChatFragment.ChatEmptyPolicy.showError(true, true));
-        assertFalse(ChatFragment.ChatEmptyPolicy.showError(false, false));
+        assertTrue(ChatEmptyPolicy.showEmpty(false, false, false));
+        assertFalse(ChatEmptyPolicy.showEmpty(true, false, false));
+        assertFalse(ChatEmptyPolicy.showEmpty(false, true, false));
+        assertFalse(ChatEmptyPolicy.showEmpty(false, false, true));
+        assertTrue(ChatEmptyPolicy.showLoading(true, false, false));
+        assertFalse(ChatEmptyPolicy.showLoading(true, false, true));
+        assertFalse(ChatEmptyPolicy.showLoading(true, true, false));
+        assertTrue(ChatEmptyPolicy.showError(true, false));
+        assertFalse(ChatEmptyPolicy.showError(true, true));
+        assertFalse(ChatEmptyPolicy.showError(false, false));
     }
 }

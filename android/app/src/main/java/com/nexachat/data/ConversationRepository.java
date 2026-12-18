@@ -1,5 +1,12 @@
 package com.nexachat.data;
 
+import static com.nexachat.data.ConversationCalls.ERROR_UNEXPECTED_EMPTY_BODY;
+import static com.nexachat.data.ConversationCalls.call;
+import static com.nexachat.data.ConversationCalls.callVoid;
+import static com.nexachat.data.ConversationCalls.safeApiCall;
+import static com.nexachat.data.ConversationCalls.successValue;
+import static com.nexachat.data.ConversationCalls.successVoid;
+
 import android.content.Context;
 import android.net.Uri;
 import androidx.annotation.NonNull;
@@ -18,27 +25,21 @@ import com.nexachat.core.network.GroupApi;
 import com.nexachat.core.network.MessageApi;
 import com.nexachat.core.network.dto.AddGroupMembersRequest;
 import com.nexachat.core.network.dto.AvatarResponse;
-import com.nexachat.core.network.dto.ConversationAiOptOutDto;
 import com.nexachat.core.network.dto.ConversationDto;
 import com.nexachat.core.network.dto.ConversationInboxDto;
 import com.nexachat.core.network.dto.ConversationMemberDto;
-import com.nexachat.core.network.dto.ConversationUpdateDto;
 import com.nexachat.core.network.dto.ConversationsPageDto;
 import com.nexachat.core.network.dto.CreateGroupRequest;
-import com.nexachat.core.network.dto.DisappearingRequest;
 import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.core.network.dto.MuteRequest;
 import com.nexachat.core.network.dto.PeerPresenceDto;
 import com.nexachat.core.network.dto.ReadRequest;
 import com.nexachat.core.network.dto.SyncRequest;
 import com.nexachat.core.network.dto.SyncResponse;
 import com.nexachat.core.network.dto.UpdateConversationRequest;
-import com.nexachat.core.network.dto.WallpaperRequest;
 import com.nexachat.core.network.dto.WallpaperResponse;
 import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.core.storage.Tokens;
 import com.squareup.moshi.JsonAdapter;
 import com.squareup.moshi.Moshi;
 import com.squareup.moshi.Types;
@@ -71,8 +72,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.inject.Inject;
@@ -112,10 +111,10 @@ import retrofit2.Response;
  * convergence work is lost. Live STOMP writes, user-initiated leaves, and
  * the drain's own sweep are never deferred.
  *
- * <p>Mute, archive and AI opt-out are caller-scoped server preferences. Writes
- * go through the REST endpoints first and are written through to Room only on
- * success; inbox payloads and delta bundles carry the authoritative mute,
- * archive and AI opt-out flags. The archived inbox is a separate keyset walk
+ * <p>{@link ConversationPreferences} keeps optimistic mute, archive and pin
+ * writes ordered while inbox pages arrive. {@link ConversationSettings}
+ * persists confirmed AI, wallpaper and disappearing-message settings.
+ * The archived inbox is a separate keyset walk
  * ({@code archived=true}); pruning is scoped to the walk's variant so one
  * filter can never delete the other variant's rows.
  *
@@ -132,7 +131,6 @@ public final class ConversationRepository implements AutoCloseable {
     private static final int INBOX_PAGE_SIZE = 30;
     private static final int MEMBERS_PAGE_LIMIT = 100;
     private static final int MAX_AVATAR_BYTES = 25 * 1024 * 1024;
-    private static final String ERROR_UNEXPECTED_EMPTY_BODY = "UNEXPECTED_EMPTY_BODY";
     /**
      * Local paging signal: the page's walk was superseded by a newer refresh,
      * or a next page was requested while the fresh walk's first page is still
@@ -203,8 +201,8 @@ public final class ConversationRepository implements AutoCloseable {
     private final Set<String> seenInboxCursors = new HashSet<>();
     private final Set<String> inboxWalkIds = new LinkedHashSet<>();
     @Nullable private Single<Result<Boolean>> inFlightNextInboxPage;
-    private final ConversationPreferenceLanes preferenceLanes = new ConversationPreferenceLanes();
-    private final ConversationPreferenceNetworkQueue preferenceNetwork;
+    private final ConversationPreferences preferences;
+    private final ConversationSettings settings;
 
     /** Test seam without E2EE; production wiring uses the injected constructor. */
     public ConversationRepository(
@@ -282,42 +280,10 @@ public final class ConversationRepository implements AutoCloseable {
         this.pageAdapter = moshi.adapter(ConversationsPageDto.class);
         this.listAdapter = moshi.adapter(Types.newParameterizedType(
                 List.class, ConversationInboxDto.class));
-        this.preferenceNetwork = new ConversationPreferenceNetworkQueue(
-                this::callVoid,
-                new ConversationPreferenceNetworkQueue.OutcomeHandler() {
-                    // The queue drains caller intents; this handler resolves
-                    // each completed flight against lane ordering and Room.
-                    @Override
-                    @NonNull
-                    public Single<Result<Void>> onArchiveNetworkComplete(
-                            @NonNull String conversationId,
-                            long version,
-                            boolean attemptedArchived,
-                            @NonNull Result<Void> result) {
-                        return resolveArchiveNetwork(conversationId, version, result);
-                    }
-
-                    @Override
-                    @NonNull
-                    public Single<Result<Void>> onMuteNetworkComplete(
-                            @NonNull String conversationId,
-                            long version,
-                            @NonNull ConversationPreferenceNetworkQueue.MuteState attempted,
-                            @NonNull Result<Void> result) {
-                        return resolveMuteNetwork(conversationId, version, result);
-                    }
-
-                    @Override
-                    @NonNull
-                    public Single<Result<Void>> onPinNetworkComplete(
-                            @NonNull String conversationId,
-                            long version,
-                            @NonNull ConversationPreferenceNetworkQueue.PinState attempted,
-                            @NonNull Result<Void> result) {
-                        return resolvePinNetwork(conversationId, version, result);
-                    }
-                },
-                preferenceLanes);
+        this.preferences = new ConversationPreferences(settingsApi, messageApi, conversationDao,
+                operationTracker);
+        this.settings = new ConversationSettings(settingsApi, conversationDao, operationTracker,
+                context, imageCompressor, MAX_AVATAR_BYTES);
         wireDrainEndRetrigger();
         watchPushTriggers();
     }
@@ -567,34 +533,19 @@ public final class ConversationRepository implements AutoCloseable {
     @NonNull
     public Single<Result<Void>> muteConversation(
             @NonNull String conversationId, @NonNull java.time.Instant until) {
-        return operationTracker.track(orderedMute(
-                conversationId,
-                true,
-                until.toEpochMilli(),
-                state -> muteCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.muteConversation(conversationId, until);
     }
 
     /** Mutes the conversation until the caller turns notifications back on. */
     @NonNull
     public Single<Result<Void>> muteConversationForever(@NonNull String conversationId) {
-        return operationTracker.track(orderedMute(
-                conversationId,
-                true,
-                null,
-                state -> muteCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.muteConversationForever(conversationId);
     }
 
     /** Clears the caller's mute; idempotent when already unmuted. */
     @NonNull
     public Single<Result<Void>> unmuteConversation(@NonNull String conversationId) {
-        return operationTracker.track(orderedMute(
-                conversationId,
-                false,
-                null,
-                state -> muteCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.unmuteConversation(conversationId);
     }
 
     /**
@@ -670,29 +621,13 @@ public final class ConversationRepository implements AutoCloseable {
     @NonNull
     public Single<Result<Void>> setConversationArchived(
             @NonNull String conversationId, boolean archived) {
-        return operationTracker.track(orderedArchive(
-                conversationId,
-                archived,
-                isArchived -> isArchived
-                        ? settingsApi.archive(conversationId)
-                        : settingsApi.unarchive(conversationId))
-                .subscribeOn(Schedulers.io()));
+        return preferences.setConversationArchived(conversationId, archived);
     }
 
     /** Reads the caller's own AI opt-out state for one conversation. */
     @NonNull
     public Single<Result<Boolean>> getAiOptOut(@NonNull String conversationId) {
-        return operationTracker.track(call(settingsApi.getAiOptOut(conversationId))
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Boolean>>just(Result.cast(result));
-                    }
-                    Boolean optOut = successValue(result).getAiOptOut();
-                    boolean value = Boolean.TRUE.equals(optOut);
-                    return conversationDao.updateAiOptOut(conversationId, value)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(value)));
-                })
-                .subscribeOn(Schedulers.io()));
+        return settings.getAiOptOut(conversationId);
     }
 
     /**
@@ -702,20 +637,7 @@ public final class ConversationRepository implements AutoCloseable {
     @NonNull
     public Single<Result<Boolean>> setAiOptOut(
             @NonNull String conversationId, boolean optOut) {
-        Call<ConversationAiOptOutDto> call = optOut
-                ? settingsApi.optOutOfAi(conversationId)
-                : settingsApi.clearAiOptOut(conversationId);
-        return operationTracker.track(call(call)
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Boolean>>just(Result.cast(result));
-                    }
-                    Boolean resolved = successValue(result).getAiOptOut();
-                    boolean value = resolved == null ? optOut : resolved;
-                    return conversationDao.updateAiOptOut(conversationId, value)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(value)));
-                })
-                .subscribeOn(Schedulers.io()));
+        return settings.setAiOptOut(conversationId, optOut);
     }
 
     /**
@@ -727,23 +649,7 @@ public final class ConversationRepository implements AutoCloseable {
             @NonNull String conversationId,
             @Nullable String wallpaperKey,
             int wallpaperDim) {
-        String normalizedKey = wallpaperKey == null || wallpaperKey.isBlank()
-                ? null
-                : wallpaperKey.trim();
-        if (normalizedKey == null) {
-            return clearWallpaper(conversationId);
-        }
-        int clampedDim = Math.max(0, Math.min(100, wallpaperDim));
-        return operationTracker.track(callVoid(settingsApi.setWallpaper(
-                        conversationId, new WallpaperRequest(normalizedKey, clampedDim)))
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Unit>>just(Result.cast(result));
-                    }
-                    return conversationDao.updateWallpaper(conversationId, normalizedKey, clampedDim)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(Unit.INSTANCE)));
-                })
-                .subscribeOn(Schedulers.io()));
+        return settings.setWallpaper(conversationId, wallpaperKey, wallpaperDim);
     }
 
     /**
@@ -755,51 +661,13 @@ public final class ConversationRepository implements AutoCloseable {
             @NonNull String conversationId,
             @NonNull Uri uri,
             @Nullable Integer dim) {
-        return operationTracker.track(Maybe.fromCallable(() ->
-                        AvatarUploadSanitizer.prepare(
-                                context, imageCompressor, uri, "wallpaper", MAX_AVATAR_BYTES))
-                .map(Optional::of)
-                .defaultIfEmpty(Optional.empty())
-                .subscribeOn(Schedulers.io())
-                .flatMap(payloadOpt -> {
-                    if (payloadOpt.isEmpty()) {
-                        return Single.just(Result.failure(
-                                new ApiError.Network("wallpaper read failed")));
-                    }
-                    AvatarUploadSanitizer.Payload payload = payloadOpt.get();
-                    MultipartBody.Part part = MultipartBody.Part.createFormData(
-                            "file", payload.fileName,
-                            RequestBody.create(MediaType.parse(payload.mimeType), payload.bytes));
-                    Integer clampedDim = dim == null ? null : Math.max(0, Math.min(100, dim));
-                    return call(settingsApi.uploadWallpaperPhoto(conversationId, part, clampedDim))
-                            .flatMap(result -> {
-                                if (result instanceof Result.Failure<?>) {
-                                    return Single.<Result<WallpaperResponse>>just(
-                                            Result.cast(result));
-                                }
-                                WallpaperResponse response = successValue(result);
-                                return conversationDao.updateWallpaper(
-                                                conversationId,
-                                                response.getWallpaperKey(),
-                                                response.getWallpaperDim())
-                                        .andThen(Single.fromCallable(
-                                                () -> new Result.Success<>(response)));
-                            });
-                }));
+        return settings.uploadWallpaperPhoto(conversationId, uri, dim);
     }
 
     /** Resets the shared conversation wallpaper to the default theme. */
     @NonNull
     public Single<Result<Unit>> clearWallpaper(@NonNull String conversationId) {
-        return operationTracker.track(callVoid(settingsApi.clearWallpaper(conversationId))
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Unit>>just(Result.cast(result));
-                    }
-                    return conversationDao.updateWallpaper(conversationId, null, 0)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(Unit.INSTANCE)));
-                })
-                .subscribeOn(Schedulers.io()));
+        return settings.clearWallpaper(conversationId);
     }
 
     /**
@@ -809,19 +677,7 @@ public final class ConversationRepository implements AutoCloseable {
     @NonNull
     public Single<Result<Integer>> setDisappearing(
             @NonNull String conversationId, int seconds) {
-        return operationTracker.track(call(settingsApi.setDisappearing(
-                        conversationId, new DisappearingRequest(seconds)))
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Integer>>just(Result.cast(result));
-                    }
-                    ConversationUpdateDto updated = successValue(result);
-                    Integer resolved = updated == null ? null : updated.getDisappearingSeconds();
-                    int value = resolved == null ? Math.max(0, seconds) : Math.max(0, resolved);
-                    return conversationDao.updateDisappearingSeconds(conversationId, value)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(value)));
-                })
-                .subscribeOn(Schedulers.io()));
+        return settings.setDisappearing(conversationId, seconds);
     }
 
     /**
@@ -912,7 +768,7 @@ public final class ConversationRepository implements AutoCloseable {
                     }
                     return conversationDao.byId(conversationId)
                             .flatMapCompletable(row -> conversationDao.upsert(withTitle(row, trimmed)))
-                            .andThen(Single.fromCallable(ConversationRepository::successVoid));
+                            .andThen(Single.fromCallable(ConversationCalls::successVoid));
                 })
                 .subscribeOn(Schedulers.io()));
     }
@@ -949,7 +805,7 @@ public final class ConversationRepository implements AutoCloseable {
                                         .flatMapCompletable(row -> conversationDao.upsert(
                                                 withAvatarUrl(row, avatar.getAvatarUrl())))
                                         .andThen(Single.fromCallable(
-                                                ConversationRepository::successVoid));
+                                                ConversationCalls::successVoid));
                             });
                 }));
     }
@@ -980,7 +836,7 @@ public final class ConversationRepository implements AutoCloseable {
                                 LocalConversationCleaner.deleteInTransaction(
                                         appDatabase, conversationId, ownerUserId));
                     }).subscribeOn(Schedulers.io()).andThen(Single.fromCallable(
-                            ConversationRepository::successVoid)));
+                            ConversationCalls::successVoid)));
                 })
                 .subscribeOn(Schedulers.io()));
     }
@@ -990,11 +846,7 @@ public final class ConversationRepository implements AutoCloseable {
      */
     @NonNull
     public Single<Result<Void>> pinConversation(@NonNull String conversationId) {
-        return operationTracker.track(orderedPin(
-                conversationId,
-                true,
-                state -> pinCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.pinConversation(conversationId);
     }
 
     /**
@@ -1002,11 +854,7 @@ public final class ConversationRepository implements AutoCloseable {
      */
     @NonNull
     public Single<Result<Void>> unpinConversation(@NonNull String conversationId) {
-        return operationTracker.track(orderedPin(
-                conversationId,
-                false,
-                state -> pinCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.unpinConversation(conversationId);
     }
 
     /**
@@ -1049,15 +897,13 @@ public final class ConversationRepository implements AutoCloseable {
             // Invalidate any paging write that is still in flight for the old account.
             inboxPageGeneration++;
         }
-        preferenceLanes.resetForTests();
-        preferenceNetwork.resetForSessionBoundary();
+        preferences.clearForSessionBoundary();
         lastSenderStore.clear();
     }
 
     /** Immediately drops queued preference mutations at session transition start. */
     public void resetPreferenceQueuesForSessionBoundary() {
-        preferenceNetwork.resetForSessionBoundary();
-        preferenceLanes.resetForTests();
+        preferences.resetQueuesForSessionBoundary();
     }
 
     @VisibleForTesting
@@ -1829,267 +1675,6 @@ public final class ConversationRepository implements AutoCloseable {
         });
     }
 
-    @NonNull
-    private Single<Result<Void>> orderedArchive(
-            @NonNull String conversationId,
-            boolean archived,
-            @NonNull Function<Boolean, Call<Void>> callForArchived) {
-        return Single.defer(() -> {
-            ConversationPreferenceLanes.Ticket ticket =
-                    preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.ARCHIVE);
-            AtomicBoolean handedToQueue = new AtomicBoolean(false);
-            return conversationDao.byId(conversationId)
-                    .flatMapSingle(existing -> {
-                        preferenceNetwork.seedArchiveIfUnknown(conversationId, existing.isArchived());
-                        return conversationDao.updateArchived(conversationId, archived)
-                                .andThen(Single.defer(() -> {
-                                    handedToQueue.set(true);
-                                    return preferenceNetwork.submitArchive(
-                                            conversationId, ticket, archived, callForArchived);
-                                }));
-                    })
-                    .switchIfEmpty(Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND"))))
-                    .doFinally(() -> {
-                        if (!handedToQueue.get()) {
-                            preferenceLanes.finish(
-                                    conversationId,
-                                    ConversationPreferenceLanes.Kind.ARCHIVE,
-                                    ticket.version);
-                        }
-                    });
-        });
-    }
-
-    @NonNull
-    private Single<Result<Void>> orderedMute(
-            @NonNull String conversationId,
-            boolean muted,
-            @Nullable Long mutedUntilEpochMs,
-            @NonNull Function<ConversationPreferenceNetworkQueue.MuteState, Call<Void>> callForState) {
-        return Single.defer(() -> {
-            ConversationPreferenceLanes.Ticket ticket =
-                    preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.MUTE);
-            AtomicBoolean handedToQueue = new AtomicBoolean(false);
-            ConversationPreferenceNetworkQueue.MuteState desired =
-                    new ConversationPreferenceNetworkQueue.MuteState(muted, mutedUntilEpochMs);
-            return conversationDao.byId(conversationId)
-                    .flatMapSingle(existing -> {
-                        preferenceNetwork.seedMuteIfUnknown(
-                                conversationId, existing.isMuted(), existing.getMutedUntilEpochMs());
-                        return conversationDao.updateMute(conversationId, muted, mutedUntilEpochMs)
-                                .andThen(Single.defer(() -> {
-                                    handedToQueue.set(true);
-                                    return preferenceNetwork.submitMute(
-                                            conversationId, ticket, desired, callForState);
-                                }));
-                    })
-                    .switchIfEmpty(Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND"))))
-                    .doFinally(() -> {
-                        if (!handedToQueue.get()) {
-                            preferenceLanes.finish(
-                                    conversationId,
-                                    ConversationPreferenceLanes.Kind.MUTE,
-                                    ticket.version);
-                        }
-                    });
-        });
-    }
-
-    @NonNull
-    private Single<Result<Void>> orderedPin(
-            @NonNull String conversationId,
-            boolean pinned,
-            @NonNull Function<ConversationPreferenceNetworkQueue.PinState, Call<Void>> callForState) {
-        return Single.defer(() -> {
-            ConversationPreferenceLanes.Ticket ticket =
-                    preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.PIN);
-            AtomicBoolean handedToQueue = new AtomicBoolean(false);
-            long pinnedAt = pinned ? System.currentTimeMillis() : 0L;
-            Long appliedPinnedAt = pinned ? pinnedAt : null;
-            ConversationPreferenceNetworkQueue.PinState desired =
-                    new ConversationPreferenceNetworkQueue.PinState(pinned, appliedPinnedAt);
-            return conversationDao.byId(conversationId)
-                    .flatMapSingle(existing -> {
-                        preferenceNetwork.seedPinIfUnknown(
-                                conversationId, existing.isPinned(), existing.getPinnedAt());
-                        return conversationDao.updatePin(conversationId, pinned, appliedPinnedAt)
-                                .andThen(Single.defer(() -> {
-                                    handedToQueue.set(true);
-                                    return preferenceNetwork.submitPin(
-                                            conversationId, ticket, desired, callForState);
-                                }));
-                    })
-                    .switchIfEmpty(Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND"))))
-                    .doFinally(() -> {
-                        if (!handedToQueue.get()) {
-                            preferenceLanes.finish(
-                                    conversationId,
-                                    ConversationPreferenceLanes.Kind.PIN,
-                                    ticket.version);
-                        }
-                    });
-        });
-    }
-
-    @NonNull
-    private Single<Result<Void>> resolveArchiveNetwork(
-            @NonNull String conversationId,
-            long version,
-            @NonNull Result<Void> result) {
-        return resolveOrderedPreferenceResult(
-                conversationId,
-                ConversationPreferenceLanes.Kind.ARCHIVE,
-                version,
-                result,
-                rollbackArchive(conversationId).andThen(Single.just(result)));
-    }
-
-    @NonNull
-    private Single<Result<Void>> resolveMuteNetwork(
-            @NonNull String conversationId,
-            long version,
-            @NonNull Result<Void> result) {
-        return resolveOrderedPreferenceResult(
-                conversationId,
-                ConversationPreferenceLanes.Kind.MUTE,
-                version,
-                result,
-                rollbackMute(conversationId).andThen(Single.just(result)));
-    }
-
-    @NonNull
-    private Single<Result<Void>> resolvePinNetwork(
-            @NonNull String conversationId,
-            long version,
-            @NonNull Result<Void> result) {
-        return resolveOrderedPreferenceResult(
-                conversationId,
-                ConversationPreferenceLanes.Kind.PIN,
-                version,
-                result,
-                rollbackPin(conversationId).andThen(Single.just(result)));
-    }
-
-    @NonNull
-    private Completable rollbackArchive(@NonNull String conversationId) {
-        return conversationDao.updateArchived(
-                conversationId, preferenceNetwork.confirmedArchived(conversationId));
-    }
-
-    @NonNull
-    private Completable rollbackMute(@NonNull String conversationId) {
-        ConversationPreferenceNetworkQueue.MuteState confirmed =
-                preferenceNetwork.confirmedMute(conversationId);
-        return conversationDao.updateMute(
-                conversationId, confirmed.muted, confirmed.mutedUntilEpochMs);
-    }
-
-    @NonNull
-    private Completable rollbackPin(@NonNull String conversationId) {
-        ConversationPreferenceNetworkQueue.PinState confirmed =
-                preferenceNetwork.confirmedPin(conversationId);
-        return conversationDao.updatePin(
-                conversationId, confirmed.pinned, confirmed.pinnedAtEpochMs);
-    }
-
-    @NonNull
-    private Call<Void> muteCallFor(
-            @NonNull String conversationId,
-            @NonNull ConversationPreferenceNetworkQueue.MuteState state) {
-        if (!state.muted) {
-            return settingsApi.unmute(conversationId);
-        }
-        if (state.mutedUntilEpochMs == null) {
-            return settingsApi.mute(conversationId, MuteRequest.forever());
-        }
-        return settingsApi.mute(
-                conversationId,
-                MuteRequest.until(java.time.Instant.ofEpochMilli(state.mutedUntilEpochMs)));
-    }
-
-    @NonNull
-    private Call<Void> pinCallFor(
-            @NonNull String conversationId,
-            @NonNull ConversationPreferenceNetworkQueue.PinState state) {
-        return state.pinned
-                ? messageApi.pinConversation(conversationId)
-                : messageApi.unpinConversation(conversationId);
-    }
-
-    @NonNull
-    private Single<Result<Void>> resolveOrderedPreferenceResult(
-            @NonNull String conversationId,
-            @NonNull ConversationPreferenceLanes.Kind kind,
-            long version,
-            @NonNull Result<Void> result,
-            @NonNull Single<Result<Void>> rollback) {
-        if (preferenceLanes.isStale(conversationId, kind, version)) {
-            preferenceLanes.finish(conversationId, kind, version);
-            return Single.just(successVoid());
-        }
-        if (result instanceof Result.Failure<?>) {
-            return rollback.doOnSuccess(ignored ->
-                    preferenceLanes.finish(conversationId, kind, version));
-        }
-        preferenceLanes.finish(conversationId, kind, version);
-        return Single.just(successVoid());
-    }
-
-    private boolean preservePreferenceMuted(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.MUTE)) {
-            return old.isMuted();
-        }
-        return row.isMuted();
-    }
-
-    @Nullable
-    private Long preservePreferenceMutedUntil(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.MUTE)) {
-            return old.getMutedUntilEpochMs();
-        }
-        return row.getMutedUntilEpochMs();
-    }
-
-    private boolean preservePreferenceArchived(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.ARCHIVE)) {
-            return old.isArchived();
-        }
-        return row.isArchived();
-    }
-
-    private boolean preservePreferencePinned(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.PIN)) {
-            return old.isPinned();
-        }
-        return row.isPinned();
-    }
-
-    @Nullable
-    private Long preservePreferencePinnedAt(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.PIN)) {
-            return old.getPinnedAt();
-        }
-        return row.getPinnedAt();
-    }
-
     /**
      * Room uses REPLACE, so preserve client-only fields that REST does not
      * carry: {@code peerReadSeq}, an already-known role, and the peer id.
@@ -2110,21 +1695,7 @@ public final class ConversationRepository implements AutoCloseable {
         List<ConversationEntity> merged = new ArrayList<>(rows.size());
         for (ConversationEntity row : rows) {
             ConversationEntity old = prior.get(row.getId());
-            String conversationId = row.getId();
-            if (!preferenceLanes.preserveLocalOverServer(
-                    conversationId, ConversationPreferenceLanes.Kind.MUTE)) {
-                preferenceNetwork.noteServerMute(
-                        conversationId, row.isMuted(), row.getMutedUntilEpochMs());
-            }
-            if (!preferenceLanes.preserveLocalOverServer(
-                    conversationId, ConversationPreferenceLanes.Kind.ARCHIVE)) {
-                preferenceNetwork.noteServerArchive(conversationId, row.isArchived());
-            }
-            if (!preferenceLanes.preserveLocalOverServer(
-                    conversationId, ConversationPreferenceLanes.Kind.PIN)) {
-                preferenceNetwork.noteServerPin(
-                        conversationId, row.isPinned(), row.getPinnedAt());
-            }
+            preferences.noteServer(row);
             boolean keepNewerLocalActivity = old != null
                     && old.getLastMessageSeq() > row.getLastMessageSeq();
             merged.add(new ConversationEntity(
@@ -2149,12 +1720,12 @@ public final class ConversationRepository implements AutoCloseable {
                             : row.getLastMessageDeleted(),
                     Math.max(old != null ? old.getPeerDeliveredSeq() : 0L,
                             row.getPeerDeliveredSeq()),
-                    preservePreferenceMuted(old, row, row.getId()),
-                    preservePreferenceMutedUntil(old, row, row.getId()),
-                    preservePreferenceArchived(old, row, row.getId()),
+                    preferences.preservePreferenceMuted(old, row, row.getId()),
+                    preferences.preservePreferenceMutedUntil(old, row, row.getId()),
+                    preferences.preservePreferenceArchived(old, row, row.getId()),
                     row.isAiOptOut(),
-                    preservePreferencePinned(old, row, row.getId()),
-                    preservePreferencePinnedAt(old, row, row.getId()),
+                    preferences.preservePreferencePinned(old, row, row.getId()),
+                    preferences.preservePreferencePinnedAt(old, row, row.getId()),
                     row.getLabelIdsCsv(),
                     row.isE2eeEnabled(),
                     keepNewerLocalActivity
@@ -2336,78 +1907,6 @@ public final class ConversationRepository implements AutoCloseable {
 
     private ConversationEntity withAvatarUrl(ConversationEntity row, @Nullable String avatarUrl) {
         return row.withAvatarUrl(avatarUrl);
-    }
-
-    /** Maps network-layer outcomes to the domain Result vocabulary. */
-    private <T> Single<Result<T>> call(@NonNull Call<T> call) {
-        return call(call, ApiError::from);
-    }
-
-    private <T> Single<Result<T>> call(
-            @NonNull Call<T> call,
-            @NonNull BiFunction<Integer, String, ApiError> mapError) {
-        return safeApiCall(call).map(result -> toDomainResult(result, mapError));
-    }
-
-    private Single<Result<Void>> callVoid(@NonNull Call<?> call) {
-        return callVoid(call, ApiError::from);
-    }
-
-    private Single<Result<Void>> callVoid(
-            @NonNull Call<?> call,
-            @NonNull BiFunction<Integer, String, ApiError> mapError) {
-        return safeApiCall(call).map(result -> {
-            if (result instanceof ApiResult.Success<?>) return successVoid();
-            if (result instanceof ApiResult.HttpError<?> httpError) {
-                return Result.<Void>failure(mapError.apply(httpError.getStatus(), httpError.getErrorCode()));
-            }
-            ApiResult.NetworkError<?> networkError = (ApiResult.NetworkError<?>) result;
-            return Result.<Void>failure(new ApiError.Network(networkError.getCause().getMessage()));
-        });
-    }
-
-    /**
-     * Shared Retrofit adapter. IO failures stay typed ApiResult values; an
-     * erased empty-body cast becomes an unexpected-body error.
-     */
-    private <T> Single<ApiResult<T>> safeApiCall(@NonNull Call<T> call) {
-        return Single.defer(() -> ApiResult.safeApiCall(call))
-                .onErrorResumeNext(error -> {
-                    if (error instanceof ClassCastException) {
-                        return Single.just(new ApiResult.HttpError<T>(
-                                200, ERROR_UNEXPECTED_EMPTY_BODY));
-                    }
-                    return Single.error(error);
-                })
-                .subscribeOn(Schedulers.io());
-    }
-
-    private <T> Result<T> toDomainResult(
-            ApiResult<T> result,
-            BiFunction<Integer, String, ApiError> mapError) {
-        if (result instanceof ApiResult.Success<?> success) {
-            Object body = success.getBody();
-            if (body == null || body instanceof com.nexachat.core.common.Unit) {
-                return Result.<T>failure(new ApiError.Unknown(ERROR_UNEXPECTED_EMPTY_BODY));
-            }
-            @SuppressWarnings("unchecked")
-            T value = (T) body;
-            return new Result.Success<>(value);
-        }
-        if (result instanceof ApiResult.HttpError<?> httpError) {
-            return Result.<T>failure(mapError.apply(httpError.getStatus(), httpError.getErrorCode()));
-        }
-        ApiResult.NetworkError<?> networkError = (ApiResult.NetworkError<?>) result;
-        return Result.<T>failure(new ApiError.Network(networkError.getCause().getMessage()));
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> T successValue(Result<T> result) {
-        return (T) ((Result.Success<?>) result).getValue();
-    }
-
-    private static Result<Void> successVoid() {
-        return new Result.Success<>(null);
     }
 
     /** Payload for {@link #selfRemovals()}: the evicted group, titled when the frame carried it. */
