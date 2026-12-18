@@ -1,5 +1,9 @@
 package com.nexachat.call.core;
 
+import static android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK;
+import static android.hardware.camera2.CameraCharacteristics.LENS_FACING_EXTERNAL;
+import static android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT;
+
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -31,5 +35,14 @@ public final class CallCameraPolicyTest {
         assertFalse(CallCameraPolicy.hasCamera(true, 0));
         assertTrue(CallCameraPolicy.hasCamera(true, 1));
         assertFalse(CallCameraPolicy.hasCamera(false, 2));
+    }
+
+    @Test
+    public void switchingRequiresAnOppositeFacingCamera() {
+        assertFalse(CallCameraPolicy.canSwitchCamera());
+        assertFalse(CallCameraPolicy.canSwitchCamera(LENS_FACING_FRONT));
+        assertFalse(CallCameraPolicy.canSwitchCamera(LENS_FACING_BACK, LENS_FACING_BACK));
+        assertFalse(CallCameraPolicy.canSwitchCamera(LENS_FACING_BACK, LENS_FACING_EXTERNAL));
+        assertTrue(CallCameraPolicy.canSwitchCamera(LENS_FACING_EXTERNAL, LENS_FACING_FRONT, LENS_FACING_BACK));
     }
 }

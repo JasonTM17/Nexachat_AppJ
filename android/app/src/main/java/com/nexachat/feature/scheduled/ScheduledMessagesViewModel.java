@@ -430,7 +430,6 @@ public final class ScheduledMessagesViewModel extends ViewModel {
             activeMutation = null;
         }
         disposables.clear();
-        super.onCleared();
     }
 
     private static final class CancellableTracker {

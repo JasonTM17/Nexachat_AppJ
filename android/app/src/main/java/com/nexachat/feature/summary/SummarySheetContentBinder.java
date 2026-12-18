@@ -172,7 +172,7 @@ public final class SummarySheetContentBinder {
             header.setCompoundDrawablePadding(
                     context.getResources().getDimensionPixelSize(R.dimen.space_xs));
             int accent = MaterialColors.getColor(
-                    context, com.google.android.material.R.attr.colorPrimary, 0);
+                    context, androidx.appcompat.R.attr.colorPrimary, 0);
             TextViewCompat.setCompoundDrawableTintList(header, ColorStateList.valueOf(accent));
         }
         container.addView(header);

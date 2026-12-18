@@ -35,7 +35,7 @@ branch, not from `main`.
 | App name | NexaChat | `android/app/src/main/res/values/strings.xml:3`, `android/app/src/main/res/values-vi/strings.xml:3` | Supported by code (main) |
 | Release application ID | `com.nexachat` | `android/app/build.gradle:155` | Supported by code (main) |
 | Debug / localSmoke IDs | `com.nexachat.debug`, `com.nexachat.localsmoke` | `android/app/build.gradle:205`, `:216` | Supported by code (main) |
-| minSdk / targetSdk / compileSdk | 26 / 36 / 36 | `android/app/build.gradle:152-157` | Supported by code (main) |
+| minSdk / targetSdk / compileSdk | 26 / 36 / 37 | `android/app/build.gradle` | Supported by code (main) |
 | Default version name / code | `1.0.0` / `1`, overridden by release properties | `android/app/build.gradle:158-159` | Supported by code (main) |
 | Locales | English (default) and Vietnamese | `android/app/src/main/res/values/`, `android/app/src/main/res/values-vi/`; `core/common/AppLocaleManager.java:19-24` | Supported by code (main) |
 | ABI filters | `arm64-v8a`, `x86_64` | `android/app/build.gradle:170` | Supported by code (main) |

@@ -273,7 +273,7 @@ public final class VoiceBubbleBinder {
             int contentColor = mine
                     ? ContextCompat.getColor(waveform.getContext(), R.color.chat_bubble_outgoing_text)
                     : MaterialColors.getColor(waveform,
-                            com.google.android.material.R.attr.colorPrimary,
+                            androidx.appcompat.R.attr.colorPrimary,
                             ContextCompat.getColor(waveform.getContext(), R.color.brand_indigo));
             int unplayedBase = mine
                     ? contentColor
@@ -287,7 +287,7 @@ public final class VoiceBubbleBinder {
                 // ERROR used to render exactly like idle; give the failure a
                 // visible error-coloured label instead of a silent play icon.
                 int errorColor = MaterialColors.getColor(waveform,
-                        com.google.android.material.R.attr.colorError,
+                        androidx.appcompat.R.attr.colorError,
                         ContextCompat.getColor(waveform.getContext(), R.color.colorError));
                 duration.setTextColor(errorColor);
                 playButton.setImageTintList(ColorStateList.valueOf(errorColor));

@@ -80,9 +80,15 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
             android/build.gradle
             android/app/build.gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # The action splits this input on spaces, not newlines.
+          packages: platform-tools platforms;android-37.0
+
       - name: Android tests, lint and debug assembly
         working-directory: android
-        run: ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug assembleDirectDebug assemblePlayDebug :app:assembleDirectDebugAndroidTest :app:assemblePlayDebugAndroidTest :app:checkPlayFlavorOmitsInstallPackages --no-daemon
+        run: ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug assembleDirectDebug assemblePlayDebug :app:assembleDirectDebugAndroidTest :app:assemblePlayDebugAndroidTest :app:checkPlayFlavorOmitsInstallPackages --no-daemon
       - name: Android release E2EE activation policy
         working-directory: android
         run: ./gradlew :app:testDirectReleaseUnitTest --tests 'com.nexachat.feature.encryption.EncryptionReleasePolicyTest' :app:testPlayReleaseUnitTest --tests 'com.nexachat.feature.encryption.EncryptionReleasePolicyTest' -Pe2eeV1ActivationEnabled=true -PapiBaseUrl=https://nexachat.invalid/ --no-daemon

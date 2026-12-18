@@ -1175,7 +1175,6 @@ public final class ChatViewModel extends ViewModel {
         typing.clear();
         releaseVoiceRecorder();
         messageRepository.closeConversation(conversationId);
-        super.onCleared();
     }
 
     /** Reply draft preview; pending rows cannot be server reply targets. */

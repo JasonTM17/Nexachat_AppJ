@@ -41,6 +41,9 @@ public interface FeedApi {
     @POST("api/v1/feed/posts")
     Call<FeedPostDto> createPost(@Body FeedCreatePostRequest body);
 
+    @POST("api/v1/feed/posts/restricted")
+    Call<FeedPostDto> createRestrictedPost(@Body FeedCreatePostRequest body);
+
     @GET("api/v1/feed/posts/{id}")
     Call<FeedPostDto> getPost(@Path("id") String postId);
 

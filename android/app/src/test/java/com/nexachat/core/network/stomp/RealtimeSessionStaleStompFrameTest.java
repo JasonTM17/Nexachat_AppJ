@@ -77,11 +77,11 @@ public final class RealtimeSessionStaleStompFrameTest {
 
         TestSubscriber<ChatEvent> events = session.getEvents().test();
         long attemptsBeforeFirst = latestAttemptId(listeners);
-        stomp.connect("first").test();
+        stomp.connect("first").test().assertNoErrors();
         long firstAttempt = latestAttemptId(listeners);
         assertTrue(firstAttempt > attemptsBeforeFirst);
         WebSocketListener stale = listeners.get(firstAttempt);
-        stomp.connect("second").test();
+        stomp.connect("second").test().assertNoErrors();
 
         String body = "{\"eventType\":\"MESSAGE_CREATED\",\"conversationId\":1,\"payload\":{}}";
         StompFrame frame = new StompFrame(

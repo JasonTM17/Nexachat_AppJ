@@ -616,6 +616,5 @@ public final class PollViewModel extends ViewModel {
             request.cancel();
         }
         activeRequests.clear();
-        super.onCleared();
     }
 }

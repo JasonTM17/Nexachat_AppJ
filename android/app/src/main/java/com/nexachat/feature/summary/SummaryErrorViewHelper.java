@@ -48,14 +48,14 @@ public final class SummaryErrorViewHelper {
                 titleRes = R.string.summary_error_rate_limited;
                 descRes = R.string.summary_error_rate_limited_desc;
                 showRetry = true;
-                iconTintAttr = com.google.android.material.R.attr.colorPrimary;
+                iconTintAttr = androidx.appcompat.R.attr.colorPrimary;
                 break;
             case NOT_MEMBER:
                 iconRes = R.drawable.ic_error_outline;
                 titleRes = R.string.summary_error_not_member;
                 descRes = null;
                 showRetry = false;
-                iconTintAttr = com.google.android.material.R.attr.colorError;
+                iconTintAttr = androidx.appcompat.R.attr.colorError;
                 break;
             case CONSENT_CHANGED:
                 iconRes = R.drawable.ic_lock;
@@ -76,14 +76,14 @@ public final class SummaryErrorViewHelper {
                 titleRes = R.string.summary_error_local_mode_unavailable;
                 descRes = null;
                 showRetry = false;
-                iconTintAttr = com.google.android.material.R.attr.colorError;
+                iconTintAttr = androidx.appcompat.R.attr.colorError;
                 break;
             case NETWORK:
                 iconRes = R.drawable.ic_wifi_off;
                 titleRes = R.string.summary_error_offline;
                 descRes = null;
                 showRetry = true;
-                iconTintAttr = com.google.android.material.R.attr.colorError;
+                iconTintAttr = androidx.appcompat.R.attr.colorError;
                 break;
             case UNKNOWN:
             default:
@@ -91,7 +91,7 @@ public final class SummaryErrorViewHelper {
                 titleRes = R.string.summary_error_generic;
                 descRes = null;
                 showRetry = true;
-                iconTintAttr = com.google.android.material.R.attr.colorError;
+                iconTintAttr = androidx.appcompat.R.attr.colorError;
                 break;
         }
 

@@ -358,7 +358,6 @@ public final class ForgotPasswordViewModel extends ViewModel {
     protected void onCleared() {
         stopTicker();
         disposables.clear();
-        super.onCleared();
     }
 
     public enum Event {

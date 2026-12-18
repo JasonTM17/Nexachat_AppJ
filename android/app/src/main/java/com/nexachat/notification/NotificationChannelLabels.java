@@ -3,7 +3,6 @@ package com.nexachat.notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
-import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
@@ -46,9 +45,6 @@ public final class NotificationChannelLabels {
      * already registered. Safe to call on language changes and app startup.
      */
     public static void refreshAll(@NonNull Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return;
-        }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) {
             return;

@@ -50,7 +50,7 @@ public final class ContactLetterRailView extends LinearLayout {
         letterColor = MaterialColors.getColor(
                 this, com.google.android.material.R.attr.colorOnSurfaceVariant);
         activeColor = MaterialColors.getColor(
-                this, com.google.android.material.R.attr.colorPrimary);
+                this, androidx.appcompat.R.attr.colorPrimary);
         minCellHeight = getResources().getDimensionPixelSize(
                 R.dimen.letter_rail_cell_min_height);
     }
@@ -121,6 +121,9 @@ public final class ContactLetterRailView extends LinearLayout {
         return !letters.isEmpty() || super.onInterceptTouchEvent(event);
     }
 
+    // The rail handles continuous scrubbing. Each letter owns its own accessible
+    // click and invokes the same activateIndex/endScrub path as a touch.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(@NonNull MotionEvent event) {
         if (letters.isEmpty()) {

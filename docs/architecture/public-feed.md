@@ -1,17 +1,32 @@
 # Public feed
 
-A plaintext, account-wide feed: any authenticated user can read every
-non-hidden, non-deleted post and comment, except rows whose author is
-soft-deleted or where the viewer and that author have a block in either
-direction — the feed is **public and unencrypted by design**, the opposite of
-the E2EE direct-chat surface.
+Posts default to everyone signed in to NexaChat. No follow or friendship
+is required. Authors can limit a new post to mutual contacts or themselves.
+The feed is plaintext. Block rules in either direction, moderation, suspended
+or deleted accounts, and paused video rules still apply.
 It supports text posts with optional images, comments, and per-user emoji
 reactions. `docs/architecture/api-contract.md` lists the routes; the staff
 moderation page lives at `admin-web/` `/feed`. The same-domain browser Social
 v1 seam and canonical `/api/social/v1` mapping are documented in
 [docs/architecture/social-api.md](social-api.md).
 
-## Data model (V43)
+## Post audience (V80)
+
+Both API prefixes accept legacy POST /posts as EVERYONE. Existing rows keep
+this audience. For FRIENDS (mutual contacts at read time) or ONLY_ME, use
+POST /posts/restricted with an explicit audience and a separate clientPostId
+for each audience. Never retry that request against the legacy route. Editing
+text preserves the audience. The server checks the parent post for comments,
+media, reactions, searches and counts. Restricted media uses private no-store.
+A permission change cannot retract copies already delivered to a device.
+
+Apply V80 and replace all API readers first. Restricted creation defaults
+off. Verify every instance serving either API and the files route enforces
+V80 before setting NEXACHAT_FEED_RESTRICTED_WRITES_ENABLED=true. Enable
+writers before releasing client controls. To pause creation, turn the flag
+off. Once restricted rows exist, roll back only to audience-aware readers.
+
+## Data model (V43, V80)
 
 ```mermaid
 erDiagram
@@ -28,6 +43,7 @@ erDiagram
         uuid id PK
         uuid author_id FK
         uuid image_id FK
+        varchar audience
         text body
         timestamptz created_at
         timestamptz deleted_at
@@ -71,6 +87,8 @@ through the existing abuse-report path (`POST /api/v1/reports`).
 
 Every read/list applies the same predicate, evaluated per viewer:
 
+- the post belongs to the viewer, is visible to everyone, or is friends-only
+  with contacts in both directions between viewer and post author.
 - the row itself is live — `deleted_at IS NULL AND hidden_at IS NULL`;
 - its author is not soft-deleted — `users.deleted_at IS NULL` on the joined
   author row;

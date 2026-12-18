@@ -173,7 +173,6 @@ public final class RecoveryEmailFormViewModel extends ViewModel {
             reauthStore.clear();
         }
         disposables.clear();
-        super.onCleared();
     }
 
     public static final class UiState {

@@ -48,10 +48,12 @@ public final class NotificationChannelLabelsTest {
     }
 
     @Test
-    public void unknownChannelAndPreOreoRefreshAreNoOps() {
+    public void unknownChannelAndMissingNotificationServiceAreNoOps() {
         assertEquals(0, NotificationChannelLabels.nameResFor("unknown"));
         assertEquals(0, NotificationChannelLabels.descriptionResFor("unknown"));
-        // Plain JVM tests run with SDK_INT == 0, so refreshAll must be a safe no-op.
-        NotificationChannelLabels.refreshAll(null);
+        android.content.Context context = org.mockito.Mockito.mock(android.content.Context.class);
+        NotificationChannelLabels.refreshAll(context);
+        org.mockito.Mockito.verify(context).getSystemService(android.app.NotificationManager.class);
+        org.mockito.Mockito.verifyNoMoreInteractions(context);
     }
 }

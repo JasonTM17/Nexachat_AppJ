@@ -22,6 +22,7 @@ import com.nexachat.core.network.dto.UserDto;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
@@ -54,6 +55,7 @@ public final class ContactsRepository {
     private final TokenRefresher tokenRefresher;
     private final com.nexachat.core.media.ImageCompressor imageCompressor;
     private final Object contactsLock = new Object();
+    private final CompositeDisposable sessionSubscriptions = new CompositeDisposable();
     private volatile ContactScope contactScope = new ContactScope(true);
     private final BehaviorProcessor<Optional<List<Contact>>> contacts =
             BehaviorProcessor.createDefault(Optional.empty());
@@ -72,7 +74,7 @@ public final class ContactsRepository {
         this.tokenRefresher = tokenRefresher;
         this.imageCompressor = imageCompressor;
         Flowable.merge(sessionEvents.getEvents(), sessionEvents.getLifecycleEvents())
-                .subscribe(this::onSessionSignal, ignored -> { });
+                .subscribe(this::onSessionSignal, ignored -> { }, () -> { }, sessionSubscriptions);
     }
 
     /** Retires the scope even when cleanup precedes the session notification. */

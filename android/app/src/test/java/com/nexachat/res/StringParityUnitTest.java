@@ -166,7 +166,7 @@ public final class StringParityUnitTest {
         for (String nonTranslatableKey : en.nonTranslatableKeys) {
             assertFalse("Non-translatable key '" + nonTranslatableKey + "' should not be present as translatable in values-vi/strings.xml",
                     vi.translatableStrings.containsKey(nonTranslatableKey));
-            assertTrue("Non-translatable key '" + nonTranslatableKey + "' when present in values-vi must preserve translatable='false'",
+            assertFalse("Non-translatable key '" + nonTranslatableKey + "' must be inherited from values/",
                     vi.nonTranslatableKeys.contains(nonTranslatableKey));
         }
     }

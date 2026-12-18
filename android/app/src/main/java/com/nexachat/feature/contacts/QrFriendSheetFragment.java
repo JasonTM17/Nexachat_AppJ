@@ -569,7 +569,7 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         binding.qrStatusMessage.setText(message.trim());
         binding.qrStatusMessage.setTextColor(MaterialColors.getColor(
                 binding.qrStatusMessage,
-                error ? com.google.android.material.R.attr.colorError
+                error ? androidx.appcompat.R.attr.colorError
                         : com.google.android.material.R.attr.colorOnSurface));
         binding.qrStatusMessage.setVisibility(message.isBlank() ? View.GONE : View.VISIBLE);
     }
@@ -601,10 +601,10 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
 
     private void showCameraPermissionBlocked() {
         if (binding == null || !isAdded()) return;
-        binding.qrScanHint.setText(getString(R.string.qr_camera_permission_required)
-                + "\n" + getString(R.string.action_open_app_settings));
+        binding.qrScanHint.setText(getString(R.string.qr_permission_action,
+                getString(R.string.qr_camera_permission_required), getString(R.string.action_open_app_settings)));
         binding.qrScanHint.setTextColor(MaterialColors.getColor(
-                binding.qrScanHint, com.google.android.material.R.attr.colorPrimary));
+                binding.qrScanHint, androidx.appcompat.R.attr.colorPrimary));
         binding.qrScanHint.setClickable(true);
         binding.qrScanHint.setFocusable(true);
         binding.qrScanHint.setOnClickListener(v -> openAppSettings());

@@ -89,7 +89,23 @@ public final class PostComposeFragment extends Fragment {
         };
         requireActivity().getOnBackPressedDispatcher().addCallback(
                 getViewLifecycleOwner(), backCallback);
-        binding.composeSubmit.setOnClickListener(ignored -> viewModel.submit());
+        FeedRepository.Audience[] choices = FeedRepository.Audience.values();
+        String[] names = new String[choices.length];
+        for (int i = 0; i < choices.length; i++) {
+            names[i] = getString(switch (choices[i]) {
+                case EVERYONE -> R.string.notes_audience_everyone;
+                case FRIENDS -> R.string.notes_audience_friends;
+                case ONLY_ME -> R.string.feed_only_me;
+            });
+        }
+        android.widget.ArrayAdapter<String> audiences = new android.widget.ArrayAdapter<>(
+                requireContext(), android.R.layout.simple_spinner_item, names);
+        audiences.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        binding.composeAudience.setAdapter(audiences);
+        binding.composeSubmit.setOnClickListener(ignored -> {
+            int index = binding.composeAudience.getSelectedItemPosition();
+            if (index >= 0 && index < choices.length) viewModel.submit(choices[index]);
+        });
         binding.composeAddImage.setOnClickListener(ignored -> launchVisualPicker(
                 imagePicker, ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE));
         binding.composeAddVideo.setOnClickListener(ignored -> launchVisualPicker(
@@ -155,6 +171,9 @@ public final class PostComposeFragment extends Fragment {
         binding.composeCounter.setText(getString(
                 R.string.feed_compose_counter, state.getLength(), FeedRules.MAX_POST_LENGTH));
         binding.composeSubmit.setEnabled(state.canSubmit() && !state.isBusy());
+        binding.composeAudience.setEnabled(!state.isBusy());
+        binding.composeAudience.setVisibility(state.isEditMode() ? View.GONE : View.VISIBLE);
+        binding.composeAudienceLabel.setVisibility(state.isEditMode() ? View.GONE : View.VISIBLE);
         int pct = state.getUploadProgressPercent();
         boolean showDeterminate = state.isBusy() && pct >= 0;
         binding.composeUploadProgress.setVisibility(showDeterminate ? View.VISIBLE : View.GONE);

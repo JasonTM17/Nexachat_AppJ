@@ -174,6 +174,7 @@ POST	/api/v1/streaks/check-in	AUTHENTICATED	authenticated_self	rest-158
 GET	/api/v1/conversations/{conversationId}/streak	CONVERSATION_MEMBER	conversation_member	rest-159
 GET	/api/v1/feed/posts	AUTHENTICATED	authenticated_public_feed	rest-160
 POST	/api/v1/feed/posts	AUTHENTICATED	authenticated_public_feed	rest-161
+POST	/api/v1/feed/posts/restricted	AUTHENTICATED	authenticated_public_feed	rest-309
 GET	/api/v1/feed/posts/{postId}	AUTHENTICATED	authenticated_public_feed	rest-162
 DELETE	/api/v1/feed/posts/{postId}	AUTHENTICATED	authenticated_public_feed	rest-163
 GET	/api/v1/feed/posts/{postId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-280
@@ -195,6 +196,7 @@ PATCH	/api/v1/conversations/{conversationId}/scheduled-messages/{scheduledId}	CO
 GET	/api/v1/admin/rag/stats	ADMIN_STAFF	admin_staff	rest-185
 GET	/api/social/v1/posts	AUTHENTICATED	authenticated_public_feed	rest-187
 POST	/api/social/v1/posts	AUTHENTICATED	authenticated_public_feed	rest-188
+POST	/api/social/v1/posts/restricted	AUTHENTICATED	authenticated_public_feed	rest-310
 GET	/api/social/v1/posts/{postId}	AUTHENTICATED	authenticated_public_feed	rest-189
 DELETE	/api/social/v1/posts/{postId}	AUTHENTICATED	authenticated_public_feed	rest-190
 GET	/api/social/v1/posts/{postId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-281

@@ -64,10 +64,9 @@ public final class SharedContentUi {
         Intent geo = new Intent(Intent.ACTION_VIEW,
                 Uri.parse("geo:" + latitude + "," + longitude + "?q=" + query));
         try {
-            if (geo.resolveActivity(context.getPackageManager()) != null) {
-                context.startActivity(geo);
-                return;
-            }
+            // Package visibility can hide a valid map handler from resolveActivity.
+            context.startActivity(geo);
+            return;
         } catch (RuntimeException ignored) {
             // Fall through to the browser link below.
         }

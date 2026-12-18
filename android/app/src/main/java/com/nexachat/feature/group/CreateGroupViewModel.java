@@ -108,6 +108,5 @@ public final class CreateGroupViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

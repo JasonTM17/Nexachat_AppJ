@@ -221,7 +221,6 @@ public final class MediaViewerViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 
     /** Immutable render state for the active page of the media viewer. */

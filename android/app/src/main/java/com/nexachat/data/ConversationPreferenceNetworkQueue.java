@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.common.Result;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -132,6 +133,7 @@ public final class ConversationPreferenceNetworkQueue {
     private final Map<String, MuteLane> muteLanes = new HashMap<>();
     private final Map<String, PinLane> pinLanes = new HashMap<>();
     private final AtomicLong sessionGeneration = new AtomicLong();
+    private final CompositeDisposable followUps = new CompositeDisposable();
 
     public ConversationPreferenceNetworkQueue(
             @NonNull Executor executor,
@@ -377,7 +379,7 @@ public final class ConversationPreferenceNetworkQueue {
             preferenceLanes.finish(
                     conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, flightVersion);
             if (followUp != null) {
-                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { }, followUps);
             }
         }
     }
@@ -506,7 +508,7 @@ public final class ConversationPreferenceNetworkQueue {
             preferenceLanes.finish(
                     conversationId, ConversationPreferenceLanes.Kind.MUTE, flightVersion);
             if (followUp != null) {
-                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { }, followUps);
             }
         }
     }
@@ -635,7 +637,7 @@ public final class ConversationPreferenceNetworkQueue {
             preferenceLanes.finish(
                     conversationId, ConversationPreferenceLanes.Kind.PIN, flightVersion);
             if (followUp != null) {
-                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { }, followUps);
             }
         }
     }

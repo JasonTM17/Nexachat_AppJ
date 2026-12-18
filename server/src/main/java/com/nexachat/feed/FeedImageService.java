@@ -709,9 +709,9 @@ public class FeedImageService {
                 .filter(row -> video
                         ? VIDEO_MIME.equals(row.mimeType())
                         : ALLOWED_MIME_TYPES.contains(row.mimeType()))
-                .filter(row -> row.boundAt() == null
-                        ? row.ownerId().equals(viewerId)
-                        : store.isImageVisibleTo(row.id(), viewerId))
+                .flatMap(row -> row.boundAt() == null
+                        ? java.util.Optional.of(row).filter(item -> item.ownerId().equals(viewerId))
+                        : store.visibleImageAudience(row.id(), viewerId).map(row::withAudience))
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.FILE_NOT_FOUND));
     }
 

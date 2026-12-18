@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_sheet_surface"
@@ -34,6 +35,7 @@
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/space_md"
         android:layout_marginTop="@dimen/space_md"
+        tools:targetApi="p"
         android:accessibilityHeading="true"
         android:gravity="center"
         android:textAppearance="?attr/textAppearanceHeadlineSmall"

@@ -214,6 +214,8 @@ test('custom rounded scrollbars apply globally, Shorts nav lives on right side, 
 test('Stitch UI/UX polish invariants: closed disclosure hiding, desktop shorts share circle, framed single image, calm sync pill, Group Info hairlines', () => {
   assert.match(SOCIAL_CSS, /\.activity-disclosure:not\(\[open\]\)\s*>\s*\.activity-panel\s*,\s*\.settings-disclosure:not\(\[open\]\)\s*>\s*\.settings-panel\s*\{\s*display:\s*none;\s*\}/);
   assert.match(SOCIAL_CSS, /\.settings-panel\s*\{[^}]*max-block-size:\s*min\(46rem,\s*calc\(100dvh - 5\.5rem\)\);/);
+  assert.match(SOCIAL_CSS, /\.post-image-wrap:not\(\.post-image-set\)\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*3;/);
+  assert.match(SOCIAL_CSS, /\.post-audience:not\(\[hidden\]\)\s*\{[^}]*display:\s*flex;/);
   assert.match(SOCIAL_CSS, /\.post-image-trigger\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*center;/);
   assert.match(SOCIAL_CSS, /\.post-image\s*\{[^}]*max-height:\s*clamp\(240px,\s*48dvh,\s*440px\);/);
   assert.match(SOCIAL_CSS, /\.shorts-actions #shorts-share:not\(:disabled\)\s*\{\s*background:\s*transparent;/);

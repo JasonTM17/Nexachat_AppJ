@@ -114,7 +114,6 @@ public final class MessageNotificationWorker extends RxWorker {
     }
 
     private static void ensureSyncChannel(@NonNull Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || manager.getNotificationChannel(PUSH_SYNC_CHANNEL_ID) != null) return;
         NotificationChannel channel = new NotificationChannel(

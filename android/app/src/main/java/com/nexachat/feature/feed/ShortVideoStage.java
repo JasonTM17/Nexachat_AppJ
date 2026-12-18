@@ -118,6 +118,9 @@ public final class ShortVideoStage extends FrameLayout {
         return super.onInterceptTouchEvent(event);
     }
 
+    // Only drags are consumed here. FrameLayout handles taps via super.onTouchEvent,
+    // and TalkBack exposes the equivalent previous/next scroll actions.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(@NonNull MotionEvent event) {
         switch (event.getActionMasked()) {

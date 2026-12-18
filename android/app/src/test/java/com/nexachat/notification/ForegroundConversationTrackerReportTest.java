@@ -47,16 +47,16 @@ public final class ForegroundConversationTrackerReportTest {
         @Override
         public ScheduledFuture<?> scheduleAtFixedRate(
                 Runnable command, long initialDelay, long period, TimeUnit unit) {
-            // Real schedulers wait for the initial delay; the tick() below
-            // controls when the periodic refresh fires.
-            periodic.add(command);
-            return mock(ScheduledFuture.class);
+            throw new AssertionError("Fixed-rate refreshes can replay missed ticks after process suspension");
         }
 
         @Override
         public ScheduledFuture<?> scheduleWithFixedDelay(
                 Runnable command, long initialDelay, long delay, TimeUnit unit) {
-            return scheduleAtFixedRate(command, initialDelay, delay, unit);
+            assertEquals(ForegroundConversationTracker.REFRESH_INTERVAL_MS, unit.toMillis(initialDelay));
+            assertEquals(ForegroundConversationTracker.REFRESH_INTERVAL_MS, unit.toMillis(delay));
+            periodic.add(command);
+            return mock(ScheduledFuture.class);
         }
 
         @Override

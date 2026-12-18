@@ -19,11 +19,11 @@ public final class OutboxAcceptanceTest {
         var queue = new OutboxWriteQueue();
         var fileReady = CompletableSubject.create();
         List<String> accepted = new ArrayList<>();
-        queue.enqueue("group-a", fileReady.doOnComplete(() -> accepted.add("file"))).test();
+        queue.enqueue("group-a", fileReady.doOnComplete(() -> accepted.add("file"))).test().assertNoErrors();
         var observer = queue.enqueue("group-a", Completable.fromAction(
                 () -> accepted.add("accepted-after-close"))).test();
-        queue.enqueue("group-a", Completable.fromAction(() -> accepted.add("text"))).test();
-        queue.enqueue("group-b", Completable.fromAction(() -> accepted.add("other"))).test();
+        queue.enqueue("group-a", Completable.fromAction(() -> accepted.add("text"))).test().assertNoErrors();
+        queue.enqueue("group-b", Completable.fromAction(() -> accepted.add("other"))).test().assertNoErrors();
 
         observer.dispose();
         assertEquals(List.of("other"), accepted);

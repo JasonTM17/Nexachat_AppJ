@@ -106,6 +106,8 @@ public final class AppLocaleManager {
      * {@code attachBaseContext} hook for API &lt;33. Returns {@code base} untouched
      * on 33+ and when SYSTEM is selected.
      */
+    // All locales ship together (bundle.language.enableSplit = false, pinned by PlayTargetSdkContractTest).
+    @android.annotation.SuppressLint("AppBundleLocaleChanges")
     public static Context wrapContext(Context base) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             return base;

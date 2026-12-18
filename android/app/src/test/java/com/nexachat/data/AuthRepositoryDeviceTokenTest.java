@@ -123,7 +123,7 @@ public final class AuthRepositoryDeviceTokenTest {
 
         AuthRepository repository = new AuthRepository(
                 authApi, tokenStore, sessionEvents, tokenRefresher, tokenManager, cleaner);
-        repository.logout().blockingGet();
+        repository.logout().ignoreElement().blockingAwait();
 
         InOrder order = inOrder(database, sessionEvents);
         order.verify(database).clearAccountDataPreservingOutbox();
@@ -178,7 +178,7 @@ public final class AuthRepositoryDeviceTokenTest {
         AuthRepository repository = new AuthRepository(authApi, tokenStore, sessionEvents,
                 tokenRefresher, tokenManager, cleaner, new Moshi.Builder().build());
 
-        repository.refresh().blockingGet();
+        repository.refresh().ignoreElement().blockingAwait();
 
         InOrder order = inOrder(outboxDao, tokenRefresher);
         order.verify(outboxDao).sealUnassignedLegacyOwners();

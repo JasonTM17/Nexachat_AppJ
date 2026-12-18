@@ -726,7 +726,7 @@ public final class CallManagerTest {
         long deadline = nowMs + 20L;
         manager.admitIncomingPush(
                 "call-media-fix", "conversation-1", "peer-1", "Peer",
-                nowMs, "user-me", 1L, deadline, CallMediaType.AUDIO, () -> true).test();
+                nowMs, "user-me", 1L, deadline, CallMediaType.AUDIO, () -> true).test().assertNoErrors();
         scheduler.runCurrent();
         assertEquals(CallMediaType.AUDIO, session().getMediaType());
 

@@ -24,7 +24,7 @@ public final class EncryptionStatusRulesTest {
     @Test
     public void serverFailuresUseTheErrorColor() {
         EncryptionViewModel.UiState s = state("E2EE_NETWORK", List.of(), null);
-        assertEquals(com.google.android.material.R.attr.colorError,
+        assertEquals(androidx.appcompat.R.attr.colorError,
                 EncryptionFragment.StatusRules.statusTextColorAttr(s));
     }
 

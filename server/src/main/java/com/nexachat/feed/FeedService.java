@@ -213,6 +213,10 @@ public class FeedService {
      */
     @Transactional
     public Result create(UUID authorId, CreatePostRequest request) {
+        String audience = request.audience() == null ? "EVERYONE" : request.audience();
+        if (!java.util.Set.of("EVERYONE", "FRIENDS", "ONLY_ME").contains(audience)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid post audience");
+        }
         String body = normalizeBody(request.body(), MAX_BODY, "body");
         boolean video = request.videoId() != null;
         List<UUID> resolvedImageIds = resolveImageIds(request);
@@ -273,11 +277,14 @@ public class FeedService {
         Instant now = clock.instant();
         UUID postId = UUID.randomUUID();
         int inserted = store.insertPost(postId, authorId, request.clientPostId(),
-                body, coverAssetId, now);
+                body, coverAssetId, now, audience);
         if (inserted == 0) {
             FeedStore.PostRow existing = store.findOwnPostByClientId(authorId, request.clientPostId())
                     .orElseThrow(() -> ApiException.of(ApiErrorCode.POST_NOT_FOUND,
                             "Post not found"));
+            if (!audience.equals(existing.audience())) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Post audience differs from original request");
+            }
             return new Result(toResponse(existing, authorId,
                     store.reactionsFor(existing.id(), authorId),
                     safeImagesFor(List.of(existing.id())).getOrDefault(existing.id(), List.of())), false);
@@ -671,7 +678,7 @@ public class FeedService {
         return new PostResponse(row.id(),
                 new AuthorResponse(row.authorId(), row.authorName(), row.avatarUrl()),
                 row.body(), image, row.createdAt(), row.editedAt(), row.commentCount(), summaries,
-                row.authorId().equals(viewerId), videoDto, images);
+                row.authorId().equals(viewerId), videoDto, images, row.audience());
     }
 
     @Transactional

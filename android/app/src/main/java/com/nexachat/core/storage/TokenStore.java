@@ -2,6 +2,7 @@ package com.nexachat.core.storage;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.datastore.preferences.core.MutablePreferences;
 import androidx.datastore.preferences.core.Preferences;
 import androidx.datastore.preferences.core.PreferencesKeys;
@@ -19,6 +20,7 @@ import java.util.Objects;
 import java.util.Set;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import kotlinx.coroutines.ExperimentalCoroutinesApi;
 
 /**
  * Session token persistence. Preferences store Base64 of {@code IV || AES-GCM
@@ -30,6 +32,7 @@ import javax.inject.Singleton;
  * scheduler. The API exposes RxJava 3 streams and never blocks the caller.
  */
 @Singleton
+@OptIn(markerClass = ExperimentalCoroutinesApi.class)
 public final class TokenStore {
     private static final Preferences.Key<String> ACCESS_TOKEN =
             PreferencesKeys.stringKey("access_token");

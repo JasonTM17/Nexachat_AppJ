@@ -62,7 +62,20 @@ public final class FeedPostActionsInstrumentedTest {
                 cover.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
                 assertEquals(100, cover.getMeasuredHeight());
-                assertTrue(profile.findViewById(R.id.editCover).isClickable());
+                assertTrue(profile.findViewById(R.id.editProfile).isClickable());
+                View sheet = LayoutInflater.from(context).inflate(R.layout.sheet_profile_edit, null);
+                sheet.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                sheet.layout(0, 0, 320, sheet.getMeasuredHeight());
+                for (int id : new int[]{R.id.editName, R.id.editBio, R.id.editCover, R.id.editAvatar}) {
+                    TextView action = sheet.findViewById(id);
+                    assertTrue(action.isClickable());
+                    assertTrue(action.getHeight() >= 48);
+                    assertTrue(action.getLineCount() > 0);
+                    for (int line = 0; line < action.getLineCount(); line++) {
+                        assertEquals(0, action.getLayout().getEllipsisCount(line));
+                    }
+                }
             }
             return null;
         });

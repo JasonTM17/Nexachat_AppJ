@@ -20,6 +20,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.databinding.ItemGlossaryTermBinding;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.core.network.dto.TranslationGlossaryDto;
@@ -144,11 +145,11 @@ final class ChatTranslationDialogs {
         showGlossaryEditor();
     }
 
-    private void persistGlossaryDraft(@NonNull List<View> rows) {
+    private void persistGlossaryDraft(@NonNull List<ItemGlossaryTermBinding> rows) {
         List<GlossaryEditorDraft.Row> snapshot = new ArrayList<>(rows.size());
-        for (View rowView : rows) {
-            EditText termField = rowView.findViewById(R.id.glossaryTermInput);
-            EditText replacementField = rowView.findViewById(R.id.glossaryReplacementInput);
+        for (ItemGlossaryTermBinding row : rows) {
+            EditText termField = row.glossaryTermInput;
+            EditText replacementField = row.glossaryReplacementInput;
             snapshot.add(new GlossaryEditorDraft.Row(
                     textOf(termField), textOf(replacementField)));
         }
@@ -160,13 +161,13 @@ final class ChatTranslationDialogs {
         return field.getText() == null ? "" : field.getText().toString();
     }
 
-    private static boolean hasTerm(@NonNull List<View> rows, @Nullable String term) {
+    private static boolean hasTerm(@NonNull List<ItemGlossaryTermBinding> rows, @Nullable String term) {
         String needle = term == null ? "" : term.trim();
         if (needle.isEmpty()) {
             return true;
         }
-        for (View rowView : rows) {
-            EditText termField = rowView.findViewById(R.id.glossaryTermInput);
+        for (ItemGlossaryTermBinding row : rows) {
+            EditText termField = row.glossaryTermInput;
             if (textOf(termField).trim().equalsIgnoreCase(needle)) {
                 return true;
             }
@@ -180,7 +181,7 @@ final class ChatTranslationDialogs {
         LinearLayout termList = content.findViewById(R.id.glossaryTermList);
         View empty = content.findViewById(R.id.glossaryEmpty);
         View addButton = content.findViewById(R.id.glossaryAddButton);
-        List<View> rows = new ArrayList<>();
+        List<ItemGlossaryTermBinding> rows = new ArrayList<>();
 
         GlossaryEditorDraft restored = viewModel.isGlossaryEditorOpen()
                 ? GlossaryEditorDraft.decode(viewModel.glossaryEditorDraft()) : null;
@@ -189,9 +190,10 @@ final class ChatTranslationDialogs {
 
         Runnable refreshEmpty = () -> empty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
         Consumer<TranslationGlossaryDto.Term> addRow = term -> {
-            View rowView = LayoutInflater.from(context).inflate(R.layout.item_glossary_term, termList, false);
-            EditText termInput = rowView.findViewById(R.id.glossaryTermInput);
-            EditText replacementInput = rowView.findViewById(R.id.glossaryReplacementInput);
+            ItemGlossaryTermBinding row = ItemGlossaryTermBinding.inflate(
+                    LayoutInflater.from(context), termList, false);
+            EditText termInput = row.glossaryTermInput;
+            EditText replacementInput = row.glossaryReplacementInput;
             if (term != null) {
                 if (term.getTerm() != null) termInput.setText(term.getTerm());
                 if (term.getReplacement() != null) replacementInput.setText(term.getReplacement());
@@ -205,14 +207,14 @@ final class ChatTranslationDialogs {
             };
             termInput.addTextChangedListener(persist);
             replacementInput.addTextChangedListener(persist);
-            rowView.findViewById(R.id.glossaryRemoveButton).setOnClickListener(v -> {
-                termList.removeView(rowView);
-                rows.remove(rowView);
+            row.glossaryRemoveButton.setOnClickListener(v -> {
+                termList.removeView(row.getRoot());
+                rows.remove(row);
                 refreshEmpty.run();
                 persistGlossaryDraft(rows);
             });
-            termList.addView(rowView);
-            rows.add(rowView);
+            termList.addView(row.getRoot());
+            rows.add(row);
             refreshEmpty.run();
         };
         addButton.setOnClickListener(v -> {
@@ -250,12 +252,10 @@ final class ChatTranslationDialogs {
                 }
                 List<TranslationGlossaryDto.Term> terms =
                         new ArrayList<>();
-                for (View rowView : rows) {
-                    EditText termField =
-                            rowView.findViewById(R.id.glossaryTermInput);
+                for (ItemGlossaryTermBinding row : rows) {
+                    EditText termField = row.glossaryTermInput;
                     String term = termField.getText().toString().trim();
-                    String replacement = ((EditText)
-                            rowView.findViewById(R.id.glossaryReplacementInput)).getText().toString().trim();
+                    String replacement = row.glossaryReplacementInput.getText().toString().trim();
                     if (term.isEmpty()) {
                         if (!replacement.isEmpty()) {
                             termField.setError(context.getString(R.string.translate_glossary_term_hint));

@@ -103,7 +103,6 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     private AudioDeviceInfo previousCommunicationDevice;
     private boolean audioFocusHeld;
     private AudioFocusRequest audioFocusRequest;
-    private AudioManager.OnAudioFocusChangeListener legacyAudioFocusListener;
     private ScheduledFuture<?> connectTimeout;
     private final List<IceCandidate> pendingRemoteIce = new ArrayList<>();
 
@@ -716,26 +715,18 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
         // A call lasts minutes, so the request is a plain GAIN — GAIN_TRANSIENT would
         // let the system hand the audio back the moment another app plays a sound.
-        // Both branches share one listener that mutes, ducks, or restores; a focus
-        // change never fails the call.
+        // Focus changes mute, duck, or restore audio without failing the call.
         AudioManager.OnAudioFocusChangeListener focusListener =
                 change -> handleAudioFocusChange(callGeneration, change);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build())
-                    .setOnAudioFocusChangeListener(focusListener)
-                    .build();
-            audioFocusHeld = audioManager.requestAudioFocus(audioFocusRequest)
-                    == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        } else {
-            legacyAudioFocusListener = focusListener;
-            audioFocusHeld = audioManager.requestAudioFocus(legacyAudioFocusListener,
-                    AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN)
-                    == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        }
+        audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build())
+                .setOnAudioFocusChangeListener(focusListener)
+                .build();
+        audioFocusHeld = audioManager.requestAudioFocus(audioFocusRequest)
+                == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
 
     /**
@@ -820,12 +811,8 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     private void restoreAudioMode() {
         if (audioManager == null || !audioModeCaptured) return;
         try {
-            if (audioFocusHeld) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-                    audioManager.abandonAudioFocusRequest(audioFocusRequest);
-                } else {
-                    audioManager.abandonAudioFocus(legacyAudioFocusListener);
-                }
+            if (audioFocusHeld && audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 try {
@@ -851,7 +838,6 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         } finally {
             audioFocusHeld = false;
             audioFocusRequest = null;
-            legacyAudioFocusListener = null;
             audioModeCaptured = false;
         }
     }

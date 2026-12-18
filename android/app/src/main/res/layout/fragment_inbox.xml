@@ -3,8 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
+    android:layout_height="match_parent">
 
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appBar"
@@ -27,13 +26,16 @@
             app:title="">
 
             <LinearLayout
+                android:baselineAligned="false"
                 android:id="@+id/inboxToolbarContent"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <!-- InboxFragment measures the mark separately to stack actions on narrow screens. -->
                 <LinearLayout
+                    tools:ignore="UseCompoundDrawables"
                     android:id="@+id/inboxBrand"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -52,10 +54,9 @@
 
                     <TextView
                         android:id="@+id/inboxBrandTitle"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="@dimen/space_sm"
-                        android:layout_weight="1"
                         android:accessibilityHeading="true"
                         android:text="@string/app_name"
                         android:textAppearance="?attr/textAppearanceTitleLarge"
@@ -120,7 +121,9 @@
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
+                <!-- The search mark has a fixed design size and is excluded from the pill accessibility label. -->
                 <LinearLayout
+                    tools:ignore="UseCompoundDrawables"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:gravity="center_vertical"

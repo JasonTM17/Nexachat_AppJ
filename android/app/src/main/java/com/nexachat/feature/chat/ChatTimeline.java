@@ -484,7 +484,12 @@ final class ChatTimeline {
         notice.show();
     }
 
+    // After the user closes Ask, restore its opener or follow the selected citation
+    // to the exact row (a11y-critical-screens §4.10). Input focus alone cannot
+    // move the TalkBack cursor. Never request it for a background window.
+    @android.annotation.SuppressLint("AccessibilityFocus")
     static boolean focusChatView(@NonNull View view) {
+        if (!view.isShown() || !view.hasWindowFocus()) return false;
         AccessibilityManager accessibility = view.getContext().getSystemService(AccessibilityManager.class);
         if (accessibility != null && accessibility.isTouchExplorationEnabled()) {
             return view.isAccessibilityFocused() || view.performAccessibilityAction(

@@ -871,7 +871,7 @@ public final class ShortVideoFragment extends Fragment {
             binding.clipReactionCount.setText(getString(R.string.feed_reaction_pill, featured.emoji(), total));
             binding.clipReactionCount.setContentDescription(getString(R.string.video_reactions_cd, total));
         }
-        binding.clipCommentCount.setText(Integer.toString(post.commentCount()));
+        binding.clipCommentCount.setText(getString(R.string.display_count, post.commentCount()));
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipActions.setVisibility(View.VISIBLE);
         binding.clipShare.setEnabled(true);

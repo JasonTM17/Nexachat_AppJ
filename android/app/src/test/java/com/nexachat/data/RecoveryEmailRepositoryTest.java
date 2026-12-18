@@ -143,7 +143,7 @@ public final class RecoveryEmailRepositoryTest {
                 .thenReturn(success(
                         new VerifyRecoveryEmailResponse("user@b.c", true), 200));
 
-        repository.verifyCode(" 654321 ").blockingGet();
+        repository.verifyCode(" 654321 ").ignoreElement().blockingAwait();
 
         ArgumentCaptor<VerifyRecoveryEmailRequest> captor =
                 ArgumentCaptor.forClass(VerifyRecoveryEmailRequest.class);
@@ -191,7 +191,7 @@ public final class RecoveryEmailRepositoryTest {
         when(userApi.requestRecoveryEmailVerification(any()))
                 .thenReturn(successVoid(202));
 
-        repository.requestVerificationCode("a@b.c", "  padded secret  ").blockingGet();
+        repository.requestVerificationCode("a@b.c", "  padded secret  ").ignoreElement().blockingAwait();
 
         ArgumentCaptor<SetRecoveryEmailRequest> captor =
                 ArgumentCaptor.forClass(SetRecoveryEmailRequest.class);

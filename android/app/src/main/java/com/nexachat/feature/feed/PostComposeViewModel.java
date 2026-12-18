@@ -138,7 +138,8 @@ public final class PostComposeViewModel extends ViewModel {
     private final MutableLiveData<UiState> uiState = new MutableLiveData<>(
             new UiState("", List.of(), null, false, false, 0, true, false, -1));
     private final MutableLiveData<Outcome> outcome = new MutableLiveData<>();
-    private final String clientPostId = UUID.randomUUID().toString();
+    private String clientPostId = UUID.randomUUID().toString();
+    private FeedRepository.Audience audience = FeedRepository.Audience.EVERYONE;
     @Nullable private String editPostId;
     @Nullable private String initialEditBody;
     private final Map<Uri, String> uploadedImageIds = new LinkedHashMap<>();
@@ -305,9 +306,18 @@ public final class PostComposeViewModel extends ViewModel {
     }
 
     public void submit() {
+        submit(audience);
+    }
+
+    public void submit(@NonNull FeedRepository.Audience selected) {
         UiState state = uiState.getValue();
         if (state == null || state.busy || !state.canSubmit) {
             return;
+        }
+        // Capture once before uploads. Retries cannot accidentally reuse a public post.
+        if (!state.editMode && audience != selected) {
+            audience = Objects.requireNonNull(selected);
+            clientPostId = UUID.randomUUID().toString();
         }
         String body = FeedRules.normalize(state.body);
         if (state.editMode && editPostId != null) {
@@ -431,14 +441,14 @@ public final class PostComposeViewModel extends ViewModel {
     private void createPostWithImages(
             @Nullable String body, @Nullable List<String> imageIds, @Nullable String videoId) {
         String singleImageId = (imageIds != null && imageIds.size() == 1) ? imageIds.get(0) : null;
-        disposables.add(repository.createPost(body, singleImageId, imageIds, videoId, clientPostId)
+        disposables.add(repository.publishPost(body, singleImageId, imageIds, videoId, clientPostId, audience)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(post -> {
                     syncBus.publish(new FeedSyncBus.PostCreated(post));
                     finish(Outcome.POSTED);
                 }, error -> {
-                    if (FeedRules.isSocialFeatureDisabled(error)) {
+                    if (audience == FeedRepository.Audience.EVERYONE && FeedRules.isSocialFeatureDisabled(error)) {
                         finish(Outcome.VIDEO_DISABLED);
                     } else if (FeedRules.isRateLimited(error)) {
                         finish(Outcome.RATE_LIMITED);
@@ -520,6 +530,5 @@ public final class PostComposeViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

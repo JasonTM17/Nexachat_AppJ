@@ -61,8 +61,12 @@ public final class EphemeralStateRouterTest {
         when(realtimeSession.sendTyping(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
     }
 
+    private final io.reactivex.rxjava3.disposables.CompositeDisposable subscriptions =
+            new io.reactivex.rxjava3.disposables.CompositeDisposable();
+
     @After
     public void tearDown() {
+        subscriptions.dispose();
         if (router != null) router.close();
     }
 
@@ -78,8 +82,8 @@ public final class EphemeralStateRouterTest {
     @Test
     public void firebaseTakesOnlyEphemeralEventsAfterReadyAndFallbackRestoresStomp() {
         createRouter(true);
-        router.typingEvents().subscribe(typing::add);
-        router.presenceEvents().subscribe(presence::add);
+        subscriptions.add(router.typingEvents().subscribe(typing::add));
+        subscriptions.add(router.presenceEvents().subscribe(presence::add));
         router.onAppForeground();
 
         chatEvents.onNext(new ChatEvent.UserTyping("conversation-1", "peer-1", "Lan"));
@@ -107,7 +111,7 @@ public final class EphemeralStateRouterTest {
     @Test
     public void staleEpochAndGenerationCallbacksCannotSelectOrPublish() {
         createRouter(true);
-        router.typingEvents().subscribe(typing::add);
+        subscriptions.add(router.typingEvents().subscribe(typing::add));
         router.onAppForeground();
         long oldGeneration = firebase.generation;
 
@@ -169,7 +173,7 @@ public final class EphemeralStateRouterTest {
     private void createRouter(boolean enabled) {
         router = new EphemeralStateRouter(tokenRefresher, sessionEvents,
                 new StompEphemeralStateSource(realtimeSession, tokenRefresher), firebase, enabled);
-        router.selectionChanges().subscribe(selections::add);
+        subscriptions.add(router.selectionChanges().subscribe(selections::add));
     }
 
     private EphemeralTransport currentTransport() {

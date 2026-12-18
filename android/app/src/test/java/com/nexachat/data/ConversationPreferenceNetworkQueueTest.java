@@ -186,10 +186,10 @@ public final class ConversationPreferenceNetworkQueueTest {
         held.awaitExecuteReached();
         ConversationPreferenceLanes.Ticket undo =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", undo, false, calls).blockingGet();
+        queue.submitArchive("c-1", undo, false, calls).ignoreElement().blockingAwait();
         ConversationPreferenceLanes.Ticket again =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", again, true, calls).blockingGet();
+        queue.submitArchive("c-1", again, true, calls).ignoreElement().blockingAwait();
 
         held.completeSuccess();
         flight.join(5_000);
@@ -330,10 +330,10 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket superseded =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", superseded, false, calls).blockingGet();
+        queue.submitArchive("c-1", superseded, false, calls).ignoreElement().blockingAwait();
         ConversationPreferenceLanes.Ticket latest =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", latest, true, calls).blockingGet();
+        queue.submitArchive("c-1", latest, true, calls).ignoreElement().blockingAwait();
 
         held.completeSuccess();
         flight.join(5_000);
@@ -361,7 +361,7 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket again =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", again, true, calls).blockingGet();
+        queue.submitArchive("c-1", again, true, calls).ignoreElement().blockingAwait();
 
         heldFail.completeSuccess();
         flight.join(5_000);
@@ -398,7 +398,7 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket again =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.MUTE);
-        queue.submitMute("c-1", again, mutedForever, calls).blockingGet();
+        queue.submitMute("c-1", again, mutedForever, calls).ignoreElement().blockingAwait();
 
         heldFail.completeSuccess();
         flight.join(5_000);
@@ -436,7 +436,7 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket again =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.PIN);
-        queue.submitPin("c-1", again, pinned, calls).blockingGet();
+        queue.submitPin("c-1", again, pinned, calls).ignoreElement().blockingAwait();
 
         heldFail.completeSuccess();
         flight.join(5_000);
@@ -477,7 +477,7 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket second =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        disposeQueue.submitArchive("c-1", second, true, calls).blockingGet();
+        disposeQueue.submitArchive("c-1", second, true, calls).ignoreElement().blockingAwait();
 
         assertEquals(List.of(true, true), archiveRequests);
         assertTrue(disposeQueue.confirmedArchived("c-1"));
@@ -508,7 +508,7 @@ public final class ConversationPreferenceNetworkQueueTest {
         assertFalse(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.MUTE));
         ConversationPreferenceLanes.Ticket second =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.MUTE);
-        disposeQueue.submitMute("c-1", second, muted, calls).blockingGet();
+        disposeQueue.submitMute("c-1", second, muted, calls).ignoreElement().blockingAwait();
         assertEquals(muted, disposeQueue.confirmedMute("c-1"));
         held.completeSuccess();
     }
@@ -535,7 +535,7 @@ public final class ConversationPreferenceNetworkQueueTest {
         assertFalse(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.PIN));
         ConversationPreferenceLanes.Ticket second =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.PIN);
-        disposeQueue.submitPin("c-1", second, pinned, calls).blockingGet();
+        disposeQueue.submitPin("c-1", second, pinned, calls).ignoreElement().blockingAwait();
         assertEquals(pinned, disposeQueue.confirmedPin("c-1"));
         held.completeSuccess();
     }
@@ -600,7 +600,7 @@ public final class ConversationPreferenceNetworkQueueTest {
         // Subsequent request on the SAME queue must not be wedged behind networkBusy=true.
         ConversationPreferenceLanes.Ticket second =
                 lanes.begin("c-err", ConversationPreferenceLanes.Kind.ARCHIVE);
-        errorQueue.submitArchive("c-err", second, true, ImmediateVoidCall::new).blockingGet();
+        errorQueue.submitArchive("c-err", second, true, ImmediateVoidCall::new).ignoreElement().blockingAwait();
         assertEquals(2, calls.get());
         assertTrue(errorQueue.confirmedArchived("c-err"));
     }

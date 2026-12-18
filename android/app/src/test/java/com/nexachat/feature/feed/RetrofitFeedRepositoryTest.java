@@ -162,6 +162,20 @@ public final class RetrofitFeedRepositoryTest {
         assertTrue(post.reactions().isEmpty());
     }
 
+    @Test public void privatePostNeverUsesTheLegacyPublicRoute() {
+        Call<FeedPostDto> call = success(postDto("mine"));
+        when(api.createRestrictedPost(any())).thenReturn(call);
+        repository.publishPost("only me", null, null, "clip", "draft", FeedRepository.Audience.ONLY_ME)
+                .test().awaitDone(10, java.util.concurrent.TimeUnit.SECONDS)
+                .assertComplete().assertNoErrors().assertValueCount(1);
+        ArgumentCaptor<FeedCreatePostRequest> sent = ArgumentCaptor.forClass(FeedCreatePostRequest.class);
+        verify(api).createRestrictedPost(sent.capture());
+        verify(api, never()).createPost(any());
+        String wire = json(sent.getValue());
+        assertTrue(wire, wire.contains("\"audience\":\"ONLY_ME\""));
+        assertTrue(wire, wire.contains("\"videoId\":\"clip\""));
+    }
+
     @Test public void createPostSendsTheDraftUnchanged() {
         Call<FeedPostDto> call = success(postDto("post-1"));
         when(api.createPost(any())).thenReturn(call);
@@ -183,7 +197,7 @@ public final class RetrofitFeedRepositoryTest {
         Call<FeedPostDto> call = success(postDto("post-1"));
         when(api.createPost(any())).thenReturn(call);
 
-        repository.createPost("caption", null, "video-1", "client-2").blockingGet();
+        repository.createPost("caption", null, "video-1", "client-2").ignoreElement().blockingAwait();
 
         ArgumentCaptor<FeedCreatePostRequest> sent =
                 ArgumentCaptor.forClass(FeedCreatePostRequest.class);
@@ -302,8 +316,8 @@ public final class RetrofitFeedRepositoryTest {
         when(api.addReaction("post-1", "\uD83D\uDC4D")).thenReturn(addCall);
         when(api.removeReaction("post-1", "\uD83D\uDC4D")).thenReturn(removeCall);
 
-        repository.setReaction("post-1", "\uD83D\uDC4D", true).blockingGet();
-        repository.setReaction("post-1", "\uD83D\uDC4D", false).blockingGet();
+        repository.setReaction("post-1", "\uD83D\uDC4D", true).ignoreElement().blockingAwait();
+        repository.setReaction("post-1", "\uD83D\uDC4D", false).ignoreElement().blockingAwait();
 
         verify(api).addReaction("post-1", "\uD83D\uDC4D");
         verify(api).removeReaction("post-1", "\uD83D\uDC4D");
@@ -481,7 +495,7 @@ public final class RetrofitFeedRepositoryTest {
     /** The IOException the upload aborted with, unwrapped from the RxJava runtime wrapper. */
     private IOException uploadFailure(Uri uri) {
         try {
-            repository.uploadImage(uri).blockingGet();
+            repository.uploadImage(uri).ignoreElement().blockingAwait();
             throw new AssertionError("expected the upload to abort");
         } catch (RuntimeException failure) {
             if (failure.getCause() instanceof IOException io) {

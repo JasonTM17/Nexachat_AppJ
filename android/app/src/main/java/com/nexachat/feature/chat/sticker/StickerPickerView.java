@@ -124,12 +124,18 @@ public final class StickerPickerView extends LinearLayout {
         private int selected = -1;
 
         void submit(@NonNull List<StickerPack> next) {
+            List<StickerPack> previous = items;
             items = List.copyOf(next);
-            selected = -1;
-            notifyDataSetChanged();
+            int common = Math.min(previous.size(), items.size());
+            for (int i = 0; i < common; i++) {
+                if (previous.get(i) != items.get(i)) notifyItemChanged(i);
+            }
+            if (previous.size() > common) notifyItemRangeRemoved(common, previous.size() - common);
+            if (items.size() > common) notifyItemRangeInserted(common, items.size() - common);
         }
 
         void select(int index) {
+            if (selected == index) return;
             int previous = selected;
             selected = index;
             if (previous >= 0 && previous < items.size()) {

@@ -62,7 +62,7 @@ public final class ChatBubbleActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_chat_bubble);
 
-        View root = findViewById(R.id.bubbleRoot);
+        View root = findViewById(R.id.bubbleFragmentContainer);
         if (root != null) {
             ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
                 Insets insets = windowInsets.getInsets(

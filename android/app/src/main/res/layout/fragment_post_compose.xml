@@ -2,8 +2,7 @@
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
+    android:layout_height="match_parent">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/composeToolbar"
@@ -45,6 +44,24 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:padding="@dimen/space_md">
+
+            <TextView
+                android:id="@+id/composeAudienceLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:labelFor="@id/composeAudience"
+                android:text="@string/notes_audience"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <Spinner
+                android:id="@+id/composeAudience"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:minHeight="@dimen/min_touch_target"
+                android:prompt="@string/notes_audience"
+                android:spinnerMode="dialog" />
 
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/composeInputLayout"
@@ -97,7 +114,6 @@
                     android:layout_height="wrap_content"
                     android:adjustViewBounds="true"
                     android:background="@drawable/bg_message_image"
-                    android:clipToOutline="true"
                     android:contentDescription="@string/feed_post_image_cd"
                     android:maxHeight="320dp"
                     android:scaleType="centerCrop" />
@@ -133,7 +149,6 @@
                 android:layout_height="@dimen/feed_image_height"
                 android:layout_marginTop="@dimen/space_md"
                 android:background="@drawable/bg_message_image"
-                android:clipToOutline="true"
                 android:visibility="gone">
 
                 <ImageView

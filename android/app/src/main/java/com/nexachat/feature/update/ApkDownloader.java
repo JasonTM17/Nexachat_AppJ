@@ -204,7 +204,7 @@ public final class ApkDownloader {
         return normalized;
     }
 
-    @VisibleForTesting
+    @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
     public static boolean isValidHttpsUrl(@Nullable String url) {
         return url != null && url.trim().toLowerCase(Locale.ROOT).startsWith("https://");
     }

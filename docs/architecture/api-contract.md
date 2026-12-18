@@ -2117,6 +2117,7 @@ keyset-paginate newest first.
 |---|---|---|---|---|
 | `GET /api/v1/feed/posts` | Bearer | `?limit=` `?cursor=` `?authorId=` `?q=` (trimmed, ≤64 chars, no NUL) `?media=SHORT_VIDEO` `?following=true` | `200` `PostPageResponse` `{items, nextCursor}` | `UNAUTHORIZED` 401 · `VALIDATION_FAILED` 400 (bad cursor, `q` >64 chars, or `q` containing NUL) |
 | `POST /api/v1/feed/posts` | Bearer | `{body?, imageId?, imageIds?, videoId?, clientPostId}` — `clientPostId` required; `body` required unless an image is set (≤1000 chars); `imageIds` accepts ≤10 images after order-preserving de-duplication; the legacy single-image alias `imageId` may accompany `imageIds` only when it equals the first element (a conflict is `400 VALIDATION_FAILED`) and may be sent alone; a `videoId` post requires a non-blank caption and cannot carry images | `201` `PostResponse` created; `200` `PostResponse` on a `clientPostId` replay (returns the stored row) | `VALIDATION_FAILED` 400 · `POST_NOT_FOUND` 404 (replayed deleted/hidden post) · `RATE_LIMITED` 429 (3/min, 30/day) |
+| `POST /api/v1/feed/posts/restricted` | Bearer | Same post fields with explicit `audience` of `FRIENDS` or `ONLY_ME`. Never fall back to public POST. | `201` or `200` on matching replay, `PostResponse` with audience | `VALIDATION_FAILED` · `SOCIAL_FEATURE_DISABLED` · 429 |
 | `GET /api/v1/feed/posts/{postId}` | Bearer | — | `200` `PostResponse` | `POST_NOT_FOUND` 404 |
 | `PATCH /api/v1/feed/posts/{postId}` | Bearer author | `{body}` — non-blank, ≤1000 chars | `200` `PostResponse` (with `editedAt`) | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
 | `DELETE /api/v1/feed/posts/{postId}` | Bearer author | — | `204` empty | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 |
@@ -2207,6 +2208,7 @@ moderation (including the audited report-video preview) is unaffected.
 |---|---|---|---|
 | `GET /api/social/v1/posts` | Bearer | `200` `PostPageResponse` | as `/api/v1/feed/posts` |
 | `POST /api/social/v1/posts` | Bearer | `201`/`200` `PostResponse` | as `/api/v1/feed/posts` |
+| `POST /api/social/v1/posts/restricted` | Bearer | `201`/`200` `PostResponse` | As `/api/v1/feed/posts/restricted`, including errors. |
 | `GET /api/social/v1/posts/{postId}` | Bearer | `200` `PostResponse` | as `/api/v1/feed/posts/{postId}` |
 | `PATCH /api/social/v1/posts/{postId}` | Bearer author | `200` `PostResponse` | as `/api/v1/feed/posts/{postId}` |
 | `DELETE /api/social/v1/posts/{postId}` | Bearer author | `204` empty | as `/api/v1/feed/posts/{postId}` |

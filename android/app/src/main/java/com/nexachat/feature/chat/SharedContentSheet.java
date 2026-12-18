@@ -123,10 +123,8 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
         binding.sharedTitle.setText(R.string.share_location_title);
         binding.sharedIcon.setImageResource(R.drawable.ic_location);
         binding.sharedPrimary.setText(R.string.shared_location_title);
-        binding.sharedSecondary.setText(
-                SharedContent.formatCoordinate(latitude)
-                        + ", "
-                        + SharedContent.formatCoordinate(longitude));
+        binding.sharedSecondary.setText(getString(R.string.shared_coordinate_pair,
+                SharedContent.formatCoordinate(latitude), SharedContent.formatCoordinate(longitude)));
         String preset = SharedContent.sanitizeText(args.getString(ARG_LABEL, ""));
         if (!preset.isEmpty()) {
             binding.sharedLabelInput.setText(preset);

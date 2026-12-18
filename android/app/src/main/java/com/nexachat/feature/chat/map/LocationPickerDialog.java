@@ -315,9 +315,10 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         if (binding == null) {
             return;
         }
-        binding.pickerAddress.setText(getString(R.string.shared_location_title) + " · "
-                + SharedContent.formatCoordinate(latitude) + ", "
-                + SharedContent.formatCoordinate(longitude));
+        binding.pickerAddress.setText(getString(R.string.shared_coordinate_label,
+                getString(R.string.shared_location_title),
+                getString(R.string.shared_coordinate_pair, SharedContent.formatCoordinate(latitude),
+                        SharedContent.formatCoordinate(longitude))));
     }
 
     private void submitSearch() {

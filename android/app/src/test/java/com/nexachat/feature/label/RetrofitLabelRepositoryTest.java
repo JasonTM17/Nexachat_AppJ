@@ -23,11 +23,12 @@ public final class RetrofitLabelRepositoryTest {
                 mock(LabelApi.class), mock(ConversationDao.class), conversations);
 
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        repository.filterConversationIds("work").subscribe(
+        var request = repository.filterConversationIds("work").subscribe(
                 ignored -> { }, failure::set);
 
         LabelApiException mapped = (LabelApiException) failure.get();
         assertEquals(429, mapped.getStatus());
+        org.junit.Assert.assertTrue(request.isDisposed());
         assertEquals("RATE_LIMITED", mapped.getErrorCode());
     }
 }

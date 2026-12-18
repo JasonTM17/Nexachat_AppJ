@@ -498,6 +498,5 @@ public final class FeedViewModel extends ViewModel {
     protected void onCleared() {
         loadDisposables.clear();
         disposables.clear();
-        super.onCleared();
     }
 }

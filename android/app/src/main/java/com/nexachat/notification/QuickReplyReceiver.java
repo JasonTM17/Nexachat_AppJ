@@ -13,6 +13,7 @@ import dagger.hilt.EntryPoint;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.EntryPointAccessors;
 import dagger.hilt.components.SingletonComponent;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.concurrent.TimeUnit;
 
@@ -59,22 +60,28 @@ public final class QuickReplyReceiver extends BroadcastReceiver {
                 if (!Boolean.TRUE.equals(allowed)) {
                     return;
                 }
-                try {
-                    entryPoint.messageRepository()
-                            .send(request.getConversationId(), replyText)
-                            .blockingAwait(10, TimeUnit.SECONDS);
-                } catch (MessageRepository.QueuedForDeliveryException ignored) {
-                    // Outbox row is durable and offline retry work is already scheduled.
-                } catch (RuntimeException sendFailure) {
-                    return;
+                Completable send = entryPoint.messageRepository().send(request.getConversationId(), replyText);
+                if (awaitReply(send, 10)) {
+                    entryPoint.messageNotifications().updateAfterQuickReply(request, replyText);
                 }
-                entryPoint.messageNotifications().updateAfterQuickReply(request, replyText);
             } catch (RuntimeException ignored) {
                 // Broadcast receivers must not crash system notification dispatch on teardown.
             } finally {
                 pendingResult.finish();
             }
         });
+    }
+
+    /** A timeout leaves acceptance unknown, so do not append a sent reply to the notification. */
+    static boolean awaitReply(Completable send, long timeoutSeconds) {
+        try {
+            return send.blockingAwait(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (MessageRepository.QueuedForDeliveryException queued) {
+            // Outbox row is durable and offline retry work is already scheduled.
+            return true;
+        } catch (RuntimeException sendFailure) {
+            return false;
+        }
     }
 
     /** Extracts and trims inline notification reply text, returning null if empty or invalid. */

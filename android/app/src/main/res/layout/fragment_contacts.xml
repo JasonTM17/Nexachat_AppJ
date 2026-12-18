@@ -3,8 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
+    android:layout_height="match_parent">
 
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appBar"
@@ -38,6 +37,7 @@
                 android:layout_marginHorizontal="@dimen/space_md"
                 android:background="@drawable/bg_search_pill"
                 android:clickable="true"
+                tools:targetApi="s"
                 android:clipToOutline="true"
                 android:contentDescription="@string/inbox_search_hint"
                 android:focusable="true"
@@ -73,6 +73,7 @@
                 android:layout_marginHorizontal="@dimen/space_md"
                 android:layout_marginTop="@dimen/space_sm"
                 android:background="@drawable/bg_grouped_list_band"
+                tools:targetApi="s"
                 android:clipToOutline="true"
                 android:foreground="?attr/selectableItemBackground" />
 
@@ -83,6 +84,7 @@
                 android:layout_marginHorizontal="@dimen/space_md"
                 android:layout_marginTop="@dimen/space_sm"
                 android:background="@drawable/bg_grouped_list_band"
+                tools:targetApi="s"
                 android:clipToOutline="true"
                 android:foreground="?attr/selectableItemBackground" />
 
@@ -93,6 +95,7 @@
                 android:layout_marginHorizontal="@dimen/space_md"
                 android:layout_marginTop="@dimen/space_sm"
                 android:background="@drawable/bg_grouped_list_band"
+                tools:targetApi="s"
                 android:clipToOutline="true"
                 android:foreground="?attr/selectableItemBackground" />
         </LinearLayout>

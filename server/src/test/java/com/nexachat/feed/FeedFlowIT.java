@@ -35,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * rules (own delete, other readers, blocks), flat comments, post reactions,
  * reporting a post, and the image path that only the feed serves.
  */
+@org.springframework.test.context.TestPropertySource(properties = "nexachat.feed.restricted-writes-enabled=true")
 class FeedFlowIT extends FeatureItSupport {
 
     private static final byte[] PNG_BYTES = FeedImageFixtures.png();
@@ -104,6 +105,83 @@ class FeedFlowIT extends FeatureItSupport {
         assertThat(post.get("image").isNull()).isTrue();
         assertThat(post.get("reactions")).isEmpty();
         assertThat(post.get("createdAt").asText()).isNotBlank();
+    }
+
+    @Test
+    void restrictedVideoReplayKeepsTheAudienceAndChecksRangeAndValidators() throws Exception {
+        Actor owner = newUser("Clip owner");
+        Actor stranger = newUser("Clip viewer");
+        UUID key = UUID.randomUUID();
+        UUID video = uploadVideoId(owner);
+        String restricted = "/api/v1/feed/posts/restricted";
+        var draft = Map.of("body", "my clip", "clientPostId", key, "videoId", video, "audience", "ONLY_ME");
+        String id = json(postAs(owner, restricted, draft).andExpect(status().isCreated())).get("id").asText();
+        postAs(owner, restricted, draft).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+        postAs(owner, "/api/v1/feed/posts", Map.of("clientPostId", key, "body", "replay"))
+                .andExpect(status().isBadRequest());
+        postAs(owner, "/api/v1/feed/posts", draft).andExpect(status().isBadRequest());
+        assertThat(ids(feed(stranger, "?media=SHORT_VIDEO"))).doesNotContain(id);
+        for (String path : List.of("/api/v1/feed/videos/" + video, "/api/social/v1/videos/" + video)) {
+            mockMvc.perform(get(path).header("Authorization", bearer(owner)).header("Range", "bytes=0-2"))
+                    .andExpect(status().isPartialContent())
+                    .andExpect(r -> assertThat(r.getResponse().getHeader("Cache-Control")).contains("no-store"));
+            mockMvc.perform(get(path).header("Authorization", bearer(stranger)).header("Range", "bytes=0-2"))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(get(path).header("Authorization", bearer(stranger))
+                    .header("If-None-Match", "\"" + video + "\"")).andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void audienceDefaultsToEveryoneAndLimitsDirectReads() throws Exception {
+        Actor author = newUser("Audience owner");
+        Actor reader = newUser("Unrelated reader");
+        String posts = "/api/v1/feed/posts";
+        String restricted = "/api/social/v1/posts/restricted";
+        JsonNode open = createPost(author, "Default audience");
+        assertThat(open.path("audience").asText()).isEqualTo("EVERYONE");
+        String openId = open.get("id").asText();
+        assertThat(ids(feed(reader, ""))).contains(openId);
+
+        UUID key = UUID.randomUUID();
+        String imageId = json(uploadImage(author).andExpect(status().isCreated())).get("imageId").asText();
+        var draft = Map.of("body", "mutual friends", "clientPostId", key, "imageId", imageId, "audience", "FRIENDS");
+        String friends = json(postAs(author, restricted, draft).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.audience").value("FRIENDS"))).get("id").asText();
+        String mine = json(postAs(author, restricted, Map.of("clientPostId", UUID.randomUUID(),
+                "body", "personal", "audience", "ONLY_ME")).andExpect(status().isCreated())).get("id").asText();
+        for (String path : List.of(posts, restricted)) {
+            postAs(author, path, Map.of("clientPostId", UUID.randomUUID(), "body", "invalid", "audience", "UNKNOWN"))
+                    .andExpect(status().isBadRequest());
+        }
+        postAs(author, restricted, Map.of("clientPostId", UUID.randomUUID(), "body", "missing"))
+                .andExpect(status().isBadRequest());
+        String filter = "?authorId=" + author.id();
+        assertThat(ids(feed(author, filter))).containsExactlyInAnyOrder(openId, friends, mine);
+        jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id) VALUES (?, ?)", reader.id(), author.id());
+        assertThat(ids(feed(reader, filter))).containsExactly(openId);
+        getAs(reader, "/api/v1/feed/authors/" + author.id()).andExpect(jsonPath("$.postCount").value(1));
+        String photo = "/api/v1/feed/images/" + imageId;
+        String comments = posts + "/" + friends + "/comments";
+        getAs(reader, photo).andExpect(status().isNotFound());
+        getAs(reader, comments).andExpect(status().isNotFound());
+        getAs(reader, posts + "/" + friends).andExpect(status().isNotFound());
+        jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id) VALUES (?, ?)", author.id(), reader.id());
+        assertThat(ids(feed(reader, filter))).containsExactlyInAnyOrder(openId, friends);
+        getAs(reader, posts + "/" + mine).andExpect(status().isNotFound());
+        getAs(reader, photo).andExpect(status().isOk())
+                .andExpect(result -> assertThat(result.getResponse().getHeader("Cache-Control")).contains("no-store"));
+        String keyPath = jdbcTemplate.queryForObject("SELECT storage_key FROM public_images WHERE id=?",
+                String.class, UUID.fromString(imageId));
+        getAs(reader, comments).andExpect(status().isOk());
+        jdbcTemplate.update("DELETE FROM contacts WHERE owner_id=? AND contact_user_id=?", author.id(), reader.id());
+        getAs(reader, photo).andExpect(status().isNotFound());
+        getAs(reader, "/api/social/v1/images/" + imageId).andExpect(status().isNotFound());
+        getAs(reader, "/api/v1/files/" + keyPath).andExpect(status().isNotFound());
+        postAs(reader, comments, Map.of("body", "no", "clientCommentId", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+        postAs(reader, "/api/v1/users/" + author.id() + "/block", null).andExpect(status().isNoContent());
+        assertThat(ids(feed(reader, filter))).isEmpty();
     }
 
     @Test

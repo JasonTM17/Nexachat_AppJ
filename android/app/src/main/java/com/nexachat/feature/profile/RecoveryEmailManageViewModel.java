@@ -107,7 +107,6 @@ public final class RecoveryEmailManageViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 
     public static final class UiState {

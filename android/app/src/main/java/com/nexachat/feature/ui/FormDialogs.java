@@ -258,7 +258,7 @@ public final class FormDialogs {
         Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         if (positive != null) {
             positive.setTextColor(MaterialColors.getColor(
-                    positive, com.google.android.material.R.attr.colorError));
+                    positive, androidx.appcompat.R.attr.colorError));
         }
         return dialog;
     }

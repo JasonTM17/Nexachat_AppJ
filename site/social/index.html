@@ -600,7 +600,16 @@
             <span class="composer-mark" aria-hidden="true"></span>
           </summary>
           <div class="composer-form">
-            <p class="sr-only" data-i18n="disclosure">Mọi tài khoản NexaChat đều có thể xem bài viết. Bài viết không được mã hóa đầu cuối.</p>
+            <!-- Only a composer that enforces the choice may reveal it (mixed cached bundles). -->
+            <div class="post-audience" hidden>
+              <label for="post-audience" data-i18n="postAudience">Ai có thể xem?</label>
+              <select id="post-audience" class="text-input" autocomplete="off" aria-describedby="post-disclosure">
+                <option value="EVERYONE" data-i18n="postEveryone" selected>Mọi người</option>
+                <option value="FRIENDS" data-i18n="postFriends">Bạn bè</option>
+                <option value="ONLY_ME" data-i18n="postOnlyMe">Chỉ mình tôi</option>
+              </select>
+            </div>
+            <p class="sr-only" id="post-disclosure" data-i18n="disclosure">Mặc định mọi người trên NexaChat có thể xem. Bạn bè là người đã lưu bạn và được bạn lưu. Bài viết không được mã hóa đầu cuối.</p>
             <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
             <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
 

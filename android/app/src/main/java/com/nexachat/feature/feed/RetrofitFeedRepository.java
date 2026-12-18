@@ -149,12 +149,20 @@ public final class RetrofitFeedRepository implements FeedRepository {
             @Nullable List<String> imageIds,
             @Nullable String videoId,
             @NonNull String clientPostId) {
+        return publishPost(body, imageId, imageIds, videoId, clientPostId, Audience.EVERYONE);
+    }
+
+    @Override
+    public Single<Post> publishPost(
+            @Nullable String body, @Nullable String imageId, @Nullable List<String> imageIds,
+            @Nullable String videoId, @NonNull String clientPostId, @NonNull Audience audience) {
         String singleImage = imageId != null ? imageId
                 : (imageIds != null && imageIds.size() == 1 ? imageIds.get(0) : null);
         List<String> multiImages = imageIds != null && imageIds.size() > 1 ? imageIds : null;
-        return operationTracker.track(requiredBody(
-                        api.createPost(new FeedCreatePostRequest(
-                                body, singleImage, multiImages, videoId, clientPostId)))
+        FeedCreatePostRequest request = new FeedCreatePostRequest(
+                body, singleImage, multiImages, videoId, clientPostId, audience);
+        return operationTracker.track(requiredBody(audience == Audience.EVERYONE
+                        ? api.createPost(request) : api.createRestrictedPost(request))
                 .map(RetrofitFeedRepository::toPost));
     }
 

@@ -63,7 +63,7 @@ public final class InboxFilterChipColourRules {
         ColorStateList label = new ColorStateList(states, labelColors);
         chip.setTextColor(label);
         chip.setCheckedIconTint(label);
-        int primary = themeColor(context, com.google.android.material.R.attr.colorPrimary);
+        int primary = themeColor(context, androidx.appcompat.R.attr.colorPrimary);
         int outlineVariant = themeColor(
                 context, com.google.android.material.R.attr.colorOutlineVariant);
         int[] strokeColors = {

@@ -290,7 +290,6 @@ public final class SummaryViewModel extends ViewModel {
         if (cacheInvalidationSubscription != null) {
             cacheInvalidationSubscription.cancel();
         }
-        super.onCleared();
     }
 
     private void start(SummaryScope scope, Integer limit, boolean refresh) {

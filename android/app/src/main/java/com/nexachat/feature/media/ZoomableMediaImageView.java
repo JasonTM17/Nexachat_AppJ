@@ -95,6 +95,9 @@ public final class ZoomableMediaImageView extends AppCompatImageView {
         setImageMatrix(imageTransform);
     }
 
+    // GestureDetector calls performClick in onSingleTapConfirmed. Clicking again
+    // on ACTION_UP would also zoom during double taps, pans and pinch gestures.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent event) {
         scaleDetector.onTouchEvent(event);
         gestureDetector.onTouchEvent(event);

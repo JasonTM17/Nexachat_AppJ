@@ -83,7 +83,9 @@ const TEXT = {
     postFailed: 'Không đăng được bài. Thử lại khi bạn sẵn sàng.',
     postEmpty: 'Viết nội dung trước khi đăng.',
     postTooLong: 'Bài viết không được vượt quá 1000 ký tự.',
-    disclosure: 'Mọi tài khoản NexaChat đều có thể xem bài viết. Bài viết không được mã hóa đầu cuối.',
+    postAudience: 'Ai có thể xem?', postEveryone: 'Mọi người', postFriends: 'Bạn bè', postOnlyMe: 'Chỉ mình tôi',
+    restrictedFailed: 'Chưa đăng được với người xem đã chọn. Bài viết không được chuyển sang công khai.',
+    disclosure: 'Mặc định mọi người trên NexaChat có thể xem. Bạn bè là người đã lưu bạn và được bạn lưu. Bài viết không được mã hóa đầu cuối.',
     feedTitle: 'Bảng tin',
     refresh: 'Làm mới',
     loadMore: 'Tải thêm',
@@ -343,7 +345,9 @@ const TEXT = {
     postFailed: 'Could not create the post. Try again when ready.',
     postEmpty: 'Write something before posting.',
     postTooLong: 'Post cannot exceed 1000 characters.',
-    disclosure: 'Every NexaChat account can see your post. Posts are not end-to-end encrypted.',
+    postAudience: 'Who can see this?', postEveryone: 'Everyone', postFriends: 'Friends', postOnlyMe: 'Only me',
+    restrictedFailed: 'Could not post for this audience. Your selection was not changed to public.',
+    disclosure: 'Everyone on NexaChat can see posts by default. Friends are mutual contacts. Posts are not end-to-end encrypted.',
     feedTitle: 'Feed',
     refresh: 'Refresh',
     loadMore: 'Load more',
@@ -1715,7 +1719,9 @@ function buildAuthorHeader(author, createdAt, editedAt, includeMoreMenu = false)
   const metaLine = el('div', 'post-meta-line');
   const time = el('time', 'post-time', formatTime(createdAt));
   time.dateTime = createdAt || '';
-  metaLine.append(time);
+  const audience = el('span', 'post-audience-label');
+  audience.hidden = true;
+  metaLine.append(time, audience);
   const edited = el('span', 'edited-badge', t('edited'));
   edited.hidden = !editedAt;
   if (editedAt) {
@@ -1869,6 +1875,12 @@ function syncPostCard(article, post) {
   const nameEl = article.querySelector('.post-header .author-name');
   if (nameEl) {
     nameEl.textContent = displayName(post.author);
+  }
+  const audience = article.querySelector('.post-header .post-audience-label');
+  if (audience) {
+    const label = post.audience === 'FRIENDS' ? 'postFriends' : post.audience === 'ONLY_ME' ? 'postOnlyMe' : null;
+    audience.hidden = !label;
+    audience.textContent = label ? t(label) : '';
   }
   const timeEl = article.querySelector('.post-header .post-time');
   if (timeEl) {
@@ -2546,6 +2558,7 @@ function getElements() {
     composerAvatar: $('composer-avatar'),
     composerDetails: $('composer-details'),
     postBody: $('post-body'),
+    postAudience: $('post-audience'),
     postMedia: $('post-media'),
     mediaSelected: $('media-selected'),
     mediaPreviewThumb: $('media-preview-thumb'),

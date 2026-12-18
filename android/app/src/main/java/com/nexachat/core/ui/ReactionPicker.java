@@ -69,14 +69,19 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
         if (owner.getTag(R.id.tag_reaction_picker) instanceof ReactionPicker picker) {
             picker.dismiss();
             owner.setTag(R.id.tag_reaction_picker, null);
-            owner.setOnKeyListener(null);
-            owner.setOnContextClickListener(null);
-            owner.setContextClickable(false);
-            owner.setOnLongClickListener(null);
-            owner.setLongClickable(false);
-            owner.setOnTouchListener(null);
-            ViewCompat.removeAccessibilityAction(owner, AccessibilityActionCompat.ACTION_LONG_CLICK.getId());
+            unbindLongPress(owner);
         }
+    }
+
+    /** Remove all gesture and accessibility hooks when a media child is recycled. */
+    public static void unbindLongPress(@NonNull View target) {
+        target.setOnKeyListener(null);
+        target.setOnContextClickListener(null);
+        target.setContextClickable(false);
+        target.setOnLongClickListener(null);
+        target.setLongClickable(false);
+        target.setOnTouchListener(null);
+        ViewCompat.removeAccessibilityAction(target, AccessibilityActionCompat.ACTION_LONG_CLICK.getId());
     }
 
     @Nullable
@@ -183,7 +188,7 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
             actions.setPadding(gap, padding, gap, padding);
             actions.setBackgroundResource(R.drawable.bg_feed_reaction_palette);
             actions.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_more_vert, 0, 0, 0);
-            actions.setCompoundDrawableTintList(actions.getTextColors());
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(actions, actions.getTextColors());
             actions.setOnClickListener(v -> {
                 dismiss();
                 more.run();

@@ -86,7 +86,7 @@ public final class ScheduledMessageAdapter
         private static int statusColor(
                 @NonNull android.content.Context context, @NonNull ScheduledMessage message) {
             int attr = message.getStatus() == ScheduledMessageStatus.FAILED
-                    ? com.google.android.material.R.attr.colorError
+                    ? androidx.appcompat.R.attr.colorError
                     : com.google.android.material.R.attr.colorOnSurfaceVariant;
             android.util.TypedValue value = new android.util.TypedValue();
             if (context.getTheme().resolveAttribute(attr, value, true)) {

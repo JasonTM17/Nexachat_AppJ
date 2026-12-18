@@ -9,6 +9,7 @@ import java.util.List;
  * returns the row it already stored for the same author and id.
  */
 public final class FeedCreatePostRequest {
+    @Json(name = "audience") @Nullable private final String audience;
     @Json(name = "body") @Nullable private final String body;
     @Json(name = "imageId") @Nullable private final String imageId;
     @Json(name = "imageIds") @Nullable private final List<String> imageIds;
@@ -34,6 +35,13 @@ public final class FeedCreatePostRequest {
             @Nullable List<String> imageIds,
             @Nullable String videoId,
             String clientPostId) {
+        this(body, imageId, imageIds, videoId, clientPostId, FeedRepository.Audience.EVERYONE);
+    }
+
+    FeedCreatePostRequest(
+            @Nullable String body, @Nullable String imageId, @Nullable List<String> imageIds,
+            @Nullable String videoId, String clientPostId, FeedRepository.Audience audience) {
+        this.audience = audience == FeedRepository.Audience.EVERYONE ? null : audience.name();
         this.body = body;
         this.imageId = imageId;
         this.imageIds = imageIds;

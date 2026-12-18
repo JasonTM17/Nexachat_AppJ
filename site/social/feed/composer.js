@@ -33,6 +33,11 @@ export function createComposer({
 }) {
   const newDraft = () => ({ id: env.crypto.randomUUID(), submittedBody: null, file: null });
   let postDraft = newDraft();
+  if (els.postAudience) {
+    els.postAudience.value = 'EVERYONE';
+    const field = els.postAudience.closest('.post-audience');
+    if (field) field.hidden = false;
+  }
   let selectedFile = null;
   let selectedPreviewUrl = null;
   let pendingUpload = null;
@@ -41,6 +46,7 @@ export function createComposer({
     postDraft = newDraft();
     clearMediaSelection();
     els.postBody.value = '';
+    if (els.postAudience) els.postAudience.value = 'EVERYONE';
     setSending(false);
     updatePostCounter();
   }
@@ -48,6 +54,7 @@ export function createComposer({
   function setSending(busy) {
     els.postSubmit.disabled = busy;
     els.postBody.disabled = busy;
+    if (els.postAudience) els.postAudience.disabled = busy;
     els.postMedia.disabled = busy;
     els.mediaRemove.disabled = busy;
     els.postSubmit.textContent = t(busy ? 'posting' : 'postButton');
@@ -160,6 +167,12 @@ export function createComposer({
   async function submitPost() {
     if (els.postSubmit.disabled || !session.signedIn()) return;
     const body = els.postBody.value.trim();
+    const audience = els.postAudience ? els.postAudience.value : 'EVERYONE';
+    if (!['EVERYONE', 'FRIENDS', 'ONLY_ME'].includes(audience)) {
+      setStatus(els.composerStatus, 'restrictedFailed');
+      return;
+    }
+    const restricted = audience !== 'EVERYONE';
     const file = selectedFile;
     const fileIsVideo = Boolean(file && file.type === 'video/mp4');
     if (!body && !file) {
@@ -178,12 +191,14 @@ export function createComposer({
       return;
     }
     // The post key survives an uncertain retry of the same caption and file;
-    // it rotates as soon as either one actually changes.
-    if (postDraft.submittedBody !== null && (postDraft.submittedBody !== body || postDraft.file !== file)) {
+    // a different audience must never reuse a previous publication.
+    if (postDraft.submittedBody !== null && (postDraft.submittedBody !== body
+        || postDraft.file !== file || postDraft.audience !== audience)) {
       postDraft = newDraft();
     }
     postDraft.submittedBody = body;
     postDraft.file = file;
+    postDraft.audience = audience;
     const epoch = session.epoch();
     let phase = 'upload';
     setSending(true);
@@ -244,7 +259,8 @@ export function createComposer({
           payload.imageId = asset.assetId;
         }
       }
-      const post = await client.request('/posts', {
+      if (restricted) payload.audience = audience;
+      const post = await client.request(restricted ? '/posts/restricted' : '/posts', {
         method: 'POST',
         body: payload,
       });
@@ -253,13 +269,14 @@ export function createComposer({
       }
       postDraft = newDraft();
       els.postBody.value = '';
+      if (els.postAudience) els.postAudience.value = 'EVERYONE';
       clearMediaSelection();
       updatePostCounter();
       onPublished(post);
     } catch (error) {
       if (epoch === session.epoch()) {
         const videoRelated = fileIsVideo || Boolean(pendingUpload && pendingUpload.video);
-        await handleError(error, phase === 'upload' ? 'uploadFailed' : 'postFailed', els.composerStatus, {
+        await handleError(error, phase === 'upload' ? 'uploadFailed' : (restricted ? 'restrictedFailed' : 'postFailed'), els.composerStatus, {
           videoRelated,
           onVideoDisabled: () => {
             clearMediaSelection();

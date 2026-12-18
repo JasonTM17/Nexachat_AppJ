@@ -268,7 +268,6 @@ public final class LinkedAccountsViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 
     /** Immutable observable state for the linked-accounts row. */

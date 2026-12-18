@@ -24,7 +24,7 @@ final class OutboxWriteQueue {
                 synchronized (tails) {
                     tails.remove(conversation, finished);
                 }
-            }).subscribe(result::onComplete, result::onError);
+            }).subscribe(result);
             return result.hide();
         });
     }

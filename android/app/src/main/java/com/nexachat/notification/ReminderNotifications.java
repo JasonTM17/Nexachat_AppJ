@@ -37,12 +37,9 @@ public final class ReminderNotifications {
                 != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager manager = localized.getSystemService(NotificationManager.class);
-            NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL_ID);
-            return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
-        }
-        return true;
+        NotificationManager manager = localized.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL_ID);
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
     public boolean show(@NonNull NotificationWorkRequest request) {
@@ -76,7 +73,6 @@ public final class ReminderNotifications {
     }
 
     private void ensureChannel(@NonNull Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
         NotificationChannel channel = new NotificationChannel(

@@ -1,5 +1,7 @@
 package com.nexachat.call.core;
 
+import android.hardware.camera2.CameraCharacteristics;
+
 /**
  * Decides whether a call can ask for camera access or must fall back to voice.
  * A video request on a device with no camera hardware cannot succeed as video,
@@ -7,6 +9,17 @@ package com.nexachat.call.core;
  * video call without a camera track.
  */
 public final class CallCameraPolicy {
+
+    /** WebRTC switches only to a camera facing in the opposite direction. */
+    public static boolean canSwitchCamera(int... lensFacings) {
+        boolean front = false;
+        boolean back = false;
+        for (int facing : lensFacings) {
+            front |= facing == CameraCharacteristics.LENS_FACING_FRONT;
+            back |= facing == CameraCharacteristics.LENS_FACING_BACK;
+        }
+        return front && back;
+    }
 
     private CallCameraPolicy() {
     }

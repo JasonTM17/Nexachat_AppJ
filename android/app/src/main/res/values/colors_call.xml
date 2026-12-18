@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Contrast tests read the marked design tokens directly from XML. -->
     <!-- Fixed dark call scene. Identical in both app themes. -->
     <color name="call_avatar_background">#FF733F68</color>
     <color name="call_avatar_foreground">#FFFFFCFF</color>
@@ -25,7 +26,7 @@
     <color name="call_end_background">#FFB3261E</color>
     <color name="call_text_primary">#FFFFFCFF</color>
     <color name="call_text_secondary">#FFD7CCD9</color>
-    <color name="call_text_muted">#FFD7CCD9</color>
+    <color name="call_text_muted" tools:ignore="UnusedResources">#FFD7CCD9</color>
     <color name="call_video_header_shade_top">#CC1D1920</color>
     <color name="call_video_header_shade_bottom">#AC1D1920</color>
     <color name="call_video_header_detail">#FFF2EDF3</color>

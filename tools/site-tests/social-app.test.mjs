@@ -2884,6 +2884,51 @@ test('W-L1: a pending 150ms image-lightbox timer is cancelled by sign-out', asyn
   assert.equal(lightbox.open, false);
 });
 
+test('new posts default to everyone and a restricted failure cannot fall back to public', async () => {
+  const user = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Me' };
+  const writes = [];
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts') && init?.method === 'POST') {
+        writes.push({ url, ...JSON.parse(init.body) });
+        if (writes.length === 1) return jsonRes(404, {});
+        return jsonRes(201, {
+          id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', author: user, body: 'draft',
+          createdAt: '2026-12-10T12:00:00Z', reactions: [], commentCount: 0, mine: true,
+        });
+      }
+      if (url.startsWith('/api/social/v1/')) return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      return null;
+    },
+  });
+  await h.ready;
+  const byId = id => h.doc.getElementById(id);
+  byId('login-identifier').value = 'me@example.com';
+  byId('login-password').value = 'fixture';
+  byId('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  const audience = byId('post-audience');
+  assert.equal(audience.closest('.post-audience').hidden, false);
+  assert.equal(audience.value, 'EVERYONE');
+  byId('post-body').value = 'draft';
+  audience.value = 'FRIENDS';
+  byId('post-submit').click();
+  await flush();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].url, '/api/social/v1/posts/restricted');
+  assert.equal(writes[0].audience, 'FRIENDS');
+  assert.equal(audience.value, 'FRIENDS');
+  audience.value = 'ONLY_ME';
+  byId('post-submit').click();
+  await flush();
+  assert.equal(writes[1].audience, 'ONLY_ME');
+  assert.notEqual(writes[0].clientPostId, writes[1].clientPostId);
+  assert.equal(audience.value, 'EVERYONE');
+});
+
 test('W-L4: publishing under an active media filter reports postPublishedFiltered and keeps the post out of the filtered view', async () => {
   const me = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Me' };
   const imgPost = {

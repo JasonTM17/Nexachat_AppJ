@@ -177,6 +177,5 @@ public final class BlockedUsersViewModel extends ViewModel {
 
     @Override protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

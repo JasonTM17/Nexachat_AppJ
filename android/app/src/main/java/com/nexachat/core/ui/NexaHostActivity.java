@@ -694,8 +694,13 @@ public class NexaHostActivity extends AppCompatActivity {
             updateShortVideoEdgeToEdge(edgeToEdge);
         }
         int background = getColor(R.color.nexa_short_video_surface);
-        if (enabled) host.setBackgroundColor(background);
-        else host.setBackground(null);
+        // The window paints the current theme (including AMOLED) on every other
+        // destination, even when leaving Shorts for a screen without the dock.
+        if (enabled) {
+            host.setBackgroundColor(background);
+        } else {
+            host.setBackground(null);
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             int barColor = enabled && !edgeToEdge ? background : Color.TRANSPARENT;
             getWindow().setStatusBarColor(barColor);
@@ -749,13 +754,7 @@ public class NexaHostActivity extends AppCompatActivity {
         if (!visible) {
             return;
         }
-        boolean darkSurface = destinationId == R.id.shortVideoFragment;
         dockProfile.attach(this, bottomNav, disposables);
-        View root = findViewById(R.id.hostRoot);
-        if (root != null) {
-            root.setBackgroundColor(darkSurface ? getColor(R.color.nexa_short_video_surface)
-                    : MaterialColors.getColor(bottomNav, android.R.attr.colorBackground));
-        }
         MenuItem item = bottomNav.getMenu().findItem(destinationId);
         if (item != null && !item.isChecked()) {
             syncingBottomNavSelection = true;

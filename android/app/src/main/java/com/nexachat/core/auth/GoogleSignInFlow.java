@@ -14,6 +14,7 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 
 /**
  * Orchestrates nonce -> Credential Manager -> server exchange for both sign-in
@@ -43,6 +44,7 @@ public class GoogleSignInFlow {
     private final AuthRepository authRepository;
     private final GoogleSignInClient client;
     private final LongSupplier epochMillis;
+    private final CompositeDisposable prefetches = new CompositeDisposable();
     /** At most one fetched nonce waits for the next tap; it is consumed once and never reused. */
     private final AtomicReference<Single<TimedNonce>> prefetchedSignInNonce = new AtomicReference<>();
 
@@ -76,7 +78,7 @@ public class GoogleSignInFlow {
         if (prefetchedSignInNonce.compareAndSet(null, inFlight)) {
             // The cached single defers the HTTP call until subscribed; failures
             // surface to the consuming sign-in, so prefetch errors are ignored.
-            inFlight.subscribe(ignored -> { }, ignored -> { });
+            inFlight.subscribe(ignored -> { }, ignored -> { }, prefetches);
         }
     }
 

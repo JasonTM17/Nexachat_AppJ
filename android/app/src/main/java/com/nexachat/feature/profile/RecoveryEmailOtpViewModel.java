@@ -230,7 +230,6 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
     protected void onCleared() {
         stopTicker();
         disposables.clear();
-        super.onCleared();
     }
 
     public static final class UiState {

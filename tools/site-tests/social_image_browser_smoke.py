@@ -23,6 +23,9 @@ class ImageFeedFixture(NotesFixture):
         super().__init__()
         self.notes_enabled = False
         self.requests = []
+        self.hold_first = True
+        self.writes = []
+        self.pending = None
         self.image_ids = [str(UUID(int=100 + number)) for number in range(20)]
         self.posts = [
             {
@@ -45,6 +48,10 @@ class ImageFeedFixture(NotesFixture):
     def route(self, route):
         request = route.request
         url = urlsplit(request.url)
+        if url.path == API + "/posts/restricted" and request.method == "POST":
+            self.writes.append(request.post_data_json)
+            route.fulfill(status=404, content_type="application/json", body="{}")
+            return
         if request.url.startswith("blob:" + ORIGIN + "/"):
             route.continue_()
             return
@@ -60,6 +67,10 @@ class ImageFeedFixture(NotesFixture):
             image_id = url.path.removeprefix(API + "/images/")
             if image_id in self.image_ids:
                 self.requests.append(image_id)
+                if self.hold_first and image_id == self.image_ids[0]:
+                    self.hold_first = False
+                    self.pending = route
+                    return
                 route.fulfill(path=str(SITE / "assets/chat-dark.webp"), content_type="image/webp")
                 return
         super().route(route)
@@ -67,6 +78,9 @@ class ImageFeedFixture(NotesFixture):
 
 def check_feed(browser, width):
     fixture = ImageFeedFixture()
+    # Legacy posts may lack either dimension. Simulate the first and last cards.
+    for post in (fixture.posts[0], fixture.posts[-1]):
+        post["image"].update(width=None, height=None)
     with closing(browser.new_context(
         viewport={"width": width, "height": 800}, reduced_motion="reduce",
         is_mobile=width < 768, has_touch=width < 768,
@@ -80,7 +94,19 @@ def check_feed(browser, width):
         cards = page.locator(".post-card")
         expect(cards).to_have_count(len(fixture.posts))
         cards.first.scroll_into_view_if_needed()
+        first_slot = cards.first.locator(".post-image-wrap")
+        expect(first_slot).to_have_attribute("aria-busy", "true")
+        page.wait_for_timeout(350)
+        assert fixture.pending is not None
+        pending_first = first_slot.bounding_box()["height"]
+        assert pending_first >= 140
+        assert "Đang tải" not in first_slot.inner_text()
+        # Broken encoded data must not leave an empty slot or poison the retry cache.
+        fixture.pending.fulfill(body=b"broken", content_type="image/webp")
+        first_slot.locator(".image-retry-button").click()
         expect(cards.first.locator("img.post-image")).to_be_visible()
+        assert abs(first_slot.bounding_box()["height"] - pending_first) < 1
+        assert fixture.requests.count(fixture.image_ids[0]) == 2
         page.wait_for_load_state("networkidle")
         before_scroll = list(fixture.requests)
         last_is_offscreen = cards.last.evaluate(
@@ -92,6 +118,7 @@ def check_feed(browser, width):
         page.locator("#refresh-button").click()
         expect(cards).to_have_count(len(fixture.posts))
         expect(cards.first.locator("img.post-image")).to_be_visible()
+        assert fixture.requests.count(fixture.image_ids[0]) == 2
 
         last_image_area = cards.last.locator(".post-image-wrap")
         pending_height = last_image_area.evaluate("area => area.getBoundingClientRect().height")
@@ -101,6 +128,16 @@ def check_feed(browser, width):
         assert last_image.evaluate("image => image.decode().then(() => image.naturalWidth > 0)")
         loaded_height = last_image_area.evaluate("area => area.getBoundingClientRect().height")
         final_requests = list(fixture.requests)
+        page.locator("#composer-details > summary").click()
+        audience = page.locator("#post-audience")
+        expect(audience).to_be_visible()
+        expect(audience).to_have_value("EVERYONE")
+        audience.select_option("ONLY_ME")
+        page.locator("#post-body").fill("Private fixture")
+        page.locator("#post-submit").click()
+        expect(audience).to_be_enabled()
+        expect(audience).to_have_value("ONLY_ME")
+        assert len(fixture.writes) == 1 and fixture.writes[0]["audience"] == "ONLY_ME"
         page.locator("#logout-button").click()
         expect(cards).to_have_count(0)
         expect(page.locator("#login-form")).to_be_visible()
@@ -142,7 +179,7 @@ def main():
         assert not case["last_image_requested_before_scroll"]
         assert case["last_image_requests_after_scroll"] == 1
         assert case["removed_offscreen_image_requests"] == 0
-        assert case["last_image_pending_height"] > 0
+        assert case["last_image_pending_height"] >= 140
         assert abs(case["last_image_pending_height"] - case["last_image_loaded_height"]) < 1
 
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="profile_gutter">20dp</dimen>
+    <dimen name="profile_gutter">12dp</dimen>
 
     <style name="ProfileCardBase" parent="Widget.Material3.CardView.Filled">
         <item name="cardCornerRadius">@dimen/corner_xl</item>
@@ -9,17 +9,18 @@
     </style>
 
     <style name="ProfileCard" parent="ProfileCardBase">
-        <item name="cardBackgroundColor">?attr/colorSurface</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
     </style>
 
     <style name="ProfileSectionTitle">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginStart">@dimen/space_sm</item>
-        <item name="android:layout_marginTop">@dimen/space_lg</item>
+        <item name="android:layout_marginTop">@dimen/space_md</item>
         <item name="android:layout_marginBottom">@dimen/space_sm</item>
         <item name="android:textAppearance">?attr/textAppearanceTitleSmall</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textStyle">bold</item>
     </style>
 
     <style name="ProfileDivider">
@@ -31,10 +32,16 @@
         <item name="android:importantForAccessibility">no</item>
     </style>
 
-    <style name="ProfileEditButton" parent="Widget.NexaChat.Button.Tonal">
-        <item name="android:paddingStart">@dimen/space_inset</item>
-        <item name="android:paddingEnd">@dimen/space_inset</item>
-        <item name="iconSize">@dimen/icon_size_sm</item>
-        <item name="iconPadding">@dimen/space_xs</item>
+    <style name="ProfileEditButton" parent="Widget.NexaChat.Button.Text">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:textAppearance">?attr/textAppearanceBodyLarge</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="iconGravity">start</item>
+        <item name="iconTint">?attr/colorOnSurface</item>
+        <item name="iconSize">@dimen/icon_size</item>
+        <item name="iconPadding">@dimen/space_md</item>
     </style>
 </resources>

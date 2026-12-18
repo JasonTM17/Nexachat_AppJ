@@ -74,7 +74,7 @@ public final class WaveformView extends View {
     public WaveformView(Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-        playedColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary,
+        playedColor = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary,
                 ContextCompat.getColor(context, R.color.brand_indigo));
         unplayedColor = MaterialColors.getColor(this,
                 com.google.android.material.R.attr.colorOnSurfaceVariant,

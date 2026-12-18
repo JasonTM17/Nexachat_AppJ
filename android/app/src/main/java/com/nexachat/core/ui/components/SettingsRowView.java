@@ -61,6 +61,7 @@ public class SettingsRowView extends LinearLayout {
     public void setTitle(CharSequence title) {
         if (titleView != null) {
             titleView.setText(title);
+            applyTrailingValueLayout(getWidth());
         }
         updateRowAccessibilityDescription();
     }
@@ -74,6 +75,7 @@ public class SettingsRowView extends LinearLayout {
                 subtitleView.setVisibility(VISIBLE);
             }
             applyTypeGrowth();
+            applyTrailingValueLayout(getWidth());
         }
         updateRowAccessibilityDescription();
     }
@@ -143,7 +145,7 @@ public class SettingsRowView extends LinearLayout {
     public void setTrailingEmphasis(boolean emphasized) {
         if (valueView != null) {
             int colorAttr = emphasized
-                    ? com.google.android.material.R.attr.colorPrimary
+                    ? androidx.appcompat.R.attr.colorPrimary
                     : com.google.android.material.R.attr.colorOnSurfaceVariant;
             valueView.setTextColor(MaterialColors.getColor(valueView, colorAttr));
             valueView.setMaxLines(
@@ -193,7 +195,7 @@ public class SettingsRowView extends LinearLayout {
         int onErrorColor = onErrorContainerVal.data;
 
         TypedValue errorColorVal = new TypedValue();
-        ctx.getTheme().resolveAttribute(com.google.android.material.R.attr.colorError, errorColorVal, true);
+        ctx.getTheme().resolveAttribute(androidx.appcompat.R.attr.colorError, errorColorVal, true);
         int errorTint = androidx.core.graphics.ColorUtils.setAlphaComponent(errorColorVal.data, 32);
 
         if (titleView != null) {
@@ -236,7 +238,7 @@ public class SettingsRowView extends LinearLayout {
                 valueVisible,
                 chevronVisible,
                 leadingVisible,
-                titleTextWidthPx());
+                textWidthPx(titleView), textWidthPx(subtitleView));
         if (stack == valueStacked) {
             if (!stack && valueVisible) {
                 applyInlineValueStyle();
@@ -272,11 +274,9 @@ public class SettingsRowView extends LinearLayout {
         post(this::requestLayout);
     }
 
-    private float titleTextWidthPx() {
-        if (titleView == null || titleView.getText() == null) {
-            return 0f;
-        }
-        return titleView.getPaint().measureText(titleView.getText().toString());
+    private static float textWidthPx(@Nullable TextView view) {
+        if (view == null || view.getVisibility() != VISIBLE || view.getText() == null) return 0f;
+        return view.getPaint().measureText(view.getText().toString());
     }
 
     private LinearLayout.LayoutParams inlineLayoutParams() {
@@ -304,7 +304,8 @@ public class SettingsRowView extends LinearLayout {
     private void applyStackedValueStyle() {
         applyMinHeight();
         valueView.setMaxWidth(Integer.MAX_VALUE);
-        valueView.setMaxLines(2);
-        valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        // An address may span three or more lines at 320dp or large font scales.
+        valueView.setMaxLines(Integer.MAX_VALUE);
+        valueView.setEllipsize(null);
     }
 }

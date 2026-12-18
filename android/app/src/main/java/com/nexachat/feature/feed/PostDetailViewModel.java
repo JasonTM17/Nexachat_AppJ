@@ -607,6 +607,5 @@ public final class PostDetailViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

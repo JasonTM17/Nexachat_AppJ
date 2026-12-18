@@ -20,6 +20,7 @@
     <string name="auth_current_password_label">Current password</string>
     <string name="auth_new_password_label">New password</string>
     <string name="profile_password_changed">Password changed. Other devices were signed out.</string>
+    <string name="profile_edit_title">Edit profile</string>
     <string name="profile_change_avatar">Change avatar</string>
     <string name="group_change_avatar">Change group avatar</string>
     <string name="error_current_password_required">Enter your current password</string>
@@ -130,10 +131,7 @@
     <string name="a11y_contacts_section_jump">Jump to %1$s contacts</string>
     <string name="a11y_contacts_section_other">Jump to other contacts</string>
     <string name="search_title">Find people</string>
-    <string name="search_label">Phone or name</string>
     <string name="search_no_results">No users found</string>
-    <string name="search_no_results_hint">Try a different phone number or name.</string>
-    <string name="search_press_to_find">Enter a phone or name, then tap search.</string>
     <string name="contact_added">Added to contacts</string>
     <string name="contact_alias_label">Alias</string>
     <string name="action_search">Search</string>
@@ -240,7 +238,6 @@
     <string name="chat_typing">typing…</string>
     <string name="chat_offline">Disconnected</string>
     <string name="cd_send">Send</string>
-    <string name="cd_sending">Sending</string>
     <string name="cd_group_info">Group info</string>
     <string name="cd_attach">Attach</string>
     <string name="cd_open_attachment">Open attachment</string>
@@ -299,7 +296,6 @@
     <string name="live_location_notification_stop">Stop sharing</string>
     <string name="live_location_notification_public_text">Ongoing notification</string>
     <string name="live_location_share_title">Share live location</string>
-    <string name="live_location_duration_label">Share for</string>
     <string name="live_location_duration_15m">15 min</string>
     <string name="live_location_duration_1h">1 hour</string>
     <string name="live_location_duration_8h">8 hours</string>
@@ -484,7 +480,6 @@
 
     <string name="voice_recording_duration_zero">00:00</string>
 
-    <string name="ask_action">Ask this chat</string>
     <string name="ask_title">Ask AI</string>
     <string name="ask_empty_helper">Find details in this chat. Tap a source to see the original message.</string>
     <string name="ask_draft_helper">Add a name or date to make your question more specific.</string>
@@ -777,7 +772,6 @@
     <string name="media_saved_to_gallery">Saved to gallery</string>
     <string name="media_save_failed">Could not save file</string>
     <string name="attachment_upload_progress_pct" translatable="false">%1$d%%</string>
-    <string name="cd_pending_attachment_preview">Selected attachment preview</string>
 
     <plurals name="chat_unread_divider">
         <item quantity="one">%d unread message</item>
@@ -972,20 +966,11 @@
     <string name="cd_archive_tabs">Archive sections</string>
     <string name="cd_clickable_tabs">Tabs</string>
     <string name="cd_archive_filter_chips">Archive filters</string>
-    <string name="cd_archive_list">Archive list</string>
     <string name="cd_active_now_contacts">Active now contacts</string>
     <string name="cd_inbox_filters">Inbox filters</string>
-    <string name="cd_pull_to_refresh">Pull to refresh</string>
     <string name="cd_clickable_list">List</string>
     <string name="cd_clickable_scrollable_content">Scrollable content</string>
-    <string name="cd_clickable_scrollable_attachments">Attachments</string>
-    <string name="cd_clickable_list_of_terms">Glossary terms</string>
     <string name="cd_clickable_list_of_people">People</string>
-    <string name="cd_clickable_list_of_posts">Posts</string>
-    <string name="cd_clickable_list_of_messages">Messages</string>
-    <string name="cd_clickable_list_of_members">Members</string>
-    <string name="cd_clickable_list_of_requests">Join requests</string>
-    <string name="cd_clickable_list_of_poll_options">Poll options</string>
     <!-- Chat wallpapers (R3) -->
     <string name="wallpaper_aurora">Aurora</string>
     <string name="wallpaper_sunset">Sunset</string>
@@ -1001,7 +986,6 @@
     <string name="wallpaper_dim_label">Dim background</string>
     <string name="wallpaper_reset">Reset to default</string>
     <string name="wallpaper_save_failed">Couldn\'t update chat wallpaper</string>
-    <string name="wallpaper_photo_failed">Couldn\'t load wallpaper photo</string>
     <string name="cd_chat_wallpaper_preview">Chat wallpaper</string>
     <string name="cd_wallpaper_dim_slider">Wallpaper dim slider</string>
     <!-- Unified inbox search & QR add friend (R4) -->
@@ -1049,7 +1033,6 @@
     <string name="app_update_version_label">Version %1$s</string>
     <string name="app_update_downloading">Downloading update… %1$d%%</string>
     <string name="app_update_downloading_indeterminate">Downloading update…</string>
-    <string name="app_update_verifying">Verifying signature &amp; checksum…</string>
     <string name="app_update_installing">Opening installer…</string>
     <string name="app_update_install_now">Download &amp; install</string>
     <string name="app_update_open_store">Update on Google Play</string>
@@ -1092,7 +1075,6 @@
     <string name="filter_preset_vintage">Vintage</string>
     <string name="feed_compose_camera">Camera</string>
     <string name="feed_share_to_chat">Send to chat</string>
-    <string name="feed_double_tap_liked_cd">Double-tap photo or video to like</string>
     <string name="short_video_comments_cd">Open comments</string>
     <string name="short_video_author_cd">Open creator profile</string>
     <string name="short_video_scrubber_cd">Seek video position</string>
@@ -1132,7 +1114,6 @@
     <string name="activity_push_body_generic">%1$s interacted with you</string>
     <string name="social_notifications_title">Social activity notifications</string>
     <string name="cd_social_notifications">Toggle social activity push notifications</string>
-    <string name="feed_compose_pick_photos">Photos (up to 10)</string>
     <string name="feed_carousel_counter" translatable="false">%1$d / %2$d</string>
     <string name="feed_album_more" translatable="false">+%1$d</string>
     <string name="notes_audience_close_friends">Close friends</string>

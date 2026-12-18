@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feed_title">Tin công khai</string>
+    <string name="feed_title">Bảng tin</string>
     <string name="feed_post_detail_title">Bài viết</string>
-    <string name="feed_entry_cd">Bảng tin công khai</string>
     <string name="feed_compose_title">Bài viết mới</string>
     <string name="feed_edit_post_title">Chỉnh sửa bài viết</string>
     <string name="feed_compose_hint">Viết bài</string>
@@ -12,7 +11,6 @@
     <string name="feed_compose_remove_video">Bỏ video</string>
     <string name="feed_compose_submit">Đăng</string>
     <string name="feed_compose_save">Lưu</string>
-    <string name="feed_compose_counter" translatable="false">%1$d/%2$d</string>
     <string name="feed_compose_video_caption_required">Thêm chú thích để đăng video</string>
     <string name="feed_compose_discard_title">Bỏ bài viết này?</string>
     <string name="feed_compose_discard_body">Nội dung và ảnh/video đã chọn sẽ bị mất.</string>
@@ -41,8 +39,9 @@
     <string name="feed_editing_comment">Đang sửa bình luận</string>
     <string name="feed_post_edited">Đã cập nhật bài viết</string>
     <string name="feed_comment_edited">Đã cập nhật bình luận</string>
-    <string name="feed_notice_title">Bài viết ở đây là công khai</string>
-    <string name="feed_notice_body">Mọi người trên NexaChat đều đọc được.</string>
+    <string name="feed_only_me">Chỉ mình tôi</string>
+    <string name="feed_notice_title">Ai có thể xem bài viết?</string>
+    <string name="feed_notice_body">Mặc định là mọi người trên NexaChat. Bạn có thể chọn Bạn bè hoặc Chỉ mình tôi trước khi đăng.</string>
     <string name="feed_notice_ok">Đã hiểu</string>
     <string name="feed_post_deleted">Đã xoá bài viết</string>
     <string name="feed_post_delete_failed">Không xoá được bài viết</string>
@@ -60,7 +59,6 @@
     <string name="feed_author_add_friend">Thêm bạn</string>
     <string name="feed_author_friends">Đã là bạn</string>
     <string name="feed_author_add_contact_failed">Không thêm được bạn. Thử lại nhé.</string>
-    <string name="cd_peer_profile">Xem trang cá nhân</string>
     <string name="feed_author_filter_posts">Lọc bài viết theo tác giả</string>
     <string name="feed_author_voice_call">Gọi thoại</string>
     <string name="feed_author_video_call">Gọi video</string>
@@ -76,9 +74,6 @@
     <string name="feed_image_failed">Không tải được ảnh lên</string>
     <string name="feed_rate_limited">Bạn đăng quá nhiều. Hãy thử lại sau</string>
     <string name="feed_comment_rate_limited">Bạn bình luận quá nhiều. Hãy thử lại sau</string>
-    <string name="feed_reaction_pill" translatable="false">%1$s %2$d</string>
-    <string name="feed_comment_cd" translatable="false">%1$s: %2$s</string>
-    <string name="feed_comment_cd_with_meta" translatable="false">%1$s, %2$s: %3$s</string>
     <string name="feed_comments_empty">Chưa có bình luận nào</string>
     <string name="feed_comments_empty_cta">Thêm bình luận</string>
     <string name="feed_comment_count_zero">Bình luận</string>
@@ -97,7 +92,6 @@
     <string name="feed_people_error">Không tải được danh sách cảm xúc</string>
     <string name="feed_people_more">Xem thêm</string>
     <string name="video_reactions_cd">Xem cảm xúc (%1$d)</string>
-    <string name="feed_reaction_action" translatable="false">%1$s %2$s</string>
     <string name="feed_remove_reaction">Gỡ cảm xúc %1$s</string>
     <string name="feed_people_loading">Đang tải danh sách người đã thả cảm xúc</string>
 </resources>

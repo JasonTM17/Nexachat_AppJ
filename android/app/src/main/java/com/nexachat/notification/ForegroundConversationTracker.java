@@ -96,7 +96,7 @@ public final class ForegroundConversationTracker {
     @SuppressLint("LambdaLast")
     private void scheduleRefresh(@NonNull String conversationId) {
         cancelRefresh();
-        ScheduledFuture<?> task = refreshExecutor.scheduleAtFixedRate(
+        ScheduledFuture<?> task = refreshExecutor.scheduleWithFixedDelay(
                 () -> {
                     if (conversationId.equals(currentConversation.get())) {
                         reportToServer(conversationId);

@@ -192,6 +192,17 @@ public interface FeedRepository {
         return createPost(body, singleId, videoId, clientPostId);
     }
 
+    enum Audience { EVERYONE, FRIENDS, ONLY_ME }
+
+    default Single<Post> publishPost(
+            @Nullable String body, @Nullable String imageId, @Nullable List<String> imageIds,
+            @Nullable String videoId, @NonNull String clientPostId, @NonNull Audience audience) {
+        if (audience != Audience.EVERYONE) {
+            return Single.error(new UnsupportedOperationException("Restricted posts unsupported"));
+        }
+        return createPost(body, imageId, imageIds, videoId, clientPostId);
+    }
+
     Single<Post> editPost(@NonNull String postId, @NonNull String body);
 
     Completable deletePost(@NonNull String postId);

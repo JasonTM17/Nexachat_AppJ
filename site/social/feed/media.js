@@ -64,7 +64,7 @@ export function createFeedMedia({
     fetchBlob: path => client.requestFile(path), accepts: acceptsImage, url: env.URL,
   });
   const imageCache = createMediaCache({
-    fetchBlob: fetchPostBlob, accepts: acceptsImage, url: env.URL,
+    fetchBlob: fetchPostBlob, accepts: acceptsImage, url: env.URL, timeoutMs: 30000,
   });
   const videos = createMediaCache({
     fetchBlob: fetchPostBlob,
@@ -167,6 +167,10 @@ export function createFeedMedia({
     }
   }
   const pendingImages = new Map();
+  const readyImages = new Set();
+  const saveData = env.window?.navigator?.connection?.saveData;
+  const maxImageLoads = saveData ? 2 : 4;
+  let activeImages = 0;
   const pendingImageClickTimers = new Set();
   let imageObserver = null;
   let lightboxReturnFocus = null;
@@ -317,17 +321,37 @@ export function createFeedMedia({
     imageObserver?.disconnect();
     imageObserver = null;
     pendingImages.clear();
+    readyImages.clear();
   }
 
   function cancelPendingImage(container) {
+    readyImages.delete(container);
     if (pendingImages.delete(container)) {
       imageObserver.unobserve(container);
     }
     for (const target of [...pendingImages.keys()]) {
       if (container !== target && container.contains?.(target)) {
+        readyImages.delete(target);
         pendingImages.delete(target);
         imageObserver?.unobserve(target);
       }
+    }
+  }
+
+  // Let queued album tiles leave the viewport without starting a download.
+  function drainImages() {
+    for (const target of readyImages) {
+      if (activeImages >= maxImageLoads) break;
+      const load = pendingImages.get(target);
+      readyImages.delete(target);
+      pendingImages.delete(target);
+      imageObserver.unobserve(target);
+      if (!load || !target.isConnected) continue;
+      activeImages++;
+      load().finally(() => {
+        activeImages--;
+        drainImages();
+      });
     }
   }
 
@@ -340,19 +364,17 @@ export function createFeedMedia({
       load();
       return;
     }
-    // Native image lazy loading starts after the authenticated blob request.
+    // Start about one screen ahead, or only on entry in data saver mode.
     if (!imageObserver) {
       imageObserver = new Observer((entries, observer) => {
         if (observer !== imageObserver) return;
         for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const pending = pendingImages.get(entry.target);
-          cancelPendingImage(entry.target);
-          if (pending && entry.target.isConnected) {
-            pending();
-          }
+          if (!pendingImages.has(entry.target)) continue;
+          if (entry.isIntersecting) readyImages.add(entry.target);
+          else readyImages.delete(entry.target);
         }
-      }, { rootMargin: '320px 0px' });
+        drainImages();
+      }, { rootMargin: saveData ? '0px' : '800px 0px' });
     }
     pendingImages.set(container, load);
     imageObserver.observe(container);
@@ -385,37 +407,71 @@ export function createFeedMedia({
     });
   }
 
-  async function loadImage(post, container, media = post.image) {
+  function prepareImage(container, media) {
+    const { width, height } = media;
+    container.style.aspectRatio = Number.isInteger(width) && width > 0
+      && Number.isInteger(height) && height > 0 ? width + ' / ' + height : '4 / 3';
+    container.dataset.imageError = '';
+    container.setAttribute('aria-busy', 'true');
+    container.setAttribute('aria-label', t('loading'));
+    container.replaceChildren();
+  }
+
+  function failImage(post, container, media) {
+    container.removeAttribute('aria-busy');
+    container.removeAttribute('aria-label');
+    container.dataset.imageError = '1';
+    container.style.aspectRatio = '';
+    const message = el('span', 'image-error-message', t('imageUnavailable'));
+    container.replaceChildren(message);
+    if (!canonicalImageRequestPath(media.url)) return;
+    const retry = el('button', 'button button-secondary image-retry-button', t('retry'));
+    retry.type = 'button';
+    retry.addEventListener('click', () => {
+      if (!retry.isConnected || container.dataset.mediaUrl !== media.url) return;
+      prepareImage(container, media);
+      void loadImage(post, container, media, true);
+    });
+    container.append(retry);
+  }
+
+  async function decodedPhoto(id, media) {
+    const objectUrl = await imageCache.load(id);
+    const image = el('img', 'post-image');
+    image.decoding = 'async';
+    if (Number.isInteger(media.width) && media.width > 0) image.width = media.width;
+    if (Number.isInteger(media.height) && media.height > 0) image.height = media.height;
+    image.src = objectUrl;
+    try {
+      // The observer already gates the request. Decode before replacing the skeleton.
+      await image.decode?.();
+    } catch (error) {
+      if (imageCache.peek(id) === objectUrl) imageCache.evict(id);
+      throw error;
+    }
+    return { image, objectUrl };
+  }
+
+  async function loadImage(post, container, media, retrying = false) {
     const epoch = session.epoch();
-    const mediaUrl = media && media.url;
+    const mediaUrl = media.url;
     const id = canonicalImageRequestPath(mediaUrl);
     if (!id) {
-      container.dataset.imageError = '1';
-      container.textContent = t('imageUnavailable');
+      failImage(post, container, media);
       return;
     }
-    container.dataset.imageError = '';
     try {
-      const objectUrl = await imageCache.load(id);
+      const { image, objectUrl } = await decodedPhoto(id, media);
       if (epoch !== session.epoch() || !container.isConnected || container.dataset.mediaUrl !== mediaUrl
           || !hasPost(post.id) || imageCache.peek(id) !== objectUrl) {
         return;
       }
-      container.dataset.imageError = '';
-      container.textContent = '';
+      image.alt = t('imageAlt');
+      container.removeAttribute('aria-busy');
+      container.removeAttribute('aria-label');
       const trigger = el('button', 'post-image-trigger');
       trigger.type = 'button';
       trigger.setAttribute('aria-label', t('expandImage'));
-      const image = el('img', 'post-image');
-      image.src = objectUrl;
-      image.alt = t('imageAlt');
-      image.loading = 'lazy';
-      if (media && media.width) {
-        image.width = media.width;
-      }
-      if (media && media.height) {
-        image.height = media.height;
-      }
       const expandBadge = el('span', 'post-image-expand');
       expandBadge.setAttribute('aria-hidden', 'true');
       const expandIcon = createSvgIcon('M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z', 'post-expand-icon');
@@ -423,6 +479,7 @@ export function createFeedMedia({
       bindPostImageTrigger(trigger, post, objectUrl, container);
       trigger.append(image);
       container.append(trigger);
+      if (retrying && env.document.activeElement === env.document.body) trigger.focus({ preventScroll: true });
       if (expandIcon) container.append(expandBadge);
     } catch (error) {
       if (error instanceof SocialSessionError) {
@@ -432,30 +489,19 @@ export function createFeedMedia({
         return;
       }
       if (epoch === session.epoch() && container.isConnected && container.dataset.mediaUrl === mediaUrl) {
-        container.dataset.imageError = '1';
-        container.style.aspectRatio = '';
-        container.textContent = t('imageUnavailable');
+        failImage(post, container, media);
       }
     }
   }
 
-  function fillImageSetTile(post, imageWrap, tile, image, index, count, objectUrl) {
+  function fillImageSetTile(post, imageWrap, tile, img, index, count, objectUrl) {
     const label = t('photoAlt', { index: index + 1, count });
     tile.disabled = false;
     tile.classList.remove('is-loading');
     tile.classList.add('is-loaded');
     tile.removeAttribute('aria-busy');
     tile.dataset.imageError = '';
-    const img = el('img', 'post-image');
-    img.src = objectUrl;
     img.alt = label;
-    img.loading = 'lazy';
-    if (Number.isInteger(image.width) && image.width > 0) {
-      img.width = image.width;
-    }
-    if (Number.isInteger(image.height) && image.height > 0) {
-      img.height = image.height;
-    }
     bindPostImageTrigger(tile, post, objectUrl, imageWrap);
     tile.replaceChildren(img);
     tile.setAttribute('aria-label', t('viewPhoto', { index: index + 1, count }));
@@ -482,13 +528,14 @@ export function createFeedMedia({
       return;
     }
     try {
-      const objectUrl = await imageCache.load(id);
+      const photo = await decodedPhoto(id, image);
+      const { objectUrl } = photo;
       if (epoch !== session.epoch() || !tile.isConnected || !imageWrap.isConnected
           || imageWrap.dataset.mediaUrl !== signature || tile.dataset.mediaUrl !== mediaUrl
           || !hasPost(post.id) || imageCache.peek(id) !== objectUrl) {
         return;
       }
-      fillImageSetTile(post, imageWrap, tile, image, index, count, objectUrl);
+      fillImageSetTile(post, imageWrap, tile, photo.image, index, count, objectUrl);
     } catch (error) {
       if (error instanceof SocialSessionError) {
         if (epoch === session.epoch()) {
@@ -524,7 +571,7 @@ export function createFeedMedia({
     imageWrap.replaceChildren(grid);
     tiles.forEach((tile, index) => {
       const image = images[index];
-      queueImage(tile, () => void loadImageSetTile(post, imageWrap, tile, image, index, images.length, signature));
+      queueImage(tile, () => loadImageSetTile(post, imageWrap, tile, image, index, images.length, signature));
     });
   }
 
@@ -706,15 +753,14 @@ export function createFeedMedia({
         cancelPendingImage(imageWrap);
         imageWrap.dataset.mediaUrl = nextImgKey;
         imageWrap.dataset.imageError = '';
+        imageWrap.removeAttribute('aria-busy');
+        imageWrap.removeAttribute('aria-label');
         if (imageSet) {
           imageWrap.style.aspectRatio = '';
           queueImageSet(post, imageWrap, images);
         } else {
-          const { width, height } = singleImage;
-          imageWrap.style.aspectRatio = Number.isInteger(width) && width > 0
-            && Number.isInteger(height) && height > 0 ? `${width} / ${height}` : '';
-          imageWrap.textContent = t('loading');
-          queueImage(imageWrap, () => void loadImage(post, imageWrap, singleImage));
+          prepareImage(imageWrap, singleImage);
+          queueImage(imageWrap, () => loadImage(post, imageWrap, singleImage));
         }
       } else if (imageSet) {
         syncImageSetLabels(imageWrap, images);
@@ -723,15 +769,18 @@ export function createFeedMedia({
         if (imgEl) {
           imgEl.alt = t('imageAlt');
         } else if (imageWrap.dataset.imageError === '1') {
-          imageWrap.style.aspectRatio = '';
-          imageWrap.textContent = t('imageUnavailable');
-        } else if (imageWrap.textContent) {
-          imageWrap.textContent = t('loading');
+          imageWrap.querySelector('.image-error-message').textContent = t('imageUnavailable');
+          const retry = imageWrap.querySelector('.image-retry-button');
+          if (retry) retry.textContent = t('retry');
+        } else {
+          imageWrap.setAttribute('aria-label', t('loading'));
         }
       }
     } else {
       cancelPendingImage(imageWrap);
       imageWrap.hidden = true;
+      imageWrap.removeAttribute('aria-busy');
+      imageWrap.removeAttribute('aria-label');
       imageWrap.classList.remove('post-image-set');
       imageWrap.dataset.mediaUrl = '';
       imageWrap.dataset.imageError = '';

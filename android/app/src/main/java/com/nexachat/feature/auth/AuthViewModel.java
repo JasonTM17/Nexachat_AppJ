@@ -439,7 +439,6 @@ public final class AuthViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 
     private static boolean isBlank(@NonNull String value) {

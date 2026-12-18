@@ -106,6 +106,12 @@ public class StringParityTest {
             Set<String> keys = new HashSet<>();
             for (int i = 0; i < nodes.getLength(); i++) {
                 Element element = (Element) nodes.item(i);
+                // Shared constants belong only in the default resources.
+                if ("false".equals(element.getAttribute("translatable"))) {
+                    Assert.assertEquals("Localized constants override the default", "values",
+                            file.getParentFile().getName());
+                    continue;
+                }
                 String name = element.getAttribute("name");
                 if (!name.trim().isEmpty()) {
                     keys.add(name);

@@ -603,8 +603,17 @@ public final class MediaViewerFragment extends Fragment {
         private List<MediaViewerItem> items = List.of();
 
         void submitPages(@NonNull List<MediaViewerItem> next) {
-            items = next;
-            notifyDataSetChanged();
+            // The view model exposes a fixed gallery. Lifecycle redelivery must not reset
+            // the active page, playback or zoom. Keep the position-keyed holders in sync.
+            if (items.equals(next)) return;
+            List<MediaViewerItem> previous = items;
+            items = List.copyOf(next);
+            int common = Math.min(previous.size(), items.size());
+            for (int i = 0; i < common; i++) {
+                if (!previous.get(i).equals(items.get(i))) notifyItemChanged(i);
+            }
+            if (previous.size() > common) notifyItemRangeRemoved(common, previous.size() - common);
+            if (items.size() > common) notifyItemRangeInserted(common, items.size() - common);
         }
 
         @NonNull

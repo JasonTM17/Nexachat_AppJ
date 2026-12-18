@@ -28,10 +28,16 @@ final class PostMediaPagerAdapter extends RecyclerView.Adapter<PostMediaPagerAda
             @NonNull List<FeedRepository.Image> next,
             @NonNull ReactionPicker picker,
             @NonNull InteractionListener listener) {
-        this.images = next;
+        int oldCount = images.size();
+        images = List.copyOf(next);
         this.picker = picker;
         this.listener = listener;
-        notifyDataSetChanged();
+        // Each surviving page must use the new post's reaction picker and double-tap callback,
+        // even when two posts share an image. The caller restores the current page immediately.
+        int common = Math.min(oldCount, images.size());
+        if (common > 0) notifyItemRangeChanged(0, common);
+        if (oldCount > common) notifyItemRangeRemoved(common, oldCount - common);
+        if (images.size() > common) notifyItemRangeInserted(common, images.size() - common);
     }
 
     @NonNull
@@ -52,6 +58,9 @@ final class PostMediaPagerAdapter extends RecyclerView.Adapter<PostMediaPagerAda
                     .placeholder(R.drawable.bg_message_image)
                     .centerCrop()
                     .into(holder.image);
+        } else {
+            Glide.with(holder.image).clear(holder.image);
+            holder.image.setImageResource(R.drawable.bg_message_image);
         }
         holder.image.setOnClickListener(v -> {
             int index = holder.getBindingAdapterPosition();
@@ -62,7 +71,8 @@ final class PostMediaPagerAdapter extends RecyclerView.Adapter<PostMediaPagerAda
 
     @Override
     public void onViewRecycled(@NonNull PhotoHolder holder) {
-        holder.image.setOnTouchListener(null);
+        ReactionPicker.unbindLongPress(holder.image);
+        holder.image.setOnClickListener(null);
         super.onViewRecycled(holder);
     }
 

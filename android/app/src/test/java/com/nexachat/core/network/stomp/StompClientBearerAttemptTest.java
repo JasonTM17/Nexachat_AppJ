@@ -236,7 +236,7 @@ public final class StompClientBearerAttemptTest {
         io.reactivex.rxjava3.subscribers.TestSubscriber<StompClient.State> firstAttempt =
                 client.connect("first").test();
         WebSocketListener stale = listeners.get(1L);
-        client.connect("second").test();
+        client.connect("second").test().assertNoErrors();
 
         WebSocket socket = mock(WebSocket.class);
         stale.onClosed(socket, 1000, "stale");
@@ -508,7 +508,7 @@ public final class StompClientBearerAttemptTest {
         });
         client.setTestListenerCapture((listener, attemptId) -> listenerRef.set(listener));
         client.setTestWebSocketFactoryForTests((listener, attemptId) -> socket);
-        client.connect("access").test();
+        client.connect("access").test().assertNoErrors();
         listenerRef.get().onOpen(socket, mock(Response.class));
         sentFrames.clear();
 
@@ -542,7 +542,7 @@ public final class StompClientBearerAttemptTest {
             sockets.put(attemptId, socket);
             return socket;
         });
-        client.connect("account-a").test();
+        client.connect("account-a").test().assertNoErrors();
         WebSocket socketA = sockets.get(1L);
         WebSocketListener listenerA = listeners.get(1L);
         listenerA.onOpen(socketA, mock(Response.class));
@@ -551,7 +551,7 @@ public final class StompClientBearerAttemptTest {
         assertTrue(client.send("/app/x", "{}"));
         int socketAFramesBefore = sentFrames.get(1L).size();
 
-        client.connect("account-b").test();
+        client.connect("account-b").test().assertNoErrors();
 
         assertFalse("the superseded socket must not report open", client.isOpen());
         assertFalse("a SEND must never land on the superseded socket",
@@ -590,7 +590,7 @@ public final class StompClientBearerAttemptTest {
             sockets.put(attemptId, socket);
             return socket;
         });
-        client.connect("account-a").test();
+        client.connect("account-a").test().assertNoErrors();
         WebSocketListener listenerA = listeners.get(1L);
         WebSocket socketA = sockets.get(1L);
         listenerA.onOpen(socketA, mock(Response.class));

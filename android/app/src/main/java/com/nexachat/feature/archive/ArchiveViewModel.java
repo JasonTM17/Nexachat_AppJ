@@ -355,6 +355,5 @@ public final class ArchiveViewModel extends ViewModel {
         if (senderRequest != null) {
             senderRequest.cancel();
         }
-        super.onCleared();
     }
 }

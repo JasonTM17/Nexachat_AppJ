@@ -20,7 +20,7 @@ public final class SessionOperationTrackerTest {
         AtomicInteger accepted = new AtomicInteger();
         tracker.track(Completable.never().doFinally(() -> {
             if (tracker.isCurrent(original)) accepted.incrementAndGet();
-        })).test();
+        })).test().assertNotComplete();
 
         assertTrue(tracker.isCurrent(original));
         long next = tracker.invalidate();
@@ -40,7 +40,7 @@ public final class SessionOperationTrackerTest {
 
         tracker.track(delayedResponse.flatMapCompletable(ignored ->
                 Completable.fromAction(persistedAccountA::incrementAndGet)))
-                .subscribe(() -> { }, ignored -> { });
+                .test().assertNotComplete();
 
         long generation = tracker.invalidate();
         tracker.activate(generation);

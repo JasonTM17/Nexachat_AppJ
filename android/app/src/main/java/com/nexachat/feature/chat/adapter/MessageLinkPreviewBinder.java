@@ -93,16 +93,14 @@ final class MessageLinkPreviewBinder {
                     if (!targetUrl.equals(state.boundUrl) || !root.isAttachedToWindow()) {
                         return;
                     }
-                    View card = root.findViewById(R.id.linkPreviewCard);
                     if (opt.isPresent()) {
-                        if (card == null) {
-                            card = MessageBubbleBinder.inflateStub(root, R.id.linkPreviewStub);
-                        }
+                        View card = existingCard != null ? existingCard
+                                : MessageBubbleBinder.inflateStub(root, R.id.linkPreviewStub);
                         if (card != null) {
                             renderLinkPreviewCard(root, card, opt.get(), targetUrl, message);
                         }
-                    } else if (card != null) {
-                        card.setVisibility(View.GONE);
+                    } else if (existingCard != null) {
+                        existingCard.setVisibility(View.GONE);
                     }
                 }, ignored -> {});
     }

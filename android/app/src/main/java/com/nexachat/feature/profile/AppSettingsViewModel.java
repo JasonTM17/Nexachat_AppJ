@@ -79,6 +79,5 @@ public final class AppSettingsViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

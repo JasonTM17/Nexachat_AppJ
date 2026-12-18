@@ -247,9 +247,9 @@ public final class MessageBubbleBinder {
             dividerColor = resolveThemeColor(context,
                     com.google.android.material.R.attr.colorOutlineVariant);
             errorColor = resolveThemeColor(context,
-                    com.google.android.material.R.attr.colorError);
+                    androidx.appcompat.R.attr.colorError);
             retryColor = resolveThemeColor(context,
-                    com.google.android.material.R.attr.colorPrimary);
+                    androidx.appcompat.R.attr.colorPrimary);
         }
         if (divider != null) divider.setBackgroundColor(dividerColor);
         if (icon != null) icon.setImageTintList(ColorStateList.valueOf(secondaryColor));
@@ -960,7 +960,7 @@ public final class MessageBubbleBinder {
             container = resolveThemeColor(
                     context, com.google.android.material.R.attr.colorPrimaryContainer);
             accent = resolveThemeColor(
-                    context, com.google.android.material.R.attr.colorPrimary);
+                    context, androidx.appcompat.R.attr.colorPrimary);
             content = resolveThemeColor(
                     context, com.google.android.material.R.attr.colorOnPrimaryContainer);
         }
@@ -1226,7 +1226,7 @@ public final class MessageBubbleBinder {
         }
         return new int[] {
                 resolveThemeColor(context, com.google.android.material.R.attr.colorPrimaryContainer),
-                resolveThemeColor(context, com.google.android.material.R.attr.colorPrimary),
+                resolveThemeColor(context, androidx.appcompat.R.attr.colorPrimary),
                 resolveThemeColor(context, com.google.android.material.R.attr.colorOnPrimaryContainer)};
     }
 
@@ -1510,7 +1510,7 @@ public final class MessageBubbleBinder {
                 fileName.setTextColor(resolveThemeColor(
                         root.getContext(), com.google.android.material.R.attr.colorOnSurface));
                 TextViewCompat.setCompoundDrawableTintList(fileName, ColorStateList.valueOf(resolveThemeColor(
-                        root.getContext(), com.google.android.material.R.attr.colorPrimary)));
+                        root.getContext(), androidx.appcompat.R.attr.colorPrimary)));
             } else {
                 fileName.setTextColor(color);
                 TextViewCompat.setCompoundDrawableTintList(fileName, ColorStateList.valueOf(color));

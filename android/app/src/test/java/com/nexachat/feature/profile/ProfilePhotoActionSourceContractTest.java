@@ -17,7 +17,7 @@ public final class ProfilePhotoActionSourceContractTest {
 
     @Test
     public void coverLabelFollowsCoverSavingRatherThanAvatarUpload() throws Exception {
-        String source = read("com/nexachat/feature/profile/ProfileFragment.java");
+        String source = read("com/nexachat/feature/profile/ProfileEditSheet.java");
         String label = statementAfter(source, "binding.editCover.setText(");
         assertTrue("cover saving must be driven by the cover-specific state; got: " + label,
                 label.contains("state.isCoverSaving() ? R.string.profile_cover_saving"));
@@ -31,7 +31,10 @@ public final class ProfilePhotoActionSourceContractTest {
         assertTrue("render must derive one guard covering both photo mutations",
                 source.contains("boolean photoSaving = state.isPhotoSaving();"));
         assertTrue(source.contains("binding.profileAvatar.setEnabled(!photoSaving);"));
-        assertTrue(source.contains("binding.editCover.setEnabled(!photoSaving);"));
+        String sheet = read("com/nexachat/feature/profile/ProfileEditSheet.java");
+        assertTrue(sheet.contains("boolean photoSaving = state.isPhotoSaving();"));
+        assertTrue(sheet.contains("binding.editCover.setEnabled(!photoSaving);"));
+        assertTrue(sheet.contains("binding.editAvatar.setEnabled(!photoSaving);"));
         assertTrue(source.contains("binding.cameraBadge.setEnabled(!photoSaving);"));
         assertTrue(source.contains("binding.cameraBadge.setAlpha(photoSaving ? 0.5f : 1f);"));
     }

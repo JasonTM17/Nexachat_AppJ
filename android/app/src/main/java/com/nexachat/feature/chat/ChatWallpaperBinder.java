@@ -130,7 +130,7 @@ final class ChatWallpaperBinder {
         int swatchMargin = Math.round(8f * density);
         float radius = 12f * density;
         int strokeSelected = colorResolver.resolveColor(
-                com.google.android.material.R.attr.colorPrimary);
+                androidx.appcompat.R.attr.colorPrimary);
         int strokeNormal = colorResolver.resolveColor(
                 com.google.android.material.R.attr.colorOutline);
         int surfaceColor = colorResolver.resolveColor(

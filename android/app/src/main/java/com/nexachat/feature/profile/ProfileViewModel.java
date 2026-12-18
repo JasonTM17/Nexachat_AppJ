@@ -627,7 +627,6 @@ public final class ProfileViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 
     private static String trimWhitespace(String value) {

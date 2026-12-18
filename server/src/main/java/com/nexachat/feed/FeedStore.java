@@ -39,7 +39,8 @@ class FeedStore {
     /** One post joined with its author and image. */
     record PostRow(UUID id, UUID authorId, String authorName, String avatarUrl, String body,
                    UUID imageId, String imageKey, String imageMime, Integer imageWidth,
-                   Integer imageHeight, Integer videoDurationMs, int commentCount, Instant createdAt, Instant editedAt) {
+                   Integer imageHeight, Integer videoDurationMs, int commentCount, Instant createdAt, Instant editedAt,
+                   String audience) {
     }
 
     /** One comment joined with its author. */
@@ -59,7 +60,15 @@ class FeedStore {
 
     /** One uploaded feed image. */
     record ImageRow(UUID id, UUID ownerId, String storageKey, String mimeType, long sizeBytes,
-                    Integer width, Integer height, Instant boundAt) {
+                    Integer width, Integer height, Instant boundAt, String audience) {
+        ImageRow(UUID id, UUID ownerId, String storageKey, String mimeType, long sizeBytes,
+                 Integer width, Integer height, Instant boundAt) {
+            this(id, ownerId, storageKey, mimeType, sizeBytes, width, height, boundAt, null);
+        }
+
+        ImageRow withAudience(String value) {
+            return new ImageRow(id, ownerId, storageKey, mimeType, sizeBytes, width, height, boundAt, value);
+        }
     }
 
     /** One reaction aggregate row. */
@@ -74,7 +83,7 @@ class FeedStore {
             SELECT p.id, p.author_id, u.display_name, u.avatar_url, p.body, p.image_id,
                    i.storage_key AS image_key, i.mime_type AS image_mime,
                    i.width AS image_width, i.height AS image_height, i.video_duration_ms,
-                   p.comment_count, p.created_at, p.edited_at
+                   p.comment_count, p.created_at, p.edited_at, p.audience
             FROM public_posts p
             JOIN users u ON u.id = p.author_id
             LEFT JOIN public_images i ON i.id = p.image_id
@@ -89,13 +98,23 @@ class FeedStore {
                          AND short_video.video_duration_ms BETWEEN 1 AND %d))
             """.formatted(FeedImageService.MAX_SHORT_VIDEO_DURATION_MS);
 
+    // Re-evaluate reciprocal contacts on every read, including direct media and comment URLs.
+    private static final String AUDIENCE_VISIBLE = """
+              AND (p.author_id = :viewer OR p.audience = 'EVERYONE'
+                   OR (p.audience = 'FRIENDS' AND EXISTS (
+                       SELECT 1 FROM contacts mine
+                       JOIN contacts theirs ON theirs.owner_id = mine.contact_user_id
+                                           AND theirs.contact_user_id = mine.owner_id
+                       WHERE mine.owner_id = :viewer AND mine.contact_user_id = p.author_id)))
+            """;
+
     private static final String POST_VISIBLE_INCLUDING_PAUSED = """
             WHERE p.deleted_at IS NULL AND p.hidden_at IS NULL AND u.deleted_at IS NULL AND u.suspended_at IS NULL
               AND NOT EXISTS (
                     SELECT 1 FROM user_blocks b
                     WHERE (b.blocker_id = :viewer AND b.blocked_id = p.author_id)
                        OR (b.blocker_id = p.author_id AND b.blocked_id = :viewer))
-            """;
+            """ + AUDIENCE_VISIBLE;
 
     private static final String POST_VISIBLE = POST_VISIBLE_INCLUDING_PAUSED + SHORT_VIDEO_VISIBLE;
 
@@ -136,7 +155,7 @@ class FeedStore {
                             SELECT 1 FROM user_blocks b
                             WHERE (b.blocker_id = :viewer AND b.blocked_id = p.author_id)
                                OR (b.blocker_id = p.author_id AND b.blocked_id = :viewer))
-            """ + SHORT_VIDEO_VISIBLE + ")\n";
+            """ + AUDIENCE_VISIBLE + SHORT_VIDEO_VISIBLE + ")\n";
 
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
@@ -237,11 +256,11 @@ class FeedStore {
     }
 
     int insertPost(UUID id, UUID authorId, UUID clientPostId, String body, UUID imageId,
-                   Instant createdAt) {
+                   Instant createdAt, String audience) {
         return named.update("""
                         INSERT INTO public_posts
-                            (id, author_id, client_post_id, body, image_id, created_at)
-                        VALUES (:id, :authorId, :clientPostId, :body, :imageId, :createdAt)
+                            (id, author_id, client_post_id, body, image_id, created_at, audience)
+                        VALUES (:id, :authorId, :clientPostId, :body, :imageId, :createdAt, :audience)
                         ON CONFLICT (author_id, client_post_id) DO NOTHING
                         """,
                 new MapSqlParameterSource("id", id)
@@ -249,6 +268,7 @@ class FeedStore {
                         .addValue("clientPostId", clientPostId)
                         .addValue("body", body)
                         .addValue("imageId", imageId)
+                        .addValue("audience", audience)
                         .addValue("createdAt", timestamp(createdAt)));
     }
 
@@ -326,7 +346,7 @@ class FeedStore {
                                 WHERE p.author_id = u.id
                                   AND p.deleted_at IS NULL
                                   AND p.hidden_at IS NULL
-                        """ + SHORT_VIDEO_VISIBLE + """
+                        """ + AUDIENCE_VISIBLE + SHORT_VIDEO_VISIBLE + """
                                ) AS post_count,
                                (SELECT count(*) FROM user_follows uf
                                 JOIN users fu ON fu.id = uf.follower_id
@@ -736,8 +756,12 @@ class FeedStore {
 
     /** Whether the image is attached to a post (cover or carousel item) the viewer can see. */
     boolean isImageVisibleTo(UUID imageId, UUID viewerId) {
-        Boolean visible = named.query("""
-                        SELECT TRUE
+        return visibleImageAudience(imageId, viewerId).isPresent();
+    }
+
+    Optional<String> visibleImageAudience(UUID imageId, UUID viewerId) {
+        return Optional.ofNullable(named.query("""
+                        SELECT p.audience
                         FROM public_images i
                         JOIN public_posts p ON p.image_id = i.id
                            OR EXISTS (
@@ -749,8 +773,7 @@ class FeedStore {
                         LIMIT 1
                         """,
                 new MapSqlParameterSource("imageId", imageId).addValue("viewer", viewerId),
-                rs -> rs.next() ? Boolean.TRUE : Boolean.FALSE);
-        return Boolean.TRUE.equals(visible);
+                rs -> rs.next() ? rs.getString("audience") : null));
     }
 
     // ------------------------------------------------------- report snapshots
@@ -777,7 +800,8 @@ class FeedStore {
                 rs.getObject("video_duration_ms", Integer.class),
                 rs.getInt("comment_count"),
                 instant(rs, "created_at"),
-                instant(rs, "edited_at"));
+                instant(rs, "edited_at"),
+                rs.getString("audience"));
     }
 
     private static RowMapper<CommentRow> commentMapper() {

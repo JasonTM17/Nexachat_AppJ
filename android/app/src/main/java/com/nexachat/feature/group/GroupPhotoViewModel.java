@@ -106,6 +106,5 @@ public final class GroupPhotoViewModel extends ViewModel {
 
     @Override protected void onCleared() {
         onHidden();
-        super.onCleared();
     }
 }

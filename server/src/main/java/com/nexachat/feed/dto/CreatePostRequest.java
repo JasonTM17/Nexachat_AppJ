@@ -24,8 +24,14 @@ public record CreatePostRequest(
         UUID videoId,
 
         @Size(max = 10, message = "at most 10 images allowed per post")
-        List<UUID> imageIds
+        List<UUID> imageIds,
+
+        String audience
 ) {
+    public CreatePostRequest(String body, UUID imageId, UUID clientPostId, UUID videoId, List<UUID> imageIds) {
+        this(body, imageId, clientPostId, videoId, imageIds, null);
+    }
+
     public CreatePostRequest(String body, UUID imageId, UUID clientPostId) {
         this(body, imageId, clientPostId, null, null);
     }

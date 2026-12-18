@@ -9,5 +9,4 @@
         <item name="postSplashScreenTheme">@style/Theme.NexaChat</item>
     </style>
 
-    <style name="Theme.NexaChat.Material" parent="Theme.NexaChat.Views" />
 </resources>

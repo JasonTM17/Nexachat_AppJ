@@ -1,14 +1,27 @@
 package com.nexachat.notification;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import android.os.Bundle;
+import com.nexachat.data.MessageRepository;
+import io.reactivex.rxjava3.core.Completable;
 import org.junit.Test;
 
 public final class QuickReplyReceiverTest {
+
+    @Test
+    public void onlyCompletedOrDurablyQueuedRepliesCanUpdateNotification() {
+        assertTrue(QuickReplyReceiver.awaitReply(Completable.complete(), 0));
+        assertTrue(QuickReplyReceiver.awaitReply(Completable.error(
+                new MessageRepository.QueuedForDeliveryException(new IllegalStateException())), 0));
+        assertFalse(QuickReplyReceiver.awaitReply(Completable.error(new IllegalStateException()), 0));
+        assertFalse(QuickReplyReceiver.awaitReply(Completable.never(), 0));
+    }
 
     @Test
     public void extractReplyTextTrimsAndRejectsBlankOrMissingInput() {

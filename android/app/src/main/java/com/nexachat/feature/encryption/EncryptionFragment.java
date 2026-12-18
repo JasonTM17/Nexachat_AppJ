@@ -362,12 +362,12 @@ public final class EncryptionFragment extends Fragment {
             case VERIFIED:
                 textRes = R.string.e2ee_verify_state_verified;
                 iconRes = R.drawable.ic_check_circle;
-                colorAttr = com.google.android.material.R.attr.colorPrimary;
+                colorAttr = androidx.appcompat.R.attr.colorPrimary;
                 break;
             case CHANGED:
                 textRes = R.string.e2ee_verify_state_changed;
                 iconRes = R.drawable.ic_error_outline;
-                colorAttr = com.google.android.material.R.attr.colorError;
+                colorAttr = androidx.appcompat.R.attr.colorError;
                 break;
             case UNAVAILABLE:
                 textRes = R.string.e2ee_verify_state_unavailable;
@@ -417,7 +417,7 @@ public final class EncryptionFragment extends Fragment {
         /** Only a server failure is an error; the resting unavailability note is informational. */
         static int statusTextColorAttr(@NonNull EncryptionViewModel.UiState state) {
             return state.errorCode != null
-                    ? com.google.android.material.R.attr.colorError
+                    ? androidx.appcompat.R.attr.colorError
                     : com.google.android.material.R.attr.colorOnSurfaceVariant;
         }
 

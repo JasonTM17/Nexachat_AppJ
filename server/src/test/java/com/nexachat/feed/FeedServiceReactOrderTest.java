@@ -41,7 +41,7 @@ class FeedServiceReactOrderTest {
         UUID postId = UUID.randomUUID();
         when(store.findVisiblePost(userId, postId)).thenReturn(Optional.of(new FeedStore.PostRow(
                 postId, UUID.randomUUID(), "Author", null, "body",
-                null, null, null, null, null, null, 0, NOW.minusSeconds(10), null)));
+                null, null, null, null, null, null, 0, NOW.minusSeconds(10), null, "EVERYONE")));
         doThrow(ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many reactions", Map.of("retryAfterSeconds", 5)))
                 .when(rateLimits).consume(anyString(), any(Long.class), any(), anyString());
 

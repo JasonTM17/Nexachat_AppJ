@@ -369,7 +369,6 @@ public final class AskViewModel extends ViewModel {
         activeConsentOrigin = null;
         draft = "";
         sessionSubscription.dispose();
-        super.onCleared();
     }
 
     private void startRequest(String question, boolean afterConsent) {

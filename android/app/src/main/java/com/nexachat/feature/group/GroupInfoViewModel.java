@@ -134,6 +134,5 @@ public final class GroupInfoViewModel extends ViewModel {
 
     @Override protected void onCleared() {
         work.dispose();
-        super.onCleared();
     }
 }

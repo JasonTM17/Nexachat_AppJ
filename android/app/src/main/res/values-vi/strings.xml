@@ -7,19 +7,18 @@
     <!-- Auth -->
     <string name="auth_login_identifier_label">Email hoặc số điện thoại</string>
     <string name="auth_email_label">Địa chỉ email</string>
-    <string name="auth_email_placeholder" translatable="false">name@example.com</string>
     <string name="signup_send_code">Gửi mã</string>
     <string name="signup_change_email">Đổi email</string>
     <string name="cd_signup_code">Mã xác minh đăng ký</string>
     <string name="error_login_identifier_required">Nhập email hoặc số điện thoại</string>
     <string name="error_login_identifier_invalid">Kiểm tra lại email hoặc số điện thoại</string>
-    <string name="auth_phone_placeholder" translatable="false">0901234567</string>
     <string name="auth_password_label">Mật khẩu</string>
     <string name="auth_display_name_label">Tên hiển thị</string>
     <string name="auth_confirm_password_label">Nhập lại mật khẩu</string>
     <string name="auth_current_password_label">Mật khẩu hiện tại</string>
     <string name="auth_new_password_label">Mật khẩu mới</string>
     <string name="profile_password_changed">Đã đổi mật khẩu. Các thiết bị khác đã đăng xuất.</string>
+    <string name="profile_edit_title">Chỉnh sửa hồ sơ</string>
     <string name="profile_change_avatar">Đổi ảnh đại diện</string>
     <string name="group_change_avatar">Đổi ảnh nhóm</string>
     <string name="error_current_password_required">Nhập mật khẩu hiện tại</string>
@@ -96,9 +95,6 @@
     <string name="archive_filter_sender">Người gửi</string>
     <string name="archive_filter_date">Ngày</string>
     <string name="archive_filter_sender_value">Người gửi: %1$s</string>
-    <string name="archive_filter_date_value" translatable="false">%1$s – %2$s</string>
-    <string name="archive_details_format" translatable="false">%1$s · %2$s</string>
-    <string name="archive_file_details" translatable="false">%1$s · %2$s</string>
     <string name="archive_clear_filters">Xóa lọc</string>
     <string name="archive_empty">Chưa có nội dung nào</string>
     <string name="archive_empty_hint">Ảnh, tệp và liên kết trong cuộc trò chuyện này sẽ hiện ở đây.</string>
@@ -130,10 +126,7 @@
     <string name="a11y_contacts_section_jump">Chuyển đến liên hệ %1$s</string>
     <string name="a11y_contacts_section_other">Chuyển đến liên hệ khác</string>
     <string name="search_title">Tìm người</string>
-    <string name="search_label">SĐT hoặc tên</string>
     <string name="search_no_results">Không tìm thấy người dùng</string>
-    <string name="search_no_results_hint">Thử số điện thoại hoặc tên khác.</string>
-    <string name="search_press_to_find">Nhập SĐT hoặc tên, rồi nhấn tìm kiếm.</string>
     <string name="contact_added">Đã thêm vào danh bạ</string>
     <string name="contact_alias_label">Biệt danh</string>
     <string name="action_search">Tìm người</string>
@@ -169,8 +162,6 @@
     <!-- Settings -->
     <string name="settings_language">Ngôn ngữ</string>
     <string name="language_system_default">Theo hệ thống</string>
-    <string name="language_name_vietnamese" translatable="false">Tiếng Việt</string>
-    <string name="language_name_english" translatable="false">English</string>
 
     <!-- Chat placeholder -->
     <string name="chat_title">Trò chuyện</string>
@@ -238,7 +229,6 @@
     <string name="chat_typing">đang nhập…</string>
     <string name="chat_offline">Mất kết nối</string>
     <string name="cd_send">Gửi</string>
-    <string name="cd_sending">Đang gửi</string>
     <string name="cd_group_info">Thông tin nhóm</string>
     <string name="cd_attach">Đính kèm</string>
     <string name="cd_open_attachment">Mở tệp đính kèm</string>
@@ -259,7 +249,6 @@
     <string name="action_pin_conversation">Ghim trò chuyện</string>
     <string name="action_unpin_conversation">Bỏ ghim trò chuyện</string>
     <string name="pinned_title">Đã ghim</string>
-    <string name="pinned_count" translatable="false">%1$d/%2$d</string>
     <plurals name="pinned_position">
         <item quantity="other">Đã ghim %1$d trong %2$d</item>
     </plurals>
@@ -296,7 +285,6 @@
     <string name="live_location_notification_stop">Dừng chia sẻ</string>
     <string name="live_location_notification_public_text">Thông báo đang chạy</string>
     <string name="live_location_share_title">Chia sẻ vị trí trực tiếp</string>
-    <string name="live_location_duration_label">Chia sẻ trong</string>
     <string name="live_location_duration_15m">15 phút</string>
     <string name="live_location_duration_1h">1 giờ</string>
     <string name="live_location_duration_8h">8 giờ</string>
@@ -468,20 +456,17 @@
     <string name="voice_play">Phát tin nhắn thoại</string>
     <string name="voice_pause">Tạm dừng tin nhắn thoại</string>
     <string name="voice_playback_speed">Tốc độ phát tin nhắn thoại</string>
-    <string name="voice_speed_default" translatable="false">1x</string>
     <string name="voice_loading">Đang tải tin nhắn thoại…</string>
     <string name="voice_status_playing">đang phát</string>
     <string name="voice_status_paused">đã tạm dừng</string>
     <string name="voice_status_ready">sẵn sàng</string>
     <string name="voice_status_loading">đang tải</string>
     <string name="voice_status_error">không khả dụng</string>
-    <string name="voice_duration_progress" translatable="false">%1$s / %2$s</string>
     <string name="voice_message_accessibility">Tin nhắn thoại, %1$s trên %2$s, %3$s</string>
     <string name="voice_zero_duration">0:00</string>
 
     <string name="voice_recording_duration_zero">00:00</string>
 
-    <string name="ask_action">Hỏi trong trò chuyện</string>
     <string name="ask_title">Hỏi AI</string>
     <string name="ask_empty_helper">Tìm thông tin trong đoạn chat này. Chạm vào nguồn để đọc tin nhắn gốc.</string>
     <string name="ask_draft_helper">Thêm tên hoặc ngày để làm rõ câu hỏi.</string>
@@ -566,7 +551,6 @@
     <!-- Group board, reminders and polls -->
     <string name="group_board_title">Bảng tin nhóm</string>
     <string name="group_board_tab_reminders">Nhắc hẹn</string>
-    <string name="meta_separator" translatable="false"> · </string>
     <string name="group_board_tab_polls">Bình chọn</string>
 
     <string name="reminder_add">Nhắc hẹn mới</string>
@@ -671,7 +655,6 @@
     <plurals name="poll_option_count">
         <item quantity="other">%d phiếu</item>
     </plurals>
-    <string name="poll_option_count_named" translatable="false">%1$s · %2$s</string>
     <string name="poll_manage">Tùy chọn bình chọn</string>
     <string name="poll_close">Đóng bình chọn</string>
     <string name="poll_close_confirm">Đóng bình chọn này? Không thể đổi phiếu sau khi đóng.</string>
@@ -770,8 +753,6 @@
     <string name="media_saved">Đã lưu tệp</string>
     <string name="media_saved_to_gallery">Đã lưu vào thư viện ảnh</string>
     <string name="media_save_failed">Không thể lưu tệp</string>
-    <string name="attachment_upload_progress_pct" translatable="false">%1$d%%</string>
-    <string name="cd_pending_attachment_preview">Xem trước tệp đính kèm</string>
 
     <plurals name="chat_unread_divider">
         <item quantity="other">%d tin nhắn chưa đọc</item>
@@ -804,7 +785,6 @@
     <string name="disappearing_duration_90d">90 ngày</string>
     <string name="cd_disappearing_messages_on">Tin nhắn tự xóa đang bật, %1$s</string>
     <string name="cd_disappearing_bubble">Tin nhắn tự xóa</string>
-    <string name="system_notice_with_time" translatable="false">%1$s · %2$s</string>
 
     <!-- Forgot password (brief 306 E4) -->
     <string name="action_forgot_password">Quên mật khẩu?</string>
@@ -964,20 +944,11 @@
     <string name="cd_archive_tabs">Các mục lưu trữ</string>
     <string name="cd_clickable_tabs">Các thẻ</string>
     <string name="cd_archive_filter_chips">Bộ lọc lưu trữ</string>
-    <string name="cd_archive_list">Danh sách lưu trữ</string>
     <string name="cd_active_now_contacts">Danh bạ đang hoạt động</string>
     <string name="cd_inbox_filters">Bộ lọc hộp thư</string>
-    <string name="cd_pull_to_refresh">Kéo để làm mới</string>
     <string name="cd_clickable_list">Danh sách</string>
     <string name="cd_clickable_scrollable_content">Nội dung cuộn được</string>
-    <string name="cd_clickable_scrollable_attachments">Tệp đính kèm</string>
-    <string name="cd_clickable_list_of_terms">Thuật ngữ bảng chú giải</string>
     <string name="cd_clickable_list_of_people">Danh sách người</string>
-    <string name="cd_clickable_list_of_posts">Danh sách bài viết</string>
-    <string name="cd_clickable_list_of_messages">Danh sách tin nhắn</string>
-    <string name="cd_clickable_list_of_members">Danh sách thành viên</string>
-    <string name="cd_clickable_list_of_requests">Yêu cầu tham gia</string>
-    <string name="cd_clickable_list_of_poll_options">Phương án bình chọn</string>
     <!-- Chat wallpapers (R3) -->
     <string name="wallpaper_aurora">Cực quang</string>
     <string name="wallpaper_sunset">Hoàng hôn</string>
@@ -993,7 +964,6 @@
     <string name="wallpaper_dim_label">Làm tối nền</string>
     <string name="wallpaper_reset">Đặt lại mặc định</string>
     <string name="wallpaper_save_failed">Không thể cập nhật hình nền đoạn chat</string>
-    <string name="wallpaper_photo_failed">Không thể tải ảnh hình nền</string>
     <string name="cd_chat_wallpaper_preview">Hình nền đoạn chat</string>
     <string name="cd_wallpaper_dim_slider">Thanh trượt độ tối hình nền</string>
     <!-- Unified inbox search & QR add friend (R4) -->
@@ -1040,7 +1010,6 @@
     <string name="app_update_version_label">Phiên bản %1$s</string>
     <string name="app_update_downloading">Đang tải bản cập nhật… %1$d%%</string>
     <string name="app_update_downloading_indeterminate">Đang tải bản cập nhật…</string>
-    <string name="app_update_verifying">Đang kiểm tra chữ ký &amp; mã SHA-256…</string>
     <string name="app_update_installing">Đang mở trình cài đặt…</string>
     <string name="app_update_install_now">Tải &amp; cài đặt</string>
     <string name="app_update_open_store">Cập nhật trên Google Play</string>
@@ -1074,7 +1043,6 @@
     <string name="camera_filter_toggle_cd">Bật tắt bộ lọc màu</string>
     <string name="camera_permission_needed">Cần quyền máy ảnh để chụp ảnh hoặc quay video.</string>
     <string name="camera_capture_failed">Không thể ghi hình. Vui lòng thử lại.</string>
-    <string name="camera_recording_duration" translatable="false">%02d:%02d</string>
     <string name="filter_preset_original">Gốc</string>
     <string name="filter_preset_warm">Ấm</string>
     <string name="filter_preset_cool">Mát</string>
@@ -1083,7 +1051,6 @@
     <string name="filter_preset_vintage">Cổ điển</string>
     <string name="feed_compose_camera">Máy ảnh</string>
     <string name="feed_share_to_chat">Gửi qua chat</string>
-    <string name="feed_double_tap_liked_cd">Chạm hai lần vào ảnh hoặc video để thích</string>
     <string name="short_video_comments_cd">Mở bình luận</string>
     <string name="short_video_author_cd">Mở trang cá nhân tác giả</string>
     <string name="short_video_scrubber_cd">Tua vị trí phát video</string>
@@ -1122,9 +1089,6 @@
     <string name="activity_push_body_generic">%1$s vừa tương tác với bạn</string>
     <string name="social_notifications_title">Thông báo tương tác mạng xã hội</string>
     <string name="cd_social_notifications">Bật tắt thông báo đẩy cho hoạt động mạng xã hội</string>
-    <string name="feed_compose_pick_photos">Chọn ảnh (tối đa 10)</string>
-    <string name="feed_carousel_counter" translatable="false">%1$d / %2$d</string>
-    <string name="feed_album_more" translatable="false">+%1$d</string>
     <string name="notes_audience_close_friends">Bạn thân</string>
     <string name="notes_close_friends_hint">Chỉ những liên hệ trong danh sách bạn thân mới xem được ghi chú này.</string>
     <string name="notes_manage_close_friends">Chọn bạn thân</string>

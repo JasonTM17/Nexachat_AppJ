@@ -177,7 +177,7 @@ final class ContactDetailBinder {
             err.setText(content.getErrorMessageId());
             err.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
             err.setTextColor(MaterialColors.getColor(
-                    err, com.google.android.material.R.attr.colorError));
+                    err, androidx.appcompat.R.attr.colorError));
             err.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,

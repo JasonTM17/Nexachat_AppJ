@@ -261,7 +261,7 @@ public final class LabelDialogFragment extends DialogFragment {
         if (state.getError() != LabelUiState.Error.NONE) {
             status.setText(LabelText.errorMessage(state.getError()));
             status.setTextColor(resolveThemeColor(requireContext(),
-                    com.google.android.material.R.attr.colorError));
+                    androidx.appcompat.R.attr.colorError));
             status.setVisibility(View.VISIBLE);
         } else if (state.isLabelsLoaded() && state.getLabels().isEmpty()) {
             status.setText(manageMode ? R.string.label_empty_manage : R.string.label_empty_assignment);
@@ -375,7 +375,7 @@ public final class LabelDialogFragment extends DialogFragment {
         LabelUiState state = viewModel.getUiState().getValue();
         if (existing == null && state != null && state.getLabels().size() >= LabelRules.MAX_LABELS) {
             status.setTextColor(resolveThemeColor(requireContext(),
-                    com.google.android.material.R.attr.colorError));
+                    androidx.appcompat.R.attr.colorError));
             status.setText(R.string.label_error_label_limit);
             status.setVisibility(View.VISIBLE);
             status.announceForAccessibility(status.getText());

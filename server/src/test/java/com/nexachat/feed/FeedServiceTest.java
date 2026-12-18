@@ -54,7 +54,7 @@ class FeedServiceTest {
         UUID imageId = UUID.randomUUID();
         when(store.findImageForUpdate(imageId)).thenReturn(Optional.of(new FeedStore.ImageRow(
                 imageId, authorId, "key", "image/png", 4L, 16, 16, null)));
-        when(store.insertPost(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(store.insertPost(any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
         // A concurrent create bound the image after the bound-state check.
         when(store.bindImage(imageId, authorId)).thenReturn(0);
 
@@ -82,7 +82,7 @@ class FeedServiceTest {
         when(store.findImageForUpdate(videoId)).thenReturn(Optional.of(new FeedStore.ImageRow(
                 videoId, authorId, "feed/v.mp4", FeedImageService.VIDEO_MIME,
                 1024L, null, null, null)));
-        when(store.insertPost(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(store.insertPost(any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
         when(store.bindImage(videoId, authorId)).thenReturn(0);
 
         assertThatThrownBy(() -> service.create(authorId,
@@ -107,7 +107,7 @@ class FeedServiceTest {
                         .isEqualTo(ApiErrorCode.POST_NOT_FOUND));
 
         verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
-        verify(store, never()).insertPost(any(), any(), any(), any(), any(), any());
+        verify(store, never()).insertPost(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -393,7 +393,7 @@ class FeedServiceTest {
                 smaller, authorId, "k1", "image/png", 4L, 16, 16, null)));
         when(store.findImageForUpdate(larger)).thenReturn(Optional.of(new FeedStore.ImageRow(
                 larger, authorId, "k2", "image/png", 4L, 16, 16, null)));
-        when(store.insertPost(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(store.insertPost(any(), any(), any(), any(), any(), any(), any())).thenReturn(1);
         when(store.bindImage(any(), eq(authorId))).thenReturn(1);
         when(store.findOwnPostByClientId(authorId, clientPostId))
                 .thenReturn(Optional.of(postRow(UUID.randomUUID(), authorId, "carousel", null)));
@@ -403,12 +403,12 @@ class FeedServiceTest {
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(store);
         order.verify(store).findImageForUpdate(smaller);
         order.verify(store).findImageForUpdate(larger);
-        verify(store).insertPost(any(), eq(authorId), eq(clientPostId), eq("carousel"), eq(larger), any());
+        verify(store).insertPost(any(), eq(authorId), eq(clientPostId), eq("carousel"), eq(larger), any(), eq("EVERYONE"));
     }
 
     private static FeedStore.PostRow postRow(UUID id, UUID authorId, String body, Instant editedAt) {
         return new FeedStore.PostRow(id, authorId, "Author", null, body,
-                null, null, null, null, null, null, 0, NOW.minusSeconds(10), editedAt);
+                null, null, null, null, null, null, 0, NOW.minusSeconds(10), editedAt, "EVERYONE");
     }
 
     private static FeedStore.CommentRow commentRow(UUID id, UUID postId, UUID authorId,

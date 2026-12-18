@@ -72,7 +72,7 @@ public final class LauncherVectorContractTest {
     @Test
     public void adaptiveIconsUseForegroundBackgroundAndMonochrome() throws Exception {
         for (String name : new String[] {"ic_launcher.xml", "ic_launcher_round.xml"}) {
-            Document document = vector("mipmap-anydpi-v26/" + name);
+            Document document = vector("mipmap-anydpi/" + name);
             Element root = document.getDocumentElement();
             assertEquals("adaptive-icon", root.getTagName());
             assertEquals("@drawable/ic_launcher_background", childDrawable(root, "background"));

@@ -13,7 +13,7 @@ public final class InviteJoinStatusColorTest {
                 continue;
             }
             assertEquals("failure " + failure,
-                    com.google.android.material.R.attr.colorError,
+                    androidx.appcompat.R.attr.colorError,
                     InviteJoinFragment.statusTextColorAttr(failure));
         }
     }

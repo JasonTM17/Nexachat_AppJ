@@ -316,7 +316,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
         switch (kind) {
             case REPLY -> {
                 iconRes = R.drawable.ic_reply;
-                iconAttr = com.google.android.material.R.attr.colorPrimary;
+                iconAttr = androidx.appcompat.R.attr.colorPrimary;
             }
             case COPY -> {
                 iconRes = R.drawable.ic_content_copy;
@@ -335,9 +335,9 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
             case DELETE -> {
                 iconRes = R.drawable.ic_delete;
                 tileBg = R.drawable.bg_settings_tile_error;
-                iconAttr = com.google.android.material.R.attr.colorError;
-                labelAttr = com.google.android.material.R.attr.colorError;
-                captionAttr = com.google.android.material.R.attr.colorError;
+                iconAttr = androidx.appcompat.R.attr.colorError;
+                labelAttr = androidx.appcompat.R.attr.colorError;
+                captionAttr = androidx.appcompat.R.attr.colorError;
             }
             default -> throw new IllegalStateException("Unknown message action");
         }

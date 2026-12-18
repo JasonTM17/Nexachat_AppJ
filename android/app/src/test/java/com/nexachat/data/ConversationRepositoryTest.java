@@ -415,7 +415,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a"), dao().rows.keySet());
     }
@@ -430,7 +430,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a"), dao().rows.keySet());
     }
@@ -450,7 +450,7 @@ public final class ConversationRepositoryTest {
                 "2026-11-08T10:00:00Z");
         when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a", "conv-page2"), dao().rows.keySet());
     }
@@ -470,7 +470,7 @@ public final class ConversationRepositoryTest {
                 "2026-11-08T10:00:00Z");
         when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a", "conv-moved", "conv-page2"), dao().rows.keySet());
     }
@@ -484,7 +484,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertTrue(dao().rows.isEmpty());
     }
@@ -496,7 +496,7 @@ public final class ConversationRepositoryTest {
                 "conv-g", "GROUP", "Team",
                 List.of(member(MY_ID, "ADMIN"), member("u-other", "MEMBER")))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals("ADMIN", dao().rows.get("conv-g").getMyRole());
     }
@@ -507,7 +507,7 @@ public final class ConversationRepositoryTest {
         dao().upsert(withPeerReadAndRole(conversation("conv-a"), 42L, "MEMBER")).blockingAwait();
         stubInbox(List.of(inboxDto("conv-a", "GROUP", "T", Collections.emptyList())));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ConversationEntity row = dao().rows.get("conv-a");
         assertEquals(42L, row.getPeerReadSeq());
@@ -528,7 +528,7 @@ public final class ConversationRepositoryTest {
                 null, null, null, null, null, null, List.of(), Boolean.TRUE, Boolean.TRUE);
         stubInbox(List.of(dto));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ConversationEntity row = dao().rows.get("conv-e2ee");
         assertTrue(row.isE2eeEnabled());
@@ -549,7 +549,7 @@ public final class ConversationRepositoryTest {
                 null, null, null, null, null, null, List.of(), Boolean.TRUE, null);
         stubInbox(List.of(dto));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ConversationEntity row = dao().rows.get("conv-sys");
         assertEquals("SYSTEM", row.getLastMessageType());
@@ -562,8 +562,8 @@ public final class ConversationRepositoryTest {
                 asCall(Response.success(new ConversationDto("conv-new", "GROUP"))));
         stubInbox(List.of(inboxDto("conv-old")));
 
-        repository.createGroup("New group", List.of("u-1")).blockingGet();
-        repository.refreshInbox().blockingGet();
+        repository.createGroup("New group", List.of("u-1")).ignoreElement().blockingAwait();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-old", "conv-new"), dao().rows.keySet());
         // A locally created row is not even a suspect, so the delta endpoint
@@ -576,16 +576,16 @@ public final class ConversationRepositoryTest {
         buildRepository();
         when(groupApi.createGroup(any())).thenReturn(
                 asCall(Response.success(new ConversationDto("conv-new", "GROUP"))));
-        repository.createGroup("New group", List.of("u-1")).blockingGet();
+        repository.createGroup("New group", List.of("u-1")).ignoreElement().blockingAwait();
 
         stubInbox(List.of(inboxDto("conv-old", 20), inboxDto("conv-new")));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         dao().upsert(conversation("conv-new", 2)).blockingAwait();
         stubInbox(List.of(inboxDto("conv-old", 20)));
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-old"), dao().rows.keySet());
     }
@@ -595,7 +595,7 @@ public final class ConversationRepositoryTest {
         buildRepository();
         stubInbox(List.of(inboxDto("conv-a")));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         verify(messageApi, times(1)).getConversations(eq(30), isNull());
     }
@@ -755,11 +755,11 @@ public final class ConversationRepositoryTest {
         assertTrue(dao().rows.isEmpty());
 
         stubInboxPage(null, null, inboxJson("only", 2));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         assertEquals(java.util.Set.of("only"), dao().rows.keySet());
 
         stubInboxPage(null, null, inboxJsonWithCount(30));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         assertEquals(30, dao().rows.size());
         verify(messageApi, times(3)).getConversations(eq(30), isNull());
     }
@@ -768,7 +768,7 @@ public final class ConversationRepositoryTest {
     public void exhaustedPageStopsFurtherRequests() throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-page-2", inboxJson("conv-a", 20));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         stubInboxPage("cursor-page-2", null, inboxJson("conv-b", 10));
 
         Result<Boolean> last = repository.loadNextInboxPage().blockingGet();
@@ -783,7 +783,7 @@ public final class ConversationRepositoryTest {
     public void concurrentLoadNextInboxPageSharesOneNetworkRequest() throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-shared", inboxJson("conv-a", 20));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
 
         java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
@@ -865,7 +865,7 @@ public final class ConversationRepositoryTest {
     public void failedPageCanBeRetriedAtTheSameCursor() throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-retry", inboxJson("conv-a", 20));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         when(messageApi.getConversations(eq(30), eq("cursor-retry")))
                 .thenReturn(asCall(Response.error(503, ResponseBody.create(
                         okhttp3.MediaType.parse("application/json"), "{}"))))
@@ -1019,10 +1019,10 @@ public final class ConversationRepositoryTest {
             throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-duplicate", inboxJson("shared", 80, "top", 100));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         stubInboxPage("cursor-duplicate", null, inboxJson("shared", 70, "older", 50));
 
-        repository.loadNextInboxPage().blockingGet();
+        repository.loadNextInboxPage().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("shared", "top", "older"), dao().rows.keySet());
         assertEquals(80L, dao().rows.get("shared").getLastMessageSeq());
@@ -1033,13 +1033,13 @@ public final class ConversationRepositoryTest {
             throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-before-message", inboxJson("top-a", 100, "top-b", 90));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
 
         // This conversation was below page one, then its new message moved it to the top.
         stubInboxPage(null, "cursor-after-message", inboxJson("moved", 110, "top-a", 100));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         stubInboxPage("cursor-after-message", null, inboxJson("top-b", 90, "older", 80));
-        repository.loadNextInboxPage().blockingGet();
+        repository.loadNextInboxPage().ignoreElement().blockingAwait();
 
         List<ConversationEntity> ordered = dao().inboxFlow().blockingFirst();
         assertEquals(List.of("moved", "top-a", "top-b", "older"), ordered.stream()
@@ -1224,7 +1224,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         presenceFlow.onNext(Map.of("u-peer", new PeerPresence(true, null)));
         ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
 
@@ -1242,7 +1242,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
 
         assertEquals(true, summary.getLastMessageDeleted());
@@ -1261,7 +1261,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
 
         assertEquals(MY_ID, summary.getLastMessageSenderId());
@@ -1288,7 +1288,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
 
         assertEquals("authoritative row must rewind to seq 10", 10L, summary.getLastMessageSeq());
@@ -1321,7 +1321,7 @@ public final class ConversationRepositoryTest {
                         "[{\"id\":\"conv-d\",\"type\":\"DIRECT\","
                                 + "\"otherUser\":{\"userId\":\"u-peer\"}}]"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertTrue("stale peer presence remained visible", presenceFlow.getValue().isEmpty());
         verify(presenceRepository).clear("u-peer");
@@ -1725,8 +1725,8 @@ public final class ConversationRepositoryTest {
                 "coalesce-flight");
         archiveThread.start();
         heldArchive.awaitExecuteReached();
-        repository.setConversationArchived("conv-coalesce", false).blockingGet();
-        repository.setConversationArchived("conv-coalesce", true).blockingGet();
+        repository.setConversationArchived("conv-coalesce", false).ignoreElement().blockingAwait();
+        repository.setConversationArchived("conv-coalesce", true).ignoreElement().blockingAwait();
 
         heldArchive.completeSuccess();
         archiveThread.join(5_000);
@@ -1794,7 +1794,7 @@ public final class ConversationRepositoryTest {
         when(settingsApi.unarchive("conv-rollback")).thenReturn(asCall(Response.error(503,
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), "{}"))));
 
-        repository.setConversationArchived("conv-rollback", true).blockingGet();
+        repository.setConversationArchived("conv-rollback", true).ignoreElement().blockingAwait();
         assertTrue(dao().rows.get("conv-rollback").isArchived());
 
         Result<Void> undo = repository.setConversationArchived("conv-rollback", false).blockingGet();
@@ -1816,11 +1816,11 @@ public final class ConversationRepositoryTest {
                 "sync-lane");
         archiveThread.start();
         heldArchive.awaitExecuteReached();
-        repository.setConversationArchived("conv-sync", false).blockingGet();
+        repository.setConversationArchived("conv-sync", false).ignoreElement().blockingAwait();
         assertFalse(dao().rows.get("conv-sync").isArchived());
 
         stubInboxPage(null, null, inboxJson(false, new Object[] {"conv-sync", 1}));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         assertFalse("sync must not flip row while lane still in flight",
                 dao().rows.get("conv-sync").isArchived());
 
@@ -1892,7 +1892,7 @@ public final class ConversationRepositoryTest {
         archiveThread.start();
         heldArchive.awaitExecuteReached();
         assertTrue(dao().rows.get("conv-fail").isArchived());
-        repository.setConversationArchived("conv-fail", false).blockingGet();
+        repository.setConversationArchived("conv-fail", false).ignoreElement().blockingAwait();
 
         heldArchive.completeError(503);
         assertTrue(firstCompleted.await(5, java.util.concurrent.TimeUnit.SECONDS));
@@ -1910,10 +1910,10 @@ public final class ConversationRepositoryTest {
         when(settingsApi.unarchive("conv-a"))
                 .thenReturn(asCall(Response.<Void>success(204, null)));
 
-        repository.setConversationArchived("conv-a", true).blockingGet();
+        repository.setConversationArchived("conv-a", true).ignoreElement().blockingAwait();
         assertTrue(dao().rows.get("conv-a").isArchived());
 
-        repository.setConversationArchived("conv-a", false).blockingGet();
+        repository.setConversationArchived("conv-a", false).ignoreElement().blockingAwait();
         assertFalse(dao().rows.get("conv-a").isArchived());
     }
 
@@ -1945,14 +1945,14 @@ public final class ConversationRepositoryTest {
                 "[{\"id\":\"conv-a\",\"type\":\"GROUP\",\"title\":\"A\","
                         + "\"members\":[],\"aiOptOut\":true}]");
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         assertTrue(dao().rows.get("conv-a").isAiOptOut());
 
         stubInboxPage(null, null,
                 "[{\"id\":\"conv-a\",\"type\":\"GROUP\",\"title\":\"A\","
                         + "\"members\":[],\"aiOptOut\":false}]");
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         assertFalse(dao().rows.get("conv-a").isAiOptOut());
     }
 
@@ -1998,14 +1998,14 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInboxPage(false).blockingGet();
+        repository.refreshInboxPage(false).ignoreElement().blockingAwait();
 
         assertFalse("default walk must not delete archived rows",
                 dao().rows.containsKey("conv-inbox"));
         assertTrue(dao().rows.containsKey("conv-arch"));
 
         stubArchivedInbox("[]");
-        repository.refreshInboxPage(true).blockingGet();
+        repository.refreshInboxPage(true).ignoreElement().blockingAwait();
 
         assertTrue(dao().rows.isEmpty());
     }
@@ -2027,7 +2027,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a", "conv-arch"), dao().rows.keySet());
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
@@ -2056,7 +2056,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInboxPage(true).blockingGet();
+        repository.refreshInboxPage(true).ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-arch-a", "conv-inbox"), dao().rows.keySet());
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
@@ -2074,7 +2074,7 @@ public final class ConversationRepositoryTest {
         dao().upsert(conversation("conv-a", 200)).blockingAwait();
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).blockingGet();
+                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).ignoreElement().blockingAwait();
 
         assertFalse(dao().rows.containsKey("conv-a"));
         verify(messageDao).deleteForConversationInTransaction("conv-a");
@@ -2092,7 +2092,7 @@ public final class ConversationRepositoryTest {
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-a", "MEMBER_REMOVED", List.of("other-member"), null, "NexaChat Team"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-a", notices.values().get(0).conversationId());
@@ -2108,7 +2108,7 @@ public final class ConversationRepositoryTest {
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-a", "MEMBER_LEFT", List.of("other-member"), null, "NexaChat Team"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         notices.assertNoValues();
         assertFalse(dao().rows.containsKey("conv-a"));
@@ -2123,7 +2123,7 @@ public final class ConversationRepositoryTest {
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-a", "MEMBER_REMOVED", List.of(MY_ID), null, "NexaChat Team"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         notices.assertNoValues();
         assertTrue(dao().rows.containsKey("conv-a"));
@@ -2137,7 +2137,7 @@ public final class ConversationRepositoryTest {
         // Nobody listens yet — the notice must be held, not dropped.
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-a", "MEMBER_REMOVED", List.of("other-member"), null, "NexaChat Team"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         TestSubscriber<ConversationRepository.SelfRemovalNotice> late =
                 repository.selfRemovals().test();
@@ -2151,7 +2151,7 @@ public final class ConversationRepositoryTest {
         buildRepository();
         dao().upsert(conversation("conv-a", 200)).blockingAwait();
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).blockingGet();
+                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).ignoreElement().blockingAwait();
 
         repository.selfRemovals().test().assertValueCount(1);
 
@@ -2165,10 +2165,10 @@ public final class ConversationRepositoryTest {
         dao().upsertAll(List.of(conversation("conv-a", 200), conversation("conv-b", 201)))
                 .blockingAwait();
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).blockingGet();
+                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).ignoreElement().blockingAwait();
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-b", "MEMBER_REMOVED", List.of("other-member"), null, "Team B"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         TestSubscriber<ConversationRepository.SelfRemovalNotice> late =
                 repository.selfRemovals().test();
@@ -2195,7 +2195,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-removed", notices.values().get(0).conversationId());
@@ -2216,8 +2216,8 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInboxPage().blockingGet();
-        repository.loadNextInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
+        repository.loadNextInboxPage().ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-removed", notices.values().get(0).conversationId());
@@ -2238,7 +2238,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-gone", notices.values().get(0).conversationId());
@@ -2265,7 +2265,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a", "conv-arch"), dao().rows.keySet());
         notices.assertNoValues();
@@ -2285,14 +2285,14 @@ public final class ConversationRepositoryTest {
                                 List.of(), List.of(), List.of(), List.of(), 25L, false)),
                         "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         assertTrue(dao().rows.containsKey("conv-gone"));
 
         stubInbox(List.of(inboxDto("conv-a", 20)));
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a"), dao().rows.keySet());
     }
@@ -2310,7 +2310,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertFalse(dao().rows.containsKey("conv-direct"));
         notices.assertNoValues();
@@ -2326,7 +2326,7 @@ public final class ConversationRepositoryTest {
         when(groupApi.leaveGroup("conv-left")).thenReturn(asCall(Response.success(
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), "{}"))));
 
-        repository.leaveGroup("conv-left").blockingGet();
+        repository.leaveGroup("conv-left").ignoreElement().blockingAwait();
         assertFalse(dao().rows.containsKey("conv-left"));
 
         // A stale row image that still carries the left conversation — the
@@ -2338,7 +2338,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertFalse(dao().rows.containsKey("conv-left"));
         notices.assertNoValues();
@@ -2397,7 +2397,7 @@ public final class ConversationRepositoryTest {
             return asCall(Response.success(new SyncResponse(List.of(), "2026-11-08T10:00:00Z")));
         });
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertTrue("the confirm approved the prune, but the drain window defers it",
                 dao().rows.containsKey("conv-gone"));
@@ -2431,9 +2431,9 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-gone", "MEMBER_REMOVED", List.of("other-member"))).blockingGet();
+                "conv-gone", "MEMBER_REMOVED", List.of("other-member"))).ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-gone", notices.values().get(0).conversationId());
@@ -2451,17 +2451,17 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         notices.assertValueCount(1);
 
         // Re-added: an inbox page lists the group again, so the old removal
         // mark no longer suppresses a new confirmed removal.
         dao().upsert(conversation("conv-g", 130)).blockingAwait();
         stubInbox(List.of(inboxDto("conv-a", 100), inboxDto("conv-g", 130)));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
 
         stubInbox(List.of(inboxDto("conv-a", 100)));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         notices.assertValueCount(2);
         assertEquals("conv-g", notices.values().get(1).conversationId());
@@ -2490,7 +2490,7 @@ public final class ConversationRepositoryTest {
                 asCall(Response.success(
                         deltaResponseFor(invocation.getArgument(0), accessible))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
         verify(messageApi, times(3)).syncDeltas(captor.capture());
@@ -2567,7 +2567,7 @@ public final class ConversationRepositoryTest {
                 asCall(Response.success(
                         deltaResponseFor(invocation.getArgument(0), accessible))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
         verify(messageApi, times(2)).syncDeltas(captor.capture());
@@ -2594,7 +2594,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertFalse(dao().rows.containsKey("conv-direct"));
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
@@ -2612,7 +2612,7 @@ public final class ConversationRepositoryTest {
         dao().upsert(conversation("conv-a", 200)).blockingAwait();
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-a", "MEMBER_LEFT", List.of(MY_ID, "other-member"))).blockingGet();
+                "conv-a", "MEMBER_LEFT", List.of(MY_ID, "other-member"))).ignoreElement().blockingAwait();
 
         assertTrue(dao().rows.containsKey("conv-a"));
         verify(messageDao, never()).deleteForConversation(any());

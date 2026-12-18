@@ -10,7 +10,6 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
-import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -413,15 +412,6 @@ public final class NotesRail implements DefaultLifecycleObserver {
         editor.setCanceledOnTouchOutside(false);
         editor.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(ignored ->
                 requestEditorClose(editor, form, noteText, baselineAudienceId));
-        editor.setOnKeyListener((ignored, keyCode, event) -> {
-            if (keyCode != KeyEvent.KEYCODE_BACK) {
-                return false;
-            }
-            if (event.getAction() == KeyEvent.ACTION_UP) {
-                requestEditorClose(editor, form, noteText, baselineAudienceId);
-            }
-            return true;
-        });
         editor.getOnBackPressedDispatcher().addCallback(new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 requestEditorClose(editor, form, noteText, baselineAudienceId);

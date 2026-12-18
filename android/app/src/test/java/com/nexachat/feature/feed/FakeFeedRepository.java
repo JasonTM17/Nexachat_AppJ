@@ -94,6 +94,16 @@ final class FakeFeedRepository implements FeedRepository {
         return call;
     }
 
+    final List<Audience> audiences = new ArrayList<>();
+
+    @Override
+    public Single<Post> publishPost(
+            @Nullable String body, @Nullable String imageId, @Nullable List<String> imageIds,
+            @Nullable String videoId, @NonNull String clientPostId, @NonNull Audience audience) {
+        audiences.add(audience);
+        return createPost(body, imageId, imageIds, videoId, clientPostId);
+    }
+
     @Override
     public Single<Post> editPost(@NonNull String postId, @NonNull String body) {
         SingleSubject<Post> call = SingleSubject.create();

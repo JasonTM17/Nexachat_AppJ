@@ -81,6 +81,7 @@ public final class InboxViewModel extends ViewModel {
     }
 
     /** Test constructor — no token/JWT resolution or saved filter state. */
+    @androidx.annotation.VisibleForTesting
     public InboxViewModel(ConversationRepository conversationRepository) {
         this(conversationRepository, new SavedStateHandle());
     }
@@ -517,7 +518,6 @@ public final class InboxViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }
 

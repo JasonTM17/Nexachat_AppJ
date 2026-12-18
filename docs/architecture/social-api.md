@@ -37,6 +37,7 @@ prefixes:
 | Canonical social path | Legacy feed path | Notes |
 | --- | --- | --- |
 | `/api/social/v1/posts` | `/api/v1/feed/posts` | GET newest-first keyset page (`?limit=&cursor=&authorId=&q=&media=&following=true`); POST create |
+| `/api/social/v1/posts/restricted` | `/api/v1/feed/posts/restricted` | POST with explicit FRIENDS or ONLY_ME, subject to the [V80 rollout gate](public-feed.md#post-audience-v80) |
 | `/api/social/v1/posts/{postId}` | `/api/v1/feed/posts/{postId}` | GET visible post; author PATCH edit; author DELETE |
 | `/api/social/v1/authors/{authorId}` | `/api/v1/feed/authors/{authorId}` | GET block-aware author profile (`userId, displayName, avatarUrl, bio, postCount, followerCount, followingCount, following, followedBy, friendshipStatus`) |
 | `/api/social/v1/authors/{authorId}/follow` | `/api/v1/feed/authors/{authorId}/follow` | PUT follow · DELETE unfollow (`FollowStatusResponse`) |

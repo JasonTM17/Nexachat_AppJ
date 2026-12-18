@@ -6,13 +6,14 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /** Small inline picker. Every row meets the app's 48dp touch-target minimum. */
 final class MentionSuggestionAdapter extends RecyclerView.Adapter<MentionSuggestionAdapter.Holder> {
-    private final List<MentionPickerRules.Suggestion> items = new ArrayList<>();
+    private static final int MAX_ROWS = 5;
+    private List<MentionPickerRules.Suggestion> items = List.of();
     private final Consumer<MentionPickerRules.Suggestion> onSelected;
 
     MentionSuggestionAdapter(Consumer<MentionPickerRules.Suggestion> onSelected) {
@@ -21,9 +22,22 @@ final class MentionSuggestionAdapter extends RecyclerView.Adapter<MentionSuggest
     }
 
     void submit(List<MentionPickerRules.Suggestion> suggestions) {
-        items.clear();
-        if (suggestions != null) items.addAll(suggestions);
-        notifyDataSetChanged();
+        // focusFirst() can run immediately after submit, so update the visible slots synchronously.
+        List<MentionPickerRules.Suggestion> previous = items;
+        items = suggestions == null ? List.of()
+                : List.copyOf(suggestions.subList(0, Math.min(suggestions.size(), MAX_ROWS)));
+        int common = Math.min(previous.size(), items.size());
+        for (int i = 0; i < common; i++) {
+            MentionPickerRules.Suggestion before = previous.get(i);
+            MentionPickerRules.Suggestion after = items.get(i);
+            if (before.isAll() != after.isAll()
+                    || !Objects.equals(before.getUserId(), after.getUserId())
+                    || !Objects.equals(before.getDisplayName(), after.getDisplayName())) {
+                notifyItemChanged(i);
+            }
+        }
+        if (previous.size() > common) notifyItemRangeRemoved(common, previous.size() - common);
+        if (items.size() > common) notifyItemRangeInserted(common, items.size() - common);
     }
 
     boolean focusFirst() {
@@ -94,7 +108,7 @@ final class MentionSuggestionAdapter extends RecyclerView.Adapter<MentionSuggest
         super.onDetachedFromRecyclerView(recyclerView);
     }
 
-    @Override public int getItemCount() { return Math.min(items.size(), 5); }
+    @Override public int getItemCount() { return items.size(); }
 
     static final class Holder extends RecyclerView.ViewHolder {
         Holder(@NonNull TextView itemView) { super(itemView); }

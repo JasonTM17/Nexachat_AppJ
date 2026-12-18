@@ -300,7 +300,7 @@ public final class ContactsFragment extends Fragment {
         addErrorText = new TextView(requireContext());
         addErrorText.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
         addErrorText.setTextColor(MaterialColors.getColor(
-                addErrorText, com.google.android.material.R.attr.colorError));
+                addErrorText, androidx.appcompat.R.attr.colorError));
         addErrorText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addErrorText.setVisibility(View.GONE);
         LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(

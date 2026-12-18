@@ -46,12 +46,7 @@ public final class CallRingtonePlayer {
         if (audioManager.getRingerMode() != AudioManager.RINGER_MODE_SILENT) {
             vibrator = getVibrator();
             if (vibrator != null && vibrator.hasVibrator()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(VIBRATION_PATTERN, 0));
-                } else {
-                    //noinspection deprecation
-                    vibrator.vibrate(VIBRATION_PATTERN, 0);
-                }
+                vibrator.vibrate(VibrationEffect.createWaveform(VIBRATION_PATTERN, 0));
             }
         }
     }

@@ -137,7 +137,7 @@ public final class InviteJoinFragment extends Fragment {
     /** Sign-in guidance and regular status messages use the neutral status color. */
     static int statusTextColorAttr(@Nullable InviteFailure failure) {
         return failure != null && failure != InviteFailure.SIGN_IN_REQUIRED
-                ? com.google.android.material.R.attr.colorError
+                ? androidx.appcompat.R.attr.colorError
                 : com.google.android.material.R.attr.colorOnSurfaceVariant;
     }
 

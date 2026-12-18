@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_count" translatable="false">%1$d</string>
+    <string name="shared_coordinate_pair" translatable="false">%1$s, %2$s</string>
+    <string name="shared_coordinate_label" translatable="false">%1$s · %2$s</string>
+    <string name="a11y_inbox_filter_unread_count" translatable="false">%1$s (%2$d)</string>
+    <string name="a11y_contact_found_lines" translatable="false">%1$s\n%2$s</string>
+    <string name="a11y_attachment_pending_failed" translatable="false">%1$s — %2$s</string>
+    <string name="a11y_reaction_chip" translatable="false">%1$s %2$d</string>
+    <string name="a11y_summary_topic_chip" translatable="false">#%1$s</string>
+    <string name="summary_citation_seq" translatable="false">#%1$d</string>
+    <string name="time_duration_mm_ss" translatable="false">%02d:%02d</string>
+    <string name="qr_permission_action" translatable="false">%1$s\n%2$s</string>
+</resources>

@@ -3,7 +3,6 @@ package com.nexachat.feature.update;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -126,8 +125,7 @@ public final class AppUpdateDialogHost {
         if (metadata == null) {
             return;
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
-                || activity.getPackageManager().canRequestPackageInstalls()) {
+        if (activity.getPackageManager().canRequestPackageInstalls()) {
             if (activeDialog == null || !activeDialog.isShowing()) {
                 AppUpdateManager.Decision toShow = recovered != null ? recovered : latestDecision;
                 if (toShow != null) {
@@ -320,8 +318,7 @@ public final class AppUpdateDialogHost {
         if (downloadInFlight) {
             return;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !activity.getPackageManager().canRequestPackageInstalls()) {
+        if (!activity.getPackageManager().canRequestPackageInstalls()) {
             pendingPermissionMetadata = metadata;
             if (dialogStatus != null) {
                 dialogStatus.setVisibility(View.VISIBLE);

@@ -403,7 +403,6 @@ public final class E2eeCrypto {
         return out;
     }
 
-    @VisibleForTesting
     static String b64url(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }

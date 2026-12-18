@@ -142,16 +142,22 @@ public final class ProfileFragment extends Fragment {
         // only surfaces an unlabeled node to the a11y sweep's flat dump (#254).
         com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
                 binding.profileScroll);
-        // Allow the identity to take the full card width in narrow windows or with large type.
-        Configuration config = getResources().getConfiguration();
-        if (config.screenWidthDp < 360 || config.fontScale >= 1.3f) {
-            binding.profileSummary.setOrientation(LinearLayout.VERTICAL);
-        }
         coverEditor = new ProfileCoverEditor(dialogTracker, viewModel);
         if (state != null) {
             coverEditor.restorePendingOwner(state.getString(STATE_COVER_PICKING_FOR));
         }
-        binding.editCover.setOnClickListener(v -> {
+        binding.editProfile.setOnClickListener(v -> {
+            var manager = getChildFragmentManager();
+            if (!manager.isStateSaved() && manager.findFragmentByTag(ProfileEditSheet.TAG) == null) {
+                new ProfileEditSheet().show(manager, ProfileEditSheet.TAG);
+            }
+        });
+        getChildFragmentManager().setFragmentResultListener(
+                ProfileEditSheet.PICK_PHOTO, getViewLifecycleOwner(), (key, result) -> {
+            if (result.getBoolean(ProfileEditSheet.AVATAR)) {
+                launchAvatarPicker();
+                return;
+            }
             UserDto owner = renderedUser;
             if (owner == null) return;
             coverEditor.menu(requireContext(), owner.getId(), owner.getCoverUrl() != null, () -> {
@@ -166,11 +172,9 @@ public final class ProfileFragment extends Fragment {
         if (binding.cameraBadge != null) {
             binding.cameraBadge.setOnClickListener(v -> launchAvatarPicker());
         }
-        binding.editName.setOnClickListener(v -> viewModel.startEditName());
         binding.nameInput.addTextChangedListener(new SimpleTextWatcher(s -> viewModel.onNameInputChange(s)));
         binding.saveName.setOnClickListener(v -> viewModel.saveDisplayName());
         binding.cancelName.setOnClickListener(v -> viewModel.cancelEditName());
-        binding.editBio.setOnClickListener(v -> viewModel.startEditBio());
         binding.myQrButton.setOnClickListener(v -> {
             ProfileViewModel.UiState current = viewModel.getUiState().getValue();
             UserDto me = current == null ? null : current.getUser();
@@ -490,7 +494,7 @@ public final class ProfileFragment extends Fragment {
                 status.setTextColor(MaterialColors.getColor(status, com.google.android.material.R.attr.colorOnSurfaceVariant));
             } else if (state.error() != null) {
                 status.setText(R.string.privacy_setting_save_failed);
-                status.setTextColor(MaterialColors.getColor(status, com.google.android.material.R.attr.colorError));
+                status.setTextColor(MaterialColors.getColor(status, androidx.appcompat.R.attr.colorError));
             }
             retry.setVisibility(state.retryValue() == null ? View.GONE : View.VISIBLE);
         });
@@ -515,38 +519,26 @@ public final class ProfileFragment extends Fragment {
             renderedUser = user;
             identityRendered = true;
         }
-        // One photo mutation runs at a time, but only a cover save/remove may
-        // present the cover action as saving; an avatar upload keeps its label.
         boolean photoSaving = state.isPhotoSaving();
         binding.profileAvatar.setContentDescription(getString(R.string.profile_change_avatar));
         binding.profileAvatar.setEnabled(!photoSaving);
-        binding.editCover.setEnabled(!photoSaving);
-        binding.editCover.setText(state.isCoverSaving() ? R.string.profile_cover_saving
-                : user != null && user.getCoverUrl() != null ? R.string.profile_cover_change
-                : R.string.profile_cover_add);
         if (binding.cameraBadge != null) {
             binding.cameraBadge.setEnabled(!photoSaving);
             binding.cameraBadge.setAlpha(photoSaving ? 0.5f : 1f);
         }
         binding.nameLayout.setVisibility(state.isEditingName() ? View.VISIBLE : View.GONE);
         binding.nameActions.setVisibility(state.isEditingName() ? View.VISIBLE : View.GONE);
-        binding.editName.setVisibility(state.isEditingName() ? View.GONE : View.VISIBLE);
+        binding.editProfile.setVisibility(state.isEditingName() || state.isEditingBio() ? View.GONE : View.VISIBLE);
         if (!binding.nameInput.getText().toString().equals(state.getNameInput())) binding.nameInput.setText(state.getNameInput());
         binding.saveName.setEnabled(!state.isSaving() && !state.getNameInput().trim().isEmpty());
         boolean editingBio = state.isEditingBio();
         binding.bioLayout.setVisibility(editingBio ? View.VISIBLE : View.GONE);
         binding.bioActions.setVisibility(editingBio ? View.VISIBLE : View.GONE);
-        binding.editBio.setVisibility(editingBio ? View.GONE : View.VISIBLE);
         binding.myQrButton.setVisibility(user == null ? View.GONE : View.VISIBLE);
         if (!binding.bioInput.getText().toString().equals(state.getBioInput())) binding.bioInput.setText(state.getBioInput());
         String bio = user == null ? null : user.getBio();
         binding.profileBio.setVisibility(!editingBio && bio != null ? View.VISIBLE : View.GONE);
         if (bio != null) binding.profileBio.setText(bio);
-        if (!editingBio && bio == null && user != null) {
-            binding.editBio.setText(R.string.profile_bio_empty);
-        } else {
-            binding.editBio.setText(R.string.cd_edit_bio);
-        }
         ApiError error = state.getSaveError() != null ? state.getSaveError() : state.getPasswordError();
         binding.profileError.setVisibility(error == null ? View.GONE : View.VISIBLE);
         if (error != null) binding.profileError.setText(ApiErrorText.text(requireContext(), error));
@@ -883,8 +875,9 @@ public final class ProfileFragment extends Fragment {
         int inset = getResources().getDimensionPixelSize(R.dimen.space_inset);
         errorLine.setPadding(inset, inset, inset, inset);
         errorLine.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_error_outline, 0, 0, 0);
-        errorLine.setCompoundDrawableTintList(ColorStateList.valueOf(MaterialColors.getColor(
-                errorLine, com.google.android.material.R.attr.colorError)));
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(errorLine,
+                ColorStateList.valueOf(MaterialColors.getColor(
+                        errorLine, androidx.appcompat.R.attr.colorError)));
         errorLine.setCompoundDrawablePadding(spaceSm);
         errorLine.setTextColor(MaterialColors.getColor(
                 errorLine, com.google.android.material.R.attr.colorOnErrorContainer));
@@ -1016,7 +1009,7 @@ public final class ProfileFragment extends Fragment {
         errorLine.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_error_outline, 0, 0, 0);
         androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
                 errorLine, ColorStateList.valueOf(MaterialColors.getColor(
-                        errorLine, com.google.android.material.R.attr.colorError)));
+                        errorLine, androidx.appcompat.R.attr.colorError)));
         errorLine.setCompoundDrawablePadding(spaceSm);
         errorLine.setTextColor(MaterialColors.getColor(
                 errorLine, com.google.android.material.R.attr.colorOnErrorContainer));

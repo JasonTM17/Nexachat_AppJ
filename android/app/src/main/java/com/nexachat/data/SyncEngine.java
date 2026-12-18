@@ -30,6 +30,7 @@ import com.squareup.moshi.Types;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.IOException;
@@ -74,6 +75,7 @@ public final class SyncEngine {
     @Nullable private final E2eeSession e2eeSession;
     private final JsonAdapter<List<AttachmentDto>> attachmentsAdapter;
     private final AtomicBoolean hasPendingContinuation = new AtomicBoolean();
+    private final CompositeDisposable postPersistSyncs = new CompositeDisposable();
     /**
      * Session epoch that already consumed the once-per-session post-persist
      * re-trigger (issue #270); {@link Long#MIN_VALUE} before the first arm.
@@ -95,11 +97,8 @@ public final class SyncEngine {
     private long flightEpoch = Long.MIN_VALUE;
     private final SyncPageStore pageStore;
     @VisibleForTesting Runnable onFlightJoined = () -> {};
-    /**
-     * Drain instrumentation seam (issue #266 phase 0): dormant unless the
-     * {@code SyncDrain} logcat gate is enabled; never changes drain behavior.
-     */
-    @VisibleForTesting final SyncDrainProbe drainProbe = new SyncDrainProbe();
+    /** Shared with the repositories for deferred prunes, even when timing logs are disabled. */
+    final SyncDrainProbe drainProbe = new SyncDrainProbe();
 
     /** Test seam without E2EE; production wiring uses the injected constructor. */
     public SyncEngine(
@@ -245,7 +244,7 @@ public final class SyncEngine {
                 return; // the session changed between the persist and this trigger
             }
             postPersistSyncsFired.incrementAndGet();
-            sync().onErrorComplete().subscribe(() -> { }, RxJavaPlugins::onError);
+            sync().onErrorComplete().subscribe(() -> { }, RxJavaPlugins::onError, postPersistSyncs);
         });
     }
 

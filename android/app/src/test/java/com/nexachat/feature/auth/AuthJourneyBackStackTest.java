@@ -90,9 +90,7 @@ public final class AuthJourneyBackStackTest {
             graph.addDestination(destination);
         }
         // Avoid javac resolving the optional serialization overload (not a project dependency).
-        Field start = NavGraph.class.getDeclaredField("startDestId");
-        start.setAccessible(true);
-        start.setInt(graph, R.id.loginFragment);
+        NavGraph.class.getMethod("setStartDestination", int.class).invoke(graph, R.id.loginFragment);
         nav.setGraph(graph);
         hosts = mockStatic(NavHostFragment.class);
         hosts.when(() -> NavHostFragment.findNavController(any())).thenReturn(nav);

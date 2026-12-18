@@ -42,6 +42,7 @@
 
     <application
         android:name=".NexaChatApp"
+        tools:targetApi="33"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"

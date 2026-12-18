@@ -63,6 +63,7 @@ public final class StarredMessagesViewModel extends ViewModel {
 
     @Nullable private final String conversationId;
 
+    @androidx.annotation.VisibleForTesting
     public StarredMessagesViewModel(SafetyRepository safetyRepository) {
         this(safetyRepository, new SavedStateHandle());
     }
@@ -144,6 +145,5 @@ public final class StarredMessagesViewModel extends ViewModel {
 
     @Override protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

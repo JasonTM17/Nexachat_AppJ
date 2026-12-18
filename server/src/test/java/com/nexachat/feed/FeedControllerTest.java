@@ -59,7 +59,7 @@ class FeedControllerTest {
         UUID videoId = UUID.randomUUID();
         byte[] bytes = "0123456789".getBytes(StandardCharsets.US_ASCII);
         FeedStore.ImageRow row = new FeedStore.ImageRow(
-                videoId, viewerId, "feed/v.mp4", "video/mp4", bytes.length, null, null, null);
+                videoId, viewerId, "feed/v.mp4", "video/mp4", bytes.length, null, null, java.time.Instant.EPOCH, "EVERYONE");
         when(imageService.loadVideoMetadata(viewerId, videoId)).thenReturn(row);
         when(imageService.openAuthorized(row)).thenReturn(new FeedImageService.ImageContent(
                 row, new StorageService.StreamHandle(new ByteArrayInputStream(bytes), bytes.length)));
@@ -82,7 +82,7 @@ class FeedControllerTest {
         UUID videoId = UUID.randomUUID();
         byte[] slice = "2345".getBytes(StandardCharsets.US_ASCII);
         FeedStore.ImageRow row = new FeedStore.ImageRow(
-                videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, null);
+                videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, java.time.Instant.EPOCH, "EVERYONE");
         when(imageService.loadVideoMetadata(viewerId, videoId)).thenReturn(row);
         when(imageService.openAuthorizedVideoRange(row, "bytes=2-5"))
                 .thenReturn(new FeedImageService.VideoRangeContent(
@@ -108,7 +108,7 @@ class FeedControllerTest {
     void videoWithInvalidRangePropagates416() {
         UUID videoId = UUID.randomUUID();
         FeedStore.ImageRow row = new FeedStore.ImageRow(
-                videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, null);
+                videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, java.time.Instant.EPOCH, "EVERYONE");
         when(imageService.loadVideoMetadata(viewerId, videoId)).thenReturn(row);
         when(imageService.openAuthorizedVideoRange(row, "bytes=99-100"))
                 .thenThrow(new RangeNotSatisfiableException(10L, "Requested range not satisfiable"));
@@ -149,7 +149,7 @@ class FeedControllerTest {
         UUID imageId = UUID.randomUUID();
         byte[] bytes = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
         FeedStore.ImageRow row = new FeedStore.ImageRow(
-                imageId, viewerId, "feed/i.png", "image/png", bytes.length, 16, 16, null);
+                imageId, viewerId, "feed/i.png", "image/png", bytes.length, 16, 16, java.time.Instant.EPOCH, "EVERYONE");
         when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
         when(imageService.openAuthorized(row)).thenReturn(new FeedImageService.ImageContent(
                 row, new StorageService.StreamHandle(new ByteArrayInputStream(bytes), bytes.length)));
@@ -169,7 +169,7 @@ class FeedControllerTest {
     void imageAndVideoIfNoneMatchReturn304WithoutOpeningStorageStreams() {
         UUID imageId = UUID.randomUUID();
         FeedStore.ImageRow imageRow = new FeedStore.ImageRow(
-                imageId, viewerId, "feed/i.png", "image/png", 8L, 16, 16, null);
+                imageId, viewerId, "feed/i.png", "image/png", 8L, 16, 16, java.time.Instant.EPOCH, "EVERYONE");
         when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(imageRow);
         String imageEtag = "\"" + imageId + "\"";
 
@@ -183,7 +183,7 @@ class FeedControllerTest {
 
         UUID videoId = UUID.randomUUID();
         FeedStore.ImageRow videoRow = new FeedStore.ImageRow(
-                videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, null);
+                videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, java.time.Instant.EPOCH, "EVERYONE");
         when(imageService.loadVideoMetadata(viewerId, videoId)).thenReturn(videoRow);
         String videoEtag = "\"" + videoId + "\"";
 

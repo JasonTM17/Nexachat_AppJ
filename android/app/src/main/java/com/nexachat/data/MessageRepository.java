@@ -816,7 +816,7 @@ public final class MessageRepository {
                 offlineOutboxScheduler.schedule();
             }
             attachmentTickets.remove(ticket.id(), ticket);
-        }).subscribeOn(Schedulers.io()).subscribe(() -> result.onSuccess(true), result::onError);
+        }).subscribeOn(Schedulers.io()).toSingleDefault(true).subscribe(result);
         return result.hide();
     }
 

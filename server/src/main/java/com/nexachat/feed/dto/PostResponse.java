@@ -27,7 +27,8 @@ public record PostResponse(
         VideoResponse video,
 
         @JsonInclude(JsonInclude.Include.NON_NULL)
-        List<ImageResponse> images
+        List<ImageResponse> images,
+        String audience
 ) {
     public PostResponse(
             UUID id,
@@ -40,6 +41,6 @@ public record PostResponse(
             List<ReactionSummary> reactions,
             boolean mine,
             VideoResponse video) {
-        this(id, author, body, image, createdAt, editedAt, commentCount, reactions, mine, video, null);
+        this(id, author, body, image, createdAt, editedAt, commentCount, reactions, mine, video, null, "EVERYONE");
     }
 }

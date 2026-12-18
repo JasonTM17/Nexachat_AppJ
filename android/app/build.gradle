@@ -1,3 +1,4 @@
+import groovy.xml.XmlSlurper
 import java.util.Properties
 import java.util.Locale
 
@@ -197,7 +198,14 @@ if (releaseVersionCode < 1 || releaseVersionCode > 2100000000) {
 
 android {
     namespace = 'com.nexachat'
-    compileSdk = 36
+    compileSdk = 37
+
+    // In-app language changes must work offline even for Play bundle installs.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
 
     defaultConfig {
         applicationId 'com.nexachat'
@@ -303,6 +311,7 @@ android {
 
     buildFeatures {
         buildConfig = true
+        resValues = true
         viewBinding = true
     }
 
@@ -313,7 +322,7 @@ android {
     }
 
     sourceSets {
-        getByName('main').assets.srcDir(layout.buildDirectory.dir('generated/groupCallAssets'))
+        getByName('main').assets.srcDir(layout.buildDirectory.dir('generated/groupCallAssets').get().asFile)
         getByName('release').manifest.srcFile(generatedReleaseManifest)
         getByName('androidTest').assets.srcDir("$projectDir/schemas")
     }
@@ -596,7 +605,19 @@ tasks.register('checkFirebaseConfig') {
     }
 }
 
+// Load Mockito before the test VM starts. Dynamic self-attachment can fail on
+// busy Windows hosts and is unnecessary on CI. This is test-only.
+def mockitoAgent = configurations.create("mockitoAgent") {
+    canBeConsumed = false
+    transitive = false
+}
+
+tasks.withType(Test).configureEach {
+    jvmArgumentProviders.add({ ["-javaagent:" + mockitoAgent.singleFile.absolutePath] } as CommandLineArgumentProvider)
+}
+
 dependencies {
+    add("mockitoAgent", libs.mockito.core)
     constraints {
         // Media3 requests Guava 33.3.1-android. CVE-2026-102554 deserializes
         // attacker-controlled CompactHash* sizes; 33.7.2-android is the fix.
@@ -685,6 +706,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
+    implementation(libs.kotlin.stdlib)
 
     // Unit tests
     testImplementation(libs.bundles.unit.test)

@@ -59,6 +59,14 @@ public final class SettingsRowLayoutRulesTest {
   }
 
   @Test
+  public void longAccountAddressStacksTheActionEvenWhenTheTitleFits() {
+    assertTrue(SettingsRowLayoutRules.shouldStackTrailingValue(
+        2f, 720, true, false, true, 104f, 402f));
+    assertFalse(SettingsRowLayoutRules.shouldStackTrailingValue(
+        2f, 720, true, false, true, 104f, 160f));
+  }
+
+  @Test
   public void neverStacksWithoutTrailingValue() {
     int rowWidthPx = Math.round(320 * DENSITY);
     assertFalse(

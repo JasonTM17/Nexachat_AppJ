@@ -9,11 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.Test;
 
-/**
- * Play requires new apps and updates to target API 36. AGP 8.7 cannot
- * compile that SDK; 8.10+ on the 8.x line supports SDK 36 and CameraX 1.7.0
- * Kotlin 2.2 metadata, while 9.x stays deferred.
- */
+/** SDK 37 is required to compile Glide and OkHttp. Target and device floor remain unchanged. */
 public final class PlayTargetSdkContractTest {
 
     @Test
@@ -27,15 +23,19 @@ public final class PlayTargetSdkContractTest {
                 new File("gradle/libs.versions.toml"),
                 new File("android/gradle/libs.versions.toml")));
 
-        assertEqualsToken("compileSdk", 36, gradle);
+        assertTrue("Play installs must contain all offline locales",
+                Pattern.compile("bundle\\s*\\{\\s*language\\s*\\{\\s*enableSplit\\s*=\\s*false\\s*}")
+                        .matcher(gradle).find());
+        assertEqualsToken("compileSdk", 37, gradle);
+        assertEqualsToken("minSdk", 26, gradle);
         assertEqualsToken("targetSdk", 36, gradle);
         Matcher agp = Pattern.compile("(?m)^agp\\s*=\\s*\"(\\d+)\\.(\\d+)\\.(\\d+)\"")
                 .matcher(catalog);
         assertTrue("version catalog must pin AGP", agp.find());
         int major = Integer.parseInt(agp.group(1));
         int minor = Integer.parseInt(agp.group(2));
-        assertTrue("AGP must be 8.10+ on the 8.x line so compileSdk 36 and CameraX 1.7.0 Kotlin 2.2 metadata build; 9.x is a separate upgrade",
-                major == 8 && minor >= 10);
+        assertTrue("Use AGP 9.5+ on the 9.x line for API 37 and Kotlin 2.4 metadata",
+                major == 9 && minor >= 5);
     }
 
     @Test
@@ -48,8 +48,8 @@ public final class PlayTargetSdkContractTest {
                 new File("build.gradle"),
                 new File("app/build.gradle"),
                 new File("android/app/build.gradle")));
-        assertTrue("catalog must pin Guava 33.7.2-android (CVE-2026-102554)",
-                catalog.contains("guava = \"33.7.2-android\""));
+        assertTrue("catalog must pin Guava 33.8.0-android (CVE-2026-102554)",
+                catalog.contains("guava = \"33.8.0-android\""));
         assertTrue("app must constrain the Media3 Guava transitive to that pin",
                 gradle.contains("constraints {") && gradle.contains("libs.guava"));
     }

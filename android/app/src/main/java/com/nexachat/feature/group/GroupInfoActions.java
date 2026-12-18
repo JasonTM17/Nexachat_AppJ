@@ -69,7 +69,7 @@ final class GroupInfoActions {
         ui.mediaTile.setOnClickListener(v -> open(R.id.archiveFragment));
         model.pins().observe(lifecycle, pins -> {
             ui.pinnedTile.setVisibility(pins.isEmpty() ? View.GONE : View.VISIBLE);
-            ui.pinnedValue.setText(Integer.toString(pins.size()));
+            ui.pinnedValue.setText(context.getString(R.string.display_count, pins.size()));
             if (pinDialog != null && pinDialog.isShowing()) pinDialog.dismiss();
         });
         ui.pinnedTile.setOnClickListener(v -> showPins());
@@ -99,7 +99,7 @@ final class GroupInfoActions {
         });
         provider.get(ScheduledMessagesViewModel.class).getUiState().observe(lifecycle, state -> {
             if (state.isLoaded()) {
-                ui.scheduledValue.setText(Integer.toString(
+                ui.scheduledValue.setText(context.getString(R.string.display_count,
                         pendingScheduledCount(state.getMessages())));
             }
         });
@@ -151,13 +151,13 @@ final class GroupInfoActions {
         ui.groupDescription.setText(description.isBlank()
                 ? context.getString(R.string.group_info_describe) : description);
         ui.groupDescription.setTextColor(MaterialColors.getColor(ui.groupDescription,
-                description.isBlank() ? com.google.android.material.R.attr.colorPrimary
+                description.isBlank() ? androidx.appcompat.R.attr.colorPrimary
                         : com.google.android.material.R.attr.colorOnSurface));
         ui.groupDescription.setClickable(admin);
         ui.groupDescription.setFocusable(admin);
-        ui.mediaValue.setText(info == null ? "" : Integer.toString(info.mediaCount));
-        ui.starredValue.setText(info == null ? "" : Integer.toString(info.starredCount));
-        ui.scheduledValue.setText(info == null ? "" : Integer.toString(info.scheduledCount));
+        ui.mediaValue.setText(info == null ? "" : context.getString(R.string.display_count, info.mediaCount));
+        ui.starredValue.setText(info == null ? "" : context.getString(R.string.display_count, info.starredCount));
+        ui.scheduledValue.setText(info == null ? "" : context.getString(R.string.display_count, info.scheduledCount));
         ui.photosValue.setText(info == null ? "" : context.getString(SAVE_LABELS[photoMode(info)]));
         boolean active = info != null && info.callParticipants > 0;
         ui.joinCall.setVisibility(active ? View.VISIBLE : View.GONE);

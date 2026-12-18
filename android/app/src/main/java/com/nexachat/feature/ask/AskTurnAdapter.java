@@ -225,11 +225,11 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
                     binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant);
             int upColor = helpful
                     ? MaterialColors.getColor(
-                            binding.getRoot(), com.google.android.material.R.attr.colorPrimary)
+                            binding.getRoot(), androidx.appcompat.R.attr.colorPrimary)
                     : neutral;
             int downColor = notHelpful
                     ? MaterialColors.getColor(
-                            binding.getRoot(), com.google.android.material.R.attr.colorError)
+                            binding.getRoot(), androidx.appcompat.R.attr.colorError)
                     : neutral;
             binding.askFeedbackUp.setSelected(helpful);
             binding.askFeedbackDown.setSelected(notHelpful);

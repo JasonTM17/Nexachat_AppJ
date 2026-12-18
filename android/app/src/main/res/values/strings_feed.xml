@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feed_title">Public feed</string>
+    <string name="feed_title">Feed</string>
     <string name="feed_post_detail_title">Post</string>
-    <string name="feed_entry_cd">Public feed</string>
     <string name="feed_compose_title">New post</string>
     <string name="feed_edit_post_title">Edit post</string>
     <string name="feed_compose_hint">Write a post</string>
@@ -41,8 +40,9 @@
     <string name="feed_editing_comment">Editing comment</string>
     <string name="feed_post_edited">Post updated</string>
     <string name="feed_comment_edited">Comment updated</string>
-    <string name="feed_notice_title">Posts here are public</string>
-    <string name="feed_notice_body">Anyone on NexaChat can read them.</string>
+    <string name="feed_only_me">Only me</string>
+    <string name="feed_notice_title">Who can see your posts?</string>
+    <string name="feed_notice_body">Everyone on NexaChat by default. Choose Friends or Only me before posting.</string>
     <string name="feed_notice_ok">Got it</string>
     <string name="feed_post_deleted">Post deleted</string>
     <string name="feed_post_delete_failed">Couldn\'t delete the post</string>
@@ -60,7 +60,6 @@
     <string name="feed_author_add_friend">Add friend</string>
     <string name="feed_author_friends">Friends</string>
     <string name="feed_author_add_contact_failed">Could not add this friend. Try again.</string>
-    <string name="cd_peer_profile">View profile</string>
     <string name="feed_author_filter_posts">Filter posts by author</string>
     <string name="feed_author_voice_call">Voice call</string>
     <string name="feed_author_video_call">Video call</string>

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The group cards need their contrasting container surface behind them. -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    tools:ignore="Overdraw"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?attr/colorSurfaceContainerLow">
@@ -315,7 +318,7 @@
 
                             <TextView
                                 style="@style/GroupInfoLabel"
-                                android:drawableStart="@drawable/ic_photo_library"
+                                app:drawableStartCompat="@drawable/ic_photo_library"
                                 android:layout_marginStart="@dimen/space_sm"
                                 android:text="@string/group_info_media"
                                 app:drawableTint="?attr/colorOnSurfaceVariant" />
@@ -335,7 +338,7 @@
 
                             <TextView
                                 style="@style/GroupInfoLabel"
-                                android:drawableStart="@drawable/ic_star_outline"
+                                app:drawableStartCompat="@drawable/ic_star_outline"
                                 android:layout_marginStart="@dimen/space_sm"
                                 android:text="@string/starred_messages_title"
                                 app:drawableTint="?attr/colorOnSurfaceVariant" />
@@ -356,7 +359,7 @@
 
                             <TextView
                                 style="@style/GroupInfoLabel"
-                                android:drawableStart="@drawable/ic_push_pin"
+                                app:drawableStartCompat="@drawable/ic_push_pin"
                                 android:layout_marginStart="@dimen/space_sm"
                                 android:text="@string/group_pins_label"
                                 app:drawableTint="?attr/colorOnSurfaceVariant" />
@@ -376,7 +379,7 @@
 
                             <TextView
                                 style="@style/GroupInfoLabel"
-                                android:drawableStart="@drawable/ic_ask_time"
+                                app:drawableStartCompat="@drawable/ic_ask_time"
                                 android:layout_marginStart="@dimen/space_sm"
                                 android:text="@string/scheduled_menu_title"
                                 app:drawableTint="?attr/colorOnSurfaceVariant" />
@@ -443,7 +446,7 @@
 
                             <TextView
                                 style="@style/GroupInfoLabel"
-                                android:drawableStart="@drawable/ic_palette"
+                                app:drawableStartCompat="@drawable/ic_palette"
                                 android:layout_marginStart="@dimen/space_sm"
                                 android:text="@string/group_info_theme"
                                 app:drawableTint="?attr/colorOnSurfaceVariant" />
@@ -463,7 +466,7 @@
 
                             <TextView
                                 style="@style/GroupInfoLabel"
-                                android:drawableStart="@drawable/ic_image"
+                                app:drawableStartCompat="@drawable/ic_image"
                                 android:layout_marginStart="@dimen/space_sm"
                                 android:text="@string/group_info_save"
                                 app:drawableTint="?attr/colorOnSurfaceVariant" />
@@ -495,7 +498,7 @@
 
                             <TextView
                                 style="@style/GroupInfoLabel"
-                                android:drawableStart="@drawable/ic_hourglass_top"
+                                app:drawableStartCompat="@drawable/ic_hourglass_top"
                                 android:layout_marginStart="@dimen/space_sm"
                                 android:text="@string/disappearing_menu_title"
                                 app:drawableTint="?attr/colorOnSurfaceVariant" />

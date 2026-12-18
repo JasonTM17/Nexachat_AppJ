@@ -11,6 +11,7 @@ import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
+import com.nexachat.databinding.ItemInboxActionTitleBinding;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.feature.inbox.adapter.ConversationPreviewHelper;
 import java.time.Instant;
@@ -122,16 +123,15 @@ public final class ConversationPreferenceMenu {
             @NonNull Listener listener,
             @androidx.annotation.Nullable Runnable manageLabels) {
         List<MenuRow> rows = compactRows(context, conversation, manageLabels != null);
-        View header = LayoutInflater.from(context).inflate(R.layout.item_inbox_action_title, null);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
+        ItemInboxActionTitleBinding header = ItemInboxActionTitleBinding.inflate(
+                LayoutInflater.from(builder.getContext()));
         String name = ConversationPreviewHelper.displayTitle(context, conversation);
-        com.nexachat.core.ui.components.AvatarView avatar = header.findViewById(R.id.inboxActionAvatar);
-        avatar.setName(name);
-        avatar.setAvatarUrl(conversation.getDisplayAvatar());
-        TextView title = header.findViewById(R.id.inboxActionTitle);
-        title.setText(name);
-        ViewCompat.setAccessibilityHeading(title, true);
-        return new MaterialAlertDialogBuilder(context)
-                .setCustomTitle(header)
+        header.inboxActionAvatar.setName(name);
+        header.inboxActionAvatar.setAvatarUrl(conversation.getDisplayAvatar());
+        header.inboxActionTitle.setText(name);
+        ViewCompat.setAccessibilityHeading(header.inboxActionTitle, true);
+        return builder.setCustomTitle(header.getRoot())
                 .setAdapter(new MenuAdapter(context, rows), (dialog, which) -> {
                     if (which < 0 || which >= rows.size()) {
                         return;
@@ -351,11 +351,12 @@ public final class ConversationPreferenceMenu {
                 int action = row.getAction();
                 int color = com.google.android.material.color.MaterialColors.getColor(view,
                         action == ACTION_REMOVE_LOCAL
-                                ? com.google.android.material.R.attr.colorError
+                                ? androidx.appcompat.R.attr.colorError
                                 : com.google.android.material.R.attr.colorOnSurface);
                 view.setTextColor(color);
                 view.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(action), 0, 0, 0);
-                view.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
+                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
+                        view, android.content.res.ColorStateList.valueOf(color));
                 view.setCompoundDrawablePadding(view.getResources().getDimensionPixelSize(R.dimen.space_md));
             }
             return view;

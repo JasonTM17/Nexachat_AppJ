@@ -83,12 +83,9 @@ public final class MessageNotifications {
                 != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager manager = localized.getSystemService(NotificationManager.class);
-            NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(activeChannelId());
-            return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
-        }
-        return true;
+        NotificationManager manager = localized.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(activeChannelId());
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
     public boolean show(@NonNull NotificationWorkRequest request) {
@@ -419,7 +416,6 @@ public final class MessageNotifications {
     }
 
     private void ensureChannel(@NonNull Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         String channelId = activeChannelId();

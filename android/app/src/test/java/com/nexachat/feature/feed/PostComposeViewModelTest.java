@@ -41,6 +41,21 @@ public final class PostComposeViewModelTest {
         RxAndroidPlugins.reset();
     }
 
+    @Test public void audienceIsCapturedForRetriesAndOnlyChangesByChoice() {
+        viewModel.setBody("hello");
+        viewModel.submit();
+        assertEquals(FeedRepository.Audience.EVERYONE, repository.audiences.get(0));
+        repository.createPostCalls.get(0).onError(new IllegalStateException("offline"));
+        viewModel.submit(FeedRepository.Audience.FRIENDS);
+        viewModel.submit(FeedRepository.Audience.EVERYONE);
+        repository.createPostCalls.get(1).onError(new IllegalStateException("offline"));
+        viewModel.submit();
+        assertEquals(FeedRepository.Audience.FRIENDS, repository.audiences.get(1));
+        assertEquals(FeedRepository.Audience.FRIENDS, repository.audiences.get(2));
+        assertFalse(repository.createPostClientIds.get(0).equals(repository.createPostClientIds.get(1)));
+        assertEquals(repository.createPostClientIds.get(1), repository.createPostClientIds.get(2));
+    }
+
     @Test public void anEmptyDraftCannotBeSubmitted() {
         assertFalse(state().canSubmit());
         assertEquals(0, state().getLength());

@@ -21,6 +21,7 @@ import com.nexachat.notification.NotificationWorkRequest;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Scheduler;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -45,6 +46,7 @@ public final class ConversationShortcuts {
 
     private final Context context;
     private final TokenRefresher tokenRefresher;
+    private final CompositeDisposable shortcutWrites = new CompositeDisposable();
     private final Scheduler lane = Schedulers.from(Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "conversation-shortcuts");
         thread.setDaemon(true);
@@ -133,7 +135,7 @@ public final class ConversationShortcuts {
                 }
             } catch (IllegalArgumentException | IllegalStateException ignored) {
             }
-        }).subscribeOn(lane).subscribe(() -> { }, ignored -> { });
+        }).subscribeOn(lane).subscribe(() -> { }, ignored -> { }, shortcutWrites);
     }
 
     /**
@@ -195,7 +197,7 @@ public final class ConversationShortcuts {
     public void clear() {
         Completable.fromAction(this::clearInternal)
                 .subscribeOn(lane)
-                .subscribe(() -> { }, ignored -> { });
+                .subscribe(() -> { }, ignored -> { }, shortcutWrites);
     }
 
     private IconCompat loadCircularIcon(@Nullable String avatarUrl, boolean isGroup) {

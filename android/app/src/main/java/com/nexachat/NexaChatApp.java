@@ -19,6 +19,7 @@ import com.nexachat.feature.streak.StreakCheckInCoordinator;
 import com.nexachat.notification.NotificationAppVisibility;
 import com.nexachat.notification.NotificationChannelLabels;
 import dagger.hilt.android.HiltAndroidApp;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.File;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +36,7 @@ import org.osmdroid.config.Configuration;
 public final class NexaChatApp extends Application {
 
     private static final Logger LOGGER = Logger.getLogger("NexaChatApp");
+    private final CompositeDisposable startupTasks = new CompositeDisposable();
 
     @Inject
     SettingsRepository settings;
@@ -82,7 +84,7 @@ public final class NexaChatApp extends Application {
             // Decrypted attachment working copies are transient: wipe whatever
             // a previous process left in cacheDir/attachments-open asynchronously.
             mediaCacheCleaner.clearTransientAttachmentCopies()
-                    .subscribe(() -> { }, ignored -> { });
+                    .subscribe(() -> { }, ignored -> { }, startupTasks);
         });
         new CallNotificationObserver(this, callManager).start();
         ExecutorService lifecycleExecutor = Executors.newSingleThreadExecutor(r -> {

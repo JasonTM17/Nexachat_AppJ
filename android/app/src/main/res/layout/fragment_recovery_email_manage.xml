@@ -3,7 +3,6 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -44,8 +43,8 @@
                 android:layout_marginTop="@dimen/space_inset"
                 android:accessibilityLiveRegion="polite"
                 android:background="@drawable/bg_auth_inline_error"
-                android:drawableStart="@drawable/ic_error_outline"
-                android:drawableTint="?attr/colorError"
+                app:drawableStartCompat="@drawable/ic_error_outline"
+                app:drawableTint="?attr/colorError"
                 android:drawablePadding="@dimen/space_sm"
                 android:padding="@dimen/space_inset"
                 android:textAppearance="?attr/textAppearanceBodyMedium"

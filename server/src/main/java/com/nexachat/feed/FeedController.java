@@ -145,9 +145,34 @@ public class FeedController {
         return followService;
     }
 
+    // Enable only after every reader enforces V80. This also guards mixed-version rollouts.
+    @org.springframework.beans.factory.annotation.Value("${nexachat.feed.restricted-writes-enabled:false}")
+    private boolean restrictedWritesEnabled;
+
+    // Older servers may ignore unknown JSON properties. Use a distinct route so that
+    // a private submission to an older API can never create a public post.
+    @PostMapping("/posts/restricted")
+    public ResponseEntity<PostResponse> createRestricted(@AuthenticationPrincipal JwtPrincipal principal,
+                                                        @Valid @RequestBody CreatePostRequest request) {
+        if (!"FRIENDS".equals(request.audience()) && !"ONLY_ME".equals(request.audience())) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Restricted audience required");
+        }
+        if (!restrictedWritesEnabled) {
+            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED, "Restricted posting unavailable");
+        }
+        return publish(principal, request);
+    }
+
     @PostMapping("/posts")
     public ResponseEntity<PostResponse> create(@AuthenticationPrincipal JwtPrincipal principal,
                                                @Valid @RequestBody CreatePostRequest request) {
+        if (request.audience() != null && !"EVERYONE".equals(request.audience())) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Use the restricted posting route");
+        }
+        return publish(principal, request);
+    }
+
+    private ResponseEntity<PostResponse> publish(JwtPrincipal principal, CreatePostRequest request) {
         if (request.videoId() != null) {
             requireVideoUploadsEnabled();
         }
@@ -265,7 +290,7 @@ public class FeedController {
         FeedStore.ImageRow metadata = imageService.loadImageMetadata(viewerId, imageId);
         String etag = MediaResponseHelper.strongEtag(metadata.id(), null);
         if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
-            return mediaNotModified(etag);
+            return mediaNotModified(etag, metadata);
         }
         FeedImageService.ImageContent content = imageService.openAuthorized(metadata);
         return MediaResponseHelper.respondSafely(content, c -> ResponseEntity.ok()
@@ -273,7 +298,7 @@ public class FeedController {
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
                 .eTag(etag)
-                .cacheControl(mediaCacheControl())
+                .cacheControl(mediaCacheControl(metadata))
                 .contentLength(c.content().sizeBytes())
                 .body(new SizedInputStreamResource(
                         c.content().content(), c.content().sizeBytes())));
@@ -325,12 +350,12 @@ public class FeedController {
                     .header(HttpHeaders.CONTENT_RANGE,
                             "bytes " + s.start() + "-" + s.end() + "/" + s.totalSize())
                     .eTag(etag)
-                    .cacheControl(mediaCacheControl())
+                    .cacheControl(mediaCacheControl(metadata))
                     .contentLength(s.count())
                     .body(new SizedInputStreamResource(s.content().content(), s.count())));
         }
         if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
-            return mediaNotModified(etag);
+            return mediaNotModified(etag, metadata);
         }
         FeedImageService.ImageContent content = imageService.openAuthorized(metadata);
         return MediaResponseHelper.respondSafely(content, c -> ResponseEntity.ok()
@@ -338,20 +363,21 @@ public class FeedController {
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT)
                 .eTag(etag)
-                .cacheControl(mediaCacheControl())
+                .cacheControl(mediaCacheControl(metadata))
                 .contentLength(c.content().sizeBytes())
                 .body(new SizedInputStreamResource(
                         c.content().content(), c.content().sizeBytes())));
     }
 
-    private static CacheControl mediaCacheControl() {
+    private static CacheControl mediaCacheControl(FeedStore.ImageRow metadata) {
+        if (!"EVERYONE".equals(metadata.audience())) return CacheControl.noStore().cachePrivate();
         return CacheControl.maxAge(Duration.ofHours(1)).cachePrivate().immutable();
     }
 
-    private static ResponseEntity<Resource> mediaNotModified(String etag) {
+    private static ResponseEntity<Resource> mediaNotModified(String etag, FeedStore.ImageRow metadata) {
         return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
                 .eTag(etag)
-                .cacheControl(mediaCacheControl())
+                .cacheControl(mediaCacheControl(metadata))
                 .body(null);
     }
 

@@ -206,7 +206,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 ));
                 int timeColor = resolveThemeColor(
                         itemView.getContext(),
-                        unread ? com.google.android.material.R.attr.colorPrimary : com.google.android.material.R.attr.colorOnSurfaceVariant
+                        unread ? androidx.appcompat.R.attr.colorPrimary : com.google.android.material.R.attr.colorOnSurfaceVariant
                 );
                 time.setTextColor(timeColor);
                 InboxRowTypography.applyUnreadWeight(time, unread);
@@ -307,9 +307,9 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             int previewColor = resolveThemeColor(
                     itemView.getContext(),
                     hasDraft
-                            ? com.google.android.material.R.attr.colorPrimary
+                            ? androidx.appcompat.R.attr.colorPrimary
                             : missedCall
-                                    ? com.google.android.material.R.attr.colorError
+                                    ? androidx.appcompat.R.attr.colorError
                                     : unread && !deletedPreview
                                             ? com.google.android.material.R.attr.colorOnSurface
                                             : com.google.android.material.R.attr.colorOnSurfaceVariant

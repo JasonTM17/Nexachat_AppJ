@@ -3,6 +3,7 @@ package com.nexachat.call.ui;
 import android.annotation.SuppressLint;
 import android.Manifest;
 import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.lifecycle.Lifecycle;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -11,6 +12,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Build;
@@ -183,6 +185,18 @@ public class CallActivity extends ComponentActivity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (!handleCallBack()) {
+                    setEnabled(false);
+                    try {
+                        getOnBackPressedDispatcher().onBackPressed();
+                    } finally {
+                        setEnabled(true);
+                    }
+                }
+            }
+        });
         setContentView(R.layout.activity_call);
         bindViews();
         getWindow().setCallback(new CallWindowCallback(getWindow().getCallback(), this::interceptCallKey));
@@ -194,8 +208,6 @@ public class CallActivity extends ComponentActivity {
                     if (!isFinishing() && !isDestroyed()) render(currentSession);
                 }));
         deviceHasCamera = detectCameraHardware();
-        canSwitchCamera = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT)
-                && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA);
         requestedMediaType = CallMediaType.parse(
                 getIntent().getStringExtra(CallLauncher.EXTRA_MEDIA_TYPE));
         if (savedInstanceState != null) {
@@ -927,12 +939,38 @@ public class CallActivity extends ComponentActivity {
         try {
             CameraManager manager = getSystemService(CameraManager.class);
             if (manager != null) {
-                return CallCameraPolicy.hasCamera(feature, manager.getCameraIdList().length);
+                String[] ids = manager.getCameraIdList();
+                canSwitchCamera = ids.length > 1 && hasOppositeCameras(manager, ids);
+                return CallCameraPolicy.hasCamera(feature, ids.length);
             }
         } catch (CameraAccessException | RuntimeException ignored) {
             // Fall back to the manifest feature when the camera service cannot answer.
         }
+        canSwitchCamera = feature && declaresFrontAndRearCameras();
         return feature;
+    }
+
+    private boolean hasOppositeCameras(CameraManager manager, String[] ids) {
+        int[] facings = new int[ids.length];
+        try {
+            for (int i = 0; i < ids.length; i++) {
+                Integer facing = manager.getCameraCharacteristics(ids[i])
+                        .get(CameraCharacteristics.LENS_FACING);
+                if (facing == null) return declaresFrontAndRearCameras();
+                facings[i] = facing;
+            }
+            return CallCameraPolicy.canSwitchCamera(facings);
+        } catch (CameraAccessException | RuntimeException unavailable) {
+            return declaresFrontAndRearCameras();
+        }
+    }
+
+    // This fallback specifically needs a rear lens. Any camera still enables video calls.
+    @android.annotation.SuppressLint("UnsupportedChromeOsCameraSystemFeature")
+    private boolean declaresFrontAndRearCameras() {
+        PackageManager features = getPackageManager();
+        return features.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT)
+                && features.hasSystemFeature(PackageManager.FEATURE_CAMERA);
     }
 
     /** Denied camera demotes the requested video call to voice or closes the screen. */
@@ -1241,19 +1279,18 @@ public class CallActivity extends ComponentActivity {
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
     }
 
-    @SuppressLint("MissingSuperCall")
-    @Override public void onBackPressed() {
+    private boolean handleCallBack() {
         if (currentSession == null) {
             finish();
-            return;
+            return true;
         }
         CallState state = currentSession.getState();
-        if (state == CallState.OUTGOING_RINGING || state == CallState.INCOMING_RINGING) return;
+        if (state == CallState.OUTGOING_RINGING || state == CallState.INCOMING_RINGING) return true;
         if (state == CallState.CONNECTING || state == CallState.ACTIVE
                 || state == CallState.RECONNECTING_NETWORK) {
             moveTaskToBack(true);
-            return;
+            return true;
         }
-        super.onBackPressed();
+        return false;
     }
 }

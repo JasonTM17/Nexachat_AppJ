@@ -113,6 +113,7 @@ public final class LabelViewModel extends ViewModel {
         sessionEventsSubscription = subs;
     }
 
+    @androidx.annotation.VisibleForTesting
     public LabelViewModel(LabelRepository repository) {
         this(repository, new SavedStateHandle());
     }
@@ -657,6 +658,5 @@ public final class LabelViewModel extends ViewModel {
         disposables.clear();
         mainThreadDispatches.dispose();
         if (sessionEventsSubscription != null) sessionEventsSubscription.dispose();
-        super.onCleared();
     }
 }

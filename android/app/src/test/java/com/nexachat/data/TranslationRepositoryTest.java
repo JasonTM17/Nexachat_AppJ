@@ -105,7 +105,7 @@ public final class TranslationRepositoryTest {
         assertTrue(allBlocked instanceof Result.Success);
         org.mockito.Mockito.verify(api, org.mockito.Mockito.never()).translateBatch(any(), any());
 
-        repository.translateBatch("c1", List.of("m-deleted", "m-active"), "vi").blockingGet();
+        repository.translateBatch("c1", List.of("m-deleted", "m-active"), "vi").ignoreElement().blockingAwait();
         org.mockito.Mockito.verify(api).translateBatch(eq("c1"),
                 org.mockito.ArgumentMatchers.argThat(req ->
                         req.getMessageIds() != null && req.getMessageIds().equals(List.of("m-active"))));

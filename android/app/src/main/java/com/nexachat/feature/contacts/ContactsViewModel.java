@@ -607,7 +607,6 @@ public final class ContactsViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 
     private static boolean hasNonWhitespace(String value) {
