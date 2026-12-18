@@ -91,6 +91,7 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
   let conflict = false;
   let checking = false;
   let decoding = false;
+  let invalidImage = false;
   function refreshBackground(force) {
     const target = background;
     if (!target || busy) return;
@@ -144,6 +145,7 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
   function clearDraft() {
     revision++;
     decoding = false;
+    invalidImage = false;
     bitmap?.close();
     bitmap = null;
     input.value = '';
@@ -240,9 +242,17 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
       selection = result;
       paint(preview, result);
       decoding = false;
+      if (invalidImage) {
+        invalidImage = false;
+        status.textContent = '';
+      }
       sync();
     } catch {
-      if (token === revision) status.textContent = t('invalid');
+      if (token !== revision) return;
+      decoding = false;
+      invalidImage = true;
+      status.textContent = t('invalid');
+      sync();
     }
   }
 
@@ -264,7 +274,11 @@ export function initAppearance({ $, document, client, updateProfile, openProfile
       $('look-adjust').hidden = false;
       await renderCrop();
     } catch {
-      if (token === revision) status.textContent = t('invalid');
+      if (token !== revision) return;
+      decoding = false;
+      invalidImage = true;
+      status.textContent = t('invalid');
+      sync();
     }
   });
   account.addEventListener('change', () => {

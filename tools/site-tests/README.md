@@ -42,6 +42,9 @@ group creation, request acceptance and paired button alignment at 1536, 390 and
 The site CI job runs Python Playwright 1.60.0 with installed Chrome.
 Run `python -B tools/site-tests/appearance_browser.py` for both locales,
 account isolation, cover removal, comment submission and 200% text.
+`appearance_recovery_browser.py` is the focused fixture for the wallpaper
+dialog after corrupt image bytes or a crop failure: the error stays visible,
+controls and scope are restored, and a retry or new image previews and saves.
 Run `python -B tools/site-tests/tab_resume_browser.py` to measure scroll
 drift and keyboard focus across native tab changes with configuration and
 presence responses held back. The first-frame time is diagnostic.

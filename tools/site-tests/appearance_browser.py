@@ -272,6 +272,14 @@ def check(browser, width, lang, theme, scale):
         expect(loc("#look-sync")).to_be_enabled()
     open_wall()
     expect(loc("#look-sync")).not_to_be_checked()
+    # Corrupt bytes with a valid PNG MIME type must end decoding and leave the
+    # sync control usable, without enabling a save for the failed draft.
+    loc("#look-file").set_input_files({"name": "bad.png", "mimeType": "image/png", "buffer": b"bad"})
+    expect(loc("#look-status")).to_have_text(
+        "Ảnh không hợp lệ hoặc quá lớn. Hãy chọn ảnh khác." if lang == "vi"
+        else "Invalid or oversized image. Choose another photo.")
+    expect(loc("#look-sync")).to_be_enabled()
+    expect(loc("#look-save")).to_be_disabled()
     loc('#look-presets [data-preset="mint"]').click()
     loc("#look-sync").check()
     audit("#look-dialog", "sync")
