@@ -227,6 +227,64 @@ test('banner live-region text is only written when the announced state changes',
   env.banner.clear();
 });
 
+test('hiding the banner through !canPoll paths resets the live region so returning announces once', async () => {
+  const response = { active: true, participants: 2, video: false };
+  const env = makeEnv({ lang: 'vi', handler: path => (path.endsWith('/active') ? response : undefined) });
+  env.banner.sync();
+  await flush();
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.textWrites.length, 1);
+
+  // 1) Narrow inbox view: sync() takes the !canPoll() hide path.
+  env.setThreadVisible(false);
+  env.banner.sync();
+  assert.equal(env.els.groupCallBanner.hidden, true);
+  assert.equal(env.clock.pending, 0);
+  env.setThreadVisible(true);
+  env.banner.sync();
+  await flush();
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.textWrites.length, 2, 'returning from a hidden thread re-announces once');
+  assert.equal(env.els.groupCallBannerText.textContent, 'Cuộc gọi nhóm đang diễn ra · 2 người');
+  await env.clock.advance(3000);
+  await env.clock.advance(3000);
+  assert.equal(env.textWrites.length, 2, 'unchanged polls stay silent');
+
+  // 2) Hidden tab: visibilitychange -> sync() takes the !canPoll() hide path.
+  env.doc.hidden = true;
+  env.doc.fire('visibilitychange');
+  assert.equal(env.els.groupCallBanner.hidden, true);
+  env.doc.hidden = false;
+  env.doc.fire('visibilitychange');
+  await flush();
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.textWrites.length, 3, 'returning from a hidden tab re-announces once');
+
+  // 3) Background app: window focus -> refresh() takes the !canPoll() hide path.
+  env.state.pageForeground = false;
+  env.win.fire('focus');
+  assert.equal(env.els.groupCallBanner.hidden, true);
+  env.state.pageForeground = true;
+  env.win.fire('focus');
+  await flush();
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.textWrites.length, 4, 'returning from a background refresh re-announces once');
+
+  // 4) Switching chats: sync() hides (no group) and returning re-announces.
+  env.state.activeConversationId = 'dm';
+  env.banner.sync();
+  assert.equal(env.els.groupCallBanner.hidden, true);
+  env.state.activeConversationId = 'g';
+  env.banner.sync();
+  await flush();
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.textWrites.length, 5, 'returning from another chat re-announces once');
+  await env.clock.advance(3000);
+  assert.equal(env.textWrites.length, 5);
+  env.banner.clear();
+  assert.equal(env.els.groupCallBanner.hidden, true);
+});
+
 test('banner switches primary action for audio calls and updates count, then hides when the call ends', async () => {
   let response = { active: true, participants: 2, video: false };
   const env = makeEnv({ handler: path => (path.endsWith('/active') ? response : undefined) });

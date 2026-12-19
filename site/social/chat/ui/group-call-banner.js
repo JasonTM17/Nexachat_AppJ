@@ -46,6 +46,14 @@ export function createGroupCallBanner({
     }
   }
 
+  // Every hide path (inactive/in-room render, !canPoll sync/refresh/poll, init,
+  // clear) goes through here so the live region is re-armed on the next show.
+  // Button labels are compared against the DOM itself, so nothing else is cached.
+  function hideBanner() {
+    liveText = null;
+    if (banner && !banner.hidden) banner.hidden = true;
+  }
+
   function render() {
     if (!banner) return;
     const conv = group();
@@ -54,8 +62,7 @@ export function createGroupCallBanner({
       // Reset the cached sentence so a later active call (even with the same
       // count) announces itself once when the banner reappears. Repeated polls
       // while the banner stays visible never rewrite the live region.
-      liveText = null;
-      if (!banner.hidden) banner.hidden = true;
+      hideBanner();
       return;
     }
     if (banner.hidden) banner.hidden = false;
@@ -98,7 +105,7 @@ export function createGroupCallBanner({
 
   async function poll() {
     if (!canPoll()) {
-      render();
+      hideBanner();
       return;
     }
     if (inRoom(state.activeConversationId)) {
@@ -178,7 +185,7 @@ export function createGroupCallBanner({
   function refresh() {
     stopTimer();
     if (!canPoll()) {
-      if (banner) banner.hidden = true;
+      hideBanner();
       return;
     }
     if (inRoom(state.activeConversationId)) {
@@ -201,12 +208,12 @@ export function createGroupCallBanner({
       again = false;
       currentConv = null;
       call = { active: false, participants: 0, video: false };
-      render();
+      hideBanner();
       return;
     }
     if (!canPoll()) {
       stopTimer();
-      if (banner) banner.hidden = true;
+      hideBanner();
       return;
     }
     if (inRoom(conv.id)) {
@@ -239,8 +246,7 @@ export function createGroupCallBanner({
     currentConv = null;
     source = 'active';
     call = { active: false, participants: 0, video: false };
-    liveText = null;
-    render();
+    hideBanner();
   }
 
   function onAudio() {
@@ -259,6 +265,6 @@ export function createGroupCallBanner({
   win?.addEventListener?.('focus', onFocus);
   audioBtn?.addEventListener?.('click', onAudio);
   videoBtn?.addEventListener?.('click', onVideo);
-  if (banner) banner.hidden = true;
+  hideBanner();
   return { sync, refresh, clear };
 }
