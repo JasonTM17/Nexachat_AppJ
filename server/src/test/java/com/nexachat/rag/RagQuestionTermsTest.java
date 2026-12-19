@@ -78,6 +78,37 @@ class RagQuestionTermsTest {
     }
 
     @Test
+    void englishQueriesKeepOriginalTokensWithoutVietnameseShorthandExpansion() {
+        assertThat(RagQuestionTerms.answerTerms("Hong Kong trip?", SummaryLanguage.EN, 16, false))
+                .contains("hong", "kong", "trip")
+                .doesNotContain("khong");
+        assertThat(RagQuestionTerms.openTerms("Hong Kong trip?", SummaryLanguage.EN, 16))
+                .contains("hong", "kong", "trip")
+                .doesNotContain("khong");
+
+        assertThat(RagQuestionTerms.answerTerms("Washington DC office?", SummaryLanguage.EN, 16, false))
+                .contains("washington", "dc", "office")
+                .doesNotContain("duoc");
+        assertThat(RagQuestionTerms.openTerms("Washington DC office?", SummaryLanguage.EN, 16))
+                .contains("washington", "dc")
+                .doesNotContain("duoc");
+
+        assertThat(RagQuestionTerms.answerTerms("Docker vs Kubernetes", SummaryLanguage.EN, 16, false))
+                .contains("docker", "vs", "kubernetes")
+                .doesNotContain("voi");
+        assertThat(RagQuestionTerms.openTerms("Docker vs Kubernetes", SummaryLanguage.EN, 16))
+                .contains("docker", "vs", "kubernetes")
+                .doesNotContain("voi");
+
+        assertThat(RagQuestionTerms.answerTerms("K-pop concert?", SummaryLanguage.EN, 16, false))
+                .contains("pop", "concert")
+                .doesNotContain("khong", "khong-pop");
+        assertThat(RagQuestionTerms.openTerms("K-pop concert?", SummaryLanguage.EN, 16))
+                .contains("pop", "concert")
+                .doesNotContain("khong");
+    }
+
+    @Test
     void prefilterAdmitsNaturalVenueAndTimeQuestionsAndStillRejectsUnrelated() {
         UUID conversationId = UUID.randomUUID();
         UUID sender = UUID.randomUUID();

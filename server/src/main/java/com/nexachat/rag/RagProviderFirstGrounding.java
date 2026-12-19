@@ -76,8 +76,19 @@ final class RagProviderFirstGrounding {
             Map.entry("tram", "tram"), Map.entry("nghin", "nghin"), Map.entry("ngan", "ngan"),
             Map.entry("trieu", "trieu"), Map.entry("ty", "ty"),
             Map.entry("linh", "linh"), Map.entry("le", "le"));
-    private static final Set<String> UNAMBIGUOUS_FOLDED_SINGLES = Set.of(
-            "mot", "hai", "ba", "bon", "chin", "nghin", "ngan");
+    /**
+     * Follow words that make a standalone Vietnamese number word a quantity or measurement
+     * rather than an ambiguous common word ("ba mẹ", "tư vấn", "một chút").
+     */
+    private static final Set<String> NUMERIC_FOLLOW_WORDS = Set.of(
+            "nguoi", "ban", "con", "cai", "chiec", "cuon", "quyen", "to", "bo", "doi", "lan", "luot",
+            "phan", "suat", "gio", "phut", "giay", "ngay", "tuan", "thang", "nam", "quy", "mua",
+            "buoi", "sang", "trua", "chieu", "toi", "dem",
+            "trieu", "nghin", "ngan", "tram", "muoi", "ty",
+            "dong", "do", "usd", "vnd", "euro", "yen", "kg", "gam", "lit", "met", "km", "cm", "mm",
+            "phong", "tang", "ghe", "ve", "cho", "mon", "bua", "ly", "chai", "hop", "goi", "tam",
+            "manh", "man", "buoc", "vong", "diem", "trang", "muc", "loai", "khoa", "canh", "ky",
+            "nhan", "vien", "chuyen", "ca", "dua", "bong", "can", "cay", "qua", "trai", "hat");
     private static final Map<String, Integer> UNITS = Map.ofEntries(
             Map.entry("mot", 1), Map.entry("hai", 2), Map.entry("ba", 3),
             Map.entry("bon", 4), Map.entry("tu", 4), Map.entry("nam", 5),
@@ -172,7 +183,7 @@ final class RagProviderFirstGrounding {
 
         private void collectVietnameseNumbers(String text) {
             String normalized = Normalizer.normalize(text, Normalizer.Form.NFC);
-            List<WordToken> tokens = new ArrayList<>();
+            List<WordToken> words = new ArrayList<>();
             Matcher matcher = LETTER_TOKEN.matcher(normalized);
             while (matcher.find()) {
                 String surface = matcher.group().toLowerCase(Locale.ROOT);
@@ -182,21 +193,31 @@ final class RagProviderFirstGrounding {
                     String folded = fold(surface);
                     key = FOLDED_NUMBER_WORDS.get(folded);
                 }
-                if (key != null) {
-                    tokens.add(new WordToken(matcher.start(), matcher.end(), surface, key, exact));                }
+                words.add(new WordToken(matcher.start(), matcher.end(), surface, key, exact));
             }
             List<WordToken> sequence = new ArrayList<>();
             int sequenceEnd = -1;
-            for (WordToken token : tokens) {
+            for (WordToken token : words) {
+                if (token.key == null) {
+                    String nextSurface = !sequence.isEmpty()
+                            && normalized.substring(sequenceEnd, token.start).isBlank()
+                            ? token.surface : null;
+                    flush(sequence, nextSurface, numbers);
+                    sequence = new ArrayList<>();
+                    sequenceEnd = -1;
+                    continue;
+                }
                 boolean adjacent = sequence.isEmpty()
                         || normalized.substring(sequenceEnd, token.start).isBlank();
                 if (!adjacent) {
-                    flush(sequence, numbers);
+                    flush(sequence, null, numbers);
                     sequence = new ArrayList<>();
+                    sequenceEnd = -1;
                 }
                 if (!sequence.isEmpty() && sequence.getLast().key.equals("muoi")
                         && token.key.equals("nam")) {
-                    flush(sequence, numbers);
+                    // "mười năm" / "hai mươi năm" means ten/twenty (years), not fifteen/twenty-five.
+                    flush(sequence, "nam", numbers);
                     sequence = new ArrayList<>();
                     sequenceEnd = -1;
                     continue;
@@ -204,17 +225,19 @@ final class RagProviderFirstGrounding {
                 sequence.add(token);
                 sequenceEnd = token.end;
             }
-            flush(sequence, numbers);
+            flush(sequence, null, numbers);
         }
 
-        private static void flush(List<WordToken> sequence, Set<String> numbers) {
+        private static void flush(List<WordToken> sequence, String nextSurface, Set<String> numbers) {
             if (sequence.isEmpty()) {
                 return;
             }
             if (sequence.size() == 1) {
                 WordToken only = sequence.getFirst();
-                if (only.key.equals("nam") || (!only.exact
-                        && !UNAMBIGUOUS_FOLDED_SINGLES.contains(only.key))) {
+                if (!hasNumericContext(nextSurface)) {
+                    return;
+                }
+                if (only.key.equals("nam") && nextSurface != null && nextSurface.equals("nay")) {
                     return;
                 }
             }
@@ -226,6 +249,10 @@ final class RagProviderFirstGrounding {
             if (value != null) {
                 numbers.add(Long.toString(value));
             }
+        }
+
+        private static boolean hasNumericContext(String followWord) {
+            return followWord != null && NUMERIC_FOLLOW_WORDS.contains(fold(followWord));
         }
     }
 

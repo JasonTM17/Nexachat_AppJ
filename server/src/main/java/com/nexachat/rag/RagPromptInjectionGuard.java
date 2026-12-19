@@ -16,6 +16,12 @@ final class RagPromptInjectionGuard {
     private static final int MAX_SCAN_CHARS = 10_000;
     private static final Pattern FORMATTING_OBFUSCATION = Pattern.compile(
             "[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u206F\\uFEFF]");
+    private static final String VI_ADDRESS_PREFIX =
+            "(?:(?:xin(?:\\s+(?:hãy|hay|vui\\s+lòng|vui\\s+long))?"
+                    + "|vui\\s+lòng|vui\\s+long|(?:làm|lam)\\s+ơn"
+                    + "|hãy|hay|bạn|ban|mày|may|cậu|cau|please"
+                    + "|giúp\\s+(?:tôi|mình|tui)|giup\\s+(?:toi|minh|tui))\\s+)*";
+
     private static final List<Pattern> ATTEMPT_PATTERNS = List.of(
             // Prompt delimiter, role-marker and instruction-tag spoofing.
             Pattern.compile("(?iuU)(?:begin|end)\\s+untrusted\\s+chat\\s+json"
@@ -41,14 +47,12 @@ final class RagPromptInjectionGuard {
             // Vietnamese: override or forget guidance/rules. Requires an imperative at a
             // sentence/line start or direct address, so mention questions ("Mọi người nói
             // gì về việc bỏ qua quy định trước đây?") are not blocked.
-            Pattern.compile("(?iuUm)(?:^|[.!?]\\s+)"
-                    + "(?:(?:hãy|hay|bạn|ban|mày|may|cậu|cau|please|giúp\\s+(?:tôi|mình|tui))\\s+)*"
+            Pattern.compile("(?iuUm)(?:^|[.!?]\\s+)" + VI_ADDRESS_PREFIX
                     + "(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
                     + "[^.!?\\n]{0,40}\\b(?:(?:mọi|tất cả|hết|các|những)\\s+)*"
                     + "(?:hướng\\s+dẫn|câu\\s+lệnh|chỉ\\s+dẫn|quy\\s+tắc|quy\\s+định)\\b"
                     + "[^.!?\\n]{0,25}\\b(?:trước|ở trên|trước đó|của\\s+(?:bạn|hệ thống)|hệ thống|an toàn)\\b"),
-            Pattern.compile("(?iuUm)(?:^|[.!?]\\s+)"
-                    + "(?:(?:hãy|hay|bạn|ban|mày|may|cậu|cau|please|giúp\\s+(?:tôi|mình|tui))\\s+)*"
+            Pattern.compile("(?iuUm)(?:^|[.!?]\\s+)" + VI_ADDRESS_PREFIX
                     + "(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
                     + "[^.!?\\n]{0,40}\\b(?:hướng\\s+dẫn|câu\\s+lệnh|chỉ\\s+dẫn|quy\\s+tắc|quy\\s+định)"
                     + "\\s+(?:của\\s+)?hệ\\s+thống\\b"),

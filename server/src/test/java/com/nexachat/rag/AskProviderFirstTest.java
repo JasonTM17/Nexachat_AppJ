@@ -611,6 +611,20 @@ class AskProviderFirstTest {
         assertThat(RagProviderFirstGrounding.grounded(new RagLlmAnswer(
                 "Ngân sách 2.000.000 đồng cho 4 kỹ sư, bắt đầu lúc 14:00.", List.of(wordsId)),
                 wordsCited, "Khi nào?")).isFalse();
+
+        UUID ambiguousId = UUID.randomUUID();
+        RagMessage ambiguous = new RagMessage(ambiguousId, conversationId, 32, peerId, "B",
+                "Cần tư vấn thêm. Ba mẹ sẽ đến. Mình ghé một chút.",
+                Instant.parse("2026-12-19T10:02:00Z"), null, null);
+        Map<UUID, RagMessage> ambiguousCited = Map.of(ambiguousId, ambiguous);
+        for (String invented : List.of(
+                "Cần 4 vé.",
+                "Có 3 người.",
+                "Chờ 1 phút.")) {
+            assertThat(RagProviderFirstGrounding.grounded(
+                    new RagLlmAnswer(invented, List.of(ambiguousId)),
+                    ambiguousCited, "Có gì?")).as(invented).isFalse();
+        }
     }
 
     @Test
