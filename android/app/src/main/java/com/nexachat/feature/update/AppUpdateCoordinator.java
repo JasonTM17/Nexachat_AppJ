@@ -6,7 +6,7 @@ import androidx.annotation.Nullable;
 import com.nexachat.BuildConfig;
 import com.nexachat.core.network.UploadOkHttpClient;
 import com.nexachat.feature.feed.FeedApi;
-import com.nexachat.feature.feed.FeedSocialConfigDto;
+import com.nexachat.feature.feed.dto.FeedSocialConfigDto;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;

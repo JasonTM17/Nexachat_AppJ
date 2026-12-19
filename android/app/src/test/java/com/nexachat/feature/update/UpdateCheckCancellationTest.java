@@ -6,7 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.nexachat.feature.feed.FeedApi;
-import com.nexachat.feature.feed.FeedSocialConfigDto;
+import com.nexachat.feature.feed.dto.FeedSocialConfigDto;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import java.io.IOException;

@@ -76,6 +76,7 @@ final class GroupInfoActions {
         ui.pinnedTile.setOnClickListener(v -> showPins());
         ui.starredTile.setOnClickListener(v -> open(R.id.starredMessagesFragment));
         ui.scheduledTile.setOnClickListener(v -> {
+            if (!canShowDialogs()) return;
             var manager = fragment.getChildFragmentManager();
             if (manager.findFragmentByTag("group-scheduled") == null) {
                 ScheduledMessageListSheet.newInstance().show(manager, "group-scheduled");
@@ -120,6 +121,15 @@ final class GroupInfoActions {
             }
         }
         return pending;
+    }
+
+    /** Saved-state guard for every dialog/sheet shown from this view-bound helper. */
+    static boolean canShowDialogs(boolean fragmentAdded, boolean stateSaved) {
+        return fragmentAdded && !stateSaved;
+    }
+
+    private boolean canShowDialogs() {
+        return canShowDialogs(fragment.isAdded(), fragment.isStateSaved());
     }
 
     void refresh() {
@@ -226,6 +236,7 @@ final class GroupInfoActions {
     }
 
     private void showDescriptionEditor(@Nullable String initialText) {
+        if (!canShowDialogs()) return;
         String text = initialText == null ? "" : initialText;
         model.openDescriptionEditor(text);
         TextInputLayout field = new TextInputLayout(FormDialogs.dialogContext(context), null,
@@ -277,6 +288,7 @@ final class GroupInfoActions {
     }
 
     private void choosePhotos() {
+        if (!canShowDialogs()) return;
         GroupInfoDto info = model.info().getValue();
         if (info == null) return;
         String[] labels = new String[SAVE_LABELS.length];
@@ -291,6 +303,7 @@ final class GroupInfoActions {
                 model.savePhotos(mode);
                 return;
             }
+            if (!canShowDialogs()) return;
             MaterialAlertDialogBuilder confirmation = new MaterialAlertDialogBuilder(context)
                     .setTitle(R.string.group_info_save);
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -308,6 +321,7 @@ final class GroupInfoActions {
     @Nullable private AlertDialog pinDialog;
 
     private void showPins() {
+        if (!canShowDialogs()) return;
         var pins = model.pins().getValue();
         if (pins == null || pins.isEmpty()) return;
         String[] labels = new String[pins.size()];
@@ -332,6 +346,7 @@ final class GroupInfoActions {
     }
 
     private void chooseTheme() {
+        if (!canShowDialogs()) return;
         ConversationSummary current = model.conversation().getValue();
         if (current == null) return;
         String key = current.getWallpaperKey();
@@ -353,6 +368,7 @@ final class GroupInfoActions {
     }
 
     private void chooseTimer() {
+        if (!canShowDialogs()) return;
         ConversationSummary current = model.conversation().getValue();
         if (current == null) return;
         MaterialAlertDialogBuilder picker = new MaterialAlertDialogBuilder(context)
