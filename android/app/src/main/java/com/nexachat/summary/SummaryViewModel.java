@@ -226,6 +226,22 @@ public final class SummaryViewModel extends ViewModel {
         this.awaitingAiConsent = awaiting;
     }
 
+    /**
+     * Consumes a deferred AI selection once the current session's consent refresh confirms it,
+     * so tapping the AI chip while the settings read is in flight starts AI on resolution.
+     */
+    public boolean consumePendingAiConsent(
+            @NonNull AiConsentRepository consentRepository,
+            @Nullable AiConsentRepository.SessionScope scope) {
+        if (!awaitingAiConsent || consentSavePending
+                || !consentRepository.isCurrent(scope)
+                || !consentRepository.isConsentConfirmed(scope)) {
+            return false;
+        }
+        awaitingAiConsent = false;
+        return true;
+    }
+
     public boolean isConsentSavePending() {
         return consentSavePending;
     }

@@ -2,19 +2,26 @@ package com.nexachat.summary;
 
 import android.os.SystemClock;
 import com.nexachat.core.network.ApiCalls;
+import com.nexachat.core.network.SessionBoundRequest;
 import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.TokenRefresher;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
 import retrofit2.Call;
 import retrofit2.Response;
@@ -35,8 +42,11 @@ public final class SummaryRepository {
     private final SummaryApi api;
     private final LongSupplier clock;
     private final LongSupplier elapsedRealtime;
+    private final LongSupplier sessionEpoch;
+    private final LongPredicate sessionAdmission;
     private final Map<CacheKey, CacheEntry> cache = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<CacheKey, RequestHandle> latestFills = new HashMap<>();
+    private final Set<RequestHandle> activeRequests = new HashSet<>();
     private final CopyOnWriteArrayList<Consumer<SummaryError>> invalidationListeners =
             new CopyOnWriteArrayList<>();
     // The repository is a process singleton, matching the lifetime of these subscriptions.
@@ -53,9 +63,21 @@ public final class SummaryRepository {
         this(api, sessionEvents, System::currentTimeMillis, SystemClock::elapsedRealtime);
     }
 
+    public SummaryRepository(SummaryApi api, SessionEvents sessionEvents, TokenRefresher tokenRefresher) {
+        this(api, sessionEvents, System::currentTimeMillis, SystemClock::elapsedRealtime,
+                Objects.requireNonNull(tokenRefresher, "tokenRefresher")::sessionEpoch,
+                tokenRefresher::isSessionCurrent);
+    }
+
     SummaryRepository(SummaryApi api, SessionEvents sessionEvents,
             LongSupplier clock, LongSupplier elapsedRealtime) {
-        this(api, clock, elapsedRealtime);
+        this(api, sessionEvents, clock, elapsedRealtime, () -> 0L, ignored -> true);
+    }
+
+    SummaryRepository(SummaryApi api, SessionEvents sessionEvents,
+            LongSupplier clock, LongSupplier elapsedRealtime,
+            LongSupplier sessionEpoch, LongPredicate sessionAdmission) {
+        this(api, clock, elapsedRealtime, sessionEpoch, sessionAdmission);
         Objects.requireNonNull(sessionEvents, "sessionEvents");
         sessionSubscriptions.add(sessionEvents.getEvents().subscribe(this::onSessionEvent));
         sessionSubscriptions.add(sessionEvents.getLifecycleEvents().subscribe(this::onSessionEvent));
@@ -85,9 +107,16 @@ public final class SummaryRepository {
     }
 
     SummaryRepository(SummaryApi api, LongSupplier clock, LongSupplier elapsedRealtime) {
+        this(api, clock, elapsedRealtime, () -> 0L, ignored -> true);
+    }
+
+    private SummaryRepository(SummaryApi api, LongSupplier clock, LongSupplier elapsedRealtime,
+            LongSupplier sessionEpoch, LongPredicate sessionAdmission) {
         this.api = Objects.requireNonNull(api, "api");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.elapsedRealtime = Objects.requireNonNull(elapsedRealtime, "elapsedRealtime");
+        this.sessionEpoch = Objects.requireNonNull(sessionEpoch, "sessionEpoch");
+        this.sessionAdmission = Objects.requireNonNull(sessionAdmission, "sessionAdmission");
     }
 
     public Cancellable request(
@@ -109,36 +138,62 @@ public final class SummaryRepository {
 
         CacheKey key = keyFor(conversationId, request, localOnly);
         final RequestHandle handle;
+        final long authorizedEpoch;
         synchronized (this) {
             if (!sessionOpen) {
                 callback.onError(SummaryError.UNKNOWN);
-                return new RequestHandle(key, cacheEpoch);
+                return new RequestHandle(key, cacheEpoch, 0L);
             }
             if (!request.isRefresh()) {
                 SummaryResponse cached = findCached(key);
                 if (cached != null) {
                     callback.onSuccess(cached.asCached());
-                    return new RequestHandle(key, cacheEpoch);
+                    return new RequestHandle(key, cacheEpoch, 0L);
                 }
             }
             if (remainingRetryMillis() > 0) {
                 callback.onError(SummaryError.RATE_LIMITED);
-                return new RequestHandle(key, cacheEpoch);
+                return new RequestHandle(key, cacheEpoch, 0L);
             }
-            handle = new RequestHandle(key, cacheEpoch);
+            authorizedEpoch = sessionEpoch.getAsLong();
+            if (!sessionAdmission.test(authorizedEpoch)) {
+                callback.onError(SummaryError.UNKNOWN);
+                return new RequestHandle(key, cacheEpoch, authorizedEpoch);
+            }
+            handle = new RequestHandle(key, cacheEpoch, authorizedEpoch);
             latestFills.put(key, handle);
+            activeRequests.add(handle);
         }
 
         final Call<SummaryResponse> call;
         try {
-            call = Objects.requireNonNull(localOnly ? api.summarizeLocally(conversationId, request)
-                    : api.summarize(conversationId, request), "summary call");
+            SessionBoundRequest session = new SessionBoundRequest(authorizedEpoch);
+            call = Objects.requireNonNull(localOnly
+                    ? api.summarizeLocally(conversationId, request, session)
+                    : api.summarize(conversationId, request, session), "summary call");
         } catch (RuntimeException failure) {
             handle.finishError(SummaryErrorMapper.fromFailure(failure), callback);
             return handle;
         }
 
         handle.call = call;
+        boolean stillAuthorized;
+        synchronized (this) {
+            stillAuthorized = !handle.cancelled && !handle.finished && sessionOpen
+                    && handle.epoch == cacheEpoch
+                    && isSessionEpochCurrent(authorizedEpoch);
+        }
+        if (!stillAuthorized) {
+            call.cancel();
+            boolean deliverError;
+            synchronized (this) {
+                deliverError = !handle.cancelled && !handle.finished;
+            }
+            if (deliverError) {
+                handle.finishError(SummaryError.UNKNOWN, callback);
+            }
+            return handle;
+        }
         try {
             call.enqueue(new retrofit2.Callback<SummaryResponse>() {
                 @Override
@@ -205,14 +260,30 @@ public final class SummaryRepository {
 
     private void invalidateCache(SummaryError reason) {
         com.nexachat.feature.summary.SummaryBottomSheetFragment.clearCitationContextCache();
+        List<RequestHandle> pending;
         synchronized (this) {
             cacheEpoch++;
             cache.clear();
             latestFills.clear();
+            pending = new ArrayList<>(activeRequests);
+            activeRequests.clear();
+            for (RequestHandle handle : pending) {
+                handle.cancelled = true;
+            }
             for (Consumer<SummaryError> listener : invalidationListeners) {
                 listener.accept(reason);
             }
         }
+        for (RequestHandle handle : pending) {
+            Call<?> call = handle.call;
+            if (call != null) {
+                call.cancel();
+            }
+        }
+    }
+
+    private boolean isSessionEpochCurrent(long expectedEpoch) {
+        return sessionEpoch.getAsLong() == expectedEpoch && sessionAdmission.test(expectedEpoch);
     }
 
     synchronized long cacheEpoch() {
@@ -288,25 +359,29 @@ public final class SummaryRepository {
     private final class RequestHandle implements Cancellable {
         private final CacheKey key;
         private final long epoch;
+        private final long sessionEpoch;
         private volatile Call<?> call;
-        private boolean cancelled;
+        private volatile boolean cancelled;
         private boolean finished;
 
-        private RequestHandle(CacheKey key, long epoch) {
+        private RequestHandle(CacheKey key, long epoch, long sessionEpoch) {
             this.key = key;
             this.epoch = epoch;
+            this.sessionEpoch = sessionEpoch;
         }
 
         @Override
         public void cancel() {
+            Call<?> pending;
             synchronized (SummaryRepository.this) {
                 if (cancelled) {
                     return;
                 }
                 cancelled = true;
                 latestFills.remove(key, this);
+                activeRequests.remove(this);
+                pending = call;
             }
-            Call<?> pending = call;
             if (pending != null) {
                 pending.cancel();
             }
@@ -318,7 +393,8 @@ public final class SummaryRepository {
                     return;
                 }
                 finished = true;
-                boolean currentEpoch = epoch == cacheEpoch;
+                activeRequests.remove(this);
+                boolean currentEpoch = epoch == cacheEpoch && isSessionEpochCurrent(sessionEpoch);
                 // A newer request owns this key even if it has already failed or finished.
                 if (latestFills.remove(key, this) && currentEpoch) {
                     putCached(key, response);
@@ -344,7 +420,8 @@ public final class SummaryRepository {
                 }
                 finished = true;
                 latestFills.remove(key, this);
-                if (epoch != cacheEpoch) {
+                activeRequests.remove(this);
+                if (epoch != cacheEpoch || !isSessionEpochCurrent(sessionEpoch)) {
                     callback.onError(SummaryError.UNKNOWN);
                     return;
                 }

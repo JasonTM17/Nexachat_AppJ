@@ -43,6 +43,8 @@ public final class AskViewModel extends ViewModel {
     private String draft = "";
     private String pendingConsentQuestion;
     private String boundConversationId;
+    @Nullable private AskTurn regeneratingTurn;
+    private int regeneratingIndex = -1;
     private long requestGeneration;
     private boolean consentRetryUsed;
     private boolean consentSavePending;
@@ -186,11 +188,14 @@ public final class AskViewModel extends ViewModel {
         if (!isSessionCurrent()) return;
         synchronizeConversation();
         if (turn.getStatus() != AskTurn.Status.ANSWER || !canStartQuestion()) return;
-        List<AskTurn> updated = new ArrayList<>(thread);
-        updated.remove(turn);
+        int index = thread.indexOf(turn);
+        if (index < 0) return;
         hiddenAnswers.remove(turn);
-        thread = List.copyOf(updated);
-        startRequest(turn.getQuestion(), false);
+        // Keep the previous answer visible in place while the replacement is in flight;
+        // cancel() or a failed request therefore leaves the user's answer and its receipt intact.
+        regeneratingTurn = turn;
+        regeneratingIndex = index;
+        startRequest(turn.getQuestion(), false, true);
     }
 
     public void toggleFeedback(@NonNull AskTurn turn, @NonNull AskTurn.Feedback target) {
@@ -230,6 +235,7 @@ public final class AskViewModel extends ViewModel {
         requestGeneration++;
         cancelActiveRequest();
         pendingConsentQuestion = null;
+        clearPendingRegeneration();
         render(false);
     }
 
@@ -248,6 +254,7 @@ public final class AskViewModel extends ViewModel {
         cancelHistoryRequest();
         pendingConsentQuestion = null;
         consentRetryUsed = false;
+        clearPendingRegeneration();
         thread = List.of();
         hiddenAnswers.clear();
         render(false);
@@ -347,6 +354,7 @@ public final class AskViewModel extends ViewModel {
         historyVisible = false;
         historySuspended = true;
         pendingConsentQuestion = null;
+        clearPendingRegeneration();
         consentSavePending = false;
         activeConsentOrigin = null;
         if (canActInConversation()) {
@@ -376,6 +384,7 @@ public final class AskViewModel extends ViewModel {
         thread = List.of();
         hiddenAnswers.clear();
         pendingConsentQuestion = null;
+        clearPendingRegeneration();
         consentSavePending = false;
         activeConsentOrigin = null;
         draft = "";
@@ -383,7 +392,15 @@ public final class AskViewModel extends ViewModel {
     }
 
     private void startRequest(String question, boolean afterConsent) {
-        if (!canStartQuestion()) return;
+        startRequest(question, afterConsent, false);
+    }
+
+    private void startRequest(String question, boolean afterConsent, boolean preserveRegeneration) {
+        if (!preserveRegeneration) clearPendingRegeneration();
+        if (!canStartQuestion()) {
+            clearPendingRegeneration();
+            return;
+        }
         requestGeneration++;
         long token = requestGeneration;
         cancelActiveRequest();
@@ -411,6 +428,9 @@ public final class AskViewModel extends ViewModel {
                     public void onSuccess(@NonNull AskResponse response) {
                         publish(token, conversationId, () -> {
                             activeRequest = null;
+                            AskTurn previous = regeneratingTurn;
+                            int previousIndex = regeneratingIndex;
+                            clearPendingRegeneration();
                             String answer = response.getAnswer();
                             AskTurn turn;
                             if ("NOT_FOUND".equals(response.getMode())) {
@@ -428,14 +448,29 @@ public final class AskViewModel extends ViewModel {
                                     draft = "";
                                 }
                             }
-                            boolean hadAnswers = response.requiresExternalConsent()
-                                    && thread.stream().anyMatch(previous -> previous.getStatus() == AskTurn.Status.ANSWER);
-                            if (response.requiresExternalConsent()) {
+                            boolean requiresExternalConsent = response.requiresExternalConsent();
+                            boolean hadAnswers = requiresExternalConsent
+                                    && thread.stream().anyMatch(prev -> prev.getStatus() == AskTurn.Status.ANSWER);
+                            if (requiresExternalConsent) {
                                 discardAnswers();
                             }
-                            List<AskTurn> relevantTurns = response.reportsMissingEvidence()
-                                    ? withoutAnswerTo(thread, question) : thread;
-                            thread = AskUiState.append(relevantTurns, turn);
+                            if (previous != null && !requiresExternalConsent) {
+                                // Regeneration replaces the prior answer in its original position so
+                                // older turns keep their order and history state follows the slot.
+                                List<AskTurn> updated = new ArrayList<>(thread);
+                                hiddenAnswers.remove(previous);
+                                int at = updated.indexOf(previous);
+                                if (at >= 0) {
+                                    updated.set(at, turn);
+                                } else {
+                                    updated.add(Math.min(Math.max(previousIndex, 0), updated.size()), turn);
+                                }
+                                thread = List.copyOf(updated);
+                            } else {
+                                List<AskTurn> relevantTurns = response.reportsMissingEvidence()
+                                        ? withoutAnswerTo(thread, question) : thread;
+                                thread = AskUiState.append(relevantTurns, turn);
+                            }
                             if (historySuspended || response.isContextChanged()) {
                                 cancelHistoryRequest();
                                 hideAnswers();
@@ -457,6 +492,7 @@ public final class AskViewModel extends ViewModel {
                     public void onError(@NonNull AskErrorMapping mapping) {
                         publish(token, conversationId, () -> {
                             activeRequest = null;
+                            clearPendingRegeneration();
                             AskTurn turn;
                             if (historyUnavailable(mapping) || mapping.getError() == AskError.CONSENT_REQUIRED) {
                                 discardAnswers();
@@ -602,6 +638,7 @@ public final class AskViewModel extends ViewModel {
         pendingConsentQuestion = null;
         consentSavePending = false;
         activeConsentOrigin = null;
+        clearPendingRegeneration();
         thread = List.of();
         hiddenAnswers.clear();
         draft = "";
@@ -737,5 +774,10 @@ public final class AskViewModel extends ViewModel {
             activeRequest.cancel();
             activeRequest = null;
         }
+    }
+
+    private void clearPendingRegeneration() {
+        regeneratingTurn = null;
+        regeneratingIndex = -1;
     }
 }

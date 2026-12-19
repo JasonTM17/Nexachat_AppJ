@@ -49,13 +49,15 @@ public final class SummaryModule {
                 .create(SummaryApi.class);
         return new SummaryApi() {
             @Override
-            public Call<SummaryResponse> summarize(String conversationId, SummaryRequest request) {
-                return automatic.summarize(conversationId, request);
+            public Call<SummaryResponse> summarize(String conversationId, SummaryRequest request,
+                    com.nexachat.core.network.SessionBoundRequest session) {
+                return automatic.summarize(conversationId, request, session);
             }
 
             @Override
-            public Call<SummaryResponse> summarizeLocally(String conversationId, SummaryRequest request) {
-                return local.summarizeLocally(conversationId, request);
+            public Call<SummaryResponse> summarizeLocally(String conversationId, SummaryRequest request,
+                    com.nexachat.core.network.SessionBoundRequest session) {
+                return local.summarizeLocally(conversationId, request, session);
             }
         };
     }
@@ -68,6 +70,12 @@ public final class SummaryModule {
 
     @Provides
     @Singleton
+    public static SummaryRepository provideSummaryRepository(
+            SummaryApi api, SessionEvents sessionEvents, TokenRefresher tokenRefresher) {
+        return new SummaryRepository(api, sessionEvents, tokenRefresher);
+    }
+
+    /** Retains the pre-session-binding factory for focused JVM tests without a refresher. */
     public static SummaryRepository provideSummaryRepository(SummaryApi api, SessionEvents sessionEvents) {
         return new SummaryRepository(api, sessionEvents);
     }

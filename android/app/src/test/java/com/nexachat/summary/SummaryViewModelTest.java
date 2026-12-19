@@ -1124,6 +1124,47 @@ public final class SummaryViewModelTest {
         }
     }
 
+    @Test
+    public void pendingAiModeStartsOnceTheInFlightConsentRefreshConfirms() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryRepository repository = new SummaryRepository(api);
+            SummaryViewModel viewModel = new SummaryViewModel(conversationHandle(), repository);
+
+            AiConsentApi consentApi = mock(AiConsentApi.class);
+            java.util.concurrent.CountDownLatch releaseGet = new java.util.concurrent.CountDownLatch(1);
+            retrofit2.Call<AiSummaryConsentResponse> getCall = mock(retrofit2.Call.class);
+            when(getCall.execute()).thenAnswer(inv -> {
+                releaseGet.await(3, java.util.concurrent.TimeUnit.SECONDS);
+                return retrofit2.Response.success(new AiSummaryConsentResponse(true));
+            });
+            when(consentApi.getSettings(any())).thenReturn(getCall);
+            AiConsentRepository consentRepository = new AiConsentRepository(
+                    consentApi, Runnable::run, repository, new com.nexachat.core.network.SessionEvents());
+            AiConsentRepository.SessionScope origin = consentRepository.currentSession();
+
+            consentRepository.refresh(origin);
+            // Tap AI while the consent GET is still in flight.
+            viewModel.setAwaitingAiConsent(true);
+            assertFalse(consentRepository.isConsentConfirmed(origin));
+            assertFalse(viewModel.consumePendingAiConsent(consentRepository, origin));
+            assertTrue(viewModel.isAwaitingAiConsent());
+
+            releaseGet.countDown();
+            long deadline = System.currentTimeMillis() + 3000;
+            while (!consentRepository.isConsentConfirmed(origin)
+                    && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10);
+            }
+            assertTrue(consentRepository.isConsentConfirmed(origin));
+
+            assertTrue(viewModel.consumePendingAiConsent(consentRepository, origin));
+            assertFalse(viewModel.isAwaitingAiConsent());
+            assertFalse("the deferred selection must be consumed once",
+                    viewModel.consumePendingAiConsent(consentRepository, origin));
+        }
+    }
+
     private static final class ControlledRepository {
         private final SummaryRepository repository = mock(SummaryRepository.class);
         private final List<SummaryRepository.Callback> callbacks = new ArrayList<>();

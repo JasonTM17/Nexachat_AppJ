@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNull;
 
 import com.squareup.moshi.Moshi;
+import com.nexachat.core.network.SessionBoundRequest;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.di.SummaryModule;
 import java.io.IOException;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -527,6 +529,113 @@ public final class SummaryRepositoryTest {
         assertEquals(2, api.calls.size());
     }
 
+    @Test
+    public void summaryRoutesCarryTheSessionBoundRequestTag() {
+        SummaryApi api = new Retrofit.Builder()
+                .baseUrl("https://example.test/")
+                .addConverterFactory(MoshiConverterFactory.create())
+                .build()
+                .create(SummaryApi.class);
+        Request summarize = api.summarize("conversation-1",
+                new SummaryRequest(SummaryScope.UNREAD, null, SummaryLanguage.AUTO, false),
+                new SessionBoundRequest(55L)).request();
+        Request local = api.summarizeLocally("conversation-1",
+                new SummaryRequest(SummaryScope.UNREAD, null, SummaryLanguage.AUTO, false),
+                new SessionBoundRequest(56L)).request();
+
+        assertEquals("POST", summarize.method());
+        assertEquals("/api/v1/conversations/conversation-1/summary", summarize.url().encodedPath());
+        assertEquals(55L, summarize.tag(SessionBoundRequest.class).epoch());
+        assertEquals("POST", local.method());
+        assertEquals("/api/v1/conversations/conversation-1/summary/local", local.url().encodedPath());
+        assertEquals(56L, local.tag(SessionBoundRequest.class).epoch());
+    }
+
+    @Test
+    public void sessionEpochSwitchCancelsQueuedSummaryAndBindsReplacementToNewEpoch() {
+        ControlledApi api = new ControlledApi();
+        SessionEvents sessions = new SessionEvents();
+        AtomicLong loginEpoch = new AtomicLong(7L);
+        AtomicBoolean admitted = new AtomicBoolean(true);
+        SummaryRepository repository = new SummaryRepository(api, sessions,
+                System::currentTimeMillis, () -> 5_000L,
+                loginEpoch::get, epoch -> admitted.get() && loginEpoch.get() == epoch);
+        sessions.emitSessionAvailable();
+        ResultCapture accountA = new ResultCapture();
+        repository.request("conversation-1", unread(), accountA);
+
+        assertEquals(1, api.sessions.size());
+        assertEquals(7L, api.sessions.get(0).epoch());
+        assertEquals(1, api.calls.size());
+        assertTrue(api.calls.get(0).isEnqueued());
+
+        loginEpoch.set(8L);
+        sessions.emitSessionClosing();
+        sessions.emitLoggedOut();
+        sessions.emitSessionAvailable();
+        assertTrue(api.calls.get(0).isCanceled());
+        api.calls.get(0).succeed(summary("account-a"));
+        assertNull(accountA.response.get());
+        assertFalse(repository.findCachedById("conversation-1", unread(), "account-a").isPresent());
+
+        ResultCapture accountB = new ResultCapture();
+        repository.request("conversation-1", unread(), accountB);
+        assertEquals(2, api.sessions.size());
+        assertEquals(8L, api.sessions.get(1).epoch());
+        assertEquals(2, api.calls.size());
+        api.calls.get(1).succeed(summary("account-b"));
+        assertEquals("account-b", accountB.response.get().getSummaryId());
+    }
+
+    @Test
+    public void staleLoginEpochCapturedBeforeApiCallIsNotEnqueued() {
+        ControlledCall call = new ControlledCall(false);
+        AtomicLong loginEpoch = new AtomicLong(7L);
+        SummaryApi api = new SummaryApi() {
+            @Override
+            public Call<SummaryResponse> summarize(String id, SummaryRequest request, SessionBoundRequest session) {
+                assertEquals(7L, session.epoch());
+                // The account changes while the request is being built for the previous epoch.
+                loginEpoch.set(8L);
+                return call;
+            }
+
+            @Override
+            public Call<SummaryResponse> summarizeLocally(
+                    String id, SummaryRequest request, SessionBoundRequest session) {
+                throw new AssertionError("local route not expected");
+            }
+        };
+        SessionEvents sessions = new SessionEvents();
+        SummaryRepository repository = new SummaryRepository(api, sessions,
+                System::currentTimeMillis, () -> 5_000L,
+                loginEpoch::get, epoch -> loginEpoch.get() == epoch);
+        ResultCapture result = new ResultCapture();
+
+        repository.request("conversation-1", unread(), result);
+
+        assertEquals(SummaryError.UNKNOWN, result.error.get());
+        assertNull(result.response.get());
+        assertFalse(call.isEnqueued());
+        assertTrue(call.isCanceled());
+    }
+
+    @Test
+    public void unadmittedSessionEpochFailsBeforeCreatingAnApiCall() {
+        ControlledApi api = new ControlledApi();
+        SessionEvents sessions = new SessionEvents();
+        SummaryRepository repository = new SummaryRepository(api, sessions,
+                System::currentTimeMillis, () -> 5_000L, () -> 9L, epoch -> false);
+        ResultCapture result = new ResultCapture();
+
+        repository.request("conversation-1", unread(), result);
+
+        assertEquals(SummaryError.UNKNOWN, result.error.get());
+        assertNull(result.response.get());
+        assertTrue(api.sessions.isEmpty());
+        assertTrue(api.calls.isEmpty());
+    }
+
     private static SummaryRequest refreshUnread() {
         return new SummaryRequest(SummaryScope.UNREAD, null, SummaryLanguage.AUTO, true);
     }
@@ -541,17 +650,22 @@ public final class SummaryRepositoryTest {
         final List<ControlledCall> calls = new ArrayList<>();
         final List<SummaryRequest> requests = new ArrayList<>();
         final List<Boolean> localCalls = new ArrayList<>();
+        final List<SessionBoundRequest> sessions = new ArrayList<>();
         private boolean enqueueFailure;
 
         @Override
-        public Call<SummaryResponse> summarize(String id, SummaryRequest request) {
+        public Call<SummaryResponse> summarize(
+                String id, SummaryRequest request, SessionBoundRequest session) {
             requests.add(request);
+            sessions.add(session);
             return recordCall(false);
         }
 
         @Override
-        public Call<SummaryResponse> summarizeLocally(String id, SummaryRequest request) {
+        public Call<SummaryResponse> summarizeLocally(
+                String id, SummaryRequest request, SessionBoundRequest session) {
             requests.add(request);
+            sessions.add(session);
             return recordCall(true);
         }
 
@@ -567,6 +681,7 @@ public final class SummaryRepositoryTest {
         private final boolean enqueueFailure;
         private retrofit2.Callback<SummaryResponse> callback;
         private boolean canceled;
+        private boolean enqueued;
 
         private ControlledCall(boolean enqueueFailure) {
             this.enqueueFailure = enqueueFailure;
@@ -578,7 +693,10 @@ public final class SummaryRepositoryTest {
                 throw new IllegalStateException("synthetic enqueue failure");
             }
             callback = value;
+            enqueued = true;
         }
+
+        boolean isEnqueued() { return enqueued; }
 
         void succeed(SummaryResponse response) { callback.onResponse(this, Response.success(response)); }
         void fail(Throwable failure) { callback.onFailure(this, failure); }

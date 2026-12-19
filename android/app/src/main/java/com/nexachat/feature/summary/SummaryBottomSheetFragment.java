@@ -152,6 +152,10 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             if (!consentRepository.isCurrent(consentSession)) {
                 viewModel.clearConsentUiState();
                 updateConsentCard(false);
+            } else if (viewModel.consumePendingAiConsent(consentRepository, consentSession)) {
+                // The consent read finished after the user tapped AI; start that pending mode.
+                applyMode(Mode.AI);
+                return;
             } else if (consentRepository.visibleConsent(consentSession)) {
                 updateConsentCard(false);
             }
@@ -320,13 +324,37 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         if (binding == null) {
             return;
         }
-        if (viewModel.isAwaitingAiConsent() || viewModel.mode() == Mode.AI) {
-            binding.summaryModeChips.check(R.id.summaryModeAi);
-        } else if (viewModel.mode() == Mode.LOCAL) {
-            binding.summaryModeChips.check(R.id.summaryModeLocal);
+        Integer selected = modeChipFor(viewModel.mode(), viewModel.isAwaitingAiConsent(),
+                viewModel.state().getValue());
+        if (selected != null) {
+            binding.summaryModeChips.check(selected);
         } else {
             binding.summaryModeChips.clearCheck();
         }
+    }
+
+    /**
+     * Explicit modes and pending AI keep their chip; an automatic result highlights the
+     * engine named in its header so the selected chip stays visible after rendering.
+     */
+    @Nullable
+    static Integer modeChipFor(@NonNull Mode mode, boolean awaitingAiConsent,
+            @Nullable SummaryUiState state) {
+        if (awaitingAiConsent || mode == Mode.AI) {
+            return R.id.summaryModeAi;
+        }
+        if (mode == Mode.LOCAL) {
+            return R.id.summaryModeLocal;
+        }
+        if (state != null && state.getStatus() == SummaryUiState.Status.READY
+                && state.getSummary() != null) {
+            String generatedBy = state.getSummary().getGeneratedBy();
+            if (SummaryUiRules.shouldShowEngineBadge(generatedBy)) {
+                return SummaryUiRules.isLlmGenerated(generatedBy)
+                        ? R.id.summaryModeAi : R.id.summaryModeLocal;
+            }
+        }
+        return null;
     }
 
     private void updateConsentCard(boolean visible) {

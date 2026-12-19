@@ -1117,6 +1117,92 @@ public final class AskViewModelTest {
     }
 
     @Test
+    public void cancelDuringRegenerateRestoresPreviousAnswerAndReceipt() {
+        FakeAskApi api = new FakeAskApi();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskViewModel viewModel = createViewModel(api, sessions);
+
+        viewModel.submitSuggestion("Where is the team sync?");
+        AskResponse original = provedAnswer("Room A.", "receipt-room-a");
+        api.lastCall().succeed(original);
+        AskTurn initial = viewModel.state().getValue().getTurns().get(0);
+
+        viewModel.regenerateTurn(initial);
+        assertEquals(AskUiState.Status.LOADING, viewModel.state().getValue().getStatus());
+        FakeAskApi.FakeCall pending = api.lastCall();
+        viewModel.cancel();
+
+        assertTrue(pending.isCanceled());
+        AskUiState restored = viewModel.state().getValue();
+        assertEquals(AskUiState.Status.ANSWER, restored.getStatus());
+        assertEquals(1, restored.getTurns().size());
+        assertSame(initial, restored.getTurns().get(0));
+        assertEquals("receipt-room-a", restored.getTurns().get(0).getResponse().getHistoryReceipt());
+
+        pending.succeed(provedAnswer("Late regeneration.", "receipt-late"));
+        assertEquals(1, viewModel.state().getValue().getTurns().size());
+        assertEquals("Room A.", viewModel.state().getValue().getTurns().get(0).getResponse().getAnswer());
+
+        viewModel.updateDraft("Who owns it?");
+        viewModel.submit();
+        List<AskVerifiedPriorTurn> prior = api.request.getVerifiedPriorTurns();
+        assertEquals(1, prior.size());
+        assertEquals("receipt-room-a", prior.get(0).getReceipt());
+    }
+
+    @Test
+    public void regenerateFailureRestoresPreviousAnswerBeforeErrorTurn() {
+        FakeAskApi api = new FakeAskApi();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskViewModel viewModel = createViewModel(api, sessions);
+
+        viewModel.submitSuggestion("Where is the team sync?");
+        api.lastCall().succeed(provedAnswer("Room A.", "receipt-room-a"));
+        AskTurn initial = viewModel.state().getValue().getTurns().get(0);
+
+        viewModel.regenerateTurn(initial);
+        api.lastCall().fail(new java.io.IOException("offline"));
+
+        List<AskTurn> turns = viewModel.state().getValue().getTurns();
+        assertEquals(2, turns.size());
+        assertEquals(AskTurn.Status.ANSWER, turns.get(0).getStatus());
+        assertEquals("Room A.", turns.get(0).getResponse().getAnswer());
+        assertEquals("receipt-room-a", turns.get(0).getResponse().getHistoryReceipt());
+        assertEquals(AskTurn.Status.ERROR, turns.get(1).getStatus());
+        assertEquals(AskError.NETWORK, turns.get(1).getError());
+        assertEquals("Where is the team sync?", turns.get(1).getQuestion());
+    }
+
+    @Test
+    public void regeneratingOlderTurnReplacesItInPlaceAndKeepsOrder() {
+        FakeAskApi api = new FakeAskApi();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskViewModel viewModel = createViewModel(api, sessions);
+
+        viewModel.submitSuggestion("First question?");
+        api.lastCall().succeed(provedAnswer("First answer.", "receipt-first"));
+        viewModel.submitSuggestion("Second question?");
+        api.lastCall().succeed(provedAnswer("Second answer.", "receipt-second"));
+        AskTurn first = viewModel.state().getValue().getTurns().get(0);
+
+        viewModel.regenerateTurn(first);
+        assertEquals(AskUiState.Status.LOADING, viewModel.state().getValue().getStatus());
+        api.lastCall().succeed(provedAnswer("First updated.", "receipt-first-updated"));
+
+        List<AskTurn> turns = viewModel.state().getValue().getTurns();
+        assertEquals(2, turns.size());
+        assertEquals("First question?", turns.get(0).getQuestion());
+        assertEquals("First updated.", turns.get(0).getResponse().getAnswer());
+        assertEquals("receipt-first-updated", turns.get(0).getResponse().getHistoryReceipt());
+        assertEquals("Second question?", turns.get(1).getQuestion());
+        assertEquals("Second answer.", turns.get(1).getResponse().getAnswer());
+        assertEquals("receipt-second", turns.get(1).getResponse().getHistoryReceipt());
+    }
+
+    @Test
     public void toggleFeedbackTogglesHelpfulAndNotHelpfulStates() {
         FakeAskApi api = new FakeAskApi();
         SessionEvents sessions = new SessionEvents();
