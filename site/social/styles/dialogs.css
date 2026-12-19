@@ -388,6 +388,17 @@ html:has(#account-dialog[open]) {
 .author-profile-hero {
   display: grid;
   gap: 14px;
+  min-width: 0;
+}
+
+.author-profile-hero > * {
+  min-width: 0;
+}
+
+.author-profile-cover-wrap {
+  position: relative;
+  min-width: 0;
+  border-radius: 14px;
 }
 
 .author-profile-cover {
@@ -398,6 +409,10 @@ html:has(#account-dialog[open]) {
     radial-gradient(at 14% 22%, rgb(251 174 230 / 0.48) 0, transparent 54%),
     radial-gradient(at 86% 18%, rgb(179 116 164 / 0.58) 0, transparent 52%),
     radial-gradient(at 52% 92%, color-mix(in srgb, var(--surface) 45%, transparent) 0, transparent 58%);
+}
+
+.author-profile-cover-wrap .author-profile-cover {
+  border-radius: 14px;
 }
 
 .author-profile-head {
@@ -411,22 +426,144 @@ html:has(#account-dialog[open]) {
 .author-profile-meta p { margin: 0; font-size: 14px; }
 
 .author-profile-hero .author-profile-head {
+  position: relative;
+  z-index: 2;
   align-items: flex-start;
   gap: 14px;
   margin-top: -42px;
   padding-inline: 10px;
+  /* Only the avatar and the text block sit above the cover; the empty overlap
+     zone lets cover clicks reach the photo trigger underneath. */
+  pointer-events: none;
+}
+
+.author-profile-hero .author-profile-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  border-radius: 999px;
+  pointer-events: auto;
 }
 
 .author-profile-hero .author-profile-avatar {
+  display: inline-flex;
   flex-shrink: 0;
   border-radius: 999px;
   padding: 4px;
   background: var(--surface);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent), 0 6px 18px rgb(0 0 0 / 0.18);
 }
 
 .author-profile-hero .author-profile-meta {
   padding-top: 34px;
+  pointer-events: none;
+}
+
+.author-profile-hero .author-profile-meta > * {
+  pointer-events: auto;
+}
+
+/* Cover and avatar photo triggers: real buttons overlaid on non-empty images. */
+.author-photo-trigger {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.author-photo-trigger[hidden] { display: none !important; }
+.author-cover-trigger { border-radius: 14px; overflow: hidden; }
+.author-avatar-trigger { border-radius: 999px; }
+
+.author-cover-trigger::before,
+.author-avatar-trigger::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgb(10 8 14 / 0.4);
+  opacity: 0;
+  transition: opacity 140ms ease;
+  pointer-events: none;
+}
+
+.author-cover-trigger::before {
+  background: linear-gradient(180deg, rgb(10 8 14 / 0.08), rgb(10 8 14 / 0.46));
+}
+
+.author-photo-cue {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 38px;
+  block-size: 38px;
+  border-radius: 999px;
+  background: rgb(16 12 20 / 0.66);
+  border: 1px solid rgb(255 255 255 / 0.26);
+  color: #fff;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.28);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 140ms ease, transform 140ms ease, background-color 140ms ease;
+}
+
+.author-photo-cue svg {
+  display: block;
+  inline-size: 19px;
+  block-size: 19px;
+}
+
+.author-photo-trigger:hover::before,
+.author-photo-trigger:focus-visible::before { opacity: 1; }
+
+.author-photo-trigger:hover .author-photo-cue,
+.author-photo-trigger:focus-visible .author-photo-cue {
+  opacity: 1;
+  transform: scale(1);
+  background: rgb(16 12 20 / 0.82);
+}
+
+.author-photo-trigger:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.author-cover-trigger:focus-visible { outline-offset: -3px; }
+
+/* Touch devices cannot hover: keep a compact, discoverable zoom badge. */
+@media (hover: none) {
+  .author-photo-cue { opacity: 1; transform: none; }
+  .author-cover-trigger { place-items: end; padding: 10px; }
+  .author-cover-trigger .author-photo-cue {
+    inline-size: 32px;
+    block-size: 32px;
+  }
+  .author-avatar-trigger .author-photo-cue {
+    position: absolute;
+    inset-block-end: -2px;
+    inset-inline-end: -2px;
+    inline-size: 28px;
+    block-size: 28px;
+    border: 2px solid var(--surface);
+  }
+  .author-avatar-trigger .author-photo-cue svg {
+    inline-size: 15px;
+    block-size: 15px;
+  }
 }
 
 .author-profile-name-row {
@@ -523,10 +660,15 @@ html:has(#account-dialog[open]) {
 .author-profile-actions .button {
   margin-top: 0;
   flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
   min-height: 40px;
   padding: 8px 13px;
   border-radius: 999px;
-  white-space: nowrap;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .author-action-btn {
@@ -534,6 +676,11 @@ html:has(#account-dialog[open]) {
   align-items: center;
   justify-content: center;
   gap: 6px;
+}
+
+.author-action-btn .author-action-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .author-action-icon {
@@ -1106,3 +1253,274 @@ html:has(#account-dialog[open]) {
   background: linear-gradient(115deg, var(--surface-nested), var(--primary-tonal));
 }
 #author-dialog-status .action-pill { margin-inline-start: 8px; }
+
+/* Fullscreen profile photo viewer (cover + avatar gallery). */
+html.profile-photo-viewer-locked,
+html.profile-photo-viewer-locked body {
+  overflow: hidden;
+}
+
+/* social.css reserves a stable scrollbar gutter; release it so the fixed
+   top-layer viewer covers the full viewport edge to edge. */
+html.profile-photo-viewer-locked {
+  scrollbar-gutter: auto;
+}
+
+.profile-photo-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: rgb(8 6 12 / 0.9);
+  color: #f7f3fa;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  opacity: 0;
+  transition: opacity 180ms ease, overlay 180ms ease allow-discrete, display 180ms ease allow-discrete;
+}
+
+.profile-photo-viewer[open] { opacity: 1; }
+
+@starting-style {
+  .profile-photo-viewer[open] { opacity: 0; }
+}
+
+.profile-photo-viewer::backdrop {
+  background: rgb(8 6 12 / 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.profile-photo-viewer [hidden] { display: none !important; }
+
+.profile-photo-viewer-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.profile-photo-viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) 10px calc(14px + env(safe-area-inset-left, 0px));
+  border-bottom: 1px solid rgb(255 255 255 / 0.1);
+  background: rgb(10 8 14 / 0.55);
+}
+
+.profile-photo-viewer-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-photo-viewer-caption {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.profile-photo-viewer-counter {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.profile-photo-viewer-btn {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  inline-size: 44px;
+  block-size: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.profile-photo-viewer-btn svg {
+  display: block;
+  inline-size: 20px;
+  block-size: 20px;
+}
+
+.profile-photo-viewer-btn:hover {
+  background: rgb(255 255 255 / 0.2);
+  border-color: rgb(255 255 255 / 0.3);
+}
+
+.profile-photo-viewer-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.profile-photo-viewer-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 12px calc(12px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+  overflow: hidden;
+}
+
+.profile-photo-viewer-frame {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.profile-photo-viewer-img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(96vw, 100%);
+  max-height: min(90dvh, 100%);
+  object-fit: contain;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: 0 22px 60px rgb(0 0 0 / 0.55);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.profile-photo-viewer-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  background: rgb(12 9 16 / 0.62);
+  border-color: rgb(255 255 255 / 0.2);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.profile-photo-viewer-nav svg {
+  inline-size: 22px;
+  block-size: 22px;
+}
+
+.profile-photo-viewer-nav:hover { background: rgb(12 9 16 / 0.82); }
+.profile-photo-viewer-prev { inset-inline-start: max(8px, calc(env(safe-area-inset-left, 0px) + 8px)); }
+.profile-photo-viewer-next { inset-inline-end: max(8px, calc(env(safe-area-inset-right, 0px) + 8px)); }
+
+.profile-photo-viewer-loading {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 28px 32px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.06);
+  color: rgb(255 255 255 / 0.86);
+  font-size: 0.9rem;
+}
+
+.profile-photo-viewer-spinner {
+  inline-size: 34px;
+  block-size: 34px;
+  border: 3px solid rgb(255 255 255 / 0.22);
+  border-top-color: #fff;
+  border-radius: 999px;
+  animation: profile-photo-viewer-spin 800ms linear infinite;
+}
+
+@keyframes profile-photo-viewer-spin {
+  to { transform: rotate(360deg); }
+}
+
+.profile-photo-viewer-fallback {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: min(320px, 86vw);
+  padding: 28px 28px 24px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 0.07);
+  text-align: center;
+}
+
+.profile-photo-viewer-fallback-avatar.avatar-initial {
+  width: 72px;
+  height: 72px;
+  flex-basis: 72px;
+  margin-bottom: 8px;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  font-size: 26px;
+}
+
+.profile-photo-viewer-fallback-name {
+  margin: 0;
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.profile-photo-viewer-fallback-text {
+  margin: 0;
+  color: rgb(255 255 255 / 0.76);
+  font-size: 0.9rem;
+}
+
+@keyframes profile-photo-viewer-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .profile-photo-viewer[open] .profile-photo-viewer-frame,
+  .profile-photo-viewer[open] .profile-photo-viewer-bar {
+    animation: profile-photo-viewer-fade 200ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-photo-viewer { transition: none; }
+  .profile-photo-viewer-spinner { animation: none; }
+  .author-photo-cue,
+  .author-cover-trigger::before,
+  .author-avatar-trigger::before,
+  .profile-photo-viewer-btn { transition: none; }
+}
+
+@media (max-width: 30rem) {
+  .profile-photo-viewer-bar { padding-inline: calc(12px + env(safe-area-inset-left, 0px)) calc(12px + env(safe-area-inset-right, 0px)); }
+  .profile-photo-viewer-caption { font-size: 0.9rem; }
+  .profile-photo-viewer-stage { padding: 8px 6px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .profile-photo-viewer-img { max-width: min(96vw, 100%); max-height: min(86dvh, 100%); border-radius: 8px; }
+}

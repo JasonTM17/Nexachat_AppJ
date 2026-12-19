@@ -2,6 +2,7 @@ import { SocialSessionError } from '../social-client.js';
 import { shortVideo } from '../social-short-videos.js';
 import { displayName } from './media.js';
 import { renderProfileContent } from './profile-content.js';
+import { createProfilePhotoViewer } from './profile-photo-viewer.js';
 
 // Dialog generations, pending requests and follow state belong to this viewer.
 export function createAuthorDialog({
@@ -33,6 +34,10 @@ export function createAuthorDialog({
   let authorConnectionsListGen = 0;
   const authorConnectionsInFlight = new Set();
   let authorConnectionsLoading = false;
+  const photoViewer = createProfilePhotoViewer({
+    document,
+    language: () => (document?.documentElement?.lang === 'en' ? 'en' : 'vi'),
+  });
 
   function setAuthorActionButtonLabel(button, labelText) {
     if (!button) return;
@@ -173,6 +178,7 @@ export function createAuthorDialog({
       els.authorTabShorts.tabIndex = active ? 0 : -1;
     }
     setAuthorDialogView(authorDialogViewMode);
+    photoViewer.sync();
   }
 
   function containsNode(container, node) {
@@ -527,6 +533,8 @@ export function createAuthorDialog({
     authorConnectionsLoading = false;
     setAuthorDialogView('main');
     setStatus(els.authorDialogStatus, '');
+    photoViewer.close({ restoreFocus: false });
+    photoViewer.sync();
   }
 
   async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}) {
@@ -562,6 +570,7 @@ export function createAuthorDialog({
       els.authorDialog.setAttribute('open', '');
     }
     els.authorDialogClose.focus();
+    photoViewer.sync();
 
     try {
       const request = client.request(`/authors/${encodeURIComponent(authorId)}`, { signal: authorRequestSignal() });
@@ -613,6 +622,7 @@ export function createAuthorDialog({
   }
 
   function resetAuthorDialogSessionState() {
+    photoViewer.close({ restoreFocus: false });
     authorRequest?.abort();
     authorRequest = null;
     els.authorDialog?.removeAttribute('aria-busy');
@@ -648,6 +658,7 @@ export function createAuthorDialog({
       authorDialogReturnFocus.focus();
     }
     authorDialogReturnFocus = null;
+    photoViewer.sync();
   }
 
   async function followState(authorId) {
@@ -759,6 +770,7 @@ export function createAuthorDialog({
         authorDialogReturnFocus.focus();
       }
       authorDialogReturnFocus = null;
+      photoViewer.sync();
     });
     els.authorDialog.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && typeof els.authorDialog.showModal !== 'function') {
@@ -778,6 +790,7 @@ export function createAuthorDialog({
       renderAuthorContent();
       if (authorDialogViewMode !== 'main') renderAuthorConnections();
     }
+    photoViewer.translate();
   }
 
   function hideShorts() {
@@ -789,6 +802,8 @@ export function createAuthorDialog({
   function clear() {
     authorFollowCache.clear();
     closeAuthorDialog();
+    photoViewer.close({ restoreFocus: false });
+    photoViewer.sync();
   }
 
   return {
