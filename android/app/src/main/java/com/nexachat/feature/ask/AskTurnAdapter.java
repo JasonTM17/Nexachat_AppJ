@@ -5,20 +5,34 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
 import android.text.TextUtils;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
 import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
+import com.nexachat.databinding.ItemAskAnswerParagraphBinding;
+import com.nexachat.databinding.ItemAskBulletRowBinding;
+import com.nexachat.databinding.ItemAskChipBinding;
 import com.nexachat.databinding.ItemAskTurnBinding;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +52,9 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
         default void onRegenerateClick(@NonNull AskTurn turn) {}
 
         default void onFeedbackClick(@NonNull AskTurn turn, @NonNull AskTurn.Feedback feedback) {}
+
+        /** Fills the editable composer with a follow-up or clarification chip; never sends. */
+        default void onSuggestionClick(@NonNull String suggestion) {}
     }
 
     /** Wraps a turn with its last-position flag so DiffUtil rebinds on position changes. */
@@ -135,6 +152,16 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
         context.startActivity(Intent.createChooser(send, context.getString(R.string.ask_share_answer)));
     }
 
+    private static int answerBadgeRes(@NonNull AskResponse response) {
+        return switch (AskAnswerFormatter.provenanceKind(response)) {
+            case EXTRACTIVE -> R.string.ask_from_message;
+            case CACHE_AI -> R.string.ask_mode_cache_from_ai;
+            case CACHE_EXTRACTIVE -> R.string.ask_mode_cache_from_messages;
+            case CACHE -> R.string.ask_mode_cache;
+            case AI -> R.string.ask_mode_ai;
+        };
+    }
+
     final class TurnHolder extends RecyclerView.ViewHolder {
         private final ItemAskTurnBinding binding;
 
@@ -153,21 +180,18 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
             if (answerVisible) {
                 AskResponse response = turn.getResponse();
                 String answer = response.getAnswer();
-                binding.askAnswer.setText(answer);
-                boolean extractive = "EXTRACTIVE".equals(response.getMode());
-                boolean cached = "CACHE".equals(response.getMode())
-                        || (response.getProvenance() != null
-                                && response.getProvenance().getCacheType() != null);
-                binding.askModeBadge.setVisibility(extractive || cached ? View.VISIBLE : View.GONE);
-                if (extractive) {
-                    binding.askModeBadge.setText(R.string.ask_from_message);
-                } else if (cached) {
-                    binding.askModeBadge.setText(R.string.ask_mode_cache);
-                }
+                bindAnswerContent(context, turn, response, answer);
+                binding.askModeBadge.setVisibility(View.VISIBLE);
+                binding.askModeBadge.setText(answerBadgeRes(response));
+                ViewCompat.setAccessibilityPaneTitle(binding.askTurnAnswerCard,
+                        context.getString(R.string.ask_answer_card_label));
+                bindAnswerSummary(context, response);
                 CharSequence notice = answerNotice(context, response, turn.isCitationStale());
                 binding.askTurnNotice.setVisibility(notice == null ? View.GONE : View.VISIBLE);
                 if (notice != null) {
                     binding.askTurnNotice.setText(notice);
+                } else {
+                    binding.askTurnNotice.setText(null);
                 }
                 boolean hasCitations = !response.getCitations().isEmpty();
                 binding.askCitationsLabel.setVisibility(hasCitations ? View.VISIBLE : View.GONE);
@@ -180,6 +204,8 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
                     binding.askTurnCitations.setNestedScrollingEnabled(false);
                     binding.askTurnCitations.setAdapter(adapter);
                     adapter.submitList(response.getCitations());
+                } else {
+                    binding.askTurnCitations.setAdapter(null);
                 }
                 if (answer != null) {
                     binding.askCopyButton.setVisibility(View.VISIBLE);
@@ -195,18 +221,226 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
                     hideAnswerActions();
                 }
                 binding.askTurnStatus.setVisibility(View.GONE);
+                binding.askTurnStatus.setText(null);
+                bindAnswerFollowUps(context, response);
             } else {
                 binding.askModeBadge.setVisibility(View.GONE);
                 binding.askTurnNotice.setVisibility(View.GONE);
+                binding.askTurnNotice.setText(null);
                 binding.askCitationsLabel.setVisibility(View.GONE);
                 binding.askTurnCitations.setVisibility(View.GONE);
+                binding.askTurnCitations.setAdapter(null);
+                clearAnswerContent();
                 hideAnswerActions();
                 CharSequence status = statusTextProvider.statusText(turn, row.isLast());
                 binding.askTurnStatus.setVisibility(status == null ? View.GONE : View.VISIBLE);
                 if (status != null) {
                     binding.askTurnStatus.setText(status);
+                } else {
+                    binding.askTurnStatus.setText(null);
+                }
+                bindAbstainSupport(context, turn, turn.getStatus() == AskTurn.Status.NOT_FOUND);
+            }
+        }
+
+        private void bindAnswerContent(@NonNull Context context, @NonNull AskTurn turn,
+                                       @NonNull AskResponse response, @Nullable String answer) {
+            String safeAnswer = answer == null ? "" : answer;
+            int citationCount = response.getCitations().size();
+            if (AskAnswerFormatter.isPlainSingleParagraph(safeAnswer, citationCount)) {
+                showPlainAnswer(safeAnswer);
+                return;
+            }
+            List<AskAnswerFormatter.Block> blocks =
+                    AskAnswerFormatter.parse(safeAnswer, citationCount);
+            if (blocks.isEmpty()) {
+                showPlainAnswer(safeAnswer);
+                return;
+            }
+            binding.askAnswer.setVisibility(View.GONE);
+            binding.askAnswer.setMovementMethod(null);
+            binding.askAnswer.setTextIsSelectable(false);
+            binding.askAnswerBlocks.setVisibility(View.VISIBLE);
+            binding.askAnswerBlocks.removeAllViews();
+            LayoutInflater inflater = LayoutInflater.from(context);
+            for (AskAnswerFormatter.Block block : blocks) {
+                if (block.kind() == AskAnswerFormatter.BlockKind.BULLET) {
+                    ItemAskBulletRowBinding rowBinding = ItemAskBulletRowBinding.inflate(
+                            inflater, binding.askAnswerBlocks, false);
+                    bindBlockText(rowBinding.askBulletText, block, turn, response);
+                    binding.askAnswerBlocks.addView(rowBinding.getRoot());
+                } else {
+                    ItemAskAnswerParagraphBinding rowBinding = ItemAskAnswerParagraphBinding.inflate(
+                            inflater, binding.askAnswerBlocks, false);
+                    bindBlockText(rowBinding.askParagraphText, block, turn, response);
+                    binding.askAnswerBlocks.addView(rowBinding.getRoot());
                 }
             }
+        }
+
+        private void showPlainAnswer(@NonNull String answer) {
+            binding.askAnswerBlocks.setVisibility(View.GONE);
+            binding.askAnswerBlocks.removeAllViews();
+            binding.askAnswer.setVisibility(View.VISIBLE);
+            binding.askAnswer.setMovementMethod(null);
+            binding.askAnswer.setText(answer);
+            binding.askAnswer.setTextIsSelectable(true);
+        }
+
+        private void clearAnswerContent() {
+            binding.askAnswer.setText("");
+            binding.askAnswer.setMovementMethod(null);
+            binding.askAnswer.setTextIsSelectable(false);
+            binding.askAnswerBlocks.removeAllViews();
+            binding.askAnswerBlocks.setVisibility(View.GONE);
+            binding.askAnswerSummary.setVisibility(View.GONE);
+            binding.askAnswerSummary.setText(null);
+        }
+
+        private void bindBlockText(@NonNull TextView view, @NonNull AskAnswerFormatter.Block block,
+                                   @NonNull AskTurn turn, @NonNull AskResponse response) {
+            view.setMovementMethod(null);
+            view.setTextIsSelectable(false);
+            if (!block.hasCitations()) {
+                view.setText(block.text());
+                view.setTextIsSelectable(true);
+                return;
+            }
+            List<AskCitation> citations = response.getCitations();
+            int primary = MaterialColors.getColor(view, androidx.appcompat.R.attr.colorPrimary);
+            int chipBackground = ColorUtils.setAlphaComponent(primary, 32);
+            SpannableStringBuilder text = new SpannableStringBuilder();
+            boolean linked = false;
+            for (AskAnswerFormatter.Segment segment : block.segments()) {
+                int start = text.length();
+                text.append(segment.text());
+                if (!segment.isCitation()) {
+                    continue;
+                }
+                int index = segment.citationIndex();
+                if (index < 0 || index >= citations.size()) {
+                    continue;
+                }
+                AskCitationJump target = AskCitationJump.from(citations.get(index));
+                if (target == null) {
+                    continue;
+                }
+                text.setSpan(new ClickableSpan() {
+                    @Override
+                    public void onClick(@NonNull View widget) {
+                        listener.onCitationClick(turn, target);
+                    }
+
+                    @Override
+                    public void updateDrawState(@NonNull TextPaint ds) {
+                        super.updateDrawState(ds);
+                        ds.setColor(primary);
+                        ds.setUnderlineText(false);
+                        ds.bgColor = chipBackground;
+                    }
+                }, start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                linked = true;
+            }
+            if (!linked) {
+                view.setText(block.text());
+                view.setTextIsSelectable(true);
+                return;
+            }
+            view.setText(text);
+            view.setHighlightColor(Color.TRANSPARENT);
+            view.setMovementMethod(LinkMovementMethod.getInstance());
+            view.setTextIsSelectable(false);
+        }
+
+        private void bindAnswerSummary(@NonNull Context context, @NonNull AskResponse response) {
+            int sources = response.getCitations().size();
+            if (sources <= 0) {
+                binding.askAnswerSummary.setVisibility(View.GONE);
+                binding.askAnswerSummary.setText(null);
+                return;
+            }
+            binding.askAnswerSummary.setVisibility(View.VISIBLE);
+            binding.askAnswerSummary.setText(context.getResources()
+                    .getQuantityString(R.plurals.ask_based_on_messages, sources, sources));
+        }
+
+        private void bindAnswerFollowUps(@NonNull Context context, @NonNull AskResponse response) {
+            List<String> suggestions = response.getSuggestedQuestions();
+            if (suggestions.isEmpty()) {
+                suggestions = List.of(
+                        context.getString(R.string.ask_followup_fallback_detail),
+                        context.getString(R.string.ask_followup_fallback_who));
+            }
+            binding.askTurnClarification.setVisibility(View.GONE);
+            binding.askTurnClarification.setText(null);
+            binding.askTurnSuggestionsLabel.setText(R.string.ask_follow_up_label);
+            LayoutInflater inflater = LayoutInflater.from(context);
+            LinearLayout container = binding.askTurnSuggestions;
+            container.removeAllViews();
+            for (String suggestion : suggestions) {
+                if (suggestion == null || suggestion.trim().isEmpty()) {
+                    continue;
+                }
+                addChip(inflater, container, suggestion, suggestion);
+            }
+            if (container.getChildCount() == 0) {
+                binding.askTurnSuggestionsLabel.setVisibility(View.GONE);
+                container.setVisibility(View.GONE);
+                return;
+            }
+            binding.askTurnSuggestionsLabel.setVisibility(View.VISIBLE);
+            container.setVisibility(View.VISIBLE);
+        }
+
+        private void bindAbstainSupport(@NonNull Context context, @NonNull AskTurn turn,
+                                        boolean abstain) {
+            if (!abstain) {
+                hideTurnSuggestions();
+                return;
+            }
+            binding.askTurnClarification.setText(AskNotFoundCopy.clarificationText(context, turn));
+            binding.askTurnClarification.setVisibility(View.VISIBLE);
+            LayoutInflater inflater = LayoutInflater.from(context);
+            LinearLayout container = binding.askTurnSuggestions;
+            container.removeAllViews();
+            addChip(inflater, container, context.getString(R.string.ask_edit_question_chip),
+                    turn.getQuestion());
+            List<String> suggestions = turn.getSuggestedQuestions();
+            if (suggestions.isEmpty()) {
+                for (int res : AskNotFoundCopy.fallbackSuggestionRes(turn.getNoAnswerReason())) {
+                    String text = context.getString(res);
+                    addChip(inflater, container, text, text);
+                }
+            } else {
+                for (String suggestion : suggestions) {
+                    if (suggestion == null || suggestion.trim().isEmpty()) {
+                        continue;
+                    }
+                    addChip(inflater, container, suggestion, suggestion);
+                }
+            }
+            binding.askTurnSuggestionsLabel.setText(R.string.ask_clarify_label);
+            binding.askTurnSuggestionsLabel.setVisibility(View.VISIBLE);
+            container.setVisibility(View.VISIBLE);
+        }
+
+        private void addChip(@NonNull LayoutInflater inflater, @NonNull LinearLayout container,
+                             @NonNull String label, @NonNull String fillText) {
+            ItemAskChipBinding row = ItemAskChipBinding.inflate(inflater, container, false);
+            MaterialButton chip = row.getRoot();
+            chip.setText(label);
+            chip.setAllCaps(false);
+            chip.setOnClickListener(view -> listener.onSuggestionClick(fillText));
+            container.addView(chip);
+        }
+
+        private void hideTurnSuggestions() {
+            binding.askTurnClarification.setVisibility(View.GONE);
+            binding.askTurnClarification.setText(null);
+            binding.askTurnSuggestionsLabel.setVisibility(View.GONE);
+            binding.askTurnSuggestionsLabel.setText(null);
+            binding.askTurnSuggestions.setVisibility(View.GONE);
+            binding.askTurnSuggestions.removeAllViews();
         }
 
         private void hideAnswerActions() {

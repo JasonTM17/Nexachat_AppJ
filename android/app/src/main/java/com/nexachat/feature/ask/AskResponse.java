@@ -7,6 +7,10 @@ import java.util.List;
 
 /** Response body for the conversation ask endpoint. */
 public final class AskResponse {
+    static final int MAX_SUGGESTED_QUESTIONS = 3;
+    static final int MAX_SUGGESTED_QUESTION_CHARS = 120;
+    static final int MAX_CLARIFICATION_HINT_CHARS = 300;
+
     @Nullable private final String answer;
     @Nullable private final List<AskCitation> citations;
     @Nullable private final String mode;
@@ -21,6 +25,8 @@ public final class AskResponse {
     private final boolean retrievalAffected;
     private final boolean sensitiveContentRedacted;
     @Nullable private final AskProvenance provenance;
+    @Nullable private final List<String> suggestedQuestions;
+    @Nullable private final String clarificationHint;
 
     AskResponse() {
         this(null, Collections.emptyList(), null, null);
@@ -97,6 +103,8 @@ public final class AskResponse {
         this.retrievalAffected = retrievalAffected;
         this.sensitiveContentRedacted = sensitiveContentRedacted;
         this.provenance = provenance;
+        this.suggestedQuestions = null;
+        this.clarificationHint = null;
     }
 
     @Nullable
@@ -174,6 +182,71 @@ public final class AskResponse {
     @Nullable
     public AskProvenance getProvenance() {
         return provenance;
+    }
+
+    /**
+     * Optional follow-up suggestions from newer backends: sanitized plain text, deduplicated,
+     * capped at 3 items of at most 120 characters. Empty on older backends.
+     */
+    public List<String> getSuggestedQuestions() {
+        if (suggestedQuestions == null || suggestedQuestions.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> cleaned = new ArrayList<>(
+                Math.min(MAX_SUGGESTED_QUESTIONS, suggestedQuestions.size()));
+        for (String raw : suggestedQuestions) {
+            if (cleaned.size() >= MAX_SUGGESTED_QUESTIONS) {
+                break;
+            }
+            String text = sanitizePlainText(raw, MAX_SUGGESTED_QUESTION_CHARS);
+            if (!text.isEmpty() && !cleaned.contains(text)) {
+                cleaned.add(text);
+            }
+        }
+        return cleaned.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(cleaned);
+    }
+
+    /**
+     * Optional localized clarification guidance for abstains; null on success or older backends.
+     */
+    @Nullable
+    public String getClarificationHint() {
+        if (clarificationHint == null) {
+            return null;
+        }
+        String cleaned = sanitizePlainText(clarificationHint, MAX_CLARIFICATION_HINT_CHARS);
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    static String sanitizePlainText(@Nullable String raw, int maxChars) {
+        if (raw == null || maxChars <= 0) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(Math.min(raw.length(), maxChars));
+        boolean pendingSpace = false;
+        for (int index = 0; index < raw.length() && out.length() < maxChars; index++) {
+            char value = raw.charAt(index);
+            if (Character.isWhitespace(value) || Character.isSpaceChar(value)
+                    || Character.isISOControl(value)) {
+                if (out.length() > 0) {
+                    pendingSpace = true;
+                }
+            } else {
+                if (pendingSpace) {
+                    if (out.length() >= maxChars) {
+                        break;
+                    }
+                    out.append(' ');
+                    pendingSpace = false;
+                }
+                out.append(value);
+            }
+        }
+        String cleaned = out.toString().trim();
+        if (!cleaned.isEmpty() && Character.isHighSurrogate(cleaned.charAt(cleaned.length() - 1))) {
+            cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
+        }
+        return cleaned;
     }
 
     boolean reportsMissingEvidence() {

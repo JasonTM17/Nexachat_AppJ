@@ -189,6 +189,93 @@ public final class AskModelsTest {
     }
 
     @Test
+    public void parsesAdditiveSuggestedQuestionsClarificationHintAndCitationRole() throws Exception {
+        JsonAdapter<AskResponse> adapter = new Moshi.Builder().build().adapter(AskResponse.class);
+        AskResponse response = adapter.fromJson(
+                "{\"answer\":null,\"citations\":[{\"messageId\":\"m1\",\"seq\":3,"
+                        + "\"snippet\":\"Lan will send it\",\"senderName\":\"An\","
+                        + "\"sentAt\":\"2026-12-09T10:00:00Z\",\"role\":\"CONTEXT\"}],"
+                        + "\"mode\":\"NOT_FOUND\",\"notFoundReason\":\"LOW_SCORE\","
+                        + "\"suggestedQuestions\":[\"  When?  \",\"\",\"Who owns it?\",\"When?\","
+                        + "\"Extra one\",\"Extra two\"],"
+                        + "\"clarificationHint\":\"  Try   adding a name.  \"}");
+
+        assertNotNull(response);
+        assertEquals("CONTEXT", response.getCitations().get(0).getRole());
+        assertEquals("An", response.getCitations().get(0).getSenderName());
+        assertEquals("Try adding a name.", response.getClarificationHint());
+        assertEquals(List.of("When?", "Who owns it?", "Extra one"), response.getSuggestedQuestions());
+
+        AskResponse legacy = adapter.fromJson("{\"answer\":\"ok\",\"citations\":[]}");
+        assertNotNull(legacy);
+        assertTrue(legacy.getSuggestedQuestions().isEmpty());
+        assertNull(legacy.getClarificationHint());
+        assertTrue(legacy.getCitations().isEmpty());
+
+        AskResponse nullFields = adapter.fromJson(
+                "{\"answer\":\"ok\",\"suggestedQuestions\":null,\"clarificationHint\":null}");
+        assertNotNull(nullFields);
+        assertTrue(nullFields.getSuggestedQuestions().isEmpty());
+        assertNull(nullFields.getClarificationHint());
+    }
+
+    @Test
+    public void sanitizesSuggestionLengthsAndInvalidNullEntries() throws Exception {
+        JsonAdapter<AskResponse> adapter = new Moshi.Builder().build().adapter(AskResponse.class);
+        String longQuestion = "a".repeat(200);
+        AskResponse response = adapter.fromJson(
+                "{\"answer\":\"ok\",\"suggestedQuestions\":[\"one\",null,\"two\",\"" + longQuestion + "\"],"
+                        + "\"clarificationHint\":\"" + "b".repeat(400) + "\"}");
+        assertNotNull(response);
+        List<String> suggestions = response.getSuggestedQuestions();
+        assertEquals(3, suggestions.size());
+        assertEquals("one", suggestions.get(0));
+        assertEquals("two", suggestions.get(1));
+        assertEquals(AskResponse.MAX_SUGGESTED_QUESTION_CHARS, suggestions.get(2).length());
+        assertNotNull(response.getClarificationHint());
+        assertEquals(AskResponse.MAX_CLARIFICATION_HINT_CHARS,
+                response.getClarificationHint().length());
+
+        AskResponse whitespace = adapter.fromJson(
+                "{\"answer\":\"ok\",\"suggestedQuestions\":[\"  \",\"\\n\\t\"],"
+                        + "\"clarificationHint\":\"   \"}");
+        assertNotNull(whitespace);
+        assertTrue(whitespace.getSuggestedQuestions().isEmpty());
+        assertNull(whitespace.getClarificationHint());
+    }
+
+    @Test
+    public void notFoundTurnsKeepReasonAndClarificationMetadataButAnswerTurnsDoNot() throws Exception {
+        JsonAdapter<AskResponse> adapter = new Moshi.Builder().build().adapter(AskResponse.class);
+        AskResponse abstain = adapter.fromJson(
+                "{\"answer\":null,\"citations\":[],\"mode\":\"NOT_FOUND\","
+                        + "\"notFoundReason\":\"CONTEXT_SUPPRESSED\",\"contextOmitted\":true,"
+                        + "\"suggestedQuestions\":[\"Ask about Monday\"],"
+                        + "\"clarificationHint\":\"Some messages were excluded.\"}");
+        assertNotNull(abstain);
+        AskTurn turn = AskTurn.notFound("What happened?", abstain, () -> 100L);
+        assertEquals(AskTurn.Status.NOT_FOUND, turn.getStatus());
+        assertNull(turn.getError());
+        assertNull(turn.getResponse());
+        assertTrue(turn.isContextOmitted());
+        assertEquals("CONTEXT_SUPPRESSED", turn.getNoAnswerReason());
+        assertEquals("Some messages were excluded.", turn.getClarificationHint());
+        assertEquals(List.of("Ask about Monday"), turn.getSuggestedQuestions());
+        assertFalse(turn.canRetry());
+
+        AskResponse answer = adapter.fromJson(
+                "{\"answer\":\"Friday.\",\"citations\":[],\"mode\":\"LLM\","
+                        + "\"suggestedQuestions\":[\"Who said this?\"],\"clarificationHint\":\"ignored\"}");
+        assertNotNull(answer);
+        AskTurn answered = AskTurn.answer("When?", answer);
+        assertEquals(List.of("Who said this?"), answered.getSuggestedQuestions());
+        assertNull(answered.getNoAnswerReason());
+        assertNull(answered.getClarificationHint());
+        AskTurn toggled = answered.withFeedback(AskTurn.Feedback.HELPFUL);
+        assertEquals(List.of("Who said this?"), toggled.getSuggestedQuestions());
+    }
+
+    @Test
     public void promptInjectionMapsToBlockedNoAnswerWithoutRetry() {
         assertEquals(AskError.BLOCKED, AskErrorMapper.fromNoAnswerReason("PROMPT_INJECTION"));
         AskResponse response = new AskResponse(null, List.of(), "NOT_FOUND", null,

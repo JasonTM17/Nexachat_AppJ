@@ -2,6 +2,7 @@ package com.nexachat.feature.ask;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 
@@ -30,6 +31,9 @@ public final class AskTurn {
     private final boolean contextOmitted;
     private final boolean citationStale;
     private final Feedback feedback;
+    @Nullable private final String noAnswerReason;
+    @Nullable private final String clarificationHint;
+    private final List<String> suggestedQuestions;
 
     private AskTurn(
             String question,
@@ -40,7 +44,7 @@ public final class AskTurn {
             long retryAvailableAtMillis,
             boolean contextOmitted) {
         this(question, status, response, error, retryAfterSeconds, retryAvailableAtMillis,
-                contextOmitted, false, Feedback.NONE);
+                contextOmitted, false, Feedback.NONE, null, null, List.of());
     }
 
     private AskTurn(
@@ -52,7 +56,10 @@ public final class AskTurn {
             long retryAvailableAtMillis,
             boolean contextOmitted,
             boolean citationStale,
-            Feedback feedback) {
+            Feedback feedback,
+            @Nullable String noAnswerReason,
+            @Nullable String clarificationHint,
+            @Nullable List<String> suggestedQuestions) {
         this.question = Objects.requireNonNull(question, "question");
         this.status = Objects.requireNonNull(status, "status");
         this.response = response;
@@ -62,10 +69,17 @@ public final class AskTurn {
         this.contextOmitted = contextOmitted;
         this.citationStale = citationStale;
         this.feedback = Objects.requireNonNull(feedback, "feedback");
+        this.noAnswerReason = noAnswerReason;
+        this.clarificationHint = clarificationHint;
+        this.suggestedQuestions = suggestedQuestions == null
+                ? List.of() : List.copyOf(suggestedQuestions);
     }
 
     public static AskTurn answer(@NonNull String question, @NonNull AskResponse response) {
-        return new AskTurn(question, Status.ANSWER, response, null, null, 0, response.isContextOmitted());
+        Objects.requireNonNull(response, "response");
+        return new AskTurn(question, Status.ANSWER, response, null, null, 0,
+                response.isContextOmitted(), false, Feedback.NONE, null, null,
+                response.getSuggestedQuestions());
     }
 
     public static AskTurn notFound(@NonNull String question, boolean contextOmitted) {
@@ -74,11 +88,14 @@ public final class AskTurn {
 
     static AskTurn notFound(
             @NonNull String question, @NonNull AskResponse response, @NonNull LongSupplier elapsedRealtime) {
+        Objects.requireNonNull(response, "response");
         AskError reason = AskErrorMapper.fromNoAnswerReason(response.getNotFoundReason());
         boolean retryable = reason != null && reason.isTransientNoAnswer() && response.isRetryable();
         Long seconds = retryable ? response.getRetryAfterSeconds() : null;
         return new AskTurn(question, retryable ? Status.ERROR : Status.NOT_FOUND, null, reason,
-                seconds, retryAvailableAt(seconds, elapsedRealtime), response.isContextOmitted());
+                seconds, retryAvailableAt(seconds, elapsedRealtime), response.isContextOmitted(),
+                false, Feedback.NONE, response.getNotFoundReason(),
+                response.getClarificationHint(), response.getSuggestedQuestions());
     }
 
     public static AskTurn error(@NonNull String question, @NonNull AskError error) {
@@ -142,13 +159,31 @@ public final class AskTurn {
         return citationStale;
     }
 
+    /** Raw server abstain reason ({@code NO_EVIDENCE}, {@code LOW_SCORE}, ...); null otherwise. */
+    @Nullable
+    public String getNoAnswerReason() {
+        return noAnswerReason;
+    }
+
+    /** Server-supplied clarification guidance for abstains; null when absent. */
+    @Nullable
+    public String getClarificationHint() {
+        return clarificationHint;
+    }
+
+    /** Sanitized follow-up or clarification suggestions attached to this turn. */
+    public List<String> getSuggestedQuestions() {
+        return suggestedQuestions;
+    }
+
     @NonNull
     AskTurn withCitationStale(boolean stale) {
         if (this.citationStale == stale) {
             return this;
         }
         return new AskTurn(question, status, response, error, retryAfterSeconds,
-                retryAvailableAtMillis, contextOmitted, stale, feedback);
+                retryAvailableAtMillis, contextOmitted, stale, feedback,
+                noAnswerReason, clarificationHint, suggestedQuestions);
     }
 
     @NonNull
@@ -163,6 +198,7 @@ public final class AskTurn {
             return this;
         }
         return new AskTurn(question, status, response, error, retryAfterSeconds,
-                retryAvailableAtMillis, contextOmitted, citationStale, next);
+                retryAvailableAtMillis, contextOmitted, citationStale, next,
+                noAnswerReason, clarificationHint, suggestedQuestions);
     }
 }

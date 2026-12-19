@@ -37,6 +37,22 @@ public final class ConversationLayoutTest {
         assertEquals("", preview.getAttributeNS(ANDROID, "ellipsize"));
     }
 
+    @Test public void structuredAnswerRowsAndChipsWrapWithoutTruncation() throws Exception {
+        Element paragraph = view("item_ask_answer_paragraph", "askParagraphText");
+        assertEquals("wrap_content", paragraph.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("", paragraph.getAttributeNS(ANDROID, "maxLines"));
+        assertEquals("", paragraph.getAttributeNS(ANDROID, "ellipsize"));
+        Element bullet = view("item_ask_bullet_row", "askBulletText");
+        assertEquals("wrap_content", bullet.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("", bullet.getAttributeNS(ANDROID, "maxLines"));
+        assertEquals("", bullet.getAttributeNS(ANDROID, "ellipsize"));
+        Element chip = view("item_ask_chip", "askChip");
+        assertEquals("@dimen/min_touch_target", chip.getAttributeNS(ANDROID, "minHeight"));
+        assertEquals("wrap_content", chip.getAttributeNS(ANDROID, "layout_width"));
+        assertEquals("wrap_content", chip.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("", chip.getAttributeNS(ANDROID, "maxLines"));
+    }
+
     @Test public void hiddenComposerShortcutsRemainInPicker() throws Exception {
         for (String id : new String[]{"pickCameraRow", "pickStickerRow"}) {
             Element row = view("sheet_attachment_picker", id);

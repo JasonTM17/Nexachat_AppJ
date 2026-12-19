@@ -44,6 +44,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
 
     private static final String ARG_CONVERSATION_ID = AskViewModel.ARG_CONVERSATION_ID;
     private static final String ARG_IS_GROUP = "isGroup";
+    private static final String ARG_CONVERSATION_NAME = "conversationName";
     private static final int COUNTER_THRESHOLD = 450;
 
     @Inject AiConsentRepository consentRepository;
@@ -59,6 +60,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
     private int renderedTurnCount;
     private boolean renderingLoading;
     private boolean historyVisible;
+    @Nullable private AskTurn announcedTurn;
     @Nullable private AskCitationJump selectedSource;
     @Nullable private AskTurnAdapter turnAdapter;
     private final List<Animator> skeletonAnimators = new ArrayList<>();
@@ -72,10 +74,17 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
 
     @NonNull
     public static AskBottomSheetFragment newInstance(@NonNull String conversationId, boolean isGroup) {
+        return newInstance(conversationId, isGroup, null);
+    }
+
+    @NonNull
+    public static AskBottomSheetFragment newInstance(
+            @NonNull String conversationId, boolean isGroup, @Nullable String conversationName) {
         AskBottomSheetFragment fragment = new AskBottomSheetFragment();
         Bundle arguments = new Bundle();
         arguments.putString(ARG_CONVERSATION_ID, conversationId);
         arguments.putBoolean(ARG_IS_GROUP, isGroup);
+        arguments.putString(ARG_CONVERSATION_NAME, conversationName);
         fragment.setArguments(arguments);
         return fragment;
     }
@@ -128,9 +137,15 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
                     viewModel.toggleFeedback(turn, feedback);
                 }
             }
+
+            @Override
+            public void onSuggestionClick(@NonNull String suggestion) {
+                fillDraftFromSuggestion(suggestion);
+            }
         });
         turnAdapter.setStatusTextProvider((turn, isLastTurn) ->
-                isLastTurn && hasInlineStatus(turn) ? null : turnStatusMessage(turn));
+                isLastTurn && hasInlineStatus(turn) && turn.getStatus() != AskTurn.Status.NOT_FOUND
+                        ? null : turnStatusMessage(turn));
         binding.askThread.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.askThread.setAdapter(turnAdapter);
         binding.askNewThread.setOnClickListener(ignored -> viewModel.clearThread());
@@ -212,11 +227,15 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         }
         suggestionsBound = true;
         boolean group = getArguments() != null && getArguments().getBoolean(ARG_IS_GROUP, false);
+        String conversationName = getArguments() == null
+                ? null : getArguments().getString(ARG_CONVERSATION_NAME);
+        String normalizedName = AskSuggestions.normalizeConversationName(conversationName);
         LayoutInflater inflater = LayoutInflater.from(requireContext());
-        for (AskSuggestions.Suggestion suggestion : AskSuggestions.forConversation(group)) {
+        for (AskSuggestions.Suggestion suggestion : AskSuggestions.forConversation(group, conversationName)) {
             ItemAskSuggestionBinding row = ItemAskSuggestionBinding.inflate(
                     inflater, binding.askSuggestions, false);
-            String topic = getString(suggestion.topic());
+            String topic = suggestion.usesConversationName() && !normalizedName.isEmpty()
+                    ? normalizedName : getString(suggestion.topic());
             String draft = getString(suggestion.question(), topic);
             row.suggestionTitle.setText(suggestion.label());
             row.suggestionExample.setText(draft);
@@ -291,6 +310,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         updateSkeletonAnimation(loading);
 
         int previousTurnCount = renderedTurnCount;
+        boolean settledFromLoading = renderingLoading && !loading;
         renderTurns(state.getTurns());
         renderedTurnCount = state.getTurns().size();
         if (renderedTurnCount > previousTurnCount || (loading && !renderingLoading)
@@ -305,11 +325,16 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         renderingLoading = loading;
 
         AskTurn lastTurn = state.lastTurn();
+        renderAnnouncement(loading, settledFromLoading, lastTurn);
         CharSequence status = !loading && lastTurn != null && hasInlineStatus(lastTurn)
+                && lastTurn.getStatus() != AskTurn.Status.NOT_FOUND
                 ? inlineStatusMessage(lastTurn, retryWait, canStartQuestion) : null;
         boolean waiting = retryWait > 0;
-        binding.askStatusMessage.setAccessibilityLiveRegion(waiting && showingRetryWait
-                ? View.ACCESSIBILITY_LIVE_REGION_NONE : View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        boolean abstainAnnounced = !loading && lastTurn != null
+                && lastTurn.getStatus() == AskTurn.Status.NOT_FOUND;
+        binding.askStatusMessage.setAccessibilityLiveRegion(
+                (waiting && showingRetryWait) || abstainAnnounced
+                        ? View.ACCESSIBILITY_LIVE_REGION_NONE : View.ACCESSIBILITY_LIVE_REGION_POLITE);
         showingRetryWait = waiting;
         if (status != null && !TextUtils.equals(binding.askStatusMessage.getText(), status)) {
             binding.askStatusMessage.setText(status);
@@ -324,6 +349,37 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             showConsentDialog();
         } else if (consentDialog != null) {
             consentDialog.dismiss();
+        }
+    }
+
+    private void renderAnnouncement(boolean loading, boolean settledFromLoading,
+                                    @Nullable AskTurn lastTurn) {
+        if (binding == null) {
+            return;
+        }
+        if (loading) {
+            announcedTurn = null;
+            if (binding.askLiveAnnouncement.length() > 0) {
+                binding.askLiveAnnouncement.setText("");
+            }
+            return;
+        }
+        if (!settledFromLoading || lastTurn == null || lastTurn == announcedTurn) {
+            return;
+        }
+        CharSequence announcement = null;
+        if (lastTurn.getStatus() == AskTurn.Status.ANSWER) {
+            AskResponse response = lastTurn.getResponse();
+            int sources = response == null ? 0 : response.getCitations().size();
+            announcement = getResources().getQuantityString(
+                    R.plurals.ask_answer_ready, sources, sources);
+        } else if (lastTurn.getStatus() == AskTurn.Status.NOT_FOUND) {
+            announcement = TextUtils.concat(turnStatusMessage(lastTurn), " ",
+                    AskNotFoundCopy.clarificationText(requireContext(), lastTurn));
+        }
+        if (announcement != null) {
+            announcedTurn = lastTurn;
+            binding.askLiveAnnouncement.setText(announcement);
         }
     }
 
@@ -411,7 +467,9 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             return null;
         }
         AskError error = turn.getError();
-        if (error == null) return getString(R.string.ask_not_found);
+        if (error == null) {
+            return getString(AskNotFoundCopy.statusRes(turn.getNoAnswerReason()));
+        }
         return getString(switch (error) {
             case RATE_LIMITED -> R.string.ask_rate_limited;
             case CONSENT_REQUIRED -> R.string.ask_consent_required;
@@ -516,6 +574,29 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         viewModel.onConsentUpdateError(consentRepository, consentSession);
     }
 
+    private void fillDraftFromSuggestion(@NonNull String suggestion) {
+        if (viewModel == null || binding == null) {
+            return;
+        }
+        String next = AskSuggestions.clampDraft(suggestion);
+        if (next.isEmpty()) {
+            return;
+        }
+        viewModel.updateDraft(next);
+        var input = binding.askQuestion;
+        if (!next.contentEquals(input.getText())) {
+            updatingDraft = true;
+            input.setText(next);
+            updatingDraft = false;
+        }
+        input.requestFocus();
+        input.setSelection(input.length());
+        InputMethodManager keyboard = requireContext().getSystemService(InputMethodManager.class);
+        if (keyboard != null) {
+            keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
     private void handleCitationClick(@NonNull AskTurn turn, @NonNull AskCitationJump target) {
         BottomSheetAskChatBinding sourceBinding = binding;
         if (sourceBinding == null || !historyVisible || viewModel == null
@@ -580,7 +661,11 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             // Remove the answer text and citation accessibility nodes before resuming.
             renderTurns(List.of());
             renderedTurnCount = 0;
+            if (binding.askLiveAnnouncement.length() > 0) {
+                binding.askLiveAnnouncement.setText("");
+            }
         }
+        announcedTurn = null;
         cancelSkeletonAnimation();
         super.onStop();
     }
@@ -617,6 +702,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         historyVisible = false;
         renderingLoading = false;
         renderedTurnCount = 0;
+        announcedTurn = null;
         selectedSource = null;
         cancelSkeletonAnimation();
         turnAdapter = null;

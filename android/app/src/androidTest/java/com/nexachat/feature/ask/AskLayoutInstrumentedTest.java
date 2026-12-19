@@ -47,6 +47,15 @@ public final class AskLayoutInstrumentedTest {
             ((TextView) root.findViewById(R.id.citationDetail)).setText("Alexandra Nguyen · 17:30");
             ((TextView) root.findViewById(R.id.citationSnippet)).setText(
                     "A long source message should still have a readable preview at double text size.");
+        } else if (layout == R.layout.item_ask_bullet_row) {
+            ((TextView) root.findViewById(R.id.askBulletText)).setText(
+                    "A long bullet point that should wrap across multiple lines at double text size without clipping.");
+        } else if (layout == R.layout.item_ask_answer_paragraph) {
+            ((TextView) root.findViewById(R.id.askParagraphText)).setText(
+                    "A long paragraph block that should wrap across multiple lines at double text size without clipping.");
+        } else if (layout == R.layout.item_ask_chip) {
+            ((TextView) root.findViewById(R.id.askChip)).setText(
+                    "What else was mentioned about this decision?");
         }
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height,
@@ -84,6 +93,29 @@ public final class AskLayoutInstrumentedTest {
                 assertTrue(label, !label.isBlank() && action.getWidth() >= 48 && action.getHeight() >= 48);
                 assertTrue(label, action.getLeft() >= 0 && action.getRight() <= row.getWidth());
             }
+        }
+    }
+
+    @Test
+    public void structuredAnswerBlocksAndChipsFitAtLargeType() throws Exception {
+        for (String language : new String[]{"vi", "en"}) {
+            View paragraph = measure(R.layout.item_ask_answer_paragraph,
+                    R.id.askParagraphText, 288, 0, language);
+            TextView paragraphText = paragraph.findViewById(R.id.askParagraphText);
+            assertTrue(language, paragraphText.getLineCount() >= 2 && paragraphText.getWidth() >= 160);
+            int paragraphLast = paragraphText.getLineCount() - 1;
+            assertTrue(language, paragraphText.getLayout().getEllipsisCount(paragraphLast) == 0
+                    && paragraphText.getLayout().getLineEnd(paragraphLast) == paragraphText.length());
+            View bullet = measure(R.layout.item_ask_bullet_row,
+                    R.id.askBulletText, 288, 0, language);
+            TextView bulletText = bullet.findViewById(R.id.askBulletText);
+            assertTrue(language, bulletText.getLineCount() >= 2 && bulletText.getWidth() >= 160);
+            int bulletLast = bulletText.getLineCount() - 1;
+            assertTrue(language, bulletText.getLayout().getEllipsisCount(bulletLast) == 0
+                    && bulletText.getLayout().getLineEnd(bulletLast) == bulletText.length());
+            View chip = measure(R.layout.item_ask_chip, R.id.askChip, 288, 0, language);
+            assertTrue(language, chip.isClickable() && chip.getHeight() >= 48);
+            assertTrue(language, chip.getWidth() > 0 && chip.getWidth() <= 288);
         }
     }
 

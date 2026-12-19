@@ -4,6 +4,13 @@
     <string name="ask_error_temporarily_unavailable">Chưa thể trả lời lúc này. Thử lại sau hoặc hỏi cụ thể về tên người, địa điểm hay thời gian.</string>
     <string name="ask_error_context_changed">Cuộc trò chuyện đã thay đổi khi Hỏi AI đang tìm câu trả lời.</string>
     <string name="ask_error_external_ai_unavailable">Quyền hiện tại chưa cho phép AI bên ngoài trả lời câu hỏi này.</string>
+    <string name="ask_not_found_no_evidence">Chưa có tin nhắn nào trong cuộc trò chuyện trả lời được câu hỏi này. Thử thêm tên, chủ đề hoặc thời điểm.</string>
+    <string name="ask_not_found_low_score">Các tin nhắn tìm thấy chưa đủ sát để trả lời. Thử nêu tên người, chủ đề hoặc thời điểm.</string>
+    <string name="ask_not_found_context_suppressed">Một số tin nhắn trong cuộc trò chuyện không được dùng cho AI nên không thể trả lời từ đó. Thử hỏi về nội dung khác trong cuộc trò chuyện.</string>
+    <string name="ask_clarify_hint_no_evidence">Thử thêm tên người, chủ đề hoặc thời điểm.</string>
+    <string name="ask_clarify_hint_low_score">Thử hỏi cụ thể hơn về một tin nhắn hoặc người gửi.</string>
+    <string name="ask_clarify_hint_context_suppressed">Một số tin nhắn đã được loại khỏi AI. Thử hỏi về phần còn lại của cuộc trò chuyện.</string>
+    <string name="ask_clarify_hint_default">Thử hỏi cụ thể hơn — ví dụ thêm tên người hoặc thời điểm.</string>
     <string name="ask_service_unavailable">Hỏi AI không khả dụng trên máy chủ này.</string>
     <string name="ask_retry_available">Bạn có thể hỏi lại ngay bây giờ.</string>
     <string name="ask_rate_limit_reached">Bạn đã đạt giới hạn Hỏi AI.</string>

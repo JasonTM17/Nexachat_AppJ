@@ -432,6 +432,7 @@ public final class AskViewModel extends ViewModel {
                             int previousIndex = regeneratingIndex;
                             clearPendingRegeneration();
                             String answer = response.getAnswer();
+                            boolean draftMatchesQuestion = draft.trim().equals(question);
                             AskTurn turn;
                             if ("NOT_FOUND".equals(response.getMode())) {
                                 if (response.requiresExternalConsent() && !consentRetryUsed) {
@@ -444,9 +445,14 @@ public final class AskViewModel extends ViewModel {
                                 turn = AskTurn.notFound(question, response.isContextOmitted());
                             } else {
                                 turn = AskTurn.answer(question, response);
-                                if (draft.trim().equals(question)) {
-                                    draft = "";
-                                }
+                            }
+                            // Answered and abstained questions are now in the thread: clear the
+                            // matching draft so the sheet never leaves a stale question glued to
+                            // the next edit. Retryable transport/provider errors keep their draft
+                            // and existing retry flow; the abstain turn offers an edit-question chip.
+                            if (draftMatchesQuestion && (turn.getStatus() == AskTurn.Status.ANSWER
+                                    || turn.getStatus() == AskTurn.Status.NOT_FOUND)) {
+                                draft = "";
                             }
                             boolean requiresExternalConsent = response.requiresExternalConsent();
                             boolean hadAnswers = requiresExternalConsent
