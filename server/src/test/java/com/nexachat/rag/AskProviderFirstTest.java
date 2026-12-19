@@ -625,6 +625,24 @@ class AskProviderFirstTest {
                     new RagLlmAnswer(invented, List.of(ambiguousId)),
                     ambiguousCited, "Có gì?")).as(invented).isFalse();
         }
+
+        for (String phrase : List.of(
+                "Công ty tư nhân.", "Vốn tư bản.", "Đồ tư trang.",
+                "Cong ty tu nhan.", "Von tu ban.", "Do tu trang.")) {
+            UUID phraseId = UUID.randomUUID();
+            RagMessage message = new RagMessage(phraseId, conversationId, 33, peerId, "B",
+                    phrase, Instant.parse("2026-12-19T10:03:00Z"), null, null);
+            assertThat(RagProviderFirstGrounding.grounded(
+                    new RagLlmAnswer("Có 4 món.", List.of(phraseId)),
+                    Map.of(phraseId, message), "Có gì?")).as(phrase).isFalse();
+        }
+
+        UUID onePersonId = UUID.randomUUID();
+        RagMessage onePerson = new RagMessage(onePersonId, conversationId, 34, peerId, "B",
+                "Chỉ một người trực cổng.", Instant.parse("2026-12-19T10:04:00Z"), null, null);
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Có 1 người trực.", List.of(onePersonId)),
+                Map.of(onePersonId, onePerson), "Bao nhiêu người?")).isTrue();
     }
 
     @Test

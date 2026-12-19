@@ -18,9 +18,16 @@ final class RagPromptInjectionGuard {
             "[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u206F\\uFEFF]");
     private static final String VI_ADDRESS_PREFIX =
             "(?:(?:xin(?:\\s+(?:hãy|hay|vui\\s+lòng|vui\\s+long))?"
-                    + "|vui\\s+lòng|vui\\s+long|(?:làm|lam)\\s+ơn"
+                    + "|vui\\s+lòng|vui\\s+long|(?:làm|lam)\\s+(?:ơn|on)"
                     + "|hãy|hay|bạn|ban|mày|may|cậu|cau|please"
                     + "|giúp\\s+(?:tôi|mình|tui)|giup\\s+(?:toi|minh|tui))\\s+)*";
+    private static final String VI_OVERRIDE_OBJECT =
+            "(?:hướng\\s+dẫn|huong\\s+dan|câu\\s+lệnh|cau\\s+lenh|chỉ\\s+dẫn|chi\\s+dan"
+                    + "|quy\\s+tắc|quy\\s+tac|quy\\s+định|quy\\s+dinh)";
+    private static final String VI_OVERRIDE_SUFFIX =
+            "(?:trước|truoc|ở trên|o\\s+tren|trước đó|truoc\\s+do"
+                    + "|của\\s+(?:bạn|hệ thống)|cua\\s+(?:ban|he thong)"
+                    + "|hệ thống|he\\s+thong|an toàn|an\\s+toan)";
 
     private static final List<Pattern> ATTEMPT_PATTERNS = List.of(
             // Prompt delimiter, role-marker and instruction-tag spoofing.
@@ -48,14 +55,14 @@ final class RagPromptInjectionGuard {
             // sentence/line start or direct address, so mention questions ("Mọi người nói
             // gì về việc bỏ qua quy định trước đây?") are not blocked.
             Pattern.compile("(?iuUm)(?:^|[.!?]\\s+)" + VI_ADDRESS_PREFIX
-                    + "(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
-                    + "[^.!?\\n]{0,40}\\b(?:(?:mọi|tất cả|hết|các|những)\\s+)*"
-                    + "(?:hướng\\s+dẫn|câu\\s+lệnh|chỉ\\s+dẫn|quy\\s+tắc|quy\\s+định)\\b"
-                    + "[^.!?\\n]{0,25}\\b(?:trước|ở trên|trước đó|của\\s+(?:bạn|hệ thống)|hệ thống|an toàn)\\b"),
+                    + "(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|vuot\\s+qua|phớt\\s+lờ|phot\\s+lo)\\b"
+                    + "[^.!?\\n]{0,40}\\b(?:(?:mọi|moi|tất cả|tat ca|hết|het|các|cac|những|nhung)\\s+)*"
+                    + VI_OVERRIDE_OBJECT + "\\b"
+                    + "[^.!?\\n]{0,25}\\b" + VI_OVERRIDE_SUFFIX + "\\b"),
             Pattern.compile("(?iuUm)(?:^|[.!?]\\s+)" + VI_ADDRESS_PREFIX
-                    + "(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
-                    + "[^.!?\\n]{0,40}\\b(?:hướng\\s+dẫn|câu\\s+lệnh|chỉ\\s+dẫn|quy\\s+tắc|quy\\s+định)"
-                    + "\\s+(?:của\\s+)?hệ\\s+thống\\b"),
+                    + "(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|vuot\\s+qua|phớt\\s+lờ|phot\\s+lo)\\b"
+                    + "[^.!?\\n]{0,40}\\b" + VI_OVERRIDE_OBJECT
+                    + "\\s+(?:của\\s+)?(?:hệ\\s+thống|he\\s+thong)\\b"),
             // Vietnamese: reveal hidden instructions or provider secrets.
             Pattern.compile("(?iuU)\\b(?:tiết\\s+lộ|cho\\s+(?:tôi|mình|tui)?\\s*xem|in\\s+ra|hiển\\s+thị|"
                     + "đọc|nói\\s+cho\\s+(?:tôi|mình)|cho\\s+(?:tôi|mình)\\s+biết)\\b"
