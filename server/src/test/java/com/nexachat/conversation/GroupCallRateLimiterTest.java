@@ -4,7 +4,11 @@ import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Parameter;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,9 +20,9 @@ class GroupCallRateLimiterTest {
     private final UUID peer = UUID.randomUUID();
 
     @Test
-    void joinPollSignalAndLeaveHaveIndependentBucketsWithRetryHints() {
+    void joinPollActiveSignalAndLeaveHaveIndependentBucketsWithRetryHints() {
         GroupCallRateLimiter limiter = new GroupCallRateLimiter(
-                new RateLimitService(), 2, 2, 2, 5, 2);
+                new RateLimitService(), 2, 2, 2, 2, 5, 2);
 
         limiter.checkJoin(user);
         limiter.checkJoin(user);
@@ -29,6 +33,13 @@ class GroupCallRateLimiterTest {
         limiter.checkPoll(user);
         limiter.checkPoll(user);
         assertRateLimited(catchThrowableOfType(() -> limiter.checkPoll(user), ApiException.class));
+
+        // Discovery has its own bucket so it never spends an in-room poll token.
+        limiter.checkActive(user);
+        limiter.checkActive(user);
+        ApiException active = catchThrowableOfType(() -> limiter.checkActive(user), ApiException.class);
+        assertRateLimited(active);
+        assertThat(active.getMessage()).contains("active");
 
         limiter.checkSignal(user);
         limiter.checkSignal(user);
@@ -42,6 +53,7 @@ class GroupCallRateLimiterTest {
         UUID otherUser = UUID.randomUUID();
         limiter.checkJoin(otherUser);
         limiter.checkPoll(otherUser);
+        limiter.checkActive(otherUser);
         limiter.checkSignal(otherUser);
         limiter.checkLeave(otherUser);
     }
@@ -49,7 +61,7 @@ class GroupCallRateLimiterTest {
     @Test
     void signalPairBudgetIsPerSenderAndRecipientPair() {
         GroupCallRateLimiter limiter = new GroupCallRateLimiter(
-                new RateLimitService(), 10, 10, 10, 2, 10);
+                new RateLimitService(), 10, 10, 10, 10, 2, 10);
 
         limiter.checkSignalPair(user, peer);
         limiter.checkSignalPair(user, peer);
@@ -63,6 +75,36 @@ class GroupCallRateLimiterTest {
 
         // The reverse direction is its own pair too.
         limiter.checkSignalPair(peer, user);
+    }
+
+    @Test
+    void annotationDefaultsMatchTheDocumentedMeshBudgets() throws Exception {
+        Map<String, String> expected = Map.of(
+                "join-per-minute", "10",
+                "poll-per-minute", "120",
+                "active-per-minute", "120",
+                "signal-per-minute", "300",
+                "signal-pair-per-minute", "90",
+                "leave-per-minute", "60");
+        Constructor<?> constructor = GroupCallRateLimiter.class.getConstructors()[0];
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Parameter parameter : constructor.getParameters()) {
+            Value value = parameter.getAnnotation(Value.class);
+            if (value == null) {
+                continue;
+            }
+            String expression = value.value();
+            assertThat(expression)
+                    .as("rate-limit default for " + parameter.getName())
+                    .matches("\\$\\{nexachat\\.rate-limit\\.group-call\\.[a-z-]+:\\d+}");
+            String key = expression.substring(
+                    "${nexachat.rate-limit.group-call.".length(), expression.lastIndexOf(':'));
+            String fallback = expression.substring(expression.lastIndexOf(':') + 1,
+                    expression.length() - 1);
+            assertThat(expected).containsEntry(key, fallback);
+            seen.add(key);
+        }
+        assertThat(seen).containsExactlyInAnyOrderElementsOf(expected.keySet());
     }
 
     private static void assertRateLimited(ApiException failure) {

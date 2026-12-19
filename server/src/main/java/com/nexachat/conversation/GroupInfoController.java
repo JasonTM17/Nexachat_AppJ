@@ -27,7 +27,8 @@ public class GroupInfoController {
     public record Patch(@Size(max = 512) String description, Photos savePhotos) {}
 
     public record Info(String description, String savePhotos, int mediaCount,
-                       int starredCount, int scheduledCount, int callParticipants) {}
+                       int starredCount, int scheduledCount, int callParticipants,
+                       boolean callActive, boolean callVideo) {}
 
     @GetMapping
     public Info get(@AuthenticationPrincipal JwtPrincipal principal, @PathVariable UUID conversationId) {
@@ -111,17 +112,30 @@ public class GroupInfoController {
                      AND (m.deleted_at IS NOT NULL OR m.expires_at IS NULL OR m.expires_at>now())) AS stars,
                   (SELECT count(*) FROM scheduled_messages x WHERE x.sender_id=cm.user_id
                      AND x.conversation_id=c.id AND x.status='PENDING') AS scheduled,
+                  -- Same live-room rule as GET ./group-call/active: unexpired sessions
+                  -- of non-deleted, non-suspended accounts, hiding either-direction blocks.
                   (SELECT count(*) FROM group_call_sessions g
+                   JOIN users gu ON gu.id=g.user_id
                    WHERE g.conversation_id=c.id AND g.expires_at>now()
+                     AND gu.deleted_at IS NULL AND gu.suspended_at IS NULL
                      AND NOT EXISTS (SELECT 1 FROM user_blocks b
                          WHERE (b.blocker_id=cm.user_id AND b.blocked_id=g.user_id)
-                            OR (b.blocker_id=g.user_id AND b.blocked_id=cm.user_id))) AS participants
+                            OR (b.blocker_id=g.user_id AND b.blocked_id=cm.user_id))) AS participants,
+                  (SELECT COALESCE(bool_or(g.video), false) FROM group_call_sessions g
+                   JOIN users gu ON gu.id=g.user_id
+                   WHERE g.conversation_id=c.id AND g.expires_at>now()
+                     AND gu.deleted_at IS NULL AND gu.suspended_at IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM user_blocks b
+                         WHERE (b.blocker_id=cm.user_id AND b.blocked_id=g.user_id)
+                            OR (b.blocker_id=g.user_id AND b.blocked_id=cm.user_id))) AS video
                 FROM conversations c JOIN conversation_members cm ON cm.conversation_id=c.id
                 WHERE c.id=? AND cm.user_id=? AND c.type='GROUP'
                 """, rs -> {
             if (!rs.next()) throw notMember();
+            int participants = rs.getInt(6);
             return new Info(rs.getString(1), rs.getString(2), rs.getInt(3),
-                    rs.getInt(4), rs.getInt(5), rs.getInt(6));
+                    rs.getInt(4), rs.getInt(5), participants,
+                    participants > 0, rs.getBoolean(7));
         }, group, user);
     }
 

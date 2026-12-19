@@ -81,7 +81,7 @@ Android client can consume the API but no dedicated screen is merged into
 | One reaction per user per public feed post | V67 | Shipped — `PUT` sets/replaces the caller's single emoji, `DELETE` removes the matching active emoji; legacy multi-reaction rows deduped before the unique `(post_id, user_id)` constraint | `FeedFlowIT`, `FeedServiceReactOrderTest` |
 | Pairwise friend requests and suggestions | V68 | Partial — Android Activity Center shows `FRIEND_REQUEST` alerts and can accept/decline them; the author profile sheet sends pairwise requests via `POST /api/v1/friends/{id}/request` and reflects the profile's `friendshipStatus` (Friends, Request sent, Respond in Activity; 409 conflicts map to the same states). There is still no Android friends-list, cancel/hide or suggestions UI. Web ships the full suggestions/request/accept/decline/cancel/hide UI | `FriendFlowIT`, `AuthorizationRouteMatrixIT` |
 | Private safety signals | V69 | Server-side high-risk signal references | `AlertPipelineIT` |
-| Group info & call session signaling | V70 | Shipped — Web and Android group-info settings plus group-call join/poll/signal/leave (Android `GroupCallActivity` hosts the shared signaling screen; no ringing, invite events, host controls or call history) | `GroupInfoIT`, `CallFlowIT`, `GroupCallRateLimitIT`, `CallGroupExclusionIT`, `AuthorizationRouteMatrixIT`, `MembershipGuardMatrixIT`, Android `ChatCallRouterTest`, site-tests `group-call.test.mjs` |
+| Group info & call session signaling | V70 | Shipped — Web and Android group-info settings plus group-call join/poll/signal/leave and member-scoped `active` room discovery (`{active, participants, video}`; `group-info` also exposes `callActive`/`callVideo`). Android `GroupCallActivity` hosts the shared signaling screen; no ringing, invite events, host controls or call history | `GroupInfoIT`, `GroupCallActiveIT`, `CallFlowIT`, `GroupCallRateLimitIT`, `CallGroupExclusionIT`, `AuthorizationRouteMatrixIT`, `MembershipGuardMatrixIT`, Android `ChatCallRouterTest`, site-tests `group-call.test.mjs` |
 | Account sign-in audit trail | V71 | Shipped — ADMIN-only login history and shared-IP checks | `AdminLoginAuditIT`, `AccountDeletionScrubIT` |
 | Directional user follows & profile connections | V72 | Web + server; Android partial — Web ships follow/unfollow, followers/following lists, the following feed/Shorts filter and `USER_FOLLOWED` alerts. Android has no follow/unfollow, followers/following or `following=true` API/UI; it only renders `USER_FOLLOWED` activity alerts and the author profile sheet (whose "Add Friend" calls `POST /contacts`) | `FollowFlowIT`, `FollowServiceTest`, `AccountDeletionScrubIT` |
 | Coalesced Social Activity notifications and stale-target cleanup | V74 | n/a (server-side) — existing Android and Web Activity Center consumes the same API; no new client control | `ActivityAndNotesMediaIT`, `FollowServiceTest`, `NotesFlowIT` |
@@ -218,8 +218,9 @@ Android client can consume the API but no dedicated screen is merged into
 | `nexachat.rate-limit.messages.conversation-membership-per-minute` | `30` | Per-user budget for group membership mutations (add, remove, leave) and join-request approve/reject. |
 | `nexachat.rate-limit.group-call.join-per-minute` | `10` | Per-user budget for `POST …/group-call/join`. |
 | `nexachat.rate-limit.group-call.poll-per-minute` | `120` | Per-user budget for `POST …/group-call/poll` (the web client polls every 1–2 s). |
-| `nexachat.rate-limit.group-call.signal-per-minute` | `60` | Per-user budget for `POST …/group-call/signal`. |
-| `nexachat.rate-limit.group-call.signal-pair-per-minute` | `20` | Per-sender, per-recipient budget for `POST …/group-call/signal`. |
+| `nexachat.rate-limit.group-call.active-per-minute` | `120` | Per-user budget for `GET …/group-call/active` discovery (separate from the in-call `poll` bucket). |
+| `nexachat.rate-limit.group-call.signal-per-minute` | `300` | Per-user budget for `POST …/group-call/signal` (covers a full six-seat mesh setup, mute/camera toggles and an immediate reconnect/second call within a minute). |
+| `nexachat.rate-limit.group-call.signal-pair-per-minute` | `90` | Per-sender, per-recipient budget for `POST …/group-call/signal`. |
 | `nexachat.rate-limit.group-call.leave-per-minute` | `60` | Per-user budget for `POST …/group-call/leave`. |
 | `nexachat.rate-limit.messages.streak-check-in-per-minute` | `10` | Per-user budget for `POST /streaks/check-in`. |
 | `nexachat.rate-limit.messages.search-per-minute` | `60` | Message search budget. |
@@ -1345,8 +1346,9 @@ pointer (shared tokens de-duplicated), online or not.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` `{description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) |
+| `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` `{description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants, callActive, callVideo}`. `callActive` is `callParticipants > 0`; `callVideo` is true when any live session visible to the caller is a video call. | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) |
 | `PATCH /conversations/{conversationId}/group-info` | Current group member; ADMIN for `description` | `{description?, savePhotos?}` — at least one; `description` ≤512 chars after trim, no NUL; `savePhotos` is `DEFAULT`, `ALWAYS` or `NEVER` | `200` same overview as GET | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) · `NOT_ADMIN` 403 (non-admin changes `description`) |
+| `GET /conversations/{conversationId}/group-call/active` | Current group member | — | `200` `{active, participants, video}` with `Cache-Control: no-store, private`. `participants` is the live room size visible to the caller (0-6); `video` is true when any visible live session is a video call; `active` is `participants > 0`. | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member, unknown or DIRECT conversation) · `RATE_LIMITED` 429 (`active` budget; `details.retryAfterSeconds` + `Retry-After`) |
 | `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` boolean | `200` `{sessionId, peers, iceServers}`. `peers` are the visible active peers `{sessionId, displayName, video}`, excluding the caller, deleted users and either-direction blocks. Joining is idempotent: a retry while the caller already holds the session in this room returns the same `sessionId` and peers with a renewed lease. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_STATE_INVALID` 409 (caller already in a direct call or holds a group-call lease in another room, or the room already holds six active sessions — blocked members' seats still count) · `RATE_LIMITED` 429 (`join` budget; `details.retryAfterSeconds` + `Retry-After`) |
 | `POST /conversations/{conversationId}/group-call/poll` | Current group member, own session | `{sessionId, after?}` — `after` is ≥0 and defaults to 0 when omitted | `200` `{peers, signals}`. Refreshes the caller's 25-second lease, deletes the caller's signals with `seq <= after`, and returns the visible `peers` plus up to 64 unexpired signals with `seq > after` (`{seq, from, payload}`; `from` is the sending session id). Signals from expired, removed, deleted or blocked senders are filtered in SQL before the 64-row `LIMIT`, so dead senders cannot hide live ones. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (missing, expired, foreign or other-user session) · `RATE_LIMITED` 429 (`poll` budget; `details.retryAfterSeconds` + `Retry-After`) |
 | `POST /conversations/{conversationId}/group-call/signal` | Current group member; caller and recipient sessions active in this room; neither user blocks the other | `{sessionId, to, payload}` — `sessionId` is the caller's session, `to` the recipient's session; `payload` is 1–65,536 characters, non-blank and contains no NUL | `204` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (invalid, expired, foreign, blocked or non-peer session) · `RATE_LIMITED` 429 with `details.retryAfterSeconds` and `Retry-After` (per-user or per-pair signal budget, or the recipient mailbox already holds 128 unexpired signals, would exceed 1 MiB / 1,048,576 UTF-8 payload bytes in total, or would exceed this sender's 32-message / 256 KiB share) |
@@ -1359,9 +1361,21 @@ view; `FILE` and `AUDIO` attachments live in the archive Files tab instead.
 `starredCount` and `scheduledCount` are scoped to the caller, and
 `callParticipants` counts the unexpired group-call sessions in the group that
 are visible to the caller (blocked pairs excluded, caller included when
-present). Missing membership, or an unknown conversation, returns
-`403 NOT_MEMBER`; a member reading or patching `group-info` on a DIRECT
-conversation gets `400 NOT_A_GROUP`.
+present); `callActive` is `callParticipants > 0` and `callVideo` reports
+whether any of those visible sessions is a video call. The live-room rule is
+identical for `group-info` and `GET ./group-call/active`: a session counts only
+while `expires_at > now()` and its owner is neither deleted (`deleted_at` null)
+nor suspended (`suspended_at` null); either-direction blocks between the caller
+and the session owner hide that session from this caller; the caller's own
+session is always visible to the caller. `group-call/active` returns
+`{active, participants, video}` where `participants` is that visible session
+count (1-6 when active, including the caller when seated) and `video` is the
+`bool_or` of the visible sessions' `video` flags; the response is per-viewer
+and carries `Cache-Control: no-store, private`. Unknown, DIRECT and non-member
+conversations all return `403 NOT_MEMBER`, consistent with the signaling
+routes. Missing membership, or an unknown conversation, returns
+`403 NOT_MEMBER` for `group-info` too; a member reading or patching `group-info`
+on a DIRECT conversation gets `400 NOT_A_GROUP`.
 
 Group calls are ephemeral WebRTC signaling only. `join` acquires one 25-second
 lease per account (a user can hold a lease in only one room at a time); `poll`
@@ -1389,13 +1403,20 @@ event, the same as a callee busy on another direct call. A user in a direct call
 There is no server-side ringing or invite event, no host controls (server-side
 mute, kick, raise hand, or room ownership), no recording, and no group-call
 history endpoint; clients discover participants by polling and through
-`group-info.callParticipants`. The `signal` payload cap is 65,536 characters.
+`GET ./group-call/active` (`{active, participants, video}`) and
+`group-info.callParticipants`/`callActive`/`callVideo`. Discovery polling while
+idle has its own `active` bucket so it does not consume an in-call
+participant's `poll` lease. The `signal` payload cap is 65,536 characters.
 
 Group-call endpoints are rate limited per user per minute: `join` 10, `poll`
-120, `signal` 60, `leave` 60; `signal` additionally has a 20/min budget per
-sender→recipient pair. A recipient mailbox holds at most 128 unexpired messages
-/ 1 MiB of UTF-8 payload bytes, and one sender may occupy at most 32 messages /
-256 KiB of it, so a single member cannot fill a peer's mailbox. Rate-limit and
+120, `active` 120, `signal` 300, `leave` 60; `signal` additionally has a 90/min
+budget per sender→recipient pair. The larger signal budgets cover a full mesh
+setup (~16 signals per peer pair: offer/answer, media flags, ICE candidates),
+mute/camera toggles and an immediate reconnect or second call within the same
+minute; stored volume stays bounded by the mailbox quotas below. A recipient
+mailbox holds at most 128 unexpired messages / 1 MiB of UTF-8 payload bytes,
+and one sender may occupy at most 32 messages / 256 KiB of it, so a single
+member cannot fill a peer's mailbox. Rate-limit and
 mailbox-full refusals are `429 RATE_LIMITED` with `details.retryAfterSeconds`
 and `Retry-After`; a mailbox-full hint is the time until the next queued signal
 expires. `poll` filters signals from expired, removed, deleted or blocked

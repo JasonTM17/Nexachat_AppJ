@@ -54,7 +54,10 @@ class GroupInfoIT extends FeatureItSupport {
         String one = join(host, root), two = join(guest, root);
         for (Actor actor : java.util.List.of(a, b, c, d)) join(actor, root);
         postAs(late, root + "join", Map.of("video", false)).andExpect(status().isConflict());
-        getAs(host, prefix + "/group-info").andExpect(jsonPath("$.callParticipants").value(6));
+        getAs(host, prefix + "/group-info")
+                .andExpect(jsonPath("$.callParticipants").value(6))
+                .andExpect(jsonPath("$.callActive").value(true))
+                .andExpect(jsonPath("$.callVideo").value(true));
         var payload = Map.of("sessionId", one, "to", two, "payload", "offer");
         postAs(host, root + "signal", payload).andExpect(status().isNoContent());
         jdbcTemplate.update("INSERT INTO user_blocks(blocker_id,blocked_id) VALUES (?,?)", guest.id(), host.id());
@@ -181,8 +184,60 @@ class GroupInfoIT extends FeatureItSupport {
     }
 
     private String join(Actor user, String root) throws Exception {
-        return json(postAs(user, root + "join", Map.of("video", true))
+        return join(user, root, true);
+    }
+
+    private String join(Actor user, String root, boolean video) throws Exception {
+        return json(postAs(user, root + "join", Map.of("video", video))
                 .andExpect(status().isOk())).get("sessionId").asText();
+    }
+
+    @Test
+    void groupInfoCallStateTracksAudioVideoLeaveAndExpiry() throws Exception {
+        Actor owner = newUser("Owner"), peer = newUser("Peer"), third = newUser("Third");
+        UUID group = createGroup(owner, "Call flags", peer, third);
+        String root = "/api/v1/conversations/" + group + "/group-call/";
+        String info = "/api/v1/conversations/" + group + "/group-info";
+
+        getAs(third, info).andExpect(status().isOk())
+                .andExpect(jsonPath("$.callParticipants").value(0))
+                .andExpect(jsonPath("$.callActive").value(false))
+                .andExpect(jsonPath("$.callVideo").value(false));
+
+        String audio = join(owner, root, false);
+        getAs(third, info)
+                .andExpect(jsonPath("$.callParticipants").value(1))
+                .andExpect(jsonPath("$.callActive").value(true))
+                .andExpect(jsonPath("$.callVideo").value(false));
+
+        // Mixed audio + video: the room flag reflects any visible video session.
+        String video = join(peer, root, true);
+        getAs(third, info)
+                .andExpect(jsonPath("$.callParticipants").value(2))
+                .andExpect(jsonPath("$.callActive").value(true))
+                .andExpect(jsonPath("$.callVideo").value(true));
+
+        // The only video participant leaves: still active, no longer video.
+        postAs(peer, root + "leave", Map.of("sessionId", video)).andExpect(status().isNoContent());
+        getAs(third, info)
+                .andExpect(jsonPath("$.callParticipants").value(1))
+                .andExpect(jsonPath("$.callActive").value(true))
+                .andExpect(jsonPath("$.callVideo").value(false));
+
+        postAs(owner, root + "leave", Map.of("sessionId", audio)).andExpect(status().isNoContent());
+        getAs(third, info)
+                .andExpect(jsonPath("$.callParticipants").value(0))
+                .andExpect(jsonPath("$.callActive").value(false))
+                .andExpect(jsonPath("$.callVideo").value(false));
+
+        // Expiry is driven by the stored lease timestamp, with no cleanup sweep required.
+        String expired = join(owner, root, true);
+        jdbcTemplate.update("UPDATE group_call_sessions SET expires_at=now()-interval '1 second' WHERE id=?",
+                UUID.fromString(expired));
+        getAs(third, info)
+                .andExpect(jsonPath("$.callParticipants").value(0))
+                .andExpect(jsonPath("$.callActive").value(false))
+                .andExpect(jsonPath("$.callVideo").value(false));
     }
 
     @Test
