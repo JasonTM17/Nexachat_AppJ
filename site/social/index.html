@@ -875,12 +875,16 @@
                   <textarea class="text-input" id="chat-ask-input" rows="2" maxlength="500" required aria-label="Câu hỏi" aria-describedby="chat-ask-count"></textarea>
                   <div class="chat-ask-actions">
                     <span id="chat-ask-count"></span>
-                    <button type="submit" id="chat-ask-submit" class="button button-primary" disabled>Hỏi AI</button>
-                    <button type="button" id="chat-ask-stop" class="button button-secondary" hidden>Dừng</button>
+                    <div class="chat-ask-action-buttons">
+                      <button type="button" id="chat-ask-new" class="button button-secondary" hidden>Câu hỏi mới</button>
+                      <button type="submit" id="chat-ask-submit" class="button button-primary" disabled>Hỏi AI</button>
+                      <button type="button" id="chat-ask-stop" class="button button-secondary" hidden>Dừng</button>
+                    </div>
                   </div>
                 </form>
                 <p id="chat-ask-status" role="status" aria-live="polite" aria-atomic="true"></p>
-                <div id="chat-ask-result"></div>
+                <div id="chat-ask-result" role="region" aria-label="Câu trả lời"></div>
+                <div id="chat-ask-followups" hidden></div>
               </div>
             </dialog>
 

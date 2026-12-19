@@ -3,6 +3,7 @@ import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
 const copy = {
   vi: {
     ask: 'Hỏi AI', title: 'Hỏi về cuộc trò chuyện', close: 'Đóng', stop: 'Dừng chờ',
+    newQuestion: 'Câu hỏi mới',
     privacy: 'Chỉ tìm trong cuộc trò chuyện này. Nếu bạn đã đồng ý dùng AI bên ngoài, câu hỏi và tin nhắn liên quan có thể được gửi đến nhà cung cấp AI.',
     optedOut: 'Tin nhắn của bạn được loại khỏi nguồn trả lời.',
     examples: ['Tóm tắt cuộc trò chuyện gần đây?', 'Có lịch hẹn hay việc cần nhớ không?'],
@@ -37,6 +38,10 @@ const copy = {
     checkFailed: 'Chưa xác nhận được cài đặt. Hãy kiểm tra lại trước khi tiếp tục.',
     error: 'Chưa nhận được câu trả lời. Vui lòng thử lại.',
     none: 'Chưa tìm thấy tin nhắn đủ để trả lời. Hãy thêm tên, ngày hoặc từ khóa.',
+    lowScore: 'Chưa tìm thấy đoạn trò chuyện nào đủ rõ để trả lời. Hãy nhắc lại tên người, sự kiện hoặc mốc thời gian.',
+    contextSuppressed: 'Chưa tìm thấy câu trả lời vì một số tin nhắn liên quan đã bị ẩn hoặc loại khỏi nguồn trả lời.',
+    transient: 'Chưa nhận được câu trả lời kịp lúc. Vui lòng thử lại.',
+    providerError: 'Chưa nhận được câu trả lời từ AI lúc này. Vui lòng thử lại.',
     blocked: 'Câu hỏi có dấu hiệu bỏ qua quy tắc an toàn nên đã bị chặn.',
     omitted: 'Một số tin nhắn không được dùng để trả lời.',
     redacted: 'Đã ẩn nội dung nhạy cảm.', sources: 'Tin nhắn nguồn',
@@ -46,9 +51,19 @@ const copy = {
     load: 'Tải và xem tin nhắn', finding: 'Đang tải tin nhắn cũ…',
     more: 'Chưa tới tin nhắn này. Chọn lại nguồn để tải thêm.',
     outside: 'Tin nhắn chưa được tải', changed: 'Tin nhắn đã thay đổi. Hãy hỏi lại để xem kết quả mới.',
+    answerLabel: 'Câu trả lời',
+    basedOn: 'Dựa trên {n} tin nhắn', basedOnOne: 'Dựa trên 1 tin nhắn',
+    sourceLabel: 'Nguồn {n}', markerLabel: 'Nguồn {n}: mở tin nhắn',
+    noPreview: 'Chưa có bản xem trước', degraded: 'Câu trả lời có thể chưa đầy đủ.',
+    followupLabel: 'Hỏi tiếp:', tryLabel: 'Thử hỏi:',
+    clarifyHint: 'Bạn muốn hỏi về thời gian, địa điểm, người phụ trách hay việc cần làm?',
+    clarifyContext: 'Bạn có thể hỏi về một tin nhắn cụ thể hoặc kiểm tra lại cài đặt AI trong cuộc trò chuyện này.',
+    fallbackFollowups: ['Còn chi tiết nào khác không?', 'Ai đã nêu thông tin này?', 'Có việc gì cần làm tiếp theo?'],
+    fallbackClarify: ['Việc đó diễn ra khi nào?', 'Việc đó diễn ra ở đâu?', 'Ai phụ trách việc đó?', 'Có việc gì cần làm tiếp theo?'],
   },
   en: {
     ask: 'Ask AI', title: 'Ask about this chat', close: 'Close', stop: 'Stop waiting',
+    newQuestion: 'New question',
     privacy: 'Only this chat is searched. If you opted into external AI, your question and relevant messages may be sent to an AI provider.',
     optedOut: 'Your messages are excluded from the sources.',
     examples: ['Summarize our recent messages?', 'Are any plans or meeting times mentioned?'],
@@ -83,6 +98,10 @@ const copy = {
     checkFailed: 'Couldn’t confirm your setting. Check again before continuing.',
     error: 'Couldn’t get an answer. Please try again.',
     none: 'There isn’t enough evidence in this chat. Try a name, date or keyword.',
+    lowScore: 'No message matched closely enough to answer. Try naming the person, event or time.',
+    contextSuppressed: 'No answer yet: some related messages were hidden or left out of the sources.',
+    transient: 'Couldn’t get an answer in time. Please try again.',
+    providerError: 'Couldn’t get an answer from AI right now. Please try again.',
     blocked: 'This question looks like an attempt to bypass safety rules and was blocked.',
     omitted: 'Some messages were excluded from this answer.',
     redacted: 'Sensitive content was hidden.', sources: 'Source messages',
@@ -92,8 +111,21 @@ const copy = {
     load: 'Load and view message', finding: 'Loading earlier messages…',
     more: 'Message not loaded yet. Select the source again to load more.',
     outside: 'Message not loaded', changed: 'Messages changed. Ask again for an updated answer.',
+    answerLabel: 'Answer',
+    basedOn: 'Based on {n} messages', basedOnOne: 'Based on 1 message',
+    sourceLabel: 'Source {n}', markerLabel: 'Source {n}: open message',
+    noPreview: 'No preview available', degraded: 'This answer may be incomplete.',
+    followupLabel: 'Ask next:', tryLabel: 'Try asking:',
+    clarifyHint: 'Are you asking about when, where, who is responsible, or what to do next?',
+    clarifyContext: 'Try asking about a specific message or check the AI settings for this chat.',
+    fallbackFollowups: ['Any other details?', 'Who mentioned this?', 'What are the next steps?'],
+    fallbackClarify: ['When did that happen?', 'Where did that happen?', 'Who is responsible?', 'What are the next steps?'],
   },
 };
+
+const CLARIFY_REASONS = new Set(['NO_EVIDENCE', 'LOW_SCORE', 'CONTEXT_SUPPRESSED']);
+const PROVIDER_REASONS = new Set(['PROVIDER_ERROR', 'BULKHEAD_REJECTED', 'IN_PROGRESS', 'SINGLE_FLIGHT_TIMEOUT', 'RATE_LIMITED', 'EXTERNAL_AI_UNAVAILABLE', 'PROVIDER_UNAVAILABLE']);
+const TRANSIENT_REASONS = new Set(['TIMEOUT']);
 
 // The dialog owns just one question. Never restore an answer into a new dialog,
 // even if the user returns to the same conversation before the response arrives.
@@ -110,11 +142,16 @@ export function initChatAsk({
   const status = get('status');
   const result = get('result');
   const examples = get('examples');
+  const followups = get('followups');
+  const newQuestion = get('new');
   let text = copy.vi;
   let scope = null;
   let pending = null;
   let lookup = null;
   const cited = new Set();
+  let hasAnswer = false;
+  let lastQuestion = '';
+  let lastFailed = false;
 
   const manage = get('manage');
   const exclusion = get('exclusion');
@@ -172,6 +209,22 @@ export function initChatAsk({
     submit.textContent = retryWaitLabel(retrySeconds);
     scheduleRetryTick();
     return true;
+  }
+
+  function refreshSubmitLabel() {
+    if (retrySeconds > 0) {
+      submit.textContent = retryWaitLabel(retrySeconds);
+      return;
+    }
+    if (lastFailed) {
+      submit.textContent = text.retry;
+      return;
+    }
+    if (hasAnswer) {
+      submit.textContent = input.value.trim() === lastQuestion ? text.again : text.ask;
+      return;
+    }
+    submit.textContent = text.ask;
   }
 
   function privacySaving(chatOnly) {
@@ -312,13 +365,68 @@ export function initChatAsk({
     input.focus();
   });
 
+  function cleanServerText(value, maxChars) {
+    if (typeof value !== 'string') return '';
+    let clean = value.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim();
+    clean = clean.replace(/<[^>]*>/g, ' ').replace(/https?:\/\/\S+/gi, ' ').replace(/\s+/g, ' ').trim();
+    return clean.length > maxChars ? clean.slice(0, maxChars).trim() : clean;
+  }
+
+  function cleanQuestions(value, limit) {
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    for (const item of value) {
+      const clean = cleanServerText(item, 120);
+      if (!clean || out.includes(clean)) continue;
+      out.push(clean);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  function basedOnText(count) {
+    return count === 1 && text.basedOnOne ? text.basedOnOne : text.basedOn.replace('{n}', String(count));
+  }
+
+  function clearFollowups() {
+    if (!followups) return;
+    followups.replaceChildren();
+    followups.hidden = true;
+  }
+
+  function renderFollowups(questions, label) {
+    if (!followups) return;
+    const clean = cleanQuestions(questions, 4);
+    if (!clean.length || !label) {
+      clearFollowups();
+      return;
+    }
+    const heading = doc.createElement('p');
+    heading.className = 'chat-ask-followup-label';
+    heading.id = 'chat-ask-followup-label';
+    heading.textContent = label;
+    const group = doc.createElement('div');
+    group.className = 'chat-ask-chips';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-labelledby', 'chat-ask-followup-label');
+    for (const question of clean) {
+      group.append(button(question, () => fill(question), 'chat-ask-chip'));
+    }
+    followups.replaceChildren(heading, group);
+    followups.hidden = false;
+  }
+
   function clearResult() {
     lookup = null;
     result.removeAttribute('aria-busy');
     result.replaceChildren();
     cited.clear();
+    clearFollowups();
+    hasAnswer = false;
+    lastQuestion = '';
+    lastFailed = false;
     status.textContent = '';
-    submit.textContent = retrySeconds > 0 ? retryWaitLabel(retrySeconds) : text.ask;
+    refreshSubmitLabel();
   }
 
   function updateForm() {
@@ -332,6 +440,13 @@ export function initChatAsk({
     submit.hidden = Boolean(pending || decision);
     stop.hidden = !pending;
     examples.hidden = Boolean(decision) || input.value.length > 0;
+    if (newQuestion) {
+      newQuestion.textContent = text.newQuestion;
+      newQuestion.disabled = Boolean(pending || decision);
+      newQuestion.hidden = Boolean(pending || decision)
+        || !(hasAnswer || (followups && followups.children.length) || input.value.trim() || status.textContent);
+    }
+    refreshSubmitLabel();
   }
 
   function reset() {
@@ -363,10 +478,15 @@ export function initChatAsk({
     trigger.title = text.ask;
     trigger.setAttribute('aria-label', text.ask);
     trigger.hidden = !chat || !client.askConversation || !dialog.showModal;
+    result.setAttribute('role', 'region');
+    result.setAttribute('aria-label', text.answerLabel);
+    if (newQuestion) newQuestion.textContent = text.newQuestion;
   }
 
   function fill(question) {
-    reset();
+    if (pending || decision) return;
+    clearRetryWait();
+    lastFailed = false;
     input.value = question;
     updateForm();
     input.focus();
@@ -385,11 +505,10 @@ export function initChatAsk({
     const peerQuestion = chat?.title && text.directPeerExample
       ? text.directPeerExample.replace('{name}', shortPeerName(chat.title))
       : (text.directFallbackPeerExample || text.directExamples[1]);
-    return [
-      text.directExamples[0],
-      text.directMediaExample,
-      peerQuestion,
-    ];
+    const items = [text.directExamples[0]];
+    if (chat?.hasAttachments || chat?.hasLinks) items.push(text.directMediaExample);
+    items.push(peerQuestion);
+    return items;
   }
 
   trigger.addEventListener('click', () => {
@@ -405,6 +524,9 @@ export function initChatAsk({
     input.setAttribute('aria-label', text.input);
     input.placeholder = text.input;
     stop.textContent = text.stop;
+    result.setAttribute('role', 'region');
+    result.setAttribute('aria-label', text.answerLabel);
+    if (newQuestion) newQuestion.textContent = text.newQuestion;
     const suggestions = buildSuggestions(chat);
     examples.replaceChildren(...suggestions.map((question) => button(question, () => fill(question))));
     reset();
@@ -412,10 +534,11 @@ export function initChatAsk({
     input.focus();
   });
 
-  function button(label, action) {
+  function button(label, action, className) {
     const node = doc.createElement('button');
     node.type = 'button';
     node.textContent = label;
+    if (className) node.className = className;
     node.addEventListener('click', action);
     return node;
   }
@@ -428,101 +551,283 @@ export function initChatAsk({
     return node;
   }
 
-  function source(citation) {
+  function collectCitations(data) {
+    const raw = Array.isArray(data?.citations) ? data.citations : [];
+    const items = [];
+    for (let index = 0; index < raw.length; index += 1) {
+      const citation = raw[index];
+      if (typeof citation?.messageId !== 'string' || !citation.messageId.trim()) continue;
+      items.push({ citation, number: index + 1 });
+    }
+    return items;
+  }
+
+  function fillInline(element, value, byNumber) {
+    if (!byNumber || byNumber.size === 0) {
+      element.textContent = value;
+      return;
+    }
+    const pattern = /\[(\d{1,2})\]/g;
+    let last = 0;
+    let matched = false;
+    let match;
+    while ((match = pattern.exec(value))) {
+      const number = Number(match[1]);
+      const citation = byNumber.get(number);
+      if (!citation) continue;
+      matched = true;
+      if (match.index > last) {
+        const before = doc.createElement('span');
+        before.textContent = value.slice(last, match.index);
+        element.append(before);
+      }
+      const marker = doc.createElement('button');
+      marker.type = 'button';
+      marker.className = 'chat-ask-marker';
+      marker.textContent = `[${number}]`;
+      const who = citation.senderName ? `: ${citation.senderName}` : '';
+      marker.setAttribute('aria-label', `${text.markerLabel.replace('{n}', String(number))}${who}`);
+      marker.addEventListener('click', () => { void activateCitation(marker, citation); });
+      element.append(marker);
+      last = match.index + match[0].length;
+    }
+    if (!matched) {
+      element.textContent = value;
+      return;
+    }
+    if (last < value.length) {
+      const rest = doc.createElement('span');
+      rest.textContent = value.slice(last);
+      element.append(rest);
+    }
+  }
+
+  function appendAnswerBody(container, rawAnswer, byNumber) {
+    const lines = String(rawAnswer).replace(/\r\n?/g, '\n').split('\n');
+    let list = null;
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/\s+$/, '');
+      if (!line.trim()) {
+        list = null;
+        continue;
+      }
+      const bullet = /^\s*(?:•\s*|-\s+)(.+)$/.exec(line);
+      if (bullet) {
+        if (!list) {
+          list = doc.createElement('ul');
+          list.className = 'chat-ask-points';
+          container.append(list);
+        }
+        const item = doc.createElement('li');
+        fillInline(item, bullet[1].trim(), byNumber);
+        list.append(item);
+      } else {
+        list = null;
+        const paragraph = doc.createElement('p');
+        paragraph.className = 'chat-ask-answer-line';
+        fillInline(paragraph, line.trim(), byNumber);
+        container.append(paragraph);
+      }
+    }
+    if (!container.children.length) {
+      const paragraph = doc.createElement('p');
+      paragraph.className = 'chat-ask-answer-line';
+      fillInline(paragraph, String(rawAnswer).trim(), byNumber);
+      container.append(paragraph);
+    }
+  }
+
+  function answerNotices(data) {
+    const notices = [];
+    if (data?.degradationReason || data?.provenance?.degradationReason) notices.push(text.degraded);
+    if (data?.contextOmitted || data?.evidenceOmitted || data?.retrievalAffected) notices.push(text.omitted);
+    if (data?.sensitiveContentRedacted) notices.push(text.redacted);
+    return notices;
+  }
+
+  async function activateCitation(item, citation) {
+    const { messageId } = citation;
+    let row = sourceRow(messageId);
+    if (!row && canLoadSource(citation.seq)) {
+      if (lookup || !dialog.open || !scope || !cited.has(messageId)) return;
+      lookup = item;
+      const isCurrent = () => lookup === item && currentChat()?.id === scope?.id;
+      result.setAttribute('aria-busy', 'true');
+      status.textContent = text.finding;
+      try {
+        const success = await loadSource(citation.seq, isCurrent);
+        if (!isCurrent()) return;
+        if (!success) {
+          status.textContent = text.loadError;
+          return;
+        }
+      } finally {
+        if (lookup === item) {
+          lookup = null;
+          result.removeAttribute('aria-busy');
+        }
+      }
+      row = sourceRow(messageId);
+    }
+    if (!row) {
+      status.textContent = canLoadSource(citation.seq) ? text.more : text.outside;
+      return;
+    }
+    close();
+    row.setAttribute('tabindex', '-1');
+    row.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: 'center' });
+  }
+
+  function source(citation, number) {
     const { messageId, senderName, snippet, sentAt, role } = citation;
     const loaded = sourceRow(messageId);
     const available = loaded || canLoadSource(citation.seq);
-    const item = available ? button('', async () => {
-      let row = sourceRow(messageId);
-      if (!row && canLoadSource(citation.seq)) {
-        if (lookup || !dialog.open || !scope || !cited.has(messageId)) return;
-        lookup = item;
-        const isCurrent = () => lookup === item && currentChat()?.id === scope?.id;
-        result.setAttribute('aria-busy', 'true');
-        status.textContent = text.finding;
-        try {
-          const success = await loadSource(citation.seq, isCurrent);
-          if (!isCurrent()) return;
-          if (!success) {
-            status.textContent = text.loadError;
-            return;
-          }
-        } finally {
-          if (lookup === item) {
-            lookup = null;
-            result.removeAttribute('aria-busy');
-          }
-        }
-        row = sourceRow(messageId);
-      }
-      if (!row) {
-        status.textContent = canLoadSource(citation.seq) ? text.more : text.outside;
-        return;
-      }
-      close();
-      row.setAttribute('tabindex', '-1');
-      row.focus({ preventScroll: true });
-      row.scrollIntoView?.({ block: 'center' });
-    }) : doc.createElement('div');
+    const preview = typeof snippet === 'string' && snippet.trim() ? snippet : text.noPreview;
+    let item;
+    if (available) {
+      item = button('', () => { void activateCitation(item, citation); });
+    } else {
+      item = doc.createElement('div');
+    }
     item.className = 'chat-ask-source';
     const lang = text === copy.vi ? 'vi' : 'en';
     const date = formatRelativeTime(sentAt, lang);
-    const heading = append(item, 'strong', [senderName || text.message, date, role === 'CONTEXT' && text.context].filter(Boolean).join(' · '));
+    const metaText = [senderName || text.message, date, role === 'CONTEXT' && text.context].filter(Boolean).join(' · ');
+    const head = doc.createElement('span');
+    head.className = 'chat-ask-source-head';
+    const badge = doc.createElement('span');
+    badge.className = 'chat-ask-source-index';
+    badge.textContent = String(number);
+    badge.setAttribute('aria-hidden', 'true');
+    head.append(badge);
+    const heading = append(head, 'strong', metaText);
     const fullTime = formatAbsoluteTime(sentAt, lang);
     if (fullTime) {
       heading.title = fullTime;
       heading.setAttribute('title', fullTime);
     }
-    append(item, 'span', snippet);
-    append(item, 'small', loaded ? text.jump + ' →' : available ? text.load : text.outside);
+    item.append(head);
+    append(item, 'span', preview);
+    const actionText = loaded ? text.jump + ' →' : available ? text.load : text.outside;
+    append(item, 'small', actionText);
+    if (available) {
+      item.setAttribute('aria-label', [text.sourceLabel.replace('{n}', String(number)), metaText, preview, actionText].filter(Boolean).join(' · '));
+    }
     result.append(item);
   }
 
-  function show(data) {
-    const reason = data?.notFoundReason;
-    const citations = Array.isArray(data?.citations) ? data.citations.filter((c) =>
-      typeof c?.messageId === 'string' && c.messageId && typeof c.snippet === 'string' && c.snippet.trim()) : [];
-    if (data?.mode === 'NOT_FOUND') {
+  function renderAnswer(data, question, items) {
+    result.replaceChildren();
+    cited.clear();
+    result.removeAttribute('aria-busy');
+    const byNumber = new Map();
+    const unique = [];
+    const seen = new Set();
+    for (const { citation, number } of items) {
+      byNumber.set(number, citation);
+      cited.add(citation.messageId);
+      if (seen.has(citation.messageId)) continue;
+      seen.add(citation.messageId);
+      unique.push({ citation, number });
+    }
+    if (question) {
+      const asked = append(result, 'p', question);
+      asked.className = 'chat-ask-question';
+    }
+    const card = doc.createElement('div');
+    card.className = 'chat-ask-answer-card';
+    const meta = doc.createElement('div');
+    meta.className = 'chat-ask-meta';
+    const chip = append(meta, 'span', text[data.mode] || text.LLM);
+    chip.className = 'chat-ask-mode-chip';
+    chip.dataset.mode = data.mode;
+    const count = append(meta, 'span', basedOnText(unique.length));
+    count.className = 'chat-ask-evidence-count';
+    card.append(meta);
+    const answer = doc.createElement('div');
+    answer.className = 'chat-ask-answer';
+    answer.setAttribute('dir', 'auto');
+    appendAnswerBody(answer, data.answer, byNumber);
+    card.append(answer);
+    const notices = answerNotices(data);
+    if (notices.length) {
+      const list = doc.createElement('ul');
+      list.className = 'chat-ask-notices';
+      for (const notice of notices) {
+        const entry = append(list, 'li', notice);
+        entry.className = 'chat-ask-notice';
+      }
+      card.append(list);
+    }
+    result.append(card);
+    const heading = append(result, 'h4', text.sources);
+    heading.className = 'chat-ask-sources-heading';
+    for (const { citation, number } of unique) source(citation, number);
+    hasAnswer = true;
+    lastQuestion = question || '';
+  }
+
+  function show(data, question) {
+    const mode = data?.mode;
+    const reason = typeof data?.notFoundReason === 'string' ? data.notFoundReason.toUpperCase() : null;
+    const items = collectCitations(data);
+    if (mode === 'NOT_FOUND') {
+      lastFailed = true;
+      clearFollowups();
       if (reason === 'RAG_DISABLED') status.textContent = text.unavailable;
       else if (reason === 'CONSENT_REQUIRED') {
         status.textContent = text.consent;
         void reviewPrivacy(true);
-      }
-      else if (reason === 'CONTEXT_CHANGED') status.textContent = text.changed;
+      } else if (reason === 'CONTEXT_CHANGED') status.textContent = text.changed;
       else if (reason === 'PROMPT_INJECTION') status.textContent = text.blocked;
-      else status.textContent = data.retryable ? text.error : text.none;
-    } else if (['LLM', 'EXTRACTIVE', 'CACHE'].includes(data?.mode)
-        && typeof data.answer === 'string' && data.answer.trim() && citations.length) {
-      if (citations.some((c) => sourceUnavailable(c.messageId))) {
+      else if (CLARIFY_REASONS.has(reason) || (!reason && data?.retryable !== true)) {
+        const base = reason === 'LOW_SCORE' ? text.lowScore
+          : reason === 'CONTEXT_SUPPRESSED' ? text.contextSuppressed
+          : text.none;
+        const fallbackHint = reason === 'CONTEXT_SUPPRESSED' ? text.clarifyContext : text.clarifyHint;
+        const hint = cleanServerText(data?.clarificationHint, 240) || fallbackHint;
+        const suggested = cleanQuestions(data?.suggestedQuestions, 3);
+        const chips = suggested.length ? suggested : (text.fallbackClarify || []);
+        status.textContent = base + (hint ? ' ' + hint : '');
+        renderFollowups(chips, text.tryLabel);
+      } else if (TRANSIENT_REASONS.has(reason)) status.textContent = text.transient;
+      else if (PROVIDER_REASONS.has(reason)) status.textContent = text.providerError;
+      else status.textContent = data?.retryable === true ? text.transient : text.none;
+    } else if (['LLM', 'EXTRACTIVE', 'CACHE'].includes(mode)
+        && typeof data?.answer === 'string' && data.answer.trim() && items.length) {
+      if (items.some(({ citation }) => sourceUnavailable(citation.messageId))) {
+        lastFailed = true;
+        if (!hasAnswer) clearFollowups();
         status.textContent = text.changed;
-        submit.textContent = text.retry;
+        refreshSubmitLabel();
         return;
       }
-      status.textContent = text[data.mode];
-      append(result, 'p', data.answer).className = 'chat-ask-answer';
-      append(result, 'h4', text.sources);
-      for (const citation of citations) {
-        if (cited.has(citation.messageId)) continue;
-        cited.add(citation.messageId);
-        source(citation);
-      }
-      submit.textContent = text.again;
+      renderAnswer(data, question, items);
+      const suggested = cleanQuestions(data?.suggestedQuestions, 3);
+      renderFollowups(suggested.length ? suggested : (text.fallbackFollowups || []), text.followupLabel);
+      lastFailed = false;
+      status.textContent = text[mode];
+      if (data?.degradationReason || data?.provenance?.degradationReason) status.textContent += ' ' + text.degraded;
     } else {
+      lastFailed = true;
+      if (!hasAnswer) clearFollowups();
       status.textContent = text.error;
     }
-    if (!cited.size) submit.textContent = text.retry;
     if (data?.contextOmitted || data?.evidenceOmitted || data?.retrievalAffected) status.textContent += ' ' + text.omitted;
     if (data?.sensitiveContentRedacted) status.textContent += ' ' + text.redacted;
-    if (data?.mode === 'NOT_FOUND' && data.retryable === true) {
+    if (mode === 'NOT_FOUND' && data.retryable === true) {
       startRetryWait(parseRetryAfter(data.retryAfterSeconds));
     }
+    refreshSubmitLabel();
   }
 
   function invalidate(id) {
     if (!scope || !(pending || cited.has(id))) return;
     resetPending();
     status.textContent = text.changed;
-    submit.textContent = text.retry;
+    lastFailed = true;
+    refreshSubmitLabel();
   }
 
   function resetPending() {
@@ -538,30 +843,44 @@ export function initChatAsk({
     void ask();
   });
 
+  newQuestion?.addEventListener('click', () => {
+    if (!dialog.open || pending || decision) return;
+    reset();
+    input.focus();
+  });
+
   async function ask() {
     if (!dialog.open || !scope || currentChat()?.id !== scope.id || submit.disabled) return;
-    if (cited.size) return fill('');
+    const question = input.value.trim();
+    if (hasAnswer && !lastFailed && question === lastQuestion) {
+      // "Ask another question" keeps the current answer visible until a new one arrives.
+      input.focus();
+      input.select?.();
+      return;
+    }
     clearRetryWait();
     const controller = new AbortController();
     pending = controller;
-    clearResult();
+    // Keep any answered question/answer visible while the next answer loads.
     updateForm();
     status.textContent = text.loading;
     stop.focus();
     try {
-      const answer = await client.askConversation(scope.id, input.value.trim(), { signal: controller.signal });
+      const answer = await client.askConversation(scope.id, question, { signal: controller.signal });
       if (pending !== controller || !dialog.open || currentChat()?.id !== scope?.id) return;
-      show(answer);
+      show(answer, question);
     } catch (error) {
       if (pending !== controller || !dialog.open || currentChat()?.id !== scope?.id || onError(error)) return;
       const code = error.payload?.error?.code;
+      lastFailed = true;
+      if (!hasAnswer) clearFollowups();
       if (code === 'AI_CONSENT_REQUIRED') {
         status.textContent = text.consent;
         void reviewPrivacy(true);
       }
       else if ([403, 404, 409].includes(error.status)) status.textContent = text.unavailable;
       else status.textContent = error.status === 429 ? text.busy : text.error;
-      submit.textContent = text.retry;
+      refreshSubmitLabel();
       if (error.status === 429) {
         const wait = parseRetryAfter(error.payload?.error?.details?.retryAfterSeconds)
           || parseRetryAfter(error.retryAfterSeconds);
@@ -572,24 +891,34 @@ export function initChatAsk({
         pending = null;
         updateForm();
         status.setAttribute('tabindex', '-1');
-        if (!decision) status.focus();
+        const active = doc.activeElement;
+        if (!decision && (!active || active === stop || active === doc.body)) status.focus();
       }
     }
   }
 
   input.addEventListener('input', () => {
-    clearResult();
     updateForm();
   });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      if (cited.size) return;
       get('form').requestSubmit();
     }
   });
   stop.addEventListener('click', () => {
-    resetPending();
+    if (!pending) return;
+    if (!hasAnswer) {
+      resetPending();
+      input.focus();
+      return;
+    }
+    clearRetryWait();
+    pending.abort();
+    pending = null;
+    lastFailed = false;
+    status.textContent = '';
+    updateForm();
     input.focus();
   });
   get('close').addEventListener('click', close);
