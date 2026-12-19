@@ -94,6 +94,7 @@
 -keep class com.nexachat.feature.feed.FeedReactionDto { *; }
 -keep class com.nexachat.feature.feed.FeedReactionPeopleDto { *; }
 -keep class com.nexachat.feature.group.GroupInfoDto { *; }
+-keep class com.nexachat.feature.groupcall.GroupCallActiveDto { *; }
 -keep class com.nexachat.feature.feed.FeedPostDto { *; }
 -keep class com.nexachat.feature.feed.FeedPostPageDto { *; }
 -keep class com.nexachat.feature.feed.FeedCommentDto { *; }

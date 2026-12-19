@@ -99,6 +99,11 @@ public final class GroupCallUiContractTest {
         assertTrue(chat.contains("GroupCallDiscoveryPolicy.shouldPoll("));
         assertTrue(chat.contains("groupInfoRepository.activeCall(conversationId)"));
         assertTrue(chat.contains("R.plurals.group_call_active_banner"));
+        assertTrue("banner text must be guarded against repeated live-region updates",
+                chat.contains("GroupCallDiscoveryPolicy.shouldUpdateBannerText(groupCallBannerText, text)"));
+        assertTrue(chat.contains("groupCallBannerText = null;"));
+        assertTrue("hidden banner should only flip visibility when needed",
+                chat.contains("binding.groupCallBanner.getVisibility() != View.GONE"));
         assertTrue(chat.contains("syncGroupCallPolling();"));
         assertTrue(chat.contains("stopGroupCallPolling();"));
         int onPause = chat.indexOf("@Override public void onPause()");

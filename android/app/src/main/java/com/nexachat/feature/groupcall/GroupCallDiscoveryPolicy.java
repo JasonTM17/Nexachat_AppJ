@@ -20,6 +20,14 @@ public final class GroupCallDiscoveryPolicy {
         return group && status != null && status.isActive();
     }
 
+    /**
+     * Live-region copy is only reassigned when the rendered text changes, so a
+     * 3s poll with the same participant count does not re-announce to TalkBack.
+     */
+    public static boolean shouldUpdateBannerText(@Nullable String previous, @Nullable String next) {
+        return next != null && !next.equals(previous);
+    }
+
     public static long pollIntervalMs() {
         return POLL_INTERVAL_MS;
     }

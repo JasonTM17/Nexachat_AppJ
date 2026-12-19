@@ -9,6 +9,7 @@ import com.nexachat.feature.ask.AskCitation;
 import com.nexachat.feature.ask.AskRequest;
 import com.nexachat.feature.ask.AskResponse;
 import com.nexachat.feature.ask.AskUsage;
+import com.nexachat.feature.groupcall.GroupCallActiveDto;
 import com.nexachat.summary.SummaryRequest;
 import com.nexachat.summary.SummaryResponse;
 import com.squareup.moshi.Json;
@@ -39,6 +40,7 @@ public final class DtoProguardKeepContractTest {
             AskResponse.class,
             AskCitation.class,
             AskUsage.class,
+            GroupCallActiveDto.class,
             SummaryRequest.class,
             SummaryResponse.class
     );
@@ -74,6 +76,12 @@ public final class DtoProguardKeepContractTest {
                 "AskResponse.answer must rely on reflective field retention",
                 unannotatedFields.contains("AskResponse.answer")
         );
+        assertTrue(
+                "GroupCallActiveDto.active/participants/video must rely on reflective field retention",
+                unannotatedFields.contains("GroupCallActiveDto.active")
+                        && unannotatedFields.contains("GroupCallActiveDto.participants")
+                        && unannotatedFields.contains("GroupCallActiveDto.video")
+        );
     }
 
     @Test
@@ -102,6 +110,14 @@ public final class DtoProguardKeepContractTest {
         assertTrue(
                 "Must keep com.nexachat.summary.**",
                 rulesContent.contains("-keep class com.nexachat.summary.**")
+        );
+        assertTrue(
+                "Must keep reflective GroupCallActiveDto (active/participants/video fields)",
+                rulesContent.contains("-keep class com.nexachat.feature.groupcall.GroupCallActiveDto { *; }")
+        );
+        assertTrue(
+                "Must keep GroupInfoDto including additive callActive/callVideo fields",
+                rulesContent.contains("-keep class com.nexachat.feature.group.GroupInfoDto { *; }")
         );
         assertTrue(
                 "Must keep WorkManager ListenableWorker constructors",

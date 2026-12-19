@@ -134,6 +134,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private boolean groupCallPolling;
     private boolean groupCallPollInFlight;
     @Nullable private GroupCallActiveDto groupCallStatus;
+    @Nullable private String groupCallBannerText;
     @Nullable private Disposable groupCallRequest;
     private final Runnable groupCallPoll = new Runnable() {
         @Override public void run() {
@@ -502,12 +503,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     /** Hides the banner on direct chats, re-applies the last status, and starts/stops polling. */
     private void renderGroupCallState() {
         if (binding == null) return;
-        if (!state.isGroup()) {
-            groupCallStatus = null;
-            binding.groupCallBanner.setVisibility(View.GONE);
-        } else {
-            applyGroupCallStatus(groupCallStatus);
-        }
+        if (!state.isGroup()) groupCallStatus = null;
+        applyGroupCallStatus(groupCallStatus);
         syncGroupCallPolling();
     }
 
@@ -517,12 +514,19 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         boolean show = GroupCallDiscoveryPolicy.shouldShowBanner(
                 state != null && state.isGroup(), status);
         if (!show || status == null) {
-            binding.groupCallBanner.setVisibility(View.GONE);
+            groupCallBannerText = null;
+            if (binding.groupCallBanner.getVisibility() != View.GONE) {
+                binding.groupCallBanner.setVisibility(View.GONE);
+            }
             return;
         }
         int count = status.getParticipants();
-        binding.groupCallBannerText.setText(getResources().getQuantityString(
-                R.plurals.group_call_active_banner, count, count));
+        String text = getResources().getQuantityString(
+                R.plurals.group_call_active_banner, count, count);
+        if (GroupCallDiscoveryPolicy.shouldUpdateBannerText(groupCallBannerText, text)) {
+            groupCallBannerText = text;
+            binding.groupCallBannerText.setText(text);
+        }
         if (binding.groupCallBanner.getVisibility() != View.VISIBLE) {
             binding.groupCallBanner.setVisibility(View.VISIBLE);
         }
@@ -1983,6 +1987,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
         stopGroupCallPolling();
         groupCallStatus = null;
+        groupCallBannerText = null;
         if (viewModel != null && !requireActivity().isChangingConfigurations()) {
             // Leaving the screen drops the glossary draft; a configuration change
             // keeps it so onViewCreated can restore the open editor.

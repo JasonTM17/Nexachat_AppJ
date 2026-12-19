@@ -17,20 +17,25 @@ public final class GroupCallStatusParsingTest {
         GroupCallActiveDto dto = moshi.adapter(GroupCallActiveDto.class)
                 .fromJson("{\"active\":true,\"participants\":3,\"video\":true}");
         assertTrue(dto.isActive());
+        assertTrue(dto.hasActiveFlag());
         assertEquals(3, dto.getParticipants());
         assertTrue(dto.isVideo());
+        assertTrue(parse("{\"active\":false,\"participants\":0,\"video\":false}").hasActiveFlag());
     }
 
     @Test
     public void activeCallDtoMissingOrNullFieldsAreSafe() throws Exception {
         GroupCallActiveDto empty = moshi.adapter(GroupCallActiveDto.class).fromJson("{}");
         assertFalse(empty.isActive());
+        assertFalse("missing active field is unusable, not a valid inactive answer",
+                empty.hasActiveFlag());
         assertEquals(0, empty.getParticipants());
         assertFalse(empty.isVideo());
 
         GroupCallActiveDto nulls = moshi.adapter(GroupCallActiveDto.class)
                 .fromJson("{\"active\":null,\"participants\":null,\"video\":null}");
         assertFalse(nulls.isActive());
+        assertFalse(nulls.hasActiveFlag());
         assertEquals(0, nulls.getParticipants());
         assertFalse(nulls.isVideo());
     }

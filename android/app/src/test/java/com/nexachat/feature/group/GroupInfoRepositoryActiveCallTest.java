@@ -86,6 +86,55 @@ public final class GroupInfoRepositoryActiveCallTest {
     }
 
     @Test
+    public void empty200ResponseFallsBackToGroupInfo() throws Exception {
+        server.enqueue(new MockResponse().setBody("{}"));
+        server.enqueue(new MockResponse().setBody(
+                "{\"callParticipants\":2,\"callVideo\":true}"));
+
+        GroupCallActiveDto status = repository.activeCall("conv-1").blockingGet();
+
+        assertTrue(status.isActive());
+        assertEquals(2, status.getParticipants());
+        assertTrue(status.isVideo());
+        assertEquals("/api/v1/conversations/conv-1/group-call/active",
+                server.takeRequest().getPath());
+        assertEquals("/api/v1/conversations/conv-1/group-info",
+                server.takeRequest().getPath());
+    }
+
+    @Test
+    public void missingOrNullActiveFlagFallsBackToLegacyGroupInfo() throws Exception {
+        server.enqueue(new MockResponse().setBody(
+                "{\"active\":null,\"participants\":3,\"video\":true}"));
+        server.enqueue(new MockResponse().setBody("{\"callParticipants\":1}"));
+
+        GroupCallActiveDto status = repository.activeCall("conv-1").blockingGet();
+
+        assertTrue(status.isActive());
+        assertEquals(1, status.getParticipants());
+        assertFalse(status.isVideo());
+        assertEquals("/api/v1/conversations/conv-1/group-call/active",
+                server.takeRequest().getPath());
+        assertEquals("/api/v1/conversations/conv-1/group-info",
+                server.takeRequest().getPath());
+    }
+
+    @Test
+    public void validNewShapeInactiveDoesNotFallBack() throws Exception {
+        server.enqueue(new MockResponse().setBody(
+                "{\"active\":false,\"participants\":0,\"video\":false}"));
+
+        GroupCallActiveDto status = repository.activeCall("conv-1").blockingGet();
+
+        assertFalse(status.isActive());
+        assertTrue(status.hasActiveFlag());
+        assertEquals(0, status.getParticipants());
+        assertEquals(1, server.getRequestCount());
+        assertEquals("/api/v1/conversations/conv-1/group-call/active",
+                server.takeRequest().getPath());
+    }
+
+    @Test
     public void inactivePayloadParsesToInactive() throws Exception {
         server.enqueue(new MockResponse().setBody("{\"active\":false,\"participants\":0,\"video\":false}"));
 
@@ -93,6 +142,7 @@ public final class GroupInfoRepositoryActiveCallTest {
 
         assertFalse(status.isActive());
         assertEquals(0, status.getParticipants());
+        assertEquals(1, server.getRequestCount());
     }
 
     @Test
