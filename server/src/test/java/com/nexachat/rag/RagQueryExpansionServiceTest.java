@@ -106,6 +106,82 @@ class RagQueryExpansionServiceTest {
     }
 
     @Test
+    void malformedPrimaryResponseGetsOneFallbackAttempt() throws Exception {
+        try (FakeOpenAiServer fallback = new FakeOpenAiServer()) {
+            LlmProperties primaryProps = new LlmProperties();
+            primaryProps.setEnabled(true);
+            primaryProps.setApiKey("primary-key");
+            primaryProps.setModel("primary-model");
+            primaryProps.setBaseUrl(primary.baseUrl());
+            primaryProps.setTimeoutMs(5_000);
+            LlmFallbackProperties fallbackProps = new LlmFallbackProperties();
+            fallbackProps.setEnabled(true);
+            fallbackProps.setApiKey("fallback-key");
+            fallbackProps.setModel("fallback-model");
+            fallbackProps.setBaseUrl(fallback.baseUrl());
+            fallbackProps.setTimeoutMs(5_000);
+            LlmClient clientWithFallback = new LlmClient(primaryProps, fallbackProps, new ObjectMapper());
+            try {
+                RagStats fallbackStats = new RagStats();
+                RagQueryExpansionService withFallback = new RagQueryExpansionService(
+                        clientWithFallback, consentRepository, new Redactor(), new ObjectMapper(),
+                        new RagProperties(), fallbackStats);
+                primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                        FakeOpenAiServer.jsonResponse("not json")));
+                fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                        FakeOpenAiServer.jsonResponse(
+                                "{\"translation\":\"Ngân sách là bao nhiêu?\",\"keywords\":[\"ngân sách\"]}")));
+
+                Optional<RagQueryExpansion.Expansion> expansion = withFallback.expand(
+                        userId, "What is the budget?", SummaryLanguage.EN, SummaryLanguage.VI,
+                        AskDeadline.start(30_000));
+
+                assertThat(expansion).isPresent();
+                assertThat(primary.requestCount()).isEqualTo(1);
+                assertThat(fallback.requestCount()).isEqualTo(1);
+                assertThat(fallbackStats.snapshot().queryExpansionCalls()).isEqualTo(1);
+            } finally {
+                clientWithFallback.close();
+            }
+        }
+    }
+
+    @Test
+    void fallbackServesExpansionWhenPrimaryIsUnusable() throws Exception {
+        try (FakeOpenAiServer fallback = new FakeOpenAiServer()) {
+            LlmProperties primaryProps = new LlmProperties();
+            primaryProps.setEnabled(false);
+            LlmFallbackProperties fallbackProps = new LlmFallbackProperties();
+            fallbackProps.setEnabled(true);
+            fallbackProps.setApiKey("fallback-key");
+            fallbackProps.setModel("fallback-model");
+            fallbackProps.setBaseUrl(fallback.baseUrl());
+            fallbackProps.setTimeoutMs(5_000);
+            LlmClient fallbackOnly = new LlmClient(primaryProps, fallbackProps, new ObjectMapper());
+            try {
+                RagStats fallbackStats = new RagStats();
+                RagQueryExpansionService fallbackService = new RagQueryExpansionService(
+                        fallbackOnly, consentRepository, new Redactor(), new ObjectMapper(),
+                        new RagProperties(), fallbackStats);
+                fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                        FakeOpenAiServer.jsonResponse(
+                                "{\"translation\":\"Ngân sách là bao nhiêu?\",\"keywords\":[\"ngân sách\"]}")));
+
+                Optional<RagQueryExpansion.Expansion> expansion = fallbackService.expand(
+                        userId, "What is the budget?", SummaryLanguage.EN, SummaryLanguage.VI,
+                        AskDeadline.start(30_000));
+
+                assertThat(expansion).isPresent();
+                assertThat(fallback.requestCount()).isEqualTo(1);
+                assertThat(primary.requestCount()).isZero();
+                assertThat(fallbackStats.snapshot().queryExpansionCalls()).isEqualTo(1);
+            } finally {
+                fallbackOnly.close();
+            }
+        }
+    }
+
+    @Test
     void countsBilledTokensEvenWhenExpansionIsMalformed() throws Exception {
         AiTokenBudgetTracker budget = mock(AiTokenBudgetTracker.class);
         RagQueryExpansionService tracked = new RagQueryExpansionService(

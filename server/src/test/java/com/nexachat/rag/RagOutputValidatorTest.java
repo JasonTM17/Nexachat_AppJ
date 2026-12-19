@@ -226,4 +226,49 @@ class RagOutputValidatorTest {
             assertThat(stripped.answer().answer()).doesNotContain(badUrl);
         }
     }
+
+    @Test
+    void toleratesOneOptionalJsonFenceAndRejectsExtraOrTrailingContent() {
+        String json = "{\"answer\":\"The migration is on March 14.\",\"citations\":[1]}";
+        for (String fenced : List.of(
+                "```json\n" + json + "\n```",
+                "```\n" + json + "\n```\n",
+                "  ```json\r\n" + json + "\r\n```  ")) {
+            RagOutputValidator.Validation validation = validator.validateDetailed(fenced, prompt);
+            assertThat(validation.status()).isEqualTo(RagOutputValidator.Status.ANSWER);
+            assertThat(validation.answer().answer()).contains("March 14");
+        }
+        for (String invalid : List.of(
+                "```json\n" + json + "\n``` extra",
+                "```javascript\n" + json + "\n```",
+                "```json\nextra\n" + json + "\n```",
+                "```json\n```json\n" + json + "\n```\n```",
+                "```" + json + "```",
+                "```json\n" + json + "\n```\n```json\n" + json + "\n```")) {
+            assertThat(validator.validateDetailed(invalid, prompt).status())
+                    .as(invalid).isEqualTo(RagOutputValidator.Status.INVALID);
+        }
+    }
+
+    @Test
+    void preservesNewlinesAndBulletLinesWhileStrippingMarkupAndExcessBlankLines() {
+        String answer = "Hội trường A.\r\n\r\n\r\n"
+                + "- Mở cửa lúc 19:00  \r\n"
+                + "* Trình diễn lúc 19:30\r\n"
+                + "• Chi phí 2.000.000 đồng\r\n"
+                + "https://example.com/x <b>bold</b> [link](https://a.test)";
+        String raw = "{\"answer\":" + new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(answer)
+                + ",\"citations\":[1]}";
+        RagPrompt viPrompt = new RagPrompt("system", "user", Map.of(1, List.of(messageId)), SummaryLanguage.VI);
+        RagOutputValidator.Validation validation = validator.validateDetailed(raw, viPrompt);
+        assertThat(validation.status()).isEqualTo(RagOutputValidator.Status.ANSWER);
+        String cleaned = validation.answer().answer();
+        assertThat(cleaned).contains("\n• Mở cửa lúc 19:00\n• Trình diễn lúc 19:30\n• Chi phí 2.000.000 đồng");
+        assertThat(cleaned).doesNotContain("\r")
+                .doesNotContain("*")
+                .doesNotContain("<b>")
+                .doesNotContain("https://");
+        assertThat(cleaned).doesNotContain("\n\n\n");
+        assertThat(validation.sensitiveContentRedacted()).isTrue();
+    }
 }

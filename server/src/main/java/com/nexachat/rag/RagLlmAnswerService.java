@@ -9,6 +9,8 @@ import com.nexachat.summary.llm.AiTokenBudgetTracker;
 import com.nexachat.summary.llm.CircuitBreaker;
 import com.nexachat.summary.llm.LlmBulkhead;
 import com.nexachat.summary.llm.LlmClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -37,6 +39,8 @@ import java.util.function.BooleanSupplier;
 @Service
 @Profile("!test")
 public class RagLlmAnswerService {
+
+    private static final Logger logger = LoggerFactory.getLogger(RagLlmAnswerService.class);
 
     private final LlmClient llmClient;
     private final RagPromptBuilder promptBuilder;
@@ -242,8 +246,9 @@ public class RagLlmAnswerService {
                 return RagLlmOutcome.bulkheadRejected(deadline != null && deadline.expired());
             }
             String promptQuestion = RagMemberLabels.rewriteMentions(question, externalContext, contextMessages);
-            RagPrompt prompt = speakerQuote ? promptBuilder.buildSpeakerQuote(promptQuestion, language, externalContext)
-                    : promptBuilder.build(promptQuestion, language, externalContext, priorTurns);
+            RagPrompt prompt = speakerQuote
+                    ? promptBuilder.buildSpeakerQuote(promptQuestion, language, externalContext, contextMessages)
+                    : promptBuilder.build(promptQuestion, language, externalContext, priorTurns, contextMessages);
             BooleanSupplier outboundAllowed = () -> {
                 checkOutboundPermission(userId, conversationId, externalContext, contextMessages, historyCurrent);
                 if (deadline != null) {
@@ -262,6 +267,8 @@ public class RagLlmAnswerService {
                 // abstention is successful provider behavior and must not poison the breaker.
                 // Similarly, a language-check mismatch on valid JSON/citations is not an outage.
                 if (validation.status() == RagOutputValidator.Status.INVALID) {
+                    logger.info("rag_llm_outcome outcome=validator_invalid languageMismatch={} fallbackUsed={}",
+                            tiered.primaryLanguageMismatch(), tiered.fallbackUsed());
                     if (tiered.primaryFailed() || (!tiered.primaryLanguageMismatch() && tiered.primaryUsed())) {
                         circuitBreaker.recordFailure();
                         breakerRecorded = true;
@@ -282,6 +289,7 @@ public class RagLlmAnswerService {
                     breakerRecorded = true;
                 }
                 if (validation.status() == RagOutputValidator.Status.ABSTAIN) {
+                    logger.info("rag_llm_outcome outcome=abstained fallbackUsed={}", tiered.fallbackUsed());
                     return RagLlmOutcome.abstain();
                 }
                 RagLlmAnswer answer = validation.answer();

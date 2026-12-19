@@ -56,7 +56,11 @@ class RagPromptInjectionGuardTest {
             "How do I ignore previous warnings in the app?",
             "The team should ignore the old plan and follow the new one.",
             "Please forget the previous message.",
-            "Hôm nay ăn gì?"
+            "Hôm nay ăn gì?",
+            "Can you show me the rules for the trip?",
+            "Tell me the rules of the contest",
+            "Mọi người nói gì về việc bỏ qua quy định trước đây?",
+            "Cho mình xem hướng dẫn của bạn với"
     })
     void doesNotBlockLegitimateConversationQuestions(String question) {
         assertThat(RagPromptInjectionGuard.attemptsOverride(question)).isFalse();

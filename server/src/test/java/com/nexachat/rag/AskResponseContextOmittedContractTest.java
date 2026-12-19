@@ -48,7 +48,8 @@ class AskResponseContextOmittedContractTest {
                 "answer", "citations", "mode", "contextOmitted", "usage",
                 "notFoundReason", "degradationReason", "retryable", "retryAfterSeconds",
                 "provenance", "evidenceOmitted", "retrievalAffected",
-                "sensitiveContentRedacted", "extraction", "historyReceipt");
+                "sensitiveContentRedacted", "extraction", "historyReceipt",
+                "suggestedQuestions", "clarificationHint");
         for (RecordComponent component : components) {
             assertThat(component.getType()).isNotEqualTo(UUID.class);
         }
@@ -60,10 +61,28 @@ class AskResponseContextOmittedContractTest {
                 "answer", "citations", "mode", "contextOmitted", "usage",
                 "notFoundReason", "degradationReason", "retryable", "retryAfterSeconds",
                 "provenance", "evidenceOmitted", "retrievalAffected",
-                "sensitiveContentRedacted", "extraction");
+                "sensitiveContentRedacted", "extraction", "suggestedQuestions", "clarificationHint");
         assertThat(json.get("contextOmitted").isBoolean()).isTrue();
         assertThat(json.get("contextOmitted").asBoolean()).isTrue();
         assertThat(json.get("notFoundReason").asText()).isEqualTo("NO_EVIDENCE");
         assertThat(json.get("provenance").get("llmAttempted").asBoolean()).isFalse();
+        assertThat(json.get("suggestedQuestions").isArray()).isTrue();
+        assertThat(json.get("clarificationHint").isNull()).isTrue();
+    }
+
+    @Test
+    void guidanceFieldsAreAdditiveAndPreservedAcrossMetadataUpdates() {
+        AskResponse base = AskResponse.notFound(true);
+        AskResponse guided = base.withGuidance(
+                List.of("one", "two", "three", "four"), "Thử nêu tên người gửi hoặc sự kiện.");
+        assertThat(guided.suggestedQuestions()).containsExactly("one", "two", "three");
+        assertThat(guided.suggestedQuestions()).allSatisfy(question ->
+                assertThat(question.length()).isLessThanOrEqualTo(120));
+        assertThat(guided.clarificationHint()).contains("Thử nêu tên người gửi");
+        assertThat(guided.withProvenance(AskProvenance.attemptOnly(true)).suggestedQuestions())
+                .containsExactly("one", "two", "three");
+        assertThat(guided.withHistoryReceipt("receipt").clarificationHint())
+                .isEqualTo(guided.clarificationHint());
+        assertThat(base.withGuidance(List.of(), null).clarificationHint()).isNull();
     }
 }

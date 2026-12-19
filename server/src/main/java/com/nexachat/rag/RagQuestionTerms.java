@@ -58,7 +58,14 @@ public final class RagQuestionTerms {
     private static final Pattern VI_PLACE_CUE = Pattern.compile(
             "(?iu)(?<![\\p{L}\\p{N}])(?:ở|o|tại|tai)\\s+" + VI_PLACE_VALUE + "(?![\\p{L}\\p{N}])");
     private static final Pattern VI_CLOCK_CUE = Pattern.compile(
-            "(?iu)(?<![\\p{L}\\p{N}])(?:(?:lúc|luc)\\s+)?(?:mấy\\s+giờ|may\\s+gio)(?![\\p{L}\\p{N}])");
+            "(?iu)(?<![\\p{L}\\p{N}])(?:(?:lúc|luc)\\s+)?"
+                    + "(?:mấy\\s+giờ|mấy\\s+gio|may\\s+giờ|may\\s+gio)(?![\\p{L}\\p{N}])");
+    private static final Pattern VI_DEMONSTRATIVE_FRAME = Pattern.compile(
+            "(?iu)(?<![\\p{L}\\p{N}])"
+                    + "(?:(?:việc|viec|cái|cai|chuyện|chuyen|điều|dieu|vấn\\s+đề|van\\s+de|vụ|vu|"
+                    + "sự\\s+việc|su\\s+viec)\\s+(?:này|nay|đó|do|ấy|ay|kia|nọ|no|đấy|day)|"
+                    + "(?:cái|cai|chuyện|chuyen|điều|dieu|vụ|vu)\\s+(?:kia|nọ|no|ấy|ay))"
+                    + "(?![\\p{L}\\p{N}])");
     private static final Pattern VI_AGENT_CUE = Pattern.compile(
             "(?<![\\p{L}\\p{N}])(?:[Dd]o|[Bb]ởi|[Bb]oi)\\s+ai(?![\\p{L}\\p{N}])");
     private static final Pattern VI_QUESTION_PARTICLE = Pattern.compile("(?iu)\\s+nhỉ\\s*(?=[?!]*\\z)");
@@ -77,6 +84,15 @@ public final class RagQuestionTerms {
                 .distinct()
                 .limit(Math.max(1, limit))
                 .toList();
+    }
+
+    /**
+     * Cue-clean content terms for open/provider retrieval: interrogatives, place/clock/agent
+     * cues and demonstrative frames are removed before the term limit is applied so they do
+     * not crowd out the words that actually identify the evidence.
+     */
+    static List<String> openTerms(String question, SummaryLanguage language, int limit) {
+        return answerTerms(question, language, limit);
     }
 
     static boolean hasVietnamesePlaceOrTimeCue(String question) {
@@ -113,15 +129,18 @@ public final class RagQuestionTerms {
             return extract(capacity.subject() + " " + capacity.unit(), language, limit);
         }
         if (language != SummaryLanguage.VI) {
-            String subject = hasEnglishClockCue(question, language)
-                    ? EN_CLOCK_CUE.matcher(Tokenizer.nfc(question)).replaceFirst(" ") : question;
+            String prepared = RagQuestionNormalizer.prepareQuestion(question);
+            String subject = hasEnglishClockCue(prepared, language)
+                    ? EN_CLOCK_CUE.matcher(Tokenizer.nfc(prepared)).replaceFirst(" ") : prepared;
             return extract(subject, language, Integer.MAX_VALUE).stream()
                     .filter(term -> !EN_QUERY_SCAFFOLD_TERMS.contains(term))
                     .limit(Math.max(1, limit))
                     .toList();
         }
 
-        String withoutCues = VI_POLITE_REQUEST.matcher(Tokenizer.nfc(question)).replaceFirst("");
+        String prepared = RagQuestionNormalizer.prepareQuestion(question);
+        String withoutFrames = VI_DEMONSTRATIVE_FRAME.matcher(prepared).replaceAll(" ");
+        String withoutCues = VI_POLITE_REQUEST.matcher(Tokenizer.nfc(withoutFrames)).replaceFirst("");
         withoutCues = VI_PLACE_CUE.matcher(withoutCues).replaceAll(" ");
         withoutCues = VI_CLOCK_CUE.matcher(withoutCues).replaceAll(" ");
         withoutCues = VI_AGENT_CUE.matcher(withoutCues).replaceAll(" ");
@@ -186,7 +205,7 @@ public final class RagQuestionTerms {
                 language == null
                         ? com.nexachat.summary.engine.SummaryLanguage.AUTO
                         : com.nexachat.summary.engine.SummaryLanguage.valueOf(language.name());
-        return Tokenizer.tokenData(text).stream()
+        return RagQuestionNormalizer.segmentedTokens(text).stream()
                 .filter(token -> token.folded().length() > 1)
                 .filter(token -> !token.folded().codePoints().allMatch(Character::isDigit))
                 .filter(token -> !StopWords.contains(token.original(), token.folded(), engineLanguage))

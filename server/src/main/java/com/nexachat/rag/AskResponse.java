@@ -13,6 +13,12 @@ import java.util.List;
  * fields are additive metadata. Older clients can ignore them and continue to
  * use only {@code answer}, {@code citations}, {@code mode}, {@code contextOmitted}
  * and {@code usage}.</p>
+ *
+ * <p>{@code suggestedQuestions} and {@code clarificationHint} are additive
+ * guidance fields: at most three short localized follow-up prompts on answers,
+ * and a localized explanation plus rephrasing direction on not-found results.
+ * They are generated from fixed localized templates, never from message bodies
+ * or excluded/opted-out content.</p>
  */
 public record AskResponse(
         @JsonInclude(JsonInclude.Include.ALWAYS) String answer,
@@ -29,10 +35,42 @@ public record AskResponse(
         boolean retrievalAffected,
         boolean sensitiveContentRedacted,
         AskExtraction extraction,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String historyReceipt) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) String historyReceipt,
+        @JsonInclude(JsonInclude.Include.ALWAYS) List<String> suggestedQuestions,
+        @JsonInclude(JsonInclude.Include.ALWAYS) String clarificationHint) {
+
+    private static final int MAX_SUGGESTED_QUESTIONS = 3;
+    private static final int MAX_SUGGESTED_QUESTION_CHARS = 120;
 
     public AskResponse {
         citations = citations == null ? List.of() : List.copyOf(citations);
+        suggestedQuestions = sanitizeSuggestions(suggestedQuestions);
+        clarificationHint = clarificationHint == null || clarificationHint.isBlank()
+                ? null : clarificationHint.strip();
+    }
+
+    private static List<String> sanitizeSuggestions(List<String> suggestions) {
+        if (suggestions == null || suggestions.isEmpty()) {
+            return List.of();
+        }
+        return suggestions.stream()
+                .filter(suggestion -> suggestion != null && !suggestion.isBlank())
+                .map(String::strip)
+                .map(suggestion -> suggestion.length() > MAX_SUGGESTED_QUESTION_CHARS
+                        ? suggestion.substring(0, MAX_SUGGESTED_QUESTION_CHARS).strip() : suggestion)
+                .filter(suggestion -> !suggestion.isEmpty())
+                .limit(MAX_SUGGESTED_QUESTIONS)
+                .toList();
+    }
+
+    public AskResponse(String answer, List<RagCitation> citations, AskMode mode, boolean contextOmitted,
+                       Usage usage, AskReason notFoundReason, AskReason degradationReason, boolean retryable,
+                       Integer retryAfterSeconds, AskProvenance provenance, boolean evidenceOmitted,
+                       boolean retrievalAffected, boolean sensitiveContentRedacted, AskExtraction extraction,
+                       String historyReceipt) {
+        this(answer, citations, mode, contextOmitted, usage, notFoundReason, degradationReason,
+                retryable, retryAfterSeconds, provenance, evidenceOmitted, retrievalAffected,
+                sensitiveContentRedacted, extraction, historyReceipt, List.of(), null);
     }
 
     public AskResponse(String answer, List<RagCitation> citations, AskMode mode, boolean contextOmitted,
@@ -41,7 +79,7 @@ public record AskResponse(
                        boolean retrievalAffected, boolean sensitiveContentRedacted, AskExtraction extraction) {
         this(answer, citations, mode, contextOmitted, usage, notFoundReason, degradationReason,
                 retryable, retryAfterSeconds, provenance, evidenceOmitted, retrievalAffected,
-                sensitiveContentRedacted, extraction, null);
+                sensitiveContentRedacted, extraction, null, List.of(), null);
     }
 
     /** Compatibility constructor for callers that do not report extended metadata. */
@@ -92,19 +130,29 @@ public record AskResponse(
     AskResponse withEvidenceOmission(boolean omittedEvidence) {
         return new AskResponse(answer, citations, mode, contextOmitted, usage,
                 notFoundReason, degradationReason, retryable, retryAfterSeconds, provenance,
-                omittedEvidence, omittedEvidence, sensitiveContentRedacted, extraction, historyReceipt);
+                omittedEvidence, omittedEvidence, sensitiveContentRedacted, extraction, historyReceipt,
+                suggestedQuestions, clarificationHint);
     }
 
     AskResponse withProvenance(AskProvenance updated) {
         return new AskResponse(answer, citations, mode, contextOmitted, usage,
                 notFoundReason, degradationReason, retryable, retryAfterSeconds, updated,
-                evidenceOmitted, retrievalAffected, sensitiveContentRedacted, extraction, historyReceipt);
+                evidenceOmitted, retrievalAffected, sensitiveContentRedacted, extraction, historyReceipt,
+                suggestedQuestions, clarificationHint);
     }
 
     AskResponse withHistoryReceipt(String receipt) {
         return new AskResponse(answer, citations, mode, contextOmitted, usage,
                 notFoundReason, degradationReason, retryable, retryAfterSeconds, provenance,
-                evidenceOmitted, retrievalAffected, sensitiveContentRedacted, extraction, receipt);
+                evidenceOmitted, retrievalAffected, sensitiveContentRedacted, extraction, receipt,
+                suggestedQuestions, clarificationHint);
+    }
+
+    AskResponse withGuidance(List<String> suggestions, String hint) {
+        return new AskResponse(answer, citations, mode, contextOmitted, usage,
+                notFoundReason, degradationReason, retryable, retryAfterSeconds, provenance,
+                evidenceOmitted, retrievalAffected, sensitiveContentRedacted, extraction, historyReceipt,
+                suggestions, hint);
     }
 
     public record Usage(int llmCalls, int inputChars, boolean cached, String provider) {

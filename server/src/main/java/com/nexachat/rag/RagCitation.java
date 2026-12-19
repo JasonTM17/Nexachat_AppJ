@@ -26,6 +26,7 @@ public record RagCitation(UUID messageId, long seq, String snippet, Role role,
     }
 
     public RagCitation {
+        snippet = snippet == null || snippet.isBlank() ? "…" : snippet;
         senderName = senderName == null ? "" : senderName;
     }
 

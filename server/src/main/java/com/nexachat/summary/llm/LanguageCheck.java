@@ -15,7 +15,11 @@ public final class LanguageCheck {
     private static final Set<String> VIETNAMESE_HINTS = Set.of(
             "va", "la", "cua", "trong", "da", "se", "khong", "cho", "voi", "cac", "nhung", "mot",
             "ban", "toi", "nhom", "thi", "de", "can", "lam", "co", "ngay", "mai", "viec", "chua",
-            "theo", "ve", "duoc", "phai", "nha", "minh", "anh", "chi", "em", "hom", "nay", "bao");
+            "theo", "ve", "duoc", "phai", "nha", "minh", "anh", "chi", "em", "hom", "nay", "bao",
+            // Common unaccented Vietnamese words so short diacritic-free answers
+            // ("Hoi truong A.", "Phong 402") still read as Vietnamese, not foreign.
+            "hoi", "truong", "tai", "dien", "buoi", "trinh", "gio", "luc", "dau", "phong", "hop",
+            "moi", "cuoc");
     private static final Set<String> ENGLISH_HINTS = Set.of(
             "the", "a", "an", "and", "or", "of", "to", "in", "is", "are", "was", "were", "with",
             "for", "on", "by", "we", "you", "they", "will", "can", "should", "need", "our", "that",
@@ -65,12 +69,17 @@ public final class LanguageCheck {
                 return signals.vietnameseHintScore == 0 || signals.englishScore >= signals.vietnameseHintScore;
             }
         }
-        // Function words decide. Diacritic marks only break ties between otherwise
-        // hint-free texts: grounded answers quote proper nouns verbatim from the source
-        // messages ("We are staying at the homestay Đồi Thông."), so their marks are
-        // orthography of the quoted names, not the answer's language.
+        // Function words decide. For Vietnamese, diacritics are decisive evidence even
+        // when a short venue answer contains an English-looking single-letter label
+        // ("Hội trường A.", "Tại hội trường A."), while pure English prose still scores
+        // more English function words than Vietnamese marks. For English answers,
+        // diacritic marks only break ties between hint-free texts: grounded answers
+        // quote proper nouns verbatim from the source messages ("We are staying at the
+        // homestay Đồi Thông."), so their marks are orthography of quoted names.
         boolean hintless = signals.vietnameseHintScore == 0 && signals.englishScore == 0;
-        int vietnameseEvidence = signals.vietnameseHintScore + (hintless ? signals.vietnameseMarks * 2 : 0);
+        int vietnameseEvidence = language == SummaryLanguage.VI
+                ? signals.vietnameseHintScore + signals.vietnameseMarks * 2
+                : signals.vietnameseHintScore + (hintless ? signals.vietnameseMarks * 2 : 0);
         if (language == SummaryLanguage.VI) {
             return vietnameseEvidence > 0 && vietnameseEvidence >= signals.englishScore;
         }

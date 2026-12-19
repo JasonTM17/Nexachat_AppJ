@@ -440,7 +440,7 @@ public class RagRetrievalService {
         int present = 0;
         int absent = 0;
         for (String term : salient) {
-            if (RagMessageText.poolMatchesTermWithMediaSynonyms(pool, term)) {
+            if (poolMatches(pool, term)) {
                 present++;
             } else {
                 absent++;
@@ -451,6 +451,17 @@ public class RagRetrievalService {
         // majority overlap (at least four present and two more present than absent) as
         // well as the strict low-miss rule; the provider still arbitrates answerability.
         return present >= 1 && (absent <= 2 || (present >= 4 && present - absent >= 2));
+    }
+
+    /**
+     * Exact pool match (including media synonyms), plus bounded typo tolerance for
+     * longer distinctive terms so a misspelled key word still reaches the provider.
+     */
+    private static boolean poolMatches(Set<String> pool, String term) {
+        if (RagMessageText.poolMatchesTermWithMediaSynonyms(pool, term)) {
+            return true;
+        }
+        return term.length() >= 6 && RagTermCoverage.containsMatchingTerm(pool, term, false);
     }
 
     private RetrievalResult retrieve(
@@ -471,7 +482,7 @@ public class RagRetrievalService {
                 : index.recentMessagesBySpeaker(conversationId, senderId, config.getMaxCandidateMessages(), admittedFrom);
         List<String> terms = requireAnswerEvidence
                 ? RagQuestionTerms.answerTerms(question, language, lexicalTermLimit, senderId != null)
-                : RagQuestionTerms.extract(question, language, lexicalTermLimit);
+                : RagQuestionTerms.openTerms(question, language, lexicalTermLimit);
         List<String> queryTerms = RagMessageText.expandQueryTerms(terms, Math.max(lexicalTermLimit * 2, terms.size() + 6));
         List<RagMessage> lexicalCandidates = senderId == null
                 ? index.lexicalCandidates(conversationId, queryTerms, config.getLexicalCandidateLimit(), admittedFrom)

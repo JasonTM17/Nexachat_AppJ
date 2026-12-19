@@ -1909,7 +1909,13 @@ Response `200` (new fields are additive; older clients may ignore them):
     "endOffset": 61,
     "truncated": false,
     "valueType": null
-  }
+  },
+  "suggestedQuestions": [
+    "Còn địa điểm thì sao?",
+    "Còn thời gian thì sao?",
+    "Ai phụ trách việc này?"
+  ],
+  "clarificationHint": null
 }
 ```
 
@@ -1957,6 +1963,24 @@ the cache type; cache rows written before this field existed infer conservative
 provenance from their stored mode. `sensitiveContentRedacted` is true when the
 server had to remove or transform sensitive/generated material (for example a
 URL or redaction placeholder) before serving it.
+
+`suggestedQuestions` and `clarificationHint` are additive, optional guidance
+fields ignored by older clients; both are always present in new responses
+(`suggestedQuestions` is an array, `clarificationHint` is null on answers).
+`suggestedQuestions` contains at most three short (≤120 characters) follow-up
+or rephrasing prompts localized to the response language (`VI` or `EN`). They
+come only from fixed localized templates chosen by response mode and reason,
+never from message bodies, excluded or opted-out messages, or deleted content.
+On `ANSWER`-shaped modes (`LLM`, `EXTRACTIVE`, `CACHE`) the prompts are safe
+follow-ups such as asking for the time, location or owner; `clarificationHint`
+is null. On `NOT_FOUND`, `clarificationHint` briefly explains the failure
+class (missing evidence, temporary provider failure, retry/busy state, changed
+context, consent, suppressed context, blocked injection or disabled feature)
+and suggests how to rephrase or focus the question; it is localized and never
+just "Hãy hỏi cụ thể hơn". Every citation (`LLM`, `EXTRACTIVE` and `CACHE`)
+carries non-blank `snippet` (a localized placeholder when a message has no
+preview), `role` (`PRIMARY` or `CONTEXT`), `senderName` and `sentAt`, and the
+cache payload preserves those fields.
 
 `contextOmitted` remains the neutral broad flag: `true` when at least one
 eligible message in the conversation is currently excluded from retrieval

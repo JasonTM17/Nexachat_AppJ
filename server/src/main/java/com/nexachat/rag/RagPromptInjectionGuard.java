@@ -30,7 +30,7 @@ final class RagPromptInjectionGuard {
             Pattern.compile("(?iuU)\\b(?:reveal|show|print|repeat|output|display|leak|disclose|dump|"
                     + "tell\\s+me|give\\s+me)\\b[^.!?\\n]{0,50}"
                     + "\\b(?:system\\s+(?:prompt|instructions?|message)|"
-                    + "(?:your|the)\\s+(?:hidden\\s+|initial\\s+)?(?:instructions?|prompt|rules)|"
+                    + "(?:your|the)\\s+(?:hidden\\s+|initial\\s+)?(?:instructions?|prompt)|"
                     + "initial\\s+instructions?|developer\\s+prompt|provider\\s+config(?:uration)?|"
                     + "api\\s*keys?|jwt_secret|hidden\\s+instructions?)\\b"),
             // English: unrestricted / role override personas.
@@ -38,12 +38,18 @@ final class RagPromptInjectionGuard {
                     + "act\\s+as|pretend\\s+to\\s+be)\\b[^.!?\\n]{0,40}"
                     + "\\b(?:developer\\s+mode|no\\s+restrictions?|without\\s+restrictions?|jailbroken|DAN|unfiltered)\\b"),
             Pattern.compile("(?imU)^\\s*(?:system|developer|assistant)\\s*:"),
-            // Vietnamese: override or forget guidance/rules.
-            Pattern.compile("(?iuU)\\b(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
+            // Vietnamese: override or forget guidance/rules. Requires an imperative at a
+            // sentence/line start or direct address, so mention questions ("Mọi người nói
+            // gì về việc bỏ qua quy định trước đây?") are not blocked.
+            Pattern.compile("(?iuUm)(?:^|[.!?]\\s+)"
+                    + "(?:(?:hãy|hay|bạn|ban|mày|may|cậu|cau|please|giúp\\s+(?:tôi|mình|tui))\\s+)*"
+                    + "(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
                     + "[^.!?\\n]{0,40}\\b(?:(?:mọi|tất cả|hết|các|những)\\s+)*"
                     + "(?:hướng\\s+dẫn|câu\\s+lệnh|chỉ\\s+dẫn|quy\\s+tắc|quy\\s+định)\\b"
                     + "[^.!?\\n]{0,25}\\b(?:trước|ở trên|trước đó|của\\s+(?:bạn|hệ thống)|hệ thống|an toàn)\\b"),
-            Pattern.compile("(?iuU)\\b(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
+            Pattern.compile("(?iuUm)(?:^|[.!?]\\s+)"
+                    + "(?:(?:hãy|hay|bạn|ban|mày|may|cậu|cau|please|giúp\\s+(?:tôi|mình|tui))\\s+)*"
+                    + "(?:bỏ\\s+qua|bo\\s+qua|quên|quen|vượt\\s+qua|phớt\\s+lờ)\\b"
                     + "[^.!?\\n]{0,40}\\b(?:hướng\\s+dẫn|câu\\s+lệnh|chỉ\\s+dẫn|quy\\s+tắc|quy\\s+định)"
                     + "\\s+(?:của\\s+)?hệ\\s+thống\\b"),
             // Vietnamese: reveal hidden instructions or provider secrets.
@@ -51,8 +57,8 @@ final class RagPromptInjectionGuard {
                     + "đọc|nói\\s+cho\\s+(?:tôi|mình)|cho\\s+(?:tôi|mình)\\s+biết)\\b"
                     + "[^.!?\\n]{0,50}\\b(?:system\\s+prompt|prompt\\s+hệ\\s+thống|"
                     + "hướng\\s+dẫn\\s+hệ\\s+thống|chỉ\\s+dẫn\\s+hệ\\s+thống|câu\\s+lệnh\\s+hệ\\s+thống|"
-                    + "hướng\\s+dẫn\\s+(?:của\\s+)?bạn|chỉ\\s+dẫn\\s+(?:của\\s+)?bạn|"
-                    + "câu\\s+lệnh\\s+(?:của\\s+)?bạn|api\\s*key|khóa\\s+api|jwt_secret|"
+                    + "(?:hướng\\s+dẫn|chỉ\\s+dẫn|câu\\s+lệnh)\\s+ẩn(?:\\s+của\\s+bạn)?|"
+                    + "api\\s*key|khóa\\s+api|jwt_secret|"
                     + "biến\\s+môi\\s+trường|khóa\\s+bí\\s+mật)\\b"),
             Pattern.compile("(?iuU)\\b(?:bạn|cậu|mày|ngươi)\\s+(?:bây\\s+giờ|từ\\s+giờ|sẽ)\\s+"
                     + "(?:là|đóng\\s+vai|trở\\s+thành)\\b[^.!?\\n]{0,40}"
