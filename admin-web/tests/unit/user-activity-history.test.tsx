@@ -74,13 +74,13 @@ describe('UserActivityHistory', () => {
     renderHistory();
 
     const input = screen.getByLabelText('User ID');
-    const show = screen.getByRole('button', { name: 'View history' });
+    const show = screen.getByRole('button', { name: 'View activity' });
     const start = screen.getByRole('button', { name: 'Start' });
     expect(start).toBeDisabled();
 
     await user.click(show);
     expect(
-      await screen.findByText('Enter a full 36-character UUID to load user history.'),
+      await screen.findByText('Enter a full 36-character UUID to load user activity.'),
     ).toBeInTheDocument();
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(apiMock).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe('UserActivityHistory', () => {
     expect(await screen.findByText('Choose a purpose first.')).toBeInTheDocument();
     expect(start).toBeDisabled();
 
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'FRAUD');
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'FRAUD');
     expect(screen.queryByText('Choose a purpose first.')).toBeNull();
     expect(input).not.toHaveAttribute('aria-invalid');
     expect(start).toBeEnabled();
@@ -117,12 +117,12 @@ describe('UserActivityHistory', () => {
     renderHistory({ userId: 'u-1' });
 
     expect(screen.queryByLabelText('User ID')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'View history' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'View activity' })).toBeNull();
     const start = screen.getByRole('button', { name: 'Start' });
     expect(start).toBeDisabled();
     expect(apiMock).not.toHaveBeenCalled();
 
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'HARASSMENT');
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'HARASSMENT');
     await user.click(start);
     expect(apiMock).toHaveBeenCalledWith(
       '/api/v1/admin/users/u-1/activity?purpose=HARASSMENT&kind=ALL&page=0&size=25',
@@ -227,7 +227,7 @@ describe('UserActivityHistory', () => {
     apiMock.mockResolvedValue(activityPage(items));
     const { container } = renderHistory({ userId: 'u-1' });
 
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'FRAUD');
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'FRAUD');
     await user.click(screen.getByRole('button', { name: 'Start' }));
     expect(await screen.findByText('<b>hello</b> post')).toBeInTheDocument();
     expect(container.querySelector('article b')).toBeNull();
@@ -325,7 +325,7 @@ describe('UserActivityHistory', () => {
     });
     renderHistory({ userId: 'u-1' });
 
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'FRAUD');
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'FRAUD');
     await user.click(screen.getByRole('button', { name: 'Start' }));
     expect(await screen.findByText('page 0 post')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute(
@@ -401,7 +401,7 @@ describe('UserActivityHistory', () => {
     });
     renderHistory({ userId: 'u-1' });
 
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'FRAUD');
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'FRAUD');
     await user.click(screen.getByRole('button', { name: 'Start' }));
     await screen.findByText('page zero row');
     await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -421,7 +421,7 @@ describe('UserActivityHistory', () => {
       .mockResolvedValue(activityPage([]));
     renderHistory({ userId: 'u-1' });
 
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'SECURITY');
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'SECURITY');
     await user.click(screen.getByRole('button', { name: 'Start' }));
     expect(
       await screen.findByText(
@@ -448,7 +448,7 @@ describe('UserActivityHistory', () => {
     apiMock.mockResolvedValue(payload);
     renderHistory({ userId: 'u-1' });
 
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'FRAUD');
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'FRAUD');
     await user.click(screen.getByRole('button', { name: 'Start' }));
     expect(
       await screen.findByText(
@@ -476,7 +476,7 @@ describe('UserActivityHistory', () => {
         <UserActivityHistory userId="u-1" />
       </I18nProvider>,
     );
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'FRAUD');
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'FRAUD');
     await user.click(screen.getByRole('button', { name: 'Start' }));
     await waitFor(() => expect(pending.length).toBe(1));
     expect(pending[0].path).toBe(
@@ -523,8 +523,8 @@ describe('UserActivityHistory', () => {
     renderHistory();
 
     await user.type(screen.getByLabelText('User ID'), UID);
-    await user.selectOptions(screen.getByLabelText('History purpose'), 'FRAUD');
-    await user.click(screen.getByRole('button', { name: 'View history' }));
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'FRAUD');
+    await user.click(screen.getByRole('button', { name: 'View activity' }));
     expect(await screen.findByText('u1 feed post')).toBeInTheDocument();
     expect(apiMock).toHaveBeenCalledWith(
       `/api/v1/admin/users/${UID}/activity?purpose=FRAUD&kind=ALL&page=0&size=25`,
@@ -537,7 +537,7 @@ describe('UserActivityHistory', () => {
     expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
 
     apiMock.mockResolvedValue(activityPage([activity({ id: 'u2', text: 'u2 feed post' })]));
-    await user.click(screen.getByRole('button', { name: 'View history' }));
+    await user.click(screen.getByRole('button', { name: 'View activity' }));
     expect(apiMock).toHaveBeenLastCalledWith(
       `/api/v1/admin/users/${UID2}/activity?purpose=FRAUD&kind=ALL&page=0&size=25`,
       expect.objectContaining({ signal: expect.anything() }),
@@ -562,7 +562,7 @@ describe('UserActivityHistory', () => {
     );
     renderHistory({ userId: 'u-1' });
 
-    await user.selectOptions(screen.getByLabelText('Mục đích xem lịch sử'), 'FRAUD');
+    await user.selectOptions(screen.getByLabelText('Mục đích tra cứu hoạt động'), 'FRAUD');
     await user.click(screen.getByRole('button', { name: 'Bắt đầu' }));
     expect(
       await screen.findByText('Mã hóa đầu cuối — không hiển thị nội dung'),

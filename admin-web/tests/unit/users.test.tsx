@@ -408,7 +408,7 @@ describe('UsersPage', () => {
     await userEvt.click(await screen.findByText('Mai'));
     const drawer = await screen.findByRole('dialog', { name: 'Mai' });
     expect(within(drawer).getByRole('heading', { name: 'User history' })).toBeInTheDocument();
-    expect(within(drawer).getByLabelText('History purpose')).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('Activity review purpose')).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: 'Start' })).toBeDisabled();
     expect(apiMock.mock.calls.some(([path]) => String(path).includes('/activity'))).toBe(false);
   });
@@ -427,6 +427,6 @@ describe('UsersPage', () => {
     await userEvt.click(await screen.findByText('Mai'));
     const drawer = await screen.findByRole('dialog', { name: 'Mai' });
     expect(within(drawer).queryByRole('heading', { name: 'User history' })).toBeNull();
-    expect(within(drawer).queryByLabelText('History purpose')).toBeNull();
+    expect(within(drawer).queryByLabelText('Activity review purpose')).toBeNull();
   });
 });

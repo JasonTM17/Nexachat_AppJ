@@ -98,6 +98,7 @@ public final class CommentAdapter extends ListAdapter<FeedRepository.Comment, Co
         var picker = com.nexachat.core.ui.ReactionPicker.bind(holder.itemView,
                 emoji -> FeedRules.hasReaction(comment.reactions(), emoji),
                 emoji -> listener.react(comment, emoji), null);
+        picker.offerRemoval(FeedRules.removalOnlyEmoji(comment.reactions()));
         picker.bindLongPress(holder.like);
         picker.bindLongPress(holder.body);
         holder.menu.setVisibility(View.VISIBLE);
