@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { initSocialChat, parseCallSystemMessage } from '../../site/social/social-chat.js';
+import { createStompClient, encodeStompFrame, parseStompFrames } from '../../site/social/social-stomp.js';
+import { createActivity } from '../../site/social/feed/activity.js';
+import { createActivityBanner } from '../../site/social/feed/activity-banner.js';
 import { SocialApiError } from '../../site/social/social-client.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
@@ -437,11 +440,21 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     };
   };
 
+  const defaultMakeAvatar = (userLike, sizeClass = '') => {
+    const name = (userLike && userLike.displayName) || 'NexaChat';
+    const node = doc.createElement('span');
+    node.className = `avatar-initial ${sizeClass}`.trim();
+    node.textContent = name.slice(0, 2).toUpperCase();
+    if (userLike && userLike.avatarUrl) node.dataset.avatarUrl = userLike.avatarUrl;
+    return node;
+  };
+
   const chat = initSocialChat({
     document: doc,
     window: fakeWin,
     client,
     stompFactory,
+    makeAvatar: overrides.makeAvatar === undefined ? defaultMakeAvatar : overrides.makeAvatar,
     makeId: () => 'client-uuid-1',
     setTimer: overrides.setTimer || ((fn, ms) => setTimeout(fn, ms)),
     clearTimer: overrides.clearTimer || ((id) => clearTimeout(id)),
@@ -451,6 +464,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     },
     FormDataImpl: FakeFormData,
     onUnreadChange: (n) => unreadCounts.push(n),
+    onActivityEvent: overrides.onActivityEvent,
     storage: overrides.storage,
   });
 
@@ -5959,4 +5973,501 @@ test('comment footer styles align timestamp with pill actions and separate destr
   const coarse = css.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
   assert.match(coarse, /\.comment-footer \.post-meta-line,[\s\S]*?\.comment-footer \.post-time\s*\{\s*min-height:\s*44px;\s*\}/);
   assert.match(coarse, /\.comment-actions \.action-pill\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/);
+});
+
+// ---------- Web worker A: friend-request banner and chat avatar sync ----------
+
+function fakeBannerTimers() {
+  let seq = 0;
+  const pending = new Map();
+  return {
+    setTimer(fn, ms) {
+      const id = ++seq;
+      pending.set(id, { fn, ms });
+      return id;
+    },
+    clearTimer(id) {
+      pending.delete(id);
+    },
+    pending: () => [...pending.values()],
+    fireAll() {
+      for (const [id, entry] of [...pending.entries()]) {
+        if (!pending.has(id)) continue;
+        pending.delete(id);
+        entry.fn();
+      }
+    },
+  };
+}
+
+function bannerEnvelope(payload) {
+  return {
+    eventType: 'ACTIVITY_CREATED',
+    conversationId: null,
+    serverTs: '2026-12-19T10:00:00Z',
+    payload,
+  };
+}
+
+function makeBannerTestEnv({ lang = 'vi', client, onMarkedRead } = {}) {
+  const doc = parseDocument(HTML);
+  const host = doc.getElementById('activity-banner');
+  const timers = fakeBannerTimers();
+  let currentLang = lang;
+  let signedIn = true;
+  let enabled = true;
+  const calls = { openFriends: [], markActivityRead: [], markedRead: [] };
+  const texts = {
+    vi: {
+      activityFriendRequest: '{name} đã gửi lời mời kết bạn',
+      activityFriendAccepted: '{name} đã chấp nhận lời mời kết bạn',
+      activityBannerViewRequest: 'Xem lời mời',
+      activityBannerViewFriends: 'Xem bạn bè',
+      close: 'Đóng',
+      justNow: 'Vừa xong', minutesAgo: '{count} phút trước', hoursAgo: '{count} giờ trước', daysAgo: '{count} ngày trước',
+      activityEmpty: 'Chưa có thông báo mới.', activityError: 'Chưa tải được thông báo.',
+    },
+    en: {
+      activityFriendRequest: '{name} sent you a friend request',
+      activityFriendAccepted: '{name} accepted your friend request',
+      activityBannerViewRequest: 'View request',
+      activityBannerViewFriends: 'View friends',
+      close: 'Close',
+      justNow: 'Just now', minutesAgo: '{count}m ago', hoursAgo: '{count}h ago', daysAgo: '{count}d ago',
+      activityEmpty: 'No notifications yet.', activityError: 'Could not load notifications.',
+    },
+  };
+  const t = (key, vars = {}) => {
+    const template = texts[currentLang]?.[key] ?? texts.en[key] ?? key;
+    return String(template).replace(/\{(\w+)\}/g, (_, name) => (
+      vars[name] === undefined || vars[name] === null ? '' : String(vars[name])
+    ));
+  };
+  const el = (tag, className, text) => {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const createAvatarNode = (user, sizeClass = '') => {
+    const name = user?.displayName || 'NexaChat';
+    const node = el('span', `avatar-initial ${sizeClass}`.trim(), name.slice(0, 2).toUpperCase());
+    node.dataset.avatarName = name;
+    if (user?.avatarUrl) node.dataset.avatarUrl = user.avatarUrl;
+    return node;
+  };
+  const defaultClient = {
+    markActivityRead: async (ids) => { calls.markActivityRead.push(ids); return { count: 0 }; },
+  };
+  const session = {
+    signedIn: () => signedIn,
+    enabled: () => enabled,
+    epoch: () => 1,
+    expire() { calls.expired = true; },
+  };
+  const els = {
+    activityBanner: host,
+    activityDisclosure: doc.getElementById('activity-disclosure'),
+    activityUnreadBadge: doc.getElementById('activity-unread-badge'),
+    activityMarkRead: doc.getElementById('activity-mark-read'),
+    activityStatus: doc.getElementById('activity-status'),
+    activityList: doc.getElementById('activity-list'),
+    activityTrigger: doc.getElementById('activity-trigger'),
+  };
+  const banner = createActivityBanner({
+    client: client || defaultClient,
+    session,
+    els,
+    el,
+    t,
+    createAvatarNode,
+    openFriends: (tab, actorId) => calls.openFriends.push([tab, actorId]),
+    onMarkedRead: (id) => {
+      calls.markedRead.push(id);
+      onMarkedRead?.(id);
+    },
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+  });
+  return {
+    doc, host, els, timers, calls, session, banner, el, t, createAvatarNode,
+    card: () => host.querySelector('.activity-banner-card'),
+    setLang: (next) => { currentLang = next; },
+    setSignedIn: (next) => { signedIn = next; },
+    setEnabled: (next) => { enabled = next; },
+  };
+}
+
+test('web activity stomp: client subscribes /user/queue/activity and forwards ACTIVITY_CREATED envelopes', () => {
+  const sent = [];
+  const activityEvents = [];
+  const inboxEvents = [];
+  let sock = null;
+  class MockSocket {
+    constructor() {
+      this.readyState = 1;
+      sock = this;
+    }
+    send(frame) { sent.push(frame); }
+    close() { this.readyState = 3; }
+  }
+  const stomp = createStompClient({
+    url: 'wss://api.nexachat.io.vn/ws',
+    getAccessToken: () => 'activity-token',
+    WebSocketImpl: MockSocket,
+    setTimer: () => 1,
+    clearTimer: () => {},
+    setIntervalFn: () => 2,
+    clearIntervalFn: () => {},
+    onInboxEvent: (ev) => inboxEvents.push(ev),
+    onActivityEvent: (ev) => activityEvents.push(ev),
+  });
+  assert.equal(stomp.connect(), true);
+  sock.onopen();
+  sock.onmessage({ data: encodeStompFrame('CONNECTED', { version: '1.2' }, '') });
+  const subs = sent.map((raw) => parseStompFrames(raw).frames[0]).filter((f) => f?.command === 'SUBSCRIBE');
+  const activitySub = subs.find((f) => f.headers.destination === '/user/queue/activity');
+  assert.ok(activitySub, 'STOMP must subscribe /user/queue/activity');
+  const envelope = bannerEnvelope({
+    id: '11111111-1111-4111-8111-111111111111', kind: 'FRIEND_REQUEST',
+    actorId: 'u-alice', actorName: 'Alice', actorAvatarUrl: null,
+    targetId: 'u-me', createdAt: '2026-12-19T10:00:00Z',
+  });
+  sock.onmessage({
+    data: encodeStompFrame('MESSAGE', { subscription: activitySub.headers.id }, envelope),
+  });
+  assert.deepEqual(activityEvents, [envelope]);
+  assert.equal(inboxEvents.length, 0, 'activity frames must not be routed as inbox events');
+  stomp.disconnect();
+});
+
+test('web activity wiring: social-chat forwards connection activity envelopes to onActivityEvent', () => {
+  const received = [];
+  const env = makeMockChatEnv({ overrides: { onActivityEvent: (envelope) => received.push(envelope) } });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  const hooks = env.getStompHooks();
+  assert.ok(hooks && typeof hooks.onActivityEvent === 'function');
+  const envelope = bannerEnvelope({
+    id: 'act-wire-1', kind: 'FRIEND_ACCEPTED', actorId: 'u-bob', actorName: 'Bob',
+    targetId: 'u-me', createdAt: '2026-12-19T10:00:00Z',
+  });
+  hooks.onActivityEvent(envelope);
+  assert.deepEqual(received, [envelope]);
+  env.chat.clear();
+});
+
+test('web activity banner: friend request and accepted banners localize, act, dismiss, dedupe and clear', () => {
+  const env = makeBannerTestEnv({ lang: 'vi' });
+  const request = {
+    id: 'act-req-1', kind: 'FRIEND_REQUEST', actorId: 'u-alice', actorName: 'Alice',
+    actorAvatarUrl: '/api/v1/files/alice-avatar', targetId: 'u-me', createdAt: '2026-12-19T10:00:00Z',
+  };
+  assert.match(HTML, /id="activity-banner"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.equal(env.banner.handleEnvelope(bannerEnvelope(request)), true);
+  assert.ok(env.card());
+  assert.equal(env.card().querySelector('.activity-banner-text').textContent, 'Alice đã gửi lời mời kết bạn');
+  assert.equal(env.card().querySelector('.activity-banner-avatar .avatar-initial').dataset.avatarUrl, '/api/v1/files/alice-avatar');
+  const action = env.card().querySelector('.activity-banner-action');
+  assert.equal(action.textContent, 'Xem lời mời');
+  assert.equal(env.card().querySelector('.activity-banner-close').getAttribute('aria-label'), 'Đóng');
+
+  env.setLang('en');
+  env.banner.render();
+  assert.equal(env.card().querySelector('.activity-banner-text').textContent, 'Alice sent you a friend request');
+  assert.equal(env.card().querySelector('.activity-banner-action').textContent, 'View request');
+  assert.equal(env.card().querySelector('.activity-banner-close').getAttribute('aria-label'), 'Close');
+
+  assert.equal(env.banner.handleEnvelope(bannerEnvelope(request)), false, 'duplicate notification id must not re-show');
+  assert.equal(env.host.querySelectorAll('.activity-banner-card').length, 1);
+
+  env.card().querySelector('.activity-banner-action').click();
+  assert.equal(env.card(), null);
+  assert.deepEqual(env.calls.openFriends, [['incoming', 'u-alice']]);
+  assert.deepEqual(env.calls.markActivityRead, [['act-req-1']]);
+  assert.deepEqual(env.calls.markedRead, ['act-req-1']);
+  action.click();
+  assert.equal(env.calls.openFriends.length, 1, 'clicking the detached action again must not double-fire');
+  assert.equal(env.banner.announce(request), false);
+  assert.equal(env.card(), null);
+
+  const accepted = {
+    id: 'act-acc-1', kind: 'FRIEND_ACCEPTED', actorId: 'u-bob', actorName: 'Bob',
+    actorAvatarUrl: null, targetId: 'u-me', createdAt: '2026-12-19T10:01:00Z',
+  };
+  assert.equal(env.banner.handleEnvelope(bannerEnvelope(accepted)), true);
+  assert.equal(env.card().querySelector('.activity-banner-text').textContent, 'Bob accepted your friend request');
+  assert.equal(env.card().querySelector('.activity-banner-action').textContent, 'View friends');
+  env.setLang('vi');
+  env.banner.render();
+  assert.equal(env.card().querySelector('.activity-banner-text').textContent, 'Bob đã chấp nhận lời mời kết bạn');
+  assert.equal(env.card().querySelector('.activity-banner-action').textContent, 'Xem bạn bè');
+  assert.equal(env.banner.handleEnvelope(bannerEnvelope(accepted)), false);
+  env.card().querySelector('.activity-banner-action').click();
+  assert.deepEqual(env.calls.openFriends.at(-1), ['friends', 'u-bob']);
+  assert.deepEqual(env.calls.markActivityRead.at(-1), ['act-acc-1']);
+
+  const request2 = { ...request, id: 'act-req-2', actorName: 'Carol' };
+  assert.equal(env.banner.handleEnvelope(bannerEnvelope(request2)), true);
+  const markCount = env.calls.markActivityRead.length;
+  const openCount = env.calls.openFriends.length;
+  env.card().querySelector('.activity-banner-close').click();
+  assert.equal(env.card(), null);
+  assert.equal(env.calls.markActivityRead.length, markCount);
+  assert.equal(env.calls.openFriends.length, openCount);
+  assert.equal(env.banner.announce(request2), false);
+
+  env.banner.clear();
+  env.setSignedIn(false);
+  assert.equal(env.banner.announce({ ...request, id: 'act-req-3' }), false);
+  assert.equal(env.card(), null);
+  env.setSignedIn(true);
+  assert.equal(env.banner.announce(request), true, 'clear resets dedupe state for the next session');
+  assert.ok(env.card());
+  env.banner.clear();
+  assert.equal(env.host.children.length, 0);
+
+  const noHostBanner = createActivityBanner({
+    client: {}, session: env.session, els: {}, el: env.el, t: env.t,
+    createAvatarNode: env.createAvatarNode, openFriends() {},
+  });
+  assert.doesNotThrow(() => {
+    assert.equal(noHostBanner.handleEnvelope(bannerEnvelope(request)), false);
+    noHostBanner.render();
+    noHostBanner.clear();
+  });
+});
+
+test('web activity banner: auto-dismiss timer pauses on hover/focus, replaces old banner, and CSS stays above the header', () => {
+  const env = makeBannerTestEnv();
+  const base = {
+    kind: 'FRIEND_REQUEST', actorId: 'u-alice', actorName: 'Alice',
+    targetId: 'u-me', createdAt: '2026-12-19T10:00:00Z',
+  };
+  assert.equal(env.banner.handleEnvelope(bannerEnvelope({ ...base, id: 'auto-1' })), true);
+  assert.equal(env.timers.pending().length, 1);
+  assert.equal(env.timers.pending()[0].ms, 8000);
+  const card = env.card();
+  card.dispatchEvent({ type: 'pointerenter' });
+  assert.equal(env.timers.pending().length, 0);
+  card.dispatchEvent({ type: 'pointerleave' });
+  assert.equal(env.timers.pending().length, 1);
+  card.dispatchEvent({ type: 'focusin' });
+  assert.equal(env.timers.pending().length, 0);
+  card.dispatchEvent({ type: 'focusout' });
+  assert.equal(env.timers.pending().length, 1);
+
+  assert.equal(env.banner.handleEnvelope(bannerEnvelope({ ...base, id: 'auto-2', actorName: 'Bob' })), true);
+  assert.equal(env.host.querySelectorAll('.activity-banner-card').length, 1);
+  assert.match(env.card().querySelector('.activity-banner-text').textContent, /Bob/);
+  assert.equal(env.timers.pending().length, 1);
+  env.timers.fireAll();
+  assert.equal(env.card(), null);
+  assert.equal(env.timers.pending().length, 0);
+
+  const css = readFileSync(new URL('../../site/social/styles/activity-banner.css', import.meta.url), 'utf8');
+  assert.match(css, /z-index:\s*70/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /width:\s*min\(100%,\s*460px\)/);
+});
+
+test('web activity fallback poll: historical unread is silent, new unread friend activity announces, and STOMP/fallback dedupe by id', async () => {
+  let unread = 1;
+  let items = [{
+    id: 'hist-1', kind: 'FRIEND_REQUEST', actorId: 'u-old', actorName: 'Old Friend',
+    read: false, createdAt: '2026-12-19T09:00:00Z',
+  }];
+  const listCalls = [];
+  const markCalls = [];
+  const client = {
+    getActivityUnreadCount: async () => ({ count: unread }),
+    listActivity: async (opts) => {
+      listCalls.push(opts);
+      return { items: items.map((item) => ({ ...item })), unreadCount: unread };
+    },
+    markActivityRead: async (ids) => { markCalls.push(ids); return { count: 0 }; },
+  };
+  let visible = true;
+  let activity;
+  const env = makeBannerTestEnv({
+    client,
+    onMarkedRead: (id) => { activity.markItemRead(id); },
+  });
+  activity = createActivity({
+    client, session: env.session, els: env.els, el: env.el, t: env.t, setStatus() {},
+    createAvatarNode: env.createAvatarNode, openPost() {}, openFriends() {}, openAuthorProfile() {},
+    onBannerActivity: (item) => env.banner.announce(item),
+    isVisible: () => visible,
+  });
+  const badge = env.els.activityUnreadBadge;
+
+  activity.poll();
+  await flush();
+  assert.equal(listCalls.length, 1, 'first summary seeds the historical baseline list');
+  assert.equal(listCalls[0].limit, 20);
+  assert.equal(env.card(), null, 'historical unread at sign-in must never announce');
+  assert.equal(badge.textContent, '1');
+
+  visible = false;
+  unread = 2;
+  items = [
+    { id: 'new-1', kind: 'FRIEND_REQUEST', actorId: 'u-new', actorName: 'New Friend', read: false, createdAt: '2026-12-19T10:00:00Z' },
+    ...items,
+  ];
+  activity.poll();
+  await flush();
+  assert.equal(listCalls.length, 1, 'hidden tabs do not poll activity');
+  assert.equal(env.card(), null);
+
+  visible = true;
+  activity.poll();
+  await flush();
+  assert.equal(listCalls.length, 2);
+  assert.ok(env.card(), 'unread count increase with a new friend request must announce without STOMP');
+  assert.equal(env.card().querySelector('.activity-banner-text').textContent, 'New Friend đã gửi lời mời kết bạn');
+  assert.equal(badge.textContent, '2');
+
+  env.card().querySelector('.activity-banner-close').click();
+  assert.equal(env.card(), null);
+
+  const newRequest = {
+    id: 'new-1', kind: 'FRIEND_REQUEST', actorId: 'u-new', actorName: 'New Friend',
+    targetId: 'u-me', createdAt: '2026-12-19T10:00:00Z',
+  };
+  assert.equal(activity.handleActivityEvent(bannerEnvelope(newRequest)), true);
+  assert.equal(env.card(), null, 'a duplicate STOMP copy of an already announced fallback id must not re-show');
+  assert.equal(badge.textContent, '2', 'duplicate STOMP copy must not double-count unread');
+  assert.equal(activity.handleActivityEvent(bannerEnvelope(newRequest)), false, 'duplicate STOMP frames are ignored');
+  assert.equal(env.card(), null);
+
+  const accepted = {
+    id: 'acc-1', kind: 'FRIEND_ACCEPTED', actorId: 'u-bob', actorName: 'Bob',
+    targetId: 'u-me', createdAt: '2026-12-19T10:02:00Z',
+  };
+  assert.equal(activity.handleActivityEvent(bannerEnvelope(accepted)), true);
+  assert.ok(env.card());
+  assert.equal(env.card().querySelector('.activity-banner-text').textContent, 'Bob đã chấp nhận lời mời kết bạn');
+  assert.equal(badge.textContent, '3');
+
+  unread = 4;
+  items = [{ ...accepted, read: false }, ...items];
+  activity.poll();
+  await flush();
+  assert.equal(listCalls.length, 3);
+  assert.match(env.card().querySelector('.activity-banner-text').textContent, /Bob/, 'fallback list scan must not replace an already announced STOMP item');
+
+  env.card().querySelector('.activity-banner-action').click();
+  assert.deepEqual(env.calls.openFriends, [['friends', 'u-bob']]);
+  assert.deepEqual(markCalls, [['acc-1']]);
+  assert.equal(badge.textContent, '3', 'marking the announced item read decrements its local unread count');
+  assert.equal(env.card(), null);
+
+  env.els.activityDisclosure.open = true;
+  const listed = [{ id: 'acc-1', kind: 'FRIEND_ACCEPTED', actorId: 'u-bob', actorName: 'Bob', read: true, createdAt: '2026-12-19T10:02:00Z' }];
+  items = listed;
+  const newUnread = {
+    id: 'req-live-1', kind: 'FRIEND_REQUEST', actorId: 'u-dan', actorName: 'Dan', read: false,
+    createdAt: '2026-12-19T10:03:00Z',
+  };
+  items = [newUnread, ...listed];
+  unread = 2;
+  assert.equal(activity.handleActivityEvent(bannerEnvelope({ ...newUnread, targetId: 'u-me' })), true);
+  await flush();
+  assert.equal(listCalls.length, 4, 'active panel refreshes its list on STOMP activity');
+  assert.ok(env.card());
+  assert.equal(env.card().querySelector('.activity-banner-text').textContent, 'Dan đã gửi lời mời kết bạn');
+  activity.clear();
+  env.banner.clear();
+});
+
+test('web chat avatar sync: inbox refresh updates inbox row and open thread header peer avatars and guards concurrency', async (t) => {
+  const oldAvatar = '/api/v1/files/old-alice-avatar';
+  const newAvatar = '/api/v1/files/new-alice-avatar';
+  const newestAvatar = '/api/v1/files/newest-alice-avatar';
+  const makeConversations = (avatarUrl) => [{
+    id: 'alice', type: 'DIRECT', unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-alice', displayName: 'alice', avatarUrl },
+    ],
+    lastMessage: { seq: 4, type: 'TEXT', contentSnippet: 'Latest alice message', senderId: 'u-me', createdAt: '2026-12-01T12:00:00Z' },
+  }];
+  let conversations = makeConversations(oldAvatar);
+  let listCalls = 0;
+  let hold = null;
+  const env = makeMockChatEnv({
+    conversations,
+    messagesByConv: {
+      alice: [{
+        id: 'm-alice', conversationId: 'alice', seq: 4, senderId: 'u-me', senderDisplayName: 'Me',
+        type: 'TEXT', content: 'Original Alice message', createdAt: '2026-12-01T12:00:00Z',
+      }],
+    },
+    overrides: {
+      client: {
+        listConversations: () => {
+          listCalls += 1;
+          return hold ? hold.promise : Promise.resolve(conversations);
+        },
+      },
+    },
+  });
+  const { chat, doc } = env;
+  t.after(() => chat.clear());
+  chat.setLanguage('en');
+  chat.setEnabled(true);
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  chat.setActiveView('chat');
+  await flush();
+  await chat.openConversation('alice');
+  await flush();
+  const rowAvatar = () => doc.getElementById('chat-inbox-list').querySelector('[data-conversation-id="alice"] .avatar-initial');
+  const headerAvatar = () => doc.getElementById('chat-thread-avatar').querySelector('.avatar-initial');
+  assert.equal(rowAvatar().dataset.avatarUrl, oldAvatar);
+  assert.equal(headerAvatar().dataset.avatarUrl, oldAvatar);
+
+  conversations = makeConversations(newAvatar);
+  await chat.refreshInbox();
+  assert.equal(rowAvatar().dataset.avatarUrl, newAvatar);
+  assert.equal(headerAvatar().dataset.avatarUrl, newAvatar);
+
+  const before = listCalls;
+  hold = deferred();
+  conversations = makeConversations(newestAvatar);
+  const first = chat.refreshInbox();
+  const second = chat.refreshInbox();
+  assert.equal(first, second, 'concurrent refresh ticks share one in-flight request');
+  assert.equal(listCalls, before + 1);
+  hold.resolve(conversations);
+  await first;
+  hold = null;
+  assert.equal(rowAvatar().dataset.avatarUrl, newestAvatar);
+  assert.equal(headerAvatar().dataset.avatarUrl, newestAvatar);
+
+  const afterEnabled = listCalls;
+  chat.clear();
+  await chat.refreshInbox();
+  assert.equal(listCalls, afterEnabled, 'signed-out chat must not refresh inbox');
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  await flush();
+  const afterSignIn = listCalls;
+  chat.setEnabled(false);
+  conversations = makeConversations('/api/v1/files/ignored-avatar');
+  await chat.refreshInbox();
+  assert.equal(listCalls, afterSignIn, 'disabled chat must not refresh inbox');
+});
+
+test('web avatar sync tick: visible signed-in ticks refresh chat inbox and banner stylesheet is linked', () => {
+  const appSource = readFileSync(new URL('../../site/social/social-app.js', import.meta.url), 'utf8');
+  const tick = appSource.match(/function checkNotifications\(\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.ok(tick, 'checkNotifications must exist');
+  assert.match(tick, /if \(env\.document\.hidden\) return;/);
+  assert.match(tick, /if \(account && surfaceState === 'enabled'\) void socialChat\?\.refreshInbox\?\.\(\);/);
+  assert.match(tick, /activity\?\.poll\?\.\(\);/);
+  for (const key of ['activityBannerViewRequest', 'activityBannerViewFriends', 'activityFriendRequest', 'activityFriendAccepted']) {
+    const definitions = [...appSource.matchAll(new RegExp(`(?:^|[^A-Za-z0-9_])${key}:`, 'g'))];
+    assert.ok(definitions.length >= 2, `${key} must exist in both vi and en`);
+  }
+  assert.match(HTML, /<link rel="stylesheet" href="\/social\/styles\/activity-banner\.css">/);
+  assert.match(HTML, /id="activity-banner"[^>]*role="status"[^>]*aria-live="polite"/);
 });

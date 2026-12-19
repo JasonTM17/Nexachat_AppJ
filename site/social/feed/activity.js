@@ -1,20 +1,44 @@
 import { SocialSessionError } from '../social-client.js';
 
+const FRIEND_ACTIVITY_KINDS = new Set(['FRIEND_REQUEST', 'FRIEND_ACCEPTED']);
+const ACTIVITY_LIST_LIMIT = 20;
+
+function isFriendActivity(item) {
+  return Boolean(item) && FRIEND_ACTIVITY_KINDS.has(item.kind);
+}
+
 // Use a single request sequence for unread counts and lists. A late summary
 // must never replace a newer list response, including after sign-out.
 export function createActivity({
   client, session, els, el, t, setStatus, createAvatarNode, openPost, openFriends, openAuthorProfile,
+  onBannerActivity, isVisible,
 }) {
   let activityAvailable = null;
   let activityUnreadCount = 0;
   let activityItems = [];
   let activityRequestSeq = 0;
+  let activityGeneration = 0;
+  let activitySeenIds = new Set();
+  let activityUnreadIds = new Set();
+  let activityStompIds = new Set();
+  let activityBaselineReady = false;
+  let activityBaselinePromise = null;
+  let activityScanPromise = null;
+  let activityScanPending = false;
 
   function clear() {
     activityRequestSeq += 1;
+    activityGeneration += 1;
     activityAvailable = null;
     activityUnreadCount = 0;
     activityItems = [];
+    activitySeenIds = new Set();
+    activityUnreadIds = new Set();
+    activityStompIds = new Set();
+    activityBaselineReady = false;
+    activityBaselinePromise = null;
+    activityScanPromise = null;
+    activityScanPending = false;
     renderActivityChrome();
   }
 
@@ -71,6 +95,7 @@ export function createActivity({
         if (els.activityDisclosure) els.activityDisclosure.open = false;
         if (!item.read && item.id && typeof client.markActivityRead === 'function') {
           item.read = true;
+          activityUnreadIds.delete(item.id);
           activityUnreadCount = Math.max(0, activityUnreadCount - 1);
           renderActivityChrome();
           void client.markActivityRead([item.id]).catch(() => {});
@@ -87,6 +112,95 @@ export function createActivity({
     }
   }
 
+  function observeActivityItems(items, { announceNew = false } = {}) {
+    if (!Array.isArray(items)) return;
+    // Newest items come first; walk backwards so the newest new friend item
+    // is announced last and stays visible in the single banner slot.
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const item = items[i];
+      if (!item || !item.id) continue;
+      if (item.read) activityUnreadIds.delete(item.id);
+      else activityUnreadIds.add(item.id);
+      if (activitySeenIds.has(item.id)) continue;
+      activitySeenIds.add(item.id);
+      if (announceNew && !item.read && isFriendActivity(item)) {
+        onBannerActivity?.(item);
+      }
+    }
+  }
+
+  function seedActivityBaseline() {
+    if (activityBaselinePromise) return activityBaselinePromise;
+    if (!session.signedIn() || typeof client?.listActivity !== 'function') {
+      activityBaselineReady = true;
+      return Promise.resolve();
+    }
+    const epoch = session.epoch();
+    const generation = activityGeneration;
+    const run = (async () => {
+      try {
+        const page = await client.listActivity({ limit: ACTIVITY_LIST_LIMIT });
+        if (epoch !== session.epoch() || generation !== activityGeneration || !session.signedIn()) return;
+        activityAvailable = true;
+        observeActivityItems(Array.isArray(page?.items) ? page.items : [], { announceNew: false });
+        activityBaselineReady = true;
+      } catch (error) {
+        if (epoch !== session.epoch() || generation !== activityGeneration) return;
+        if (error instanceof SocialSessionError) {
+          session.expire();
+          return;
+        }
+        if (error?.status === 404 || error?.status === 403 || error?.status === 501) {
+          activityAvailable = false;
+          renderActivityChrome();
+        }
+      }
+    })().finally(() => {
+      if (activityBaselinePromise === run) activityBaselinePromise = null;
+    });
+    activityBaselinePromise = run;
+    return run;
+  }
+
+  function scanActivityForNewItems() {
+    if (activityScanPromise) {
+      activityScanPending = true;
+      return activityScanPromise;
+    }
+    if (!activityBaselineReady) return seedActivityBaseline();
+    if (!session.signedIn() || typeof client?.listActivity !== 'function') return Promise.resolve();
+    const epoch = session.epoch();
+    const generation = activityGeneration;
+    const run = (async () => {
+      try {
+        const page = await client.listActivity({ limit: ACTIVITY_LIST_LIMIT });
+        if (epoch !== session.epoch() || generation !== activityGeneration || !session.signedIn()) return;
+        activityAvailable = true;
+        observeActivityItems(Array.isArray(page?.items) ? page.items : [], { announceNew: true });
+      } catch (error) {
+        if (epoch !== session.epoch() || generation !== activityGeneration) return;
+        if (error instanceof SocialSessionError) {
+          session.expire();
+          return;
+        }
+        if (error?.status === 404 || error?.status === 403 || error?.status === 501) {
+          activityAvailable = false;
+          renderActivityChrome();
+        }
+      }
+    })().finally(() => {
+      if (activityScanPromise === run) {
+        activityScanPromise = null;
+        if (activityScanPending && generation === activityGeneration) {
+          activityScanPending = false;
+          void scanActivityForNewItems();
+        }
+      }
+    });
+    activityScanPromise = run;
+    return run;
+  }
+
   async function refreshActivitySummary() {
     if (!session.signedIn() || !session.enabled() || typeof client?.getActivityUnreadCount !== 'function') {
       return;
@@ -96,9 +210,19 @@ export function createActivity({
     try {
       const res = await client.getActivityUnreadCount();
       if (epoch !== session.epoch() || seq !== activityRequestSeq || !session.signedIn()) return;
+      const previousCount = Math.max(0, Number(activityUnreadCount || 0));
+      const nextCount = Math.max(0, Number(res?.count || 0));
       activityAvailable = true;
-      activityUnreadCount = Number(res?.count || 0);
+      activityUnreadCount = nextCount;
       renderActivityChrome();
+      if (!activityBaselineReady) {
+        // Seed the ids of notifications that predate this sign-in so fallback
+        // polling only announces genuinely new friend activity.
+        if (nextCount === 0 || typeof client?.listActivity !== 'function') activityBaselineReady = true;
+        else void seedActivityBaseline();
+      } else if (nextCount > previousCount) {
+        void scanActivityForNewItems();
+      }
     } catch (error) {
       if (epoch !== session.epoch() || seq !== activityRequestSeq) return;
       if (error?.status === 404 || error?.status === 403 || error?.status === 501) {
@@ -114,10 +238,13 @@ export function createActivity({
     const seq = ++activityRequestSeq;
     setStatus(els.activityStatus, 'loading', true);
     try {
-      const page = await client.listActivity({ limit: 20 });
+      const page = await client.listActivity({ limit: ACTIVITY_LIST_LIMIT });
       if (epoch !== session.epoch() || seq !== activityRequestSeq || !session.signedIn()) return;
       activityAvailable = true;
-      activityItems = Array.isArray(page?.items) ? page.items : [];
+      const items = Array.isArray(page?.items) ? page.items : [];
+      observeActivityItems(items, { announceNew: activityBaselineReady });
+      activityBaselineReady = true;
+      activityItems = items;
       if (page?.unreadCount !== undefined) {
         activityUnreadCount = Number(page.unreadCount || 0);
       }
@@ -138,6 +265,48 @@ export function createActivity({
     }
   }
 
+  function handleActivityEvent(envelope) {
+    if (!session.signedIn() || !session.enabled()) return false;
+    if (!envelope || envelope.eventType !== 'ACTIVITY_CREATED') return false;
+    const payload = envelope.payload;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !payload.id) return false;
+    if (activityStompIds.has(payload.id)) return false;
+    activityStompIds.add(payload.id);
+    const firstSeen = !activitySeenIds.has(payload.id);
+    activitySeenIds.add(payload.id);
+    if (firstSeen) {
+      if (payload.read === true) {
+        activityUnreadIds.delete(payload.id);
+      } else {
+        activityUnreadIds.add(payload.id);
+        activityUnreadCount = Math.max(0, Number(activityUnreadCount || 0)) + 1;
+        renderActivityChrome();
+      }
+    }
+    if (els.activityDisclosure?.open) {
+      void loadActivityList();
+    }
+    if (firstSeen && isFriendActivity(payload)) {
+      onBannerActivity?.(payload);
+    }
+    return true;
+  }
+
+  function markItemRead(id) {
+    if (!id) return false;
+    const wasUnread = activityUnreadIds.delete(id);
+    let itemChanged = false;
+    activityItems = activityItems.map((item) => {
+      if (!item || item.id !== id || item.read) return item;
+      itemChanged = true;
+      return { ...item, read: true };
+    });
+    if (!wasUnread && !itemChanged) return false;
+    activityUnreadCount = Math.max(0, activityUnreadCount - 1);
+    renderActivityChrome();
+    return true;
+  }
+
   if (els.activityDisclosure && typeof els.activityDisclosure.addEventListener === 'function') {
     els.activityDisclosure.addEventListener('toggle', () => {
       if (els.activityDisclosure.open) {
@@ -155,6 +324,7 @@ export function createActivity({
   els.activityMarkRead?.addEventListener('click', () => {
     if (!activityItems.length || typeof client.markActivityRead !== 'function') return;
     activityItems = activityItems.map((item) => ({ ...item, read: true }));
+    activityUnreadIds.clear();
     activityUnreadCount = 0;
     renderActivityChrome();
     void client.markActivityRead(null).catch(() => {});
@@ -162,7 +332,10 @@ export function createActivity({
 
   return {
     clear, render: renderActivityChrome, refresh: refreshActivitySummary,
+    handleActivityEvent, markItemRead,
     poll() {
+      if (!session.signedIn() || !session.enabled()) return;
+      if (typeof isVisible === 'function' && !isVisible()) return;
       if (!els.activityDisclosure?.open && activityAvailable !== false) void refreshActivitySummary();
     },
   };

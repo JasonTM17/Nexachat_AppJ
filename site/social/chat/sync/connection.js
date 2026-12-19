@@ -5,7 +5,7 @@ const SYNC_POLL_INTERVAL_MS = 8000;
 export function createConnection({
   doc, win, client, stompFactory, WebSocketImpl, setTimer, clearTimer,
   isEnabled, getAccount, getActiveId, canPoll, updateSyncBadge, runDeltaSync,
-  refreshInbox, handleEnvelope, onCall, onCallError,
+  refreshInbox, handleEnvelope, onActivityEvent, onCall, onCallError,
 }) {
   let syncStatus = 'connecting'; // 'live' | 'connecting' | 'fallback'
   let stompClient = null;
@@ -100,6 +100,7 @@ export function createConnection({
       onInboxEvent: (envelope) => handleEnvelope(envelope),
       onTopicEvent: (envelope) => handleEnvelope(envelope),
       onPresenceEvent: (envelope) => handleEnvelope(envelope),
+      onActivityEvent: (envelope) => onActivityEvent?.(envelope),
       onCallEvent: (event) => onCall(event),
       onErrorEvent: (errorFrame) => onCallError(errorFrame),
     });

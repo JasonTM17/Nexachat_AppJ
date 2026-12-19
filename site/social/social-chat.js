@@ -54,6 +54,7 @@ export function initSocialChat({
   onUnreadChange = () => {},
   onFriendsChanged = () => {},
   onViewChange = () => {},
+  onActivityEvent = () => {},
   onSessionExpired = () => {},
   URLImpl = (win && win.URL) || globalThis.URL,
   FormDataImpl = (win && win.FormData) || globalThis.FormData,
@@ -238,6 +239,7 @@ export function initSocialChat({
     doc, win, client, stompFactory, WebSocketImpl, setTimer, clearTimer,
     isEnabled, getAccount, getActiveId, canPoll: () => state.pageForeground && state.activeView === 'chat',
     updateSyncBadge, runDeltaSync, refreshInbox, handleEnvelope,
+    onActivityEvent: (envelope) => onActivityEvent?.(envelope),
     onCall: (event) => callController.handleCallEvent(event),
     onCallError: (error) => callController.handleErrorEvent(error),
   });

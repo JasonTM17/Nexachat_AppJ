@@ -106,6 +106,7 @@ export function createStompClient({
   onInboxEvent,
   onTopicEvent,
   onPresenceEvent,
+  onActivityEvent,
   onCallEvent,
   onErrorEvent,
 } = {}) {
@@ -160,6 +161,7 @@ export function createStompClient({
     const routes = [
       ['/user/queue/inbox', onInboxEvent],
       ['/user/queue/presence', onPresenceEvent],
+      ['/user/queue/activity', onActivityEvent],
       ['/user/queue/calls', onCallEvent],
       ['/user/queue/errors', onErrorEvent],
     ];

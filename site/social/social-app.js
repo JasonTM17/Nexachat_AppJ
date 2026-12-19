@@ -16,6 +16,7 @@ import { createComments } from './feed/comments.js';
 import { createPostReactions } from './feed/reactions.js';
 import { createComposer } from './feed/composer.js';
 import { createActivity } from './feed/activity.js';
+import { createActivityBanner } from './feed/activity-banner.js';
 
 export { avatarPaletteIndex };
 
@@ -254,6 +255,8 @@ const TEXT = {
     friendSuggestions: 'Gợi ý kết bạn trên NexaChat',
     activityFriendRequest: '{name} đã gửi lời mời kết bạn',
     activityFriendAccepted: '{name} đã chấp nhận lời mời kết bạn',
+    activityBannerViewRequest: 'Xem lời mời',
+    activityBannerViewFriends: 'Xem bạn bè',
     chatFilterAll: 'Tất cả',
     chatFilterUnread: 'Chưa đọc',
     chatFilterArchived: 'Lưu trữ',
@@ -516,6 +519,8 @@ const TEXT = {
     friendSuggestions: 'Find friends on NexaChat',
     activityFriendRequest: '{name} sent you a friend request',
     activityFriendAccepted: '{name} accepted your friend request',
+    activityBannerViewRequest: 'View request',
+    activityBannerViewFriends: 'View friends',
     chatFilterAll: 'All',
     chatFilterUnread: 'Unread',
     chatFilterArchived: 'Archived',
@@ -578,6 +583,7 @@ let pendingHashPostSeq = 0;
 let media;
 let composer;
 let activity;
+let activityBanner;
 let comments;
 let reports;
 let authors;
@@ -715,10 +721,13 @@ function focusEditReturnTarget(article) {
 
 function checkNotifications() {
   void home?.refresh();
+  if (env.document.hidden) return;
   // Refresh relative times locally, including after a background tab resumes.
-  if (!env.document.hidden && activeWorkspaceView === 'chat') socialChat?.refreshTimes?.();
-  if (!env.document.hidden) activity.poll();
-
+  if (activeWorkspaceView === 'chat') socialChat?.refreshTimes?.();
+  // Peer avatars can change server-side; refresh the inbox and open thread
+  // header on the same visible tick.
+  if (account && surfaceState === 'enabled') void socialChat?.refreshInbox?.();
+  activity?.poll?.();
 }
 
 function applyWorkspaceViewChrome() {
@@ -866,6 +875,7 @@ function applySurfaceState() {
   const enabled = surfaceState === 'enabled';
   const member = enabled && Boolean(account);
   const loading = surfaceState === 'loading';
+  if (!member) activityBanner?.clear?.();
   notesPanel.setEnabled(member);
   shortVideos.setEnabled(member && featureConfig?.shortVideosVisible !== false);
   socialChat?.setEnabled(member);
@@ -1223,6 +1233,7 @@ function applyLanguage() {
     setMediaFilter(feedMediaFilter);
   }
   activity.render();
+  activityBanner?.render?.();
   renderAnnouncement();
   renderUpdateNotice();
   reconcileFeed();
@@ -1384,6 +1395,7 @@ function clearSocialState() {
   env.window?.clearInterval?.(activityTimer);
   activityTimer = null;
   activity.clear();
+  activityBanner?.clear();
 
   if (typeof cancelPendingConfirmDialog === 'function') {
     cancelPendingConfirmDialog();
@@ -2518,6 +2530,7 @@ function getElements() {
     activityMarkRead: $('activity-mark-read'),
     activityStatus: $('activity-status'),
     activityList: $('activity-list'),
+    activityBanner: $('activity-banner'),
     feedControls: $('feed-controls'),
     feedMediaFilters: $('feed-media-filters'),
     composerQuickPhoto: $('composer-quick-photo'),
@@ -2687,10 +2700,19 @@ function initFeedControllers(overrides = {}) {
     videoEnabled: () => !featureConfig || featureConfig.videoUploadsEnabled,
     ...(typeof overrides.prepareImage === 'function' ? { prepareImage: overrides.prepareImage } : {}),
   });
+  activityBanner?.clear();
+  activityBanner = createActivityBanner({
+    client, session, els, el, t,
+    createAvatarNode: media.createAvatarNode,
+    openFriends: (tab, actorId) => socialChat?.openFriends(tab, actorId),
+    onMarkedRead: (id) => activity?.markItemRead?.(id),
+  });
   activity = createActivity({
     client, session, els, el, t, setStatus, createAvatarNode: media.createAvatarNode,
     openPost: openShortVideoPost, openAuthorProfile: authors.open,
     openFriends: (tab, actorId) => socialChat?.openFriends(tab, actorId),
+    onBannerActivity: (item) => activityBanner?.announce?.(item),
+    isVisible: () => !env.document.hidden,
   });
 }
 
@@ -2699,6 +2721,8 @@ export function initSocialApp(overrides = {}) {
   home = null;
   notesPanel?.setEnabled(false);
   shortVideos?.setEnabled(false);
+  activityBanner?.clear();
+  activityBanner = null;
   socialChat?.clear();
   activeWorkspaceView = 'feed';
   chatUnreadCount = 0;
@@ -2830,6 +2854,7 @@ export function initSocialApp(overrides = {}) {
         env.window.location.hash = '#lang-' + lang;
       }
     },
+    onActivityEvent: (envelope) => activity?.handleActivityEvent?.(envelope),
     onSessionExpired: expireSession,
   });
 
