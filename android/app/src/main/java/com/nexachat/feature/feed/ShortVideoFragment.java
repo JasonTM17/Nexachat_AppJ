@@ -47,7 +47,6 @@ import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.ui.BottomNavPolicy;
-import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentShortVideoBinding;
@@ -80,7 +79,6 @@ public final class ShortVideoFragment extends Fragment {
     @Inject TokenStore tokenStore;
     @Inject OkHttpClient client;
     @Inject ConversationRepository conversationRepository;
-    @Inject ContactsRepository contactsRepository;
 
     private final CompositeDisposable requests = new CompositeDisposable();
     private final SerialDisposable selectionRequest = new SerialDisposable();
