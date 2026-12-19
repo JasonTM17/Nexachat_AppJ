@@ -2,6 +2,7 @@ package com.nexachat.feature.feed;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.nexachat.core.ui.ReactionExtraCatalog;
 import com.nexachat.core.ui.ReactionSet;
 import java.util.ArrayList;
 import java.util.List;
@@ -135,18 +136,34 @@ public final class FeedRules {
                 && bytes[7] == 'p';
     }
 
-    /** A post may retain a reaction from a client with a different palette. */
+    /**
+     * True when the reaction picker offers {@code emoji}: one of the six primary reactions or a
+     * curated extra-catalog reaction. Any such emoji can be sent on posts and comments.
+     */
+    public static boolean isReactionSupported(@Nullable String emoji) {
+        return emoji != null
+                && (ReactionSet.indexOf(emoji) >= 0 || ReactionExtraCatalog.contains(emoji));
+    }
+
+    /**
+     * A post or comment may retain a reaction from a client with a different palette. Only an
+     * emoji outside both the primary and extra catalog needs a removal-only tile; a viewer-owned
+     * extra-catalog reaction is shown selected in the expanded picker and removed by tapping it.
+     */
     @Nullable
     static String removalOnlyEmoji(@NonNull List<FeedRepository.Reaction> reactions) {
         for (FeedRepository.Reaction reaction : reactions) {
-            if (reaction.mine() && ReactionSet.indexOf(reaction.emoji()) < 0) return reaction.emoji();
+            if (reaction.mine() && !isReactionSupported(reaction.emoji())) return reaction.emoji();
         }
         return null;
     }
 
-    /** Recheck the current tally so a stale removal tile cannot add a non-palette reaction. */
+    /**
+     * Recheck the current tally so a stale removal tile cannot add a non-palette reaction. Offered
+     * emojis can always be sent; an unknown emoji can only be toggled off when the viewer owns it.
+     */
     static boolean canToggleReaction(@NonNull List<FeedRepository.Reaction> reactions, @NonNull String emoji) {
-        return ReactionSet.indexOf(emoji) >= 0 || hasReaction(reactions, emoji);
+        return isReactionSupported(emoji) || hasReaction(reactions, emoji);
     }
 
     public static boolean hasReaction(

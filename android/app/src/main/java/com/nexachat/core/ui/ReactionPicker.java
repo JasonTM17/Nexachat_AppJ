@@ -1,7 +1,9 @@
 package com.nexachat.core.ui;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -9,25 +11,33 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
+import androidx.core.widget.TextViewCompat;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.ViewTreeLifecycleOwner;
+import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** A contextual tray shared by messages, posts, and video pages. One binding per recycled row. */
 public final class ReactionPicker implements View.OnTouchListener, View.OnAttachStateChangeListener,
         DefaultLifecycleObserver {
+    private static final float TILE_GLYPH_RATIO = 0.58f;
+
     private final View owner;
     private final Predicate<String> mine;
     private final Consumer<String> onPick;
@@ -36,7 +46,9 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
     private final int[] location = new int[2];
     @Nullable private String removalOnly;
     private PopupWindow popup;
+    @Nullable private PopupWindow morePopup;
     private HorizontalScrollView strip;
+    @Nullable private View moreTile;
     private View highlighted;
     @Nullable private ViewParent heldParent;
     private float startX, startY;
@@ -62,7 +74,8 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
 
     /** A feed row can include its own nonstandard reaction for undo only. */
     public void offerRemoval(@Nullable String emoji) {
-        removalOnly = emoji != null && mine.test(emoji) && ReactionSet.indexOf(emoji) < 0 ? emoji : null;
+        boolean owned = emoji != null && mine.test(emoji);
+        removalOnly = ReactionPickerRules.isRemovalOnly(emoji, owned) ? emoji : null;
     }
 
     public static void clear(@NonNull View owner) {
@@ -161,22 +174,32 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
         Rect frame = new Rect();
         anchor.getWindowVisibleDisplayFrame(frame);
         if (frame.width() <= gap * 2 || frame.height() < target + 2 * padding) return false;
-        int count = ReactionSet.size() + (removalOnly == null ? 0 : 1);
-        int width = Math.min(target * count + 2 * padding, frame.width() - 2 * gap);
+        // Undo first when present, then the six primary reactions, and the more tile pinned at the end.
+        int count = ReactionPickerRules.baseTileCount(removalOnly != null);
+        int width = ReactionPickerRules.basePanelWidthPx(
+                target, padding, count, frame.width() - 2 * gap);
         int height = target + 2 * padding;
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
-        strip = new HorizontalScrollView(context);
-        strip.setBackgroundResource(R.drawable.bg_feed_reaction_palette);
-        strip.setElevation(gap);
         panel.setClipToPadding(false);
         panel.setClipChildren(false);
-        panel.addView(strip, width, height);
+
+        LinearLayout tray = new LinearLayout(context);
+        tray.setOrientation(LinearLayout.HORIZONTAL);
+        tray.setGravity(Gravity.CENTER_VERTICAL);
+        tray.setBackgroundResource(R.drawable.bg_feed_reaction_palette);
+        tray.setElevation(gap);
+        panel.addView(tray, width, height);
+
+        strip = new HorizontalScrollView(context);
         strip.setHorizontalScrollBarEnabled(false);
+        strip.setClipToPadding(false);
         ViewCompat.setAccessibilityPaneTitle(strip, context.getString(R.string.feed_react_cd));
+        tray.addView(strip, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(padding, padding, padding, padding);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(padding, padding, 0, padding);
         strip.addView(row);
 
         if (more != null) {
@@ -207,7 +230,7 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
             tile.setContentDescription(tile.isSelected()
                     ? context.getString(R.string.feed_remove_reaction, label) : label);
             // Treat emoji as icons so 48dp targets still fit at 200% text size.
-            tile.setTextSize(TypedValue.COMPLEX_UNIT_PX, target * 0.58f);
+            tile.setTextSize(TypedValue.COMPLEX_UNIT_PX, target * TILE_GLYPH_RATIO);
             tile.setIncludeFontPadding(false);
             tile.setGravity(Gravity.CENTER);
             tile.setFocusable(true);
@@ -218,20 +241,36 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
             });
             row.addView(tile, new LinearLayout.LayoutParams(target, target));
         }
+        // Kept outside the scrolling row so the expanded picker stays reachable on narrow screens.
+        TextView moreButton = new TextView(context);
+        moreButton.setText(ReactionPickerRules.MORE_GLYPH);
+        moreButton.setContentDescription(context.getString(R.string.reaction_more));
+        moreButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, target * TILE_GLYPH_RATIO);
+        moreButton.setIncludeFontPadding(false);
+        moreButton.setGravity(Gravity.CENTER);
+        moreButton.setFocusable(true);
+        moreButton.setBackgroundResource(R.drawable.bg_feed_reaction_choice);
+        moreButton.setOnClickListener(ignored -> openMore(anchor));
+        LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(target, target);
+        moreParams.setMarginEnd(padding);
+        tray.addView(moreButton, moreParams);
+        moreTile = moreButton;
 
         panel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         height = panel.getMeasuredHeight();
         popup = new PopupWindow(panel, width, height, true);
-        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         popup.setElevation(gap);
         LifecycleOwner lifecycleOwner = ViewTreeLifecycleOwner.get(owner);
         popup.setOnDismissListener(() -> {
             if (lifecycleOwner != null) lifecycleOwner.getLifecycle().removeObserver(this);
             owner.removeOnAttachStateChangeListener(this);
+            dismissMore();
             highlight(null);
             strip = null;
+            moreTile = null;
             popup = null;
             releaseParent();
         });
@@ -264,6 +303,136 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
         return true;
     }
 
+    /**
+     * Second focusable layer above the base tray with the curated extra reactions in a wrapped,
+     * scrollable grid. Back, Escape and outside taps dismiss this layer first; the base tray stays.
+     */
+    private void openMore(View anchor) {
+        if (popup == null || morePopup != null || !isCurrent(owner)) return;
+        Context context = anchor.getContext();
+        int target = context.getResources().getDimensionPixelSize(R.dimen.min_touch_target);
+        int padding = context.getResources().getDimensionPixelSize(R.dimen.space_xs);
+        int gap = context.getResources().getDimensionPixelSize(R.dimen.space_sm);
+        int titleInset = context.getResources().getDimensionPixelSize(R.dimen.space_md);
+        Rect frame = new Rect();
+        anchor.getWindowVisibleDisplayFrame(frame);
+        if (frame.width() <= gap * 2 || frame.height() <= gap * 2) return;
+        int maxWidth = frame.width() - 2 * gap;
+        if (maxWidth < target + 2 * padding) return;
+        int columns = ReactionPickerRules.moreColumnCount(maxWidth - 2 * padding, target);
+        int width = ReactionPickerRules.morePanelWidthPx(columns, target, padding);
+
+        LinearLayout panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundResource(R.drawable.bg_feed_reaction_more);
+        panel.setElevation(gap);
+        panel.setClipToPadding(false);
+        panel.setClipChildren(false);
+        String titleText = context.getString(R.string.reaction_more);
+        ViewCompat.setAccessibilityPaneTitle(panel, titleText);
+        panel.setOnKeyListener((v, code, event) -> handleMoreKey(code, event));
+
+        TextView title = new TextView(context);
+        title.setText(titleText);
+        TextViewCompat.setTextAppearance(title, R.style.TextAppearance_NexaChat_TitleMedium);
+        title.setTextColor(MaterialColors.getColor(
+                title, com.google.android.material.R.attr.colorOnSurface));
+        title.setPadding(titleInset, titleInset, titleInset, padding * 2);
+        panel.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        title.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int titleHeight = title.getMeasuredHeight();
+
+        List<String> extras = ReactionExtraCatalog.all();
+        int rows = ReactionPickerRules.moreRowCount(extras.size(), columns);
+        int listHeight = ReactionPickerRules.moreListHeightPx(rows, target, padding,
+                frame.height() - 2 * gap - titleHeight - 2 * padding);
+
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(rows * target + padding > listHeight);
+        scroll.setPadding(padding, 0, padding, padding);
+        GridLayout grid = new GridLayout(context);
+        grid.setColumnCount(columns);
+        grid.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
+        grid.setUseDefaultMargins(false);
+        View firstTarget = null;
+        View selectedTarget = null;
+        for (int i = 0; i < extras.size(); i++) {
+            TextView tile = buildExtraTile(context, extras.get(i), target);
+            GridLayout.LayoutParams params = new GridLayout.LayoutParams(
+                    GridLayout.spec(i / columns, 1), GridLayout.spec(i % columns, 1));
+            params.width = target;
+            params.height = target;
+            grid.addView(tile, params);
+            if (firstTarget == null) firstTarget = tile;
+            if (selectedTarget == null && tile.isSelected()) selectedTarget = tile;
+        }
+        scroll.addView(grid, new ScrollView.LayoutParams(
+                columns * target, ViewGroup.LayoutParams.WRAP_CONTENT));
+        panel.addView(scroll, new LinearLayout.LayoutParams(width, listHeight));
+        View focusTarget = selectedTarget != null ? selectedTarget : firstTarget;
+
+        int totalHeight = titleHeight + listHeight;
+        PopupWindow expanded = new PopupWindow(panel, width, totalHeight, true);
+        expanded.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        expanded.setOutsideTouchable(true);
+        expanded.setElevation(gap);
+        expanded.setOnDismissListener(() -> {
+            if (morePopup == expanded) {
+                morePopup = null;
+                if (popup != null && popup.isShowing() && moreTile != null) moreTile.requestFocus();
+            }
+        });
+        morePopup = expanded;
+
+        int[] screen = new int[2];
+        int[] window = new int[2];
+        anchor.getLocationOnScreen(screen);
+        anchor.getLocationInWindow(window);
+        int left = frame.left + Math.max(0, (frame.width() - width) / 2);
+        int top = frame.top + Math.max(0, (frame.height() - totalHeight) / 2);
+        expanded.showAtLocation(anchor, Gravity.NO_GRAVITY,
+                window[0] + left - screen[0], window[1] + top - screen[1]);
+        if (focusTarget != null) focusTarget.requestFocus();
+    }
+
+    @NonNull
+    private TextView buildExtraTile(Context context, String emoji, int target) {
+        TextView tile = new TextView(context);
+        tile.setText(emoji);
+        boolean selected = mine.test(emoji);
+        tile.setSelected(selected);
+        // The emoji glyph is its own accessible name; a selected extra announces removal.
+        tile.setContentDescription(selected
+                ? context.getString(R.string.feed_remove_reaction, emoji) : emoji);
+        // Treat emoji as icons so 48dp targets still fit at 200% text size.
+        tile.setTextSize(TypedValue.COMPLEX_UNIT_PX, target * TILE_GLYPH_RATIO);
+        tile.setIncludeFontPadding(false);
+        tile.setGravity(Gravity.CENTER);
+        tile.setFocusable(true);
+        tile.setBackgroundResource(R.drawable.bg_feed_reaction_choice);
+        tile.setOnClickListener(ignored -> {
+            dismiss();
+            onPick.accept(emoji);
+        });
+        tile.setOnKeyListener((v, code, event) -> handleMoreKey(code, event));
+        return tile;
+    }
+
+    private boolean handleMoreKey(int code, KeyEvent event) {
+        if (code != KeyEvent.KEYCODE_ESCAPE && code != KeyEvent.KEYCODE_BACK) return false;
+        if (event.getAction() == KeyEvent.ACTION_UP) closeMore();
+        return true;
+    }
+
+    /** Dismiss only the expanded layer so its listener can restore focus to the more tile. */
+    private void closeMore() {
+        PopupWindow open = morePopup;
+        if (open != null && open.isShowing()) open.dismiss();
+    }
+
     @Override public void onViewAttachedToWindow(View view) { }
 
     @Override public void onViewDetachedFromWindow(View view) { dismiss(); }
@@ -272,7 +441,14 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
 
     private void dismiss() {
         held = false;
+        dismissMore();
         if (popup != null) popup.dismiss();
+    }
+
+    private void dismissMore() {
+        PopupWindow open = morePopup;
+        morePopup = null;
+        if (open != null && open.isShowing()) open.dismiss();
     }
 
     private void releaseParent() {
@@ -296,7 +472,7 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
         } else if (held && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
             boolean end = action == MotionEvent.ACTION_UP;
             if (end) held = false;
-            if (popup != null) {
+            if (popup != null && morePopup == null) {
                 moved |= Math.hypot(x - startX, y - startY) > slop;
                 View choice = tileAt(x, y);
                 highlight(choice);
@@ -311,7 +487,7 @@ public final class ReactionPicker implements View.OnTouchListener, View.OnAttach
     }
 
     private View tileAt(float x, float y) {
-        if (!contains(strip, x, y)) return null;
+        if (strip == null || !contains(strip, x, y)) return null;
         LinearLayout row = (LinearLayout) strip.getChildAt(0);
         for (int i = 0; i < row.getChildCount(); i++) {
             View tile = row.getChildAt(i);

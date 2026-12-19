@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.nexachat.core.ui.ReactionExtraCatalog;
+import com.nexachat.core.ui.ReactionSet;
 import java.util.List;
 import org.junit.Test;
 
@@ -104,7 +106,7 @@ public final class FeedRulesTest {
     }
 
     @Test public void nonstandardReactionsCanOnlyBeRemovedByTheirOwner() {
-        for (String emoji : List.of("🔥", "✨")) {
+        for (String emoji : List.of("🦖", "🛸")) {
             var owned = List.of(new FeedRepository.Reaction(emoji, 2, true));
             assertEquals(emoji, FeedRules.removalOnlyEmoji(owned));
             assertTrue(FeedRules.canToggleReaction(owned, emoji));
@@ -116,6 +118,40 @@ public final class FeedRulesTest {
         }
         assertNull(FeedRules.removalOnlyEmoji(List.of(new FeedRepository.Reaction("❤️", 1, true))));
         assertTrue(FeedRules.canToggleReaction(List.of(), "❤️"));
+    }
+
+    @Test public void extraCatalogReactionsAreSupportedAndRemovable() {
+        for (String emoji : List.of("✨", "🏆", "🧡", "🔥")) {
+            assertTrue(emoji, FeedRules.isReactionSupported(emoji));
+            var owned = List.of(new FeedRepository.Reaction(emoji, 2, true));
+            // Extra-catalog reactions are first-class picker choices, not undo-only tiles.
+            assertNull(FeedRules.removalOnlyEmoji(owned));
+            assertTrue(FeedRules.canToggleReaction(List.of(), emoji));
+            assertTrue(FeedRules.canToggleReaction(owned, emoji));
+            var others = FeedRules.toggle(owned, emoji, false);
+            assertEquals(List.of(new FeedRepository.Reaction(emoji, 1, false)), others);
+            assertTrue("a supported emoji stays selectable even when someone else owns it",
+                    FeedRules.canToggleReaction(others, emoji));
+        }
+        for (String emoji : ReactionExtraCatalog.all()) {
+            assertTrue(emoji, FeedRules.isReactionSupported(emoji));
+            assertTrue(emoji, FeedRules.canToggleReaction(List.of(), emoji));
+        }
+    }
+
+    @Test public void primaryReactionsStaySupportedAndUnchanged() {
+        String[] expected = {"👍", "❤️", "😂", "😮", "😢", "🙏"};
+        assertEquals(expected.length, ReactionSet.size());
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(expected[i], ReactionSet.emoji(i));
+            assertTrue(expected[i], FeedRules.isReactionSupported(expected[i]));
+            assertTrue(FeedRules.canToggleReaction(List.of(), expected[i]));
+            assertNull(FeedRules.removalOnlyEmoji(
+                    List.of(new FeedRepository.Reaction(expected[i], 1, true))));
+        }
+        assertFalse(FeedRules.isReactionSupported(null));
+        assertFalse(FeedRules.isReactionSupported(""));
+        assertFalse(FeedRules.isReactionSupported("🦖"));
     }
 
     @Test public void hasReactionReadsOnlyTheCallersOwnReaction() {
