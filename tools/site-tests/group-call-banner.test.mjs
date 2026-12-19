@@ -61,6 +61,7 @@ function makeNode(tag = 'div') {
       contains(name) { return classes.has(name); },
     },
     setAttribute(name, value) { this.attributes[name] = String(value); },
+    getAttribute(name) { return this.attributes[name] ?? null; },
     addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
     dispatch(type, event = {}) { for (const fn of listeners.get(type) || []) fn(event); },
     click() { this.dispatch('click'); },
@@ -96,6 +97,12 @@ function makeEnv({ lang = 'vi', active = { active: true, participants: 3, video:
     groupCallJoinAudio: makeNode('button'),
     groupCallJoinVideo: makeNode('button'),
   };
+  const textWrites = [];
+  let liveTextValue = '';
+  Object.defineProperty(els.groupCallBannerText, 'textContent', {
+    get() { return liveTextValue; },
+    set(value) { liveTextValue = String(value); textWrites.push(liveTextValue); },
+  });
   const requests = [];
   const joined = [];
   let inRoom = false;
@@ -113,7 +120,7 @@ function makeEnv({ lang = 'vi', active = { active: true, participants: 3, video:
     },
   };
   const banner = createGroupCallBanner({
-    state, doc, win, els, client, tr: (key, vars) => translate(lang, key, vars),
+    state, doc, win, els, client, tr: (key, vars) => translate(state.lang, key, vars),
     onJoin: (convId, video) => joined.push([convId, video]),
     isInRoom: convId => inRoom && convId === state.activeConversationId,
     isThreadVisible: () => threadVisible,
@@ -122,7 +129,7 @@ function makeEnv({ lang = 'vi', active = { active: true, participants: 3, video:
     clearTimer: id => clock.clearTimeout(id),
   });
   return {
-    clock, state, doc, win, els, requests, joined, banner,
+    clock, state, doc, win, els, requests, joined, banner, textWrites,
     setInRoom(value) { inRoom = value; },
     setThreadVisible(value) { threadVisible = value; },
   };
@@ -170,6 +177,54 @@ test('banner polls /active, renders Vietnamese labels, and buttons pass explicit
   env.banner.clear();
   assert.equal(env.els.groupCallBanner.hidden, true);
   assert.equal(env.clock.pending, 0);
+});
+
+test('banner live-region text is only written when the announced state changes', async () => {
+  let response = { active: true, participants: 3, video: true };
+  const env = makeEnv({ lang: 'vi', handler: path => (path.endsWith('/active') ? response : undefined) });
+  env.banner.sync();
+  await flush();
+  assert.equal(env.textWrites.length, 1);
+  assert.equal(env.els.groupCallBannerText.textContent, 'Cuộc gọi nhóm đang diễn ra · 3 người');
+  // Repeated polls with the same count/media keep running and visible without touching the live region.
+  await env.clock.advance(3000);
+  await env.clock.advance(3000);
+  assert.equal(env.requests.length, 3);
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.textWrites.length, 1, 'unchanged polls must not rewrite aria-live text');
+  // Media-only change refreshes button dominance while the announced sentence stays untouched.
+  response = { active: true, participants: 3, video: false };
+  await env.clock.advance(3000);
+  assert.equal(env.requests.length, 4);
+  assert.equal(env.textWrites.length, 1);
+  assert.equal(env.els.groupCallJoinAudio.classList.contains('is-primary'), true);
+  assert.equal(env.els.groupCallJoinVideo.classList.contains('is-secondary'), true);
+  // Count change rewrites the live region once.
+  response = { active: true, participants: 4, video: false };
+  await env.clock.advance(3000);
+  assert.equal(env.textWrites.length, 2);
+  assert.equal(env.els.groupCallBannerText.textContent, 'Cuộc gọi nhóm đang diễn ra · 4 người');
+  // Language switch re-renders the text once even though the count is unchanged.
+  env.state.lang = 'en';
+  env.banner.sync();
+  assert.equal(env.textWrites.length, 3);
+  assert.equal(env.els.groupCallBannerText.textContent, 'Group call in progress · 4 in call');
+  await env.clock.advance(3000);
+  assert.equal(env.textWrites.length, 3);
+  // Hiding and reappearing with the same text restores visibility and announces once.
+  response = { active: false, participants: 0, video: false };
+  await env.clock.advance(3000);
+  assert.equal(env.els.groupCallBanner.hidden, true);
+  response = { active: true, participants: 4, video: false };
+  await env.clock.advance(3000);
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.textWrites.length, 4, 'a new active call announces once with the same count');
+  // A focus refresh and further unchanged polls remain silent.
+  env.banner.sync();
+  await env.clock.advance(3000);
+  assert.equal(env.textWrites.length, 4);
+  assert.equal(env.els.groupCallBannerText.textContent, 'Group call in progress · 4 in call');
+  env.banner.clear();
 });
 
 test('banner switches primary action for audio calls and updates count, then hides when the call ends', async () => {

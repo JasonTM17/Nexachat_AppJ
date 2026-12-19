@@ -33,6 +33,8 @@ export function createGroupInfo({
   let stopCallPoll = null;
   let activeEndpoint = true;
   let activeCallId = null;
+  let activeCallToken = null;
+  let callSequence = 0;
   let clearing = false;
   const photos = createGroupPhotos({
     state, client, win, onError(error, id) {
@@ -60,6 +62,7 @@ export function createGroupInfo({
     endCall?.();
     endCall = null;
     activeCallId = null;
+    activeCallToken = null;
     activeEndpoint = true;
     clearing = false;
     photos.clear();
@@ -173,16 +176,26 @@ export function createGroupInfo({
     }
     endCall?.();
     const conversationId = conv.id;
+    const callToken = ++callSequence;
     let callOver = false;
     let endNotified = false;
     let callClose;
     const finish = notify => {
       callOver = true;
-      if (endCall === callClose) endCall = null;
-      if (activeCallId === conversationId) activeCallId = null;
+      // A replaced call's leave can settle after a newer call (even in the
+      // same conversation) has already taken the room slot. Only the call
+      // that still owns endCall/activeCallToken may clear room ownership.
+      const current = callClose !== undefined && endCall === callClose;
+      if (current) endCall = null;
+      if (current && activeCallToken === callToken) {
+        activeCallId = null;
+        activeCallToken = null;
+      }
       if (notify && !endNotified) {
         endNotified = true;
-        notifyCallChange();
+        // A superseded call settling late must not refresh the banner while
+        // its replacement is still active.
+        if (activeCallId === null) notifyCallChange();
       }
     };
     callClose = startGroupCall({
@@ -192,7 +205,10 @@ export function createGroupInfo({
       onClose: () => finish(false),
     });
     endCall = callClose;
-    if (!callOver) activeCallId = conversationId;
+    if (!callOver) {
+      activeCallId = conversationId;
+      activeCallToken = callToken;
+    }
     notifyCallChange();
     close();
   }

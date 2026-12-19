@@ -94,7 +94,7 @@ function byClass(root, cls) {
 }
 
 function makeEnv({
-  lang = 'vi', active, info = {}, activeError, callActive = false, callThrows,
+  lang = 'vi', active, info = {}, activeError, callActive = false, callThrows, deferEnded = false,
 } = {}) {
   const clock = createClock();
   const dialog = makeNode('dialog');
@@ -157,7 +157,7 @@ function makeEnv({
       return {};
     },
   };
-  const calls = { started: [], closed: [], changes: 0, busy: [], statuses: [] };
+  const calls = { started: [], closed: [], releaseEnded: [], changes: 0, busy: [], statuses: [] };
   const startGroupCall = options => {
     calls.started.push(options);
     let closed = false;
@@ -168,7 +168,8 @@ function makeEnv({
       // group-call.js closes the dialog immediately and notifies onEnded once
       // the leave request settles.
       options.onClose?.();
-      options.onEnded?.();
+      if (deferEnded) calls.releaseEnded.push(() => options.onEnded?.());
+      else options.onEnded?.();
     };
     return close;
   };
@@ -433,4 +434,32 @@ test('closing the call dialog before leave settles still refreshes the banner on
   assert.equal(env.calls.changes, changesAfterStart + 1, 'onEnded refreshes the banner once');
   options.onEnded();
   assert.equal(env.calls.changes, changesAfterStart + 1);
+});
+
+test('a superseded call ending late cannot clear a newer call for the same conversation', async () => {
+  const env = makeEnv({ active: { active: true, participants: 2, video: true }, deferEnded: true });
+  await openInfo(env);
+  byClass(env.dialog, 'gi-primary')[0].click();
+  assert.equal(env.calls.started.length, 1);
+  assert.equal(env.groupInfo.isInCall('g'), true);
+  const changesAfterStart = env.calls.changes;
+  // Replace call A with call B for the same conversation before A's leave settles.
+  env.groupInfo.startCall(true);
+  assert.equal(env.calls.started.length, 2);
+  assert.equal(env.groupInfo.isInCall('g'), true);
+  assert.equal(env.calls.releaseEnded.length, 1);
+  const changesAfterReplace = env.calls.changes;
+  assert.ok(changesAfterReplace > changesAfterStart);
+  // Call A's deferred onEnded arrives while B owns the room.
+  env.calls.releaseEnded[0]();
+  assert.equal(env.groupInfo.isInCall('g'), true, 'old onEnded must not clear the newer active call');
+  assert.equal(env.calls.changes, changesAfterReplace, 'old onEnded must not refresh the banner while B is active');
+  // B ends normally: its onClose releases ownership; its onEnded refreshes once.
+  env.groupInfo.clear();
+  assert.equal(env.groupInfo.isInCall('g'), false);
+  const changesAfterClear = env.calls.changes;
+  env.calls.releaseEnded[1]();
+  assert.equal(env.calls.changes, changesAfterClear + 1, 'newer call end still notifies once');
+  env.calls.releaseEnded[1]();
+  assert.equal(env.calls.changes, changesAfterClear + 1);
 });
