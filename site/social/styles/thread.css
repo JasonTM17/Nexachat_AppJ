@@ -1,8 +1,41 @@
 .chat-thread-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   margin: auto;
-  max-width: 28rem;
-  padding: 24px;
+  max-width: 24rem;
+  padding: 32px 24px;
   text-align: center;
+}
+
+.chat-thread-empty h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+
+.chat-thread-empty p {
+  margin: 0;
+  max-width: 19rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.chat-thread-empty .chat-empty-icon,
+.chat-empty-state .chat-empty-icon {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 4px;
+}
+
+/* No conversations (or composing a new chat) => the inbox owns the empty
+   state; never pair it with a contradictory "choose a conversation" prompt. */
+.messenger-workspace[data-inbox-empty="true"] .chat-thread-empty,
+.messenger-workspace[data-new-chat="true"] .chat-thread-empty {
+  display: none;
 }
 
 .chat-thread-active {
@@ -195,6 +228,49 @@
   flex-direction: column;
   gap: 10px;
   margin-block-start: auto;
+}
+
+/* Active thread with zero messages: centered, safe at 200% text and above the composer. */
+.chat-messages-list:has(> .chat-empty-state) {
+  flex: 1 1 auto;
+  margin-block-start: 0;
+  align-items: center;
+}
+
+.chat-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: auto;
+  max-width: 21rem;
+  padding: 16px 8px;
+  text-align: center;
+  color: var(--ink);
+}
+
+/* Keep the greeting readable when the conversation has a custom wallpaper. */
+.chat-messages-stage:has(.chat-wallpaper-layer[data-preset], .chat-wallpaper-img:not([hidden])) .chat-empty-state {
+  padding: 20px 24px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+
+.chat-empty-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.chat-empty-subtitle {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .chat-time-marker {

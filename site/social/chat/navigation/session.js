@@ -140,6 +140,12 @@ export function createChatSession({
     if (els.threadActive) els.threadActive.hidden = true;
     if (els.threadEmpty) els.threadEmpty.hidden = false;
     if (els.workspaceSection) els.workspaceSection.hidden = true;
+    if (els.inboxEmpty) els.inboxEmpty.hidden = true;
+    if (els.filterTabs) els.filterTabs.hidden = true;
+    if (els.workspaceSection) {
+      els.workspaceSection.dataset.inboxEmpty = 'false';
+      els.workspaceSection.dataset.newChat = 'false';
+    }
     clearStatus(els.inboxStatus);
     if (els.inboxRetry) els.inboxRetry.hidden = true;
     notifyUnreadCount();

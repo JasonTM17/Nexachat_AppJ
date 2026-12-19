@@ -50,6 +50,7 @@ export function createInboxView({
     let retry = false;
     let text = '';
     let info = false;
+    let showEmptyInbox = false;
     if (loadingInbox && (!inboxLoaded || inboxLoadFailed)) {
       text = tr('loadingInbox');
       info = true;
@@ -67,8 +68,19 @@ export function createInboxView({
         : filterMode === 'unread' ? 'unreadEmpty'
           : filterMode === 'archived' ? 'archivedEmpty'
             : filterMode === 'groups' ? 'groupsEmpty' : 'inboxEmpty';
-      text = tr(key);
-      info = true;
+      if (key === 'inboxEmpty' && conversations.length === 0) {
+        showEmptyInbox = true;
+        info = true;
+      } else {
+        text = tr(key);
+        info = true;
+      }
+    }
+    if (els.inboxEmpty) els.inboxEmpty.hidden = !showEmptyInbox;
+    // Keep the desktop "choose a conversation" placeholder hidden whenever the
+    // inbox truly has nothing to choose (rich empty, search, or filter-empty).
+    if (els.workspaceSection) {
+      els.workspaceSection.dataset.inboxEmpty = String(inboxLoaded && conversations.length === 0);
     }
     if (els.inboxRetry) {
       els.inboxRetry.hidden = !retry;
@@ -88,6 +100,9 @@ export function createInboxView({
     const next = new Map();
 
     syncFilterTabs(filterMode);
+    // Filters are noise before the first conversation exists; keep their
+    // state/ARIA and bring them back as soon as any conversation is present.
+    if (els.filterTabs) els.filterTabs.hidden = conversations.length === 0 && filterMode === 'all';
 
     const q = fold(searchTerm.trim());
     const visible = conversations.filter((conv) => {

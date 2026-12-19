@@ -23,6 +23,8 @@ export function chatElements($) {
     newResults: $('chat-new-results'),
     inboxStatus: $('chat-inbox-status'),
     inboxRetry: $('chat-inbox-retry'),
+    inboxEmpty: $('chat-inbox-empty'),
+    inboxEmptyCta: $('chat-inbox-empty-cta'),
     inboxList: $('chat-inbox-list'),
     threadEmpty: $('chat-thread-empty'),
     threadActive: $('chat-thread-active'),

@@ -81,13 +81,19 @@ export function createDirectPicker({
     }
   }
 
-  function toggleNewDmPanel(forceOpen) {
-    newDmOpen = typeof forceOpen === 'boolean' ? forceOpen : !newDmOpen;
+  function syncNewDmChrome() {
     if (els.newPanel) els.newPanel.hidden = !newDmOpen;
+    if (els.inboxPane) els.inboxPane.dataset.panel = newDmOpen ? 'new' : 'inbox';
+    if (els.workspaceSection) els.workspaceSection.dataset.newChat = String(newDmOpen);
     if (els.newBtn) {
       els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
       els.newBtn.setAttribute('aria-expanded', String(newDmOpen));
     }
+  }
+
+  function toggleNewDmPanel(forceOpen) {
+    newDmOpen = typeof forceOpen === 'boolean' ? forceOpen : !newDmOpen;
+    syncNewDmChrome();
     if (newDmOpen) {
       if (els.newSearchInput) {
         els.newSearchInput.value = '';
@@ -105,7 +111,19 @@ export function createDirectPicker({
     }
   }
 
+  function returnToInbox() {
+    toggleNewDmPanel(false);
+    els.newBtn?.focus?.();
+  }
+
   els.newBtn?.addEventListener('click', () => toggleNewDmPanel());
+  els.inboxEmptyCta?.addEventListener('click', () => toggleNewDmPanel(true));
+  els.newPanel?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !newDmOpen) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    returnToInbox();
+  });
   els.newSearchInput?.addEventListener('input', () => {
     const q = els.newSearchInput.value || '';
     newDmSeq += 1;
@@ -118,10 +136,7 @@ export function createDirectPicker({
   });
 
   function translate() {
-    if (els.newBtn) {
-      els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
-      els.newBtn.setAttribute('aria-expanded', String(newDmOpen));
-    }
+    syncNewDmChrome();
     if (newDmOpen && newDmStatusKey) renderNewDmStatus(newDmStatusKey);
   }
 
