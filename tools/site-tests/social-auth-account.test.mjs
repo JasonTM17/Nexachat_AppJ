@@ -774,15 +774,23 @@ test('Self-contained SVG QR builder generates deterministic matrix without exter
   assert.throws(() => buildQrSvg(doc, 'https://nexachat.io.vn/' + 'a'.repeat(80), 'Too long'), RangeError);
 });
 
-test('Android downloads and their QR stay inside Settings and follow the selected language', async () => {
+test('Android downloads and their QR live inside the Account dialog and follow the selected language', async () => {
   const h = makeHarness();
   await h.ready;
 
   const settings = h.doc.getElementById('settings-panel');
+  const dialog = h.doc.getElementById('account-dialog');
   const link = h.doc.getElementById('companion-download-btn');
   const qr = h.doc.getElementById('companion-qr-slot');
-  assert.equal(settings.querySelector('#companion-download-btn'), link);
-  assert.equal(settings.querySelector('#companion-qr-slot'), qr);
+  assert.equal(dialog.querySelector('#companion-download-btn'), link);
+  assert.equal(dialog.querySelector('#companion-qr-slot'), qr);
+  assert.equal(settings.querySelector('#companion-download-btn'), null,
+    'the Android promo must stay out of the quick settings drawer');
+  assert.equal(settings.querySelector('#companion-qr-slot'), null,
+    'the QR promo must stay out of the quick settings drawer');
+  assert.equal(settings.querySelector('.settings-android'), null);
+  assert.ok(settings.querySelector('#companion-manage-btn'),
+    'settings keeps the compact shortcut to the Account dialog');
   assert.ok(HTML.indexOf('id="companion-download-btn"') < HTML.indexOf('id="companion-qr-slot"'),
     'the direct download must appear before the QR');
   assert.equal(settings.querySelector('[data-account-i18n="companionBody"]'), null);

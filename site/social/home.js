@@ -73,6 +73,20 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     const query = fold(search.value || '');
     for (const section of groups) renderGroup(section, query);
     get('retry').hidden = state !== 'failed';
+    syncRail();
+  }
+
+  // A fully loaded friend snapshot with no active or offline people carries no
+  // information on the feed; collapse the empty friends rail instead of leaving
+  // a tall dead card above/below the stream. Pending, failed, unavailable
+  // (offline === null) and active search states stay visible so users can
+  // retry, see status, and keep typing.
+  function syncRail() {
+    const loadedEmpty = state === ''
+      && Array.isArray(online.people) && Array.isArray(offline.people)
+      && online.people.length === 0 && offline.people.length === 0
+      && !search.value.trim();
+    rail.hidden = !onFeed || loadedEmpty;
   }
 
   function renderGroup(section, query) {
@@ -240,7 +254,8 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
     if (viewer !== id) forget();
     viewer = id;
     onFeed = show;
-    get('nav').hidden = rail.hidden = !show;
+    get('nav').hidden = !show;
+    syncRail();
     for (const section of groups) section.limit = batchSize;
     search.value = '';
     pause();

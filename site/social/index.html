@@ -282,17 +282,7 @@
               <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
               <span data-look="background">Hình nền Social</span>
             </button>
-            <section class="settings-android" aria-labelledby="companion-title">
-              <h2 id="companion-title" data-account-i18n="companionTitle">NexaChat Android</h2>
-              <div class="companion-actions">
-                <a class="button button-primary" id="companion-download-btn" href="/download.html#lang-vi" data-account-i18n="companionDownloadBtn">Tải APK</a>
-                <button class="button button-secondary" id="companion-manage-btn" type="button" aria-haspopup="dialog" data-account-i18n="companionManageBtn" hidden>Quản lý liên kết</button>
-              </div>
-              <div class="companion-qr-row">
-                <div class="qr-frame" id="companion-qr-slot"></div>
-                <p class="qr-caption" data-account-i18n="qrCaption">Quét mã để mở trang tải chính thức</p>
-              </div>
-            </section>
+            <button class="button button-secondary" id="companion-manage-btn" type="button" aria-haspopup="dialog" aria-controls="account-dialog" data-account-i18n="companionManageBtn" hidden>Quản lý liên kết</button>
             <a class="button button-secondary" id="settings-delete-account" href="/delete-account.html#lang-vi" rel="noopener" data-account-i18n="deleteAccountLink">Xóa tài khoản</a>
           </div>
         </details>
@@ -1255,6 +1245,17 @@
             <p class="status-message" id="account-google-status" role="status"></p>
           </div>
         </div>
+
+        <section class="account-android" aria-labelledby="companion-title">
+          <h3 class="account-section-title" id="companion-title" data-account-i18n="companionTitle">NexaChat Android</h3>
+          <div class="account-android-card">
+            <div class="account-android-copy">
+              <a class="button button-primary" id="companion-download-btn" href="/download.html#lang-vi" data-account-i18n="companionDownloadBtn">Tải APK</a>
+              <p class="qr-caption" data-account-i18n="qrCaption">Quét mã để mở trang tải chính thức</p>
+            </div>
+            <div class="qr-frame" id="companion-qr-slot"></div>
+          </div>
+        </section>
 
       </div>
     </section>

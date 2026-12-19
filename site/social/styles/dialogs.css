@@ -157,6 +157,50 @@ html:has(#account-dialog[open]) {
   gap: 10px;
 }
 
+/* Compact Android download row inside the Account dialog (moved out of the
+   quick settings drawer so Delete account stays reachable above the dock). */
+.account-android {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.account-android .account-section-title { margin: 6px 4px 0; }
+
+.account-android-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--hairline) 62%, transparent);
+  border-radius: var(--card-radius);
+  background: var(--surface);
+}
+
+.account-android .qr-frame {
+  --qr-size: clamp(84px, 26vw, 112px);
+  border-radius: 10px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+}
+
+.account-android-copy {
+  display: grid;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.account-android-copy .qr-caption {
+  flex: none;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.account-android-copy .button {
+  margin-top: 0;
+}
+
 .account-section-title {
   margin: 10px 4px 0;
   font-size: 0.9rem;
@@ -409,6 +453,14 @@ html:has(#account-dialog[open]) {
     radial-gradient(at 14% 22%, rgb(251 174 230 / 0.48) 0, transparent 54%),
     radial-gradient(at 86% 18%, rgb(179 116 164 / 0.58) 0, transparent 52%),
     radial-gradient(at 52% 92%, color-mix(in srgb, var(--surface) 45%, transparent) 0, transparent 58%);
+}
+
+/* Dark mode keeps the default cover a muted plum instead of a glowing pastel. */
+[data-theme="dark"] .author-profile-cover {
+  background-color: #3a303f;
+  background-image:
+    radial-gradient(at 14% 22%, rgb(132 102 122 / 0.58) 0, transparent 55%),
+    radial-gradient(at 86% 18%, rgb(90 70 90 / 0.7) 0, transparent 55%);
 }
 
 .author-profile-cover-wrap .author-profile-cover {
