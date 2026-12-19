@@ -1399,7 +1399,7 @@ public class AskService {
         AskExecution enriched = new AskExecution(execution.consentSnapshot(),
                 AskGuidance.apply(execution.response(), language),
                 execution.conversationId(), execution.contextSnapshot(), execution.speaker(),
-                execution.publication());
+                execution.publication(), language);
         long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
         AskResponse resp = enriched.response();
         int chunks = Math.max(retrievedChunks, resp.citations().size());

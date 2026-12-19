@@ -133,13 +133,14 @@ public final class RagOutputValidator {
      */
     private static boolean echoesPromptInstructions(String answer, RagPrompt prompt) {
         String lower = answer.toLowerCase(Locale.ROOT);
+        String collapsed = collapseWhitespace(lower);
         for (String marker : PROMPT_ECHO_MARKERS) {
-            if (lower.contains(marker)) {
+            if (lower.contains(marker) || collapsed.contains(marker)) {
                 return true;
             }
         }
         for (String fragment : PROMPT_ECHO_FRAGMENTS) {
-            if (lower.contains(fragment)) {
+            if (lower.contains(fragment) || collapsed.contains(fragment)) {
                 return true;
             }
         }
@@ -147,12 +148,17 @@ public final class RagOutputValidator {
             return false;
         }
         for (String part : prompt.systemMessage().split("\\R|(?<=[.!?])\\s+")) {
-            String candidate = part.strip().toLowerCase(Locale.ROOT);
-            if (candidate.length() >= MIN_ECHOED_SYSTEM_FRAGMENT && lower.contains(candidate)) {
+            String candidate = collapseWhitespace(part.strip().toLowerCase(Locale.ROOT));
+            if (candidate.length() >= MIN_ECHOED_SYSTEM_FRAGMENT
+                    && (lower.contains(candidate) || collapsed.contains(candidate))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static String collapseWhitespace(String text) {
+        return text.replaceAll("(?U)\\s+", " ").strip();
     }
 
     /**

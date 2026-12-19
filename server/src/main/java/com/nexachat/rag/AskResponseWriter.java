@@ -2,6 +2,7 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.summary.SummaryConsentRepository;
+import com.nexachat.summary.SummaryLanguage;
 import com.nexachat.summary.ConversationAiOptOuts;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Profile;
@@ -121,12 +122,14 @@ public class AskResponseWriter {
         boolean llmAttempted = execution.response() != null
                 && execution.response().provenance() != null
                 && execution.response().provenance().llmAttempted();
-        return AskResponse.notFound(
+        AskResponse suppressed = AskResponse.notFound(
                 omitted,
                 reason,
                 contextChanged,
                 contextChanged ? 1 : null,
                 false,
                 llmAttempted);
+        SummaryLanguage language = execution.language() == null ? SummaryLanguage.EN : execution.language();
+        return AskGuidance.apply(suppressed, language);
     }
 }

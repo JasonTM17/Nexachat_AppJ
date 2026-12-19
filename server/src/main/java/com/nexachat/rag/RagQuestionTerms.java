@@ -129,7 +129,7 @@ public final class RagQuestionTerms {
             return extract(capacity.subject() + " " + capacity.unit(), language, limit);
         }
         if (language != SummaryLanguage.VI) {
-            String prepared = RagQuestionNormalizer.prepareQuestion(question);
+            String prepared = RagQuestionNormalizer.prepareQuestion(question, false);
             String subject = hasEnglishClockCue(prepared, language)
                     ? EN_CLOCK_CUE.matcher(Tokenizer.nfc(prepared)).replaceFirst(" ") : prepared;
             return extract(subject, language, Integer.MAX_VALUE).stream()
@@ -138,7 +138,7 @@ public final class RagQuestionTerms {
                     .toList();
         }
 
-        String prepared = RagQuestionNormalizer.prepareQuestion(question);
+        String prepared = RagQuestionNormalizer.prepareQuestion(question, true);
         String withoutFrames = VI_DEMONSTRATIVE_FRAME.matcher(prepared).replaceAll(" ");
         String withoutCues = VI_POLITE_REQUEST.matcher(Tokenizer.nfc(withoutFrames)).replaceFirst("");
         withoutCues = VI_PLACE_CUE.matcher(withoutCues).replaceAll(" ");

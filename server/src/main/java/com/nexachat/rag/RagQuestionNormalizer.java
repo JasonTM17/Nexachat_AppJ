@@ -55,7 +55,7 @@ public final class RagQuestionNormalizer {
      * Prepares question text for cue/frame extraction: separates lower-to-upper glue
      * ("nàyBuoi" becomes "này Buoi") and then expands conservative chat shorthand.
      */
-    static String prepareQuestion(String question) {
+    static String prepareQuestion(String question, boolean expandVietnameseShorthand) {
         if (question == null || question.isEmpty()) {
             return "";
         }
@@ -71,7 +71,8 @@ public final class RagQuestionNormalizer {
             }
             separated.appendCodePoint(codePoint);
         }
-        return expandShorthand(separated.toString());
+        String glued = separated.toString();
+        return expandVietnameseShorthand ? expandShorthand(glued) : glued;
     }
 
     private static boolean isGlueBoundary(int[] codePoints, int position, int segmentStart) {
