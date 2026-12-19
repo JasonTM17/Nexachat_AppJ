@@ -59,7 +59,7 @@ public final class Pass3Phase04RegressionContractTest {
                         && host.contains("onNewIntent("));
         assertTrue("Extras must navigate to chat or short video",
                 host.contains("nav.navigate(R.id.chatFragment, args)")
-                        && host.contains("nav.navigate(R.id.shortVideoFragment, args)"));
+                        && host.contains("nav.navigate(R.id.shortVideoFragment, args, relaunchOptions(R.id.shortVideoFragment))"));
         assertTrue("Launch extras must require the in-app handoff nonce",
                 host.contains("InternalLaunchHandoff.consume(nonce, conversationId, clipPostId)"));
     }

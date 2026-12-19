@@ -53,6 +53,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
     private AskViewModel viewModel;
     @Nullable private Listener listener;
     @Nullable private androidx.appcompat.app.AlertDialog consentDialog;
+    @Nullable private androidx.appcompat.app.AlertDialog newThreadDialog;
     private boolean updatingDraft;
     private boolean consentDialogShowing;
     @Nullable private AiConsentRepository.SessionScope consentSession;
@@ -148,7 +149,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
                         ? null : turnStatusMessage(turn));
         binding.askThread.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.askThread.setAdapter(turnAdapter);
-        binding.askNewThread.setOnClickListener(ignored -> viewModel.clearThread());
+        binding.askNewThread.setOnClickListener(ignored -> onNewThreadClicked());
         consentRepository.updateError().observe(getViewLifecycleOwner(),
                 ignored -> onConsentError(consentRepository.visibleUpdateError(consentSession)));
     }
@@ -207,7 +208,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
                 if (!updatingDraft && viewModel != null) {
                     viewModel.updateDraft(s.toString());
                 }
-                updateCounter(s.length());
+                updateCounter(s.length(), hasTurns());
             }
 
             @Override public void afterTextChanged(Editable editable) { }
@@ -278,7 +279,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             binding.askQuestion.setSelection(binding.askQuestion.length());
             updatingDraft = false;
         }
-        updateCounter(state.getDraft().length());
+        updateCounter(state.getDraft().length(), !state.getTurns().isEmpty());
         binding.askQuestion.setHint(state.getTurns().isEmpty()
                 ? getString(R.string.ask_question_hint)
                 : getString(R.string.ask_follow_up_hint));
@@ -513,14 +514,49 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         return android.text.TextUtils.concat(reason, "\n", retryHint);
     }
 
-    private void updateCounter(int length) {
+    private boolean hasTurns() {
+        AskUiState current = viewModel == null ? null : viewModel.state().getValue();
+        return current != null && !current.getTurns().isEmpty();
+    }
+
+    private void onNewThreadClicked() {
+        if (viewModel == null) {
+            return;
+        }
+        AskUiState current = viewModel.state().getValue();
+        int turns = current == null ? 0 : current.getTurns().size();
+        if (!AskSheetPolicy.confirmNewThread(turns)) {
+            viewModel.clearThread();
+            return;
+        }
+        if (!isAdded() || getParentFragmentManager().isStateSaved()) {
+            return;
+        }
+        if (newThreadDialog != null && newThreadDialog.isShowing()) {
+            return;
+        }
+        newThreadDialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.ask_new_thread_confirm_title)
+                .setMessage(R.string.ask_new_thread_confirm_message)
+                .setPositiveButton(R.string.ask_new_thread, (dialog, which) -> {
+                    if (viewModel != null) {
+                        viewModel.clearThread();
+                    }
+                })
+                .setNegativeButton(R.string.ask_cancel, null)
+                .setOnDismissListener(dialog -> newThreadDialog = null)
+                .show();
+    }
+
+    private void updateCounter(int length, boolean followUp) {
         if (binding == null) {
             return;
         }
         boolean visible = length >= COUNTER_THRESHOLD;
         binding.askCounter.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (visible) {
-            binding.askCounter.setText(getString(R.string.ask_question_counter, length));
+            binding.askCounter.setText(getString(
+                    AskSheetPolicy.counterLabelRes(followUp), length));
         }
     }
 
@@ -697,6 +733,10 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         if (consentDialog != null) {
             consentDialog.dismiss();
             consentDialog = null;
+        }
+        if (newThreadDialog != null) {
+            newThreadDialog.dismiss();
+            newThreadDialog = null;
         }
         suggestionsBound = false;
         historyVisible = false;

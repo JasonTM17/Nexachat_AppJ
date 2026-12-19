@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -70,13 +71,24 @@ public final class ChatRowAccessibilitySourceTest {
     }
 
     @Test
-    public void chatFragment_groupToolbarCarriesItsTitle() throws Exception {
+    public void chatFragment_toolbarCarriesTitleAndLabeledClickAction() throws Exception {
         String source = readFragment();
         int shortcut = source.indexOf("private void bindGroupInfoShortcut");
         assertTrue("expected bindGroupInfoShortcut", shortcut >= 0);
         String body = source.substring(shortcut, source.indexOf("private void openGroupInfo"));
-        assertTrue("the clickable group header must name itself for the flat dump",
-                body.contains("binding.chatToolbar.setContentDescription(group ? peerTitle : null)"));
+        assertTrue("the clickable header must name itself for the flat dump",
+                body.contains("binding.chatToolbar.setContentDescription(peerTitle)"));
+        assertTrue("both group info and direct peer profile use a labelled ACTION_CLICK",
+                body.contains("ChatToolbarPolicy.titleClickLabelRes(group)")
+                        && body.contains("ViewCompat.replaceAccessibilityAction(binding.chatToolbar"));
+        assertTrue("direct chats open the peer profile from the toolbar action",
+                body.contains("openPeerProfile();"));
+        assertFalse("direct chats must not drop the toolbar click action at any font scale",
+                body.contains("removeAccessibilityAction"));
+        String en = read("src/main/res/values/strings.xml");
+        String vi = read("src/main/res/values-vi/strings.xml");
+        assertTrue(en.contains("<string name=\"cd_view_profile\">View profile</string>"));
+        assertTrue(vi.contains("<string name=\"cd_view_profile\">Xem trang cá nhân</string>"));
     }
 
     @Test

@@ -198,6 +198,34 @@ public final class ProfilePhotoViewerContractTest {
     }
 
     @Test
+    public void viewerAppliesSystemBarInsetsToChromeKeepingPagerFullBleed() throws Exception {
+        String source = read("src/main/java/com/nexachat/feature/feed/ProfilePhotoViewerDialogFragment.java");
+        assertTrue("edge-to-edge on every API level so the inset listener owns the padding",
+                source.contains("WindowCompat.setDecorFitsSystemWindows(window, false)"));
+        assertTrue("cutout content may extend into the short edges",
+                source.contains("LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES"));
+        assertTrue(source.contains("ViewCompat.setOnApplyWindowInsetsListener(root,"));
+        assertTrue(source.contains("WindowInsetsCompat.Type.systemBars()"));
+        assertTrue(source.contains("WindowInsetsCompat.Type.displayCutout()"));
+        assertTrue("base margin is captured before the listener so repeated dispatches do not compound",
+                source.contains("final int baseCloseTop = closeParams.topMargin;"));
+        assertTrue(source.contains("ProfilePhotoViewerInsetsPolicy.offset(baseCloseTop, bars.top)"));
+        assertTrue(source.contains("ui.profilePhotoBottomBar.setPadding("));
+        assertTrue(source.contains("ViewCompat.requestApplyInsets(root);"));
+        assertFalse("the fullscreen pager must stay unpadded behind the system bars",
+                source.contains("profilePhotoPager.setPadding"));
+        assertFalse("the root must not be padded or the pager would shrink out of the bar area",
+                source.contains("root.setPadding"));
+
+        String layout = read("src/main/res/layout/dialog_profile_photo_viewer.xml");
+        assertTrue("close button remains a top-end 48dp target",
+                layout.contains("android:layout_gravity=\"top|end\""));
+        assertTrue("the bottom caption bar sits at the bottom and is padded at runtime",
+                layout.contains("android:id=\"@+id/profilePhotoBottomBar\"")
+                        && layout.contains("android:layout_gravity=\"bottom\""));
+    }
+
+    @Test
     public void viewerStyleAndStringsExistInBothLocales() throws Exception {
         String styles = read("src/main/res/values/styles_profile_viewer.xml");
         assertTrue(styles.contains("name=\"Theme.NexaChat.ProfilePhotoViewer\""));

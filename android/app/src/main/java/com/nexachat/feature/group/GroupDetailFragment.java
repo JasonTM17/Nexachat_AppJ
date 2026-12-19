@@ -16,6 +16,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -30,6 +31,7 @@ import com.nexachat.core.ui.GroupDetailListRules;
 import com.nexachat.core.ui.SnackbarDurations;
 import com.nexachat.data.GroupMember;
 import com.nexachat.databinding.FragmentGroupDetailBinding;
+import com.nexachat.feature.feed.AuthorProfileSheetFragment;
 import com.nexachat.feature.group.adapter.GroupMemberAdapter;
 import com.nexachat.feature.inbox.ConversationPreferenceMenu;
 import com.nexachat.feature.ui.FormDialogs;
@@ -110,7 +112,9 @@ public final class GroupDetailFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(GroupDetailViewModel.class);
         memberAdapter = new GroupMemberAdapter(new GroupMemberAdapter.Listener() {
-            @Override public void onMemberClick(@NonNull String id) {}
+            @Override public void onMemberClick(@NonNull String id) {
+                openMemberProfile(id);
+            }
 
             @Override public void onRemoveMember(@NonNull String id) {
                 for (GroupMember member : viewModel.getUiState().getValue().getMembers()) {
@@ -178,6 +182,34 @@ public final class GroupDetailFragment extends Fragment {
         Bundle inviteArgs = new Bundle();
         inviteArgs.putString("conversationId", conversationId);
         NavHostFragment.findNavController(this).navigate(R.id.inviteManageFragment, inviteArgs);
+    }
+
+    /** Member rows open the same author-profile sheet used by chat and activity. */
+    void openMemberProfile(@NonNull String userId) {
+        if (!isAdded() || viewModel == null) return;
+        GroupDetailUiState state = viewModel.getUiState().getValue();
+        if (state == null) return;
+        GroupMember selected = null;
+        for (GroupMember member : state.getMembers()) {
+            if (member.getUserId().equals(userId)) {
+                selected = member;
+                break;
+            }
+        }
+        if (selected == null) return;
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(AuthorProfileSheetFragment.TAG) != null) {
+            return;
+        }
+        boolean isMine = state.getMyUserId() != null
+                && state.getMyUserId().equals(selected.getUserId());
+        AuthorProfileSheetFragment.newInstance(
+                        selected.getUserId(),
+                        selected.getDisplayName(),
+                        selected.getAvatarUrl(),
+                        isMine,
+                        false)
+                .show(fm, AuthorProfileSheetFragment.TAG);
     }
 
     private boolean onMenuItem(@NonNull MenuItem item) {

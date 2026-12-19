@@ -238,6 +238,7 @@
     <string name="chat_offline">Disconnected</string>
     <string name="cd_send">Send</string>
     <string name="cd_group_info">Group info</string>
+    <string name="cd_view_profile">View profile</string>
     <string name="cd_attach">Attach</string>
     <string name="cd_open_attachment">Open attachment</string>
     <string name="cd_play_video">Play video</string>
@@ -531,6 +532,9 @@
         <item quantity="other">Try again in %d seconds.</item>
     </plurals>
     <string name="ask_question_counter">Question: %1$d/500</string>
+    <string name="ask_follow_up_counter">Follow-up: %1$d/500</string>
+    <string name="ask_new_thread_confirm_title">Start a new thread?</string>
+    <string name="ask_new_thread_confirm_message">The current questions and answers will be cleared.</string>
     <string name="ask_from_message">Quoted from chat</string>
     <string name="ask_mode_ai">AI answer</string>
     <string name="ask_mode_cache_from_ai">Saved answer · from AI</string>

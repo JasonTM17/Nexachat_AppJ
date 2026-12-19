@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.NavController;
+import androidx.navigation.NavOptions;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.color.MaterialColors;
@@ -458,7 +459,7 @@ public class NexaHostActivity extends AppCompatActivity {
                 putExtraIfPresent(args,
                         com.nexachat.feature.activity.ActivityFragment.ARG_ACTOR_NAME,
                         social.actorName());
-                nav.navigate(R.id.activityFragment, args);
+                nav.navigate(R.id.activityFragment, args, relaunchOptions(R.id.activityFragment));
             } catch (IllegalArgumentException | IllegalStateException ignored) {
                 // Graph not ready; the Activity Center remains reachable from the feed.
             }
@@ -475,7 +476,7 @@ public class NexaHostActivity extends AppCompatActivity {
                 Bundle args = new Bundle();
                 args.putString(
                         com.nexachat.feature.feed.ShortVideoLinks.ARG_POST_ID, clipPostId);
-                nav.navigate(R.id.shortVideoFragment, args);
+                nav.navigate(R.id.shortVideoFragment, args, relaunchOptions(R.id.shortVideoFragment));
             } else if (conversationId != null && !conversationId.isBlank()) {
                 if (notification != null && !tokenRefresher.isSessionCurrent(notification.epoch())) return;
                 boolean board = notification != null && notification.reminder();
@@ -497,6 +498,22 @@ public class NexaHostActivity extends AppCompatActivity {
         } catch (IllegalArgumentException | IllegalStateException ignored) {
             // Graph not ready or destination unreachable; the splash flow lands on inbox.
         }
+    }
+
+    /**
+     * Nav options for destinations that can be reopened while already on the
+     * stack: pop the old copy (inclusive) and launch single-top so repeated
+     * notification/alert opens never leave duplicate Activity/Shorts entries.
+     */
+    @NonNull
+    private static NavOptions relaunchOptions(int destinationId) {
+        NavOptions.Builder builder = new NavOptions.Builder()
+                .setLaunchSingleTop(NotificationNavigationPolicy.singleTop(destinationId));
+        int popUpTo = NotificationNavigationPolicy.popUpToInclusive(destinationId);
+        if (popUpTo != 0) {
+            builder.setPopUpTo(popUpTo, true);
+        }
+        return builder.build();
     }
 
     private static void putExtraIfPresent(

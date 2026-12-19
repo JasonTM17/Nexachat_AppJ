@@ -1,7 +1,6 @@
 package com.nexachat.feature.notices;
 
 import android.graphics.Typeface;
-import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -14,7 +13,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.feature.notices.NoticesRepository.StaffNotice;
 import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
-import java.time.Instant;
+import com.nexachat.core.ui.components.RelativeTimeText;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -63,7 +62,8 @@ public final class NoticeAdapter extends ListAdapter<StaffNotice, NoticeAdapter.
         // and the acknowledge button is present until the notice is read.
         holder.title.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
         holder.badge.setVisibility(unread ? View.VISIBLE : View.GONE);
-        CharSequence time = formatRelativeTime(notice.createdAt());
+        CharSequence time = RelativeTimeText.formatIso(
+                holder.itemView.getContext(), notice.createdAt());
         holder.time.setText(time);
         holder.time.setVisibility(time.length() == 0 ? View.GONE : View.VISIBLE);
         boolean hasBody = notice.body() != null && !notice.body().isBlank();
@@ -73,20 +73,6 @@ public final class NoticeAdapter extends ListAdapter<StaffNotice, NoticeAdapter.
         }
         holder.markRead.setVisibility(unread ? View.VISIBLE : View.GONE);
         holder.markRead.setOnClickListener(ignored -> listener.onMarkRead(notice.id()));
-    }
-
-    @NonNull
-    private static CharSequence formatRelativeTime(@Nullable String iso) {
-        if (iso == null || iso.isBlank()) {
-            return "";
-        }
-        try {
-            long millis = Instant.parse(iso).toEpochMilli();
-            return DateUtils.getRelativeTimeSpanString(
-                    millis, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
-        } catch (Exception ignored) {
-            return "";
-        }
     }
 
     static final class Holder extends RecyclerView.ViewHolder {

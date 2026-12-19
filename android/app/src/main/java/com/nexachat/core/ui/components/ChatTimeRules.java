@@ -12,6 +12,9 @@ import java.util.TimeZone;
  */
 public final class ChatTimeRules {
 
+    /** Instants this young (or slightly ahead, on clock skew) read as "just now". */
+    public static final long JUST_NOW_WINDOW_MS = 60_000L;
+
     private ChatTimeRules() {
     }
 
@@ -80,6 +83,14 @@ public final class ChatTimeRules {
         return resolveDateSeparatorLabel(messageEpochMs, nowEpochMs, labels, Locale.getDefault());
     }
 
+    /**
+     * Whether an instant reads as "just now": under a minute old or slightly
+     * ahead on clock skew. At exactly a minute the calendar label takes over.
+     */
+    public static boolean isJustNow(long epochMs, long nowEpochMs) {
+        return Math.max(0L, nowEpochMs - epochMs) < JUST_NOW_WINDOW_MS;
+    }
+
     public static String resolveRelativeTimeLabel(
             long epochMs,
             long nowEpochMs,
@@ -103,7 +114,7 @@ public final class ChatTimeRules {
                 || (msgYear == nowYear - 1 && nowDay == 1
                 && msgDay == calMsg.getActualMaximum(Calendar.DAY_OF_YEAR));
 
-        if (diff < 60_000L) {
+        if (isJustNow(epochMs, nowEpochMs)) {
             return justNowLabel;
         }
         if (isToday) {

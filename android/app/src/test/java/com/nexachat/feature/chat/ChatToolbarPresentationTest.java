@@ -84,6 +84,14 @@ public final class ChatToolbarPresentationTest {
     }
 
     @Test
+    public void toolbarClickActionIsLabeledForGroupInfoAndPeerProfile() {
+        assertEquals(com.nexachat.R.string.cd_group_info,
+                ChatToolbarPolicy.titleClickLabelRes(true));
+        assertEquals(com.nexachat.R.string.cd_view_profile,
+                ChatToolbarPolicy.titleClickLabelRes(false));
+    }
+
+    @Test
     public void compactWidthBreakpointStaysAtFourHundredDp() {
         assertTrue(ChatToolbarPolicy.compactToolbarActions(320));
         assertTrue(ChatToolbarPolicy.compactToolbarActions(359));

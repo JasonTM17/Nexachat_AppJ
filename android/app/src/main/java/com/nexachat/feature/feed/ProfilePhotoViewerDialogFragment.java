@@ -3,6 +3,7 @@ package com.nexachat.feature.feed;
 import android.app.Dialog;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -12,6 +13,10 @@ import android.view.WindowManager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.DialogFragment;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
@@ -97,6 +102,15 @@ public final class ProfilePhotoViewerDialogFragment extends DialogFragment {
             window.setBackgroundDrawable(new ColorDrawable(backdrop));
             window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            // Draw edge-to-edge on every API level so the inset listener below is
+            // the single place that keeps the chrome clear of bars and cutouts.
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams attrs = window.getAttributes();
+                attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(attrs);
+            }
             window.setStatusBarColor(backdrop);
             window.setNavigationBarColor(backdrop);
         }
@@ -139,7 +153,44 @@ public final class ProfilePhotoViewerDialogFragment extends DialogFragment {
             ui.profilePhotoPager.setUserInputEnabled(false);
         }
         ui.profilePhotoPager.registerOnPageChangeCallback(pageChangeCallback);
+        applySystemBarInsets(ui);
         updateChrome(startIndex);
+    }
+
+    /**
+     * Keeps the X close button below the status bar/cutout and the caption bar
+     * above gesture/3-button navigation while the pager stays full-bleed behind
+     * the system bars.
+     */
+    private void applySystemBarInsets(@NonNull DialogProfilePhotoViewerBinding ui) {
+        View root = ui.getRoot();
+        ViewGroup.MarginLayoutParams closeParams =
+                (ViewGroup.MarginLayoutParams) ui.profilePhotoClose.getLayoutParams();
+        final int baseCloseTop = closeParams.topMargin;
+        final int baseCloseEnd = closeParams.getMarginEnd();
+        final int baseBarStart = ui.profilePhotoBottomBar.getPaddingLeft();
+        final int baseBarTop = ui.profilePhotoBottomBar.getPaddingTop();
+        final int baseBarEnd = ui.profilePhotoBottomBar.getPaddingRight();
+        final int baseBarBottom = ui.profilePhotoBottomBar.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            boolean rtl = ViewCompat.getLayoutDirection(view)
+                    == ViewCompat.LAYOUT_DIRECTION_RTL;
+            ViewGroup.MarginLayoutParams params =
+                    (ViewGroup.MarginLayoutParams) ui.profilePhotoClose.getLayoutParams();
+            params.topMargin = ProfilePhotoViewerInsetsPolicy.offset(baseCloseTop, bars.top);
+            params.setMarginEnd(ProfilePhotoViewerInsetsPolicy.offset(
+                    baseCloseEnd, rtl ? bars.left : bars.right));
+            ui.profilePhotoClose.setLayoutParams(params);
+            ui.profilePhotoBottomBar.setPadding(
+                    ProfilePhotoViewerInsetsPolicy.offset(baseBarStart, bars.left),
+                    baseBarTop,
+                    ProfilePhotoViewerInsetsPolicy.offset(baseBarEnd, bars.right),
+                    ProfilePhotoViewerInsetsPolicy.offset(baseBarBottom, bars.bottom));
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(root);
     }
 
     @Override

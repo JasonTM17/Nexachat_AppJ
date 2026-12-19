@@ -8,6 +8,7 @@ import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
@@ -29,15 +30,28 @@ public final class AskLayoutInstrumentedTest {
     }
 
     private static View measureOnMain(int layout, int visible, int width, int height, String language) {
+        Context themed = themedContext(language);
+        View root = LayoutInflater.from(themed).inflate(layout, new FrameLayout(themed), false);
+        root.findViewById(visible).setVisibility(View.VISIBLE);
+        applyFixtureContent(layout, themed, root);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height,
+                        height == 0 ? View.MeasureSpec.UNSPECIFIED : View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, width, root.getMeasuredHeight());
+        return root;
+    }
+
+    private static Context themedContext(String language) {
         Context app = ApplicationProvider.getApplicationContext();
         Configuration config = new Configuration(app.getResources().getConfiguration());
         config.setLocale(Locale.forLanguageTag(language));
         config.fontScale = 2f;
         config.densityDpi = DisplayMetrics.DENSITY_DEFAULT;
-        Context themed = new ContextThemeWrapper(
+        return new ContextThemeWrapper(
                 app.createConfigurationContext(config), R.style.Theme_NexaChat);
-        View root = LayoutInflater.from(themed).inflate(layout, new FrameLayout(themed), false);
-        root.findViewById(visible).setVisibility(View.VISIBLE);
+    }
+
+    private static void applyFixtureContent(int layout, Context themed, View root) {
         if (layout == R.layout.item_ask_suggestion) {
             AskSuggestions.Suggestion starter = AskSuggestions.STARTERS.get(1);
             ((TextView) root.findViewById(R.id.suggestionTitle)).setText(starter.label());
@@ -56,12 +70,48 @@ public final class AskLayoutInstrumentedTest {
         } else if (layout == R.layout.item_ask_chip) {
             ((TextView) root.findViewById(R.id.askChip)).setText(
                     "What else was mentioned about this decision?");
+        } else if (layout == R.layout.item_ask_turn) {
+            ((TextView) root.findViewById(R.id.askTurnQuestion)).setText(
+                    "What did we decide about the release schedule and the rollout?");
+            ((TextView) root.findViewById(R.id.askAnswer)).setText(
+                    "The rollout starts on Friday after the final verification pass.");
         }
-        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height,
-                        height == 0 ? View.MeasureSpec.UNSPECIFIED : View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, width, root.getMeasuredHeight());
-        return root;
+    }
+
+    /**
+     * Measures a turn item at the width it actually receives inside the Ask
+     * sheet (window width minus the scroll container's horizontal padding),
+     * using the same 2x-font sheet context.
+     */
+    private static View measureTurnInsideNarrowSheet(String language, int sheetWindowWidth)
+            throws Exception {
+        FutureTask<View> task = new FutureTask<>(() -> {
+            Context themed = themedContext(language);
+            View sheet = LayoutInflater.from(themed).inflate(
+                    R.layout.bottom_sheet_ask_chat, new FrameLayout(themed), false);
+            View scroll = sheet.findViewById(R.id.askContentScroll);
+            int itemWidth = sheetWindowWidth - scroll.getPaddingLeft() - scroll.getPaddingRight();
+            View item = LayoutInflater.from(themed).inflate(
+                    R.layout.item_ask_turn, new FrameLayout(themed), false);
+            item.findViewById(R.id.askTurnAnswerCard).setVisibility(View.VISIBLE);
+            applyFixtureContent(R.layout.item_ask_turn, themed, item);
+            item.measure(View.MeasureSpec.makeMeasureSpec(itemWidth, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            item.layout(0, 0, itemWidth, item.getMeasuredHeight());
+            return item;
+        });
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(task);
+        return task.get();
+    }
+
+    private static int offsetXIn(View child, View ancestor) {
+        int x = 0;
+        View current = child;
+        while (current != null && current != ancestor) {
+            x += current.getLeft();
+            current = current.getParent() instanceof View parent ? parent : null;
+        }
+        return x;
     }
 
     @Test
@@ -82,9 +132,22 @@ public final class AskLayoutInstrumentedTest {
     }
 
     @Test
-    public void answerActionsFitInsideNarrowCardAtLargeType() throws Exception {
+    public void answerActionsFitInsideNarrowSheetAtLargeType() throws Exception {
         for (String language : new String[]{"vi", "en"}) {
-            View turn = measure(R.layout.item_ask_turn, R.id.askTurnAnswerCard, 288, 0, language);
+            // 288dp is the narrowest layout-test window; the sheet scroll adds
+            // 16dp start/end padding, so the item itself is only 256dp wide.
+            View turn = measureTurnInsideNarrowSheet(language, 288);
+            View card = turn.findViewById(R.id.askTurnAnswerCard);
+            ViewGroup cardContent = (ViewGroup) card;
+            View content = cardContent.getChildAt(0);
+            assertTrue(language + " item must be measured inside the sheet content width",
+                    card.getWidth() > 0 && card.getWidth() <= 256);
+            int contentStart = offsetXIn(content, card);
+            int contentEnd = contentStart + content.getWidth();
+            int innerStart = contentStart + content.getPaddingLeft();
+            int innerEnd = contentEnd - content.getPaddingRight();
+            assertTrue(language + " action rows must fit the card padding",
+                    innerEnd - innerStart > 0 && innerStart >= 0);
             for (int id : new int[]{R.id.askCopyButton, R.id.askShareButton,
                     R.id.askRegenerateButton, R.id.askFeedbackUp, R.id.askFeedbackDown}) {
                 View action = turn.findViewById(id);
@@ -92,7 +155,22 @@ public final class AskLayoutInstrumentedTest {
                 String label = action.getContentDescription().toString();
                 assertTrue(label, !label.isBlank() && action.getWidth() >= 48 && action.getHeight() >= 48);
                 assertTrue(label, action.getLeft() >= 0 && action.getRight() <= row.getWidth());
+                int actionStart = offsetXIn(action, content);
+                int actionEnd = actionStart + action.getWidth();
+                assertTrue(label + " must stay inside the card padding: " + actionStart + ".." + actionEnd
+                        + " vs " + innerStart + ".." + innerEnd,
+                        actionStart >= innerStart && actionEnd <= innerEnd);
+                int rowStart = offsetXIn(row, content);
+                int rowEnd = rowStart + row.getWidth();
+                assertTrue(label + " row overflows the card padding: " + rowStart + ".." + rowEnd
+                        + " vs " + innerStart + ".." + innerEnd,
+                        rowStart >= innerStart && rowEnd <= innerEnd);
             }
+            View primary = turn.findViewById(R.id.askAnswerPrimaryActions);
+            View feedback = turn.findViewById(R.id.askAnswerFeedbackActions);
+            assertTrue(language + " / " + "actions wrap into two visible rows",
+                    primary.getHeight() >= 48 && feedback.getHeight() >= 48
+                            && primary.getBottom() <= feedback.getTop());
         }
     }
 

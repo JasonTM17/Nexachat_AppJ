@@ -229,6 +229,7 @@
     <string name="chat_offline">Mất kết nối</string>
     <string name="cd_send">Gửi</string>
     <string name="cd_group_info">Thông tin nhóm</string>
+    <string name="cd_view_profile">Xem trang cá nhân</string>
     <string name="cd_attach">Đính kèm</string>
     <string name="cd_open_attachment">Mở tệp đính kèm</string>
     <string name="cd_play_video">Phát video</string>
@@ -517,6 +518,9 @@
         <item quantity="other">Thử lại sau %d giây.</item>
     </plurals>
     <string name="ask_question_counter">Câu hỏi: %1$d/500</string>
+    <string name="ask_follow_up_counter">Hỏi thêm: %1$d/500</string>
+    <string name="ask_new_thread_confirm_title">Bắt đầu phiên mới?</string>
+    <string name="ask_new_thread_confirm_message">Các câu hỏi và câu trả lời hiện tại sẽ bị xóa.</string>
     <string name="ask_from_message">Trích từ trò chuyện</string>
     <string name="ask_mode_ai">AI trả lời</string>
     <string name="ask_mode_cache_from_ai">Câu trả lời đã lưu · từ AI</string>

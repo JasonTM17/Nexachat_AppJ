@@ -9,6 +9,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.FragmentManager;
+import androidx.navigation.NavController;
+import androidx.navigation.NavDestination;
 import androidx.navigation.fragment.NavHostFragment;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
@@ -42,6 +44,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
     private static final String ARG_AVATAR_URL = "avatarUrl";
     private static final String ARG_IS_MINE = "isMine";
     private static final String ARG_SHOW_FILTER = "showFilter";
+    private static final String ARG_SHOW_MESSAGE = "showMessage";
 
     @Inject FeedRepository feedRepository;
     @Inject ContactsRepository contactsRepository;
@@ -77,6 +80,22 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
             @Nullable String avatarUrl,
             boolean isMine,
             boolean showFilterPosts) {
+        return newInstance(authorId, displayName, avatarUrl, isMine, showFilterPosts, true);
+    }
+
+    /**
+     * @param showMessage false when the sheet is opened from inside the direct
+     *                    chat with this peer: Message would only bounce back to
+     *                    the same conversation, so the action is hidden there.
+     */
+    @NonNull
+    public static AuthorProfileSheetFragment newInstance(
+            @NonNull String authorId,
+            @Nullable String displayName,
+            @Nullable String avatarUrl,
+            boolean isMine,
+            boolean showFilterPosts,
+            boolean showMessage) {
         AuthorProfileSheetFragment sheet = new AuthorProfileSheetFragment();
         Bundle args = new Bundle();
         args.putString(ARG_AUTHOR_ID, authorId);
@@ -84,8 +103,18 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         args.putString(ARG_AVATAR_URL, avatarUrl);
         args.putBoolean(ARG_IS_MINE, isMine);
         args.putBoolean(ARG_SHOW_FILTER, showFilterPosts);
+        args.putBoolean(ARG_SHOW_MESSAGE, showMessage);
         sheet.setArguments(args);
         return sheet;
+    }
+
+    /** Opens the peer sheet from a direct chat where Message has no new destination. */
+    @NonNull
+    public static AuthorProfileSheetFragment forDirectChatPeer(
+            @NonNull String authorId,
+            @Nullable String displayName,
+            @Nullable String avatarUrl) {
+        return newInstance(authorId, displayName, avatarUrl, false, false, false);
     }
 
     @Nullable
@@ -110,9 +139,11 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         String initialAvatar = args == null ? null : args.getString(ARG_AVATAR_URL);
         boolean isMine = args != null && args.getBoolean(ARG_IS_MINE, false);
         boolean showFilter = args == null || args.getBoolean(ARG_SHOW_FILTER, true);
+        boolean showMessage = args == null || args.getBoolean(ARG_SHOW_MESSAGE, true);
 
         renderHeader(resolvedName, initialAvatar);
-        binding.authorProfileMessage.setVisibility(isMine ? View.GONE : View.VISIBLE);
+        binding.authorProfileMessage.setVisibility(
+                isMine || !showMessage ? View.GONE : View.VISIBLE);
         binding.authorProfileCallRow.setVisibility(isMine ? View.GONE : View.VISIBLE);
         binding.authorProfileFilter.setVisibility(
                 isMine || !showFilter ? View.GONE : View.VISIBLE);
@@ -371,12 +402,23 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
             if (!isAdded() || getParentFragmentManager().isStateSaved()) {
                 return;
             }
-            var nav = NavHostFragment.findNavController(this);
-            var destination = nav.getCurrentDestination();
-            if (destination == null
-                    || (destination.getId() != R.id.publicFeedFragment
-                            && destination.getId() != R.id.postDetailFragment
-                            && destination.getId() != R.id.shortVideoFragment)) {
+            NavController nav = null;
+            try {
+                nav = NavHostFragment.findNavController(this);
+            } catch (IllegalStateException noNavHost) {
+                // Treated as unavailable below so the sheet shows an error, never a no-op.
+            }
+            NavDestination destination = nav == null ? null : nav.getCurrentDestination();
+            int destinationId = destination == null ? 0 : destination.getId();
+            AuthorProfileSheetPolicy.ChatAction action =
+                    AuthorProfileSheetPolicy.afterConversationOpened(
+                            nav != null, destinationId, R.id.chatFragment);
+            if (action == AuthorProfileSheetPolicy.ChatAction.ERROR) {
+                showError(R.string.feed_open_chat_error);
+                return;
+            }
+            if (action == AuthorProfileSheetPolicy.ChatAction.DISMISS) {
+                dismissAllowingStateLoss();
                 return;
             }
             Bundle args = new Bundle();

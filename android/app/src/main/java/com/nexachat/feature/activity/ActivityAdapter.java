@@ -1,6 +1,5 @@
 package com.nexachat.feature.activity;
 
-import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,7 +14,7 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
-import java.time.Instant;
+import com.nexachat.core.ui.components.RelativeTimeText;
 
 final class ActivityAdapter extends ListAdapter<ActivityRow, ActivityAdapter.Holder> {
 
@@ -66,7 +65,8 @@ final class ActivityAdapter extends ListAdapter<ActivityRow, ActivityAdapter.Hol
         // actor name already read from the body text.
         holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         holder.text.setText(formatBody(holder.itemView, item, actor));
-        holder.time.setText(formatRelativeTime(item.createdAt()));
+        holder.time.setText(RelativeTimeText.formatIso(
+                holder.itemView.getContext(), item.createdAt()));
         holder.unreadDot.setVisibility(item.read() ? View.GONE : View.VISIBLE);
         // The unread dot is color-only; expose the same state to TalkBack.
         ViewCompat.setStateDescription(holder.itemView,
@@ -110,18 +110,6 @@ final class ActivityAdapter extends ListAdapter<ActivityRow, ActivityAdapter.Hol
             case "USER_FOLLOWED" -> R.string.activity_user_followed;
             default -> R.string.activity_push_body_generic;
         };
-    }
-
-    @NonNull
-    private static CharSequence formatRelativeTime(@Nullable String iso) {
-        if (iso == null || iso.isBlank()) return "";
-        try {
-            long millis = Instant.parse(iso).toEpochMilli();
-            return DateUtils.getRelativeTimeSpanString(
-                    millis, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
-        } catch (Exception ignored) {
-            return "";
-        }
     }
 
     static final class Holder extends RecyclerView.ViewHolder {

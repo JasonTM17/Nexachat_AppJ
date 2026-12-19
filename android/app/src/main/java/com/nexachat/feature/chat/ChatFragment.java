@@ -940,22 +940,23 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         View.OnClickListener open = group ? v -> openGroupInfo() : v -> openPeerProfile();
         binding.chatToolbar.setOnClickListener(open);
         binding.chatToolbar.setClickable(true);
-        // The toolbar's own name, so the clickable group header reads its
-        // title for TalkBack and the flat sweep dump alike (#254): the title
-        // child alone is invisible to a dump that flags the click target.
-        binding.chatToolbar.setContentDescription(group ? peerTitle : null);
-        // TalkBack says "double-tap to open group info" instead of a bare "double-tap to activate".
-        if (group) {
-            androidx.core.view.ViewCompat.replaceAccessibilityAction(binding.chatToolbar,
-                    androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
-                    getString(R.string.cd_group_info), (view, args) -> {
+        // The toolbar's own name, so the clickable header reads its title
+        // for TalkBack and the flat sweep dump alike (#254): the title child
+        // alone is invisible to a dump that flags the click target.
+        binding.chatToolbar.setContentDescription(peerTitle);
+        // TalkBack says "double-tap to open group info / view profile" instead of
+        // a bare "double-tap to activate". Direct chats keep this entry at large
+        // type too, where the header avatar hit target is hidden.
+        androidx.core.view.ViewCompat.replaceAccessibilityAction(binding.chatToolbar,
+                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                getString(ChatToolbarPolicy.titleClickLabelRes(group)), (view, args) -> {
+                    if (group) {
                         openGroupInfo();
-                        return true;
-                    });
-        } else {
-            androidx.core.view.ViewCompat.removeAccessibilityAction(binding.chatToolbar,
-                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK.getId());
-        }
+                    } else {
+                        openPeerProfile();
+                    }
+                    return true;
+                });
         if (binding.chatHeaderAvatar != null) {
             binding.chatHeaderAvatarHit.setOnClickListener(open);
             binding.chatHeaderAvatarHit.setClickable(true);
@@ -971,12 +972,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (peerId == null || peerId.isBlank() || !isAdded()) {
             return;
         }
-        com.nexachat.feature.feed.AuthorProfileSheetFragment.newInstance(
+        com.nexachat.feature.feed.AuthorProfileSheetFragment.forDirectChatPeer(
                         peerId,
                         state.getPeerName(),
-                        state.getPeerAvatar(),
-                        false,
-                        false)
+                        state.getPeerAvatar())
                 .show(getParentFragmentManager(),
                         com.nexachat.feature.feed.AuthorProfileSheetFragment.TAG);
     }
