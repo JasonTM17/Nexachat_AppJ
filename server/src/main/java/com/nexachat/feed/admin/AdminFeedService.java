@@ -256,6 +256,12 @@ public class AdminFeedService {
         requireTargetExists(updated, "public_posts", postId, ApiErrorCode.POST_NOT_FOUND);
         if (updated == 1) {
             jdbc.update("""
+                    DELETE FROM content_safety_signals
+                    WHERE (source_type = 'POST' AND source_id = ?)
+                       OR (source_type = 'COMMENT' AND source_id IN
+                           (SELECT id FROM public_comments WHERE post_id = ?))
+                    """, postId, postId);
+            jdbc.update("""
                     DELETE FROM activity_notifications
                     WHERE target_id = ? AND kind IN ('POST_REACTION', 'POST_COMMENT')
                     """, postId);
@@ -301,6 +307,10 @@ public class AdminFeedService {
             requireTargetExists(0, "public_comments", commentId, ApiErrorCode.COMMENT_NOT_FOUND);
             return;
         }
+        jdbc.update("""
+                        DELETE FROM content_safety_signals
+                        WHERE source_type = 'COMMENT' AND source_id = ?
+                        """, commentId);
         jdbc.update("""
                         UPDATE public_posts
                         SET comment_count = GREATEST(comment_count - 1, 0)

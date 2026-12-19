@@ -169,6 +169,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V77 | `V77__personal_wallpaper.sql` | One private wallpaper per account. Reset erases content and retains only the account key and a fresh revision to reject stale uploads. |
 | V78 | `V78__comment_replies_and_reactions.sql` | Optional parent reference with deletion setting it to null. At most one reaction per account and comment. |
 | V79 | `V79__rag_media_context_revision.sql` | Extends the RAG context watermark trigger to indexed media (`IMAGE`/`VIDEO`/`AUDIO`/`FILE`) and bumps conversations holding eligible media once so pre-migration cached answers and history receipts cannot replay. |
+| V81 | `V81__content_safety_signals.sql` | Reference-only `content_safety_signals` for public posts/comments (unique `(source_type, source_id)`, 7-day alert window indexes) and widens `public_comment_reactions.emoji` from six fixed emojis to any 1–16 character normalized emoji. |
 
 ## Operational notes
 
@@ -2027,12 +2028,13 @@ senders who opted out of AI in that conversation.
 | `POST /api/v1/admin/users/{userId}/messages/{messageId}/reveal` | ADMIN | `{purpose, reason}` | `200` single eligible text `{content, expiresAt?}` after audit | 400 · 401/403 · 429 |
 | `POST /api/v1/admin/users/{userId}/login-history` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with event ID, time, method, registration flag and nullable IP | 400 · 401/403 · 429 (`RATE_LIMITED` with `details.retryAfterSeconds` and `Retry-After`) |
 | `POST /api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with other accounts sharing that event's IP, counts and first/last activity | 400 · 401/403 · 429 (`RATE_LIMITED` with `details.retryAfterSeconds` and `Retry-After`) |
+| `GET /api/v1/admin/users/{userId}/activity` | ADMIN | `?purpose=FRAUD\|IMPERSONATION\|HARASSMENT\|SECURITY&kind=&page=&size=` — `purpose` required; `kind` optional `ALL\|POST\|COMMENT\|MESSAGE\|FRIEND_REQUEST\|REPORT\|SAFETY_SIGNAL` (default `ALL`); `page` default 0 (negative clamps to 0); `size` default 25 clamped 1–50 | `200` `{items, page, size, total}`, `Cache-Control: no-store`; newest-first `ActivityItem` `{id, kind, createdAt, state, text, meta}`; audited `USER_ACTIVITY_VIEW` each successful read; 30/min per actor | `VALIDATION_FAILED` 400 (missing/invalid purpose or kind) · `UNAUTHORIZED` 401 · `FORBIDDEN` 403 (ordinary user) · `NOT_ADMIN` 403 (moderator or stale admin) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 |
 | `POST /api/v1/admin/users/{userId}/suspend` | staff | `{reason}` | `204` empty; revokes sessions | 401/403 · 404 · `FORBIDDEN` 403 (self or higher role) · `LAST_ADMIN` 409 |
 | `POST /api/v1/admin/users/{userId}/unsuspend` | staff | `{reason}` | `204` empty | 401/403 · 404 |
 | `POST /api/v1/admin/users/{userId}/revoke-sessions` | staff | `{reason}` | `204` empty; stamps token cutoff | 401/403 · 404 |
 | `POST /api/v1/admin/users/{userId}/actions` | staff | `{reason, alertId?}` (a warning notice) | `200` `{id, kind, body, createdAt}` | 401/403 · 404 |
 | `PATCH /api/v1/admin/users/{userId}/role` | ADMIN | `{role, reason}` | `200` user detail | 401/403 · `LAST_ADMIN` 409 · `FORBIDDEN` 403 (self) |
-| `GET /api/v1/admin/alerts` | staff | `?status=&category=&severity=&from=&to=&page=&size=` | `200` legacy alert page + up to 50 high-risk `safetySignals` for ADMIN (category, reference only, 7 days) | 401/403 |
+| `GET /api/v1/admin/alerts` | staff | `?status=&category=&severity=&from=&to=&page=&size=` | `200` legacy alert page + up to 50 high-risk `safetySignals` for ADMIN (category, reference only, 7 days) + up to 50 `contentSignals` for ADMIN (public feed post/comment signals with author name and snippet) | 401/403 |
 | `GET /api/v1/admin/alerts/{alertId}` | staff | — | `200` alert detail + notes | 401/403 · `ALERT_NOT_FOUND` 404 |
 | `PATCH /api/v1/admin/alerts/{alertId}` | staff | `{status?, assigneeId?, reason?}` | `200` updated alert | 401/403 · 404 |
 | `POST /api/v1/admin/alerts/{alertId}/notes` | staff | `{body}` | `201` appended note | 401/403 · 404 |
@@ -2086,13 +2088,57 @@ without overwriting state, publishing content, or writing a success audit row;
 the successful mutation and its audit write commit or roll back together.
 Omitting `shortVideosVisible` preserves the existing value.
 
-The alert page includes `safetySignals` alongside the historical `items`.
-Only ADMIN receives signals. MODERATOR receives an empty array. Each entry is
-`{category, reference}` with an opaque UUID that cannot be used as an alert ID.
-The latest eligible signals are independent of the legacy page and filters.
-Detection runs asynchronously on a bounded queue and may drop work under load.
+The alert page includes `safetySignals` and `contentSignals` alongside the
+historical `items`. Only ADMIN receives either list; MODERATOR receives empty
+arrays. Each `safetySignals` entry is exactly `{category, reference}` with an
+opaque message UUID that cannot be used as an alert ID. The latest eligible
+message signals are independent of the legacy page and filters. Detection runs
+asynchronously on a bounded queue and may drop work under load.
+
+`contentSignals` covers plaintext public feed posts and comments scanned after
+commit on create/edit through a bounded best-effort queue (`ContentSafetyScanQueue`,
+drop-and-count backpressure; respects `nexachat.admin.alerts.enabled` and
+`dry-run`). A qualifying non-generic HIGH/CRITICAL rule or a high local RAG
+warning produces one category; otherwise no signal is stored. Each entry is
+`{reference, category, createdAt, sourceType, sourceId, userId, userName,
+snippet}` for the latest 50 signals from the past 7 days whose source
+`POST`/`COMMENT` row still exists and is not deleted or hidden;
+`snippet` is a whitespace-collapsed ≤140-character slice of that public body.
+`content_safety_signals` stores no content, and author delete/staff hide removes
+the signal (hidden/deleted sources are also excluded by the read predicate).
+Message `safetySignals` keep the exact two-field contract above.
+
 [Reference-only mode](admin-console.md#private-safety-signals) is the default.
-It disables content reveal and leaves historical triage records intact.
+It disables message content reveal and leaves historical triage records intact.
+
+### User activity history
+
+`GET /api/v1/admin/users/{userId}/activity` is ADMIN-only and re-checks the live
+admin role and token validity on every read (same fresh-authority gate as
+message monitoring). The target account must exist in `users` (soft-deleted
+accounts are readable; missing returns `USER_NOT_FOUND`). `purpose` is required
+(`FRAUD`, `IMPERSONATION`, `HARASSMENT` or `SECURITY`) and `kind` optionally
+filters `ALL`, `POST`, `COMMENT`, `MESSAGE`, `FRIEND_REQUEST`, `REPORT` or
+`SAFETY_SIGNAL`. Response is `{items, page, size, total}` with
+`Cache-Control: no-store`; `items` is newest-first by `createdAt` then
+`kind`/`id`.
+
+Every item is `{id, kind, createdAt, state, text, meta}`:
+
+| Kind | id / createdAt | state | text / meta |
+|---|---|---|---|
+| `POST` | post id / `public_posts.created_at` | `DELETED`, `HIDDEN` or `VISIBLE` | whitespace-collapsed ≤140-char body or null; `{postId, audience, commentCount, hasImage}` |
+| `COMMENT` | comment id / `public_comments.created_at` | `DELETED`, `HIDDEN` or `VISIBLE` | whitespace-collapsed ≤140-char body or null; `{commentId, postId}` |
+| `MESSAGE` | message id / `messages.created_at` | `REMOVED`, `EXPIRED`, `ENCRYPTED`, `PROTECTED` or `AVAILABLE` (same state rule as message monitoring) | `text` is always null (never message bodies or ciphertext); `{messageId, conversationId, conversationType, type, seq, editedAt}`. Encrypted/E2EE rows appear as `ENCRYPTED` so metadata is visible without content. `SYSTEM` rows are excluded. |
+| `FRIEND_REQUEST` | peer user id / `friend_requests.created_at` | `ACCEPTED` when reciprocal contacts exist, else `PENDING` while open, else `CLOSED` | `text` null; `{peerId, peerName, direction: SENT\|RECEIVED, status}` (`peerName` is `Deleted account` for a deleted peer) |
+| `REPORT` | report id / `reports.created_at` | report status (`OPEN`, `REVIEWED`, `DISMISSED`) | reporter `details` snippet or null; `{reportId, targetType, targetId, reason, direction: FILED\|AGAINST}` for reports filed by the user or targeting them as `USER` |
+| `SAFETY_SIGNAL` (message) | signal reference / `safety_signals.created_at` | `ACTIVE` when younger than 7 days and matching the message's current edit, else `STALE` | `text` null; `{reference, category, sourceType: MESSAGE, sourceId, conversationId}` |
+| `SAFETY_SIGNAL` (content) | signal reference / `content_safety_signals.created_at` | `ACTIVE` when the public source is visible, else `HIDDEN`, `DELETED` or `STALE` | public source ≤140-char snippet or null; `{reference, category, sourceType: POST\|COMMENT, sourceId, snippet}` |
+
+Reads are limited to 30/minute per actor. Every successful read appends one
+`admin_audit_log` row: `action=USER_ACTIVITY_VIEW`, `target_type=USER`,
+`target_id={userId}`, `reason={purpose}`, detail `{page, kind}` (no content
+snippets or message bodies). Denied or invalid requests are not audited.
 
 In `admin_audit_log`, `target_id` carries the
 audited subject — a single id for row-scoped actions, the comma-joined alert
@@ -2159,7 +2205,7 @@ keyset-paginate newest first.
 | `GET /api/v1/feed/posts/{postId}/comments` | Bearer | `?limit=` `?cursor=` | `200` `CommentPageResponse` `{items, nextCursor}` | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
 | `POST /api/v1/feed/posts/{postId}/comments` | Bearer | V78 allows a visible parent in the same post. Responses add filtered `reactions`, `parentCommentId` and `parentAuthorName`. Hidden parent details are omitted. `{body, clientCommentId, parentCommentId?}` — body and clientCommentId required; `body` ≤500 chars | `201` `CommentResponse` created; `200` `CommentResponse` on a `clientCommentId` replay | `POST_NOT_FOUND` 404 · `COMMENT_NOT_FOUND` 404 (replayed deleted/hidden/cross-post comment) · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (10/min, 200/day) |
 | `PATCH /api/v1/feed/comments/{commentId}` | Bearer author | `{body}` — non-blank, ≤500 chars | `200` `CommentResponse` (with `editedAt`) | `COMMENT_NOT_FOUND` 404 (including hidden/deleted/blocked parent post) · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
-| `PUT /api/v1/feed/comments/{commentId}/reactions/{emoji}` | Bearer | 👍 ❤️ 😂 😮 😢 🙏, one per caller | `200` ReactionListResponse | 400, 401, 404, 429 |
+| `PUT /api/v1/feed/comments/{commentId}/reactions/{emoji}` | Bearer | any normalized emoji (trimmed, NFC, 1–16 code points), one per caller; selecting a different emoji replaces the previous one (V81 removed the six-emoji whitelist) | `200` ReactionListResponse | `VALIDATION_FAILED` 400 (blank/overlong emoji) · 401 · `COMMENT_NOT_FOUND` 404 · `RATE_LIMITED` 429 |
 | `DELETE /api/v1/feed/comments/{commentId}/reactions/{emoji}` | Bearer | Remove only the matching emoji | `200` ReactionListResponse | 400, 401, 404, 429 |
 
 | `DELETE /api/v1/feed/comments/{commentId}` | Bearer author | — | `204` empty | `COMMENT_NOT_FOUND` 404 · `FORBIDDEN` 403 |

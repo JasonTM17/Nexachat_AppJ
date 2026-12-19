@@ -25,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -103,13 +104,22 @@ public class FeedService {
     private final FeedRateLimits rateLimits;
     private final ObjectProvider<StreakService> streakService;
     private final ObjectProvider<ActivityService> activityService;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public FeedService(FeedStore store,
                        FeedRateLimits rateLimits,
                        ObjectProvider<StreakService> streakService,
                        Clock clock) {
-        this(store, rateLimits, streakService, null, clock);
+        this(store, rateLimits, streakService, null, null, clock);
+    }
+
+    public FeedService(FeedStore store,
+                       FeedRateLimits rateLimits,
+                       ObjectProvider<StreakService> streakService,
+                       ObjectProvider<ActivityService> activityService,
+                       Clock clock) {
+        this(store, rateLimits, streakService, activityService, null, clock);
     }
 
     @Autowired
@@ -117,11 +127,13 @@ public class FeedService {
                        FeedRateLimits rateLimits,
                        ObjectProvider<StreakService> streakService,
                        ObjectProvider<ActivityService> activityService,
+                       ApplicationEventPublisher eventPublisher,
                        Clock clock) {
         this.store = store;
         this.rateLimits = rateLimits;
         this.streakService = streakService;
         this.activityService = activityService;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -303,6 +315,7 @@ public class FeedService {
                         "Post insert/read-back inconsistency"));
         recordSent(authorId, now);
         log.info("Feed post {} created by {}", created.id(), authorId);
+        publishContentEvent(ContentSafetyEvent.SourceType.POST, created.id(), authorId, body);
         return new Result(toResponse(created, authorId, List.of(),
                 resolvedImageIds.size() > 1
                         ? safeImagesFor(List.of(created.id())).getOrDefault(created.id(), List.of())
@@ -350,6 +363,7 @@ public class FeedService {
         }
         FeedStore.PostRow updated = requireVisiblePost(editorId, postId);
         log.info("Feed post {} edited by its author", postId);
+        publishContentEvent(ContentSafetyEvent.SourceType.POST, postId, editorId, body);
         return toResponse(updated, editorId, store.reactionsFor(postId, editorId),
                 safeImagesFor(List.of(postId)).getOrDefault(postId, List.of()));
     }
@@ -441,6 +455,7 @@ public class FeedService {
         recordActivity(postRow.authorId(), authorId,
                 ActivityModels.ActivityKind.POST_COMMENT, postId, created.id(), body);
         log.info("Feed comment {} created on post {} by {}", created.id(), postId, authorId);
+        publishContentEvent(ContentSafetyEvent.SourceType.COMMENT, created.id(), authorId, body);
         return new CommentResult(toResponse(created, authorId), true);
     }
 
@@ -473,6 +488,7 @@ public class FeedService {
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND,
                         "Comment not found"));
         log.info("Feed comment {} edited by its author", commentId);
+        publishContentEvent(ContentSafetyEvent.SourceType.COMMENT, commentId, editorId, body);
         if (visible.isPresent()) {
             return toResponse(updated, editorId);
         }
@@ -681,6 +697,13 @@ public class FeedService {
         }
     }
 
+    private void publishContentEvent(ContentSafetyEvent.SourceType type, UUID sourceId,
+                                     UUID authorId, String content) {
+        if (eventPublisher != null && content != null && !content.isBlank()) {
+            eventPublisher.publishEvent(new ContentSafetyEvent(type, sourceId, authorId, content));
+        }
+    }
+
     private Map<UUID, List<FeedStore.PostImageRow>> safeImagesFor(List<UUID> postIds) {
         if (postIds == null || postIds.isEmpty()) {
             return Map.of();
@@ -722,9 +745,6 @@ public class FeedService {
     @Transactional
     public ReactionListResponse reactToComment(UUID viewer, UUID id, String raw, boolean add) {
         String emoji = ReactionEmoji.normalize(raw);
-        if (!java.util.Set.of("👍", "❤️", "😂", "😮", "😢", "🙏").contains(emoji)) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED);
-        }
         store.lockCommentParticipants(viewer, viewer);
         if (add) {
             store.lockComment(viewer, id).orElseThrow(() -> ApiException.of(ApiErrorCode.COMMENT_NOT_FOUND));

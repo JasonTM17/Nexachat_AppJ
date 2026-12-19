@@ -341,11 +341,20 @@ class FeedStore {
     }
 
     int softDeletePost(UUID postId, UUID authorId, Instant now) {
-        return jdbc.update("""
+        int updated = jdbc.update("""
                         UPDATE public_posts SET deleted_at = ?
                         WHERE id = ? AND author_id = ? AND deleted_at IS NULL AND hidden_at IS NULL
                         """,
                 timestamp(now), postId, authorId);
+        if (updated == 1) {
+            jdbc.update("""
+                    DELETE FROM content_safety_signals
+                    WHERE (source_type = 'POST' AND source_id = ?)
+                       OR (source_type = 'COMMENT' AND source_id IN
+                           (SELECT id FROM public_comments WHERE post_id = ?))
+                    """, postId, postId);
+        }
+        return updated;
     }
 
     Optional<AuthorProfileRow> findVisibleAuthorProfile(UUID viewerId, UUID authorId) {
@@ -556,7 +565,7 @@ class FeedStore {
     }
 
     int softDeleteComment(UUID commentId, UUID authorId, Instant now) {
-        return named.update("""
+        int updated = named.update("""
                         UPDATE public_comments c SET deleted_at = :now
                         WHERE c.id = :commentId AND c.author_id = :authorId
                           AND c.deleted_at IS NULL AND c.hidden_at IS NULL
@@ -565,6 +574,11 @@ class FeedStore {
                         .addValue("commentId", commentId)
                         .addValue("viewer", authorId)
                         .addValue("authorId", authorId));
+        if (updated == 1) {
+            jdbc.update("DELETE FROM content_safety_signals WHERE source_type = 'COMMENT' AND source_id = ?",
+                    commentId);
+        }
+        return updated;
     }
 
     // --------------------------------------------------------------- reactions

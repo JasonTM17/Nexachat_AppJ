@@ -456,7 +456,8 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   missing one (`FeedService.java`, `FeedReportTargets.java`). Post and comment
   creates are idempotent on `(author, client id)`.
 - **Rate limits.** Per user: posts 3/min and 30/day, comments 10/min and
-  200/day, reactions 60/min with at most one reaction per post, image
+  200/day, reactions 60/min with at most one reaction per post and one per
+  comment (any normalized emoji, trimmed NFC 1–16 code points since V81), image
   uploads 10/min and 100/day plus 20 unattached images; a rate-bucket denial is
   `429 RATE_LIMITED` with `retryAfterSeconds` (`FeedService.java`,
   `FeedImageService.java`, `FeedRateLimits.java`), while the 20-unattached-image
@@ -493,12 +494,32 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   `public-feed` retention job, off by default
   (`nexachat.retention.jobs.public-feed.enabled=false`,
   `application.yml:282-285`).
+- **Content safety signals (advisory, V81).** Plaintext post and comment
+  bodies are scanned after commit on create/edit by a bounded best-effort queue
+  (`ContentSafetyScanQueue`; drops counted, respects the admin alerts enabled
+  and dry-run flags). Rules plus local `SafetyRagService` produce at most a
+  reference-only `content_safety_signals` row (category/source/author, never
+  content) when the live source still matches and is not deleted/hidden. Only
+  `ADMIN` sees `contentSignals` on the alert page (latest 50 visible sources in
+  7 days, author name and ≤140-character public snippet); delete/hide removes
+  signals and hidden/deleted sources are excluded. Images and videos are not
+  inspected, E2EE message bodies remain unreadable, and signals never trigger
+  automatic moderation.
+- **Admin activity history.** `GET /api/v1/admin/users/{userId}/activity` is
+  `ADMIN`-only, re-checks the live role and token validity on every read, is
+  limited to 30 reads/minute per actor, sets `Cache-Control: no-store`, and
+  appends a `USER_ACTIVITY_VIEW` audit row (page/kind only, no content) on every
+  successful read. It returns public post/comment snippets and moderation state,
+  message metadata only (`ENCRYPTED` for E2EE rows, `text` always null, never
+  bodies/ciphertext), friend-request peers/status, report details snippets, and
+  reference-only message signals plus visible public content signals. A target
+  account must exist; soft-deleted accounts remain auditable.
 - **Not protected.** Content is readable by the operator, staff and every
-  account that passes the predicate; there is no automated NSFW, abuse or spam
-  classifier, so harmful content is removed only after a report and a staff
-  action; no code re-encodes images or strips EXIF metadata; image bytes are
-  checked by signature, not decoded or scanned; rate limits bound volume per
-  account, not the number of accounts.
+  account that passes the predicate; content safety signals are advisory only,
+  so there is no automated NSFW, abuse or spam enforcement and harmful content
+  is removed only after a report and a staff action; no code re-encodes images
+  or strips EXIF metadata; image bytes are checked by signature, not decoded or
+  scanned; rate limits bound volume per account, not the number of accounts.
 
 ### Streaks
 

@@ -494,7 +494,10 @@ class FeedFlowIT extends FeatureItSupport {
                 .andExpect(jsonPath("$.parentAuthorName").value("Thread author"))).get("id").asText();
         postAs(peer, list, reply).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
         String path = "/api/social/v1/comments/" + id + "/reactions/";
-        putAs(owner, path + "bad").andExpect(status().isBadRequest());
+        putAs(owner, path + "x".repeat(17)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        putAs(owner, path + "✨").andExpect(status().isOk())
+                .andExpect(jsonPath("$.reactions[0].emoji").value("✨"));
         putAs(owner, path + "👍").andExpect(status().isOk());
         putAs(owner, path + "😂").andExpect(status().isOk());
         deleteAs(owner, path + "👍").andExpect(status().isOk())

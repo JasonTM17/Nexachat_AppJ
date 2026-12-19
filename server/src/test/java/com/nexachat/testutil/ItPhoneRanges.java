@@ -161,7 +161,9 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.scheduled.ScheduledMessageLockOrderIT", "+84772"),
             Map.entry("com.nexachat.conversation.ConversationWallpaperFlowIT", "+84773"),
             Map.entry("com.nexachat.feed.FollowFlowIT", "+84775"),
-            Map.entry("com.nexachat.auth.PhonePrivacyBlockIT", "+84777"));
+            Map.entry("com.nexachat.auth.PhonePrivacyBlockIT", "+84777"),
+            Map.entry("com.nexachat.auth.AdminUserActivityIT", "+84780"),
+            Map.entry("com.nexachat.auth.ContentSafetyPipelineIT", "+84781"));
 
     private static final Map<String, AtomicInteger> SEQUENCES = new ConcurrentHashMap<>();
     private static final Map<String, String> FIXTURE_PHONES = new ConcurrentHashMap<>();

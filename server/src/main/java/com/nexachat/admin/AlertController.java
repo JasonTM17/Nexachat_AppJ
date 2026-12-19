@@ -38,10 +38,13 @@ public class AlertController {
     private final ClientIpResolver clientIpResolver;
 
     private final SafetySignalRepository signals;
+    private final ContentSafetySignalRepository contentSignals;
 
     public AlertController(AlertService alertService, ClientIpResolver clientIpResolver,
-                           SafetySignalRepository signals) {
+                           SafetySignalRepository signals,
+                           ContentSafetySignalRepository contentSignals) {
         this.signals = signals;
+        this.contentSignals = contentSignals;
         this.alertService = alertService;
         this.clientIpResolver = clientIpResolver;
     }
@@ -65,7 +68,8 @@ public class AlertController {
     }
 
     public record AlertPage(List<AlertService.AlertSummary> items, int page, int size, long total,
-                            boolean hasMore, List<SafetySignalRepository.Signal> safetySignals) {}
+                            boolean hasMore, List<SafetySignalRepository.Signal> safetySignals,
+                            List<ContentSafetySignalRepository.ContentSignal> contentSignals) {}
 
     @GetMapping
     public AlertPage list(
@@ -78,9 +82,10 @@ public class AlertController {
             @RequestParam(defaultValue = "25") int size) {
         AdminGuard.requireStaff();
         var history = alertService.list(status, severity, category, from, to, page, size);
+        boolean admin = AdminGuard.role() == com.nexachat.user.User.Role.ADMIN;
         return new AlertPage(history.items(), history.page(), history.size(), history.total(),
-                history.hasMore(), AdminGuard.role() == com.nexachat.user.User.Role.ADMIN
-                        ? signals.recent() : List.of());
+                history.hasMore(), admin ? signals.recent() : List.of(),
+                admin ? contentSignals.recent() : List.of());
     }
 
     @GetMapping("/{alertId}")

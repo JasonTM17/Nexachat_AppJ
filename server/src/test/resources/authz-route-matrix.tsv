@@ -309,3 +309,4 @@ PUT	/api/v1/feed/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authentica
 DELETE	/api/v1/feed/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-306
 PUT	/api/social/v1/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-307
 DELETE	/api/social/v1/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-308
+GET	/api/v1/admin/users/{userId}/activity	ADMIN_STAFF	admin_user_activity	rest-311

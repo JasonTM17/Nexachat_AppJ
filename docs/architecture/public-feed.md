@@ -118,6 +118,10 @@ Tap again to undo. Choosing a different reaction replaces the previous one.
 Hold the button, hover, or press Down Arrow for the full picker.
 Slide and release over an emoji, or tap an option.
 Tap a reaction count to read its people without changing your own reaction.
+Both posts and comments accept any normalized emoji (trimmed, NFC, 1-16 code
+points; V81 removed the six-emoji comment whitelist), with at most one current
+reaction per user per post and per user per comment; choosing a different emoji
+replaces the previous one.
 
 `GET /api/v1/feed/posts/{postId}/reactions/{emoji}` requires a visible post and
 returns a page of public author profiles in user ID order. Supply the last
@@ -188,11 +192,37 @@ unique constraint on that pair. Reporting feeds the shared abuse pipeline
 (20/hour per user) with OPEN-report dedupe — a second report on the same target
 returns `200` with the existing row.
 
+## Content safety scanning (V81)
+
+After a post or comment create/edit commits, `FeedService` publishes a
+`ContentSafetyEvent`; an `AFTER_COMMIT` listener enqueues nonblank text on the
+bounded best-effort `ContentSafetyScanQueue` (full queue drops and counts work;
+respects `nexachat.admin.alerts.enabled` and `dry-run`). The scan runs the admin
+`sensitive-message` rule scanner plus the local `SafetyRagService` warning
+ranker and picks one category using the reference-only policy: a qualifying
+non-generic HIGH/CRITICAL rule first, otherwise a high RAG warning category.
+One row per `(source_type, source_id)` is upserted in `content_safety_signals`
+with the author and category only, and only when the live `public_posts` /
+`public_comments` row still matches the scanned body and is not deleted or
+hidden. No post or comment text is stored in the signals table.
+
+Only `ADMIN` sees `contentSignals` on `GET /api/v1/admin/alerts`: latest 50
+signals from the past seven days whose source is still visible (a comment also
+requires its parent post visible), joined to the author display name and a
+whitespace-collapsed ≤140-character snippet. Author delete and staff hide
+remove the source signal (a hidden/deleted post also removes its comments'
+signals), and recent reads exclude deleted/hidden sources. Image-only/blank
+posts never enqueue; images and videos are not inspected; scans may drop under
+load and RAG may miss scams or flag legitimate text. Signals are advisory only:
+nothing is hidden or removed automatically.
+
 ## Privacy
 
 Everything on the feed is server-readable plaintext reachable by every
-account: author display name, body, and images are public surfaces. Author
-deletion is a soft delete — content persists for the retention window so
-staff can act on reports. Report handling stores the target body (≤500 chars)
-as the evidence `messageSnapshot`; the admin queue returns reporter/author
-names and the target body but no phone or email.
+account: author display name, body, and images are public surfaces. Public
+post and comment bodies may be scanned asynchronously by the server's local
+rule/RAG safety pipeline and surfaced to ADMIN as reference-only signals with a
+bounded public snippet. Author deletion is a soft delete - content persists for
+the retention window so staff can act on reports. Report handling stores the
+target body (≤500 chars) as the evidence `messageSnapshot`; the admin queue
+returns reporter/author names and the target body but no phone or email.

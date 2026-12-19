@@ -1,13 +1,13 @@
 # Admin console
 
-The server and `admin-web` support legacy alert triage (V36) and private safety signals (V69).
+The server and `admin-web` support legacy alert triage (V36), private safety signals (V69), public-content safety signals (V81) and per-account activity history.
 
 ## What it does
 
 A separate staff console for system and account management:
 
 - **Accounts** — list/search/filter users, detail counters, suspend/unsuspend (suspension revokes access and refresh tokens and locks REST + WebSocket use), revoke sessions, role changes, staff warnings delivered as in-app notices.
-- **Alerts** — high-risk signals for administrators, plus a separate staff queue for historical alerts with assignment, resolution, bulk dismissal and notes.
+- **Alerts** — high-risk signals for administrators, plus a separate staff queue for historical alerts with assignment, resolution, bulk dismissal and notes. ADMIN also sees reference-only message signals and public-feed content signals (author, category, source and bounded snippet).
 - **Rules** — built-in and custom detection rules (KEYWORD, REGEX, payment-CARD detector), enable/severity editing, live pattern test.
 - **Audit** — append-only `admin_audit_log` browsable by actor, action, target, time.
 - **System** — KPIs (signups, DAU/WAU, messages, calls, DB/uploads size, 5xx rate), 7, 30 or 90 day series, service health, scan-queue depth.
@@ -34,6 +34,11 @@ flowchart LR
       RAG[SafetyRagService]
       SS[(safety_signals)]
       OOR[ConversationAiOptOuts]
+      FC[FeedService commit]
+      CSL[ContentSafetyScanListener]
+      CQ[ContentSafetyScanQueue bounded]
+      CSV[ContentSafetyScanService]
+      CS[(content_safety_signals)]
     end
     MP[MessageService<br/>commit] -- MessageCreatedEvent --> LSN
     LSN -->|eligible plaintext| Q --> SVC --> SCN
@@ -41,10 +46,15 @@ flowchart LR
     SVC --> RAG
     SVC -->|high risk| SS
     SVC -.legacy mode.-> AL
+    FC -- ContentSafetyEvent --> CSL
+    CSL -->|nonblank body| CQ --> CSV --> SCN
+    CSV --> RAG
+    CSV -->|high risk| CS
     UI -->|Bearer JWT| AC --> GUARD
     AC --> AUD
     SVC --> OOR
     AC -->|ADMIN only| SS
+    AC -->|ADMIN only| CS
     AC -->|legacy triage| AL
     AC -.re-check opt-out.-> OOR
 ```
@@ -57,13 +67,22 @@ After a send or edit commits, the server checks eligible text on a bounded, best
 
 The visible Alerts page polls every 60 seconds. Only `ADMIN` sees the latest 50 eligible signals from the past seven days. Each exposes a category and a random reference. The reference cannot open a detail view or reveal a message. This list is independent of legacy filters and pagination.
 
+## Public content safety signals (V81)
+
+Plaintext public post and comment bodies are also scanned after create/edit commits. Blank or image-only posts enqueue nothing. The `FeedService` write publishes an in-process `ContentSafetyEvent`; an `AFTER_COMMIT` listener offers it to a bounded best-effort `ContentSafetyScanQueue` (drops are counted under backpressure; one scheduled drain batch per tick). The service respects `nexachat.admin.alerts.enabled` and `dry-run` at drain time, so either flag suppresses writes/removals without touching stored rows.
+
+Scanning uses the same `SensitiveMessageScanner` rules as message safety and the local `SafetyRagService.assess(content, true)` warning ranker. Category selection matches reference-only message policy: a qualifying non-generic HIGH/CRITICAL rule (custom rules, CARD detector, or non-generic category) wins, otherwise a high RAG warning category; no category means no signal. One row per public source is upserted into `content_safety_signals` only when the live `public_posts`/`public_comments` row still exists with the exact scanned body and is not deleted or hidden. No public content is stored in the signals table.
+
+Only `ADMIN` receives `contentSignals` on `GET /api/v1/admin/alerts`: latest 50 signals from the past 7 days whose source is still visible (a comment also requires its parent post visible), joined to the author display name and a whitespace-collapsed ≤140-character public snippet. `MODERATOR` receives an empty list. Author delete and staff hide remove the source's signal immediately (and a hidden/deleted post removes its comments' signals); hidden/deleted sources are excluded by the alert read predicate even if a row survives a race. Rows older than seven days are purged by the repository cleanup. Scans are best-effort and local-only: they can drop under load, miss scams, flag legitimate text, and never inspect images, videos or E2EE message bodies.
+
 ## Trust boundaries
 
 - **Authorization** — every `/api/v1/admin/**` route calls `AdminGuard.requireStaff()` (ADMIN or MODERATOR); destructive/staff-target mutations additionally require ADMIN inside the service. Ordinary users get the standard 403 envelope.
 - **Suspension** — enforced at JWT filter (access tokens), refresh, STOMP connect/per-action, and `MessageService.send`; suspension revokes refresh tokens plus `users.tokens_valid_after` and evicts the validity cache via `AccessTokensRevokedEvent`.
 - **Self/peer guards** — staff cannot suspend or demote themselves, cannot act on the last live ADMIN, and moderators cannot touch staff accounts.
-- **E2EE** — the server skips messages carrying an `encryption` payload. The signal repository also excludes E2EE conversations.
+- **E2EE** — the server skips messages carrying an `encryption` payload. The signal repository also excludes E2EE conversations. Public feed content is plaintext by design and scanned only on its own tables; it never joins message tables.
 - **AI opt-out** — the server checks sender opt-out before scanning, writing and listing. Opt-out removes the sender’s signals in that conversation. Reads exclude outdated edits, recalled, suppressed and expired messages.
+- **Comment reactions** — V81 drops the six-emoji comment-reaction check so post and comment reactions share `ReactionEmoji.normalize` (trimmed, NFC, 1–16 code points).
 - **Alert reveal** — `nexachat.admin.alerts.reference-only` defaults to true. The alert API refuses content reveal even for historical alerts. Existing redacted snippets may remain in the legacy queue. Disabling this setting restores the legacy scan and audited reveal workflow and changes the privacy contract.
 - **Audit** — successful mutations record inside the same transaction, so a failed audit write rolls the action back with it; denied attempts record via `REQUIRES_NEW`; DB triggers make the table append-only. Bulk dismiss stores the comma-joined alert id list in `target_id`.
 
@@ -74,6 +93,8 @@ The visible Alerts page polls every 60 seconds. Only `ADMIN` sees the latest 50 
 ## Schema
 
 V69 adds `safety_signals`. An internal message key and edit timestamp allow deduplication and stale revision checks. Retries cannot extend visibility. The table stores no message text. An hourly cleanup removes signals aged seven days or more.
+
+V81 adds `content_safety_signals` (`reference` UUID primary key generated by the application, `source_type` POST/COMMENT, `source_id`, `user_id` FK cascading on user deletion, `category` up to 40 chars, `created_at`, unique `(source_type, source_id)`, and recent/user indexes). It stores no content; reads join the live public source for snippets and visibility. It also replaces the fixed six-emoji check on `public_comment_reactions.emoji` with a 1–16 character length check.
 
 V36 introduced `users.role`, `users.suspended_at`, `users.suspended_reason`, `users.suspended_by` + `admin_audit_log` (immutable triggers), `alert_rules` (a seeded set of built-in rules), `message_alerts`, `alert_notes`, `user_notices`. Retention purge `AlertRetentionPurge` is opt-in (`nexachat.admin.alerts.retention.enabled`) and supports dry-run.
 
@@ -113,3 +134,35 @@ non-text, suppressed, expired and recalled messages, deleted senders, and sender
 of analysis in the conversation. The UI hides the text after at most 30 seconds or on backgrounding.
 The Alerts reference-only setting continues to govern the alert API. Anonymous safety signals
 still cannot be used to fetch a message. Publish the bilingual privacy notice before enabling these routes.
+
+## User activity history
+
+`GET /api/v1/admin/users/{userId}/activity` is an ADMIN-only investigation timeline across
+an account's public posts and comments, message metadata (including encrypted rows),
+friend requests, reports filed by or targeting the user, and reference-only safety signals.
+
+- **Authorization** — re-checks the live `ADMIN` role, suspension/deletion state, token cutoff
+  and access-token version on every read, mirroring message monitoring. `MODERATOR` gets
+  `403 NOT_ADMIN`; ordinary accounts are rejected by the staff filter; anonymous callers get 401.
+  The target user must exist (`USER_NOT_FOUND` 404); soft-deleted accounts remain readable.
+- **Parameters** — `purpose` is required and must be `FRAUD`, `IMPERSONATION`, `HARASSMENT` or
+  `SECURITY`; `kind` optionally filters `ALL`, `POST`, `COMMENT`, `MESSAGE`, `FRIEND_REQUEST`,
+  `REPORT` or `SAFETY_SIGNAL`; `page` defaults to 0 (negative clamps to 0); `size` defaults to
+  25 and clamps to 1–50. Invalid purpose/kind returns `400 VALIDATION_FAILED`.
+- **Privacy** — message items never include body, preview, attachment or key material; `text`
+  is always null and encrypted/E2EE rows appear as `ENCRYPTED`, available plaintext as
+  `AVAILABLE`, non-text/suppressed/opted-out as `PROTECTED`, expired as `EXPIRED`, recalled as
+  `REMOVED`. Message signals are reference-only (`{reference, category, sourceType, sourceId,
+  conversationId}`), never content. Public content signals include only the visible public
+  post/comment snippet with `ACTIVE`/`HIDDEN`/`DELETED`/`STALE` state.
+- **Response** — `{items, page, size, total}` with `Cache-Control: no-store`, newest-first by
+  `createdAt` then kind/id. Each item is `{id, kind, createdAt, state, text, meta}`. Full per-kind
+  fields are in [the API contract](api-contract.md#user-activity-history).
+- **Limits and audit** — 30 reads per minute per actor. Every successful read appends one
+  `USER_ACTIVITY_VIEW` audit row (`target_type=USER`, `target_id={userId}`, `reason={purpose}`,
+  detail `{page, kind}` only, no content). Invalid, denied and rate-limited requests are not
+  audited as views.
+
+Unhide does not re-enqueue a hidden post or comment for content safety scanning; a later author
+edit does. Signal retention is seven days for the alert list; activity history shows surviving
+signal rows with their freshness/visibility state until cleanup.

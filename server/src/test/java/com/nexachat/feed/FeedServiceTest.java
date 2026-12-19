@@ -30,6 +30,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -564,6 +565,38 @@ class FeedServiceTest {
         verify(activity).removeReactionActivity(authorId, viewerId, postId);
         verify(store, never()).hasReaction(any(), any());
         verify(store, never()).findPostAuthorId(any());
+    }
+
+    @Test
+    void commentReactionAcceptsAnyNormalizedEmoji() {
+        UUID viewerId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        when(store.lockComment(viewerId, commentId))
+                .thenReturn(Optional.of(commentRow(commentId, postId, UUID.randomUUID(), "hello", null)));
+        when(store.findVisibleComment(viewerId, commentId))
+                .thenReturn(Optional.of(commentRow(commentId, postId, UUID.randomUUID(), "hello", null)));
+        when(store.commentReactions(List.of(commentId), viewerId)).thenReturn(Map.of(commentId,
+                List.of(new ReactionSummary("✨", 1, true))));
+
+        ReactionListResponse response = service.reactToComment(viewerId, commentId, "  ✨  ", true);
+
+        assertThat(response.reactions()).containsExactly(new ReactionSummary("✨", 1, true));
+        verify(store).reactToComment(commentId, viewerId, "✨", true);
+    }
+
+    @Test
+    void commentReactionRejectsBlankOrOverlongEmojiBeforeTouchingTheStore() {
+        UUID viewerId = UUID.randomUUID();
+        UUID commentId = UUID.randomUUID();
+        for (String invalid : List.of("   ", "x".repeat(17))) {
+            assertThatThrownBy(() -> service.reactToComment(viewerId, commentId, invalid, true))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                            .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+        }
+        verify(store, never()).lockCommentParticipants(any(), any());
+        verify(store, never()).reactToComment(any(), any(), anyString(), anyBoolean());
     }
 
     @Test
