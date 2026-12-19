@@ -1,5 +1,6 @@
 export function createChatSession({
   groupInfo,
+  groupCallBanner,
   pins, archive, settings,
   state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
   thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
@@ -49,6 +50,7 @@ export function createChatSession({
       callController.clear();
       wallpaper.clear();
       groupInfo?.clear();
+      groupCallBanner?.clear();
       inbox.closeActions();
       state.threadSelection += 1;
       disconnectStomp();
@@ -58,6 +60,7 @@ export function createChatSession({
     if (els.workspaceSection) {
       els.workspaceSection.hidden = !(state.account && state.activeView === 'chat');
     }
+    groupCallBanner?.sync();
     if (state.account && !state.inboxLoaded) {
       void refreshInbox();
     }
@@ -71,6 +74,7 @@ export function createChatSession({
     groupPicker.reset();
     ask.close();
     wallpaper.clear();
+    groupCallBanner?.clear();
     groupInfo?.clear();
     toggleAttachMenu(false);
     closeLocationDialog();
@@ -183,6 +187,7 @@ export function createChatSession({
   const pageHideHandler = () => {
     ask.close();
     wallpaper.close();
+    groupCallBanner?.clear();
     groupInfo?.clear();
     inbox.closeActions();
     closeImageLightbox();

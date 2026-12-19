@@ -112,6 +112,8 @@
   <link rel="modulepreload" href="/social/chat/people/group-library.js">
   <link rel="modulepreload" href="/social/chat/people/group-photos.js">
   <link rel="modulepreload" href="/social/group-call.js">
+  <link rel="modulepreload" href="/social/chat/ui/group-call-active.js">
+  <link rel="modulepreload" href="/social/chat/ui/group-call-banner.js">
   <link rel="modulepreload" href="/social/chat/sync/deltas.js">
   <link rel="modulepreload" href="/social/chat/sync/history.js">
   <link rel="modulepreload" href="/social/chat/sync/presence.js">
@@ -796,6 +798,15 @@
                 </button>
               </div>
             </header>
+
+            <div class="chat-group-call-banner" id="chat-group-call-banner" hidden>
+              <span class="chat-group-call-banner-dot" aria-hidden="true"></span>
+              <span class="chat-group-call-banner-text" id="chat-group-call-banner-text" role="status" aria-live="polite"></span>
+              <div class="chat-group-call-banner-actions">
+                <button class="chat-group-call-join is-secondary" id="chat-group-call-join-audio" type="button">Tham gia thoại</button>
+                <button class="chat-group-call-join is-primary" id="chat-group-call-join-video" type="button">Tham gia video</button>
+              </div>
+            </div>
 
             <p class="status-message chat-thread-action-status" id="chat-thread-action-status" role="status" aria-live="polite" hidden></p>
 

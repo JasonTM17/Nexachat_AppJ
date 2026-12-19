@@ -3,6 +3,7 @@ import { createConversationSettings } from './chat/ui/conversation-settings.js';
 import { createArchive } from './chat/ui/archive.js';
 import { bindChatControls } from './chat/ui/controls.js';
 import { createGroupInfo } from './chat/people/group-info.js';
+import { createGroupCallBanner } from './chat/ui/group-call-banner.js';
 import { startGroupCall } from './group-call.js';
 import { createChatSession } from './chat/navigation/session.js';
 import { createViewController } from './chat/navigation/views.js';
@@ -319,10 +320,20 @@ export function initSocialChat({
     onError: handleChatError,
   });
 
+  let groupCallBanner = null;
   const groupInfo = createGroupInfo({
     state, doc, win, client, el, els, presenter, avatarNodeFor, onError: handleChatError, callController,
     startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
     onLeave: onRemoveFromInbox,
+    onCallChange: () => groupCallBanner?.refresh(),
+  });
+  groupCallBanner = createGroupCallBanner({
+    state, doc, win, els, client, tr, isThreadVisible, onError: handleChatError,
+    setTimer, clearTimer,
+    onJoin: (conversationId, video) => {
+      if (state.activeConversationId === conversationId) groupInfo.startCall(video);
+    },
+    isInRoom: conversationId => groupInfo.isInCall(conversationId),
   });
   const header = createThreadHeader({
     els, tr, ask, wallpaper, avatarNodeFor, presenter, typingByConv, liveLocationByConv,
@@ -369,6 +380,7 @@ export function initSocialChat({
     archive.sync();
     groupInfo.sync();
     settings.sync();
+    groupCallBanner?.sync();
   }
 
   function tr(key, vars) { return translate(state.lang, key, vars); }
@@ -421,12 +433,14 @@ export function initSocialChat({
     state, win, els, repository, history, pendingOpenedConvs, threadLoads, failedHistory, editor, ask,
     wallpaper, locationShare, thread, connection, tr, showStatus, handleChatError, renderInbox,
     renderThreadHeader, loadThreadMessages, acknowledgeRead, reportActivePresence, setActiveView,
+    onMobileViewChange: view => { if (view !== 'thread') groupCallBanner?.sync(); },
   });
   const { isNarrowViewport, setActiveMobileView } = navigation;
 
   const views = createViewController({
     groupInfo,
     settings,
+    groupCallBanner,
     loadArchivedConversations: pages.loadArchivedConversations,
     pins,
     state, doc, win, els, friends, groupPicker, ask, wallpaper, editor, thread, locationShare,
@@ -438,6 +452,7 @@ export function initSocialChat({
 
   const session = createChatSession({
     groupInfo,
+    groupCallBanner,
     archive, settings,
     pins,
     state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,

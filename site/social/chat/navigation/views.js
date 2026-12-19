@@ -4,7 +4,7 @@ export function createViewController({
   state, doc, win, els, friends, groupPicker, ask, wallpaper, editor, thread, locationShare,
   connection, messagesByConv, clearActivePresence, reportActivePresence, isNarrowViewport,
   setActiveMobileView, renderThreadHeader, renderInbox, renderMessages, openConversation,
-  refreshInbox, runDeltaSync, acknowledgeRead, notifyUnreadCount, onViewChange,
+  refreshInbox, runDeltaSync, acknowledgeRead, notifyUnreadCount, onViewChange, groupCallBanner,
 }) {
   const { ensureStompConnected, stopSyncPoll, scheduleSyncPoll } = connection;
   const { toggleAttachMenu } = editor;
@@ -31,6 +31,7 @@ export function createViewController({
       els.workspaceSection.hidden = !(state.enabled && Boolean(state.account) && state.activeView === 'chat');
     }
     onViewChange(state.activeView);
+    groupCallBanner?.sync();
     if (!state.enabled || !state.account) return;
 
     if (state.activeView === 'chat') {
@@ -99,6 +100,7 @@ export function createViewController({
 
   function setForeground(isForeground) {
     state.pageForeground = Boolean(isForeground);
+    groupCallBanner?.sync();
     if (!state.enabled || !state.account) return;
     if (!state.pageForeground) {
       stopSyncPoll();
