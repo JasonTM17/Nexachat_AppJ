@@ -61,7 +61,7 @@ class DailyTokenBudgetTest {
     void tokenUsagePropagatesToRagStatsAndEnforcesPerUserDailyCapAcrossUtcWindow() throws Exception {
         server = new FakeOpenAiServer();
         server.handle((exchange, body, auth) -> {
-            String json = body.contains("overview")
+            String json = body.contains("keyPoints")
                     ? "{\"overview\":\"Summary overview.\",\"keyPoints\":[],"
                             + "\"decisions\":[],\"actionItems\":[],\"questions\":[],\"topics\":[]}"
                     : "{\"answer\":\"The migration is scheduled for March 14.\",\"citations\":[1]}";

@@ -531,7 +531,7 @@
         <item quantity="other">Try again in %d seconds.</item>
     </plurals>
     <string name="ask_question_counter">Question: %1$d/500</string>
-    <string name="ask_from_message">From messages</string>
+    <string name="ask_from_message">Quoted from chat</string>
     <string name="ask_mode_ai">AI answer</string>
     <string name="ask_mode_cache_from_ai">Saved answer · from AI</string>
     <string name="ask_mode_cache_from_messages">Saved answer · from messages</string>

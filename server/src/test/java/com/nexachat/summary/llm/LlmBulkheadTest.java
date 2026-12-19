@@ -93,7 +93,7 @@ class LlmBulkheadTest {
                 Thread.currentThread().interrupt();
                 throw new java.io.IOException(ex);
             }
-            String content = body.contains("overview")
+            String content = body.contains("keyPoints")
                     ? "{\"overview\":\"Summary overview.\",\"keyPoints\":[],"
                             + "\"decisions\":[],\"actionItems\":[],\"questions\":[],\"topics\":[]}"
                     : "{\"answer\":\"The deployment is tomorrow.\",\"citations\":[1]}";

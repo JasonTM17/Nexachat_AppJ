@@ -517,7 +517,7 @@
         <item quantity="other">Thử lại sau %d giây.</item>
     </plurals>
     <string name="ask_question_counter">Câu hỏi: %1$d/500</string>
-    <string name="ask_from_message">Trích từ tin nhắn</string>
+    <string name="ask_from_message">Trích từ trò chuyện</string>
     <string name="ask_mode_ai">AI trả lời</string>
     <string name="ask_mode_cache_from_ai">Câu trả lời đã lưu · từ AI</string>
     <string name="ask_mode_cache_from_messages">Câu trả lời đã lưu · trích từ tin nhắn</string>
