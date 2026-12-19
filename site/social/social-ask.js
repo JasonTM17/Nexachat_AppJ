@@ -18,6 +18,7 @@ const copy = {
     ],
     input: 'Nhập câu hỏi về đoạn chat này…', loading: 'Đang tìm trong tin nhắn…',
     retry: 'Thử lại', again: 'Đặt câu hỏi khác', busy: 'Bạn đã hỏi quá nhanh. Vui lòng thử lại sau.',
+    waitSeconds: 'Thử lại sau {n} giây', waitMinutes: 'Thử lại sau {n} phút', waitHours: 'Thử lại sau {n} giờ',
     unavailable: 'Hiện không thể dùng AI trong cuộc trò chuyện này.',
     consent: 'Câu hỏi này cần kiểm tra lại quyền riêng tư AI. Bạn có thể giữ nguyên cài đặt và hỏi về một tin nhắn cụ thể.',
     chatPrivacy: 'Tin nhắn của tôi trong chat này',
@@ -63,6 +64,7 @@ const copy = {
     ],
     input: 'Ask a question about this chat…', loading: 'Searching messages…',
     retry: 'Retry', again: 'Ask another question', busy: 'Too many questions. Please try again later.',
+    waitSeconds: 'Retry in {n}s', waitMinutes: 'Retry in {n} min', waitHours: 'Retry in {n} h',
     unavailable: 'AI is currently unavailable for this chat.',
     consent: 'Check AI privacy for this question. You can keep your settings and ask about a specific message instead.',
     chatPrivacy: 'My messages in this chat',
@@ -93,7 +95,10 @@ const copy = {
 
 // The dialog owns just one question. Never restore an answer into a new dialog,
 // even if the user returns to the same conversation before the response arrives.
-export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow, sourceUnavailable, canLoadSource, loadSource, onError }) {
+export function initChatAsk({
+  doc, client, currentChat, setExclusion, sourceRow, sourceUnavailable, canLoadSource, loadSource, onError,
+  setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id),
+}) {
   const get = (id) => doc.getElementById(`chat-ask${id ? '-' + id : ''}`);
   const dialog = get('');
   const trigger = get('open');
@@ -117,9 +122,65 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
   const reload = get('reload');
   const detail = get('detail');
   let decision = null;
+  const pendingPrivacySaves = new Set();
+  const MAX_RETRY_WAIT_SECONDS = 86400;
+  let retrySeconds = 0;
+  let retryTimer = null;
+
+  function parseRetryAfter(value) {
+    const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+    if (typeof number !== 'number' || !Number.isFinite(number)) return 0;
+    const seconds = Math.floor(number);
+    return seconds > 0 ? Math.min(seconds, MAX_RETRY_WAIT_SECONDS) : 0;
+  }
+
+  function retryWaitLabel(seconds) {
+    if (seconds >= 3600) return text.waitHours.replace('{n}', String(Math.ceil(seconds / 3600)));
+    if (seconds > 60) return text.waitMinutes.replace('{n}', String(Math.ceil(seconds / 60)));
+    return text.waitSeconds.replace('{n}', String(seconds));
+  }
+
+  function clearRetryWait() {
+    if (retryTimer !== null) {
+      clearTimer(retryTimer);
+      retryTimer = null;
+    }
+    retrySeconds = 0;
+  }
+
+  function scheduleRetryTick() {
+    retryTimer = setTimer(() => {
+      retryTimer = null;
+      if (retrySeconds <= 1) {
+        retrySeconds = 0;
+        submit.textContent = text.retry;
+        updateForm();
+        return;
+      }
+      retrySeconds -= 1;
+      submit.textContent = retryWaitLabel(retrySeconds);
+      scheduleRetryTick();
+    }, 1000);
+  }
+
+  function startRetryWait(seconds) {
+    clearRetryWait();
+    retrySeconds = parseRetryAfter(seconds);
+    if (!retrySeconds) return false;
+    submit.textContent = retryWaitLabel(retrySeconds);
+    scheduleRetryTick();
+    return true;
+  }
+
+  function privacySaving(chatOnly) {
+    for (const save of pendingPrivacySaves) {
+      if (save.chatOnly === chatOnly && (!chatOnly || save.scope.id === scope?.id)) return true;
+    }
+    return false;
+  }
 
   function dismissPrivacy() {
-    decision?.controller.abort();
+    if (decision && !decision.saving) decision.controller.abort();
     decision = null;
     panel.hidden = true;
     manage.setAttribute('aria-expanded', 'false');
@@ -144,7 +205,7 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
   }
 
   async function reviewPrivacy(retry, chatOnly = false) {
-    if (!(chatOnly ? client.getChatAiExclusion : client.getAiPrivacy) || !dialog.open || !scope || currentChat()?.id !== scope.id || decision?.saving) return;
+    if (!(chatOnly ? client.getChatAiExclusion : client.getAiPrivacy) || !dialog.open || !scope || currentChat()?.id !== scope.id || decision?.saving || privacySaving(chatOnly)) return;
     dismissPrivacy();
     const choice = { scope, retry, chatOnly, controller: new AbortController() };
     decision = choice;
@@ -187,10 +248,10 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
   }
 
   exclusion.addEventListener('click', () => {
-    if (!pending && !decision) void reviewPrivacy(false, true);
+    if (!pending && !decision && !privacySaving(true)) void reviewPrivacy(false, true);
   });
   manage.addEventListener('click', () => {
-    if (!pending && !decision) void reviewPrivacy(false);
+    if (!pending && !decision && !privacySaving(false)) void reviewPrivacy(false);
   });
   reload.addEventListener('click', () => {
     if (decision && !reload.hidden) void reviewPrivacy(decision.retry, decision.chatOnly);
@@ -205,6 +266,7 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
     const choice = decision;
     if (!choice?.settings || choice.saving || !isCurrent(choice)) return;
     choice.saving = true;
+    pendingPrivacySaves.add(choice);
     cancel.disabled = true;
     save.hidden = true;
     detail.textContent = text.saving;
@@ -212,20 +274,38 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
     try {
       await choice.settings.save(enabled, { signal: choice.controller.signal });
     } catch (error) {
+      pendingPrivacySaves.delete(choice);
       privacyError(choice, error);
+      if (dialog.open && !decision) updateForm();
       return;
     }
-    if (!isCurrent(choice)) return;
+    pendingPrivacySaves.delete(choice);
+    if (!isCurrent(choice)) {
+      // A confirmed server write still reconciles a dialog closed mid-save.
+      if (choice.chatOnly) {
+        if (dialog.open && scope?.id === choice.scope.id) reflectExclusion(enabled);
+        else setExclusion(choice.scope.id, enabled);
+      }
+      if (dialog.open) updateForm();
+      return;
+    }
     dismissPrivacy();
-    clearResult();
-    updateForm();
     if (choice.chatOnly) {
+      clearResult();
       reflectExclusion(enabled);
       status.textContent = enabled ? text.excluded : text.eligible;
+      updateForm();
       input.focus();
       return;
     }
-    if (enabled && choice.retry) return ask();
+    if (enabled && choice.retry) {
+      clearRetryWait();
+      clearResult();
+      updateForm();
+      return ask();
+    }
+    clearResult();
+    updateForm();
     status.textContent = enabled ? text.enabled : text.disabled;
     input.focus();
   });
@@ -236,22 +316,24 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
     result.replaceChildren();
     cited.clear();
     status.textContent = '';
-    submit.textContent = text.ask;
+    submit.textContent = retrySeconds > 0 ? retryWaitLabel(retrySeconds) : text.ask;
   }
 
   function updateForm() {
     get('count').textContent = `${input.value.length} / 500`;
     manage.hidden = !client.getAiPrivacy || Boolean(decision);
     exclusion.hidden = !client.getChatAiExclusion || Boolean(decision);
-    exclusion.disabled = manage.disabled = Boolean(pending);
+    exclusion.disabled = Boolean(pending) || privacySaving(true);
+    manage.disabled = Boolean(pending) || privacySaving(false);
     input.readOnly = Boolean(pending || decision);
-    submit.disabled = Boolean(pending || decision) || !input.value.trim() || input.value.length > 500;
+    submit.disabled = Boolean(pending || decision) || retrySeconds > 0 || !input.value.trim() || input.value.length > 500;
     submit.hidden = Boolean(pending || decision);
     stop.hidden = !pending;
     examples.hidden = Boolean(decision) || input.value.length > 0;
   }
 
   function reset() {
+    clearRetryWait();
     pending?.abort();
     pending = null;
     dismissPrivacy();
@@ -272,6 +354,7 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
   function sync(language) {
     const next = copy[language] || copy.vi;
     const chat = currentChat();
+    if (next !== text) clearRetryWait();
     if (scope && (next !== text || chat?.id !== scope.id || chat?.optedOut !== scope.optedOut)) close();
     text = next;
     get('label').textContent = text.ask;
@@ -424,6 +507,9 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
     if (!cited.size) submit.textContent = text.retry;
     if (data?.contextOmitted || data?.evidenceOmitted || data?.retrievalAffected) status.textContent += ' ' + text.omitted;
     if (data?.sensitiveContentRedacted) status.textContent += ' ' + text.redacted;
+    if (data?.mode === 'NOT_FOUND' && data.retryable === true) {
+      startRetryWait(parseRetryAfter(data.retryAfterSeconds));
+    }
   }
 
   function invalidate(id) {
@@ -434,6 +520,7 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
   }
 
   function resetPending() {
+    clearRetryWait();
     pending?.abort();
     pending = null;
     clearResult();
@@ -448,6 +535,7 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
   async function ask() {
     if (!dialog.open || !scope || currentChat()?.id !== scope.id || submit.disabled) return;
     if (cited.size) return fill('');
+    clearRetryWait();
     const controller = new AbortController();
     pending = controller;
     clearResult();
@@ -468,6 +556,11 @@ export function initChatAsk({ doc, client, currentChat, setExclusion, sourceRow,
       else if ([403, 404, 409].includes(error.status)) status.textContent = text.unavailable;
       else status.textContent = error.status === 429 ? text.busy : text.error;
       submit.textContent = text.retry;
+      if (error.status === 429) {
+        const wait = parseRetryAfter(error.payload?.error?.details?.retryAfterSeconds)
+          || parseRetryAfter(error.retryAfterSeconds);
+        if (wait) startRetryWait(wait);
+      }
     } finally {
       if (pending === controller) {
         pending = null;

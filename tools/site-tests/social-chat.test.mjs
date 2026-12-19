@@ -818,7 +818,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-async function openMessengerFixture(client, { aliceUnread = 0 } = {}) {
+async function openMessengerFixture(client, { aliceUnread = 0, envOverrides = {} } = {}) {
   const conversations = ['alice', 'bob'].map((id) => ({
     id,
     type: 'DIRECT',
@@ -832,7 +832,7 @@ async function openMessengerFixture(client, { aliceUnread = 0 } = {}) {
     id: 'm-alice', conversationId: 'alice', seq: 4, senderId: 'u-me', senderDisplayName: 'Me',
     type: 'TEXT', content: 'Original Alice message', createdAt: '2026-12-01T12:00:00Z',
   };
-  const env = makeMockChatEnv({ conversations, messagesByConv: { alice: [aliceMessage] }, overrides: { client } });
+  const env = makeMockChatEnv({ conversations, messagesByConv: { alice: [aliceMessage] }, overrides: { client, ...envOverrides } });
   env.chat.setLanguage('en');
   env.chat.setEnabled(true);
   env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
@@ -2862,8 +2862,48 @@ test('social-chat evicts and revokes oldest unused attachment object URLs past t
   assert.equal(new Set(env.revokedUrls).size, 60);
 });
 
+function fakeTimerQueue() {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  return {
+    setTimer(fn, ms = 0) {
+      const id = nextId++;
+      timers.set(id, { fn, due: now + Math.max(0, Number(ms) || 0) });
+      return id;
+    },
+    clearTimer(id) {
+      timers.delete(id);
+    },
+    count() {
+      return timers.size;
+    },
+    advance(ms) {
+      const target = now + ms;
+      while (true) {
+        let next = null;
+        for (const [id, timer] of timers) {
+          if (timer.due > target) continue;
+          if (!next || timer.due < next.timer.due || (timer.due === next.timer.due && id < next.id)) {
+            next = { id, timer };
+          }
+        }
+        if (!next) break;
+        timers.delete(next.id);
+        now = next.timer.due;
+        next.timer.fn();
+      }
+      now = target;
+    },
+  };
+}
+
 async function askFixture(t, askConversation, overrides = {}) {
-  const env = await openMessengerFixture({ askConversation, ...overrides });
+  const { setTimer, clearTimer, ...clientOverrides } = overrides;
+  const env = await openMessengerFixture(
+    { askConversation, ...clientOverrides },
+    { envOverrides: { setTimer, clearTimer } },
+  );
   const { get, chat } = env;
   t.after(() => chat.clear());
   const dialog = get('chat-ask');
@@ -2963,7 +3003,7 @@ test('Ask cancels pending requests on every scope exit and suppresses stale repl
   }
 });
 
-test('Ask chat exclusion retries the same scope and ignores saves after a thread change', async (t) => {
+test('Ask chat exclusion retries the same scope and reconciles saves after a thread change', async (t) => {
   const pending = deferred();
   const writes = [];
   const reads = [];
@@ -2994,7 +3034,7 @@ test('Ask chat exclusion retries the same scope and ignores saves after a thread
   assert.equal(writes.length, 1);
   assert.equal(writes[0].enabled, true);
   await chat.openConversation('bob');
-  assert.equal(writes[0].signal.aborted, true);
+  assert.equal(writes[0].signal.aborted, false, 'an in-flight exclusion save must finish so its confirmed state is reconciled');
   assert.equal(dialog.open, false);
   trigger.click();
   pending.resolve();
@@ -3145,6 +3185,202 @@ test('Ask shows a blocked message for a prompt-injection refusal', async (t) => 
   assert.match(status.textContent, /bị chặn/);
   assert.doesNotMatch(status.textContent + result.textContent, /internal/);
   assert.equal(result.textContent, '');
+});
+
+test('Ask honors retryAfterSeconds for rate limits and retryable failures with a visible countdown', async (t) => {
+  const timers = fakeTimerQueue();
+  const outcomes = [
+    () => { throw new SocialApiError(429, { error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 3 } } }, 'internal'); },
+    () => ({ mode: 'NOT_FOUND', notFoundReason: 'TIMEOUT', retryable: true, retryAfterSeconds: 2 }),
+    () => { throw new SocialApiError(429, {}, 'internal'); },
+    () => ({ mode: 'NOT_FOUND', notFoundReason: 'NO_EVIDENCE' }),
+  ];
+  let calls = 0;
+  const { get, ask, submit, chat, status, trigger } = await askFixture(t, async () => {
+    calls += 1;
+    return outcomes.shift()();
+  }, { setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const button = get('chat-ask-submit');
+  ask('When?');
+  await flush();
+  assert.equal(calls, 1);
+  assert.match(status.textContent, /Too many questions/);
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, 'Retry in 3s');
+  submit();
+  await flush();
+  assert.equal(calls, 1, 'rate-limited Retry must stay disabled during the wait');
+  timers.advance(1000);
+  assert.equal(button.textContent, 'Retry in 2s');
+  assert.equal(button.disabled, true);
+  timers.advance(1000);
+  assert.equal(button.textContent, 'Retry in 1s');
+  assert.equal(button.disabled, true);
+  timers.advance(999);
+  assert.equal(button.disabled, true);
+  timers.advance(1);
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Retry');
+  submit();
+  await flush();
+  assert.equal(calls, 2);
+  assert.match(status.textContent, /Couldn/);
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, 'Retry in 2s');
+  submit();
+  await flush();
+  assert.equal(calls, 2, 'retryable NOT_FOUND must stay disabled during the wait');
+  timers.advance(2000);
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Retry');
+  submit();
+  await flush();
+  assert.equal(calls, 3);
+  assert.match(status.textContent, /Too many questions/);
+  assert.equal(button.disabled, false, 'a 429 without retryAfterSeconds keeps the immediate Retry');
+  assert.equal(button.textContent, 'Retry');
+  submit();
+  await flush();
+  assert.equal(calls, 4);
+  assert.match(status.textContent, /enough evidence/);
+  assert.equal(button.disabled, false);
+  assert.equal(timers.count(), 0);
+  chat.setLanguage('vi');
+  trigger.click();
+  outcomes.push(() => { throw new SocialApiError(429, { error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 2 } } }, 'internal'); });
+  ask('Khi nào?');
+  await flush();
+  assert.equal(button.textContent, 'Thử lại sau 2 giây');
+  assert.equal(button.disabled, true);
+  timers.advance(2000);
+  assert.equal(button.textContent, 'Thử lại');
+  assert.equal(button.disabled, false);
+});
+
+test('Ask clears a retry countdown on close, reset, chat switch and language switch', async (t) => {
+  const timers = fakeTimerQueue();
+  const env = await askFixture(t, async () => {
+    throw new SocialApiError(429, { error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 5 } } }, 'internal');
+  }, { setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+  const { get, ask, chat, dialog, trigger, input } = env;
+  const button = get('chat-ask-submit');
+  const startWait = async () => {
+    ask('When?');
+    await flush();
+    assert.equal(button.disabled, true);
+    assert.equal(button.textContent, 'Retry in 5s');
+    assert.equal(timers.count(), 1);
+  };
+  await startWait();
+  get('chat-ask-close').click();
+  assert.equal(dialog.open, false);
+  assert.equal(timers.count(), 0, 'closing clears the countdown timer');
+  trigger.click();
+  await startWait();
+  dialog.dispatchEvent({ type: 'cancel' });
+  assert.equal(dialog.open, false);
+  assert.equal(timers.count(), 0, 'Escape clears the countdown timer');
+  trigger.click();
+  await startWait();
+  chat.setLanguage('vi');
+  assert.equal(dialog.open, false);
+  assert.equal(timers.count(), 0, 'language switch clears the countdown timer');
+  trigger.click();
+  assert.equal(button.textContent, 'Hỏi AI');
+  chat.setLanguage('en');
+  trigger.click();
+  await startWait();
+  input.value = '';
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(button.textContent, 'Retry in 5s', 'editing must not end the server wait');
+  assert.equal(button.disabled, true);
+  get('chat-ask-examples').children[0].click();
+  assert.equal(timers.count(), 0, 'reset clears the countdown timer');
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Ask AI');
+  await chat.openConversation('bob');
+  trigger.click();
+  await startWait();
+  await chat.openConversation('alice');
+  assert.equal(timers.count(), 0, 'chat switch clears the countdown timer');
+});
+
+test('Ask keeps a chat-exclusion save in flight when closed and reconciles the confirmed write', async (t) => {
+  const pending = deferred();
+  const writes = [];
+  let reads = 0;
+  const env = await askFixture(t, async () => citedAnswer, {
+    getChatAiExclusion: async (id) => {
+      reads += 1;
+      return {
+        enabled: false,
+        save: (enabled, { signal }) => {
+          writes.push({ id, enabled, signal });
+          return pending.promise;
+        },
+      };
+    },
+  });
+  const { get, dialog, trigger } = env;
+  get('chat-ask-exclusion').click();
+  await flush();
+  assert.equal(reads, 1);
+  get('chat-ask-save').click();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].signal.aborted, false);
+  assert.match(get('chat-ask-detail').textContent, /Saving/);
+  dialog.dispatchEvent({ type: 'cancel' });
+  assert.equal(dialog.open, false);
+  assert.equal(writes[0].signal.aborted, false, 'closing the dialog must not abort an in-flight save');
+  trigger.click();
+  assert.equal(dialog.open, true);
+  assert.equal(get('chat-ask-exclusion').disabled, true);
+  get('chat-ask-exclusion').click();
+  await flush();
+  assert.equal(reads, 1, 'a fresh privacy read must wait for the pending write');
+  pending.resolve();
+  await flush();
+  assert.equal(get('chat-ask-exclusion').disabled, false);
+  assert.match(get('chat-ask-privacy').textContent, /excluded from the sources/i);
+  get('chat-ask-exclusion').click();
+  await flush();
+  assert.equal(reads, 2);
+});
+
+test('Ask does not abort an account-consent save when closed and never auto-retries after close', async (t) => {
+  const pending = deferred();
+  const signals = [];
+  let enabled = false;
+  let asks = 0;
+  const env = await askFixture(t, async () => {
+    asks += 1;
+    return { mode: 'NOT_FOUND', notFoundReason: 'CONSENT_REQUIRED' };
+  }, {
+    getAiPrivacy: async () => ({
+      enabled,
+      save: (value, { signal }) => {
+        signals.push(signal);
+        return pending.promise.then(() => { enabled = value; });
+      },
+    }),
+  });
+  const { get, ask, dialog, trigger } = env;
+  ask('Summarize this chat');
+  await flush();
+  assert.equal(get('chat-ask-settings').hidden, false);
+  get('chat-ask-save').click();
+  assert.equal(signals.length, 1);
+  dialog.dispatchEvent({ type: 'cancel' });
+  assert.equal(dialog.open, false);
+  assert.equal(signals[0].aborted, false, 'closing the dialog must not abort an in-flight consent save');
+  pending.resolve();
+  await flush();
+  assert.equal(asks, 1, 'a consent retry must not fire after the dialog closed');
+  trigger.click();
+  get('chat-ask-manage').click();
+  await flush();
+  assert.equal(enabled, true);
+  assert.match(get('chat-ask-detail').textContent, /External AI is on/);
 });
 
 test('Ask clears recalled sources and cancels a request when encryption is enabled', async (t) => {

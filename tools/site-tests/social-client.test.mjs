@@ -1323,6 +1323,22 @@ test('Ask posts only a bounded question to the selected chat using the session a
   assert.deepEqual(JSON.parse(init.body), { question: 'Họp lúc nào?', language: 'AUTO' });
 });
 
+test('Rate-limited Ask errors expose the Retry-After header alongside the payload details', async () => {
+  const client = await signedInClient(async (url) => {
+    if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('access-ask', 'refresh-ask'));
+    return jsonResponse(429, {
+      error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 7 } },
+    }, { 'Retry-After': '9' });
+  });
+  await assert.rejects(() => client.askConversation('alice', 'when?'), (error) => {
+    assert.equal(error instanceof SocialApiError, true);
+    assert.equal(error.status, 429);
+    assert.equal(error.payload?.error?.details?.retryAfterSeconds, 7);
+    assert.equal(error.retryAfterSeconds, 9);
+    return true;
+  });
+});
+
 test('Google link nonce refreshes a near-expiry access token before requesting the nonce', async () => {
   const calls = [];
   const client = createSocialClient(async (url, init) => {

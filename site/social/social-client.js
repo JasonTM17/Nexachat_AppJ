@@ -96,11 +96,21 @@ function withSessionLock(callback) {
   return pending;
 }
 
+function retryAfterHeaderSeconds(response) {
+  const raw = response?.headers?.get?.('Retry-After');
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const seconds = Number(raw.trim());
+  return Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : null;
+}
+
 function apiError(response, payload) {
   const message = payload && payload.error && typeof payload.error.message === 'string'
     ? payload.error.message
     : undefined;
-  return new SocialApiError(response.status, payload, message);
+  const error = new SocialApiError(response.status, payload, message);
+  const retryAfter = retryAfterHeaderSeconds(response);
+  if (retryAfter !== null) error.retryAfterSeconds = retryAfter;
+  return error;
 }
 
 /**

@@ -244,7 +244,7 @@ export function initSocialChat({
 
   const ask = createAskBridge({
     state, doc, client, els, history, threadLoads, failedHistory, presenter, handleChatError,
-    isThreadVisible, loadThreadMessages,
+    isThreadVisible, loadThreadMessages, setTimer, clearTimer,
   });
 
   const friends = initFriends({

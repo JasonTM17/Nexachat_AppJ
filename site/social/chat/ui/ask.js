@@ -3,12 +3,12 @@ import { isEncryptedConversation, isEncryptedMessage } from '../domain/messages.
 
 export function createAskBridge({
   state, doc, client, els, history, threadLoads, failedHistory, presenter, handleChatError,
-  isThreadVisible, loadThreadMessages,
+  isThreadVisible, loadThreadMessages, setTimer, clearTimer,
 }) {
   const { conversationTitle } = presenter;
   const { messagesByConv, nextBeforeSeqByConv, hasOlderByConv } = history;
   return initChatAsk({
-    doc, client, onError: handleChatError,
+    doc, client, onError: handleChatError, setTimer, clearTimer,
     setExclusion(id, aiOptOut) {
       const current = state.conversations.find(item => item.id === id);
       if (current && Boolean(current.aiOptOut) !== Boolean(aiOptOut)) {
