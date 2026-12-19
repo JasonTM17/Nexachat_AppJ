@@ -1,5 +1,27 @@
 import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
 
+/** UUID-shaped client id for CreateCommentRequest even where crypto.randomUUID is absent. */
+function createClientCommentId(win) {
+  try {
+    if (typeof win?.crypto?.randomUUID === 'function') return win.crypto.randomUUID();
+  } catch {
+    // fall through to the UUID-shaped fallback
+  }
+  const bytes = new Uint8Array(16);
+  try {
+    if (typeof win?.crypto?.getRandomValues === 'function') win.crypto.getRandomValues(bytes);
+  } catch {
+    // keep Math.random bytes below
+  }
+  if (bytes.every((value) => value === 0)) {
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 // Own the drawer, draft and paged comments. The viewer owns playback and clip identity.
 import { reactionName } from './reaction-tray.js';
 
@@ -453,7 +475,7 @@ export function createClipComments({
     commentsError = '';
     render();
     try {
-      const clientCommentId = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+      const clientCommentId = createClientCommentId(window);
       const created = await client.request(`/posts/${encodeURIComponent(clip.id)}/comments`, {
         method: 'POST',
         body: { body, clientCommentId, ...(pendingReply ? { parentCommentId: pendingReply.id } : {}) },
