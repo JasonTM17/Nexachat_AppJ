@@ -28,6 +28,12 @@ public final class ShortVideoHistoryTest {
     }
 
     @Test
+    public void newHistoryStartsMutedUntilTheViewerUnmutes() {
+        ShortVideoFragment.ClipHistory history = new ShortVideoFragment.ClipHistory();
+        assertTrue(history.muted);
+    }
+
+    @Test
     public void remainingPageCanBeLoadedAndKnownClipIsNotAnEmptyFeed() {
         ShortVideoFragment.ClipHistory history = new ShortVideoFragment.ClipHistory();
         history.recordPage(null, "next");

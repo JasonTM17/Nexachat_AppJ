@@ -16,6 +16,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -32,6 +33,15 @@ import okhttp3.OkHttpClient;
  */
 @OptIn(markerClass = UnstableApi.class)
 public final class FeedVideoController {
+
+    // Short clips start quickly and stay memory-bounded with a tight buffer window instead of the
+    // 50 s / 2.5 s defaults. Values satisfy DefaultLoadControl's min <= play/rebuffer <= max rules.
+    static final int MIN_BUFFER_MS = 1_500;
+    static final int MAX_BUFFER_MS = 5_000;
+    static final int BUFFER_FOR_PLAYBACK_MS = 300;
+    static final int BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 800;
+    /** A returned-to clip restarts only when it had played past the opening moment. */
+    static final long RESTART_POSITION_THRESHOLD_MS = 500L;
 
     private static final class ActiveSlot {
         final Object holderKey;
@@ -86,17 +96,26 @@ public final class FeedVideoController {
         void onMediaError(@NonNull String postId, boolean accessDenied);
     }
 
+    interface MuteListener {
+        void onMuteChanged(boolean muted);
+    }
+
     private final Context appContext;
     private final PlayerFactory playerFactory;
     @Nullable private PlayerGateway player;
     @Nullable private String activePostId;
+    @Nullable private String activeUrl;
     @Nullable private String activeMediaId;
     @Nullable private ActiveSlot activeSlot;
+    @Nullable private PlayerView previewView;
     @Nullable private MediaAccessListener mediaAccessListener;
+    @Nullable private MuteListener muteListener;
     @Nullable private View tapToPauseSurface;
     private boolean muted;
     private boolean looping;
     private boolean hasError;
+    private boolean lastErrorAccessDenied;
+    private boolean restartOnActivate;
     private long playbackGeneration;
     private boolean renderedFirstFrame;
 
@@ -120,8 +139,16 @@ public final class FeedVideoController {
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                     .build();
+            DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                            MIN_BUFFER_MS,
+                            MAX_BUFFER_MS,
+                            BUFFER_FOR_PLAYBACK_MS,
+                            BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+                    .build();
             ExoPlayer exoPlayer = new ExoPlayer.Builder(appContext)
                     .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
+                    .setLoadControl(loadControl)
                     .setAudioAttributes(audioAttributes, false)
                     .build();
             exoPlayer.addListener(listener);
@@ -227,6 +254,9 @@ public final class FeedVideoController {
 
     public void onRecycled(@NonNull Object holderKey, @NonNull PlayerView playerView) {
         playerView.setPlayer(null);
+        if (previewView == playerView) {
+            previewView = null;
+        }
         if (activeSlot != null && activeSlot.holderKey == holderKey) {
             if (player != null) {
                 player.pause();
@@ -238,6 +268,183 @@ public final class FeedVideoController {
     @Nullable
     public String getActivePostId() {
         return activePostId;
+    }
+
+    /** True when this controller already holds a prepared or playing player for the clip URL. */
+    boolean isPreparedFor(@NonNull String postId, @NonNull String absoluteUrl) {
+        return player != null && postId.equals(activePostId) && absoluteUrl.equals(activeUrl);
+    }
+
+    boolean hasError() {
+        return hasError;
+    }
+
+    boolean isAccessDeniedError() {
+        return lastErrorAccessDenied;
+    }
+
+    public boolean isMuted() {
+        return muted;
+    }
+
+    void setMuteListener(@Nullable MuteListener listener) {
+        muteListener = listener;
+    }
+
+    /**
+     * Prepares a pooled clip paused and silent without binding UI. A later {@link #activate}
+     * for the same post/URL reuses this prepared player instead of re-buffering.
+     */
+    void prime(@NonNull String postId, @NonNull String absoluteUrl) {
+        if (isPreparedFor(postId, absoluteUrl)) {
+            return;
+        }
+        if (activeSlot != null) {
+            activeSlot.playerView.setPlayer(null);
+            activeSlot = null;
+        }
+        if (previewView != null) {
+            previewView.setPlayer(null);
+            previewView = null;
+        }
+        PlayerGateway exo = ensurePlayer();
+        activePostId = postId;
+        activeUrl = absoluteUrl;
+        activeMediaId = Long.toString(++playbackGeneration);
+        renderedFirstFrame = false;
+        hasError = false;
+        lastErrorAccessDenied = false;
+        restartOnActivate = false;
+        exo.setLooping(looping);
+        // Preloads never emit sound or interrupt other apps; only the active clip unmutes.
+        exo.setMuted(true);
+        exo.setMediaUrl(absoluteUrl, activeMediaId);
+        exo.setPlayWhenReady(false);
+        exo.prepare();
+    }
+
+    /**
+     * Attaches a prepared pooled player to an offscreen/adjacent page as a paused preview so the
+     * first frame is already on its surface when the viewer swipes to it.
+     */
+    void attachPreview(
+            @NonNull String postId,
+            @NonNull String absoluteUrl,
+            @NonNull PlayerView playerView,
+            @NonNull ImageButton playPause,
+            @NonNull ProgressBar buffering,
+            @NonNull View errorOverlay) {
+        if (activeSlot != null) {
+            return;
+        }
+        if (previewView != null && previewView != playerView) {
+            previewView.setPlayer(null);
+        }
+        previewView = playerView;
+        if (isPreparedFor(postId, absoluteUrl) && player != null) {
+            Player media3 = player.asMedia3Player();
+            if (media3 != null && playerView.getPlayer() != media3) {
+                playerView.setPlayer(media3);
+            }
+        } else {
+            playerView.setPlayer(null);
+        }
+        renderPreviewUi(playPause, buffering, errorOverlay);
+    }
+
+    /**
+     * Makes this controller the active pooled Shorts player. When the clip was primed or played
+     * earlier, playback resumes in place without calling {@code setMediaUrl}/{@code prepare}.
+     */
+    void activate(
+            @NonNull Object holderKey,
+            @NonNull String postId,
+            @NonNull String absoluteUrl,
+            @NonNull View container,
+            @NonNull PlayerView playerView,
+            @NonNull ImageButton playPause,
+            @NonNull ImageButton mute,
+            @NonNull ProgressBar buffering,
+            @NonNull View errorOverlay,
+            @NonNull MaterialButton retry) {
+        if (postId.equals(activePostId) && absoluteUrl.equals(activeUrl) && player != null
+                && activeSlot != null && activeSlot.holderKey == holderKey
+                && activeSlot.playerView == playerView) {
+            syncActiveUi();
+            return;
+        }
+        if (previewView != null && previewView != playerView) {
+            previewView.setPlayer(null);
+        }
+        previewView = null;
+        if (activeSlot != null && activeSlot.playerView != playerView) {
+            activeSlot.playerView.setPlayer(null);
+        }
+        boolean prepared = isPreparedFor(postId, absoluteUrl);
+        if (prepared) {
+            PlayerGateway exo = player;
+            activeSlot = new ActiveSlot(holderKey, playerView, playPause, mute, buffering, errorOverlay);
+            container.setClipToOutline(true);
+            playerView.setPlayer(exo.asMedia3Player());
+            exo.setLooping(looping);
+            exo.setMuted(muted);
+            if (restartOnActivate && !hasError
+                    && exo.getCurrentPositionMs() > RESTART_POSITION_THRESHOLD_MS) {
+                exo.seekTo(0L);
+            }
+            restartOnActivate = false;
+            if (!hasError) {
+                exo.setPlayWhenReady(true);
+            }
+        } else {
+            startPlayback(holderKey, postId, absoluteUrl, playerView, playPause, mute, buffering, errorOverlay);
+            container.setClipToOutline(true);
+        }
+        View.OnClickListener togglePlay = ignored -> onPlayPauseClicked(
+                holderKey, postId, absoluteUrl, playerView, playPause, mute, buffering, errorOverlay);
+        playPause.setOnClickListener(togglePlay);
+        container.setOnClickListener(togglePlay);
+        mute.setOnClickListener(ignored -> toggleMute(mute));
+        retry.setOnClickListener(ignored -> startPlayback(
+                holderKey, postId, absoluteUrl, playerView, playPause, mute, buffering, errorOverlay));
+        if (prepared) {
+            syncActiveUi();
+            if (renderedFirstFrame && !hasError && mediaAccessListener != null) {
+                mediaAccessListener.onMediaReady(postId);
+            }
+        }
+    }
+
+    /**
+     * Pauses a pooled clip that just left the active page while keeping its prepared buffer warm
+     * for a quick return swipe. The page surface keeps showing the paused frame.
+     */
+    void deactivate() {
+        if (player != null) {
+            player.setPlayWhenReady(false);
+            player.pause();
+        }
+        restartOnActivate = true;
+        if (activeSlot != null) {
+            renderPreviewUi(activeSlot.playPause, activeSlot.buffering, activeSlot.errorOverlay);
+            previewView = activeSlot.playerView;
+            activeSlot = null;
+        }
+    }
+
+    /** Detaches every surface owned by this controller when its page holder is recycled. */
+    void detachViews() {
+        if (activeSlot != null) {
+            if (player != null) {
+                player.pause();
+            }
+            activeSlot.playerView.setPlayer(null);
+            activeSlot = null;
+        }
+        if (previewView != null) {
+            previewView.setPlayer(null);
+            previewView = null;
+        }
     }
 
     public void stopPost(@NonNull String postId) {
@@ -255,16 +462,23 @@ public final class FeedVideoController {
             player.clearMediaItems();
         }
         activePostId = null;
+        activeUrl = null;
         activeMediaId = null;
         hasError = false;
+        lastErrorAccessDenied = false;
+        restartOnActivate = false;
     }
 
     /** Drop the old short while retaining its player view and surface for the next authorized item. */
     void prepareForNextShort() {
         if (activePostId == null || player == null) return;
         activePostId = null;
+        activeUrl = null;
         activeMediaId = null;
         hasError = false;
+        lastErrorAccessDenied = false;
+        restartOnActivate = false;
+        renderedFirstFrame = false;
         player.pause();
         player.stop();
         player.clearMediaItems();
@@ -337,13 +551,21 @@ public final class FeedVideoController {
             activeSlot.playerView.setPlayer(null);
             activeSlot = null;
         }
+        if (previewView != null) {
+            previewView.setPlayer(null);
+            previewView = null;
+        }
         if (player != null) {
             player.release();
             player = null;
         }
         activePostId = null;
+        activeUrl = null;
         activeMediaId = null;
         hasError = false;
+        lastErrorAccessDenied = false;
+        restartOnActivate = false;
+        renderedFirstFrame = false;
     }
 
     private void onPlayPauseClicked(
@@ -386,10 +608,13 @@ public final class FeedVideoController {
         }
         PlayerGateway exo = ensurePlayer();
         activePostId = postId;
+        activeUrl = absoluteUrl;
         String mediaId = Long.toString(++playbackGeneration);
         activeMediaId = mediaId;
         renderedFirstFrame = false;
         hasError = false;
+        lastErrorAccessDenied = false;
+        restartOnActivate = false;
         activeSlot = new ActiveSlot(holderKey, playerView, playPause, mute, buffering, errorOverlay);
         playerView.setPlayer(exo.asMedia3Player());
         exo.setLooping(looping);
@@ -406,17 +631,21 @@ public final class FeedVideoController {
     }
 
     public void setMuted(boolean enabled) {
+        boolean changed = muted != enabled;
         muted = enabled;
         if (player != null) {
             player.setMuted(muted);
         }
+        if (changed && muteListener != null) {
+            muteListener.onMuteChanged(muted);
+        }
     }
 
-    void setTapToPauseSurface(@NonNull View surface) {
+    void setTapToPauseSurface(@Nullable View surface) {
         tapToPauseSurface = surface;
     }
 
-    void setMediaAccessListener(@NonNull MediaAccessListener listener) {
+    void setMediaAccessListener(@Nullable MediaAccessListener listener) {
         mediaAccessListener = listener;
     }
 
@@ -430,6 +659,7 @@ public final class FeedVideoController {
                 if (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING
                         || playbackState == Player.STATE_ENDED) {
                     hasError = false;
+                    lastErrorAccessDenied = false;
                 }
                 syncActiveUi();
             }
@@ -442,15 +672,16 @@ public final class FeedVideoController {
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
                 hasError = true;
-                syncActiveUi();
-                if (mediaAccessListener == null || activePostId == null) return;
+                lastErrorAccessDenied = false;
                 for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) {
                     if (cause instanceof OkHttpMediaDataSource.MediaAccessDenied) {
-                        mediaAccessListener.onMediaError(activePostId, true);
-                        return;
+                        lastErrorAccessDenied = true;
+                        break;
                     }
                 }
-                mediaAccessListener.onMediaError(activePostId, false);
+                syncActiveUi();
+                if (mediaAccessListener == null || activePostId == null) return;
+                mediaAccessListener.onMediaError(activePostId, lastErrorAccessDenied);
             }
         });
         if (mediaAccessListener != null) {
@@ -497,6 +728,14 @@ public final class FeedVideoController {
         playPause.setImageResource(R.drawable.ic_play_arrow);
         playPause.setContentDescription(appContext.getString(R.string.cd_play_video));
         applyMuteIcon(mute);
+    }
+
+    private void renderPreviewUi(ImageButton playPause, ProgressBar buffering, View errorOverlay) {
+        errorOverlay.setVisibility(View.GONE);
+        buffering.setVisibility(View.GONE);
+        // Adjacent/preloaded pages show their video frame, not a play button overlay.
+        playPause.setVisibility(View.GONE);
+        // The shared mute button always reflects the active clip, never an inactive preview.
     }
 
     private void applyMuteIcon(@NonNull ImageButton muteButton) {

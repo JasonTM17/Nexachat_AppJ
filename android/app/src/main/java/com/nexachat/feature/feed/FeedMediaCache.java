@@ -10,6 +10,7 @@ import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.CacheKeyFactory;
 import androidx.media3.datasource.cache.CacheWriter;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
@@ -38,6 +39,13 @@ public final class FeedMediaCache {
         thread.setDaemon(true);
         return thread;
     });
+    private static final Object PREFETCH_LOCK = new Object();
+    private static final Runnable PREFETCH_DRAIN = FeedMediaCache::drainPrefetch;
+    @Nullable private static String pendingPrefetchUrl;
+    @Nullable private static OkHttpClient pendingPrefetchClient;
+    @Nullable private static Context pendingPrefetchContext;
+    @Nullable private static String runningPrefetchUrl;
+    @Nullable private static CacheWriter runningPrefetchWriter;
 
     private FeedMediaCache() {
     }
@@ -56,7 +64,11 @@ public final class FeedMediaCache {
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
     }
 
-    /** Warms the initial bytes of an adjacent Reel clip in {@link SimpleCache} asynchronously. */
+    /**
+     * Warms the initial bytes of an upcoming Reel clip in {@link SimpleCache} asynchronously.
+     * Only the latest requested target is kept: rapid swiping replaces stale queued clips instead
+     * of downloading every crossed page, and fully cached prefixes return without network I/O.
+     */
     public static void prefetchPrefixAsync(
             @NonNull Context context,
             @NonNull OkHttpClient okHttpClient,
@@ -64,8 +76,58 @@ public final class FeedMediaCache {
         if (absoluteUrl == null || absoluteUrl.isBlank()) {
             return;
         }
-        Context appContext = context.getApplicationContext();
-        PREFETCH_EXECUTOR.execute(() -> {
+        Context application = context.getApplicationContext();
+        Context appContext = application != null ? application : context;
+        CacheWriter staleWriter = null;
+        synchronized (PREFETCH_LOCK) {
+            // A newer target supersedes the in-flight clip too, so its bandwidth goes to the
+            // pooled active/next players instead of a page the viewer already swiped past.
+            if (runningPrefetchWriter != null && !absoluteUrl.equals(runningPrefetchUrl)) {
+                staleWriter = runningPrefetchWriter;
+            }
+            pendingPrefetchUrl = absoluteUrl;
+            pendingPrefetchClient = okHttpClient;
+            pendingPrefetchContext = appContext;
+        }
+        if (staleWriter != null) {
+            staleWriter.cancel();
+        }
+        PREFETCH_EXECUTOR.execute(PREFETCH_DRAIN);
+    }
+
+    private static void drainPrefetch() {
+        String url;
+        OkHttpClient okHttpClient;
+        Context appContext;
+        synchronized (PREFETCH_LOCK) {
+            url = pendingPrefetchUrl;
+            okHttpClient = pendingPrefetchClient;
+            appContext = pendingPrefetchContext;
+            pendingPrefetchUrl = null;
+            pendingPrefetchClient = null;
+            pendingPrefetchContext = null;
+            if (url == null || okHttpClient == null || appContext == null
+                    || url.equals(runningPrefetchUrl)) {
+                return;
+            }
+            runningPrefetchUrl = url;
+            runningPrefetchWriter = null;
+        }
+        try {
+            prefetchPrefixNow(appContext, okHttpClient, url);
+        } finally {
+            synchronized (PREFETCH_LOCK) {
+                if (url.equals(runningPrefetchUrl)) {
+                    runningPrefetchUrl = null;
+                    runningPrefetchWriter = null;
+                }
+            }
+        }
+    }
+
+    private static void prefetchPrefixNow(
+            @NonNull Context appContext, @NonNull OkHttpClient okHttpClient, @NonNull String absoluteUrl) {
+        try {
             SimpleCache cache = getOrCreateCache(appContext);
             if (cache == null) {
                 return;
@@ -74,17 +136,27 @@ public final class FeedMediaCache {
             if (!(factory instanceof CacheDataSource.Factory cacheFactory)) {
                 return;
             }
-            CacheDataSource cacheDataSource = cacheFactory.createDataSourceForDownloading();
             DataSpec spec = new DataSpec.Builder()
                     .setUri(Uri.parse(absoluteUrl))
                     .setLength(PREFETCH_BYTES)
                     .build();
-            try {
-                new CacheWriter(cacheDataSource, spec, null, null).cache();
-            } catch (Throwable ignored) {
-                LOGGER.fine("Prefetch skipped for " + absoluteUrl);
+            CacheKeyFactory keyFactory = cacheFactory.getCacheKeyFactory();
+            String key = (keyFactory != null ? keyFactory : CacheKeyFactory.DEFAULT).buildCacheKey(spec);
+            if (cache.getCachedBytes(key, 0L, PREFETCH_BYTES) >= PREFETCH_BYTES) {
+                return;
             }
-        });
+            CacheDataSource cacheDataSource = cacheFactory.createDataSourceForDownloading();
+            CacheWriter writer = new CacheWriter(cacheDataSource, spec, null, null);
+            synchronized (PREFETCH_LOCK) {
+                if (!absoluteUrl.equals(runningPrefetchUrl)) {
+                    return; // superseded before the download began
+                }
+                runningPrefetchWriter = writer;
+            }
+            writer.cache();
+        } catch (Throwable ignored) {
+            LOGGER.fine("Prefetch skipped for " + absoluteUrl);
+        }
     }
 
     @Nullable

@@ -5,11 +5,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -281,6 +283,195 @@ public final class FeedVideoControllerTest {
         assertFalse(fakePlayer.looping);
     }
 
+    @Test
+    public void primeAndActivateReusePreparedPlayerWithoutRepreparing() {
+        AtomicInteger builds = new AtomicInteger();
+        controller = new FeedVideoController(context, listener -> {
+            playerListener = listener;
+            builds.incrementAndGet();
+            return fakePlayer;
+        });
+        FeedVideoController.MediaAccessListener gate = mock(FeedVideoController.MediaAccessListener.class);
+        controller.setMediaAccessListener(gate);
+        controller.setMuted(false);
+        String url = "https://api.example.test/short-1.mp4";
+
+        controller.prime("post-1", url);
+        assertEquals(1, builds.get());
+        assertEquals(1, fakePlayer.setMediaUrlCount);
+        assertEquals(1, fakePlayer.prepareCount);
+        assertEquals(url, fakePlayer.mediaUrl);
+        assertFalse("preloads must stay paused", fakePlayer.playWhenReady);
+        assertTrue("preloads must stay silent", fakePlayer.muted);
+        assertTrue(controller.isPreparedFor("post-1", url));
+        assertFalse(controller.isPreparedFor("post-2", url));
+        assertFalse(controller.isPreparedFor("post-1", url + "?v=2"));
+
+        controller.prime("post-1", url);
+        assertEquals("priming the same clip twice must not re-prepare", 1, fakePlayer.prepareCount);
+        assertEquals(1, fakePlayer.setMediaUrlCount);
+
+        SlotViews slot = new SlotViews();
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+
+        assertEquals("activation must not build another player", 1, builds.get());
+        assertEquals("activation must reuse the primed buffer", 1, fakePlayer.prepareCount);
+        assertEquals(1, fakePlayer.setMediaUrlCount);
+        assertTrue(fakePlayer.playWhenReady);
+        assertFalse("user mute preference applies on activation", fakePlayer.muted);
+        verify(slot.playerView).setPlayer(fakePlayer.media3Player);
+        verify(slot.playPause, atLeastOnce()).setOnClickListener(any());
+
+        // Activating the already-active clip again only refreshes UI.
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        assertEquals(1, fakePlayer.prepareCount);
+        assertEquals(1, fakePlayer.setMediaUrlCount);
+        assertEquals(1, builds.get());
+    }
+
+    @Test
+    public void primingAnotherUrlReplacesThePreparedMedia() {
+        controller.prime("post-1", "https://api.example.test/a.mp4");
+        controller.prime("post-1", "https://api.example.test/b.mp4");
+        assertEquals(2, fakePlayer.setMediaUrlCount);
+        assertEquals(2, fakePlayer.prepareCount);
+        assertEquals("https://api.example.test/b.mp4", fakePlayer.mediaUrl);
+        assertTrue(controller.isPreparedFor("post-1", "https://api.example.test/b.mp4"));
+        assertFalse(controller.isPreparedFor("post-1", "https://api.example.test/a.mp4"));
+    }
+
+    @Test
+    public void deactivateKeepsPreparedBufferAndReactivateSeeksToStartWithoutRepreparing() {
+        FeedVideoController.MediaAccessListener gate = mock(FeedVideoController.MediaAccessListener.class);
+        controller.setMediaAccessListener(gate);
+        controller.setMuted(false);
+        String url = "https://api.example.test/short-1.mp4";
+        SlotViews slot = new SlotViews();
+        controller.prime("post-1", url);
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        fakePlayer.firstFrame.accept(fakePlayer.mediaId);
+        fakePlayer.currentPositionMs = 4_200L;
+        clearInvocations(gate, slot.playPause, slot.buffering, slot.errorOverlay);
+
+        controller.deactivate();
+        assertEquals(1, fakePlayer.pauseCount);
+        assertFalse(fakePlayer.playWhenReady);
+        verify(slot.playPause, atLeastOnce()).setVisibility(View.GONE);
+        verify(slot.buffering, atLeastOnce()).setVisibility(View.GONE);
+        verify(slot.errorOverlay, atLeastOnce()).setVisibility(View.GONE);
+        verify(gate, never()).onMediaReady("post-1");
+
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        assertEquals("return swipe must reuse the prepared player", 1, fakePlayer.prepareCount);
+        assertEquals(1, fakePlayer.setMediaUrlCount);
+        assertEquals("re-activated clip restarts from the beginning", 0L, fakePlayer.seekToPositionMs);
+        assertTrue(fakePlayer.playWhenReady);
+        verify(gate, atLeastOnce()).onMediaReady("post-1");
+    }
+
+    @Test
+    public void attachPreviewShowsPreparedFramePausedAndReleaseDetachesIt() {
+        controller.setMuted(true);
+        String url = "https://api.example.test/short-1.mp4";
+        SlotViews slot = new SlotViews();
+        controller.prime("post-1", url);
+
+        controller.attachPreview("post-1", url, slot.playerView, slot.playPause,
+                slot.buffering, slot.errorOverlay);
+
+        verify(slot.playerView).setPlayer(fakePlayer.media3Player);
+        assertEquals(1, fakePlayer.prepareCount);
+        assertFalse(fakePlayer.playWhenReady);
+        verify(slot.playPause).setVisibility(View.GONE);
+        verify(slot.buffering).setVisibility(View.GONE);
+        verify(slot.errorOverlay).setVisibility(View.GONE);
+        assertEquals(0, fakePlayer.releaseCount);
+
+        clearInvocations(slot.playerView);
+        controller.release();
+        verify(slot.playerView).setPlayer(null);
+        assertEquals(1, fakePlayer.releaseCount);
+        assertFalse(controller.isPreparedFor("post-1", url));
+    }
+
+    @Test
+    public void attachPreviewClearsAnUnpreparedPage() {
+        SlotViews slot = new SlotViews();
+        controller.attachPreview("post-1", "https://api.example.test/short-1.mp4",
+                slot.playerView, slot.playPause, slot.buffering, slot.errorOverlay);
+        verify(slot.playerView).setPlayer(null);
+        verify(slot.playPause).setVisibility(View.GONE);
+        assertEquals(0, fakePlayer.prepareCount);
+    }
+
+    @Test
+    public void detachedHolderPausesActiveClipWithoutReleasingTheBuffer() {
+        controller.setMuted(true);
+        String url = "https://api.example.test/short-1.mp4";
+        SlotViews slot = new SlotViews();
+        controller.prime("post-1", url);
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+
+        controller.detachViews();
+
+        assertEquals(1, fakePlayer.pauseCount);
+        assertEquals(0, fakePlayer.releaseCount);
+        verify(slot.playerView).setPlayer(null);
+        assertTrue(controller.isPreparedFor("post-1", url));
+    }
+
+    @Test
+    public void primedClipThatFailedReportsStoredErrorWhenActivated() {
+        controller.setMuted(true);
+        String url = "https://api.example.test/short-1.mp4";
+        controller.prime("post-1", url);
+        PlaybackException denied = mock(PlaybackException.class);
+        when(denied.getCause()).thenReturn(new OkHttpMediaDataSource.MediaAccessDenied());
+        playerListener.onPlayerError(denied);
+        assertTrue(controller.hasError());
+        assertTrue(controller.isAccessDeniedError());
+
+        SlotViews slot = new SlotViews();
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        assertFalse("errored clip must not autoplay", fakePlayer.playWhenReady);
+        assertEquals(1, fakePlayer.prepareCount);
+        verify(slot.errorOverlay, atLeastOnce()).setVisibility(View.VISIBLE);
+    }
+
+    @Test
+    public void muteListenerFiresOnlyWhenMutePreferenceChanges() {
+        FeedVideoController.MuteListener listener = mock(FeedVideoController.MuteListener.class);
+        controller.setMuteListener(listener);
+        controller.setMuted(false);
+        verify(listener, never()).onMuteChanged(anyBoolean());
+
+        controller.setMuted(true);
+        controller.setMuted(true);
+        verify(listener, times(1)).onMuteChanged(true);
+
+        controller.setMuted(false);
+        verify(listener, times(1)).onMuteChanged(false);
+        assertFalse(controller.isMuted());
+    }
+
+    @Test
+    public void bufferDurationsAreTunedForFastShortClipStartWithinBoundedMemory() {
+        assertEquals(1_500, FeedVideoController.MIN_BUFFER_MS);
+        assertEquals(5_000, FeedVideoController.MAX_BUFFER_MS);
+        assertEquals(300, FeedVideoController.BUFFER_FOR_PLAYBACK_MS);
+        assertEquals(800, FeedVideoController.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
+        assertTrue(FeedVideoController.MIN_BUFFER_MS >= FeedVideoController.BUFFER_FOR_PLAYBACK_MS);
+        assertTrue(FeedVideoController.MIN_BUFFER_MS
+                >= FeedVideoController.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS);
+        assertTrue(FeedVideoController.MAX_BUFFER_MS >= FeedVideoController.MIN_BUFFER_MS);
+    }
+
     private void bindSlot(SlotViews views, Object holderKey, String postId) {
         controller.bind(
                 holderKey,
@@ -323,15 +514,22 @@ public final class FeedVideoControllerTest {
         int stopCount;
         int clearMediaItemsCount;
         int releaseCount;
+        int prepareCount;
+        int setMediaUrlCount;
+        boolean playWhenReady;
 
         @Override public Player asMedia3Player() { return media3Player; }
         String mediaId;
         Consumer<String> firstFrame;
-        @Override public void setMediaUrl(String url, String id) { this.mediaUrl = url; this.mediaId = id; }
+        @Override public void setMediaUrl(String url, String id) {
+            this.mediaUrl = url;
+            this.mediaId = id;
+            setMediaUrlCount++;
+        }
         @Override public void setFirstFrameListener(Consumer<String> listener) { firstFrame = listener; }
         @Override public void setMuted(boolean muted) { this.muted = muted; }
-        @Override public void setPlayWhenReady(boolean playWhenReady) { }
-        @Override public void prepare() { }
+        @Override public void setPlayWhenReady(boolean playWhenReady) { this.playWhenReady = playWhenReady; }
+        @Override public void prepare() { prepareCount++; }
         @Override public void play() { playing = true; }
         @Override public void pause() { playing = false; pauseCount++; }
         @Override public void stop() { playing = false; stopCount++; }

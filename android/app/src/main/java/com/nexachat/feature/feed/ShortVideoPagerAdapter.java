@@ -21,10 +21,14 @@ import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.ui.ReactionPicker;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Vertical {@link androidx.viewpager2.widget.ViewPager2} adapter for Short Video / Reels.
- * Shares one active {@link FeedVideoController} attached strictly to the centered active page.
+ * Each page is bound to its own pooled player from {@link ShortVideoPlayerPool} instead of
+ * sharing one player: the active page plays, adjacent pages show a primed paused frame, and
+ * page changes never trigger a full rebind.
  */
 @OptIn(markerClass = UnstableApi.class)
 final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, ShortVideoPagerAdapter.ReelPageHolder> {
@@ -48,9 +52,10 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
                 }
             };
 
-    private final FeedVideoController videoController;
+    private final ShortVideoPlayerPool playerPool;
     private final ImageButton sharedMuteButton;
     private final PageCallback pageCallback;
+    private final Map<String, ReelPageHolder> boundHolders = new HashMap<>();
     @Nullable private String activePostId;
     private boolean immersiveMode;
     @Nullable private ReelPageHolder activeHolder;
@@ -63,26 +68,63 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
     };
 
     ShortVideoPagerAdapter(
-            @NonNull FeedVideoController videoController,
+            @NonNull ShortVideoPlayerPool playerPool,
             @NonNull ImageButton sharedMuteButton,
             @NonNull PageCallback pageCallback) {
         super(DIFF);
-        this.videoController = videoController;
+        this.playerPool = playerPool;
         this.sharedMuteButton = sharedMuteButton;
         this.pageCallback = pageCallback;
     }
 
     void setActivePostId(@Nullable String postId) {
-        this.activePostId = postId;
+        activePostId = postId;
+        // Always refresh: a resumed/rebound page can attach a fresh player instance whose
+        // video-size listener and fill/fit mode must be wired even when the id did not change.
+        refreshActiveHolder();
     }
 
     void setImmersiveMode(boolean immersive) {
         this.immersiveMode = immersive;
     }
 
+    private void refreshActiveHolder() {
+        detachActiveHolder();
+        ReelPageHolder holder = activePostId == null ? null : boundHolders.get(activePostId);
+        if (holder != null) {
+            bindActiveHolder(holder);
+        }
+    }
+
+    private void detachActiveHolder() {
+        if (activeHolder == null) {
+            return;
+        }
+        Player player = activeHolder.playerView.getPlayer();
+        if (player != null) {
+            player.removeListener(videoSizeListener);
+        }
+        activeHolder = null;
+    }
+
+    private void bindActiveHolder(@NonNull ReelPageHolder holder) {
+        if (activeHolder != null && activeHolder != holder) {
+            detachActiveHolder();
+        }
+        activeHolder = holder;
+        Player player = holder.playerView.getPlayer();
+        if (player != null) {
+            player.removeListener(videoSizeListener);
+            player.addListener(videoSizeListener);
+        }
+        fitActiveVideo();
+        // First bind can run before the page has been measured; refit once layout has a size.
+        holder.playerView.post(this::fitActiveVideo);
+    }
+
     /**
      * Applies fill-vs-fit to the active ViewHolder's bound {@link PlayerView}. The
-     * fragment-level {@code clipPlayer} is never attached to the shared player, so
+     * fragment-level {@code clipPlayer} is never attached to a pooled player, so
      * resizing must happen on the page that actually owns it.
      */
     void fitActiveVideo() {
@@ -115,38 +157,29 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
     public void onBindViewHolder(@NonNull ReelPageHolder holder, int position) {
         FeedRepository.Post post = getItem(position);
         String url = post.video() == null ? null : AppConfig.absoluteMediaUrl(post.video().url());
+        if (!post.id().equals(holder.boundPostId)) {
+            releaseHolderBinding(holder);
+            holder.boundPostId = post.id();
+            boundHolders.put(post.id(), holder);
+        }
         if (url != null) {
-            videoController.bind(
+            boolean active = post.id().equals(activePostId);
+            playerPool.bindPage(
                     holder,
                     post.id(),
                     url,
+                    active,
                     holder.itemView,
                     holder.playerView,
                     holder.playPause,
-                    sharedMuteButton,
                     holder.buffering,
                     holder.errorOverlay,
                     holder.retry);
-            if (post.id().equals(activePostId)) {
-                videoController.autoplayPreservingAudio(
-                        holder,
-                        post.id(),
-                        url,
-                        holder.playerView,
-                        holder.playPause,
-                        sharedMuteButton,
-                        holder.buffering,
-                        holder.errorOverlay);
-                activeHolder = holder;
-                fitActiveVideo();
-                Player player = holder.playerView.getPlayer();
-                if (player != null) {
-                    player.removeListener(videoSizeListener);
-                    player.addListener(videoSizeListener);
-                }
+            if (active) {
+                bindActiveHolder(holder);
             }
         } else if (activeHolder == holder) {
-            activeHolder = null;
+            detachActiveHolder();
         }
         ReactionPicker picker = ReactionPicker.bind(holder.itemView,
                 emoji -> FeedRules.hasReaction(post.reactions(), emoji),
@@ -161,27 +194,37 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
     }
 
     @Override
+    public void onViewAttachedToWindow(@NonNull ReelPageHolder holder) {
+        super.onViewAttachedToWindow(holder);
+        if (holder.boundPostId != null && holder.boundPostId.equals(activePostId)
+                && holder.playerView.getPlayer() != null) {
+            bindActiveHolder(holder);
+        }
+    }
+
+    @Override
     public void onViewDetachedFromWindow(@NonNull ReelPageHolder holder) {
-        detachActiveHolder(holder);
-        videoController.onRecycled(holder, holder.playerView);
+        if (holder == activeHolder) {
+            detachActiveHolder();
+        }
         super.onViewDetachedFromWindow(holder);
     }
 
     @Override
     public void onViewRecycled(@NonNull ReelPageHolder holder) {
-        detachActiveHolder(holder);
-        videoController.onRecycled(holder, holder.playerView);
+        releaseHolderBinding(holder);
         ReactionPicker.clear(holder.itemView);
         super.onViewRecycled(holder);
     }
 
-    private void detachActiveHolder(@NonNull ReelPageHolder holder) {
-        Player player = holder.playerView.getPlayer();
-        if (player != null) {
-            player.removeListener(videoSizeListener);
+    private void releaseHolderBinding(@NonNull ReelPageHolder holder) {
+        if (holder == activeHolder) {
+            detachActiveHolder();
         }
-        if (activeHolder == holder) {
-            activeHolder = null;
+        if (holder.boundPostId != null) {
+            boundHolders.remove(holder.boundPostId, holder);
+            playerPool.unregisterHolder(holder);
+            holder.boundPostId = null;
         }
     }
 
@@ -212,6 +255,7 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
         final ImageView heartBurst;
         final View errorOverlay;
         final MaterialButton retry;
+        @Nullable String boundPostId;
 
         ReelPageHolder(@NonNull View itemView) {
             super(itemView);

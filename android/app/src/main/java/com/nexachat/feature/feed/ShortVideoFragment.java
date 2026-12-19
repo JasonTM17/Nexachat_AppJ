@@ -4,6 +4,7 @@ import static com.nexachat.feature.feed.ShortVideoLinks.ARG_POST_ID;
 import static com.nexachat.feature.feed.ShortVideoLinks.ARG_RETURN_POST_ID;
 import static com.nexachat.feature.feed.ShortVideoLinks.ARG_SHARE_LINK;
 
+import android.animation.ValueAnimator;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.res.Configuration;
@@ -35,7 +36,10 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
@@ -53,8 +57,10 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import javax.inject.Inject;
 import okhttp3.OkHttpClient;
@@ -64,6 +70,8 @@ import okhttp3.OkHttpClient;
 @OptIn(markerClass = UnstableApi.class)
 public final class ShortVideoFragment extends Fragment {
     private static final int PAGE_SIZE = 12;
+    private static final int PAGE_LOAD_AHEAD = 3;
+    private static final String ARG_MUTED = "clipMuted";
     private static final int COMPACT_WIDTH_DP = 360;
     private static final int COMPACT_HEIGHT_DP = 440;
     private static final float LARGE_FONT_SCALE = 1.5f;
@@ -79,7 +87,7 @@ public final class ShortVideoFragment extends Fragment {
     private final Handler scrubberHandler = new Handler(Looper.getMainLooper());
     private ClipHistory history;
     private FragmentShortVideoBinding binding;
-    private FeedVideoController player;
+    @Nullable private ShortVideoPlayerPool pool;
     private ShortVideoPagerAdapter pagerAdapter;
     private final Set<String> reactionsInFlight = new HashSet<>();
     private final List<FeedRepository.Post> loadedPosts = new ArrayList<>();
@@ -90,24 +98,50 @@ public final class ShortVideoFragment extends Fragment {
     private String selected;
     private FeedRepository.Post waitingForMedia;
     private FeedRepository.Post visible;
+    @Nullable private FeedRepository.Post renderedChrome;
     private int index = -1;
+    private int lastScrubberProgress = -1;
     private boolean loading;
+    private boolean pagingPrevious;
+    private boolean pagingNext;
+    private int pagingHint = -1;
+    private boolean pagingHintVisible;
+    @Nullable private String avatarPrefetchUrl;
     private final Runnable scrubberTick = new Runnable() {
         @Override
         public void run() {
-            if (binding == null || player == null || !isResumed()) {
+            if (binding == null || pool == null || !isResumed()) {
                 return;
             }
             if (!scrubbing) {
-                long duration = player.getDurationMs();
-                long pos = player.getCurrentPositionMs();
+                long duration = pool.getDurationMs();
+                long pos = pool.getCurrentPositionMs();
                 if (duration > 0L) {
                     int max = binding.clipScrubber.getMax();
                     int progress = (int) Math.min(max, Math.round((pos * (double) max) / duration));
-                    binding.clipScrubber.setProgress(progress);
+                    if (progress != lastScrubberProgress) {
+                        lastScrubberProgress = progress;
+                        binding.clipScrubber.setProgress(progress);
+                    }
                 }
             }
             scrubberHandler.postDelayed(this, 250L);
+        }
+    };
+    private final Runnable avatarPrefetch = new Runnable() {
+        @Override
+        public void run() {
+            if (binding == null || avatarPrefetchUrl == null || getContext() == null) return;
+            String url = avatarPrefetchUrl;
+            avatarPrefetchUrl = null;
+            try {
+                Glide.with(requireContext().getApplicationContext())
+                        .load(url)
+                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                        .preload();
+            } catch (RuntimeException ignored) {
+                // Best-effort warm-up; the avatar still loads when its clip becomes active.
+            }
         }
     };
     private boolean validatingSelection;
@@ -123,37 +157,29 @@ public final class ShortVideoFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         super.onViewCreated(view, state);
         binding = FragmentShortVideoBinding.bind(view);
-        player = new FeedVideoController(requireContext(), client);
-        player.setMuted(true);
-        player.setLooping(true);
-        player.setMediaAccessListener(new FeedVideoController.MediaAccessListener() {
-            @Override public void onMediaReady(@NonNull String postId) {
-                if (waitingForMedia != null && postId.equals(waitingForMedia.id())) {
-                    revealClip(waitingForMedia);
-                    waitingForMedia = null;
-                } else {
-                    for (FeedRepository.Post candidate : loadedPosts) {
-                        if (candidate.id().equals(postId)) {
-                            revealClip(candidate);
-                            break;
-                        }
-                    }
-                }
-            }
-
-            @Override public void onMediaError(@NonNull String postId, boolean accessDenied) {
-                if (binding == null || validatingSelection || !postId.equalsIgnoreCase(selected)
-                        || (waitingForMedia == null && visible == null)) return;
-                if (accessDenied) {
-                    showUnavailableSelection();
-                } else {
-                    clearClipMetadata();
-                    showSelectionRetry();
-                }
-            }
-        });
+        resetViewCaches();
         ViewModelProvider models = new ViewModelProvider(this);
         history = models.get(ClipHistory.class);
+        if (state != null) {
+            history.muted = state.getBoolean(ARG_MUTED, history.muted);
+        }
+        pool = new ShortVideoPlayerPool(requireContext(), client, binding.clipMute,
+                new ShortVideoPlayerPool.Listener() {
+                    @Override public void onMediaReady(@NonNull String postId) {
+                        handleMediaReady(postId);
+                    }
+
+                    @Override public void onMediaError(@NonNull String postId, boolean accessDenied) {
+                        handleMediaError(postId, accessDenied);
+                    }
+
+                    @Override public void onMuteChanged(boolean muted) {
+                        history.muted = muted;
+                    }
+                });
+        pool.setLooping(true);
+        pool.setMuted(history.muted);
+        pool.setTapToPauseSurface(binding.clipStage);
         loadedPosts.clear();
         loadedPosts.addAll(history.posts);
         String initial = state == null ? selected : state.getString(ARG_POST_ID);
@@ -170,6 +196,7 @@ public final class ShortVideoFragment extends Fragment {
         }
         arrangeBody();
         setupReelsPager();
+        binding.clipStage.setPagerNavigation(this::stepClip);
         setupRightRailAndScrubber();
         if (!BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.shortVideoFragment, openedViaDeepLink)) {
             binding.clipToolbar.setNavigationIcon(null);
@@ -188,36 +215,66 @@ public final class ShortVideoFragment extends Fragment {
         clearClip(R.string.short_video_loading);
     }
 
+    private void resetViewCaches() {
+        visible = null;
+        renderedChrome = null;
+        waitingForMedia = null;
+        scrubbing = false;
+        lastScrubberProgress = -1;
+        pagingPrevious = false;
+        pagingNext = false;
+        pagingHint = -1;
+        pagingHintVisible = false;
+        avatarPrefetchUrl = null;
+    }
+
     private void setupReelsPager() {
-        pagerAdapter = new ShortVideoPagerAdapter(player, binding.clipMute, this::toggleReelReaction);
+        pagerAdapter = new ShortVideoPagerAdapter(pool, binding.clipMute, this::toggleReelReaction);
         pagerAdapter.setImmersiveMode(immersiveMode);
         binding.clipPager.setOrientation(ViewPager2.ORIENTATION_VERTICAL);
         binding.clipPager.setOffscreenPageLimit(1);
         binding.clipPager.setAdapter(pagerAdapter);
+        tunePagerRecyclerView();
         binding.clipPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
             @Override
             public void onPageSelected(int position) {
-                if (position < 0 || position >= loadedPosts.size()) {
+                if (binding == null || pool == null || position < 0 || position >= loadedPosts.size()) {
                     return;
                 }
                 index = position;
                 FeedRepository.Post post = loadedPosts.get(position);
                 selected = post.id();
-                pagerAdapter.setActivePostId(selected);
-                if (binding != null && binding.clipPager != null) {
-                    binding.clipPager.post(() -> {
-                        if (pagerAdapter != null) {
-                            pagerAdapter.notifyItemChanged(position);
-                        }
-                    });
+                waitingForMedia = null;
+                String url = post.video() == null ? null : AppConfig.absoluteMediaUrl(post.video().url());
+                if (url == null) {
+                    showUnavailableSelection();
+                    return;
                 }
-                revealClip(post);
-                prefetchAdjacentReels(position);
-                if (position >= loadedPosts.size() - 2 && history.canLoadMore && !loading) {
+                cancelAvatarPrefetch();
+                applyActiveSelection(post, position, url);
+                if (position >= loadedPosts.size() - PAGE_LOAD_AHEAD && history.canLoadMore && !loading) {
                     loadPage();
                 }
             }
+
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                if (state == ViewPager2.SCROLL_STATE_DRAGGING && pool != null) {
+                    // A drag means the next swipe target matters now: run any debounced preload.
+                    pool.flushPendingPreload();
+                }
+            }
         });
+    }
+
+    /** Keeps page views laid out without change animations so swipes/settle do no extra rebinds. */
+    private void tunePagerRecyclerView() {
+        View child = binding.clipPager.getChildAt(0);
+        if (child instanceof RecyclerView recycler) {
+            recycler.setHasFixedSize(true);
+            recycler.setItemAnimator(null);
+            recycler.setItemViewCacheSize(ShortsPlayerPoolPolicy.MAX_PLAYERS);
+        }
     }
 
     private void setupRightRailAndScrubber() {
@@ -262,16 +319,19 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipScrubber.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (fromUser && player != null) {
-                    long duration = player.getDurationMs();
+                if (fromUser && pool != null) {
+                    long duration = pool.getDurationMs();
                     if (duration > 0L) {
-                        player.seekToPositionMs((duration * progress) / seekBar.getMax());
+                        pool.seekToPositionMs((duration * progress) / seekBar.getMax());
                     }
                 }
             }
 
             @Override public void onStartTrackingTouch(SeekBar seekBar) { scrubbing = true; }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { scrubbing = false; }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                scrubbing = false;
+                lastScrubberProgress = -1;
+            }
         });
     }
 
@@ -281,18 +341,33 @@ public final class ShortVideoFragment extends Fragment {
         nav().navigate(R.id.postDetailFragment, args);
     }
 
-    private void prefetchAdjacentReels(int position) {
-        if (getContext() == null) return;
-        for (int delta : new int[] {1, -1}) {
-            int neighbor = position + delta;
-            if (neighbor >= 0 && neighbor < loadedPosts.size()) {
-                FeedRepository.Video v = loadedPosts.get(neighbor).video();
-                if (v != null) {
-                    FeedMediaCache.prefetchPrefixAsync(
-                            requireContext(), client, AppConfig.absoluteMediaUrl(v.url()));
-                }
+    /**
+     * Warms the clip two pages ahead (its prefix in the shared media cache) and the next author's
+     * avatar after a short quiet period. The adjacent players themselves are primed by the pool.
+     */
+    private void scheduleUpcomingPrefetch(int position) {
+        if (getContext() == null || pool == null) return;
+        cancelAvatarPrefetch();
+        for (int lookahead : ShortsPlayerPoolPolicy.prefetchWindow(position, loadedPosts.size())) {
+            FeedRepository.Post upcoming = loadedPosts.get(lookahead);
+            FeedRepository.Video video = upcoming.video();
+            String url = video == null ? null : AppConfig.absoluteMediaUrl(video.url());
+            if (url != null) {
+                FeedMediaCache.prefetchPrefixAsync(requireContext(), client, url);
             }
         }
+        int next = position + 1;
+        if (next >= loadedPosts.size()) return;
+        FeedRepository.Author author = loadedPosts.get(next).author();
+        String avatar = author == null ? null : AppConfig.absoluteMediaUrl(author.avatarUrl());
+        if (avatar == null || avatar.isBlank()) return;
+        avatarPrefetchUrl = avatar;
+        scrubberHandler.postDelayed(avatarPrefetch, ShortsPlayerPoolPolicy.AVATAR_PREFETCH_DELAY_MS);
+    }
+
+    private void cancelAvatarPrefetch() {
+        scrubberHandler.removeCallbacks(avatarPrefetch);
+        avatarPrefetchUrl = null;
     }
 
     private void toggleReelReaction(@NonNull FeedRepository.Post post, @NonNull String emoji) {
@@ -552,16 +627,49 @@ public final class ShortVideoFragment extends Fragment {
         return visible != null ? visible.id() : selected;
     }
 
+    private void handleMediaReady(@NonNull String postId) {
+        if (binding == null || pool == null) return;
+        FeedRepository.Post post = waitingForMedia != null && postId.equals(waitingForMedia.id())
+                ? waitingForMedia : findLoadedPost(postId);
+        if (post == null || !post.id().equals(selected)) return;
+        if (waitingForMedia != null && postId.equals(waitingForMedia.id())) {
+            waitingForMedia = null;
+        }
+        revealClip(post);
+    }
+
+    private void handleMediaError(@NonNull String postId, boolean accessDenied) {
+        if (binding == null || validatingSelection || pool == null
+                || !postId.equalsIgnoreCase(selected)
+                || (waitingForMedia == null && visible == null)) return;
+        if (accessDenied) {
+            showUnavailableSelection();
+        } else {
+            clearClipMetadata();
+            showSelectionRetry();
+        }
+    }
+
+    @Nullable
+    private FeedRepository.Post findLoadedPost(@NonNull String postId) {
+        for (FeedRepository.Post candidate : loadedPosts) {
+            if (candidate.id().equals(postId)) return candidate;
+        }
+        return null;
+    }
+
     @Override public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
-        if (hidden && player != null) {
-            player.pause();
+        if (hidden && pool != null) {
+            pool.pauseBackground();
             scrubberHandler.removeCallbacks(scrubberTick);
+            cancelAvatarPrefetch();
         }
     }
 
     @Override public void onPause() {
         scrubberHandler.removeCallbacks(scrubberTick);
+        cancelAvatarPrefetch();
         cancelSelectionValidation();
         requests.clear();
         loading = false;
@@ -577,18 +685,22 @@ public final class ShortVideoFragment extends Fragment {
 
     @Override public void onDestroyView() {
         scrubberHandler.removeCallbacks(scrubberTick);
+        scrubberHandler.removeCallbacks(avatarPrefetch);
+        avatarPrefetchUrl = null;
         cancelSelectionValidation();
         requests.clear();
         if (binding != null && binding.clipPager != null) {
             binding.clipPager.setAdapter(null);
         }
         pagerAdapter = null;
-        loadedPosts.clear();
-        if (player != null) {
-            player.setMediaAccessListener(null);
-            player.release();
-            player = null;
+        if (pool != null) {
+            pool.release();
+            pool = null;
         }
+        loadedPosts.clear();
+        visible = null;
+        renderedChrome = null;
+        waitingForMedia = null;
         immersiveMode = false;
         binding = null;
         super.onDestroyView();
@@ -596,6 +708,9 @@ public final class ShortVideoFragment extends Fragment {
 
     @Override public void onSaveInstanceState(@NonNull Bundle state) {
         state.putString(ARG_POST_ID, selected);
+        if (history != null) {
+            state.putBoolean(ARG_MUTED, history.muted);
+        }
         super.onSaveInstanceState(state);
     }
 
@@ -629,16 +744,15 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private boolean hasNeighbor(int direction) {
-        return direction < 0 ? index > 0 : index + 1 < history.ids.size() || history.canLoadMore;
+        return direction < 0 ? index > 0 : index + 1 < loadedPosts.size() || history.canLoadMore;
     }
 
-    private void move(int direction) {
-        if (!isResumed() || !canMove(direction)) return;
-        int target = index + direction;
-        if (target >= 0 && target < history.ids.size()) {
-            index = target;
-            selected = history.ids.get(index);
-            validateSelected();
+    /** Accessibility/keyboard step: moves the pager exactly one clip (instant under reduced motion). */
+    private void stepClip(int direction) {
+        if (binding == null || pool == null || !isResumed() || !canMove(direction)) return;
+        int target = ShortsPlayerPoolPolicy.stepTarget(index, direction, loadedPosts.size());
+        if (target >= 0 && target < loadedPosts.size()) {
+            binding.clipPager.setCurrentItem(target, ValueAnimator.areAnimatorsEnabled());
         } else if (direction > 0 && history.canLoadMore) {
             loadPage();
         }
@@ -669,10 +783,12 @@ public final class ShortVideoFragment extends Fragment {
                     if (!loadedPosts.isEmpty() && pagerAdapter != null) {
                         pagerAdapter.submitList(new ArrayList<>(loadedPosts));
                     }
+                    boolean selectedNew = false;
                     if (firstNew < loadedPosts.size() && index < 0) {
                         index = firstNew;
                         selected = loadedPosts.get(index).id();
                         showClip(loadedPosts.get(index));
+                        selectedNew = true;
                     } else if (!history.canLoadMore && selected != null) {
                         if (visible != null) confirmLastClip();
                         else if (binding.clipStage.getVisibility() != View.VISIBLE) validateSelected();
@@ -682,6 +798,8 @@ public final class ShortVideoFragment extends Fragment {
                     } else {
                         showPagingStatus(0);
                     }
+                    // New pages may extend the preload window one clip further; refresh it.
+                    if (!selectedNew && index >= 0) refreshPlaybackWindow();
                 }, error -> requestFailed(error, this::loadPage, true)));
     }
 
@@ -773,7 +891,7 @@ public final class ShortVideoFragment extends Fragment {
         clearClipMetadata();
         binding.clipTransitionCover.setVisibility(View.VISIBLE);
         binding.clipPlayer.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
-        player.prepareForNextShort();
+        if (pool != null) pool.prepareForNextShort();
         binding.clipStage.setOnClickListener(null);
         binding.clipStage.setClickable(false);
         binding.clipStage.setContentDescription(getString(R.string.short_video_loading));
@@ -813,6 +931,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void showClip(FeedRepository.Post post) {
+        if (binding == null) return;
         String absolute = AppConfig.absoluteMediaUrl(post.video().url());
         if (absolute == null) {
             showUnavailableSelection();
@@ -828,30 +947,82 @@ public final class ShortVideoFragment extends Fragment {
         rememberLoadedPosts();
         if (binding.clipStage.getVisibility() != View.VISIBLE) setEmptyStageMode(false);
         waitingForMedia = post;
+        index = existingIdx;
+        selected = post.id();
         if (pagerAdapter != null) {
             final int targetIdx = existingIdx;
-            pagerAdapter.setActivePostId(post.id());
             pagerAdapter.submitList(new ArrayList<>(loadedPosts), () -> {
                 if (binding == null || pagerAdapter == null) return;
-                binding.clipPager.setCurrentItem(targetIdx, false);
-                pagerAdapter.notifyItemChanged(targetIdx);
+                if (binding.clipPager.getCurrentItem() != targetIdx) {
+                    binding.clipPager.setCurrentItem(targetIdx, false);
+                }
             });
         }
-        revealClip(post);
-        prefetchAdjacentReels(existingIdx);
+        applyActiveSelection(post, existingIdx, absolute);
         scrubberHandler.removeCallbacks(scrubberTick);
         scrubberHandler.post(scrubberTick);
         renderPaging();
     }
 
+    /**
+     * Activates a clip without rebinding or re-inflating pager pages: the adapter only learns the
+     * active id (for resize/listener wiring) and the pool attaches/reuses the pooled player.
+     */
+    private void applyActiveSelection(
+            @NonNull FeedRepository.Post post, int position, @NonNull String absoluteUrl) {
+        if (binding == null || pool == null) return;
+        List<String> orderedIds = new ArrayList<>(loadedPosts.size());
+        Map<String, String> urls = new HashMap<>();
+        collectWindow(orderedIds, urls);
+        List<String> keepIds = ShortsPlayerPoolPolicy.retentionIds(position, orderedIds);
+        // Pool first (attaches the active player to its page slot), then adapter listener/resize.
+        pool.onActiveChanged(post.id(), absoluteUrl, keepIds, urls);
+        if (pagerAdapter != null) pagerAdapter.setActivePostId(post.id());
+        revealClip(post);
+        scheduleUpcomingPrefetch(position);
+    }
+
+    /** Re-evaluates the preload window after new pages extend the list (no chrome work). */
+    private void refreshPlaybackWindow() {
+        if (binding == null || pool == null || index < 0 || index >= loadedPosts.size()) return;
+        FeedRepository.Post post = loadedPosts.get(index);
+        if (!post.id().equals(selected) || post.video() == null) return;
+        String url = AppConfig.absoluteMediaUrl(post.video().url());
+        if (url == null) return;
+        List<String> orderedIds = new ArrayList<>(loadedPosts.size());
+        Map<String, String> urls = new HashMap<>();
+        collectWindow(orderedIds, urls);
+        List<String> keepIds = ShortsPlayerPoolPolicy.retentionIds(index, orderedIds);
+        pool.onActiveChanged(post.id(), url, keepIds, urls);
+    }
+
+    private void collectWindow(List<String> orderedIds, Map<String, String> urls) {
+        for (FeedRepository.Post item : loadedPosts) {
+            String media = item.video() == null ? null : AppConfig.absoluteMediaUrl(item.video().url());
+            orderedIds.add(media == null ? null : item.id());
+            if (media != null) urls.put(item.id(), media);
+        }
+    }
+
     private void revealClip(FeedRepository.Post post) {
+        if (binding == null || post == null) return;
         fitImmersiveVideo();
         visible = post;
+        boolean chromeCurrent = post.equals(renderedChrome)
+                && binding.clipTransitionCover.getVisibility() != View.VISIBLE
+                && binding.clipActions.getVisibility() == View.VISIBLE
+                && binding.clipStatusContainer.getVisibility() != View.VISIBLE
+                && binding.clipPlaybackError.getVisibility() != View.VISIBLE;
+        if (chromeCurrent) {
+            return;
+        }
+        renderedChrome = post;
         String author = post.author().displayName();
         binding.clipAuthor.setText(author);
         binding.clipAuthor.setVisibility(author == null || author.isBlank() ? View.GONE : View.VISIBLE);
         binding.clipCaption.bind(post.id(), post.body(), binding.clipDetails);
         binding.clipStatusContainer.setVisibility(View.GONE);
+        binding.clipPlaybackError.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.VISIBLE);
         binding.clipRightRail.setVisibility(View.VISIBLE);
         binding.clipScrubber.setVisibility(View.VISIBLE);
@@ -880,7 +1051,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void fitImmersiveVideo() {
-        // The shared player is attached to the active pager page's PlayerView, not to
+        // The pooled player is attached to the active pager page's PlayerView, not to
         // binding.clipPlayer, so the resize must be delegated to the adapter.
         if (pagerAdapter != null) {
             pagerAdapter.fitActiveVideo();
@@ -888,8 +1059,11 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void clearClip(int message) {
+        if (binding == null) return;
         clearClipMetadata();
-        player.release();
+        cancelAvatarPrefetch();
+        lastScrubberProgress = -1;
+        if (pool != null) pool.reset();
         setEmptyStageMode(true);
         binding.clipStage.setOnClickListener(null);
         binding.clipStage.setClickable(false);
@@ -910,6 +1084,7 @@ public final class ShortVideoFragment extends Fragment {
     private void clearClipMetadata() {
         waitingForMedia = null;
         visible = null;
+        renderedChrome = null;
         binding.clipDetails.scrollTo(0, 0);
         binding.clipAuthor.setText(null);
         binding.clipAuthor.setVisibility(View.GONE);
@@ -940,12 +1115,24 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void renderPaging() {
+        if (binding == null) return;
         boolean previous = canMove(-1);
         boolean next = canMove(1);
-        binding.clipStage.setDirections(previous, next);
+        if (previous != pagingPrevious || next != pagingNext) {
+            pagingPrevious = previous;
+            pagingNext = next;
+            binding.clipStage.setDirections(previous, next);
+        }
         int hint = swipeHint(binding.clipStage.getVisibility() == View.VISIBLE, previous, next);
-        if (hint != 0) binding.clipSwipeHint.setText(hint);
-        binding.clipSwipeHint.setVisibility(hint != 0 && (!immersiveMode || visible == null) ? View.VISIBLE : View.GONE);
+        if (hint != pagingHint) {
+            pagingHint = hint;
+            if (hint != 0) binding.clipSwipeHint.setText(hint);
+        }
+        boolean showHint = hint != 0 && (!immersiveMode || visible == null);
+        if (showHint != pagingHintVisible) {
+            pagingHintVisible = showHint;
+            binding.clipSwipeHint.setVisibility(showHint ? View.VISIBLE : View.GONE);
+        }
     }
 
     @StringRes
@@ -1102,6 +1289,7 @@ public final class ShortVideoFragment extends Fragment {
         final List<FeedRepository.Post> posts = new ArrayList<>();
         String nextCursor;
         boolean canLoadMore = true;
+        boolean muted = true;
         private boolean loadedPage;
 
         void recordPage(@Nullable String cursor, @Nullable String returnedCursor) {
