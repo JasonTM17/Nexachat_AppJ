@@ -1,9 +1,13 @@
 package com.nexachat.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -159,6 +164,34 @@ class RenderProfileConfigurationTest {
                 .isSubsetOf(seen.keySet());
         SCHEDULE_ALLOWLIST.forEach((id, reason) ->
                 assertThat(reason).as("allowlist reason for %s", id).isNotBlank());
+    }
+
+    @Test
+    void renderUsesSharedAzureBlobStorage() throws IOException {
+        record Service(String name, List<Map<String, String>> envVars) {}
+
+        PropertySource<?> blueprint = new YamlPropertySourceLoader()
+                .load("blueprint", new FileSystemResource(locateRepositoryRoot().resolve("render.yaml")))
+                .get(0);
+        List<Service> services = new Binder(ConfigurationPropertySources.from(blueprint))
+                .bind("services", Bindable.listOf(Service.class)).get();
+        List<Map<String, String>> env = services.stream()
+                .filter(service -> "nexachat-api".equals(service.name()))
+                .findFirst().orElseThrow().envVars();
+        Map<String, Map<String, String>> storage = env.stream()
+                .filter(entry -> entry.get("key").startsWith("NEXACHAT_STORAGE_"))
+                .collect(Collectors.toMap(entry -> entry.get("key"), entry -> entry));
+
+        assertThat(storage.get("NEXACHAT_STORAGE_PROVIDER").get("value")).isEqualTo("azure");
+        assertThat(storage.keySet()).containsExactlyInAnyOrder("NEXACHAT_STORAGE_PROVIDER",
+                "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME", "NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY",
+                "NEXACHAT_STORAGE_AZURE_CONTAINER");
+        storage.forEach((name, entry) -> {
+            if (name.startsWith("NEXACHAT_STORAGE_AZURE_")) {
+                assertThat(entry.keySet()).as(name).containsExactlyInAnyOrder("key", "sync");
+                assertThat(entry.get("sync")).as(name).isEqualTo("false");
+            }
+        });
     }
 
     @Test

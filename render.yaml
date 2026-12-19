@@ -1,8 +1,7 @@
 # Render Blueprint for the NexaChat API (owner decision 2026-11-11).
 #
-# One Free web service built from server/Dockerfile, with Neon Postgres and
-# Supabase Storage (S3 protocol, region ap-southeast-1; Cloudflare R2
-# alternative) behind it. Render Free is 0.1 CPU / 512 MB, has an
+# The API uses the same PostgreSQL database and private Azure Blob container
+# as the primary server. Render Free is 0.1 CPU / 512 MB, has an
 # ephemeral filesystem and sleeps after 15 minutes without traffic. The
 # `render` Spring profile (server/src/main/resources/application-render.yml)
 # tunes Tomcat and Hikari for that box; JAVA_OPTS below tunes the JVM.
@@ -57,10 +56,9 @@ services:
           -XX:SharedArchiveFile=/app/application.jsa
           -Djava.security.egd=file:/dev/./urandom
 
-      # ---- Database (Neon Postgres) ----------------------------------------
-      # Use the DIRECT Neon connection string, not the "-pooler" one: Flyway
-      # and ScheduledAdvisoryLock use session-level advisory locks, which
-      # PgBouncer transaction mode does not support. See docs/operations/deploy-render.md.
+      # ---- Database (shared PostgreSQL) ------------------------------------
+      # Use a direct connection. Flyway and ScheduledAdvisoryLock use
+      # session-level advisory locks. See docs/operations/deploy-render.md.
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_USER
@@ -111,9 +109,7 @@ services:
         sync: false
 
       # ---- Storage ---------------------------------------------------------
-      # Kept for the diskSpace health probe (application.yml:80-81). With the s3
-      # provider S1 no longer requires it at startup, but a writable path must
-      # still exist for /actuator/health/readiness.
+      # The readiness diskSpace probe still needs a writable local directory.
       - key: STORAGE_ROOT
         value: /app/data/uploads
       # Multipart scratch is created and probe-written at boot, so an
@@ -122,22 +118,15 @@ services:
       # user (server/Dockerfile:55,57).
       - key: NEXACHAT_MULTIPART_TEMP_DIR
         value: /app/data/multipart
-      # Supabase Storage (S3 protocol, region ap-southeast-1, private bucket,
-      # path-style) is the deployed store; Cloudflare R2 (region auto) is a
-      # supported alternative. Names match application.yml storage.s3 block
-      # (server/src/main/resources/application.yml:200-205); S3StorageConfiguration
-      # always uses path-style addressing.
+      # Use the primary API's private container. The account name determines
+      # the standard Blob endpoint. Supply all three settings outside Git.
       - key: NEXACHAT_STORAGE_PROVIDER
-        value: s3
-      - key: NEXACHAT_STORAGE_S3_ENDPOINT
+        value: azure
+      - key: NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME
         sync: false
-      - key: NEXACHAT_STORAGE_S3_REGION
-        value: ap-southeast-1
-      - key: NEXACHAT_STORAGE_S3_BUCKET
-        value: nexachat-uploads
-      - key: NEXACHAT_STORAGE_S3_ACCESS_KEY_ID
+      - key: NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY
         sync: false
-      - key: NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY
+      - key: NEXACHAT_STORAGE_AZURE_CONTAINER
         sync: false
 
       # ---- Email (account deletion / recovery OTP) -------------------------
