@@ -6685,3 +6685,529 @@ test('friends avatar and name buttons open the public profile across every tab a
   row2.querySelector('.friend-name').click();
   assert.equal(env2.chat.getActiveView(), 'chat');
 });
+
+// ---------- Web worker W4: Zalo-style emoji text shortcuts ----------
+
+function typeIntoComposer(input, value, caret = value.length) {
+  input.value = value;
+  input.selectionStart = caret;
+  input.selectionEnd = caret;
+  input.dispatchEvent({ type: 'input' });
+}
+
+function pressComposerShortcutKey(input, key, extra = {}) {
+  let prevented = false;
+  input.dispatchEvent({
+    type: 'keydown',
+    key,
+    shiftKey: false,
+    isComposing: false,
+    preventDefault() { prevented = true; },
+    ...extra,
+  });
+  return prevented;
+}
+
+function shortcutChipElements(doc) {
+  return {
+    bar: doc.querySelector('.chat-emoji-suggestion'),
+    chip: doc.querySelector('.chat-emoji-suggestion-chip'),
+  };
+}
+
+function hasLoneSurrogateCodeUnit(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) { i += 1; continue; }
+      return true;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
+
+test('typing :) or :> shows the Zalo-style shortcut chip and clicking it inserts the emoji at the caret', async (t) => {
+  const { doc, get, chat } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar, chip } = shortcutChipElements(doc);
+  assert.ok(bar && chip, 'suggestion bar is created with the composer');
+  assert.equal(bar.getAttribute('role'), 'status');
+  assert.equal(bar.getAttribute('aria-live'), 'polite');
+  assert.equal(bar.getAttribute('aria-atomic'), 'true');
+  assert.equal(bar.hidden, true);
+  assert.equal(chip.tagName, 'BUTTON');
+  assert.equal(chip.type, 'button');
+  assert.equal(chip.getAttribute('aria-keyshortcuts'), 'Tab');
+
+  typeIntoComposer(input, 'Xin chào :)');
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😊 for :)');
+  assert.equal(chip.title, 'Insert 😊 for :)');
+  assert.ok(chip.textContent.includes(':)'));
+  assert.ok(chip.textContent.includes('😊'));
+  let mousedownPrevented = false;
+  let pointerdownPrevented = false;
+  chip.dispatchEvent({ type: 'mousedown', preventDefault() { mousedownPrevented = true; } });
+  chip.dispatchEvent({ type: 'pointerdown', preventDefault() { pointerdownPrevented = true; } });
+  assert.equal(mousedownPrevented, true, 'pressing the chip keeps focus in the textarea');
+  assert.equal(pointerdownPrevented, true, 'touch/pointer presses on the chip keep focus in the textarea');
+
+  chip.click();
+  assert.equal(input.value, 'Xin chào 😊');
+  assert.equal(input.selectionStart, 11);
+  assert.equal(input.selectionEnd, 11);
+  assert.equal(bar.hidden, true);
+  assert.equal(doc.activeElement, input);
+
+  // :> from the owner screenshot is the grinning emoji.
+  typeIntoComposer(input, ':>');
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😆 for :>');
+  // Longest match wins live as the token grows.
+  typeIntoComposer(input, ':))');
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😂 for :))');
+  // Letter shortcuts are case-insensitive and keep the typed token in the label.
+  typeIntoComposer(input, 'Ok :d');
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😄 for :d');
+  // Moving the caret off the token hides the chip.
+  input.selectionStart = 1;
+  input.selectionEnd = 1;
+  input.dispatchEvent({ type: 'keyup', key: 'ArrowLeft' });
+  assert.equal(bar.hidden, true);
+  // Clicking back at the end of the token reopens it.
+  input.selectionStart = 5;
+  input.selectionEnd = 5;
+  input.dispatchEvent({ type: 'click' });
+  assert.equal(bar.hidden, false);
+});
+
+test('Tab accepts the shortcut suggestion, Escape dismisses it, and Shift+Tab or selections never convert', async (t) => {
+  const { doc, get, chat } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar, chip } = shortcutChipElements(doc);
+  let inputEvents = 0;
+  input.addEventListener('input', () => { inputEvents += 1; });
+
+  typeIntoComposer(input, 'Ok :D');
+  assert.equal(inputEvents, 1);
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😄 for :D');
+  assert.equal(pressComposerShortcutKey(input, 'Tab'), true);
+  assert.equal(input.value, 'Ok 😄');
+  assert.equal(input.selectionStart, 5);
+  assert.equal(input.selectionEnd, 5);
+  assert.equal(bar.hidden, true);
+  assert.equal(inputEvents, 2, 'accepting the chip dispatches one input event for autosize/draft/safety');
+
+  // Without a visible suggestion Tab keeps its normal focus-navigation behavior.
+  assert.equal(pressComposerShortcutKey(input, 'Tab'), false);
+
+  typeIntoComposer(input, 'Hi :)');
+  assert.equal(bar.hidden, false);
+  assert.equal(pressComposerShortcutKey(input, 'Tab', { shiftKey: true }), false);
+  assert.equal(input.value, 'Hi :)');
+  assert.equal(bar.hidden, false);
+
+  // A non-collapsed selection never suggests and never converts.
+  input.selectionStart = 0;
+  input.selectionEnd = 5;
+  input.dispatchEvent({ type: 'select' });
+  assert.equal(bar.hidden, true);
+  assert.equal(pressComposerShortcutKey(input, 'Tab', { shiftKey: true }), false);
+  assert.equal(input.value, 'Hi :)');
+  input.selectionStart = 5;
+  input.selectionEnd = 5;
+  input.dispatchEvent({ type: 'click' });
+  assert.equal(bar.hidden, false);
+
+  // Escape dismisses the token; a following space keeps it literal.
+  assert.equal(pressComposerShortcutKey(input, 'Escape'), true);
+  assert.equal(bar.hidden, true);
+  typeIntoComposer(input, 'Hi :) ');
+  assert.equal(input.value, 'Hi :) ', 'dismissed shortcut is not auto-converted');
+  assert.equal(bar.hidden, true);
+  // Typing a different token surfaces the chip again.
+  typeIntoComposer(input, 'Hi :) :P');
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😛 for :P');
+});
+
+test('typing a space after a shortcut auto-converts it Zalo-style, keeps caret and persists the converted draft', async (t) => {
+  const storage = createMemoryStorage();
+  const { doc, get, chat, calls } = await openMessengerFixture(undefined, { envOverrides: { storage } });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar } = shortcutChipElements(doc);
+  const typeCharByChar = (target) => {
+    for (let i = 1; i <= target.length; i += 1) typeIntoComposer(input, target.slice(0, i));
+  };
+  typeCharByChar('Hi :)');
+  assert.equal(bar.hidden, false);
+  assert.equal(input.value, 'Hi :)');
+  typeCharByChar('Hi :) ');
+  assert.equal(input.value, 'Hi 😊 ');
+  assert.equal(input.selectionStart, 6);
+  assert.equal(input.selectionEnd, 6);
+  assert.equal(bar.hidden, true);
+  assert.match(storage.getItem('nexachat.chat.drafts.v1.u-me') || '', /"alice":"Hi 😊 "/);
+
+  typeIntoComposer(input, 'Hi 😊 ok');
+  assert.equal(input.value, 'Hi 😊 ok');
+
+  // Longest match: :)) converts to one laughing emoji and keeps the space + caret after it.
+  typeCharByChar('cười :)) ');
+  assert.equal(input.value, 'cười 😂 ');
+  assert.equal(input.selectionStart, 8);
+  assert.equal(input.selectionEnd, 8);
+
+  // Newlines work as a delimiter too.
+  typeIntoComposer(input, 'Ok :D\n');
+  assert.equal(input.value, 'Ok 😄\n');
+  assert.equal(input.selectionStart, 6);
+
+  // No conversion inside URLs, clock times or words, even with a trailing space.
+  for (const untouched of ['https://a.com ', 'http://x ', '10:30 ', '10 :30 ', 'x:>y ', 'a:) ', '😊:) ']) {
+    typeIntoComposer(input, untouched);
+    assert.equal(input.value, untouched, `${untouched} must stay literal`);
+    assert.equal(bar.hidden, true);
+  }
+  // Dismissing with Escape suppresses the automatic space conversion for that token.
+  typeIntoComposer(input, 'Ok :)');
+  pressComposerShortcutKey(input, 'Escape');
+  typeIntoComposer(input, 'Ok :) ');
+  assert.equal(input.value, 'Ok :) ');
+
+  // Sending the auto-converted draft uses the emoji and clears the stored draft.
+  typeIntoComposer(input, 'Ok :D ');
+  assert.equal(input.value, 'Ok 😄 ');
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.at(-1).body.content, 'Ok 😄');
+  assert.equal(input.value, '');
+  assert.equal(bar.hidden, true);
+  assert.equal(storage.getItem('nexachat.chat.drafts.v1.u-me'), null);
+});
+
+test('Enter and Send expand remaining shortcuts before submit, update safety hints, and keep URLs, times and wire tokens intact', async (t) => {
+  const { doc, get, chat, calls } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar } = shortcutChipElements(doc);
+  const hint = get('chat-safety-hint');
+
+  typeIntoComposer(input, 'Xem https://a.com lúc 10:30 :D :)) <3');
+  assert.equal(bar.hidden, false, 'chip is visible for the trailing <3');
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.length, 1);
+  assert.equal(calls.sentMessages[0].body.content, 'Xem https://a.com lúc 10:30 😄 😂 ❤️');
+  assert.equal(input.value, '');
+  assert.equal(bar.hidden, true);
+
+  // Send button/form submit expands too and never double-expands emojis.
+  typeIntoComposer(input, 'Chào :> x:>y a:) :))');
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  assert.equal(calls.sentMessages.length, 2);
+  assert.equal(calls.sentMessages[1].body.content, 'Chào 😆 x:>y a:) 😂');
+  assert.equal(input.value, '');
+
+  // Safety hints are evaluated on the expanded text before the message leaves.
+  typeIntoComposer(input, 'Chuyển khoản :D gấp để nhận thưởng');
+  assert.equal(hint.hidden, false);
+  assert.match(hint.textContent, /payment/);
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.length, 3);
+  assert.equal(calls.sentMessages[2].body.content, 'Chuyển khoản 😄 gấp để nhận thưởng');
+  assert.equal(input.value, '');
+
+  // Structured wire tokens are sent verbatim and untouched.
+  typeIntoComposer(input, 'nexachat:sticker:v1 gc-capybara/love');
+  assert.equal(bar.hidden, true);
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.length, 4);
+  assert.equal(calls.sentMessages[3].body.content, 'nexachat:sticker:v1 gc-capybara/love');
+
+  typeIntoComposer(input, 'Gửi nexachat:sticker:v1 nhé :D');
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.length, 5);
+  assert.equal(calls.sentMessages[4].body.content, 'Gửi nexachat:sticker:v1 nhé 😄');
+});
+
+test('editing an existing message expands shortcuts at save without sending a new message', async (t) => {
+  const { doc, get, chat, calls, aliceMessage } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  aliceMessage.content = 'Bản gốc :D';
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar, chip } = shortcutChipElements(doc);
+  const editAction = get('chat-messages-list').querySelectorAll('.chat-msg-action')
+    .find((item) => item.textContent === 'Edit');
+  assert.ok(editAction);
+  editAction.click();
+  assert.equal(input.value, 'Bản gốc :D');
+  assert.equal(bar.hidden, true, 'opening edit mode does not surface a stale chip');
+  assert.equal(get('chat-context-bar').hidden, false);
+
+  typeIntoComposer(input, 'Bản sửa :)) đây');
+  assert.equal(bar.hidden, true, 'chip stays hidden when the caret is not on a shortcut');
+  typeIntoComposer(input, 'Bản sửa :))');
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😂 for :))');
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.length, 0, 'edit saves through editMessage only');
+  assert.equal(calls.editedMessages.length, 1);
+  assert.deepEqual(calls.editedMessages[0], { convId: 'alice', msgId: 'm-alice', content: 'Bản sửa 😂' });
+  assert.equal(get('chat-context-bar').hidden, true, 'edit mode closes after saving');
+  assert.equal(input.value, '');
+});
+
+test('IME composition suppresses shortcut suggestions and auto-conversion until composition ends', async (t) => {
+  const { doc, get, chat, calls } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar, chip } = shortcutChipElements(doc);
+
+  input.dispatchEvent({ type: 'compositionstart' });
+  typeIntoComposer(input, 'gõ :)');
+  assert.equal(bar.hidden, true, 'no suggestion while composing');
+  typeIntoComposer(input, 'gõ :) ');
+  assert.equal(input.value, 'gõ :) ', 'no auto-conversion while composing');
+  assert.equal(pressComposerShortcutKey(input, 'Tab'), false, 'Tab stays with the IME while composing');
+  let enterPrevented = false;
+  input.dispatchEvent({
+    type: 'keydown', key: 'Enter', shiftKey: false, isComposing: true,
+    preventDefault() { enterPrevented = true; },
+  });
+  await flush();
+  assert.equal(enterPrevented, false);
+  assert.equal(calls.sentMessages.length, 0);
+  assert.equal(input.value, 'gõ :) ');
+  input.dispatchEvent({ type: 'compositionend' });
+  assert.equal(bar.hidden, true, 'a token followed by a space is not suggested after composition');
+
+  // Input events flagged isComposing are ignored without compositionstart too.
+  input.value = 'chào :D';
+  input.selectionStart = 7;
+  input.selectionEnd = 7;
+  input.dispatchEvent({ type: 'input', isComposing: true });
+  assert.equal(bar.hidden, true);
+  assert.equal(input.value, 'chào :D');
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😄 for :D');
+
+  // Flagged composing input does not auto-convert; the next completed input does.
+  input.value = 'chào :) ';
+  input.selectionStart = 8;
+  input.selectionEnd = 8;
+  input.dispatchEvent({ type: 'input', isComposing: true });
+  assert.equal(input.value, 'chào :) ');
+  assert.equal(bar.hidden, true);
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(input.value, 'chào 😊 ');
+  assert.equal(input.selectionStart, 8);
+  assert.equal(input.selectionEnd, 8);
+  assert.equal(bar.hidden, true);
+});
+
+test('shortcut conversion respects maxlength 10000 and never splits surrogate pairs', async (t) => {
+  const { doc, get, chat, calls } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar } = shortcutChipElements(doc);
+
+  // A full-length draft ending with a shortcut converts in place without growing past 10000.
+  const full = `${'a'.repeat(9997)} :)`;
+  assert.equal(full.length, 10000);
+  typeIntoComposer(input, full, 10000);
+  assert.equal(bar.hidden, false);
+  assert.equal(pressComposerShortcutKey(input, 'Tab'), true);
+  assert.equal(input.value.length, 10000);
+  assert.equal(input.value, `${'a'.repeat(9997)} 😊`);
+  assert.equal(input.selectionStart, 10000);
+  assert.equal(input.selectionEnd, 10000);
+  assert.equal(hasLoneSurrogateCodeUnit(input.value), false);
+
+  // If the emoji would push the value past maxlength, leave the text untouched.
+  input.maxLength = 4;
+  typeIntoComposer(input, '😊 :)');
+  assert.equal(bar.hidden, false);
+  assert.equal(pressComposerShortcutKey(input, 'Tab'), true);
+  assert.equal(input.value, '😊 :)', 'rejected conversion keeps the original text intact');
+  assert.equal(hasLoneSurrogateCodeUnit(input.value), false);
+  typeIntoComposer(input, '😊 :) ');
+  assert.equal(input.value, '😊 :) ', 'auto-conversion never exceeds maxlength or truncates text');
+  input.maxLength = 10000;
+
+  // Accepting once the value fits converts cleanly around existing emoji.
+  typeIntoComposer(input, '😊 :)');
+  assert.equal(bar.hidden, false);
+  assert.equal(pressComposerShortcutKey(input, 'Tab'), true);
+  assert.equal(input.value, '😊 😊');
+  assert.equal(input.selectionStart, 5);
+  assert.equal(input.selectionEnd, 5);
+  assert.equal(hasLoneSurrogateCodeUnit(input.value), false);
+
+  // A shortcut glued to an emoji has no start boundary, so nothing is split or converted.
+  typeIntoComposer(input, '😊:)');
+  assert.equal(bar.hidden, true);
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(input.value, '');
+  assert.equal(calls.sentMessages.at(-1).body.content, '😊:)');
+});
+
+test('disabled, encrypted and sending-locked composers never suggest or expand shortcuts', async (t) => {
+  const conversations = [
+    {
+      id: 'e2ee', type: 'DIRECT', e2eeEnabled: true, unreadCount: 0,
+      members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-eve', displayName: 'Eve' }],
+    },
+    {
+      id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+      members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+    },
+  ];
+  const { doc, chat, calls } = makeMockChatEnv({ conversations, messagesByConv: { e2ee: [], alice: [] } });
+  const get = (id) => doc.getElementById(id);
+  t.after(() => chat.clear());
+  chat.setLanguage('en');
+  chat.setEnabled(true);
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  chat.setActiveView('chat');
+  await flush();
+  const input = get('chat-message-input');
+  const { bar, chip } = shortcutChipElements(doc);
+
+  // Encrypted conversations stay read-only with no shortcuts.
+  await chat.openConversation('e2ee');
+  assert.equal(input.disabled, true);
+  assert.equal(bar.hidden, true);
+  typeIntoComposer(input, 'hello :)');
+  assert.equal(bar.hidden, true);
+  assert.equal(input.value, 'hello :)');
+  typeIntoComposer(input, 'hello :) ');
+  assert.equal(input.value, 'hello :) ', 'no auto-conversion while encrypted');
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.length, 0);
+  assert.equal(input.value, 'hello :) ', 'the encrypted draft is not rewritten');
+
+  // The plain conversation restores suggestions.
+  await chat.openConversation('alice');
+  assert.equal(input.disabled, false);
+  typeIntoComposer(input, 'hello :)');
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😊 for :)');
+  typeIntoComposer(input, 'hello :) :D');
+  // Disabling the surface closes the chip and blocks synthetic conversion/send.
+  chat.setEnabled(false);
+  assert.equal(bar.hidden, true);
+  typeIntoComposer(input, 'hello :)');
+  assert.equal(bar.hidden, true);
+  assert.equal(input.value, 'hello :)');
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.length, 0);
+  assert.equal(input.value, 'hello :)', 'disabled composer neither converts nor submits');
+
+  // Sending lock (readOnly while in flight) suppresses suggestions too.
+  const wait = deferred();
+  const env = await openMessengerFixture({ sendMessage: () => wait.promise });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  const envInput = env.get('chat-message-input');
+  const envBar = shortcutChipElements(env.doc).bar;
+  typeIntoComposer(envInput, 'Hi :)');
+  assert.equal(envBar.hidden, false);
+  pressComposerShortcutKey(envInput, 'Enter');
+  await flush();
+  assert.equal(envInput.readOnly, true);
+  assert.equal(envBar.hidden, true);
+  typeIntoComposer(envInput, 'again :)');
+  assert.equal(envBar.hidden, true);
+  assert.equal(envInput.value, 'again :)');
+  wait.resolve(null);
+  await flush();
+  assert.equal(envInput.readOnly, false);
+  assert.equal(envBar.hidden, true);
+});
+
+test('shortcut suggestion labels localize vi/en and hide on language, conversation, selection, blur and clear', async (t) => {
+  const { doc, get, chat } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar, chip } = shortcutChipElements(doc);
+
+  // English label (fixture default language) keeps the typed token.
+  typeIntoComposer(input, 'hello :d');
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😄 for :d');
+  assert.equal(chip.title, 'Insert 😄 for :d');
+  assert.ok(chip.textContent.includes(':d'));
+  assert.ok(chip.textContent.includes('😄'));
+  assert.ok(chip.querySelector('.sr-only').textContent.includes('Insert 😄 for :d'));
+
+  // Switching language hides the current chip and relabels the next suggestion.
+  chat.setLanguage('vi');
+  assert.equal(bar.hidden, true);
+  typeIntoComposer(input, 'hello :)');
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Chèn 😊 cho :)');
+  assert.equal(chip.title, 'Chèn 😊 cho :)');
+  chat.setLanguage('en');
+  assert.equal(bar.hidden, true);
+  typeIntoComposer(input, 'hello :)');
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😊 for :)');
+
+  // Conversation switch hides the chip; a new token in the other thread shows it.
+  await chat.openConversation('bob');
+  assert.equal(bar.hidden, true);
+  typeIntoComposer(input, 'chào :>');
+  assert.equal(bar.hidden, false);
+  assert.equal(chip.getAttribute('aria-label'), 'Insert 😆 for :>');
+
+  // Blur hides; focus restores when the caret is still on a token.
+  input.dispatchEvent({ type: 'blur' });
+  assert.equal(bar.hidden, true);
+  input.dispatchEvent({ type: 'focus' });
+  assert.equal(bar.hidden, false);
+  // Keyboard focus moving onto the chip keeps it available; leaving the chip dismisses it.
+  input.dispatchEvent({ type: 'blur', relatedTarget: chip });
+  assert.equal(bar.hidden, false);
+  chip.dispatchEvent({ type: 'blur', relatedTarget: null });
+  assert.equal(bar.hidden, true);
+  input.dispatchEvent({ type: 'focus' });
+  assert.equal(bar.hidden, false);
+
+  // Selecting part of the text hides the chip until the caret collapses on the token again.
+  input.selectionStart = 0;
+  input.selectionEnd = 3;
+  input.dispatchEvent({ type: 'select' });
+  assert.equal(bar.hidden, true);
+  input.selectionStart = 7;
+  input.selectionEnd = 7;
+  input.dispatchEvent({ type: 'click' });
+  assert.equal(bar.hidden, false);
+
+  // Clearing the editor (sign-out) hides the chip and removes the draft.
+  chat.clear();
+  assert.equal(bar.hidden, true);
+  assert.equal(input.value, '');
+});

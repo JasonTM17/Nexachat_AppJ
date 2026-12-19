@@ -1,0 +1,104 @@
+/* Zalo-style emoji shortcut suggestion chip above the chat composer. */
+
+.chat-composer-form {
+  position: relative;
+}
+
+.chat-emoji-suggestion[hidden] {
+  display: none;
+}
+
+.chat-emoji-suggestion {
+  position: absolute;
+  inset-inline-start: 12px;
+  bottom: calc(100% + 8px);
+  z-index: 4;
+  display: flex;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+
+.chat-emoji-suggestion-chip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 14px 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--card-shadow);
+  font: inherit;
+  font-size: 0.86rem;
+  line-height: 1.2;
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.chat-emoji-suggestion-chip:hover {
+  border-color: var(--primary);
+  background: var(--surface-container);
+}
+
+.chat-emoji-suggestion-chip:active {
+  background: var(--surface-highest);
+  transform: scale(0.97);
+}
+
+.chat-emoji-suggestion-chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.chat-emoji-suggestion-glyph {
+  flex: none;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.chat-emoji-suggestion-hint {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chat-emoji-suggestion-shortcut {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.chat-emoji-suggestion-arrow {
+  flex: none;
+  color: var(--muted);
+}
+
+.chat-emoji-suggestion-emoji {
+  flex: none;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-emoji-suggestion-chip {
+    transition: none;
+  }
+  .chat-emoji-suggestion-chip:active {
+    transform: none;
+  }
+}
