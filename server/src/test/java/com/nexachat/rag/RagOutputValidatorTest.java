@@ -125,6 +125,16 @@ class RagOutputValidatorTest {
     }
 
     @Test
+    void rejectsExtraBulletsArrayKeyFromProviderOutput() {
+        assertThat(validator.validateDetailed(
+                "{\"answer\":\"The migration is on March 14.\",\"citations\":[1],\"bullets\":[\"March 14\"]}",
+                prompt).status()).isEqualTo(RagOutputValidator.Status.INVALID);
+        assertThat(validator.validate(
+                "{\"answer\":\"The migration is on March 14.\",\"citations\":[1],\"bullets\":[]}",
+                prompt)).isNull();
+    }
+
+    @Test
     void distinguishesAValidAbstentionFromInvalidOutput() {
         RagOutputValidator.Validation validation = validator.validateDetailed(
                 "{\"answer\":null,\"citations\":[]}", prompt);

@@ -103,8 +103,32 @@ class RagPromptBuilderTest {
                 "counts as stating the event's time or place",
                 "Resolve demonstratives and pronouns",
                 "Use the \"at\" timestamps only to resolve relative time words",
-                "\"• \" bullet lines",
+                "bullet lines each beginning with \"• \"",
+                "exactly two top-level keys",
                 "{\"answer\":\"string\",\"citations\":[1]}");
+    }
+
+    @Test
+    void requiresExactlyTwoTopLevelKeysAndBulletsInsideTheAnswerString() {
+        RagContextItem item = new RagContextItem(1, List.of(UUID.randomUUID()), 1, "U1",
+                "Buổi trình diễn bắt đầu lúc 19:30 tại hội trường A. Kinh phí là 2 triệu đồng.");
+        RagPrompt prompt = builder.build("Tóm tắt nội dung chính cuộc trò chuyện",
+                SummaryLanguage.VI, List.of(item));
+        String system = prompt.systemMessage();
+
+        assertThat(system).contains(
+                "exactly two top-level keys: \"answer\" (string or null) and \"citations\" (array of source indexes)",
+                "Never add any other top-level key such as \"bullets\", \"summary\", or \"notes\"",
+                "inside the single \"answer\" string",
+                "one direct sentence, then a newline, then up to 5 short bullet lines each beginning with \"• \"",
+                "a literal newline and bullet character inside the JSON string value",
+                "Use at least 2 bullet lines when the messages contain multiple items or facts",
+                "synthesize all relevant supplied messages",
+                "For single-fact lookups, answer with one or two complete sentences without bullets",
+                "Answer only when a supplied message states or directly implies the requested fact");
+        assertThat(system).doesNotContain("do not combine facts about different events");
+        int factsStrictness = system.split("Answer only when a supplied message", -1).length - 1;
+        assertThat(factsStrictness).isEqualTo(1);
     }
 
     @Test
