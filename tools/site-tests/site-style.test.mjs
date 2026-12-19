@@ -229,7 +229,7 @@ test('Shorts caption collapses to 2 lines universally without text selection, an
   assert.match(SOCIAL_CSS, /\.shorts-details\[data-expanded="false"\]\s+\.shorts-caption\s*\{[^}]*-webkit-line-clamp:\s*2;/);
   assert.match(SOCIAL_CSS, /\.shorts-burst\s*\{/);
   assert.match(SOCIAL_CSS, /\.shorts-feed-tabs\s+\.shorts-feed-tab\s*\{[^}]*min-height:\s*32px;/);
-  assert.match(SOCIAL_CSS, /\.shorts-author-row\s+\.shorts-follow-btn\s*\{[^}]*min-height:\s*30px;/);
+  assert.match(SOCIAL_CSS, /\.shorts-author-row\s+\.shorts-follow-btn\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;[^}]*min-block-size:\s*44px;/);
   assert.match(SOCIAL_CSS, /@container shorts-viewport[\s\S]*\.shorts-toolbar\s*\{[^}]*align-self:\s*start;/);
   const socialHtml = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
   for (const id of [

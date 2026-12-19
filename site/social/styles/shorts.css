@@ -74,6 +74,7 @@
 }
 
 .shorts-feed-tabs .shorts-feed-tab {
+  position: relative;
   min-height: 32px;
   min-block-size: 32px;
   padding: 4px 12px;
@@ -96,6 +97,14 @@
   background: rgb(255 255 255 / 94%);
   color: #151316;
   box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+/* Keep the compact segmented pill while giving each tab a 44px-tall hit area. */
+.shorts-feed-tabs .shorts-feed-tab::after {
+  content: "";
+  position: absolute;
+  inset-block: -6px;
+  inset-inline: -2px;
 }
 
 .shorts-toolbar h2 {
@@ -349,7 +358,7 @@
   align-items: center;
   gap: 10px;
   min-inline-size: 0;
-  min-height: 36px;
+  min-height: 44px;
   max-inline-size: 100%;
   padding: 2px 8px 2px 2px;
   border: 0;
@@ -363,6 +372,11 @@
 
 .shorts-author-button:hover {
   background: rgb(255 255 255 / 12%);
+}
+
+.shorts-author-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 .shorts-author-button:hover .shorts-author-meta strong {
@@ -411,18 +425,24 @@
 }
 
 .shorts-author-row .shorts-follow-btn {
-  min-height: 30px;
-  min-block-size: 30px;
-  padding: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  min-block-size: 44px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid rgb(244 178 226 / 45%);
   background: linear-gradient(135deg, var(--fill, #a85496), var(--pressed, #733f68));
   color: #fff;
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   font-weight: 700;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  touch-action: manipulation;
 }
 
 .shorts-follow-btn[aria-pressed="true"] {
@@ -433,6 +453,11 @@
 
 .shorts-follow-btn:hover:not(:disabled) {
   filter: brightness(1.08);
+}
+
+.shorts-follow-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 .shorts-follow-btn[hidden] { display: none; }
@@ -498,11 +523,15 @@
 }
 
 #shorts-caption-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
   justify-self: end;
-  min-block-size: max(24px, 1lh);
-  padding: 0 4px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 6px 4px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
   color: #fff;
   font: inherit;
@@ -516,18 +545,23 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The hit box is a 44px square anchored to the caption's last line; the
+   padding keeps the visible label pixel-aligned with the line-2 baseline. */
 #shorts-caption-toggle[aria-expanded="false"] {
   position: absolute;
   inset-inline-end: 0;
   inset-block-end: 0;
-  block-size: calc(1lh + 4px);
+  align-items: flex-start;
+  block-size: auto;
+  padding-block: max(0px, calc(44px - 1lh - 2px)) 2px;
 }
 
 #shorts-caption-toggle:active { opacity: 0.75; }
 
 #shorts-caption-toggle:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: -1px;
+  outline-offset: -2px;
+  background: rgb(16 14 20 / 55%);
 }
 
 #shorts-caption-toggle[hidden] { display: none; }
@@ -670,8 +704,8 @@
 .shorts-toolbar .shorts-close-btn {
   display: grid;
   place-items: center;
-  inline-size: 40px;
-  min-block-size: 40px;
+  inline-size: 44px;
+  min-block-size: 44px;
   padding: 0;
   border-radius: 999px;
 }
@@ -973,6 +1007,19 @@
     block-size: 38px;
   }
 
+  /* 38px circles in the compact comments header keep their footprint but take a
+     44px+ hit area; neighbours in the 6px gaps split the small overlap. */
+  .shorts-dialog[data-comments-open="true"] .shorts-actions :is(.shorts-step, .shorts-rail-btn) {
+    position: relative;
+  }
+
+  .shorts-dialog[data-comments-open="true"] .shorts-actions :is(.shorts-step, .shorts-rail-btn)::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 999px;
+  }
+
   .shorts-dialog[data-comments-open="true"] .shorts-actions .shorts-btn-label {
     display: none;
   }
@@ -987,9 +1034,9 @@
   .shorts-toolbar h2 { font-size: 1rem; }
   .shorts-actions { padding-block-start: 6px; }
   .shorts-actions .button,
-  .shorts-toolbar .button { min-height: 40px; padding: 6px 10px; }
+  .shorts-toolbar .button { min-height: 44px; padding: 6px 10px; }
   .shorts-toolbar .shorts-step,
-  .shorts-toolbar .shorts-close-btn { inline-size: 40px; min-block-size: 40px; padding: 0; }
+  .shorts-toolbar .shorts-close-btn { inline-size: 44px; min-block-size: 44px; padding: 0; }
 }
 
 /* Short windows keep the video and controls side by side. */
