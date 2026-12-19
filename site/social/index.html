@@ -53,6 +53,7 @@
   <link rel="modulepreload" href="/social/feed/activity.js">
   <link rel="modulepreload" href="/social/feed/activity-banner.js">
   <link rel="modulepreload" href="/social/feed/author-dialog.js">
+  <link rel="modulepreload" href="/social/feed/profile-photo-viewer.js">
   <link rel="modulepreload" href="/social/feed/profile-content.js">
   <link rel="modulepreload" href="/social/feed/report-dialog.js">
   <link rel="modulepreload" href="/social/clip-comments.js">
@@ -1440,9 +1441,15 @@
       <p class="status-message" id="author-dialog-status" role="alert"></p>
       <div class="author-profile-main" id="author-profile-main-view">
         <div class="author-profile-hero">
-          <div id="author-cover" class="author-profile-cover profile-banner" aria-hidden="true"><img alt="" hidden></div>
+          <div class="author-profile-cover-wrap">
+            <div id="author-cover" class="author-profile-cover profile-banner" aria-hidden="true"><img alt="" hidden></div>
+            <button class="author-photo-trigger author-cover-trigger" id="author-cover-trigger" type="button" aria-haspopup="dialog" aria-controls="profile-photo-viewer" aria-label="Xem ảnh bìa" hidden><span class="author-photo-cue" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35M11 8v6M8 11h6"/></svg></span></button>
+          </div>
           <div class="author-profile-head">
-            <div class="author-profile-avatar" id="author-dialog-avatar"></div>
+            <div class="author-profile-avatar-wrap">
+              <div class="author-profile-avatar" id="author-dialog-avatar"></div>
+              <button class="author-photo-trigger author-avatar-trigger" id="author-avatar-trigger" type="button" aria-haspopup="dialog" aria-controls="profile-photo-viewer" aria-label="Xem ảnh đại diện" hidden><span class="author-photo-cue" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35M11 8v6M8 11h6"/></svg></span></button>
+            </div>
             <div class="author-profile-meta">
               <div class="author-profile-name-row">
                 <h2 id="author-dialog-title"></h2>
@@ -1489,6 +1496,30 @@
         <button class="button button-secondary author-content-more" id="author-connections-more" type="button" data-i18n="loadMore" hidden>Tải thêm</button>
       </div>
     </section>
+  </dialog>
+  <dialog class="profile-photo-viewer" id="profile-photo-viewer" aria-labelledby="profile-photo-viewer-caption">
+    <div class="profile-photo-viewer-shell">
+      <header class="profile-photo-viewer-bar">
+        <div class="profile-photo-viewer-heading">
+          <p class="profile-photo-viewer-caption" id="profile-photo-viewer-caption"></p>
+          <p class="profile-photo-viewer-counter" id="profile-photo-viewer-counter" aria-live="polite" hidden></p>
+        </div>
+        <button class="profile-photo-viewer-btn profile-photo-viewer-close" id="profile-photo-viewer-close" type="button" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </header>
+      <div class="profile-photo-viewer-stage" id="profile-photo-viewer-stage">
+        <button class="profile-photo-viewer-btn profile-photo-viewer-nav profile-photo-viewer-prev" id="profile-photo-viewer-prev" type="button" aria-label="Ảnh trước" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg></button>
+        <div class="profile-photo-viewer-frame" id="profile-photo-viewer-frame">
+          <img class="profile-photo-viewer-img" id="profile-photo-viewer-img" alt="" hidden>
+          <div class="profile-photo-viewer-loading" id="profile-photo-viewer-loading" role="status" hidden><span class="profile-photo-viewer-spinner" aria-hidden="true"></span><span id="profile-photo-viewer-loading-text">Đang tải ảnh…</span></div>
+          <div class="profile-photo-viewer-fallback" id="profile-photo-viewer-fallback" role="alert" hidden>
+            <span class="avatar-initial avatar-lg profile-photo-viewer-fallback-avatar" id="profile-photo-viewer-fallback-avatar" aria-hidden="true"></span>
+            <p class="profile-photo-viewer-fallback-name" id="profile-photo-viewer-fallback-name"></p>
+            <p class="profile-photo-viewer-fallback-text" id="profile-photo-viewer-fallback-text"></p>
+          </div>
+        </div>
+        <button class="profile-photo-viewer-btn profile-photo-viewer-nav profile-photo-viewer-next" id="profile-photo-viewer-next" type="button" aria-label="Ảnh sau" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6"/></svg></button>
+      </div>
+    </div>
   </dialog>
   <dialog class="report-dialog confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-message">
     <section class="card report-card">
