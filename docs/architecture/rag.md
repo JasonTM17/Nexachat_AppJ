@@ -171,12 +171,16 @@ invented facts and stated numbers/dates must be copied exactly or expressed in a
 faithful equivalent form. The prompt instructs the model to resolve
 demonstratives/pronouns ("việc này", "cái đó", "còn X thì sao?") to the most
 recent matching event or topic, to treat a message that states an event's
-time, venue, start or organizer as answering when/where it happens, to answer
-in natural self-contained sentences, and for multi-part/summary/list questions
-to give a one-sentence lead plus up to five grounded "• " bullet lines. Output
-validation tolerates one optional ```json fence around the strict two-key
-object and preserves newlines and bullet lines in cleaned answers while
-stripping markup, HTML and URLs. The answer language check accepts short
+time, venue, start or organizer as answering when/where it happens, and to answer
+in natural self-contained sentences. For multi-part/summary/recap/list/action-item
+questions it requires the formatting inside the single `answer` string: one direct
+sentence, then a newline, then up to five short grounded "• " bullet lines (at
+least two when multiple items/facts exist); single-fact lookups stay bullet-free.
+The prompt requires exactly one JSON object with exactly the two top-level keys
+`answer` and `citations` and forbids extra keys such as `bullets`. Output
+validation tolerates one optional ```json fence around that strict two-key
+object, rejects extra keys, and preserves newlines and bullet lines in cleaned
+answers while stripping markup, HTML and URLs. The answer language check accepts short
 Vietnamese venue answers ("Hội trường A.") when Vietnamese diacritics or
 vocabulary are present, while still rejecting genuinely foreign prose. When a
 provider still replies in the messages' language, the same primary is retried
