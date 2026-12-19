@@ -1389,6 +1389,8 @@ h3 { margin: 0; font-size: 1rem; }
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .feed-filter-pill {
@@ -1402,21 +1404,38 @@ h3 { margin: 0; font-size: 1rem; }
   font-weight: 650;
   white-space: nowrap;
   flex-shrink: 0;
+  scroll-snap-align: start;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
-/* All four choices remain discoverable as the user increases text size. */
-@container (max-width: 20rem) {
+/* Mobile: one horizontally scrollable chip rail instead of ragged wrapped rows. */
+@media (max-width: 55.99rem) {
   .feed-filter-pills {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 4px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding: 4px 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .feed-filter-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .feed-filter-pills:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+    border-radius: var(--control-radius);
   }
 
   .feed-filter-pill {
-    padding-inline: 6px;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 }
 

@@ -124,6 +124,148 @@ body:has(.workspace[data-active-view="feed"]:not([hidden])) {
 }
 .composer-head:hover .composer-prompt { background: var(--surface-highest); }
 .composer-head .composer-mark { border-radius: 50%; }
+/* The expanded composer is the single editing surface; quick actions are only its collapsed launcher. */
+.composer-card:has(#composer-details[open]) .composer-quick-actions { display: none; }
+.post-audience:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.post-audience > label {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.post-audience-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-inline-size: 100%;
+  min-height: 44px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface-low);
+  color: var(--ink);
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.post-audience-pill:hover { background: var(--surface-high); }
+.post-audience-pill:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--input-focus-ring);
+}
+.post-audience-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--primary);
+}
+.post-audience select.post-audience-select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 22px 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.post-audience select.post-audience-select:focus { box-shadow: none; }
+.post-audience select.post-audience-select:focus-visible { outline: none; }
+.post-audience select.post-audience-select option { background: var(--surface); color: var(--ink); }
+.post-audience-chevron {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.composer-input-surface {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--tonal);
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.composer-input-surface:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--hairline));
+  box-shadow: 0 0 0 3px var(--input-focus-ring);
+}
+.composer-input-surface .post-input {
+  min-height: 104px;
+  max-block-size: min(40dvh, 20rem);
+  margin: 0;
+  padding: 12px 14px 28px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+  overflow-y: auto;
+}
+.composer-input-surface .post-input:focus { box-shadow: none; }
+.post-counter {
+  position: absolute;
+  inset-inline-end: 14px;
+  inset-block-end: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.composer-card .composer-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 12px;
+}
+.composer-card .composer-tools {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.composer-card .composer-submit {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  padding-inline: 22px;
+}
+.composer-card .media-picker-pill {
+  max-inline-size: 100%;
+  min-height: 44px;
+  padding: 9px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface-low);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.composer-card .media-picker-pill:hover { background: var(--surface-high); }
 .context-panel .notes-panel { padding: 12px; box-shadow: none; }
 .context-panel .notes-heading-row h2 { font-size: 1.0625rem; }
 .context-panel .notes-heading-row .button { font-size: .875rem; padding-inline: 10px; border-radius: 24px; }
