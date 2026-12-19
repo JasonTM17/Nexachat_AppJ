@@ -7,6 +7,7 @@ import org.springframework.http.HttpHeaders;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -246,6 +247,69 @@ class GroupCallActiveIT extends FeatureItSupport {
                 .andExpect(jsonPath("$.callParticipants").value(0))
                 .andExpect(jsonPath("$.callActive").value(false))
                 .andExpect(jsonPath("$.callVideo").value(false));
+    }
+
+    @Test
+    void suspendedOwnerIsHiddenFromPeersQueuedSignalsJoinAndRelay() throws Exception {
+        Actor host = newUser("Host"), peer = newUser("Peer"), third = newUser("Third");
+        UUID group = createGroup(host, "Suspended room", peer, third);
+        String root = "/api/v1/conversations/" + group + "/group-call/";
+        String active = root + "active";
+        String info = "/api/v1/conversations/" + group + "/group-info";
+        String hostSession = join(host, root, false);
+        String peerSession = join(peer, root, true);
+        String thirdSession = join(third, root, false);
+
+        // peer (still active) queues one signal to host; third queues a live one after it.
+        postAs(peer, root + "signal",
+                Map.of("sessionId", peerSession, "to", hostSession, "payload", "hidden"))
+                .andExpect(status().isNoContent());
+        postAs(third, root + "signal",
+                Map.of("sessionId", thirdSession, "to", hostSession, "payload", "live"))
+                .andExpect(status().isNoContent());
+
+        // Suspend peer: a suspended account's own requests are refused at auth (covered
+        // by the auth/admin suites; the IT validity cache can lag a direct DB stamp),
+        // so here we verify the still-unexpired row disappears for other participants.
+        jdbcTemplate.update("UPDATE users SET suspended_at=now() WHERE id=?", peer.id());
+
+        // poll: peers omits peer; the queued signal from peer is filtered, third's survives.
+        var updates = json(postAs(host, root + "poll", Map.of("sessionId", hostSession, "after", 0))
+                .andExpect(status().isOk()));
+        assertThat(updates.get("peers").size()).isEqualTo(1);
+        assertThat(updates.at("/peers/0/sessionId").asText()).isEqualTo(thirdSession);
+        assertThat(updates.get("signals").size()).isEqualTo(1);
+        assertThat(updates.at("/signals/0/from").asText()).isEqualTo(thirdSession);
+        assertThat(updates.at("/signals/0/payload").asText()).isEqualTo("live");
+        assertThat(updates.toString()).doesNotContain(peerSession, "hidden");
+
+        // The idempotent-join response builds peers from the same visible set.
+        var rejoined = json(postAs(host, root + "join", Map.of("video", false))
+                .andExpect(status().isOk()));
+        assertThat(rejoined.get("sessionId").asText()).isEqualTo(hostSession);
+        assertThat(rejoined.get("peers").size()).isEqualTo(1);
+        assertThat(rejoined.at("/peers/0/sessionId").asText()).isEqualTo(thirdSession);
+
+        // Signal relay to the suspended owner's old session is not found (same as blocked
+        // or expired) and stores nothing.
+        postAs(host, root + "signal",
+                Map.of("sessionId", hostSession, "to", peerSession, "payload", "late"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CALL_NOT_FOUND"));
+
+        // Active/group-info agree with peers: host + third remain, both audio.
+        getAs(third, active)
+                .andExpect(jsonPath("$.active").value(true))
+                .andExpect(jsonPath("$.participants").value(2))
+                .andExpect(jsonPath("$.video").value(false));
+        getAs(third, info)
+                .andExpect(jsonPath("$.callParticipants").value(2))
+                .andExpect(jsonPath("$.callActive").value(true))
+                .andExpect(jsonPath("$.callVideo").value(false));
+
+        // Suspended owner's row still occupies a seat until its 25-second lease expires.
+        assertThat(countRows("SELECT count(*) FROM group_call_sessions WHERE id=? AND expires_at>now()",
+                UUID.fromString(peerSession))).isOne();
     }
 
     private String join(Actor user, String root, boolean video) throws Exception {

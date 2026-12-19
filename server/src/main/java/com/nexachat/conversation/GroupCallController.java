@@ -26,7 +26,13 @@ import java.util.UUID;
 
 import static com.nexachat.conversation.GroupInfoController.notMember;
 
-/** WebRTC signaling and active-room discovery. Short leases follow current membership across API instances. */
+/**
+ * WebRTC signaling and active-room discovery. Short leases follow current membership
+ * across API instances. A session owned by a deleted or suspended account is never
+ * visible or usable (active snapshot, group-info, peers, queued signals, signal relay
+ * target/source, idempotent-join lookup), while its unexpired row still occupies its
+ * room seat until the 25-second lease expires.
+ */
 @RestController
 @RequestMapping("/api/v1/conversations/{conversationId}/group-call")
 public class GroupCallController {
@@ -114,8 +120,9 @@ public class GroupCallController {
             return joined(existing.id(), conversationId, user);
         }
         if (calls.activeCallForUser(user).isPresent()) throw busy();
-        // Only a genuinely full room (all six seats held, including seats held by
-        // blocked members) refuses a newcomer; blocked peers no longer hide free seats.
+        // Only a genuinely full room (all six unexpired seats held, including seats held
+        // by blocked, deleted or suspended owners) refuses a newcomer; hidden blocked
+        // peers no longer hide free seats.
         Integer activeSeats = db.queryForObject("""
                 SELECT count(*) FROM group_call_sessions
                 WHERE conversation_id=? AND expires_at>now()
@@ -148,21 +155,24 @@ public class GroupCallController {
         rateLimiter.checkPoll(user);
         requireMember(conversationId, user);
         if (db.update("""
-                UPDATE group_call_sessions SET expires_at=now()+interval '25 seconds'
-                WHERE conversation_id=? AND user_id=? AND id=? AND expires_at>now()
+                UPDATE group_call_sessions s SET expires_at=now()+interval '25 seconds'
+                WHERE s.conversation_id=? AND s.user_id=? AND s.id=? AND s.expires_at>now()
+                  AND EXISTS (SELECT 1 FROM users u WHERE u.id=s.user_id
+                      AND u.deleted_at IS NULL AND u.suspended_at IS NULL)
                 """, conversationId, user, body.sessionId()) != 1) throw missing();
         db.update("DELETE FROM group_call_signals WHERE recipient=? AND seq<=?", body.sessionId(), body.after());
         List<Peer> peers = peers(conversationId, user);
         // Liveness and block checks run in SQL, before LIMIT: signals from senders who
-        // expired, were removed, deleted their account, or were blocked must not fill
-        // the 64-row window and hide live signals from other participants.
+        // expired, were removed, deleted or suspended their account, or were blocked
+        // must not fill the 64-row window and hide live signals from other participants.
         List<Signal> signals = db.query("""
                 SELECT g.seq, g.sender, g.payload
                 FROM group_call_signals g
                 JOIN group_call_sessions s ON s.id=g.sender
                 JOIN users u ON u.id=s.user_id
                 WHERE g.recipient=? AND g.seq>? AND g.expires_at>now()
-                  AND s.conversation_id=? AND s.expires_at>now() AND u.deleted_at IS NULL
+                  AND s.conversation_id=? AND s.expires_at>now()
+                  AND u.deleted_at IS NULL AND u.suspended_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM user_blocks b
                       WHERE (b.blocker_id=s.user_id AND b.blocked_id=?)
                          OR (b.blocker_id=? AND b.blocked_id=s.user_id))
@@ -183,11 +193,17 @@ public class GroupCallController {
         requireMember(conversationId, user);
         if (body.payload().indexOf(0) >= 0) throw GroupInfoController.invalid();
         // Lock the mailbox before allocating a sequence. Two writers must not commit in reverse order.
+        // Both session owners must be live accounts: a suspended or deleted member's
+        // unexpired row is hidden from peers/active, so it is not a valid relay target either.
         UUID recipientUser = db.query("""
                 SELECT dst.user_id FROM group_call_sessions src JOIN group_call_sessions dst
                     ON src.conversation_id=dst.conversation_id AND src.id<>dst.id
+                JOIN users src_user ON src_user.id=src.user_id
+                JOIN users dst_user ON dst_user.id=dst.user_id
                 WHERE src.id=? AND src.conversation_id=? AND src.user_id=? AND src.expires_at>now()
+                    AND src_user.deleted_at IS NULL AND src_user.suspended_at IS NULL
                     AND dst.id=? AND dst.expires_at>now()
+                    AND dst_user.deleted_at IS NULL AND dst_user.suspended_at IS NULL
                     AND NOT EXISTS (SELECT 1 FROM user_blocks b
                         WHERE (b.blocker_id=src.user_id AND b.blocked_id=dst.user_id)
                            OR (b.blocker_id=dst.user_id AND b.blocked_id=src.user_id))
@@ -224,8 +240,10 @@ public class GroupCallController {
 
     private OwnedSession activeSession(UUID user) {
         return db.query("""
-                SELECT id, conversation_id FROM group_call_sessions
-                WHERE user_id=? AND expires_at>now()
+                SELECT s.id, s.conversation_id FROM group_call_sessions s
+                JOIN users u ON u.id=s.user_id
+                WHERE s.user_id=? AND s.expires_at>now()
+                  AND u.deleted_at IS NULL AND u.suspended_at IS NULL
                 """, rs -> rs.next()
                 ? new OwnedSession(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class))
                 : null, user);
@@ -289,7 +307,8 @@ public class GroupCallController {
     private List<Peer> peers(UUID group, UUID user) {
         return db.query("""
                 SELECT s.id,u.display_name,s.video FROM group_call_sessions s JOIN users u ON s.user_id=u.id
-                WHERE s.conversation_id=? AND s.user_id<>? AND s.expires_at>now() AND u.deleted_at IS NULL
+                WHERE s.conversation_id=? AND s.user_id<>? AND s.expires_at>now()
+                  AND u.deleted_at IS NULL AND u.suspended_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
                     (b.blocker_id=s.user_id AND b.blocked_id=?) OR (b.blocker_id=? AND b.blocked_id=s.user_id))
                 ORDER BY s.id
