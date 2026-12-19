@@ -12,8 +12,9 @@ const labels = {
       outgoing: 'Lời mời đang chờ phản hồi. Sau khi thu hồi, bạn cần chờ 24 giờ để gửi lại.',
       friends: 'Chọn một người bạn để bắt đầu trò chuyện.',
     },
-    empty: { suggestions: 'Chưa có gợi ý mới.', incoming: 'Không có lời mời nào.', outgoing: 'Không có lời mời đang chờ.', friends: 'Chưa có bạn bè. Hãy xem mục Gợi ý.' },
+    empty: { suggestions: 'Chưa có gợi ý mới.', incoming: 'Không có lời mời nào.', outgoing: 'Không có lời mời đang chờ.', friends: 'Chưa có bạn bè.' },
     loading: 'Đang tải…', retry: 'Thử lại', close: 'Đóng', error: 'Chưa tải được danh sách bạn bè.',
+    showSuggestions: 'Xem gợi ý kết bạn',
     failed: 'Chưa thể thực hiện. Vui lòng thử lại.', stale: 'Thông tin đã thay đổi. Hãy tải lại danh sách.',
     cooldown: 'Bạn đã đạt giới hạn gửi lời mời. Hãy thử lại sau.',
     done: { request: 'Đã gửi lời mời kết bạn.', accept: 'Đã kết bạn. Bạn có thể nhắn tin ngay.', decline: 'Đã từ chối lời mời.', cancel: 'Đã thu hồi lời mời.', hide: 'Đã ẩn gợi ý.' },
@@ -29,8 +30,9 @@ const labels = {
       outgoing: 'Requests awaiting a reply. After cancelling, wait 24 hours before sending again.',
       friends: 'Choose a friend to start chatting.',
     },
-    empty: { suggestions: 'No new suggestions.', incoming: 'No requests.', outgoing: 'No pending requests.', friends: 'No friends yet. Check Suggestions.' },
+    empty: { suggestions: 'No new suggestions.', incoming: 'No requests.', outgoing: 'No pending requests.', friends: 'No friends yet.' },
     loading: 'Loading…', retry: 'Retry', close: 'Close', error: 'Could not load friends.',
+    showSuggestions: 'See friend suggestions',
     failed: 'Unable to finish. Please try again.', stale: 'Details changed. Reload the list.',
     cooldown: 'You have reached the request limit. Try again later.',
     done: { request: 'Friend request sent.', accept: 'You are now friends. Send a message to start chatting.', decline: 'Request declined.', cancel: 'Request cancelled.', hide: 'Suggestion hidden.' },
@@ -68,6 +70,7 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
   let busy = false;
   let generation = 0;
   let active = false;
+  let landing = false;
 
   function status(message = '', error = false) {
     const node = get('status');
@@ -85,7 +88,7 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
 
   function close() {
     if (!active) return;
-    active = busy = false;
+    active = busy = landing = false;
     if (search) search.value = '';
     generation++;
     data = null;
@@ -124,7 +127,23 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
     }
     if (!data) return;
     const people = data[tab];
-    if (!people.length) list.append(el('p', 'subtle', copy.empty[tab]));
+    if (!people.length) {
+      const empty = el('div', 'friend-empty');
+      empty.append(el('p', 'subtle', copy.empty[tab]));
+      if (tab === 'friends') {
+        const cta = button(copy.showSuggestions, 'button button-primary', () => {
+          if (busy) return;
+          tab = 'suggestions';
+          if (search) search.value = '';
+          status();
+          render();
+          filters.querySelector('.is-active')?.focus();
+        });
+        cta.dataset.action = 'show-suggestions';
+        empty.append(cta);
+      }
+      list.append(empty);
+    }
     const first = people.find(person => person.userId === highlightId);
     for (const person of first ? [first, ...people.filter(p => p !== first)] : people) {
       const row = el('div', 'friend-row');
@@ -184,6 +203,10 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
       if (!viewer) return;
       data = Object.fromEntries(Object.keys(actions).map(key => [key,
         result[key].filter(person => person?.userId && person.userId !== viewer.id)]));
+      if (landing) {
+        landing = false;
+        if (tab === 'friends' && !data.friends.length) tab = 'suggestions';
+      }
       status(success);
       render(highlightId);
       if (success) filters.querySelector('.is-active')?.focus();
@@ -220,6 +243,7 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
   function open(section = 'suggestions', highlightId) {
     if (!dialog || !getUser() || active) return;
     active = true;
+    landing = true;
     tab = section;
     if (dialog.showModal) dialog.showModal();
     else dialog.setAttribute('open', '');
