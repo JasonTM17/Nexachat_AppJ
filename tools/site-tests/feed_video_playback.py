@@ -14,11 +14,17 @@ def check_inline_caption(toggle):
       const action = el.getBoundingClientRect();
       const line = parseFloat(getComputedStyle(caption).lineHeight);
       const css = getComputedStyle(el);
+      const padTop = parseFloat(css.paddingTop);
+      const padBottom = parseFloat(css.paddingBottom);
+      const labelBottom = action.top + padTop + line;
       return Math.abs(text.bottom - action.bottom) < 2 && action.right <= text.right + 1 &&
-        Math.abs(action.height - line - 4) < 2 && css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        action.height >= 44 && action.width >= 44 &&
+        Math.abs(labelBottom - (action.bottom - padBottom)) < 2 &&
+        Math.abs(padTop + line + padBottom - action.height) < 2 &&
+        css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
         css.textDecorationLine === 'none' && css.color === 'rgb(255, 255, 255)' &&
         caption.scrollWidth <= caption.clientWidth && el.scrollWidth <= el.clientWidth;
-    }"""), "Show more must sit at the end of line two without a button background"
+    }"""), "Show more must sit at the end of line two with a 44px hit box and no button background"
 
 
 def check_rotation(page, output):

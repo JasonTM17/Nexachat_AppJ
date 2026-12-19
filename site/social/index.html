@@ -1348,19 +1348,28 @@
             </button>
           </div>
         </div>
-        <div class="shorts-comments-drawer" id="shorts-comments-drawer" role="region" aria-label="Bình luận video" hidden>
+        <div class="shorts-comments-drawer" id="shorts-comments-drawer" role="region" aria-label="Bình luận video" data-state="closed" hidden>
           <div class="shorts-comments-head">
             <h3 id="shorts-comments-heading">Bình luận</h3>
-            <button class="button button-secondary shorts-comments-close" id="shorts-comments-close" type="button" aria-label="Đóng bình luận">×</button>
+            <button class="shorts-comments-close" id="shorts-comments-close" type="button" aria-label="Đóng bình luận">×</button>
           </div>
-          <p class="status-message" id="shorts-comments-status" role="status"></p>
-          <button class="button button-secondary shorts-comments-retry" id="shorts-comments-retry" type="button" hidden>Thử lại</button>
+          <div class="shorts-comments-feedback" id="shorts-comments-feedback" hidden>
+            <p class="status-message" id="shorts-comments-status" role="status"></p>
+            <button class="shorts-comments-retry" id="shorts-comments-retry" type="button" hidden>Thử lại</button>
+          </div>
           <div class="shorts-comments-list" id="shorts-comments-list"></div>
-          <button class="button button-secondary shorts-comments-more" id="shorts-comments-more" type="button" hidden>Tải thêm</button>
+          <button class="shorts-comments-more" id="shorts-comments-more" type="button" hidden>Tải thêm</button>
+          <div class="shorts-comment-reply-bar" id="shorts-comment-reply-bar" hidden>
+            <span class="shorts-comment-reply-label" id="shorts-comment-reply-label"></span>
+            <button class="shorts-comment-reply-cancel" id="shorts-comment-reply-cancel" type="button">Hủy</button>
+          </div>
           <form class="shorts-comment-form" id="shorts-comment-form">
             <label class="sr-only" for="shorts-comment-input" id="shorts-comment-label">Viết bình luận</label>
-            <input class="text-input shorts-comment-input" id="shorts-comment-input" type="text" maxlength="500" autocomplete="off" placeholder="Viết bình luận…">
-            <button class="button button-primary shorts-comment-send" id="shorts-comment-send" type="submit">Gửi</button>
+            <input class="shorts-comment-input" id="shorts-comment-input" type="text" maxlength="500" autocomplete="off" placeholder="Viết bình luận…">
+            <button class="shorts-comment-send" id="shorts-comment-send" type="submit" aria-label="Gửi">
+              <svg class="shorts-comment-send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+              <span class="sr-only shorts-comment-send-label" id="shorts-comment-send-label">Gửi</span>
+            </button>
           </form>
         </div>
       </div>

@@ -1,4 +1,29 @@
 // Own the drawer, draft and paged comments. The viewer owns playback and clip identity.
+import { reactionName } from './reaction-tray.js';
+
+// Action-specific labels live with the drawer so the Shorts label table in
+// social-short-videos.js stays focused on viewer chrome.
+const drawerCopy = {
+  vi: {
+    reply: 'Trả lời',
+    replyTo: 'Trả lời {name}',
+    replying: 'Đang trả lời {name}',
+    cancel: 'Hủy',
+    cancelReply: 'Hủy trả lời',
+    reactionFailed: 'Không cập nhật được cảm xúc.',
+    quotePrefix: '↳ ',
+  },
+  en: {
+    reply: 'Reply',
+    replyTo: 'Reply to {name}',
+    replying: 'Replying to {name}',
+    cancel: 'Cancel',
+    cancelReply: 'Cancel reply',
+    reactionFailed: 'Could not update the reaction.',
+    quotePrefix: '↳ ',
+  },
+};
+
 export function createClipComments({
   byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged,
   language, copy, currentClip, generation, isActive, isPending, render, openAuthorProfile,
@@ -7,14 +32,19 @@ export function createClipComments({
   const commentsDrawer = byId('shorts-comments-drawer');
   const commentsClose = byId('shorts-comments-close');
   const commentsHeading = byId('shorts-comments-heading');
+  const commentsFeedback = byId('shorts-comments-feedback');
   const commentsStatus = byId('shorts-comments-status');
   const commentsRetry = byId('shorts-comments-retry');
   const commentsList = byId('shorts-comments-list');
   const commentsMore = byId('shorts-comments-more');
+  const replyBar = byId('shorts-comment-reply-bar');
+  const replyLabel = byId('shorts-comment-reply-label');
+  const replyCancel = byId('shorts-comment-reply-cancel');
   const commentForm = byId('shorts-comment-form');
   const commentLabel = byId('shorts-comment-label');
   const commentInput = byId('shorts-comment-input');
   const commentSend = byId('shorts-comment-send');
+  const commentSendLabel = byId('shorts-comment-send-label');
 
   let visibleCommentCount = 0;
   let commentsOpen = false;
@@ -25,11 +55,19 @@ export function createClipComments({
   let commentsError = '';
   let commentsRequestSeq = 0;
   let commentSending = false;
+  let replyTarget = null;
+  const likeSaves = new Set();
+  const actionNodes = new Map();
+
+  function extraWords() {
+    return drawerCopy[language() === 'en' ? 'en' : 'vi'];
+  }
 
   function renderDrawer() {
     const visibleClip = currentClip();
     const pending = isPending();
     const words = copy();
+    const extra = extraWords();
     if (commentsButton) {
       commentsButton.disabled = !visibleClip || Boolean(pending);
       commentsButton.classList?.toggle('is-active', commentsOpen && Boolean(visibleClip));
@@ -42,6 +80,12 @@ export function createClipComments({
     if (commentsDrawer) {
       commentsDrawer.hidden = !showComments;
       commentsDrawer.setAttribute('aria-label', words.commentsHeading);
+      const drawerState = !showComments ? 'closed'
+        : commentsLoading ? 'loading'
+          : commentsError ? 'error'
+            : commentsLoaded && commentsItems.length === 0 ? 'empty'
+              : commentsItems.length ? 'ready' : 'idle';
+      commentsDrawer.setAttribute('data-state', drawerState);
     }
     if (commentsHeading) {
       commentsHeading.textContent = `${words.commentsHeading} (${visibleCommentCount})`;
@@ -53,24 +97,40 @@ export function createClipComments({
     if (commentInput) commentInput.placeholder = words.commentPlaceholder;
     if (commentSend) {
       commentSend.disabled = !visibleClip || commentSending;
-      commentSend.textContent = commentSending ? words.commentSending : words.commentSend;
+      commentSend.setAttribute('aria-busy', String(commentSending));
+      const sendLabel = commentSending ? words.commentSending : words.commentSend;
+      commentSend.setAttribute('aria-label', sendLabel);
+      if (commentSendLabel && commentSendLabel !== commentSend) commentSendLabel.textContent = sendLabel;
+      else commentSend.textContent = sendLabel;
     }
+    if (replyBar) replyBar.hidden = !showComments || !replyTarget;
+    if (replyLabel) replyLabel.textContent = replyTarget ? extra.replying.replace('{name}', replyTarget.name) : '';
+    if (replyCancel) {
+      replyCancel.textContent = extra.cancel;
+      replyCancel.setAttribute('aria-label', extra.cancelReply);
+    }
+    const msgText = commentsLoading ? words.commentsLoading
+      : commentsError === 'send' ? words.commentSendFailed
+        : commentsError === 'delete' ? words.commentDeleteFailed
+          : commentsError === 'reaction' ? extra.reactionFailed
+            : commentsError ? words.commentsFailed
+              : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
+    const showRetry = Boolean(commentsError && !commentsLoading);
     if (commentsRetry) {
       commentsRetry.textContent = words.retry;
-      commentsRetry.hidden = !commentsError || commentsLoading;
+      commentsRetry.hidden = !showRetry;
+    }
+    if (commentsFeedback) {
+      commentsFeedback.hidden = !msgText && !showRetry;
     }
     if (commentsMore) {
       commentsMore.textContent = words.commentsLoadMore;
       commentsMore.hidden = !commentsNextCursor || commentsLoading;
     }
     if (commentsStatus) {
-      const msgText = commentsLoading ? words.commentsLoading
-        : commentsError === 'send' ? words.commentSendFailed
-          : commentsError === 'delete' ? words.commentDeleteFailed
-            : commentsError ? words.commentsFailed
-              : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
       commentsStatus.textContent = msgText;
       commentsStatus.classList?.toggle('info', commentsLoading || !commentsError);
+      commentsStatus.setAttribute('data-tone', commentsError ? 'error' : 'info');
       commentsStatus.hidden = !msgText;
     }
   }
@@ -78,6 +138,100 @@ export function createClipComments({
   function focusLost(trigger) {
     const active = document.activeElement;
     return !active || active === trigger || active === document.body || active === document.documentElement;
+  }
+
+  function reactionSummary(comment) {
+    const reactions = Array.isArray(comment?.reactions) ? comment.reactions : [];
+    const mine = reactions.find((reaction) => reaction?.mine) || null;
+    let count = 0;
+    for (const reaction of reactions) {
+      const value = Number(reaction?.count);
+      if (Number.isFinite(value) && value > 0) count += value;
+    }
+    return { reactions, mine, count };
+  }
+
+  function likeText(comment, words) {
+    const extra = extraWords();
+    const { reactions, mine, count } = reactionSummary(comment);
+    const emoji = mine?.emoji || '👍';
+    const label = mine ? `${emoji} ${reactionName(emoji, language())}` : words.like;
+    return {
+      text: label + (count ? ` · ${count}` : ''),
+      title: reactions.map((reaction) => `${reactionName(reaction?.emoji || '👍', language())} ${Number(reaction?.count) || 0}`).join(', '),
+      pressed: Boolean(mine),
+      removing: Boolean(mine),
+      emoji: mine?.emoji || '👍',
+    };
+  }
+
+  async function toggleCommentLike(commentId, trigger) {
+    const clip = currentClip();
+    const comment = commentsItems.find((item) => item?.id === commentId);
+    if (!clip || !commentId || !comment || likeSaves.has(commentId) || !isActive()) return;
+    const requestGen = generation();
+    const wasFocused = Boolean(trigger && document.activeElement === trigger);
+    const summary = likeText(comment, copy());
+    const currentReactions = reactionSummary(comment).reactions;
+    likeSaves.add(commentId);
+    commentsError = '';
+    renderCommentsList();
+    render();
+    const sameCall = () => isActive() && requestGen === generation() && currentClip()?.id === clip.id;
+    try {
+      const result = await client.request(
+        `/comments/${encodeURIComponent(commentId)}/reactions/${encodeURIComponent(summary.emoji)}`,
+        { method: summary.removing ? 'DELETE' : 'PUT' },
+      );
+      if (!sameCall()) return;
+      if (Array.isArray(result?.reactions)) {
+        comment.reactions = result.reactions;
+      } else if (summary.removing) {
+        comment.reactions = currentReactions.filter((reaction) => !reaction?.mine);
+      } else {
+        const others = currentReactions.filter((reaction) => reaction?.emoji !== summary.emoji);
+        comment.reactions = [...others, { emoji: summary.emoji, count: 1, mine: true }];
+      }
+    } catch (error) {
+      if (sameCall()) {
+        commentsError = 'reaction';
+        onError?.(error);
+      }
+    } finally {
+      if (requestGen === generation()) likeSaves.delete(commentId);
+      if (sameCall()) {
+        renderCommentsList();
+        if (wasFocused) {
+          const nextLike = actionNodes.get(commentId)?.like;
+          const active = document.activeElement;
+          if (!active || active === trigger || active === document.body || active === document.documentElement) {
+            (nextLike || commentInput || commentsClose)?.focus?.();
+          }
+        }
+        render();
+      }
+    }
+  }
+
+  function selectReplyTarget(comment, trigger) {
+    if (!comment?.id || commentSending) return;
+    const wasFocused = Boolean(trigger && document.activeElement === trigger);
+    const activeName = comment?.author?.displayName || 'NexaChat';
+    replyTarget = replyTarget?.id === comment.id ? null : { id: comment.id, name: activeName };
+    renderCommentsList();
+    render();
+    if (replyTarget) {
+      commentInput?.focus?.();
+    } else if (wasFocused) {
+      actionNodes.get(comment.id)?.reply?.focus?.();
+    }
+  }
+
+  function cancelReplyTarget() {
+    replyTarget = null;
+    renderCommentsList();
+    render();
+    commentInput?.focus?.();
   }
 
   async function deleteClipComment(commentId, trigger) {
@@ -92,7 +246,10 @@ export function createClipComments({
       await client.request(`/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
       if (!sameCall()) return;
       const shouldRestoreFocus = Boolean(wasFocused && trigger && focusLost(trigger));
-      commentsItems = commentsItems.filter((c) => c.id !== commentId);
+      commentsItems = commentsItems
+        .filter((c) => c.id !== commentId)
+        .map((c) => (c.parentCommentId === commentId ? { ...c, parentCommentId: null, parentAuthorName: null } : c));
+      if (replyTarget?.id === commentId) replyTarget = null;
       visibleCommentCount = Math.max(0, visibleCommentCount - 1);
       onCommentsChanged?.(clip.id, visibleCommentCount);
       renderCommentsList();
@@ -105,7 +262,7 @@ export function createClipComments({
       if (sameCall()) {
         if (wasFocused && trigger && focusLost(trigger)) trigger.focus?.();
         commentsError = 'delete';
-        onError(error);
+        onError?.(error);
       }
     } finally {
       if (requestGen === generation() && isActive()) render();
@@ -115,19 +272,27 @@ export function createClipComments({
   function renderCommentsList() {
     if (!commentsList || typeof commentsList.replaceChildren !== 'function' || typeof document.createElement !== 'function') return;
     const words = copy();
+    const extra = extraWords();
+    actionNodes.clear();
     commentsList.replaceChildren();
     for (const comment of commentsItems) {
       const item = document.createElement('article');
-      item.className = 'shorts-comment-item';
+      item.className = 'shorts-comment-item' + (comment?.parentCommentId ? ' is-reply' : '');
+      if (comment?.id) item.dataset.commentId = comment.id;
       const avatarBox = document.createElement('span');
       avatarBox.className = 'shorts-comment-avatar';
       avatarBox.setAttribute('aria-hidden', 'true');
       const authorName = comment?.author?.displayName || 'NexaChat';
       renderAvatarInto(avatarBox, comment?.author || { displayName: authorName }, 'avatar-sm');
-      const bodyWrap = document.createElement('div');
-      bodyWrap.className = 'shorts-comment-body';
-      const metaRow = document.createElement('div');
-      metaRow.className = 'shorts-comment-meta';
+
+      const bubble = document.createElement('div');
+      bubble.className = 'shorts-comment-bubble';
+      if (comment?.parentCommentId) {
+        const parentLabel = document.createElement('span');
+        parentLabel.className = 'shorts-comment-parent';
+        parentLabel.textContent = extra.quotePrefix + extra.replyTo.replace('{name}', comment.parentAuthorName || '…');
+        bubble.append(parentLabel);
+      }
       const strong = document.createElement('strong');
       strong.textContent = authorName;
       if (comment?.author?.id && typeof openAuthorProfile === 'function') {
@@ -139,36 +304,59 @@ export function createClipComments({
         authorTrigger.addEventListener('click', () => {
           void openAuthorProfile(comment.author.id, authorName, authorTrigger);
         });
-        metaRow.append(authorTrigger);
+        bubble.append(authorTrigger);
       } else {
-        metaRow.append(strong);
+        strong.className = 'shorts-comment-author-name';
+        bubble.append(avatarBox, strong);
       }
+      const p = document.createElement('p');
+      p.className = 'shorts-comment-text';
+      p.textContent = comment?.body || '';
+      bubble.append(p);
+
+      const footer = document.createElement('div');
+      footer.className = 'shorts-comment-footer';
       if (comment?.createdAt) {
         const dt = new Date(comment.createdAt);
         if (!Number.isNaN(dt.valueOf())) {
           const time = document.createElement('time');
           time.className = 'shorts-comment-time';
           time.textContent = new Intl.DateTimeFormat(language() === 'en' ? 'en-US' : 'vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(dt);
-          metaRow.append(time);
+          footer.append(time);
         }
       }
-      if (comment?.mine && comment?.id) {
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'shorts-comment-delete';
-        delBtn.textContent = words.deleteComment;
-        delBtn.addEventListener('click', () => void deleteClipComment(comment.id, delBtn));
-        metaRow.append(delBtn);
+      if (comment?.id) {
+        const actions = document.createElement('div');
+        actions.className = 'shorts-comment-actions';
+        const likeView = likeText(comment, words);
+        const likeBtn = document.createElement('button');
+        likeBtn.type = 'button';
+        likeBtn.className = 'shorts-comment-like';
+        likeBtn.textContent = likeView.text;
+        if (likeView.title) likeBtn.title = likeView.title;
+        likeBtn.setAttribute('aria-pressed', String(likeView.pressed));
+        likeBtn.disabled = likeSaves.has(comment.id);
+        likeBtn.addEventListener('click', () => void toggleCommentLike(comment.id, likeBtn));
+        const replyBtn = document.createElement('button');
+        replyBtn.type = 'button';
+        replyBtn.className = 'shorts-comment-reply';
+        replyBtn.textContent = extra.reply;
+        replyBtn.setAttribute('aria-pressed', String(replyTarget?.id === comment.id));
+        replyBtn.setAttribute('aria-label', extra.replyTo.replace('{name}', authorName));
+        replyBtn.addEventListener('click', () => selectReplyTarget(comment, replyBtn));
+        actions.append(likeBtn, replyBtn);
+        actionNodes.set(comment.id, { like: likeBtn, reply: replyBtn });
+        if (comment?.mine) {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'shorts-comment-delete';
+          delBtn.textContent = words.deleteComment;
+          delBtn.addEventListener('click', () => void deleteClipComment(comment.id, delBtn));
+          actions.append(delBtn);
+        }
+        footer.append(actions);
       }
-      const p = document.createElement('p');
-      p.className = 'shorts-comment-text';
-      p.textContent = comment?.body || '';
-      bodyWrap.append(metaRow, p);
-      if (comment?.author?.id && typeof openAuthorProfile === 'function') {
-        item.append(bodyWrap);
-      } else {
-        item.append(avatarBox, bodyWrap);
-      }
+      item.append(bubble, footer);
       commentsList.append(item);
     }
   }
@@ -183,6 +371,7 @@ export function createClipComments({
       commentsItems = [];
       commentsNextCursor = null;
       commentsLoaded = false;
+      replyTarget = null;
       renderCommentsList();
     }
     render();
@@ -197,7 +386,7 @@ export function createClipComments({
     } catch (error) {
       if (!isActive() || seq !== commentsRequestSeq || currentClip()?.id !== clip.id) return;
       commentsError = 'load';
-      onError(error);
+      onError?.(error);
     } finally {
       if (seq === commentsRequestSeq) {
         commentsLoading = false;
@@ -216,6 +405,8 @@ export function createClipComments({
     commentsLoaded = false;
     commentsError = '';
     commentSending = false;
+    replyTarget = null;
+    likeSaves.clear();
     renderCommentsList();
   }
 
@@ -232,12 +423,15 @@ export function createClipComments({
   });
   function closeCommentsDrawer() {
     commentsOpen = false;
+    replyTarget = null;
+    renderCommentsList();
     render();
     commentsButton?.focus?.();
   }
   commentsClose?.addEventListener('click', closeCommentsDrawer);
   commentsRetry?.addEventListener('click', () => void loadComments(true));
   commentsMore?.addEventListener('click', () => void loadComments(false));
+  replyCancel?.addEventListener('click', cancelReplyTarget);
   commentForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const clip = currentClip();
@@ -245,6 +439,7 @@ export function createClipComments({
     const body = submittedValue.trim();
     if (!clip || !body || commentSending || !isActive()) return;
     const requestGen = generation();
+    const pendingReply = replyTarget;
     commentSending = true;
     commentsError = '';
     render();
@@ -252,21 +447,25 @@ export function createClipComments({
       const clientCommentId = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
       const created = await client.request(`/posts/${encodeURIComponent(clip.id)}/comments`, {
         method: 'POST',
-        body: { body, clientCommentId },
+        body: { body, clientCommentId, ...(pendingReply ? { parentCommentId: pendingReply.id } : {}) },
       });
       if (!isActive() || requestGen !== generation() || currentClip()?.id !== clip.id) return;
       if (commentInput && commentInput.value === submittedValue) commentInput.value = '';
       if (created?.id && !commentsItems.some((c) => c.id === created.id)) {
-        commentsItems = [...commentsItems, created];
+        const createdComment = pendingReply && created.parentCommentId
+          ? { ...created, parentAuthorName: created.parentAuthorName || pendingReply.name }
+          : created;
+        commentsItems = [...commentsItems, createdComment];
         visibleCommentCount = Math.max(visibleCommentCount + 1, commentsItems.length);
         onCommentsChanged?.(clip.id, visibleCommentCount);
       }
+      if (replyTarget?.id === pendingReply?.id) replyTarget = null;
       commentsLoaded = true;
       renderCommentsList();
     } catch (error) {
       if (isActive() && requestGen === generation() && currentClip()?.id === clip.id) {
         commentsError = 'send';
-        onError(error);
+        onError?.(error);
       }
     } finally {
       if (requestGen === generation() && isActive()) {
@@ -277,6 +476,7 @@ export function createClipComments({
   });
   function discardDraft() {
     commentSending = false;
+    replyTarget = null;
     if (commentInput) commentInput.value = '';
   }
 
