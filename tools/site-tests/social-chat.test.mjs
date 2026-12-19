@@ -818,11 +818,21 @@ test('social-chat handles MessagePageResponse, ContactResponse, SYSTEM pills, de
   // New DM lists ContactResponse aliasName + contactUserId cleanly
   doc.getElementById('chat-new-btn').click();
   await flush();
+  assert.equal(doc.getElementById('chat-new-panel').hidden, false);
+  assert.equal(doc.getElementById('chat-inbox-pane').dataset.panel, 'new');
+  assert.equal(doc.getElementById('messenger-workspace').dataset.newChat, 'true');
+  assert.equal(doc.getElementById('chat-new-btn').textContent, 'Hủy');
+  assert.equal(doc.getElementById('chat-new-btn').getAttribute('aria-expanded'), 'true');
+  assert.equal(doc.activeElement, doc.getElementById('chat-new-search-input'));
   const contactBtn = doc.getElementById('chat-new-results').querySelector('.chat-user-result');
   assert.ok(contactBtn);
   assert.ok(contactBtn.textContent.includes('Lan Anh (Work)'));
   contactBtn.click();
   await flush();
+  assert.equal(doc.getElementById('chat-new-panel').hidden, true);
+  assert.equal(doc.getElementById('chat-inbox-pane').dataset.panel, 'inbox');
+  assert.equal(doc.getElementById('messenger-workspace').dataset.newChat, 'false');
+  assert.equal(doc.getElementById('chat-new-btn').textContent, 'Nhắn mới');
   assert.equal(openedContactId, 'u-contact-42');
 });
 
@@ -1492,6 +1502,7 @@ test('failed initial history leaves an error and can be retried within the same 
   const messages = get('chat-messages-list');
   assert.match(messages.textContent, /Could not load messages/);
   assert.doesNotMatch(messages.textContent, /Loading messages/);
+  assert.equal(messages.querySelector('.chat-empty-state'), null, 'failed history never claims the thread is empty');
   messages.querySelector('.chat-history-retry').click();
   await flush();
   assert.equal(historyReads, 2);
@@ -1540,7 +1551,7 @@ test('inbox refresh preserves cached conversations and error copy through langua
 
 test('a contacts failure is distinct from an empty result and retries the current query', async () => {
   const searches = [];
-  const { chat, get } = await openMessengerFixture({
+  const { chat, doc, get } = await openMessengerFixture({
     searchChatUsers: async (name) => {
       searches.push(name);
       if (searches.length === 1) throw new Error('synthetic search outage');
@@ -1551,6 +1562,14 @@ test('a contacts failure is distinct from an empty result and retries the curren
   await flush();
   const input = get('chat-new-search-input');
   assert.equal(input.getAttribute('aria-label'), 'Find people by name or phone number');
+  assert.equal(get('chat-inbox-pane').dataset.panel, 'new', 'new chat replaces the inbox list area');
+  assert.equal(get('chat-new-panel').hidden, false);
+  assert.equal(get('messenger-workspace').dataset.newChat, 'true');
+  assert.equal(get('chat-new-btn').textContent, 'Cancel');
+  assert.equal(get('chat-new-btn').getAttribute('aria-expanded'), 'true');
+  assert.equal(get('chat-filter-all').getAttribute('aria-pressed'), 'true', 'filter state is preserved while composing');
+  assert.equal(get('chat-filter-tabs').hidden, false, 'filters stay in the DOM until conversations are absent');
+  assert.equal(doc.activeElement, input);
   input.value = 'Example';
   input.dispatchEvent({ type: 'input' });
   await new Promise((resolve) => setTimeout(resolve, 250));
@@ -1566,6 +1585,13 @@ test('a contacts failure is distinct from an empty result and retries the curren
   assert.deepEqual(searches, ['Example', 'Example']);
   assert.match(results.textContent, /Không tìm thấy người dùng phù hợp/);
   assert.equal(results.querySelector('.chat-contact-retry'), null);
+  assert.equal(get('chat-new-btn').textContent, 'Hủy', 'language switch keeps the cancel label');
+  get('chat-new-btn').click();
+  assert.equal(get('chat-new-panel').hidden, true);
+  assert.equal(get('chat-inbox-pane').dataset.panel, 'inbox');
+  assert.equal(get('messenger-workspace').dataset.newChat, 'false');
+  assert.equal(get('chat-new-btn').textContent, 'Nhắn mới');
+  assert.equal(get('chat-new-btn').getAttribute('aria-expanded'), 'false');
 });
 
 test('thread isolation applies a recall only to its original conversation at a shared sequence', async () => {
@@ -1833,15 +1859,22 @@ test('messenger empty/loading states use info tone, composer updates aria-label,
     listMessages: async () => ({ items: [], nextBeforeSeq: null, hasMore: false }),
   });
   await chat.openConversation('alice');
-  const emptyStatus = get('chat-messages-list').querySelector('.status-message');
-  assert.ok(emptyStatus);
-  assert.equal(emptyStatus.classList.contains('info'), true);
+  const emptyStatus = get('chat-messages-list').querySelector('.chat-empty-state');
+  assert.ok(emptyStatus, 'zero-message thread uses the centered empty state');
   assert.equal(emptyStatus.getAttribute('role'), 'status');
+  assert.equal(emptyStatus.querySelector('.chat-empty-icon').getAttribute('aria-hidden'), 'true');
+  assert.equal(emptyStatus.querySelector('.chat-empty-title').textContent, 'No messages yet');
+  assert.equal(emptyStatus.querySelector('.chat-empty-subtitle').textContent, 'Say hello!');
+  assert.equal(get('chat-messages-list').querySelector('.status-message'), null,
+    'zero-message thread must not fall back to a tiny status-message paragraph');
 
   chat.setLanguage('vi');
   assert.equal(get('chat-message-input').getAttribute('aria-label'), 'Nhập tin nhắn');
+  assert.equal(get('chat-messages-list').querySelector('.chat-empty-title').textContent, 'Chưa có tin nhắn');
+  assert.equal(get('chat-messages-list').querySelector('.chat-empty-subtitle').textContent, 'Hãy gửi lời chào!');
   chat.setLanguage('en');
   assert.equal(get('chat-message-input').getAttribute('aria-label'), 'Write a message');
+  assert.equal(get('chat-messages-list').querySelector('.chat-empty-title').textContent, 'No messages yet');
 
   const ownMsg = {
     id: 'msg-own-1',
@@ -7210,4 +7243,169 @@ test('shortcut suggestion labels localize vi/en and hide on language, conversati
   chat.clear();
   assert.equal(bar.hidden, true);
   assert.equal(input.value, '');
+});
+
+test('empty inbox hides filters, shows one CTA empty state, and restores filters when conversations load', async () => {
+  let inbox = [];
+  const env = makeMockChatEnv({
+    conversations: [],
+    narrow: false,
+    overrides: {
+      client: {
+        listConversations: async () => inbox,
+        listChatContacts: async () => [
+          { contactUserId: 'u-contact-1', displayName: 'Alice Contact', phone: '0901 234 567' },
+        ],
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+  const get = (id) => env.doc.getElementById(id);
+  const workspace = get('messenger-workspace');
+  const rows = () => get('chat-inbox-list').querySelectorAll('.chat-inbox-row');
+
+  assert.equal(rows().length, 0);
+  assert.equal(get('chat-inbox-pane').dataset.panel, 'inbox');
+  assert.equal(workspace.dataset.inboxEmpty, 'true', 'desktop thread placeholder is suppressed via this state flag');
+  assert.equal(workspace.dataset.newChat, 'false');
+  assert.equal(get('chat-filter-tabs').hidden, true, 'filters collapse when there is nothing to filter');
+  assert.equal(get('chat-filter-all').getAttribute('aria-pressed'), 'true');
+  assert.equal(get('chat-filter-unread').getAttribute('aria-pressed'), 'false');
+  assert.equal(get('chat-inbox-empty').hidden, false);
+  // Static block copy is localized by social-app.js applyLanguage (covered by the HTML/i18n test).
+  assert.equal(get('chat-inbox-empty').querySelector('.chat-inbox-empty-title').textContent, 'Chưa có cuộc trò chuyện nào');
+  assert.equal(get('chat-inbox-empty').querySelector('.chat-inbox-empty-body').textContent, 'Nhắn tin cho bạn bè để bắt đầu.');
+  assert.equal(get('chat-inbox-empty-cta').textContent, 'Nhắn mới');
+  assert.equal(get('chat-inbox-status').hidden, true, 'the rich empty state replaces the plain status copy');
+  assert.equal(get('chat-thread-empty').hidden, false,
+    'thread-empty visibility comes from thread state plus the CSS data-attribute rule');
+
+  // CTA opens the dedicated new-chat panel in place of the inbox list area.
+  get('chat-inbox-empty-cta').click();
+  await flush();
+  assert.equal(get('chat-new-panel').hidden, false);
+  assert.equal(get('chat-inbox-pane').dataset.panel, 'new');
+  assert.equal(workspace.dataset.newChat, 'true');
+  assert.equal(get('chat-new-btn').textContent, 'Cancel');
+  assert.equal(get('chat-new-btn').getAttribute('aria-expanded'), 'true');
+  assert.equal(env.doc.activeElement, get('chat-new-search-input'));
+  assert.equal(get('chat-new-results').querySelectorAll('.chat-user-result').length, 1);
+  assert.match(get('chat-new-results').querySelector('.chat-user-result').textContent, /Alice Contact/);
+
+  // Escape closes the panel and restores focus + inbox chrome.
+  get('chat-new-panel').dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(get('chat-new-panel').hidden, true);
+  assert.equal(get('chat-inbox-pane').dataset.panel, 'inbox');
+  assert.equal(workspace.dataset.newChat, 'false');
+  assert.equal(get('chat-new-btn').textContent, 'New chat');
+  assert.equal(get('chat-new-btn').getAttribute('aria-expanded'), 'false');
+  assert.equal(env.doc.activeElement, get('chat-new-btn'));
+  assert.equal(get('chat-new-results').children.length, 0);
+  assert.equal(get('chat-inbox-empty').hidden, false, 'inbox empty state returns after Escape');
+
+  // Selecting a suggested user closes the panel and opens that direct chat.
+  get('chat-inbox-empty-cta').click();
+  await flush();
+  get('chat-new-results').querySelector('.chat-user-result').click();
+  await flush();
+  await flush();
+  assert.deepEqual(env.calls.openedDirect, ['u-contact-1']);
+  assert.equal(get('chat-new-panel').hidden, true);
+  assert.equal(get('chat-inbox-pane').dataset.panel, 'inbox');
+  assert.equal(workspace.dataset.newChat, 'false');
+  assert.equal(get('chat-thread-active').hidden, false);
+  assert.equal(rows().length, 1);
+  assert.equal(get('chat-filter-tabs').hidden, false, 'filters return once a conversation exists');
+  assert.equal(get('chat-inbox-empty').hidden, true);
+  assert.equal(workspace.dataset.inboxEmpty, 'false');
+  assert.equal(get('chat-filter-all').getAttribute('aria-pressed'), 'true');
+
+  // Filtered-empty states keep filters reachable so the user can switch back.
+  get('chat-filter-unread').click();
+  assert.equal(rows().length, 0);
+  assert.equal(get('chat-filter-tabs').hidden, false, 'filters stay visible inside a filtered-empty state');
+  assert.equal(get('chat-inbox-empty').hidden, true, 'rich empty state is only for a truly empty inbox');
+  assert.equal(get('chat-inbox-status').textContent, 'No unread messages.');
+  assert.equal(get('chat-inbox-status').classList.contains('info'), true);
+  assert.equal(get('chat-filter-unread').getAttribute('aria-pressed'), 'true');
+  get('chat-filter-all').click();
+  assert.equal(rows().length, 1);
+  env.chat.clear();
+
+  // A non-default filter stays escapable if the last conversation disappears.
+  let inbox2 = [{
+    id: 'c-only', type: 'DIRECT', unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-2', displayName: 'Two' }],
+    lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'Hi', createdAt: '2026-12-01T12:00:00Z' },
+  }];
+  const env2 = makeMockChatEnv({
+    conversations: [],
+    narrow: false,
+    overrides: { client: { listConversations: async () => inbox2 } },
+  });
+  env2.chat.setLanguage('en');
+  env2.chat.setEnabled(true);
+  env2.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env2.chat.setActiveView('chat');
+  await flush();
+  await flush();
+  env2.doc.getElementById('chat-filter-groups').click();
+  assert.equal(env2.doc.getElementById('chat-inbox-status').textContent, 'No group chats.');
+  assert.equal(env2.doc.getElementById('chat-filter-tabs').hidden, false);
+  inbox2 = [];
+  await env2.chat.refreshInbox();
+  await flush();
+  assert.equal(env2.doc.getElementById('chat-inbox-status').textContent, 'No group chats.');
+  assert.equal(env2.doc.getElementById('chat-filter-tabs').hidden, false,
+    'non-default filter keeps tabs reachable when the list empties');
+  assert.equal(env2.doc.getElementById('chat-inbox-empty').hidden, true);
+  env2.doc.getElementById('chat-filter-all').click();
+  assert.equal(env2.doc.getElementById('chat-filter-tabs').hidden, true);
+  assert.equal(env2.doc.getElementById('chat-inbox-empty').hidden, false);
+  assert.equal(env2.doc.getElementById('chat-inbox-status').hidden, true);
+  env2.chat.clear();
+});
+
+test('active thread with zero messages renders a centered empty state and keeps the composer usable', async () => {
+  const { chat, doc, get, calls } = await openMessengerFixture({
+    listMessages: async () => ({ items: [], nextBeforeSeq: null, hasMore: false }),
+  });
+  await chat.openConversation('alice');
+  await flush();
+  const list = get('chat-messages-list');
+  const empty = list.querySelector('.chat-empty-state');
+  assert.ok(empty, 'zero-message thread renders a structured empty state');
+  assert.equal(empty.getAttribute('role'), 'status');
+  const icon = empty.querySelector('.chat-empty-icon');
+  assert.ok(icon);
+  assert.equal(icon.getAttribute('aria-hidden'), 'true');
+  assert.equal(empty.querySelector('.chat-empty-title').textContent, 'No messages yet');
+  assert.equal(empty.querySelector('.chat-empty-subtitle').textContent, 'Say hello!');
+  assert.equal(list.querySelector('.status-message'), null,
+    'zero-message thread must not fall back to a tiny bottom-left status line');
+  assert.equal(doc.activeElement, get('chat-message-input'), 'composer stays focused');
+  assert.equal(get('chat-message-input').disabled, false);
+
+  // Language changes re-render the empty state copy in place.
+  chat.setLanguage('vi');
+  assert.equal(list.querySelector('.chat-empty-title').textContent, 'Chưa có tin nhắn');
+  assert.equal(list.querySelector('.chat-empty-subtitle').textContent, 'Hãy gửi lời chào!');
+  chat.setLanguage('en');
+  assert.equal(list.querySelector('.chat-empty-title').textContent, 'No messages yet');
+
+  // Composer remains usable: sending replaces the empty state with the message list.
+  const input = get('chat-message-input');
+  input.value = 'Hello there';
+  input.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, preventDefault() {} });
+  await flush();
+  assert.equal(calls.sentMessages.length, 1);
+  assert.equal(calls.sentMessages[0].body.content, 'Hello there');
+  assert.equal(list.querySelector('.chat-empty-state'), null);
+  assert.equal(list.querySelectorAll('.chat-msg-row').length, 1);
+  chat.clear();
 });

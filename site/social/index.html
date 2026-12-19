@@ -716,8 +716,8 @@
         </section>
       </div>
 
-      <section class="messenger-workspace" id="messenger-workspace" data-chat-view="inbox" aria-label="Tin nhắn" data-i18n-aria-label="chatWorkspaceLabel" hidden>
-        <aside class="chat-inbox-pane" id="chat-inbox-pane" aria-label="Danh sách cuộc trò chuyện" data-i18n-aria-label="chatInboxPaneLabel">
+      <section class="messenger-workspace" id="messenger-workspace" data-chat-view="inbox" data-inbox-empty="false" data-new-chat="false" aria-label="Tin nhắn" data-i18n-aria-label="chatWorkspaceLabel" hidden>
+        <aside class="chat-inbox-pane" id="chat-inbox-pane" data-panel="inbox" aria-label="Danh sách cuộc trò chuyện" data-i18n-aria-label="chatInboxPaneLabel">
           <div class="chat-inbox-header">
             <div class="chat-inbox-title-row">
               <h1 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h1>
@@ -728,7 +728,7 @@
             </div>
           </div>
 
-          <div class="chat-inbox-controls">
+          <div class="chat-inbox-controls" id="chat-inbox-controls">
             <input class="text-input chat-search-input" id="chat-search-input" type="search" placeholder="Tìm người, nhóm, tin mới" aria-label="Tìm người, nhóm hoặc tin nhắn gần nhất">
             <div class="chat-people-actions">
               <button class="button button-secondary chat-new-group-btn" id="chat-new-group-btn" type="button" aria-haspopup="dialog" aria-controls="chat-new-group-dialog">
@@ -740,7 +740,7 @@
                 <span data-i18n="chatFriends">Bạn bè</span>
               </button>
             </div>
-            <div class="chat-filter-tabs" id="chat-filter-tabs" role="group" aria-label="Lọc tin nhắn">
+            <div class="chat-filter-tabs" id="chat-filter-tabs" role="group" aria-label="Lọc tin nhắn" hidden>
               <button class="chat-filter-tab is-active" id="chat-filter-all" type="button" aria-pressed="true" data-i18n="chatFilterAll">Tất cả</button>
               <button class="chat-filter-tab" id="chat-filter-unread" type="button" aria-pressed="false" data-i18n="chatFilterUnread">Chưa đọc</button>
               <button class="chat-filter-tab" id="chat-filter-archived" type="button" aria-pressed="false" data-i18n="chatFilterArchived">Lưu trữ</button>
@@ -748,9 +748,16 @@
             </div>
           </div>
 
-          <div class="chat-new-panel" id="chat-new-panel" hidden>
+          <div class="chat-new-panel" id="chat-new-panel" role="region" aria-label="Nhắn mới" data-i18n-aria-label="chatNewChat" hidden>
             <input class="text-input chat-new-search-input" id="chat-new-search-input" type="search" placeholder="Tìm người theo tên hoặc số…" aria-label="Tìm người dùng">
             <div class="chat-new-results" id="chat-new-results"></div>
+          </div>
+
+          <div class="chat-inbox-empty" id="chat-inbox-empty" hidden>
+            <span class="chat-empty-icon" aria-hidden="true"></span>
+            <p class="chat-inbox-empty-title" data-i18n="chatInboxEmptyTitle">Chưa có cuộc trò chuyện nào</p>
+            <p class="chat-inbox-empty-body" data-i18n="chatInboxEmptyBody">Nhắn tin cho bạn bè để bắt đầu.</p>
+            <button class="button button-primary chat-inbox-empty-cta" id="chat-inbox-empty-cta" type="button" aria-controls="chat-new-panel" data-i18n="chatNewChat">Nhắn mới</button>
           </div>
 
           <p class="status-message" id="chat-inbox-status" aria-live="polite" hidden></p>
@@ -760,6 +767,7 @@
 
         <div class="chat-thread-pane" id="chat-thread-pane">
           <div class="chat-thread-empty" id="chat-thread-empty">
+            <span class="chat-empty-icon" aria-hidden="true"></span>
             <h3 data-i18n="chatEmptyHeading">Chọn một cuộc trò chuyện</h3>
             <p class="subtle" data-i18n="chatEmptyBody">Tin nhắn được đồng bộ tức thì với ứng dụng NexaChat trên điện thoại.</p>
           </div>

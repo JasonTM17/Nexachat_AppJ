@@ -303,11 +303,26 @@
   .chat-filter-tab { padding-inline: 8px; }
 
   .chat-new-panel {
-    max-height: max(240px, 18rem);
+    flex: 0 0 auto;
+    height: clamp(280px, calc(100dvh - 300px), 480px);
+    padding-inline: 2px;
+  }
+
+  .chat-inbox-empty {
+    flex: 0 0 auto;
+    min-height: clamp(240px, calc(100dvh - 330px), 480px);
+    padding: 24px 12px 32px;
   }
 
   .chat-inbox-list {
     max-height: 60dvh;
+  }
+}
+
+/* Tablet band: keep the last new-chat result above the floating dock. */
+@media (min-width: 421px) and (max-width: 860px) {
+  .chat-new-panel {
+    padding-bottom: 48px;
   }
 }
 

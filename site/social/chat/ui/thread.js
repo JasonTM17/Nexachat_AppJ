@@ -108,6 +108,19 @@ export function createThreadView({
     }
   });
 
+  function emptyThreadState() {
+    const empty = el('div', 'chat-empty-state');
+    empty.setAttribute('role', 'status');
+    const icon = el('span', 'chat-empty-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    empty.append(
+      icon,
+      el('p', 'chat-empty-title', tr('noMessagesTitle')),
+      el('p', 'chat-empty-subtitle', tr('noMessagesSubtitle')),
+    );
+    return empty;
+  }
+
   function updateLastOwnReceiptInPlace(convId) {
     const { activeConversationId, account } = getState();
     if (!els.messagesList || convId !== activeConversationId) return;
@@ -176,9 +189,7 @@ export function createThreadView({
       els.messagesList.replaceChildren(...nodes);
       media.evictOldestAttachmentUrls();
       if (!failedHistory.has(activeConversationId)) {
-        const emptyEl = el('p', 'status-message info', tr('noMessages'));
-        emptyEl.setAttribute('role', 'status');
-        els.messagesList.append(emptyEl);
+        els.messagesList.append(emptyThreadState());
       }
       return;
     }

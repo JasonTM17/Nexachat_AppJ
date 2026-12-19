@@ -341,9 +341,9 @@
 }
 
 .chat-people-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .chat-people-actions .button,
@@ -356,16 +356,19 @@
 }
 
 .chat-people-actions .button {
+  flex: 1 1 0;
   border: 0;
-  border-radius: 18px;
-  background: var(--surface);
+  border-radius: 999px;
+  background: transparent;
   color: var(--primary);
-  min-height: 48px;
+  font-weight: 600;
+  min-height: 44px;
 }
 .chat-people-actions .button:hover { background: var(--surface-container); }
+.chat-people-actions .button:focus-visible { outline-offset: -2px; }
 .chat-people-actions svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   stroke: var(--primary);
   fill: none;
   stroke-width: 1.8;
