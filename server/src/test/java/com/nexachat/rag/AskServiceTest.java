@@ -515,6 +515,38 @@ class AskServiceTest {
     }
 
     @Test
+    void vietnameseMeetingLocationAndCompoundQuestionUseNaturalTimeOfDayMessage() {
+        RagMessage fact = addMessage(conversationId, senderId, 1,
+                "Có, cuộc họp dự án diễn ra lúc 9 giờ sáng thứ Sáu, ở phòng B2 tòa nhà B nhé.");
+
+        AskResponse where = service.ask(conversationId, userId,
+                new AskRequest("Cuộc họp dự án diễn ra ở đâu?", SummaryLanguage.VI));
+        assertThat(where.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(where.answer()).contains("phòng B2");
+        assertThat(where.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+
+        AskResponse compound = service.ask(conversationId, userId,
+                new AskRequest("Cuộc họp dự án diễn ra lúc mấy giờ và ở đâu?", SummaryLanguage.VI));
+        assertThat(compound.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(compound.answer()).contains("9 giờ sáng").contains("phòng B2");
+        assertThat(compound.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @Test
+    void vietnameseOwnerQuestionDoesNotRequireTheInterrogativeAiInEvidence() {
+        RagMessage budget = addMessage(conversationId, senderId, 1,
+                "Ok mình ghi nhận rồi. Ngân sách marketing tháng này do Lan phụ trách, tổng cộng 120 triệu đồng.");
+        addMessage(conversationId, senderId, 2, "Ai sẽ gửi bản thiết kế cuối cùng cho đối tác?");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Ngân sách marketing tháng này do ai phụ trách?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("Lan").contains("120");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(budget.id());
+    }
+
+    @Test
     void englishQuestionModalDoesNotRequireTheAnswerToQuoteTheQuestion() {
         RagMessage fact = addMessage(conversationId, senderId, 1,
                 "Orchestra members gather by the north entrance.");
@@ -2230,6 +2262,26 @@ class AskServiceTest {
         assertThat(response.retryable()).isTrue();
         assertThat(response.provenance().llmAttempted()).isTrue();
         assertThat(response.citations()).extracting(RagCitation::messageId).contains(fact.id());
+    }
+
+    @Test
+    void unavailableProviderWithoutAnAttemptIsNotReportedAsRetryableProviderError() {
+        addMessage(conversationId, senderId, 1,
+                "Ảnh mockup thiết kế banner Tết nằm trong file mockup-banner-tet.png");
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.providerError(false));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("File mockup banner Tết tên là gì?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.retryable()).isFalse();
+        assertThat(response.answer()).isNull();
+        assertThat(response.citations()).isEmpty();
+        assertThat(response.provenance().llmAttempted()).isFalse();
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

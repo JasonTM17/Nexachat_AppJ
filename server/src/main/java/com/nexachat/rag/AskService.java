@@ -867,6 +867,9 @@ public class AskService {
         if (outcome.status() == RagLlmOutcome.Status.BULKHEAD_REJECTED) {
             return AskReason.BULKHEAD_REJECTED;
         }
+        if (outcome.status() == RagLlmOutcome.Status.PROVIDER_ERROR && !outcome.llmAttempted()) {
+            return AskReason.NO_EVIDENCE;
+        }
         return AskReason.PROVIDER_ERROR;
     }
 

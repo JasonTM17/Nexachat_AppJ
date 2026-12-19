@@ -59,7 +59,11 @@ public final class RagQuestionTerms {
             "(?iu)(?<![\\p{L}\\p{N}])(?:ở|o|tại|tai)\\s+" + VI_PLACE_VALUE + "(?![\\p{L}\\p{N}])");
     private static final Pattern VI_CLOCK_CUE = Pattern.compile(
             "(?iu)(?<![\\p{L}\\p{N}])(?:(?:lúc|luc)\\s+)?(?:mấy\\s+giờ|may\\s+gio)(?![\\p{L}\\p{N}])");
+    private static final Pattern VI_AGENT_CUE = Pattern.compile(
+            "(?<![\\p{L}\\p{N}])(?:[Dd]o|[Bb]ởi|[Bb]oi)\\s+ai(?![\\p{L}\\p{N}])");
     private static final Pattern VI_QUESTION_PARTICLE = Pattern.compile("(?iu)\\s+nhỉ\\s*(?=[?!]*\\z)");
+    private static final Pattern VI_LOCATION_SUBJECT_CONJUNCTION = Pattern.compile(
+            "(?iu)\\s+(?:và|va|với|voi)\\s*\\z");
     private static final Pattern VI_POLITE_REQUEST = Pattern.compile(
             "(?iu)\\A\\s*(?:(?:xin\\s+)?(?:(?:bạn|anh|chị)\\s+)?vui\\s+lòng\\s+)?"
                     + "(?:tìm\\s+giúp\\s+(?:mình|tôi|em)|cho\\s+(?:mình|tôi|em)\\s+biết)"
@@ -120,6 +124,7 @@ public final class RagQuestionTerms {
         String withoutCues = VI_POLITE_REQUEST.matcher(Tokenizer.nfc(question)).replaceFirst("");
         withoutCues = VI_PLACE_CUE.matcher(withoutCues).replaceAll(" ");
         withoutCues = VI_CLOCK_CUE.matcher(withoutCues).replaceAll(" ");
+        withoutCues = VI_AGENT_CUE.matcher(withoutCues).replaceAll(" ");
         withoutCues = VI_QUESTION_PARTICLE.matcher(withoutCues).replaceFirst("");
         String normalized = " " + RagQuestionNormalizer.normalize(withoutCues) + " ";
         Set<String> scaffold = new HashSet<>(VI_QUERY_SCAFFOLD_TERMS);
@@ -140,7 +145,7 @@ public final class RagQuestionTerms {
 
     static List<String> answerTerms(String question, SummaryLanguage language, int limit, boolean namedSpeaker) {
         String subject = boundLocationSubject(question, language, namedSpeaker);
-        return subject == null ? answerTerms(question, language, limit) : extract(subject, language, limit);
+        return subject == null ? answerTerms(question, language, limit) : answerTerms(subject, language, limit);
     }
 
     static String boundLocationSubject(String question, SummaryLanguage language, boolean namedSpeaker) {
@@ -165,6 +170,10 @@ public final class RagQuestionTerms {
         Matcher match = wrapper.matcher(Tokenizer.nfc(question));
         if (!match.matches()) return null;
         String subject = match.group("subject").strip();
+        if (language == SummaryLanguage.VI) {
+            subject = VI_CLOCK_CUE.matcher(subject).replaceAll(" ").strip();
+            subject = VI_LOCATION_SUBJECT_CONJUNCTION.matcher(subject).replaceFirst("").strip();
+        }
         return NON_LOCATION_SUBJECT.matcher(subject).find() || extract(subject, language, 2).size() < 2
                 ? null : subject;
     }

@@ -101,6 +101,7 @@ final class RagExtractiveAnswerer {
             + "|(?:nằm|đặt) sau (?!khi ).+"
             + "|(?:là|chuyển sang) (?:phòng|cổng|quầy|kho|tầng|sảnh|khu|nhà|cửa|trạm|sân|bến|xưởng)\\b.*)";
     private static final String VI_EVENT_TIME = "(?:lúc (?:[01]?\\d|2[0-3])(?: giờ|h|:[0-5]\\d)"
+            + "(?: (?:sáng|chiều|trưa|tối|đêm))?"
             + "(?: (?:thứ (?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ nhật))? )?";
     private static final String VI_EVENT_VENUE = "(?:phòng|sảnh|hội trường|quán|nhà hàng|khách sạn|trung tâm)"
             + " [\\p{L}\\p{N}’'\\p{Pd}]+(?: [\\p{L}\\p{N}’'\\p{Pd}]+){0,9}[.!]?";
@@ -655,13 +656,15 @@ final class RagExtractiveAnswerer {
             topic = topic.substring("cuộc ".length());
         }
         String event = (!english && topic.startsWith("họp ") ? "(?:cuộc )?" : determiner) + Pattern.quote(topic);
+        String conversationalLeadIn = english ? "" : "(?:(?:có|vâng|ừ|ok|được|đồng ý|đúng)\\s*[,;]\\s*)?";
+        String timeBeforeLocation = english ? "" : "(?:\\s+(?:lúc|luc|vào|vao)\\s+[^,;!?]+?(?:\\s*[,;]\\s*|\\s+))?";
         Pattern location = Pattern.compile(
-                event + " (" + relation + ")",
+                conversationalLeadIn + event + timeBeforeLocation + " (" + relation + ")",
                 Pattern.UNICODE_CHARACTER_CLASS);
         Pattern conditional = english ? EN_CONDITIONAL_ASSERTION : CONDITIONAL_CUE;
         Pattern venue = english ? null : Pattern.compile(
-                "(?:địa điểm (?:của )?" + event + " là |" + event
-                        + " diễn ra " + VI_EVENT_TIME + "(?:tại|ở) )(" + VI_EVENT_VENUE + ")");
+                conversationalLeadIn + "(?:địa điểm (?:của )?" + event + " là |" + event
+                        + " diễn ra " + VI_EVENT_TIME + "\\s*,?\\s*(?:tại|ở) )(" + VI_EVENT_VENUE + ")");
         return text -> {
             String statement = locationText(text);
             if (conditional.matcher(text).find()) {
