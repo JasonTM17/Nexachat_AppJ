@@ -556,16 +556,19 @@ public final class MessageRepository {
      * can observe the returned {@code hasMore} value.
      */
     public Completable openConversation(String conversationId) {
+        Completable syncChain = resyncForward(conversationId)
+                .andThen(messageDao.maxSeq(conversationId).flatMapCompletable(seq -> sendRead(conversationId, seq)))
+                .andThen(flushOutbox());
+        Completable pinsRefresh = refreshPins(conversationId)
+                .ignoreElement()
+                .subscribeOn(Schedulers.io());
         return operationTracker.track(history.cleanupJumpIslandFloor(conversationId)
                 .andThen(Completable.fromAction(() -> {
                     activeConversation.set(conversationId);
                     session.ensureConnected();
                     session.watchConversation(conversationId);
                 }))
-                .andThen(resyncForward(conversationId))
-                .andThen(messageDao.maxSeq(conversationId).flatMapCompletable(seq -> sendRead(conversationId, seq)))
-                .andThen(flushOutbox())
-                .andThen(refreshPins(conversationId).ignoreElement())
+                .andThen(Completable.mergeArrayDelayError(syncChain, pinsRefresh))
                 .subscribeOn(Schedulers.io()));
     }
 

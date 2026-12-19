@@ -13,8 +13,55 @@ export function createMediaView({
   const objectUrls = new Set();
   const locationTileBlobs = new Map(); // "z/x/y" -> Promise<Blob>
   const locationObjectUrls = new Set();
+  const pendingMediaLoads = new WeakMap(); // Element -> () => void
+  const mediaObservers = new Map(); // rootMargin -> IntersectionObserver
   let locationRenderSeq = 0;
   let lightboxState = null;
+
+  function disconnectMediaObservers() {
+    for (const observer of mediaObservers.values()) {
+      observer.disconnect();
+    }
+    mediaObservers.clear();
+  }
+
+  function observeMediaLoad(targetEl, rootMargin, startLoad) {
+    const IO = win?.IntersectionObserver || globalThis.IntersectionObserver;
+    if (typeof IO !== 'function') {
+      startLoad();
+      return;
+    }
+    let observer = mediaObservers.get(rootMargin);
+    if (!observer) {
+      const rootCandidate = els.messagesScroll;
+      const root = rootCandidate && typeof rootCandidate.nodeType === 'number' ? rootCandidate : null;
+      observer = new IO((entries, obs) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const load = pendingMediaLoads.get(entry.target);
+          pendingMediaLoads.delete(entry.target);
+          obs.unobserve(entry.target);
+          if (load) load();
+        }
+      }, { root, rootMargin });
+      mediaObservers.set(rootMargin, observer);
+    }
+    pendingMediaLoads.set(targetEl, startLoad);
+    observer.observe(targetEl);
+  }
+
+  function bindMediaBlob(path, mediaEl, wrap, rootMargin) {
+    const cached = attachmentUrls.get(path);
+    if (cached?.objectUrl) {
+      displayedAttachmentPaths.add(path);
+      touchAttachmentUrl(path, cached);
+      mediaEl.src = cached.objectUrl;
+      return;
+    }
+    observeMediaLoad(wrap, rootMargin, () => {
+      void populateAuthenticatedImage(path, mediaEl, wrap);
+    });
+  }
 
   function revokeLocationUrls() {
     for (const url of locationObjectUrls) {
@@ -28,6 +75,7 @@ export function createMediaView({
   }
 
   function revokeAttachmentUrls() {
+    disconnectMediaObservers();
     locationRenderSeq += 1;
     revokeLocationUrls();
     locationTileBlobs.clear();
@@ -194,14 +242,7 @@ export function createMediaView({
       trigger.append(img);
       trigger.addEventListener('click', () => openImageLightbox(path, att));
       wrap.append(trigger);
-      const cached = attachmentUrls.get(path);
-      if (cached?.objectUrl) {
-        displayedAttachmentPaths.add(path);
-        touchAttachmentUrl(path, cached);
-        img.src = cached.objectUrl;
-      } else {
-        void populateAuthenticatedImage(path, img, wrap);
-      }
+      bindMediaBlob(path, img, wrap, '320px 0px');
       return wrap;
     }
     if (kind === 'AUDIO' && path) {
@@ -209,7 +250,7 @@ export function createMediaView({
       audio.controls = true;
       audio.preload = 'metadata';
       wrap.append(audio);
-      void populateAuthenticatedImage(path, audio, wrap);
+      bindMediaBlob(path, audio, wrap, '120px 0px');
       return wrap;
     }
     if (kind === 'VIDEO' && path) {
@@ -218,7 +259,7 @@ export function createMediaView({
       video.playsInline = true;
       video.preload = 'metadata';
       wrap.append(video);
-      void populateAuthenticatedImage(path, video, wrap);
+      bindMediaBlob(path, video, wrap, '120px 0px');
       return wrap;
     }
     const label = att.originalName || tr('attachmentLabel');
@@ -340,6 +381,7 @@ export function createMediaView({
   });
 
   function beginRender() {
+    disconnectMediaObservers();
     locationRenderSeq += 1;
     revokeLocationUrls();
     displayedAttachmentPaths.clear();

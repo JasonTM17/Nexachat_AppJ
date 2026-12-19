@@ -225,8 +225,12 @@ export function initSocialChat({
       renderInbox();
     },
   });
-  function runDeltaSync() {
-    if (state.activeView === 'chat') void pins.loadConversationPins(state.activeConversationId);
+  function runDeltaSync(options = {}) {
+    const activeId = state.activeConversationId;
+    if (state.activeView === 'chat' && activeId
+        && (options?.refreshPins || !connection.connected() || !pins.hasLoaded(activeId))) {
+      void pins.loadConversationPins(activeId);
+    }
     return sync.runDeltaSync();
   }
 

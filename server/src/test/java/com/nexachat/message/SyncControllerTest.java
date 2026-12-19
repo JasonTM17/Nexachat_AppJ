@@ -241,8 +241,6 @@ class SyncControllerTest {
                 mock(com.nexachat.attachment.StorageService.class),
                 mock(ApplicationEventPublisher.class),
                 disabled);
-        when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(0L), any(Pageable.class)))
-                .thenReturn(List.of());
         SyncRequest request = v2Request(0L, null);
 
         SyncResponse response = disabledService.syncDelta(userId, request);
@@ -273,8 +271,6 @@ class SyncControllerTest {
         UUID deletedId = UUID.randomUUID();
         UUID reactionMsgId = UUID.randomUUID();
 
-        when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
-                .thenReturn(List.of());
         when(messageRepository.findSyncEditedRowsPage(userId, conversationId, 100L, since, 50))
                 .thenReturn(List.of(projection(editedRow)));
         MessageDeletionChange deletedChange = mock(MessageDeletionChange.class);
@@ -324,6 +320,9 @@ class SyncControllerTest {
         when(memberRepository.findMemberFlags(eq(userId), eq(List.of(earlier, later, earlier, outside))))
                 .thenReturn(List.of(new MemberFlagsRow(later, false, null, false, false, null),
                         new MemberFlagsRow(earlier, false, null, false, false, null)));
+        when(messageRepository.findMaxSeqByConversationIds(any(), eq(userId))).thenReturn(List.of(
+                new com.nexachat.message.dto.ConversationMaxSeq(earlier, 1L),
+                new com.nexachat.message.dto.ConversationMaxSeq(later, 1L)));
         when(messageRepository.findSyncRowsAfter(eq(userId), any(UUID.class), eq(0L), any(Pageable.class)))
                 .thenAnswer(invocation -> {
                     if (later.equals(invocation.getArgument(1))) {
@@ -345,8 +344,7 @@ class SyncControllerTest {
         assertThat(reply.deltas()).extracting(SyncResponse.ConversationDelta::reactionsFullRefresh)
                 .containsExactly(true, false, false);
         InOrder reactionReads = inOrder(reactionEventRepository);
-        reactionReads.verify(reactionEventRepository).lockConversationEvents(earlier);
-        reactionReads.verify(reactionEventRepository).lockConversationEvents(later);
+        reactionReads.verify(reactionEventRepository).lockConversationEventsBatch(List.of(earlier, later));
         reactionReads.verify(reactionEventRepository).findSyncEventIdsSince(
                 eq(userId), eq(later), eq(since), any(), anyInt());
         reactionReads.verify(reactionEventRepository).findSyncEventIdsSince(
@@ -391,8 +389,6 @@ class SyncControllerTest {
         SyncController clockedController = new SyncController(clockedService);
 
         stubMembership();
-        when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
-                .thenReturn(List.of());
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenAnswer(invocation -> {
             clock.set(start.plusSeconds(5));
             return 100L;
@@ -432,8 +428,6 @@ class SyncControllerTest {
         SyncController controller = new SyncController(capped);
 
         stubMembership();
-        when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
-                .thenReturn(List.of());
         when(reactionEventRepository.findSyncEventIdsSince(eq(userId), eq(conversationId), eq(since), any(), eq(3)))
                 .thenReturn(List.of(
                         new ReactionEventIdRow(10L, first),
@@ -477,8 +471,6 @@ class SyncControllerTest {
         SyncController controller = new SyncController(service);
 
         stubMembership();
-        when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
-                .thenReturn(List.of());
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 
         SyncRequest request = new SyncRequest(
@@ -497,8 +489,6 @@ class SyncControllerTest {
         Instant since = Instant.now().minusSeconds(3600);
         UUID reactionMsgId = UUID.randomUUID();
         stubMembership();
-        when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
-                .thenReturn(List.of());
         when(reactionEventRepository.findSyncEventIdsSince(eq(userId), eq(conversationId), eq(since), eq(42L), anyInt()))
                 .thenReturn(List.of(new ReactionEventIdRow(43L, reactionMsgId)));
         when(reactionRepository.findRowsByMessageIdIn(any()))

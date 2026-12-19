@@ -166,7 +166,7 @@ public final class SyncEngineTest {
                 any()))
                 .thenReturn(Completable.complete());
 
-        int[] counts = {100, 101, 250};
+        int[] counts = {50, 51, 125};
         int[] expectedBatches = {1, 2, 3};
         for (int scenario = 0; scenario < counts.length; scenario++) {
             int watermarkCount = counts[scenario];
@@ -198,7 +198,7 @@ public final class SyncEngineTest {
             int totalWatermarks = 0;
             for (SyncRequest request : requestCaptor.getAllValues()) {
                 assertTrue("each request must respect the server cap",
-                        request.getWatermarks().size() <= 100);
+                        request.getWatermarks().size() <= 50);
                 assertEquals("all batches must use the same since cursor",
                         "cursor-start", request.getSince());
                 assertEquals(Integer.valueOf(50), request.getLimitPerConv());
@@ -772,7 +772,7 @@ public final class SyncEngineTest {
             cursors.put(invocation.getArgument(0), invocation.getArgument(1));
             return Completable.complete();
         });
-        when(messageDao.getAllMaxSeqs()).thenReturn(Single.just(watermarks(101)));
+        when(messageDao.getAllMaxSeqs()).thenReturn(Single.just(watermarks(51)));
         when(conversationDao.getAllWatermarks()).thenReturn(Single.just(Collections.emptyList()));
         when(messageDao.byId(anyString())).thenReturn(Maybe.empty());
 
@@ -810,7 +810,7 @@ public final class SyncEngineTest {
         ArgumentCaptor<SyncRequest> requestCaptor = ArgumentCaptor.forClass(SyncRequest.class);
         verify(messageApi, times(4)).syncDeltas(requestCaptor.capture());
         List<SyncRequest> requests = requestCaptor.getAllValues();
-        assertEquals(100, requests.get(0).getWatermarks().size());
+        assertEquals(50, requests.get(0).getWatermarks().size());
         assertEquals(1, requests.get(1).getWatermarks().size());
         assertEquals("2026-11-08T10:00:00Z", requests.get(0).getSince());
         assertEquals("2026-11-08T10:00:00Z", requests.get(1).getSince());

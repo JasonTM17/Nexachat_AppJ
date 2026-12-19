@@ -658,4 +658,34 @@ class AttachmentServiceTest {
                 () -> attachmentService.copyForForward(memberReadable.getId(), requesterId));
         assertThat(e2eeBlocked.getCode()).isEqualTo(ApiErrorCode.E2EE_MEDIA_UNSUPPORTED);
     }
+
+    @Test
+    void loadAttachmentMetadata_skipsGroupAvatarScanForOwnerAndAdmittedMember() {
+        MessageAttachment owned = attachment(ownerId, "attachments/owned.png", true);
+        when(attachmentRepository.findById(owned.getId())).thenReturn(Optional.of(owned));
+        AttachmentService.LoadedAttachment ownerLoaded = attachmentService.loadAttachmentMetadata(owned.getId(), ownerId);
+        assertThat(ownerLoaded.storageKey()).isEqualTo("attachments/owned.png");
+        verify(memberRepository, never()).isGroupAvatarReferenceForMember(anyString(), eq(ownerId));
+        verify(memberRepository, never()).existsAdmittedAt(any(), eq(ownerId), any());
+
+        when(memberRepository.existsAdmittedAt(any(), eq(requesterId), any())).thenReturn(true);
+        AttachmentService.LoadedAttachment memberLoaded = attachmentService.loadAttachmentMetadata(owned.getId(), requesterId);
+        assertThat(memberLoaded.storageKey()).isEqualTo("attachments/owned.png");
+        verify(memberRepository, never()).isGroupAvatarReferenceForMember(anyString(), eq(requesterId));
+    }
+
+    @Test
+    void openContent_reusesAuthorizedMetadataWithoutSecondLookup() throws Exception {
+        MessageAttachment owned = attachment(ownerId, "attachments/reused.png", true);
+        when(attachmentRepository.findById(owned.getId())).thenReturn(Optional.of(owned));
+        StorageService.StreamHandle handle = new StorageService.StreamHandle(
+                new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}), 3L);
+        when(storageService.open("attachments/reused.png")).thenReturn(handle);
+
+        AttachmentService.LoadedAttachment meta = attachmentService.loadAttachmentMetadata(owned.getId(), ownerId);
+        try (AttachmentService.AttachmentContent content = attachmentService.openContent(meta)) {
+            assertThat(content.attachment()).isSameAs(owned);
+        }
+        verify(attachmentRepository, org.mockito.Mockito.times(1)).findById(owned.getId());
+    }
 }

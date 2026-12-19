@@ -103,8 +103,8 @@ public class AttachmentController {
             @PathVariable("id") UUID attachmentId,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
         UUID userId = requireUserId(principal);
+        AttachmentService.LoadedAttachment meta = attachmentService.loadAttachmentMetadata(attachmentId, userId);
         if (ifNoneMatch != null && !ifNoneMatch.isBlank()) {
-            AttachmentService.LoadedAttachment meta = attachmentService.loadAttachmentMetadata(attachmentId, userId);
             MessageAttachment metaRow = meta.attachment();
             if (!meta.disappearing() && metaRow.getId() != null && metaRow.getCreatedAt() != null) {
                 String etag = MediaResponseHelper.strongEtag(metaRow.getId(), metaRow.getCreatedAt());
@@ -116,8 +116,7 @@ public class AttachmentController {
                 }
             }
         }
-        AttachmentService.AttachmentContent content =
-                attachmentService.loadContent(attachmentId, userId);
+        AttachmentService.AttachmentContent content = attachmentService.openContent(meta);
         return MediaResponseHelper.respondSafely(content, c -> {
             MessageAttachment attachment = c.attachment();
             Resource resource = new InputStreamResource(c.content().content()) {

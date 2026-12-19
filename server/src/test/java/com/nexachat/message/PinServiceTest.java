@@ -468,9 +468,8 @@ class PinServiceTest {
 
     @Test
     void listPins_notMember_throwsNotMember() {
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(false);
         when(conversationRepository.existsById(conversationId)).thenReturn(true);
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.empty());
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> pinService.listPins(userId, conversationId));
@@ -489,9 +488,7 @@ class PinServiceTest {
         PinnedMessage newerPin = pinned(newerId, newerAt);
         PinnedMessage olderPin = pinned(olderId, olderAt);
         Conversation direct = conversation(Conversation.Type.DIRECT);
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.of(member(direct, ConversationMember.Role.MEMBER)));
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(pinRepository.findByConversation_IdOrderByPinnedAtDesc(conversationId))
                 .thenReturn(List.of(newerPin, olderPin));
 
@@ -529,7 +526,6 @@ class PinServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
-        // Existence runs before membership — no member lookup on a ghost id.
-        verify(memberRepository, never()).findByConversation_IdAndUser_Id(any(), any());
+        verify(memberRepository).existsByConversation_IdAndUser_Id(conversationId, userId);
     }
 }

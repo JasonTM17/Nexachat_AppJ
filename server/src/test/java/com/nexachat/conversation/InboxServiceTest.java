@@ -451,7 +451,6 @@ class InboxServiceTest {
         com.nexachat.user.UserRepository userRepository =
                 org.mockito.Mockito.mock(com.nexachat.user.UserRepository.class);
         inboxService.setUserRepository(userRepository);
-        when(userRepository.findShowSeenById(userId)).thenReturn(java.util.Optional.of(true));
         when(memberRepository.findInboxConversations(userId, false))
                 .thenReturn(List.of(row(conversationId, 10L, false, null, false)));
         when(memberRepository.findInboxMemberViews(List.of(conversationId)))
@@ -467,9 +466,15 @@ class InboxServiceTest {
         assertThat(visible.peerReadSeq()).isEqualTo(8L);
         assertThat(visible.peerDeliveredSeq()).isEqualTo(10L);
 
-        when(userRepository.findShowSeenById(userId)).thenReturn(java.util.Optional.of(false));
+        when(memberRepository.findInboxMemberViews(List.of(conversationId)))
+                .thenReturn(List.of(
+                        new InboxMemberView(conversationId, userId, "Me", null,
+                                ConversationMember.Role.MEMBER, 5L, 5L, false),
+                        new InboxMemberView(conversationId, partnerId, "Partner", null,
+                                ConversationMember.Role.MEMBER, 8L, 10L, true)));
         InboxEntry hiddenByCaller = inboxService.listInbox(userId, null).get(0);
         assertThat(hiddenByCaller.peerReadSeq()).isZero();
         assertThat(hiddenByCaller.peerDeliveredSeq()).isEqualTo(10L);
+        verifyNoInteractions(userRepository);
     }
 }

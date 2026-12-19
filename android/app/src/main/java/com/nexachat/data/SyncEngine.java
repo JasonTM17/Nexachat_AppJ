@@ -56,7 +56,8 @@ import javax.inject.Singleton;
  */
 @Singleton
 public final class SyncEngine {
-    private static final int MAX_WATERMARKS_PER_REQUEST = 100;
+    // Matches Render production cap (nexachat.sync.max-watermarks = 50).
+    private static final int MAX_WATERMARKS_PER_REQUEST = 50;
     private static final int DELTA_LIMIT_PER_CONVERSATION = 50;
     /** Upper bound on continuation requests per watermark batch; prevents a stuck server page. */
     static final int MAX_DRAIN_PAGES = 20;

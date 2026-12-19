@@ -1703,14 +1703,14 @@ test('delta sync sends every known conversation in server-sized batches with one
   env.chat.setSignedIn({ id: 'u-me' });
   await flush();
   await env.chat.runDeltaSync();
-  assert.deepEqual(requests.map((req) => req.watermarks.length), [100, 100, 5]);
+  assert.deepEqual(requests.map((req) => req.watermarks.length), [50, 50, 50, 50, 5]);
   assert.deepEqual(requests.flatMap((req) => req.watermarks), conversations.map((conv) => ({
     conversationId: conv.id, lastSeq: conv.lastMessage.seq,
   })));
   assert.ok(requests.every((req) => req.since === requests[0].since));
   assert.equal(env.doc.querySelectorAll('.chat-inbox-row')[0].dataset.conversationId, 'conversation-204');
   await env.chat.runDeltaSync();
-  assert.equal(requests[3].since, '2026-12-01T12:00:01Z');
+  assert.equal(requests[5].since, '2026-12-01T12:00:01Z');
   env.chat.clear();
 });
 
@@ -1733,7 +1733,7 @@ test('delta sync does not advance the cursor if a later batch fails', async () =
   await env.chat.runDeltaSync();
   failSecond = false;
   await env.chat.runDeltaSync();
-  assert.deepEqual(requests.map((req) => req.watermarks.length), [100, 1, 100, 1]);
+  assert.deepEqual(requests.map((req) => req.watermarks.length), [50, 50, 1, 50, 50, 1]);
   assert.ok(requests.every((req) => req.since === requests[0].since));
   env.chat.clear();
 });
@@ -1757,7 +1757,7 @@ test('delta sync stops subsequent batches when the account is cleared', async ()
   env.chat.clear();
   pending.resolve({ deltas: [{ conversationId: 'conversation-0', pinned: true }], serverTime: '2026-12-01T12:00:01Z' });
   await sync;
-  assert.deepEqual(requests.map((req) => req.watermarks.length), [100]);
+  assert.deepEqual(requests.map((req) => req.watermarks.length), [50]);
   assert.equal(env.doc.querySelectorAll('.chat-inbox-row').length, 0);
 });
 
@@ -5200,4 +5200,104 @@ test('warnings follow the active draft and received message, including language 
   assert.equal(hint.hidden, true);
   assert.equal(hint.textContent, '');
   chat.clear();
+});
+
+test('media lazy-loads via IntersectionObserver and skips redundant pin reloads on live STOMP delta sync', async (t) => {
+  const observed = [];
+  let disconnected = 0;
+  class FakeIntersectionObserver {
+    constructor(cb, options) {
+      this.cb = cb;
+      this.options = options;
+    }
+    observe(target) {
+      observed.push({ target, cb: this.cb, observer: this });
+    }
+    unobserve() {}
+    disconnect() {
+      disconnected += 1;
+    }
+  }
+  const fetchedPaths = [];
+  let pinLoads = 0;
+  const doc = parseDocument(HTML);
+  let stompHooks = null;
+  const convId = 'c-lazy';
+  const client = {
+    listConversations: async () => ([{
+      id: convId, type: 'DIRECT', unreadCount: 0,
+      members: [{ userId: 'u-me' }, { userId: 'u-peer', displayName: 'Peer' }],
+      lastMessage: { seq: 2, type: 'IMAGE', createdAt: '2026-12-01T12:00:00Z' },
+    }]),
+    listMessages: async () => ({
+      items: [
+        {
+          id: 'm-img', seq: 1, senderId: 'u-peer', type: 'IMAGE', content: '',
+          attachments: [{ id: '11111111-1111-1111-1111-111111111111', mimeType: 'image/png', originalName: 'pic.png', sizeBytes: 10 }],
+          createdAt: '2026-12-01T12:00:00Z',
+        },
+        {
+          id: 'm-vid', seq: 2, senderId: 'u-peer', type: 'VIDEO', content: '',
+          attachments: [{ id: '22222222-2222-2222-2222-222222222222', mimeType: 'video/mp4', originalName: 'clip.mp4', sizeBytes: 100 }],
+          createdAt: '2026-12-01T12:01:00Z',
+        },
+      ],
+      hasMore: false,
+    }),
+    listConversationPins: async () => { pinLoads += 1; return []; },
+    syncChatDelta: async () => ({ deltas: [], serverTime: '2026-12-01T12:02:00Z' }),
+    markConversationRead: async () => {},
+    fetchChatAttachmentBlob: async (path) => {
+      fetchedPaths.push(path);
+      return new Blob(['media'], { type: 'application/octet-stream' });
+    },
+    setActiveConversationPresence: async () => {},
+    clearActiveConversationPresence: async () => {},
+  };
+  const chat = initSocialChat({
+    document: doc,
+    window: { location: { hostname: 'nexachat.io.vn', hash: '' }, IntersectionObserver: FakeIntersectionObserver },
+    client,
+    stompFactory: (hooks) => {
+      stompHooks = hooks;
+      return {
+        connect: () => { hooks.onConnected?.(); return true; },
+        disconnect: () => {},
+        subscribeConversation: () => {},
+        unsubscribeConversation: () => {},
+        sendTyping: () => {},
+        sendRead: () => {},
+        sendDelivered: () => {},
+        isConnected: () => true,
+      };
+    },
+    URLImpl: { createObjectURL: (b) => `blob:test-${fetchedPaths.length}`, revokeObjectURL: () => {} },
+  });
+  t.after(() => chat.clear());
+  chat.setEnabled(true);
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  chat.setActiveView('chat');
+  await flush();
+  await chat.openConversation(convId);
+  await flush();
+
+  assert.equal(observed.length, 2);
+  assert.equal(fetchedPaths.length, 0);
+
+  // Trigger only the image intersecting.
+  observed[0].cb([{ isIntersecting: true, target: observed[0].target }], observed[0].observer);
+  await flush();
+  assert.deepEqual(fetchedPaths, ['/api/social/v1/chat/attachments/11111111-1111-1111-1111-111111111111']);
+
+  const pinsAfterOpen = pinLoads;
+  await chat.runDeltaSync();
+  assert.equal(pinLoads, pinsAfterOpen);
+
+  // Explicit reconnect still refreshes pins.
+  stompHooks.onConnected();
+  await flush();
+  assert.equal(pinLoads, pinsAfterOpen + 1);
+
+  chat.clear();
+  assert.ok(disconnected >= 1);
 });

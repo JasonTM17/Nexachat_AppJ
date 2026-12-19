@@ -673,8 +673,9 @@ public final class SyncEngineV2Test {
                 .map(w -> delta(w.getConversationId(), 1, false, "")).toList(), 1);
         engine.sync().blockingAwait();
 
-        assertEquals("full batch must keep the bounded legacy page",
-                Integer.valueOf(50), requests.get(0).getLimitPerConv());
+        assertEquals("full batch stays within the row budget",
+                Integer.valueOf(SyncV2Consumer.TOTAL_RESPONSE_ROWS_BUDGET / SyncV2Consumer.WATERMARKS_PER_PAGE),
+                requests.get(0).getLimitPerConv());
         SyncRequest tail = requests.stream()
                 .filter(r -> r.getWatermarks().size() == 1).findFirst().orElseThrow();
         assertEquals("the 1-watermark tail batch earns the large page",

@@ -353,6 +353,7 @@ export function createPins({
         messageId: pinMessageIdOf(pin), text: pinnedPreview(id, pin),
       }));
     },
+    hasLoaded: (convId) => Boolean(convId && pinsByConv.has(convId)),
     canPinInConversation, isMessagePinned, pinningMessageIds, togglePinMessage,
     renderPinnedBanner, applyPinUpdated, jumpToPinnedMessage, setThreadActionStatus, loadConversationPins, clear,
     translate() { if (threadActionStatusKey) setThreadActionStatus(threadActionStatusKey); },

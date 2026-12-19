@@ -147,9 +147,11 @@ class FileControllerRangeTest {
         assertThat(fileResp.getHeaders().getETag()).isNull();
         assertThat(fileResp.getHeaders().getCacheControl()).contains("no-store");
 
+        AttachmentService.LoadedAttachment ephemeralMeta =
+                new AttachmentService.LoadedAttachment(row, "attachments/ephemeral.png", true);
         when(attachmentService.loadAttachmentMetadata(attId, userId))
-                .thenReturn(new AttachmentService.LoadedAttachment(row, "attachments/ephemeral.png", true));
-        when(attachmentService.loadContent(attId, userId))
+                .thenReturn(ephemeralMeta);
+        when(attachmentService.openContent(ephemeralMeta))
                 .thenReturn(new AttachmentService.AttachmentContent(
                         row,
                         new StorageService.StreamHandle(new ByteArrayInputStream(new byte[8]), 8L),

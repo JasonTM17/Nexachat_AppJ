@@ -86,7 +86,6 @@ public class BackendM1AdversarialChallengeTest {
         @Test
         @DisplayName("1.1 Out-of-order delivery acks do not regress monotonic watermark")
         void testDeliveryAckOutOfOrderMonotonicity() {
-            when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -119,7 +118,6 @@ public class BackendM1AdversarialChallengeTest {
         @Test
         @DisplayName("1.2 Duplicate delivery acks are idempotent and safe")
         void testDuplicateDeliveryAcksAreIdempotent() {
-            when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
             when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(42L);
@@ -150,7 +148,6 @@ public class BackendM1AdversarialChallengeTest {
         @Test
         @DisplayName("1.4 Delivery ack exceeding conversation maxSeq is rejected")
         void testDeliveryAckExceedingMaxSeqRejected() {
-            when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(30L);
 
@@ -170,7 +167,6 @@ public class BackendM1AdversarialChallengeTest {
         @Test
         @DisplayName("1.5 Empty conversation boundary: seq 0 permitted, seq 1 rejected")
         void testEmptyConversationDeliveryAckBoundary() {
-            when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(0L); // Empty conversation
             when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(0L);
@@ -189,7 +185,6 @@ public class BackendM1AdversarialChallengeTest {
         @Test
         @DisplayName("1.6 Read ack out-of-order and exceeding maxSeq")
         void testReadAckMonotonicityAndValidation() {
-            when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -372,7 +367,7 @@ public class BackendM1AdversarialChallengeTest {
             UUID convId = UUID.randomUUID();
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(convId, false, null, false, false, null)));
-            when(messageRepository.findMaxSeqByConversationId(eq(convId), any())).thenReturn(0L);
+            when(messageRepository.findMaxSeqByConversationId(eq(convId), any())).thenReturn(1L);
 
             ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
             when(messageRepository.findSyncRowsAfter(eq(userId), eq(convId), eq(0L), pageableCaptor.capture()))

@@ -195,8 +195,12 @@ public class InboxService {
                         userId, memberViews.stream().map(InboxMemberView::userId).toList()));
         Map<UUID, List<InboxMemberView>> memberViewsByConversation = memberViews.stream()
                 .collect(Collectors.groupingBy(InboxMemberView::conversationId));
-        boolean callerShowsSeen = userRepository == null
-                || userRepository.findShowSeenById(userId).orElse(true);
+        boolean callerShowsSeen = memberViews.stream()
+                .filter(view -> view.userId().equals(userId))
+                .map(InboxMemberView::showSeen)
+                .findFirst()
+                .orElseGet(() -> userRepository == null
+                        || userRepository.findShowSeenById(userId).orElse(true));
 
         List<UUID> lastMessageIds = rows.stream()
                 .map(InboxConversationRow::lastMessageId)

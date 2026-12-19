@@ -608,10 +608,7 @@ public class MessageService {
     @Transactional(readOnly = true)
     public MessagePageResponse getHistory(UUID userId, UUID conversationId,
                                           Long beforeSeq, Long afterSeq, Integer limit) {
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
-        requireMember(conversationId, userId);
+        requireConversationMember(conversationId, userId);
         if (beforeSeq != null && afterSeq != null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "beforeSeq and afterSeq are mutually exclusive");
@@ -833,10 +830,7 @@ public class MessageService {
     @Transactional(readOnly = true)
     public MessagePageResponse search(UUID userId, UUID conversationId, String query,
                                       Integer limit, Long beforeSeq) {
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
-        requireMember(conversationId, userId);
+        requireConversationMember(conversationId, userId);
         if (query == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "q is required");
         }
@@ -940,10 +934,7 @@ public class MessageService {
         if (request == null || request.upToSeq() == null || request.upToSeq() < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "upToSeq must be a non-negative seq");
         }
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
-        requireMember(conversationId, userId);
+        requireConversationMember(conversationId, userId);
         long upToSeq = request.upToSeq();
         long latestAllowedSeq = Math.max(
                 messageRepository.findMaxSeqByConversationId(conversationId, userId),
@@ -970,10 +961,7 @@ public class MessageService {
         if (upToSeq == null || upToSeq < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "upToSeq must be a non-negative seq");
         }
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
-        requireMember(conversationId, userId);
+        requireConversationMember(conversationId, userId);
         long latestAllowedSeq = Math.max(
                 messageRepository.findMaxSeqByConversationId(conversationId, userId),
                 memberRepository.findDeliveredWatermark(conversationId, userId));
@@ -1050,6 +1038,33 @@ public class MessageService {
             }
         }
 
+        // For multi-conversation V1 syncs, probe edited/deleted/reaction activity
+        // in batched round trips so unchanged conversations skip per-conversation scans.
+        // Single-conversation syncs query directly without extra probe overhead.
+        Set<UUID> editedConversationIds = null;
+        Set<UUID> deletedConversationIds = null;
+        Set<UUID> reactionConversationIds = null;
+        if (since != null && memberIds.size() > 1) {
+            editedConversationIds = new HashSet<>();
+            deletedConversationIds = new HashSet<>();
+            for (Object[] entry : messageRepository.findConversationIdsWithMutationsSince(userId, memberIds, since)) {
+                if (entry == null || entry.length < 2 || entry[0] == null || entry[1] == null) {
+                    continue;
+                }
+                UUID convId = entry[0] instanceof UUID uuid ? uuid : UUID.fromString(entry[0].toString());
+                String kind = entry[1].toString();
+                if ("E".equals(kind)) {
+                    editedConversationIds.add(convId);
+                } else if ("D".equals(kind)) {
+                    deletedConversationIds.add(convId);
+                }
+            }
+            if (reactionLocksHeld) {
+                reactionConversationIds = reactionEventRepository.findConversationIdsWithEventsSince(
+                        userId, memberIds, since);
+            }
+        }
+
         record PendingV1Delta(
                 UUID conversationId,
                 int newStart, int newEnd,
@@ -1079,18 +1094,24 @@ public class MessageService {
                 continue;
             }
 
+            // 5 (pre-fetched): Max seq bounds findSyncRowsAfter — skip the query when caught up.
+            long maxSeq = maxSeqByConversation.getOrDefault(conversationId, 0L);
+
             // 1. New messages after lastSeq
-            List<MessageRow> newRows = messageRepository.findSyncRowsAfter(
-                    userId, conversationId, lastSeq, PageRequest.of(0, limit + 1));
-            boolean hasMore = newRows.size() > limit;
-            List<MessageRow> pageRows = hasMore ? newRows.subList(0, limit) : newRows;
+            boolean hasMore = false;
             int newStart = allRowsToHydrate.size();
-            allRowsToHydrate.addAll(pageRows);
+            if (maxSeq > lastSeq) {
+                List<MessageRow> newRows = messageRepository.findSyncRowsAfter(
+                        userId, conversationId, lastSeq, PageRequest.of(0, limit + 1));
+                hasMore = newRows.size() > limit;
+                List<MessageRow> pageRows = hasMore ? newRows.subList(0, limit) : newRows;
+                allRowsToHydrate.addAll(pageRows);
+            }
             int newEnd = allRowsToHydrate.size();
 
             // 2. Edited messages since timestamp (with seq <= lastSeq)
             int editedStart = allRowsToHydrate.size();
-            if (since != null) {
+            if (since != null && (editedConversationIds == null || editedConversationIds.contains(conversationId))) {
                 List<MessageSearchProjection> editedRows = messageRepository.findSyncEditedRowsPage(
                         userId, conversationId, lastSeq, since, limit);
                 TimestampedPage<MessageSearchProjection> editedPage = pageTimestampedChanges(
@@ -1107,7 +1128,7 @@ public class MessageService {
 
             // 3. Deleted message IDs since timestamp (with seq <= lastSeq)
             List<UUID> deletedMessageIds = List.of();
-            if (since != null) {
+            if (since != null && (deletedConversationIds == null || deletedConversationIds.contains(conversationId))) {
                 List<MessageDeletionChange> deletedChanges = messageRepository.findSyncDeletedChangesPage(
                         userId, conversationId, lastSeq, since, limit);
                 TimestampedPage<MessageDeletionChange> deletedPage = pageTimestampedChanges(
@@ -1138,17 +1159,19 @@ public class MessageService {
                         lockReactionConversations(watermarks, flagsByConversation);
                         reactionLocksHeld = true;
                     }
-                    ReactionDelta reactionDelta = readReactionUpdates(userId, conversationId, since, wm.reactionCursor());
-                    reactionUpdates = reactionDelta.updates();
-                    reactionCursor = reactionDelta.cursor();
-                    if (reactionDelta.truncated()) {
-                        hasMore = true;
+                    if (wm.reactionCursor() != null
+                            || reactionConversationIds == null
+                            || reactionConversationIds.contains(conversationId)) {
+                        ReactionDelta reactionDelta = readReactionUpdates(
+                                userId, conversationId, since, wm.reactionCursor());
+                        reactionUpdates = reactionDelta.updates();
+                        reactionCursor = reactionDelta.cursor();
+                        if (reactionDelta.truncated()) {
+                            hasMore = true;
+                        }
                     }
                 }
             }
-
-            // 5. Max seq (batched above when syncing multiple conversations)
-            long maxSeq = maxSeqByConversation.getOrDefault(conversationId, 0L);
 
             pendingDeltas.add(new PendingV1Delta(
                     conversationId,
@@ -1207,12 +1230,20 @@ public class MessageService {
 
     private void lockReactionConversations(List<SyncRequest.ConversationWatermark> watermarks,
                                            Map<UUID, MemberFlagsRow> flagsByConversation) {
-        watermarks.stream()
+        List<UUID> memberIds = watermarks.stream()
                 .map(SyncRequest.ConversationWatermark::conversationId)
                 .filter(flagsByConversation::containsKey)
                 .distinct()
                 .sorted()
-                .forEach(reactionEventRepository::lockConversationEvents);
+                .toList();
+        if (memberIds.isEmpty()) {
+            return;
+        }
+        if (memberIds.size() == 1) {
+            reactionEventRepository.lockConversationEvents(memberIds.get(0));
+            return;
+        }
+        reactionEventRepository.lockConversationEventsBatch(memberIds);
     }
 
     private record TimestampedPage<T>(List<T> items, boolean hasMore, Instant boundaryTimestamp) {
@@ -1336,6 +1367,12 @@ public class MessageService {
             }
         }
 
+        Set<UUID> reactionConversationIds = null;
+        if (since != null && !since.isBefore(reactionRetentionCutoff) && memberIds.size() > 1) {
+            reactionConversationIds = reactionEventRepository.findConversationIdsWithEventsSince(
+                    userId, memberIds, since);
+        }
+
         record PendingV2Delta(
                 UUID conversationId,
                 MemberFlagsRow flags,
@@ -1394,7 +1431,9 @@ public class MessageService {
             if (!reset && since != null) {
                 if (since.isBefore(reactionRetentionCutoff)) {
                     reactionsFullRefresh = true;
-                } else {
+                } else if (watermark.reactionCursor() != null
+                        || reactionConversationIds == null
+                        || reactionConversationIds.contains(conversationId)) {
                     ReactionDelta reactionDelta = readReactionUpdates(
                             userId, conversationId, since, watermark.reactionCursor());
                     reactionUpdates = reactionDelta.updates();
@@ -1599,6 +1638,20 @@ public class MessageService {
                     "Message change version allocation failed");
         }
         return next;
+    }
+
+    /**
+     * Checks membership before conversation existence so the common member path
+     * costs one PK lookup while preserving {@code CONVERSATION_NOT_FOUND} over
+     * {@code NOT_MEMBER} for non-members.
+     */
+    private void requireConversationMember(UUID conversationId, UUID userId) {
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            if (!conversationRepository.existsById(conversationId)) {
+                throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+            }
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
     }
 
     private void requireMember(UUID conversationId, UUID userId) {

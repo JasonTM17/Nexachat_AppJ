@@ -1,4 +1,5 @@
-const SYNC_BATCH_LIMIT = 100;
+// Matches the Render production cap (nexachat.sync.max-watermarks = 50).
+const SYNC_BATCH_LIMIT = 50;
 
 // One in-flight request per session, with a single watermark across batches.
 export function createDeltaSync({

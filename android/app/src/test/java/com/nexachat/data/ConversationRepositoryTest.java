@@ -96,7 +96,7 @@ public final class ConversationRepositoryTest {
 
     private static final String MY_ID = "me-1";
     /** Watermarks the server evaluates per sync request before it ignores the rest. */
-    private static final int SERVER_WATERMARK_BOUND = 100;
+    private static final int SERVER_WATERMARK_BOUND = 50;
 
     private final MessageApi messageApi = org.mockito.Mockito.mock(MessageApi.class);
     private final GroupApi groupApi = org.mockito.Mockito.mock(GroupApi.class);
@@ -2493,7 +2493,7 @@ public final class ConversationRepositoryTest {
         repository.refreshInbox().ignoreElement().blockingAwait();
 
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
-        verify(messageApi, times(3)).syncDeltas(captor.capture());
+        verify(messageApi, times(5)).syncDeltas(captor.capture());
         List<Integer> requestSizes = new ArrayList<>();
         java.util.Set<String> asked = new java.util.HashSet<>();
         for (SyncRequest request : captor.getAllValues()) {
@@ -2502,7 +2502,7 @@ public final class ConversationRepositoryTest {
                 asked.add(watermark.getConversationId());
             }
         }
-        assertEquals(List.of(100, 100, 50), requestSizes);
+        assertEquals(List.of(50, 50, 50, 50, 50), requestSizes);
         assertEquals(suspectIds, asked);
         assertEquals(
                 java.util.Set.of("conv-a", "conv-1150", "conv-1249"), dao().rows.keySet());
@@ -2570,7 +2570,7 @@ public final class ConversationRepositoryTest {
         repository.refreshInbox().ignoreElement().blockingAwait();
 
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
-        verify(messageApi, times(2)).syncDeltas(captor.capture());
+        verify(messageApi, times(4)).syncDeltas(captor.capture());
         java.util.Set<String> asked = new java.util.HashSet<>();
         for (SyncRequest request : captor.getAllValues()) {
             assertEquals(SERVER_WATERMARK_BOUND, request.getWatermarks().size());

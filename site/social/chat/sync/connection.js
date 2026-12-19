@@ -76,7 +76,7 @@ export function createConnection({
           subscribedTopicId = getActiveId();
           stompClient?.subscribeConversation(getActiveId());
         }
-        void runDeltaSync();
+        void runDeltaSync({ refreshPins: true });
       },
       onDisconnected: () => {
         syncStatus = 'fallback';

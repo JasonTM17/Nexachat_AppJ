@@ -81,7 +81,6 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void markDeliveredAdvancesWatermarkAndPublishesEvent() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
         when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(42L);
@@ -108,7 +107,6 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void markDeliveredRejectsSeqExceedingMaxSeq() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -146,7 +144,6 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void restEndpointMarkDeliveredReturnsNoContent() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -159,7 +156,6 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void wsControllerHandlesScopedDeliveredMapping() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -170,7 +166,6 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void wsControllerHandlesGlobalChatDeliveryAck() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -181,7 +176,6 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void wsControllerHandlesGlobalChatReadAck() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -192,7 +186,6 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void markReadAdvancesDeliveredWatermarkToo() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 

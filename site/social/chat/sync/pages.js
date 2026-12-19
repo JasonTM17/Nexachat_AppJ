@@ -97,19 +97,24 @@ export function createPageController({
     const aiOptOutRevisionAtStart = state.aiOptOutRevision || 0;
     const run = (async () => {
       try {
+        const archivedFetch = state.archivedConversationsLoaded
+          ? repository.list({ archived: true }).then(
+              (archivedData) => ({ ok: true, data: archivedData }),
+              (archivedError) => ({ ok: false, error: archivedError }),
+            )
+          : null;
         const data = await repository.list();
         if (epoch !== state.sessionEpoch || !state.account) return;
         if (!Array.isArray(data)) throw new TypeError('Invalid inbox response');
         let archivedList = null;
-        if (state.archivedConversationsLoaded) {
-          try {
-            const archivedData = await repository.list({ archived: true });
-            if (epoch !== state.sessionEpoch || !state.account) return;
-            archivedList = Array.isArray(archivedData) ? archivedData : [];
+        if (archivedFetch) {
+          const archivedResult = await archivedFetch;
+          if (epoch !== state.sessionEpoch || !state.account) return;
+          if (archivedResult.ok) {
+            archivedList = Array.isArray(archivedResult.data) ? archivedResult.data : [];
             state.archivedConversationsFailed = false;
-          } catch (archivedError) {
-            if (epoch !== state.sessionEpoch || !state.account) return;
-            if (handleChatError(archivedError)) return;
+          } else {
+            if (handleChatError(archivedResult.error)) return;
             state.archivedConversationsFailed = true;
           }
         }
@@ -166,11 +171,13 @@ export function createPageController({
     const epoch = state.sessionEpoch;
     const request = Symbol();
     threadLoads.set(convId, request);
+    let showedLoading = false;
     if (!beforeSeq && !resume) {
       failedHistory.delete(convId);
       if (els.loadOlderBtn) els.loadOlderBtn.hidden = true;
       const existingCached = messagesByConv.get(convId) || [];
       if (existingCached.length === 0) {
+        showedLoading = true;
         const loadingEl = el('p', 'status-message info', tr('loadingMessages'));
         loadingEl.setAttribute('role', 'status');
         els.messagesList?.replaceChildren(loadingEl);
@@ -181,8 +188,10 @@ export function createPageController({
     try {
       const page = await repository.page(convId, beforeSeq);
       if (epoch !== state.sessionEpoch || threadLoads.get(convId) !== request) return false;
+      const prevHasOlder = hasOlderByConv.get(convId);
       history.acceptPage(convId, page, beforeSeq);
-      const unchanged = resume && thread.isPainted(messagesByConv.get(convId));
+      const unchanged = !beforeSeq && !showedLoading && prevHasOlder === hasOlderByConv.get(convId)
+        && thread.isPainted(messagesByConv.get(convId));
 
       if (convId === state.activeConversationId) {
         ask.checkSources();

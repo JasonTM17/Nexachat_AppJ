@@ -582,7 +582,11 @@ public class AttachmentService {
      *                      owner nor a member of the bound conversation)
      */
     public AttachmentContent loadContent(UUID attachmentId, UUID requesterId) {
-        LoadedAttachment loaded = loadAttachmentMetadata(attachmentId, requesterId);
+        return openContent(loadAttachmentMetadata(attachmentId, requesterId));
+    }
+
+    /** Opens the storage stream for metadata already authorized by {@link #loadAttachmentMetadata}. */
+    public AttachmentContent openContent(LoadedAttachment loaded) {
         return new AttachmentContent(
                 loaded.attachment(), storageService.open(loaded.storageKey()), loaded.disappearing());
     }
@@ -657,15 +661,16 @@ public class AttachmentService {
                 && !attachment.getOwner().getId().equals(requesterId)) {
             throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
         }
-        if (memberRepository.isGroupAvatarReferenceForMember(attachment.getStorageKey(), requesterId)) {
-            return;
-        }
         if (attachment.getOwner().getId().equals(requesterId)) {
             return;
         }
         if (bound != null
                 && memberRepository.existsAdmittedAt(
                         bound.getConversation().getId(), requesterId, bound.getCreatedAt())) {
+            return;
+        }
+        // Fallback for members who joined after a message attachment became the group avatar.
+        if (memberRepository.isGroupAvatarReferenceForMember(attachment.getStorageKey(), requesterId)) {
             return;
         }
         throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not allowed to read this attachment");

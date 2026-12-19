@@ -105,10 +105,12 @@ public class PinService {
      */
     @Transactional(readOnly = true)
     public List<PinnedMessageView> listPins(UUID userId, UUID conversationId) {
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            if (!conversationRepository.existsById(conversationId)) {
+                throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+            }
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
         }
-        requireMember(conversationId, userId);
 
         List<PinnedMessage> pins =
                 pinRepository.findByConversation_IdOrderByPinnedAtDesc(conversationId);

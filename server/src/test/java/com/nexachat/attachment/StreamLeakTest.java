@@ -54,7 +54,10 @@ class StreamLeakTest {
         MessageAttachment badAttachMeta = MessageAttachment.upload(
                 null, "attachments/bad.bin", "bad.bin", "invalid//mime", 5L, null, null, null, null);
         ReflectionTestUtils.setField(badAttachMeta, "id", attachmentId);
-        when(attachmentService.loadContent(attachmentId, userId)).thenReturn(
+        AttachmentService.LoadedAttachment badLoaded =
+                new AttachmentService.LoadedAttachment(badAttachMeta, "attachments/bad.bin");
+        when(attachmentService.loadAttachmentMetadata(attachmentId, userId)).thenReturn(badLoaded);
+        when(attachmentService.openContent(badLoaded)).thenReturn(
                 new AttachmentService.AttachmentContent(
                         badAttachMeta,
                         new StorageService.StreamHandle(trackingStream(attachmentClosed), 5L)));

@@ -74,6 +74,40 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
                                                          @Param("userId") UUID userId);
 
     /**
+     * Batched probe for conversations with edited ({@code kind='E'}) or
+     * soft-deleted ({@code kind='D'}) caller-visible messages strictly after
+     * {@code since}. Uses the partial {@code idx_messages_conv_edited} and
+     * {@code idx_messages_conv_deleted} indexes in a single round trip so
+     * multi-conversation V1 delta syncs skip unchanged conversations.
+     */
+    @Query(value = """
+            SELECT DISTINCT m.conversation_id AS "conversationId", 'E' AS kind
+            FROM messages m
+            WHERE m.conversation_id IN :conversationIds
+              AND m.edited_at > :since
+              AND m.deleted_at IS NULL
+              AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP)
+              AND (m.peer_suppressed = false OR m.sender_id = :userId)
+              AND EXISTS (SELECT 1 FROM conversation_members member
+                          WHERE member.conversation_id = m.conversation_id
+                            AND member.user_id = :userId
+                            AND m.created_at >= member.joined_at)
+            UNION
+            SELECT DISTINCT m.conversation_id AS "conversationId", 'D' AS kind
+            FROM messages m
+            WHERE m.conversation_id IN :conversationIds
+              AND m.deleted_at > :since
+              AND (m.peer_suppressed = false OR m.sender_id = :userId)
+              AND EXISTS (SELECT 1 FROM conversation_members member
+                          WHERE member.conversation_id = m.conversation_id
+                            AND member.user_id = :userId
+                            AND m.created_at >= member.joined_at)
+            """, nativeQuery = true)
+    List<Object[]> findConversationIdsWithMutationsSince(@Param("userId") UUID userId,
+                                                         @Param("conversationIds") Collection<UUID> conversationIds,
+                                                         @Param("since") Instant since);
+
+    /**
      * Native send insert. The caller holds the idempotency advisory key and
      * conversation row lock; the unique constraint remains the final guard
      * against writers that do not use this path.

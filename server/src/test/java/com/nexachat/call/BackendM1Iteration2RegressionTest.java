@@ -321,7 +321,6 @@ public class BackendM1Iteration2RegressionTest {
             Instant since = Instant.now().minusSeconds(60);
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(cId, false, null, false, false, null)));
-            when(messageRepository.findSyncRowsAfter(eq(userId), eq(cId), eq(10L), any(Pageable.class))).thenReturn(List.of());
 
             List<MessageRow> manyEdited = new ArrayList<>();
             List<UUID> manyDeleted = new ArrayList<>();
@@ -408,8 +407,6 @@ public class BackendM1Iteration2RegressionTest {
             reset(memberRepository, messageRepository);
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(conversationId, false, null, false, false, null)));
-            when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(lastSeq), any(Pageable.class)))
-                    .thenReturn(List.of());
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(lastSeq);
             when(messageRepository.findSyncEditedRowsPage(eq(userId), eq(conversationId), eq(lastSeq), any(), eq(50)))
                     .thenAnswer(invocation -> {

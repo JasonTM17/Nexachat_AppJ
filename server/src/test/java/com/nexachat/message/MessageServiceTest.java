@@ -500,7 +500,6 @@ class MessageServiceTest {
 
     @Test
     void markRead_happy_advancesWatermarkAndPublishes() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
@@ -518,7 +517,6 @@ class MessageServiceTest {
 
     @Test
     void markRead_lowerRequestBroadcastsPersistedWatermark() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
@@ -534,7 +532,6 @@ class MessageServiceTest {
 
     @Test
     void markRead_futureSeq_throwsValidationWithoutAdvancing() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
@@ -583,7 +580,6 @@ class MessageServiceTest {
 
     @Test
     void getHistory_happy_returnsPageWithCursor() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         List<MessageRow> rows = List.of(row(35), row(34), row(33), row(32)); // limit 3 + 1 look-ahead
@@ -600,7 +596,6 @@ class MessageServiceTest {
 
     @Test
     void getHistory_lastPage_hasMoreFalse() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         when(messageRepository.findPageRows(eq(senderId), eq(conversationId), eq(33L), any(Pageable.class)))
@@ -615,7 +610,6 @@ class MessageServiceTest {
 
     @Test
     void getHistory_emptyPage_nextBeforeSeqNull() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         when(messageRepository.findPageRows(eq(senderId), eq(conversationId), any(), any(Pageable.class)))
@@ -648,12 +642,11 @@ class MessageServiceTest {
                 () -> messageService.getHistory(senderId, conversationId, null, null, 30));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
-        verify(memberRepository, never()).existsByConversation_IdAndUser_Id(any(), any());
+        verify(memberRepository).existsByConversation_IdAndUser_Id(conversationId, senderId);
     }
 
     @Test
     void getHistory_afterSeq_returnsForwardPageOldestFirst() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         // Forward page: rows arrive ASC; page size +1 look-ahead still detects hasMore.
@@ -672,7 +665,6 @@ class MessageServiceTest {
 
     @Test
     void getHistory_beforeAndAfterSeq_throwsValidation() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
 
