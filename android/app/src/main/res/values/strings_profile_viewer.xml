@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_profile_photo_close">Close photo</string>
+    <string name="cd_profile_photo_cover">View cover photo</string>
+    <string name="cd_profile_photo_avatar">View profile photo</string>
+    <string name="cd_profile_photo_cover_named">View cover photo of %1$s</string>
+    <string name="cd_profile_photo_avatar_named">View profile photo of %1$s</string>
+    <string name="profile_photo_kind_cover">Cover photo</string>
+    <string name="profile_photo_kind_avatar">Profile photo</string>
+    <string name="profile_photo_load_error">Couldn\'t load this photo</string>
+    <string name="profile_photo_image_cd">Photo: %1$s, %2$s. Double tap to zoom</string>
+</resources>
