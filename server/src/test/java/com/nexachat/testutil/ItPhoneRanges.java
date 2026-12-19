@@ -142,7 +142,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.presence.OnlineFriendsIT", "+84726"),
             Map.entry("com.nexachat.friend.FriendFlowIT", "+84724"),
             Map.entry("com.nexachat.activity.ActivityAndNotesMediaIT", "+84723"),
-            Map.entry("com.nexachat.activity.ActivityFlowIT", "+84908"),
+            Map.entry("com.nexachat.activity.ActivityFlowIT", "+84782"),
             Map.entry("com.nexachat.conversation.GroupMemberCapBoundaryIT", "+84894"),
             Map.entry("com.nexachat.translate.TranslateTxRollbackIT", "+84895"),
             Map.entry("com.nexachat.call.CallGroupExclusionIT", "+84727"),

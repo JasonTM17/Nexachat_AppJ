@@ -60,9 +60,34 @@ export function dismissReactions(doc, container) {
   if (current && (!container || current.host === container || container.contains?.(current.host))) current.close();
 }
 
+function hasClass(node, name) {
+  if (!node) return false;
+  if (node.classList?.contains) return node.classList.contains(name);
+  return String(node.className || '').split(/\s+/).includes(name);
+}
+
+function setClass(node, name, on) {
+  if (!node) return;
+  if (node.classList) {
+    if (on) node.classList.add(name);
+    else node.classList.remove(name);
+    return;
+  }
+  const parts = String(node.className || '').split(/\s+/).filter(Boolean);
+  const index = parts.indexOf(name);
+  if (on && index < 0) parts.push(name);
+  if (!on && index >= 0) parts.splice(index, 1);
+  node.className = parts.join(' ');
+}
+
 function setChildren(parent, nodes) {
   if (typeof parent.replaceChildren === 'function') {
     parent.replaceChildren(...nodes);
+    return;
+  }
+  if (Array.isArray(parent.children)) {
+    parent.children = [];
+    parent.append?.(...nodes);
     return;
   }
   for (const child of Array.from(parent.children || [])) child.remove?.();
@@ -85,7 +110,7 @@ function position(tray, anchor, host, pane, point, alignStart) {
   const origin = host.getBoundingClientRect();
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
   const maxHeight = Math.max(0, bottom - top);
-  if (tray.classList.contains('is-expanded')) tray.style.maxHeight = maxHeight + 'px';
+  if (hasClass(tray, 'is-expanded')) tray.style.maxHeight = maxHeight + 'px';
   else tray.style.maxHeight = '';
   tray.style.maxWidth = Math.max(0, right - left) + 'px';
   const width = tray.offsetWidth;
@@ -100,7 +125,7 @@ function position(tray, anchor, host, pane, point, alignStart) {
   const placeAbove = above >= top || (below + height > bottom && y > (top + bottom) / 2);
   tray.style.left = clamp(x - width / 2, left, Math.max(left, right - width)) - origin.left - (host.clientLeft || 0) + host.scrollLeft + 'px';
   tray.style.top = clamp(placeAbove ? above : below, top, Math.max(top, bottom - height)) - origin.top - (host.clientTop || 0) + host.scrollTop + 'px';
-  tray.classList.toggle('below', !placeAbove);
+  setClass(tray, 'below', !placeAbove);
 }
 
 export function bindReactionTray({ quickLike, ...options }) {
@@ -157,13 +182,13 @@ function bindAnchor({
   describe();
 
   function highlight(option) {
-    target?.classList.remove('is-target');
+    setClass(target, 'is-target', false);
     target = option;
-    target?.classList.add('is-target');
+    setClass(target, 'is-target', true);
   }
   function close(restore = false) {
     clearTimeout(timer);
-    if (press?.held) anchor.classList.remove('reaction-hold');
+    if (press?.held) setClass(anchor, 'reaction-hold', false);
     press = null;
     highlight(null);
     if (session.current === picker) session.current = null;
@@ -276,7 +301,7 @@ function bindAnchor({
     if (!moreButton) moreButton = createMoreButton(openedTray);
     moreButton.setAttribute('aria-expanded', 'false');
     nodes.push(moreButton);
-    openedTray.classList.remove('is-expanded');
+    setClass(openedTray, 'is-expanded', false);
     openedTray.dataset.mode = 'compact';
     openedTray.setAttribute('aria-label', words().title);
     rendering = true;
@@ -330,7 +355,7 @@ function bindAnchor({
       });
       grid.append(button);
     }
-    openedTray.classList.add('is-expanded');
+    setClass(openedTray, 'is-expanded', true);
     openedTray.dataset.mode = 'expanded';
     openedTray.setAttribute('aria-label', words().title);
     setChildren(openedTray, [head, grid]);
@@ -385,7 +410,7 @@ function bindAnchor({
       move(buttons[(index + step + buttons.length) % buttons.length]);
       return;
     }
-    const extras = buttons.filter((button) => button.classList.contains('reaction-extra-option'));
+    const extras = buttons.filter((button) => hasClass(button, 'reaction-extra-option'));
     const gridIndex = extras.indexOf(doc.activeElement);
     if (gridIndex < 0) {
       const target = key === 'ArrowDown' ? extras[0] : (extras[extras.length - 1] || buttons[0]);
@@ -448,11 +473,11 @@ function bindAnchor({
     const control = event.target?.closest?.('.reaction-picker-tray, .post-header, .post-actions, .comments-region, .inline-edit-form, a, input, textarea, audio, video[controls], #shorts-progress-bar, button');
     // Native video controls report the video as their target. Leave the
     // bottom strip to playback and seeking; ordinary taps stay native too.
-    if (control?.classList.contains('chat-msg-video')) {
+    if (hasClass(control, 'chat-msg-video')) {
       return event.clientY >= control.getBoundingClientRect().bottom - 56;
     }
-    return control && !control.classList.contains('post-image-trigger')
-      && !control.classList.contains('chat-image-trigger');
+    return control && !hasClass(control, 'post-image-trigger')
+      && !hasClass(control, 'chat-image-trigger');
   }
   trigger?.addEventListener('focus', () => {
     if (!restoring && trigger.matches?.(':focus-visible')) open({}, trigger);
@@ -480,7 +505,7 @@ function bindAnchor({
       open(event);
       if (press && tray) {
         press.held = true;
-        anchor.classList.add('reaction-hold');
+        setClass(anchor, 'reaction-hold', true);
         suppressClick = true;
       }
     }, 420);
@@ -513,7 +538,7 @@ function bindAnchor({
   anchor.addEventListener('pointerup', event => {
     if (!press || press.id !== event.pointerId) return;
     const { held, moved } = press;
-    if (press?.held) anchor.classList.remove('reaction-hold');
+    if (press?.held) setClass(anchor, 'reaction-hold', false);
     press = null;
     highlight(null);
     if (!held) return close();
