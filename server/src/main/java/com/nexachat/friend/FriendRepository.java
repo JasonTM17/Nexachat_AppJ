@@ -75,7 +75,7 @@ public class FriendRepository {
                 FROM users u
                 LEFT JOIN contacts mine ON mine.owner_id = :me AND mine.contact_user_id = u.id
                 WHERE
-                """ + VISIBLE + " AND NOT EXISTS (" + MUTUAL + ") " + """
+                """ + VISIBLE + " AND u.role = 'USER' AND NOT EXISTS (" + MUTUAL + ") " + """
                 AND NOT EXISTS (SELECT 1 FROM hidden_friend_suggestions h WHERE h.viewer_id = :me AND h.peer_id = u.id)
                 AND NOT EXISTS (
                     SELECT 1 FROM friend_requests r

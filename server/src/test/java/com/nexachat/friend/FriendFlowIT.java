@@ -72,8 +72,12 @@ class FriendFlowIT extends FeatureItSupport {
     void suggestionsListEveryEligibleAccountAndDismissForViewerOnly() throws Exception {
         Actor viewer = newUser("Viewer");
         Actor hidden = newUser("Hidden Peer");
+        Actor staff = newUser("Staff Account");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", staff.id());
         JsonNode first = overview(viewer);
         assertOnly(first, "suggestions", hidden);
+        // Staff accounts are not part of the social directory.
+        assertThat(first.path("suggestions").toString()).doesNotContain(staff.id().toString());
         assertThat(first.toString()).doesNotContain("phone", "email", "lastSeen", "presence", "aliasName");
         act(viewer, hidden, "hide").andExpect(status().isNoContent());
         assertThat(overview(viewer).path("suggestions").isEmpty()).isTrue();
