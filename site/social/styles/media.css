@@ -399,6 +399,7 @@
 
 .shorts-comment-actions .shorts-comment-like,
 .shorts-comment-actions .shorts-comment-reply,
+.shorts-comment-actions .shorts-comment-report,
 .shorts-comment-actions .shorts-comment-delete {
   min-block-size: 32px;
   min-inline-size: 0;
@@ -419,13 +420,15 @@
 }
 
 .shorts-comment-actions .shorts-comment-like:hover:not(:disabled),
-.shorts-comment-actions .shorts-comment-reply:hover:not(:disabled) {
+.shorts-comment-actions .shorts-comment-reply:hover:not(:disabled),
+.shorts-comment-actions .shorts-comment-report:hover:not(:disabled) {
   background: var(--comment-action-hover);
   color: var(--ink);
 }
 
 .shorts-comment-actions .shorts-comment-like:focus-visible,
 .shorts-comment-actions .shorts-comment-reply:focus-visible,
+.shorts-comment-actions .shorts-comment-report:focus-visible,
 .shorts-comment-actions .shorts-comment-delete:focus-visible {
   outline: 2px solid var(--comment-primary);
   outline-offset: 2px;
@@ -613,6 +616,7 @@
 
   .shorts-comment-actions .shorts-comment-like,
   .shorts-comment-actions .shorts-comment-reply,
+  .shorts-comment-actions .shorts-comment-report,
   .shorts-comment-actions .shorts-comment-delete {
     min-block-size: 44px;
     min-inline-size: 44px;

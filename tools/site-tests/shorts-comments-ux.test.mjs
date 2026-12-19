@@ -144,7 +144,7 @@ function commentFixtures() {
   ];
 }
 
-function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRequest, openAuthorProfile } = {}) {
+function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRequest, openAuthorProfile, openReport } = {}) {
   const { doc, byId } = createStubDocument();
   const requests = [];
   const errors = [];
@@ -182,6 +182,7 @@ function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRe
     isPending: () => false,
     render: () => comments.render(),
     openAuthorProfile,
+    openReport,
   });
   comments.setClip(0);
   const click = (id) => byId(id).dispatchEvent(new Event('click'));
@@ -250,7 +251,7 @@ test('Shorts comments CSS reuses feed bubble tokens and compact inline hierarchy
   assert.match(time, /min-block-size:\s*32px;/);
   assert.match(time, /color:\s*var\(--muted\);/);
   assert.match(time, /font-size:\s*0\.75rem;/);
-  const actionsRule = rule(MEDIA_CSS, '.shorts-comment-actions .shorts-comment-like,\n.shorts-comment-actions .shorts-comment-reply,\n.shorts-comment-actions .shorts-comment-delete');
+  const actionsRule = rule(MEDIA_CSS, '.shorts-comment-actions .shorts-comment-like,\n.shorts-comment-actions .shorts-comment-reply,\n.shorts-comment-actions .shorts-comment-report,\n.shorts-comment-actions .shorts-comment-delete');
   assert.match(actionsRule, /min-block-size:\s*32px;/);
   assert.match(actionsRule, /border-radius:\s*999px;/);
   assert.match(actionsRule, /background:\s*transparent;/);
@@ -258,7 +259,8 @@ test('Shorts comments CSS reuses feed bubble tokens and compact inline hierarchy
   assert.match(actionsRule, /font-size:\s*0\.8125rem;/);
   assert.match(actionsRule, /font-weight:\s*600;/);
   assert.doesNotMatch(actionsRule, /background:\s*var\(--surface/);
-  assert.match(MEDIA_CSS, /\.shorts-comment-actions \.shorts-comment-like:hover:not\(:disabled\),\s*\.shorts-comment-actions \.shorts-comment-reply:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--comment-action-hover\);[^}]*color:\s*var\(--ink\);/);
+  assert.match(MEDIA_CSS, /\.shorts-comment-actions \.shorts-comment-like:hover:not\(:disabled\),\s*\.shorts-comment-actions \.shorts-comment-reply:hover:not\(:disabled\),\s*\.shorts-comment-actions \.shorts-comment-report:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--comment-action-hover\);[^}]*color:\s*var\(--ink\);/);
+  assert.match(MEDIA_CSS, /\.shorts-comment-actions \.shorts-comment-like:focus-visible,\s*\.shorts-comment-actions \.shorts-comment-reply:focus-visible,\s*\.shorts-comment-actions \.shorts-comment-report:focus-visible,\s*\.shorts-comment-actions \.shorts-comment-delete:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--comment-primary\);/);
   assert.match(MEDIA_CSS, /\.shorts-comment-actions \.shorts-comment-like\[aria-pressed="true"\],[\s\S]*?background:\s*var\(--comment-primary-tonal\);[^}]*color:\s*var\(--comment-primary-tonal-text\);[^}]*font-weight:\s*700;/);
   assert.match(MEDIA_CSS, /\n\.shorts-comment-actions \.shorts-comment-delete\s*\{[^}]*color:\s*var\(--danger\);[^}]*background:\s*transparent;/);
   assert.match(MEDIA_CSS, /\.shorts-comment-actions \.shorts-comment-delete:hover:not\(:disabled\),\s*\.shorts-comment-actions \.shorts-comment-delete:focus-visible\s*\{[^}]*background:\s*var\(--comment-danger-container\);[^}]*color:\s*var\(--comment-danger-text\);/);
@@ -288,7 +290,7 @@ test('Shorts comments CSS reuses feed bubble tokens and compact inline hierarchy
   assert.match(MEDIA_CSS, /\.shorts-comments-drawer \.status-message\[data-tone="error"\]\s*\{[^}]*background:\s*var\(--comment-danger-container\);[^}]*color:\s*var\(--comment-danger-text\);/);
   assert.match(MEDIA_CSS, /\.shorts-comments-drawer \.shorts-comments-feedback\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
   const coarse = MEDIA_CSS.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}\n\n@media \(width < 48rem\)/)?.[1] ?? '';
-  assert.match(coarse, /\.shorts-comment-actions \.shorts-comment-like,\s*\.shorts-comment-actions \.shorts-comment-reply,\s*\.shorts-comment-actions \.shorts-comment-delete\s*\{[^}]*min-block-size:\s*44px;[^}]*min-inline-size:\s*44px;/);
+  assert.match(coarse, /\.shorts-comment-actions \.shorts-comment-like,\s*\.shorts-comment-actions \.shorts-comment-reply,\s*\.shorts-comment-actions \.shorts-comment-report,\s*\.shorts-comment-actions \.shorts-comment-delete\s*\{[^}]*min-block-size:\s*44px;[^}]*min-inline-size:\s*44px;/);
   assert.match(coarse, /\.shorts-comment-reply-cancel\s*\{[^}]*min-block-size:\s*44px;/);
 
   // Mobile sheet keeps comment sheets tall enough while empty/error sheets stay compact.
@@ -389,12 +391,16 @@ test('drawer renders bubble rows with inline author, body, timestamp, like/reply
   assert.ok(firstFooter.children[0].textContent.length > 0);
   const firstActions = firstFooter.children[1];
   assert.equal(firstActions.className, 'shorts-comment-actions');
-  assert.deepEqual(firstActions.children.map((b) => b.className), ['shorts-comment-like', 'shorts-comment-reply']);
+  assert.deepEqual(firstActions.children.map((b) => b.className), ['shorts-comment-like', 'shorts-comment-reply', 'shorts-comment-report']);
   const firstLike = firstActions.children[0];
   assert.equal(firstLike.textContent, '👍 Thích · 2');
   assert.equal(firstLike.getAttribute('aria-pressed'), 'true');
   assert.equal(firstActions.children[1].textContent, 'Trả lời');
   assert.equal(firstActions.children[1].getAttribute('aria-pressed'), 'false');
+  const firstReport = firstActions.children[2];
+  assert.equal(firstReport.type, 'button');
+  assert.equal(firstReport.textContent, 'Báo cáo');
+  assert.equal(firstReport.getAttribute('aria-label'), 'Báo cáo bình luận của Nguyễn An');
 
   // Own comment exposes delete; delete button keeps its dedicated class for styling.
   const secondActions = second.children[1].children[1];
@@ -632,6 +638,9 @@ test('English drawer copy localizes reply, like and send labels', async () => {
   const reply = findByClass(list, 'shorts-comment-reply')[0];
   assert.equal(reply.textContent, 'Reply');
   assert.equal(reply.getAttribute('aria-label'), 'Reply to Nguyễn An');
+  const report = findByClass(list, 'shorts-comment-report')[0];
+  assert.equal(report.textContent, 'Report');
+  assert.equal(report.getAttribute('aria-label'), 'Report comment by Nguyễn An');
   const del = findByClass(list, 'shorts-comment-delete')[0];
   assert.equal(del.textContent, 'Delete');
   reply.dispatchEvent(new Event('click'));
@@ -641,4 +650,99 @@ test('English drawer copy localizes reply, like and send labels', async () => {
   assert.equal(h.byId('shorts-comment-send').getAttribute('aria-label'), 'Send');
   assert.equal(h.byId('shorts-comment-send-label').textContent, 'Send');
   assert.equal(h.byId('shorts-comments-close').getAttribute('aria-label'), 'Close comments');
+});
+
+test('report action opens the existing report flow for live non-own comments and keeps drawer state', async () => {
+  const reportCalls = [];
+  const items = [
+    commentFixtures()[0],
+    commentFixtures()[1],
+    {
+      id: 'c-deleted', author: { id: 'u-9', displayName: 'Đã xóa' }, body: '', mine: false, deleted: true,
+      createdAt: '2026-12-18T14:00:00Z', reactions: [],
+    },
+    {
+      id: 'c-missing-id-removed', author: { id: 'u-9', displayName: 'Đã xóa' }, body: 'x', mine: true, deleted: true,
+      createdAt: '2026-12-18T14:05:00Z', reactions: [],
+    },
+  ];
+  items.push({ author: { id: 'u-8', displayName: 'Không mã' }, body: 'Thiếu mã', mine: false, createdAt: '2026-12-18T14:10:00Z', reactions: [] });
+  const h = harness({
+    page: { items, nextCursor: null },
+    openReport: (commentId, trigger) => reportCalls.push({ commentId, trigger }),
+  });
+  await h.open();
+  const list = h.byId('shorts-comments-list');
+  assert.equal(list.children.length, 5);
+  const reportButtons = findByClass(list, 'shorts-comment-report');
+  assert.equal(reportButtons.length, 1, 'only live non-own comments with an id expose report');
+  const [first, second, deleted, deletedOwn, missingId] = list.children;
+  assert.deepEqual(findByClass(first, 'shorts-comment-report').length, 1);
+  assert.deepEqual(findByClass(second, 'shorts-comment-report').length, 0, 'own comment does not expose report');
+  assert.deepEqual(findByClass(second, 'shorts-comment-delete').length, 1);
+  assert.deepEqual(findByClass(deleted, 'shorts-comment-report').length, 0, 'deleted comment does not expose report');
+  assert.deepEqual(findByClass(deleted, 'shorts-comment-delete').length, 0);
+  assert.deepEqual(findByClass(deletedOwn, 'shorts-comment-delete').length, 0);
+  assert.deepEqual(findByClass(missingId, 'shorts-comment-report').length, 0, 'comment without id cannot be reported');
+
+  // Reporting preserves reply mode, like state and lazy loading.
+  const replyButton = findByClass(list.children[0], 'shorts-comment-reply')[0];
+  replyButton.dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(h.byId('shorts-comment-reply-bar').hidden, false);
+  const reportButton = findByClass(list.children[0], 'shorts-comment-report')[0];
+  reportButton.dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(reportCalls.length, 1);
+  assert.equal(reportCalls[0].commentId, 'c-1');
+  assert.equal(reportCalls[0].trigger, reportButton);
+  assert.equal(h.byId('shorts-comment-reply-bar').hidden, false, 'reply mode survives opening report');
+  assert.equal(findByClass(list.children[0], 'shorts-comment-reply')[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(h.byId('shorts-comment-reply-label').textContent, 'Đang trả lời Nguyễn An');
+  assert.equal(h.requests.filter((r) => r.path === `/posts/${CLIP_ID}/comments?limit=20`).length, 1, 'drawer stays lazily loaded');
+  assert.equal(h.errors.length, 0);
+});
+
+test('report action failures stay inside the drawer and keep comments usable', async () => {
+  const thrown = new Error('report unavailable');
+  const h = harness({
+    page: { items: [commentFixtures()[0]], nextCursor: null },
+    openReport: () => { throw thrown; },
+  });
+  await h.open();
+  const list = h.byId('shorts-comments-list');
+  findByClass(list, 'shorts-comment-report')[0].dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(h.errors.length, 1);
+  assert.equal(h.errors[0], thrown);
+  assert.equal(h.byId('shorts-comments-status').textContent, 'Không mở được báo cáo.');
+  assert.equal(h.byId('shorts-comments-status').getAttribute('data-tone'), 'error');
+  assert.equal(h.byId('shorts-comments-feedback').hidden, false);
+  assert.equal(h.byId('shorts-comments-drawer').hidden, false);
+  assert.equal(findByClass(list, 'shorts-comment-like').length, 1, 'comment actions remain rendered after report failure');
+
+  const rejected = new Error('report rejected');
+  const asyncHarness = harness({
+    language: 'en',
+    page: { items: [commentFixtures()[0]], nextCursor: null },
+    openReport: () => Promise.reject(rejected),
+  });
+  await asyncHarness.open();
+  findByClass(asyncHarness.byId('shorts-comments-list'), 'shorts-comment-report')[0].dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  assert.equal(asyncHarness.errors.length, 1);
+  assert.equal(asyncHarness.errors[0], rejected);
+  assert.equal(asyncHarness.byId('shorts-comments-status').textContent, 'Could not open the report.');
+  assert.equal(asyncHarness.byId('shorts-comments-status').getAttribute('data-tone'), 'error');
+
+  const missing = harness({
+    page: { items: [commentFixtures()[0]], nextCursor: null },
+  });
+  await missing.open();
+  findByClass(missing.byId('shorts-comments-list'), 'shorts-comment-report')[0].dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(missing.errors.length, 0);
+  assert.equal(missing.byId('shorts-comments-status').textContent, 'Không mở được báo cáo.');
+  assert.equal(missing.byId('shorts-comments-list').children.length, 1);
 });

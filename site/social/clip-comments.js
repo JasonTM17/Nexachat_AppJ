@@ -35,6 +35,9 @@ const drawerCopy = {
     cancel: 'Hủy',
     cancelReply: 'Hủy trả lời',
     reactionFailed: 'Không cập nhật được cảm xúc.',
+    report: 'Báo cáo',
+    reportComment: 'Báo cáo bình luận của {name}',
+    reportFailed: 'Không mở được báo cáo.',
     quotePrefix: '↳ ',
   },
   en: {
@@ -44,13 +47,16 @@ const drawerCopy = {
     cancel: 'Cancel',
     cancelReply: 'Cancel reply',
     reactionFailed: 'Could not update the reaction.',
+    report: 'Report',
+    reportComment: 'Report comment by {name}',
+    reportFailed: 'Could not open the report.',
     quotePrefix: '↳ ',
   },
 };
 
 export function createClipComments({
   byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged,
-  language, copy, currentClip, generation, isActive, isPending, render, openAuthorProfile,
+  language, copy, currentClip, generation, isActive, isPending, render, openAuthorProfile, openReport,
 }) {
   const commentsButton = byId('shorts-comments');
   const commentsDrawer = byId('shorts-comments-drawer');
@@ -137,8 +143,9 @@ export function createClipComments({
       : commentsError === 'send' ? words.commentSendFailed
         : commentsError === 'delete' ? words.commentDeleteFailed
           : commentsError === 'reaction' ? extra.reactionFailed
-            : commentsError ? words.commentsFailed
-              : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
+            : commentsError === 'report' ? extra.reportFailed
+              : commentsError ? words.commentsFailed
+                : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
     const showRetry = Boolean(commentsError && !commentsLoading);
     if (commentsRetry) {
       commentsRetry.textContent = words.retry;
@@ -256,6 +263,33 @@ export function createClipComments({
     renderCommentsList();
     render();
     commentInput?.focus?.();
+  }
+
+  function reportClipComment(comment, trigger) {
+    const clip = currentClip();
+    if (!clip || !comment?.id || comment.mine || comment.deleted) return;
+    const requestGen = generation();
+    const sameCall = () => isActive() && requestGen === generation() && currentClip()?.id === clip.id;
+    const fail = (error) => {
+      if (error) onError?.(error);
+      if (!sameCall()) return;
+      commentsError = 'report';
+      render();
+    };
+    if (typeof openReport !== 'function') {
+      fail();
+      return;
+    }
+    if (commentsError) {
+      commentsError = '';
+      render();
+    }
+    try {
+      const result = openReport(comment.id, trigger);
+      if (result && typeof result.then === 'function') result.catch(fail);
+    } catch (error) {
+      fail(error);
+    }
   }
 
   async function deleteClipComment(commentId, trigger) {
@@ -377,13 +411,23 @@ export function createClipComments({
         replyBtn.addEventListener('click', () => selectReplyTarget(comment, replyBtn));
         actions.append(likeBtn, replyBtn);
         actionNodes.set(comment.id, { like: likeBtn, reply: replyBtn });
-        if (comment?.mine) {
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'shorts-comment-delete';
-          delBtn.textContent = words.deleteComment;
-          delBtn.addEventListener('click', () => void deleteClipComment(comment.id, delBtn));
-          actions.append(delBtn);
+        if (!comment?.deleted) {
+          if (comment?.mine) {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'shorts-comment-delete';
+            delBtn.textContent = words.deleteComment;
+            delBtn.addEventListener('click', () => void deleteClipComment(comment.id, delBtn));
+            actions.append(delBtn);
+          } else {
+            const reportBtn = document.createElement('button');
+            reportBtn.type = 'button';
+            reportBtn.className = 'shorts-comment-report';
+            reportBtn.textContent = extra.report;
+            reportBtn.setAttribute('aria-label', extra.reportComment.replace('{name}', authorName));
+            reportBtn.addEventListener('click', () => reportClipComment(comment, reportBtn));
+            actions.append(reportBtn);
+          }
         }
         footer.append(actions);
       }
