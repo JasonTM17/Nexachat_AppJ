@@ -173,9 +173,15 @@ public final class ActivityFragment extends Fragment {
 
     private void showFriendRequest(@NonNull String actorId, @Nullable String name) {
         if (friendDialog != null || !model.canRespond(actorId)) return;
-        friendDialog = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(getString(R.string.activity_friend_request, name == null ? "NexaChat" : name))
-                .setMessage(R.string.activity_friend_disclosure)
+        String actor = name == null || name.isBlank()
+                ? getString(R.string.app_name)
+                : name.trim();
+        String message = getString(R.string.activity_friend_request, actor)
+                + "\n\n" + getString(R.string.activity_friend_disclosure);
+        friendDialog = new MaterialAlertDialogBuilder(
+                requireContext(), R.style.ThemeOverlay_NexaChat_MaterialAlertDialog_Emphasized)
+                .setTitle(R.string.social_activity_alert_friend_request_title)
+                .setMessage(message)
                 .setPositiveButton(R.string.activity_friend_accept, (dialog, which) -> model.respond(actorId, true))
                 .setNegativeButton(R.string.activity_friend_decline, (dialog, which) -> model.respond(actorId, false))
                 .setNeutralButton(android.R.string.cancel, null)

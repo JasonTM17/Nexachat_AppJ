@@ -25,7 +25,6 @@
     <string name="action_sign_in">Đăng nhập</string>
     <string name="auth_mode_sign_up">Đăng ký</string>
     <string name="action_create_account">Tạo tài khoản</string>
-    <string name="auth_tagline">Tin nhắn, gọi điện và nhóm — riêng tư</string>
 
     <!-- Auth field validation -->
     <string name="error_phone_invalid">Nhập số điện thoại quốc tế hợp lệ</string>

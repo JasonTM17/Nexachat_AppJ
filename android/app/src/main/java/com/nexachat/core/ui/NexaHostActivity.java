@@ -612,7 +612,8 @@ public class NexaHostActivity extends AppCompatActivity {
         String body = getString(friendRequest
                 ? R.string.activity_friend_request
                 : R.string.activity_friend_accepted, actor);
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(
+                this, R.style.ThemeOverlay_NexaChat_MaterialAlertDialog_Emphasized)
                 .setTitle(title)
                 .setMessage(body)
                 .setPositiveButton(

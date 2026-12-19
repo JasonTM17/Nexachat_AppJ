@@ -148,6 +148,16 @@
         <item name="iconTint">?attr/colorOnPrimaryContainer</item>
     </style>
 
+    <!-- Dialog confirmation: filled tonal so the primary action outranks text buttons. -->
+    <style name="Widget.NexaChat.Button.Tonal.Dialog" parent="Widget.NexaChat.Button.Tonal">
+        <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Button</item>
+        <item name="android:minWidth">64dp</item>
+        <item name="android:paddingLeft">@dimen/space_md</item>
+        <item name="android:paddingRight">@dimen/space_md</item>
+        <item name="android:paddingTop">@dimen/space_sm</item>
+        <item name="android:paddingBottom">@dimen/space_sm</item>
+    </style>
+
     <!-- Lets code-built MaterialButtons inherit the destructive look via a wrapped context. -->
     <style name="ThemeOverlay.NexaChat.Button.Destructive" parent="">
         <item name="materialButtonStyle">@style/Widget.NexaChat.Button.Destructive</item>
@@ -264,6 +274,11 @@
         <item name="buttonBarNeutralButtonStyle">@style/Widget.NexaChat.Button.Text.Dialog</item>
         <item name="materialAlertDialogTitleTextStyle">@style/MaterialAlertDialog.NexaChat.Title.Text</item>
         <item name="materialAlertDialogBodyTextStyle">@style/MaterialAlertDialog.NexaChat.Body.Text</item>
+    </style>
+
+    <!-- Confirmation dialogs promote the positive action to a tonal button. -->
+    <style name="ThemeOverlay.NexaChat.MaterialAlertDialog.Emphasized" parent="ThemeOverlay.NexaChat.MaterialAlertDialog">
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.NexaChat.Button.Tonal.Dialog</item>
     </style>
 
     <!-- Date/time pickers wrap the context in their own overlays, which pin
