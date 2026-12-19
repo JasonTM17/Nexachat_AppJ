@@ -29,7 +29,7 @@
         android:layout_height="@dimen/min_touch_target"
         android:layout_gravity="top|end"
         android:layout_margin="@dimen/space_sm"
-        android:background="?attr/selectableItemBackgroundBorderless"
+        android:background="?attr/selectableItemBackground"
         android:contentDescription="@string/cd_profile_photo_close"
         android:src="@drawable/ic_close"
         app:tint="@color/nexa_on_media_meta" />
