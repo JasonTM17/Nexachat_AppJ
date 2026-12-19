@@ -1,14 +1,13 @@
-# Deploy the API on Render + Neon + Supabase Storage
+# Deploy the NexaChat API on Render with Azure Blob Storage
 
-The first public release runs the API on Render Free, Postgres on Neon Free and
-uploads on Supabase Storage (with Cloudflare R2 as a supported alternative). The site stays on Vercel at `nexachat.io.vn`; the API
-is `https://api.nexachat.io.vn`.
+The Render API shares its PostgreSQL database and private Azure Blob container
+with the primary Azure API. The site stays on Vercel at `nexachat.io.vn`.
 
 | Piece | Where | Notes |
 |---|---|---|
-| API | Render web service `nexachat-api` | 0.1 CPU / 512 MB, sleeps after 15 idle minutes, ephemeral disk; API-created, manual deploy |
-| Database | Neon Postgres | persistent, free compute, region Singapore |
-| Uploads | Supabase Storage (or Cloudflare R2) | private S3-compatible bucket, region `ap-southeast-1` (path-style) |
+| API | Render web service `nexachat-api` | API-created, manual deploy, ephemeral disk |
+| Database | Shared PostgreSQL | Use the primary API's database |
+| Uploads | Azure Blob Storage | Use the same account and private container on both servers |
 | Site | Vercel | unchanged |
 
 References: [Render Blueprint spec](https://render.com/docs/blueprint-spec),
@@ -16,7 +15,14 @@ References: [Render Blueprint spec](https://render.com/docs/blueprint-spec),
 [Render health checks](https://render.com/docs/health-checks), [Render custom domains](https://render.com/docs/custom-domains),
 [Neon connection pooling](https://neon.com/docs/connect/connection-pooling).
 
-## 1. Create the Neon database
+## 1. Connect to the shared database
+
+For production, use the existing database credentials and a direct PostgreSQL
+connection. Creating a second database would separate media records and access
+controls. The Neon setup and performance measurements below describe the
+original standalone deployment.
+
+### Optional standalone Neon setup
 
 1. Create a Neon project in **AWS ap-southeast-1 (Singapore)** — the same region
    as the Render service — with PostgreSQL 18, database `nexachat`, role
@@ -41,31 +47,20 @@ Flyway runs on every boot (`application.yml:33`, validation at
 `application-prod.yml:46-47`), so the first start applies all migrations; there
 is no separate migration command.
 
-## 2. Create the storage bucket (Supabase Storage or Cloudflare R2)
+## 2. Configure shared Azure Blob Storage
 
-The deployed topology uses **Supabase Storage** (S3 protocol, region `ap-southeast-1`,
-private bucket, path-style). **Cloudflare R2** remains a supported alternative.
+1. Obtain the storage account name, account key and existing private container
+   from the primary API's secure configuration. A new empty container will
+   cause 404 responses for existing attachments.
+2. Set the three `sync: false` values in §5 on Render before deployment. Keep
+   `NEXACHAT_STORAGE_PROVIDER=azure`. Leave `NEXACHAT_STORAGE_AZURE_ENDPOINT`
+   unset for the standard HTTPS endpoint derived from the account name.
+3. Check that both APIs point to the same account and container without
+   printing credentials. Coordinate account key rotation across both APIs.
 
-### Supabase Storage (deployed)
-
-1. Supabase dashboard → **Storage** → create a private bucket named
-   `nexachat-uploads` (public access disabled).
-2. Project Settings → **Storage** (or API) → S3 Access Keys → generate S3 Access Keys.
-3. Note the Access Key ID (`NEXACHAT_STORAGE_S3_ACCESS_KEY_ID`), Secret Access Key
-   (`NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY`), region `ap-southeast-1` (`NEXACHAT_STORAGE_S3_REGION`),
-   and the endpoint `https://<project-ref>.storage.supabase.co/storage/v1/s3`
-   (`NEXACHAT_STORAGE_S3_ENDPOINT`).
-4. Path-style addressing is enforced automatically by `S3StorageConfiguration`
-   (`server/src/main/java/com/nexachat/attachment/S3StorageConfiguration.java:31`).
-
-### Cloudflare R2 (supported alternative)
-
-1. Cloudflare dashboard → **R2** → create a private bucket named
-   `nexachat-uploads` (no public access, no custom domain).
-2. **Manage R2 API Tokens** → create a token with **Object Read & Write**,
-   limited to that bucket.
-3. Note the Access Key ID, Secret Access Key, region `auto`, and the endpoint
-   `https://<account-id>.r2.cloudflarestorage.com`.
+The former Supabase S3 bucket retains historical files. Azure receives new
+uploads. Keep the legacy data intact and keep both APIs on Azure during
+application rollbacks.
 
 ## 3. Render service topology and deployment
 
@@ -148,15 +143,20 @@ bash tools/ops/prod-smoke.sh https://api.nexachat.io.vn
 bash tools/ops/prod-smoke.sh https://api.nexachat.io.vn --write
 ```
 
+Use test accounts to open an existing private photo and video through both
+API hosts. Upload a new private photo and video on each host and fetch them
+from the other one. Verify identical bytes, HTTP 206 for a video range, and
+HTTP 404 for an unrelated account. Remove the test posts afterwards.
+
 ### Rollback
 
 To roll back:
-1. Redeploy the previous deploy's commit SHA via Render API or Dashboard.
-2. Restore the previous environment variable values if any were changed, one
+1. Redeploy a known-good SHA that supports Azure Blob Storage and the current schema.
+2. Keep shared Azure storage configured. Restore other changed settings one
    call per key as in the env-var diff above. The bulk `PUT .../env-vars`
    replaces every variable, so never use it for a single change.
 3. Database migrations are forward-only (`validate-on-migrate: true`). If a
-   migration has already run against Neon Postgres, keep the application
+   migration has already run against PostgreSQL, keep the application
    backward-compatible or deploy a forward fix commit.
 
 ## 4. Add the custom domain
@@ -181,7 +181,7 @@ manually to the service):
 | `PORT` | `application.yml:2` | `8080`; Render's default is `10000` |
 | `SPRING_PROFILES_ACTIVE` | `logback-spring.xml:10` | `prod,render,json-logs` |
 | `JAVA_OPTS` | `render.yaml` (overrides `server/Dockerfile:99`) | 512 MB JVM fit; loads the AppCDS archive built into the image |
-| `DATABASE_URL` | `application-prod.yml:55` | direct Neon JDBC URL, `sslmode=require` |
+| `DATABASE_URL` | `application-prod.yml:55` | direct shared PostgreSQL JDBC URL, `sslmode=require` |
 | `DATABASE_USER` | `application-prod.yml:56` | |
 | `DATABASE_PASSWORD` | `application-prod.yml:57` | secret |
 | `JWT_SECRET` | `application-prod.yml:79` | generated; ≥ 32 bytes (`JwtService.java:37-49`) |
@@ -190,12 +190,10 @@ manually to the service):
 | `NEXACHAT_TRUSTED_PROXY_CIDRS` | `application.yml:170` | `10.0.0.0/8,::1/128` for the Render peers described in §8 |
 | `NEXACHAT_CLIENT_IP_HEADER` | `application.yml:174` | `CF-Connecting-IP` as overwritten by Cloudflare, see §8 |
 | `STORAGE_ROOT` | `application-prod.yml:84` | `/app/data/uploads`; also the `diskSpace` health path |
-| `NEXACHAT_STORAGE_PROVIDER` | `application.yml:198` | `s3` |
-| `NEXACHAT_STORAGE_S3_ENDPOINT` | `application.yml:201` | Supabase S3 endpoint `https://<project-ref>.storage.supabase.co/storage/v1/s3` (or R2 endpoint) |
-| `NEXACHAT_STORAGE_S3_REGION` | `application.yml:202` | `ap-southeast-1` for Supabase (`auto` for R2) |
-| `NEXACHAT_STORAGE_S3_BUCKET` | `application.yml:203` | `nexachat-uploads` |
-| `NEXACHAT_STORAGE_S3_ACCESS_KEY_ID` | `application.yml:204` | secret |
-| `NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY` | `application.yml:205` | secret |
+| `NEXACHAT_STORAGE_PROVIDER` | `render.yaml` | `azure` |
+| `NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME` | `application.yml` | Same account as the primary API |
+| `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY` | `application.yml` | Secret supplied in Render |
+| `NEXACHAT_STORAGE_AZURE_CONTAINER` | `application.yml` | Same private container as the primary API |
 | `NEXACHAT_MAIL_PROVIDER` | `application.yml:98` | `resend`; SMTP ports are blocked on Render Free |
 | `RESEND_API_KEY` | `application.yml:107` | secret |
 | `RESEND_FROM` | `application.yml:99` | sender on a domain verified in Resend |
@@ -323,8 +321,8 @@ here. Resend uses HTTPS and is the configured provider.
   app, but leaves little room for attachments buffered in memory
   (`AttachmentService.java:122` reads a 25 MB upload into a byte array). Compare
   pairs measured back to back: the host's load moves both numbers.
-- The filesystem is ephemeral: without persistent object storage (Supabase Storage
-  or Cloudflare R2), uploads disappear on every restart and sleep.
+- The local filesystem is ephemeral. Keep uploads in Azure Blob Storage and
+  use the local upload directory only for temporary files and health probes.
 - 0.1 CPU is shared by HTTP, WebSocket, Flyway and scheduled jobs; keep
   retention jobs and the avatar sweep off until the plan is raised. With the
   supported keep-alive setup keeping Render awake 24/7, scheduled work runs
