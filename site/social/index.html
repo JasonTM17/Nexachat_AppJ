@@ -151,7 +151,7 @@
         <span class="brand__name">NexaChat <span class="brand__context">Social</span></span>
       </a>
 
-      <nav class="header-nav-tabs" id="header-nav-tabs" aria-label="Điều hướng chính / Main navigation" hidden>
+      <nav class="header-nav-tabs" id="header-nav-tabs" aria-label="Điều hướng chính" data-i18n-aria-label="navMainLabel" hidden>
         <button class="header-nav-tab" id="nav-tab-chat" type="button" aria-pressed="false">
           <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M21 11.5a9 8.5 0 1 0-16 5.3L4 21l4.4-1.7q1.7.7 3.6.7a9 8.5 0 0 0 9-8.5ZM8 10h8m-8 4h5"/>
@@ -187,7 +187,7 @@
         </button>
       </nav>
 
-      <nav class="header-actions" aria-label="Cài đặt / Settings">
+      <nav class="header-actions" aria-label="Cài đặt" data-i18n-aria-label="headerActionsLabel">
         <details class="activity-disclosure" id="activity-disclosure" hidden>
           <summary class="activity-trigger" id="activity-trigger" aria-label="Thông báo">
             <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -577,7 +577,7 @@
           </div>
         </div>
 
-        <div class="feed-filter-pills" id="feed-media-filters" role="group" aria-label="Lọc bài viết">
+        <div class="feed-filter-pills" id="feed-media-filters" role="group" aria-label="Lọc bài viết" tabindex="0">
           <button class="feed-filter-pill is-active" id="feed-filter-all" type="button" data-filter="all" aria-pressed="true" data-i18n="filterAll">Tất cả</button>
           <button class="feed-filter-pill" id="feed-filter-following" type="button" data-filter="following" aria-pressed="false" data-i18n="filterFollowing">Đang theo dõi</button>
           <button class="feed-filter-pill" id="feed-filter-photos" type="button" data-filter="photos" aria-pressed="false" data-i18n="filterPhotos">Ảnh</button>
@@ -611,15 +611,26 @@
             <!-- Only a composer that enforces the choice may reveal it (mixed cached bundles). -->
             <div class="post-audience" hidden>
               <label for="post-audience" data-i18n="postAudience">Ai có thể xem?</label>
-              <select id="post-audience" class="text-input" autocomplete="off" aria-describedby="post-disclosure">
-                <option value="EVERYONE" data-i18n="postEveryone" selected>Mọi người</option>
-                <option value="FRIENDS" data-i18n="postFriends">Bạn bè</option>
-                <option value="ONLY_ME" data-i18n="postOnlyMe">Chỉ mình tôi</option>
-              </select>
+              <span class="post-audience-pill">
+                <svg class="post-audience-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm6.92 6h-2.95a15.7 15.7 0 0 0-1.35-3.06A8.03 8.03 0 0 1 18.92 8ZM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82A13.7 13.7 0 0 1 12 4.04ZM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26Zm.82 2h2.95c.34 1.08.79 2.1 1.35 3.06A8.03 8.03 0 0 1 5.08 16Zm2.95-8H5.08a8.03 8.03 0 0 1 4.3-3.06A15.7 15.7 0 0 0 8.03 8ZM12 19.96a13.7 13.7 0 0 1-1.91-3.96h3.82A13.7 13.7 0 0 1 12 19.96ZM14.34 14h-4.68a14.6 14.6 0 0 1 0-4h4.68a14.6 14.6 0 0 1 0 4Zm.28 5.06c.56-.96 1.01-1.98 1.35-3.06h2.95a8.03 8.03 0 0 1-4.3 3.06ZM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38Z"/>
+                </svg>
+                <select id="post-audience" class="text-input post-audience-select" autocomplete="off" aria-describedby="post-disclosure">
+                  <option value="EVERYONE" data-i18n="postEveryone" selected>Mọi người</option>
+                  <option value="FRIENDS" data-i18n="postFriends">Bạn bè</option>
+                  <option value="ONLY_ME" data-i18n="postOnlyMe">Chỉ mình tôi</option>
+                </select>
+                <svg class="post-audience-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path fill="currentColor" d="M7 10l5 5 5-5z"/>
+                </svg>
+              </span>
             </div>
             <p class="sr-only" id="post-disclosure" data-i18n="disclosure">Mặc định mọi người trên NexaChat có thể xem. Bạn bè là người đã lưu bạn và được bạn lưu. Bài viết không được mã hóa đầu cuối.</p>
-            <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
-            <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
+            <div class="composer-input-surface">
+              <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
+              <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
+              <span class="muted post-counter" id="post-counter">0/1000</span>
+            </div>
 
             <div class="media-selected" id="media-selected" hidden>
               <div class="media-preview-thumb" id="media-preview-thumb"></div>
@@ -639,7 +650,6 @@
                   <span data-i18n="mediaPicker">Đính kèm tệp</span>
                   <input class="text-input media-input" id="post-media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" aria-describedby="media-help">
                 </label>
-                <span class="muted post-counter" id="post-counter">0/1000</span>
               </div>
               <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
             </div>
@@ -658,7 +668,7 @@
             <svg class="composer-quick-icon is-video" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/>
             </svg>
-            <span data-i18n="quickVideo">Video ngắn</span>
+            <span data-i18n="quickVideo">Video</span>
           </button>
         </div>
       </section>
@@ -713,8 +723,8 @@
         </section>
       </div>
 
-      <section class="messenger-workspace" id="messenger-workspace" data-chat-view="inbox" aria-label="Tin nhắn / Messenger" hidden>
-        <aside class="chat-inbox-pane" id="chat-inbox-pane" aria-label="Danh sách cuộc trò chuyện / Conversations">
+      <section class="messenger-workspace" id="messenger-workspace" data-chat-view="inbox" aria-label="Tin nhắn" data-i18n-aria-label="chatWorkspaceLabel" hidden>
+        <aside class="chat-inbox-pane" id="chat-inbox-pane" aria-label="Danh sách cuộc trò chuyện" data-i18n-aria-label="chatInboxPaneLabel">
           <div class="chat-inbox-header">
             <div class="chat-inbox-title-row">
               <h1 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h1>

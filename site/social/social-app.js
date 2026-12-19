@@ -212,6 +212,10 @@ const TEXT = {
     navMessages: 'Tin nhắn',
     navShorts: 'Video ngắn',
     navFriends: 'Bạn bè', navProfile: 'Hồ sơ', navClips: 'Clip',
+    navMainLabel: 'Điều hướng chính',
+    headerActionsLabel: 'Cài đặt',
+    chatWorkspaceLabel: 'Tin nhắn',
+    chatInboxPaneLabel: 'Danh sách cuộc trò chuyện',
     filterAll: 'Tất cả',
     filterFollowing: 'Đang theo dõi',
     filterPhotos: 'Ảnh',
@@ -223,7 +227,7 @@ const TEXT = {
     reactionPeopleError: 'Không tải được danh sách người thả cảm xúc.',
     noFilteredResults: 'Không có bài viết nào trong mục này.',
     quickPhoto: 'Ảnh',
-    quickVideo: 'Video ngắn',
+    quickVideo: 'Video',
     moreActions: 'Tùy chọn bài viết',
     videoBadge: 'Video · MP4',
     expandImage: 'Phóng to ảnh',
@@ -476,6 +480,10 @@ const TEXT = {
     navMessages: 'Chats',
     navShorts: 'Short videos',
     navFriends: 'Friends', navProfile: 'Profile', navClips: 'Clips',
+    navMainLabel: 'Main navigation',
+    headerActionsLabel: 'Settings',
+    chatWorkspaceLabel: 'Chats',
+    chatInboxPaneLabel: 'Conversations',
     filterAll: 'All',
     filterFollowing: 'Following',
     filterPhotos: 'Photos',
@@ -487,7 +495,7 @@ const TEXT = {
     reactionPeopleError: 'Could not load people who reacted.',
     noFilteredResults: 'No posts match this tab yet.',
     quickPhoto: 'Photo',
-    quickVideo: 'Short video',
+    quickVideo: 'Video',
     moreActions: 'Post options',
     videoBadge: 'Video · MP4',
     expandImage: 'View photo',
@@ -1177,6 +1185,10 @@ function applyLanguage() {
   for (const node of env.document.querySelectorAll('[data-i18n]')) {
     node.textContent = t(node.dataset.i18n);
   }
+  for (const node of env.document.querySelectorAll('[data-i18n-aria-label]')) {
+    node.setAttribute('aria-label', t(node.dataset.i18nAriaLabel));
+  }
+  media.refreshLanguageLabels(env.document);
   socialChat?.setLanguage(lang);
   home?.translate(lang);
   for (const node of env.document.querySelectorAll('[data-status-key]')) {

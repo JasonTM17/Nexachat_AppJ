@@ -768,6 +768,8 @@ export function createFeedMedia({
         const imgEl = imageWrap.querySelector('img.post-image');
         if (imgEl) {
           imgEl.alt = t('imageAlt');
+          const triggerEl = imageWrap.querySelector('.post-image-trigger');
+          if (triggerEl) triggerEl.setAttribute('aria-label', t('expandImage'));
         } else if (imageWrap.dataset.imageError === '1') {
           imageWrap.querySelector('.image-error-message').textContent = t('imageUnavailable');
           const retry = imageWrap.querySelector('.image-retry-button');
@@ -830,6 +832,38 @@ export function createFeedMedia({
     }
   }
 
+  function refreshLanguageLabels(root = env.document) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    for (const grid of root.querySelectorAll('.post-image-grid')) {
+      const tiles = grid.querySelectorAll('.post-image-tile');
+      const count = Number(grid.dataset.photoCount) || tiles.length;
+      if (!count) continue;
+      grid.setAttribute('aria-label', t('photoSetLabel', { count }));
+      for (const tile of tiles) {
+        const index = Number(tile.dataset.imageIndex);
+        if (!Number.isInteger(index) || index < 0 || index >= count) continue;
+        const img = tile.querySelector('img.post-image');
+        if (tile.dataset.imageError === '1') {
+          const label = t('photoAlt', { index: index + 1, count });
+          tile.setAttribute('aria-label', `${label}, ${t('imageUnavailable')}`);
+          continue;
+        }
+        const label = t('photoAlt', { index: index + 1, count });
+        if (img) img.alt = label;
+        tile.setAttribute('aria-label', t('viewPhoto', { index: index + 1, count }));
+      }
+    }
+    for (const trigger of root.querySelectorAll('.post-image-trigger')) {
+      if (trigger.closest?.('.post-image-grid')) continue;
+      trigger.setAttribute('aria-label', t('expandImage'));
+      const img = trigger.querySelector('img.post-image');
+      if (img) img.alt = t('imageAlt');
+    }
+    for (const video of root.querySelectorAll('video.post-video')) {
+      video.setAttribute('aria-label', t('videoAlt'));
+    }
+  }
+
   if (els.mediaLightbox) {
     els.mediaLightboxClose?.addEventListener('click', closeMediaLightbox);
     els.mediaLightbox.addEventListener('click', (event) => {
@@ -843,5 +877,6 @@ export function createFeedMedia({
 
   return {
     clear, prune, resetVideos, forgetVideo, suspendPlayback, createAvatarNode, syncAvatarNode, syncPostMedia, cancelPendingImage, resetImageObserver,
+    refreshLanguageLabels,
   };
 }

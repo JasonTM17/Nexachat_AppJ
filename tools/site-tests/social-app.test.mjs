@@ -2695,6 +2695,8 @@ test('UX-02/UX-08/UX-09/UX-10: focusable post-image trigger, overflow confirm fo
   const imgBtn = card.querySelector('button.post-image-trigger');
   assert.ok(imgBtn);
   assert.ok(imgBtn.querySelector('img.post-image'));
+  assert.equal(imgBtn.getAttribute('aria-label'), 'Phóng to ảnh');
+  assert.equal(imgBtn.querySelector('img.post-image').alt, 'Ảnh của bài viết');
 
   // UX-08: cancelling Delete from overflow menu restores focus to .post-more-trigger
   const moreTrigger = card.querySelector('.post-more-trigger');
@@ -2716,6 +2718,23 @@ test('UX-02/UX-08/UX-09/UX-10: focusable post-image trigger, overflow confirm fo
   assert.equal(h.doc.getElementById('feed-media-filters').getAttribute('aria-label'), 'Filter posts');
   assert.equal(h.doc.getElementById('media-lightbox').getAttribute('aria-label'), 'Full-size photo view');
   assert.equal(h.doc.getElementById('media-lightbox-close').getAttribute('aria-label'), 'Close');
+  // UI-14: loaded media triggers and static landmarks never keep stale Vietnamese labels.
+  const enImgBtn = card.querySelector('button.post-image-trigger');
+  assert.equal(enImgBtn.getAttribute('aria-label'), 'View photo');
+  assert.equal(enImgBtn.querySelector('img.post-image').alt, 'Post image');
+  assert.equal(h.doc.getElementById('header-nav-tabs').getAttribute('aria-label'), 'Main navigation');
+  assert.equal(h.doc.querySelector('.header-actions').getAttribute('aria-label'), 'Settings');
+  assert.equal(h.doc.getElementById('messenger-workspace').getAttribute('aria-label'), 'Chats');
+  assert.equal(h.doc.getElementById('chat-inbox-pane').getAttribute('aria-label'), 'Conversations');
+  h.doc.getElementById('lang-vi-button').click();
+  await flush();
+  assert.equal(card.querySelector('button.post-image-trigger').getAttribute('aria-label'), 'Phóng to ảnh');
+  assert.equal(card.querySelector('button.post-image-trigger img.post-image').alt, 'Ảnh của bài viết');
+  assert.equal(h.doc.getElementById('header-nav-tabs').getAttribute('aria-label'), 'Điều hướng chính');
+  assert.equal(h.doc.getElementById('messenger-workspace').getAttribute('aria-label'), 'Tin nhắn');
+  h.doc.getElementById('lang-en-button').click();
+  await flush();
+  assert.equal(card.querySelector('button.post-image-trigger').getAttribute('aria-label'), 'View photo');
 });
 
 test('W-H1: a concurrent sign-in as another account clears the previous session state', async () => {
@@ -3346,6 +3365,23 @@ test('multi-photo feed posts render every post.images photo with accessible cont
   assert.equal(partialTiles[1].disabled, true);
   assert.equal(partialTiles[1].classList.contains('is-error'), true);
   assert.equal(partialTiles[1].textContent, 'Could not load the image.');
+  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Post photo 2 of 2, Could not load the image.');
+
+  // UI-14: gallery triggers and alts re-localize in place on both VI and EN switches.
+  h.doc.getElementById('lang-vi-button').click();
+  await flush();
+  assert.equal(grid.getAttribute('aria-label'), 'Ảnh của bài viết (3 ảnh)');
+  assert.equal(tiles[0].getAttribute('aria-label'), 'Xem ảnh 1/3');
+  assert.equal(tiles[0].querySelector('img.post-image').alt, 'Ảnh 1/3 của bài viết');
+  assert.equal(singleTrigger.getAttribute('aria-label'), 'Phóng to ảnh');
+  assert.equal(singleTrigger.querySelector('img.post-image').alt, 'Ảnh của bài viết');
+  assert.equal(partialTiles[1].getAttribute('aria-label'), 'Ảnh 2/2 của bài viết, Không tải được ảnh.');
+  h.doc.getElementById('lang-en-button').click();
+  await flush();
+  assert.equal(grid.getAttribute('aria-label'), 'Post photos (3)');
+  assert.equal(tiles[0].getAttribute('aria-label'), 'View photo 1 of 3');
+  assert.equal(tiles[0].querySelector('img.post-image').alt, 'Post photo 1 of 3');
+  assert.equal(singleTrigger.getAttribute('aria-label'), 'View photo');
   assert.equal(partialTiles[1].getAttribute('aria-label'), 'Post photo 2 of 2, Could not load the image.');
 
   // Each gallery tile opens the lightbox with its own image and restores focus.
