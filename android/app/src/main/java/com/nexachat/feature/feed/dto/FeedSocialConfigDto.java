@@ -1,4 +1,4 @@
-package com.nexachat.feature.feed;
+package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
 

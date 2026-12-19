@@ -9,6 +9,7 @@ import com.nexachat.feature.ask.AskCitation;
 import com.nexachat.feature.ask.AskRequest;
 import com.nexachat.feature.ask.AskResponse;
 import com.nexachat.feature.ask.AskUsage;
+import com.nexachat.feature.feed.dto.FeedPostDto;
 import com.nexachat.feature.groupcall.GroupCallActiveDto;
 import com.nexachat.summary.SummaryRequest;
 import com.nexachat.summary.SummaryResponse;
@@ -40,6 +41,7 @@ public final class DtoProguardKeepContractTest {
             AskResponse.class,
             AskCitation.class,
             AskUsage.class,
+            FeedPostDto.class,
             GroupCallActiveDto.class,
             SummaryRequest.class,
             SummaryResponse.class
@@ -94,6 +96,10 @@ public final class DtoProguardKeepContractTest {
                         && unannotatedFields.contains("GroupCallActiveDto.participants")
                         && unannotatedFields.contains("GroupCallActiveDto.video")
         );
+        assertTrue(
+                "FeedPostDto.id must rely on reflective field retention",
+                unannotatedFields.contains("FeedPostDto.id")
+        );
     }
 
     @Test
@@ -134,6 +140,12 @@ public final class DtoProguardKeepContractTest {
         assertTrue(
                 "Must keep GroupInfoDto including additive callActive/callVideo fields",
                 rulesContent.contains("-keep class com.nexachat.feature.group.GroupInfoDto { *; }")
+        );
+        assertTrue(
+                "Must keep moved feature.feed.dto wire beans",
+                rulesContent.contains("-keep class com.nexachat.feature.feed.dto.FeedPostDto { *; }")
+                        && rulesContent.contains(
+                                "-keep class com.nexachat.feature.feed.dto.FeedSocialConfigDto$AppUpdateDto { *; }")
         );
         assertTrue(
                 "Must keep WorkManager ListenableWorker constructors",

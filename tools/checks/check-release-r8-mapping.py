@@ -120,8 +120,8 @@ WIRE_MODELS = (
     "com.nexachat.feature.poll.VoteRequest",
     "com.nexachat.feature.reminder.ReminderDto",
     "com.nexachat.feature.reminder.ReminderRequest",
-    "com.nexachat.feature.feed.FeedSocialConfigDto",
-    "com.nexachat.feature.feed.FeedSocialConfigDto$AppUpdateDto",
+    "com.nexachat.feature.feed.dto.FeedSocialConfigDto",
+    "com.nexachat.feature.feed.dto.FeedSocialConfigDto$AppUpdateDto",
 )
 # Firebase RTDB ephemeral state (presence v2, typing) and the optional call
 # status adapter exchange these Moshi beans with the REST/STOMP bridge. Moshi

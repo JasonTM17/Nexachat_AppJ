@@ -2,7 +2,7 @@ package com.nexachat.core.network.dto;
 
 import static org.junit.Assert.*;
 
-import com.nexachat.feature.feed.FeedAuthorProfileDto;
+import com.nexachat.feature.feed.dto.FeedAuthorProfileDto;
 import com.squareup.moshi.Moshi;
 import org.junit.Test;
 
