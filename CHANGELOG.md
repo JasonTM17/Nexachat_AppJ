@@ -6,6 +6,24 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.85] - 2026-12-19
+
+- Faster message loading across server, web, and Android:
+  - Server skips redundant conversation and membership scans during sync,
+    history, search, read/delivery receipts, pin lists, and attachment
+    downloads; batches V1 sync advisory locks and mutation/reaction probes;
+    and reuses caller visibility from already-loaded inbox members.
+  - Web lazy-loads off-screen chat images, audio, and video via
+    `IntersectionObserver`, skips redundant pin reloads during live STOMP
+    delta sync, fetches active and archived inbox lists concurrently, and
+    aligns sync batch caps to 50.
+  - Android aligns sync watermark batch caps to 50 and refreshes conversation
+    pins in parallel when opening a thread.
+- Render deployment Blueprint updated to reflect shared Azure Blob Storage
+  configuration (`deploy-render.md`, `render.yaml`).
+
+See [the release notes](docs/release-notes/v1.2.85.md).
+
 ## [1.2.84] - 2026-12-19
 
 - Choose who can see each new feed post: Everyone, Friends (mutual contacts)
