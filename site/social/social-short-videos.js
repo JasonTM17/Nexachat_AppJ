@@ -117,7 +117,7 @@ export function shortVideo(post) {
 
 export function initShortVideos({
   document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged, onCommentsChanged,
-  openAuthorProfile, createAvatarNode, viewerId, getAuthorFollowState, onFollowChanged,
+  openAuthorProfile, openReport, createAvatarNode, viewerId, getAuthorFollowState, onFollowChanged,
   reactionWrites = new Map(),
 }) {
   const byId = (id) => document.getElementById(id);
@@ -207,6 +207,12 @@ export function initShortVideos({
       syncPlaybackUi();
       return openAuthorProfile(...args);
     }),
+    openReport: typeof openReport === 'function'
+      ? (commentId, trigger) => {
+          if (!active || !visibleClip || !commentId) return undefined;
+          return openReport(commentId, trigger);
+        }
+      : undefined,
   });
 
   function renderAvatarInto(container, authorObj, sizeClass = '') {

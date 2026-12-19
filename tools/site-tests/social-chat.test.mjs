@@ -6688,11 +6688,11 @@ test('friends avatar and name buttons open the public profile across every tab a
 
 // ---------- Web worker W4: Zalo-style emoji text shortcuts ----------
 
-function typeIntoComposer(input, value, caret = value.length) {
+function typeIntoComposer(input, value, caret = value.length, options = {}) {
   input.value = value;
   input.selectionStart = caret;
   input.selectionEnd = caret;
-  input.dispatchEvent({ type: 'input' });
+  input.dispatchEvent({ type: 'input', inputType: 'insertText', ...options });
 }
 
 function pressComposerShortcutKey(input, key, extra = {}) {
@@ -6868,7 +6868,7 @@ test('typing a space after a shortcut auto-converts it Zalo-style, keeps caret a
   assert.equal(input.selectionEnd, 8);
 
   // Newlines work as a delimiter too.
-  typeIntoComposer(input, 'Ok :D\n');
+  typeCharByChar('Ok :D\n');
   assert.equal(input.value, 'Ok 😄\n');
   assert.equal(input.selectionStart, 6);
 
@@ -6885,7 +6885,7 @@ test('typing a space after a shortcut auto-converts it Zalo-style, keeps caret a
   assert.equal(input.value, 'Ok :) ');
 
   // Sending the auto-converted draft uses the emoji and clears the stored draft.
-  typeIntoComposer(input, 'Ok :D ');
+  typeCharByChar('Ok :D ');
   assert.equal(input.value, 'Ok 😄 ');
   pressComposerShortcutKey(input, 'Enter');
   await flush();
@@ -6893,6 +6893,119 @@ test('typing a space after a shortcut auto-converts it Zalo-style, keeps caret a
   assert.equal(input.value, '');
   assert.equal(bar.hidden, true);
   assert.equal(storage.getItem('nexachat.chat.drafts.v1.u-me'), null);
+});
+
+test('deleting, cutting, undo or scripted edits back to shortcut+space never auto-convert', async (t) => {
+  const { doc, get, chat, calls } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar } = shortcutChipElements(doc);
+
+  // Deleting trailing text leaves the shortcut and its old space at the caret.
+  typeIntoComposer(input, 'Hi :) there', 11, { inputType: 'insertFromPaste' });
+  assert.equal(input.value, 'Hi :) there', 'a pasted message containing shortcut+space stays literal');
+  assert.equal(bar.hidden, true);
+  input.value = 'Hi :) ';
+  input.selectionStart = 6;
+  input.selectionEnd = 6;
+  input.dispatchEvent({ type: 'input', inputType: 'deleteContentBackward' });
+  assert.equal(input.value, 'Hi :) ', 'delete-back-to-shortcut+space does not convert');
+  assert.equal(bar.hidden, true);
+
+  // Cutting a selection that ends at the shortcut space does not convert.
+  input.value = 'Ok :) x';
+  input.selectionStart = 8;
+  input.selectionEnd = 8;
+  input.dispatchEvent({ type: 'input', inputType: 'insertText' });
+  input.value = 'Ok :) ';
+  input.selectionStart = 6;
+  input.selectionEnd = 6;
+  input.dispatchEvent({ type: 'input', inputType: 'deleteByCut' });
+  assert.equal(input.value, 'Ok :) ', 'cut back to shortcut+space does not convert');
+
+  // Undo/redo or a bare input event without an insertion does not convert.
+  input.value = 'Ok :) ';
+  input.selectionStart = 6;
+  input.selectionEnd = 6;
+  input.dispatchEvent({ type: 'input', inputType: 'historyUndo' });
+  assert.equal(input.value, 'Ok :) ', 'undo event does not convert');
+  input.dispatchEvent({ type: 'input', inputType: 'historyRedo' });
+  assert.equal(input.value, 'Ok :) ', 'redo event does not convert');
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(input.value, 'Ok :) ', 'input event without insertion proof does not convert');
+
+  // Scripted value assignment that leaves shortcut+space at the caret stays literal.
+  typeIntoComposer(input, 'Ok :D');
+  assert.equal(bar.hidden, false);
+  input.value = 'Ok :D ';
+  input.selectionStart = 7;
+  input.selectionEnd = 7;
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(input.value, 'Ok :D ', 'programmatic value change does not auto-convert');
+
+  // Pasting a whitespace delimiter after an existing shortcut still converts.
+  input.value = 'Ok :P';
+  input.selectionStart = 5;
+  input.selectionEnd = 5;
+  input.dispatchEvent({ type: 'input', inputType: 'insertText' });
+  input.value = 'Ok :P ';
+  input.selectionStart = 6;
+  input.selectionEnd = 6;
+  input.dispatchEvent({ type: 'input', inputType: 'insertFromPaste', data: ' ' });
+  assert.equal(input.value, 'Ok 😛 ', 'a pasted single whitespace delimiter converts');
+
+  // A normal typed space still converts after the regressions above.
+  typeIntoComposer(input, 'Ok :)', 5, { inputType: 'insertText' });
+  assert.equal(bar.hidden, false);
+  input.value = 'Ok :) ';
+  input.selectionStart = 6;
+  input.selectionEnd = 6;
+  input.dispatchEvent({ type: 'input', inputType: 'insertText', data: ' ' });
+  assert.equal(input.value, 'Ok 😊 ');
+
+  // A pasted message with shortcut+space does not auto-convert, but Enter
+  // still expands it on send.
+  input.value = '';
+  input.selectionStart = 0;
+  input.selectionEnd = 0;
+  input.dispatchEvent({ type: 'input', inputType: 'insertText' });
+  input.value = 'Xin chào :) ';
+  input.selectionStart = 12;
+  input.selectionEnd = 12;
+  input.dispatchEvent({ type: 'input', inputType: 'insertFromPaste', data: 'Xin chào :) ' });
+  assert.equal(input.value, 'Xin chào :) ', 'pasted shortcut+space stays literal until send');
+  pressComposerShortcutKey(input, 'Enter');
+  await flush();
+  assert.equal(calls.sentMessages.at(-1).body.content, 'Xin chào 😊');
+});
+
+test('beforeinput insertion evidence converts typed whitespace while programmatic input ignores it', async (t) => {
+  const { doc, get, chat } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  const { bar } = shortcutChipElements(doc);
+
+  typeIntoComposer(input, 'Chào :)');
+  assert.equal(bar.hidden, false);
+  input.dispatchEvent({ type: 'beforeinput', inputType: 'insertText', data: ' ', isComposing: false });
+  input.value = 'Chào :) ';
+  input.selectionStart = 8;
+  input.selectionEnd = 8;
+  // Older engines may omit inputType on the input event; beforeinput still proves the insertion.
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(input.value, 'Chào 😊 ');
+  assert.equal(input.selectionStart, 8);
+  assert.equal(input.selectionEnd, 8);
+
+  typeIntoComposer(input, 'Ok :D', 5);
+  input.dispatchEvent({ type: 'beforeinput', inputType: 'historyUndo', isComposing: false });
+  input.value = 'Ok :D ';
+  input.selectionStart = 6;
+  input.selectionEnd = 6;
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(input.value, 'Ok :D ', 'a non-insertion beforeinput never converts');
 });
 
 test('Enter and Send expand remaining shortcuts before submit, update safety hints, and keep URLs, times and wire tokens intact', async (t) => {

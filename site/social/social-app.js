@@ -2817,6 +2817,7 @@ export function initSocialApp(overrides = {}) {
     reactionWrites: reactions.writes,
     onReactionsChanged: reactions.sync,
     onCommentsChanged: comments.onCommentsChanged,
+    openReport: (commentId, trigger) => reports.open('COMMENT', commentId, undefined, undefined, trigger),
 
     onError: (error) => {
       if (error instanceof SocialSessionError || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {

@@ -1306,6 +1306,58 @@ test('Shorts comments drawer links commenter to author profile and deletes own c
   assert.equal(h.focusedId(), 'shorts-comment-input', 'deleting focused comment moves focus to comment input');
 });
 
+test('Shorts comment report action uses the injected report flow with the clicked trigger', async () => {
+  const commentAuthorId = '77777777-7777-7777-7777-777777777777';
+  const commentId = 'cccccccc-1111-2222-3333-444444444444';
+  const clipWithComments = { ...clip, commentCount: 1 };
+  const reportCalls = [];
+  const h = viewer(undefined, () => clipWithComments, undefined, undefined, {
+    firstPage: { items: [clipWithComments], nextCursor: null },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => ({
+        items: [{
+          id: commentId,
+          author: { id: commentAuthorId, displayName: 'Commenter B' },
+          body: 'Report me',
+          mine: false,
+          createdAt: '2026-12-17T03:00:00Z',
+          reactions: [],
+        }],
+        nextCursor: null,
+      })],
+    ]),
+    options: {
+      openReport: (id, trigger) => reportCalls.push({ id, trigger }),
+    },
+  });
+  const listEl = h.control('comments-list');
+  listEl.children = [];
+  listEl.replaceChildren = (...nodes) => { listEl.children = nodes; };
+  listEl.append = (...nodes) => { listEl.children.push(...nodes); };
+  await flush();
+  await flush();
+  h.click('comments');
+  await flush();
+  await flush();
+  const findByClass = (root, cls) => {
+    if (!root) return null;
+    if (root.className === cls) return root;
+    for (const child of root.children || []) {
+      const found = findByClass(child, cls);
+      if (found) return found;
+    }
+    return null;
+  };
+  const reportBtn = findByClass(listEl.children[0], 'shorts-comment-report');
+  assert.ok(reportBtn, 'non-own comment should expose a report button');
+  assert.equal(reportBtn.textContent, 'Report');
+  assert.equal(reportBtn.getAttribute('aria-label'), 'Report comment by Commenter B');
+  reportBtn.dispatchEvent(new Event('click'));
+  assert.equal(reportCalls.length, 1);
+  assert.equal(reportCalls[0].id, commentId);
+  assert.equal(reportCalls[0].trigger, reportBtn);
+});
+
 test('W-1: Shorts comment input keeps text typed while the previous comment POST is in flight', async () => {
   let releasePost;
   const h = viewer(undefined, () => clip, undefined, undefined, {

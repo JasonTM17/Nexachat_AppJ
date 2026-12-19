@@ -13,6 +13,13 @@ const DEFAULT_MAX_MESSAGE_LENGTH = 10000;
 const SHORTCUT_NAV_KEYS = new Set([
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
 ]);
+// Auto-conversion only runs for a single whitespace delimiter inserted by an
+// actual edit. Deletes, cuts, undo/redo and scripted value swaps never qualify.
+const INSERT_INPUT_TYPES = new Set([
+  'insertText', 'insertLineBreak', 'insertParagraph', 'insertFromPaste', 'insertFromDrop', 'insertReplacementText',
+]);
+const COMPOSITION_INPUT_TYPES = new Set(['insertCompositionText', 'insertFromComposition']);
+const WHITESPACE_CHAR = /^\s$/;
 
 function isHighSurrogate(code) {
   return code >= 0xd800 && code <= 0xdbff;
@@ -79,6 +86,9 @@ export function createEditor({
   let composing = false;
   let dismissedShortcut = null;
   let activeShortcut = null;
+  let composerState = null;
+  let pendingBeforeInput = null;
+  let pendingCompositionEdit = null;
   const drafts = new Map();
   const shortcutBar = createEmojiShortcutBar(doc, els.composerForm);
   const stickers = createStickerPicker({
@@ -203,6 +213,7 @@ export function createEditor({
     if (submitting.has(getActiveId())) return;
     if (contextMode?.kind === 'edit' && els.messageInput) {
       els.messageInput.value = contextMode.previousDraft || '';
+      resetShortcutInputTracking();
       resizeComposer();
     }
     contextMode = { kind: 'reply', message: msg };
@@ -220,6 +231,7 @@ export function createEditor({
     renderContextBar();
     if (els.messageInput) {
       els.messageInput.value = msg.content || '';
+      resetShortcutInputTracking();
       hideShortcutSuggestion();
       resizeComposer();
       els.messageInput.focus?.();
@@ -231,6 +243,7 @@ export function createEditor({
     contextMode = null;
     if (previous?.kind === 'edit' && els.messageInput) {
       els.messageInput.value = previous.previousDraft || '';
+      resetShortcutInputTracking();
       resizeComposer();
     }
     hideShortcutSuggestion();
@@ -298,6 +311,8 @@ export function createEditor({
 
   function setDraft(convId, draft = {}) {
     composing = false;
+    pendingBeforeInput = null;
+    pendingCompositionEdit = null;
     hideShortcutSuggestion({ resetDismissed: true });
     const text = draft.context?.kind === 'edit' ? draft.context.previousDraft : draft.text;
     if (convId) writeStoredDraft(convId, text || '');
@@ -307,6 +322,7 @@ export function createEditor({
       return;
     }
     if (els.messageInput) els.messageInput.value = draft.text || '';
+    syncComposerState();
     resizeComposer();
     contextMode = draft.context || null;
     pendingFile = draft.file || null;
@@ -419,6 +435,43 @@ export function createEditor({
     input.selectionEnd = position;
   }
 
+  function readComposerState(input) {
+    if (!input) return null;
+    const value = String(input.value ?? '');
+    const selection = composerSelection(input, value);
+    return { value, start: selection.start, end: selection.end };
+  }
+
+  function syncComposerState() {
+    composerState = readComposerState(els.messageInput);
+  }
+
+  function resetShortcutInputTracking() {
+    pendingBeforeInput = null;
+    pendingCompositionEdit = null;
+    syncComposerState();
+  }
+
+  // A pure insertion must start and end at the previous collapsed caret, with
+  // the caret placed right after the inserted text. Deletions, cuts, undo
+  // restores and whole-value replacements cannot satisfy this shape.
+  function insertedWhitespaceDelimiter(before, after) {
+    if (!before || !after) return '';
+    if (before.start !== before.end || after.start !== after.end) return '';
+    if (after.value.length <= before.value.length) return '';
+    const caret = before.start;
+    if (!Number.isInteger(caret) || caret < 0 || caret > before.value.length) return '';
+    const prefix = before.value.slice(0, caret);
+    const suffix = before.value.slice(caret);
+    if (!after.value.startsWith(prefix) || !after.value.endsWith(suffix)) return '';
+    const insertedEnd = after.value.length - suffix.length;
+    if (insertedEnd <= caret) return '';
+    const inserted = after.value.slice(caret, insertedEnd);
+    if (!WHITESPACE_CHAR.test(inserted)) return '';
+    if (after.start !== insertedEnd) return '';
+    return inserted;
+  }
+
   function refreshShortcutSuggestion() {
     const input = els.messageInput;
     if (!shortcutBar?.bar || !input || composing || !composerAllowsShortcuts()) {
@@ -478,6 +531,7 @@ export function createEditor({
     if (next.length > maxComposerLength(input)) return false;
     input.value = next;
     setComposerCaret(input, typeof caret === 'number' ? caret : start + replacement.length);
+    resetShortcutInputTracking();
     hideShortcutSuggestion();
     dispatchComposerInput();
     return true;
@@ -519,6 +573,7 @@ export function createEditor({
     if (expanded.length > maxComposerLength(input)) return false;
     input.value = expanded;
     setComposerCaret(input, expanded.length);
+    resetShortcutInputTracking();
     hideShortcutSuggestion();
     dispatchComposerInput();
     return true;
@@ -531,8 +586,36 @@ export function createEditor({
   }
 
   function handleComposerInput(event) {
+    const input = els.messageInput;
+    const nextState = readComposerState(input);
+    const beforeState = pendingBeforeInput || composerState;
+    const pendingInputType = pendingBeforeInput?.inputType || '';
+    pendingBeforeInput = null;
     const composingNow = composing || Boolean(event?.isComposing);
-    if (!composingNow && autoConvertShortcutAtCaret()) return;
+    if (composingNow) {
+      if (nextState) pendingCompositionEdit = nextState;
+      composerState = nextState;
+    } else if (nextState) {
+      const eventInputType = typeof event?.inputType === 'string' && event.inputType
+        ? event.inputType : pendingInputType;
+      const inserted = insertedWhitespaceDelimiter(beforeState, nextState);
+      const eventData = typeof event?.data === 'string' ? event.data : null;
+      const typedInsertion = Boolean(inserted && eventInputType && INSERT_INPUT_TYPES.has(eventInputType));
+      const legacyInsertion = Boolean(inserted && !eventInputType && eventData === inserted);
+      const compositionPending = pendingCompositionEdit;
+      const compositionType = !eventInputType
+        || COMPOSITION_INPUT_TYPES.has(eventInputType) || INSERT_INPUT_TYPES.has(eventInputType);
+      const compositionCommit = !typedInsertion && !legacyInsertion && Boolean(compositionPending)
+        && compositionType
+        && (COMPOSITION_INPUT_TYPES.has(eventInputType) || (
+          compositionPending.value === nextState.value
+          && compositionPending.start === nextState.start
+          && compositionPending.end === nextState.end
+        ));
+      composerState = nextState;
+      pendingCompositionEdit = null;
+      if ((typedInsertion || legacyInsertion || compositionCommit) && autoConvertShortcutAtCaret()) return;
+    }
     resizeComposer();
     if (composingNow) hideShortcutSuggestion();
     else refreshShortcutSuggestion();
@@ -598,27 +681,57 @@ export function createEditor({
       if (width && input.value) resizeComposer();
     }).observe(input);
   }
+  syncComposerState();
+  els.messageInput?.addEventListener('beforeinput', (event) => {
+    if (composing || event?.isComposing) return;
+    const state = readComposerState(els.messageInput);
+    if (!state) return;
+    pendingBeforeInput = {
+      inputType: typeof event?.inputType === 'string' ? event.inputType : '',
+      ...state,
+    };
+  });
   els.messageInput?.addEventListener('input', handleComposerInput);
   els.messageInput?.addEventListener('compositionstart', () => {
     composing = true;
+    pendingBeforeInput = null;
+    pendingCompositionEdit = null;
     hideShortcutSuggestion();
   });
   els.messageInput?.addEventListener('compositionend', () => {
     composing = false;
+    if (els.messageInput) {
+      const state = readComposerState(els.messageInput);
+      composerState = state;
+      if (pendingCompositionEdit) pendingCompositionEdit = state;
+    }
     refreshShortcutSuggestion();
   });
   els.messageInput?.addEventListener('keyup', (e) => {
-    if (SHORTCUT_NAV_KEYS.has(e.key)) refreshShortcutSuggestion();
+    if (SHORTCUT_NAV_KEYS.has(e.key)) {
+      syncComposerState();
+      refreshShortcutSuggestion();
+    }
   });
-  els.messageInput?.addEventListener('click', () => refreshShortcutSuggestion());
-  els.messageInput?.addEventListener('focus', () => refreshShortcutSuggestion());
+  els.messageInput?.addEventListener('click', () => {
+    syncComposerState();
+    refreshShortcutSuggestion();
+  });
+  els.messageInput?.addEventListener('focus', () => {
+    syncComposerState();
+    refreshShortcutSuggestion();
+  });
   els.messageInput?.addEventListener('blur', (e) => {
     // Keyboard activation of the chip moves focus to it without dismissing it.
     if (e?.relatedTarget && e.relatedTarget === shortcutBar?.chip) return;
     hideShortcutSuggestion();
   });
-  els.messageInput?.addEventListener('select', () => refreshShortcutSuggestion());
+  els.messageInput?.addEventListener('select', () => {
+    syncComposerState();
+    refreshShortcutSuggestion();
+  });
   els.messageInput?.addEventListener('keydown', (e) => {
+    pendingBeforeInput = null;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing) {
       e.preventDefault?.();
       void submitComposerFromEditor(e);
@@ -685,12 +798,16 @@ export function createEditor({
   function closeComposerPopovers() {
     stickers.close();
     composing = false;
+    pendingBeforeInput = null;
+    pendingCompositionEdit = null;
     hideShortcutSuggestion({ resetDismissed: true });
   }
 
   function translate() {
     stickers.translate();
     composing = false;
+    pendingBeforeInput = null;
+    pendingCompositionEdit = null;
     hideShortcutSuggestion({ resetDismissed: true });
     updateSafety();
     renderContextBar();
