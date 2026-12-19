@@ -1029,6 +1029,15 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
     private void probeGroupCall(Route route, RoleFixtures fixtures, Registered actor) throws Exception {
         String root = "/api/v1/conversations/" + fixtures.groupId() + "/group-call/";
+        if (route.method().equals("GET") && route.path().endsWith("/active")) {
+            JsonNode body = objectMapper.readTree(getWithAuth(root + "active", actor.accessToken())
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            assertThat(body.path("active").isBoolean()).isTrue();
+            assertThat(body.path("participants").isNumber()).isTrue();
+            assertThat(body.path("video").isBoolean()).isTrue();
+            return;
+        }
         UUID session = joinProbe(root, actor);
         try {
             if (route.path().endsWith("/poll")) {
@@ -1085,6 +1094,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
     private Object roleBody(Route route, RoleFixtures fixtures, Registered actor) {
         String path = route.path();
         if (path.endsWith("/group-info") && route.method().equals("PATCH")) return Map.of("savePhotos", "NEVER");
+        if (path.endsWith("/group-call/active")) return null;
         if (path.endsWith("/group-call/join")) return Map.of("video", false);
         if (path.endsWith("/group-call/signal")) {
             return Map.of("sessionId", UUID.randomUUID(), "to", UUID.randomUUID(), "payload", "{}");

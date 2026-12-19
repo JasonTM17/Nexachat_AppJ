@@ -288,6 +288,7 @@ POST	/api/v1/conversations/{conversationId}/group-call/join	CONVERSATION_MEMBER	
 POST	/api/v1/conversations/{conversationId}/group-call/poll	CONVERSATION_MEMBER	conversation_member	rest-285
 POST	/api/v1/conversations/{conversationId}/group-call/signal	CONVERSATION_MEMBER	conversation_member	rest-286
 POST	/api/v1/conversations/{conversationId}/group-call/leave	CONVERSATION_MEMBER	conversation_member	rest-287
+GET	/api/v1/conversations/{conversationId}/group-call/active	CONVERSATION_MEMBER	conversation_member	rest-312
 GET	/api/v1/friends/active	AUTHENTICATED	authenticated_friends	rest-288
 POST	/api/v1/admin/users/{userId}/login-history	ADMIN_STAFF	admin_login_audit	rest-289
 POST	/api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip	ADMIN_STAFF	admin_login_audit	rest-290

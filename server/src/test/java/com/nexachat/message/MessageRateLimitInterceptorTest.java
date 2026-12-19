@@ -333,6 +333,19 @@ class MessageRateLimitInterceptorTest {
         assertThat(previewLimited.getHttpStatus()).isEqualTo(429);
     }
 
+    @Test
+    void groupCallSignalingAndDiscoveryRoutesAreNotChargedByTheMessageInterceptor() {
+        authenticate();
+        String room = "/api/v1/conversations/" + UUID.randomUUID();
+
+        assertThat(preHandle("GET", room + "/group-call/active")).isTrue();
+        assertThat(preHandle("POST", room + "/group-call/join")).isTrue();
+        assertThat(preHandle("POST", room + "/group-call/poll")).isTrue();
+        assertThat(preHandle("POST", room + "/group-call/signal")).isTrue();
+        assertThat(preHandle("POST", room + "/group-call/leave")).isTrue();
+        org.mockito.Mockito.verifyNoInteractions(rateLimitService);
+    }
+
     private void authenticate() {
         authenticate(userId);
     }

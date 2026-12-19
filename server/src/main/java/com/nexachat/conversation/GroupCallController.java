@@ -26,7 +26,7 @@ import java.util.UUID;
 
 import static com.nexachat.conversation.GroupInfoController.notMember;
 
-/** WebRTC signaling only. Short leases follow current membership across API instances. */
+/** WebRTC signaling and active-room discovery. Short leases follow current membership across API instances. */
 @RestController
 @RequestMapping("/api/v1/conversations/{conversationId}/group-call")
 public class GroupCallController {
@@ -61,8 +61,28 @@ public class GroupCallController {
     public record Signal(long seq, UUID from, String payload) {}
     public record Joined(UUID sessionId, List<Peer> peers, List<CallIceConfig.IceServer> iceServers) {}
     public record Updates(List<Peer> peers, List<Signal> signals) {}
+    public record Active(boolean active, int participants, boolean video) {}
 
     private record OwnedSession(UUID id, UUID conversationId) {}
+
+    /**
+     * Member-scoped live room snapshot for discovery and media-aware joins. Only
+     * unexpired sessions of accounts that are neither deleted nor suspended are
+     * counted, and either-direction blocks between the caller and a session owner
+     * hide that owner from this caller. The caller's own session is included when
+     * present (1..6 when active). Never cache: counts are per-viewer and expire
+     * with the 25-second leases. Unknown, DIRECT and non-member conversations all
+     * return the same 403 NOT_MEMBER as the signaling routes.
+     */
+    @GetMapping("/active")
+    public ResponseEntity<Active> active(@AuthenticationPrincipal JwtPrincipal principal,
+                                         @PathVariable UUID conversationId) {
+        UUID user = principal.userId();
+        rateLimiter.checkActive(user);
+        requireMember(conversationId, user);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
+                .body(activeCall(conversationId, user));
+    }
 
     @Transactional
     @PostMapping("/join")
@@ -248,6 +268,22 @@ public class GroupCallController {
                 SELECT 1 FROM conversation_members m JOIN conversations c ON c.id=m.conversation_id
                 WHERE m.user_id=? AND c.id=? AND c.type='GROUP' FOR KEY SHARE OF m
                 """, rs -> { return rs.next(); }, user, group))) throw notMember();
+    }
+
+    private Active activeCall(UUID group, UUID user) {
+        return db.query("""
+                SELECT count(*), COALESCE(bool_or(s.video), false)
+                FROM group_call_sessions s JOIN users u ON u.id=s.user_id
+                WHERE s.conversation_id=? AND s.expires_at>now()
+                  AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM user_blocks b
+                      WHERE (b.blocker_id=? AND b.blocked_id=s.user_id)
+                         OR (b.blocker_id=s.user_id AND b.blocked_id=?))
+                """, rs -> {
+            if (!rs.next()) return new Active(false, 0, false);
+            int participants = rs.getInt(1);
+            return new Active(participants > 0, participants, rs.getBoolean(2));
+        }, group, user, user);
     }
 
     private List<Peer> peers(UUID group, UUID user) {

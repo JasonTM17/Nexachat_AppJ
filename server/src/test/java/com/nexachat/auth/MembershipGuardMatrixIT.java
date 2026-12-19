@@ -895,6 +895,10 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         ops.put("rest-287", groupOnlyMember("rest-287", "POST",
                 "/api/v1/conversations/{conversationId}/group-call/leave",
                 Map.of("sessionId", UUID.randomUUID().toString())));
+        // Active-room discovery shares the same GROUP-only membership guard as the
+        // signaling routes: unknown, outsider, removed and DIRECT all answer NOT_MEMBER.
+        ops.put("rest-312", groupOnlyMember("rest-312", "GET",
+                "/api/v1/conversations/{conversationId}/group-call/active", null));
 
         return Map.copyOf(ops);
     }

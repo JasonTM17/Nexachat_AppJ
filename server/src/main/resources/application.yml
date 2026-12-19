@@ -245,14 +245,19 @@ nexachat:
       typing-window-seconds: 10
       acks-per-window: 120
       ack-window-seconds: 10
+    # Web clients poll group-call signaling every 1-2s (poll 120/min) and room discovery
+    # about every 3-5s on its own active bucket (120/min) so discovery can never spend
+    # an in-call participant's poll lease. A mesh setup spends ~16 signals per peer pair;
+    # 300/min per user and 90/min per sender->recipient pair leave room for five peers,
+    # mute/camera toggles and an immediate reconnect or second call within a minute, while
+    # mailbox quotas still bound stored signals. 429 responses carry
+    # retryAfterSeconds/Retry-After.
     group-call:
-      # Web clients poll every 1-2s per participant, so poll keeps headroom at 120/min.
-      # Signals are tens per call setup; the per-pair bucket stops one member flooding
-      # another participant's mailbox. 429 responses carry retryAfterSeconds/Retry-After.
       join-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_JOIN_PER_MINUTE:10}
       poll-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_POLL_PER_MINUTE:120}
-      signal-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PER_MINUTE:60}
-      signal-pair-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PAIR_PER_MINUTE:20}
+      active-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_ACTIVE_PER_MINUTE:120}
+      signal-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PER_MINUTE:300}
+      signal-pair-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PAIR_PER_MINUTE:90}
       leave-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_LEAVE_PER_MINUTE:60}
   calls:
     ring-timeout-ms: ${NEXACHAT_CALLS_RING_TIMEOUT_MS:45000}
