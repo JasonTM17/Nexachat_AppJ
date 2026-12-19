@@ -19,6 +19,14 @@
         <item quantity="one">Join call · %1$d participant</item>
         <item quantity="other">Join call · %1$d participants</item>
     </plurals>
+    <plurals name="group_info_join_voice">
+        <item quantity="one">Join voice call · %1$d participant</item>
+        <item quantity="other">Join voice call · %1$d participants</item>
+    </plurals>
+    <plurals name="group_info_join_video">
+        <item quantity="one">Join video call · %1$d participant</item>
+        <item quantity="other">Join video call · %1$d participants</item>
+    </plurals>
     <string name="group_info_error">Could not load group settings. Tap to retry.</string>
     <string name="group_info_update_error">Could not save changes. Please try again.</string>
     <string name="group_member_search">Find a member</string>

@@ -60,7 +60,8 @@ final class GroupInfoActions {
         model = provider.get(GroupInfoViewModel.class);
         ui.audioTile.setOnClickListener(v -> GroupCallActivity.start(context, conversationId, false));
         ui.videoTile.setOnClickListener(v -> GroupCallActivity.start(context, conversationId, true));
-        ui.joinCall.setOnClickListener(v -> GroupCallActivity.start(context, conversationId, false));
+        ui.joinCall.setOnClickListener(v -> GroupCallActivity.start(
+                context, conversationId, joinAsVideo()));
         ui.searchTile.setOnClickListener(v -> {
             fragment.getParentFragmentManager().setFragmentResult(
                     "groupSearch:" + conversationId, new Bundle());
@@ -87,6 +88,7 @@ final class GroupInfoActions {
         ui.groupRetry.setOnClickListener(v -> model.refresh());
 
         model.info().observe(lifecycle, this::renderInfo);
+        model.activeCall().observe(lifecycle, ignored -> renderJoinCall(model.info().getValue()));
         model.conversation().observe(lifecycle, this::renderConversation);
         model.busy().observe(lifecycle, ignored -> enableSettings());
         model.loadFailed().observe(lifecycle, failed ->
@@ -124,6 +126,16 @@ final class GroupInfoActions {
         model.refresh();
     }
 
+    /** Refreshes group settings and the active-call indicator immediately on return. */
+    void onResumed() {
+        refresh();
+        model.startActiveCallPolling();
+    }
+
+    void onPaused() {
+        model.stopActiveCallPolling();
+    }
+
     void setAdmin(boolean admin) {
         this.admin = admin;
         renderInfo(model.info().getValue());
@@ -159,12 +171,30 @@ final class GroupInfoActions {
         ui.starredValue.setText(info == null ? "" : context.getString(R.string.display_count, info.starredCount));
         ui.scheduledValue.setText(info == null ? "" : context.getString(R.string.display_count, info.scheduledCount));
         ui.photosValue.setText(info == null ? "" : context.getString(SAVE_LABELS[photoMode(info)]));
-        boolean active = info != null && info.callParticipants > 0;
-        ui.joinCall.setVisibility(active ? View.VISIBLE : View.GONE);
-        if (active) ui.joinCall.setText(context.getResources().getQuantityString(
-                R.plurals.group_info_join, info.callParticipants, info.callParticipants));
+        renderJoinCall(info);
         enableSettings();
         maybeRestoreDescriptionEditor(info);
+    }
+
+    /** Active rooms join with their real media type; older servers default to voice. */
+    private boolean joinAsVideo() {
+        return GroupInfoCallStatus.resolve(
+                model.activeCall().getValue(), model.info().getValue()).isVideo();
+    }
+
+    private void renderJoinCall(@Nullable GroupInfoDto info) {
+        GroupInfoCallStatus status = GroupInfoCallStatus.resolve(
+                model.activeCall().getValue(), info);
+        if (!status.isActive()) {
+            ui.joinCall.setVisibility(View.GONE);
+            return;
+        }
+        int count = Math.max(1, status.participants());
+        boolean video = status.isVideo();
+        ui.joinCall.setText(context.getResources().getQuantityString(
+                video ? R.plurals.group_info_join_video : R.plurals.group_info_join_voice,
+                count, count));
+        ui.joinCall.setVisibility(View.VISIBLE);
     }
 
     private void renderConversation(@Nullable ConversationSummary group) {

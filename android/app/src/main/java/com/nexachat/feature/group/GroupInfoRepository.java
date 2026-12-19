@@ -1,7 +1,9 @@
 package com.nexachat.feature.group;
 
+import androidx.annotation.Nullable;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.data.SessionOperationTracker;
+import com.nexachat.feature.groupcall.GroupCallActiveDto;
 import io.reactivex.rxjava3.core.Single;
 import java.io.IOException;
 import java.util.Map;
@@ -13,7 +15,8 @@ public final class GroupInfoRepository {
     private final GroupInfoApi api;
     private final SessionOperationTracker operations;
 
-    @Inject GroupInfoRepository(Retrofit retrofit, SessionOperationTracker operations) {
+    @Inject
+    public GroupInfoRepository(Retrofit retrofit, SessionOperationTracker operations) {
         this.api = retrofit.create(GroupInfoApi.class);
         this.operations = operations;
     }
@@ -24,6 +27,33 @@ public final class GroupInfoRepository {
 
     Single<GroupInfoDto> update(String id, String field, String value) {
         return execute(api.update(id, Map.of(field, value)));
+    }
+
+    /**
+     * Lightweight active group-call status for banners/room discovery. Falls
+     * back to the member-scoped group-info fields when an older server has no
+     * {@code /group-call/active} route (404/405); other failures propagate so
+     * callers can keep the last known state.
+     */
+    public Single<GroupCallActiveDto> activeCall(String id) {
+        return operations.track(ApiResult.safeApiCall(api.activeCall(id)).flatMap(result -> {
+            if (result instanceof ApiResult.Success<?> ok) {
+                return Single.just(ok.getBody() instanceof GroupCallActiveDto status
+                        ? status : GroupCallActiveDto.inactive());
+            }
+            if (result instanceof ApiResult.HttpError<?> http
+                    && (http.getStatus() == 404 || http.getStatus() == 405)) {
+                return ApiResult.safeApiCall(api.load(id)).flatMap(legacy -> {
+                    if (legacy instanceof ApiResult.Success<?> ok
+                            && ok.getBody() instanceof GroupInfoDto info) {
+                        return Single.just(new GroupCallActiveDto(
+                                info.isCallActive(), info.activeCallParticipants(), info.isCallVideo()));
+                    }
+                    return Single.error(new IOException("Group call status unavailable"));
+                });
+            }
+            return Single.error(new IOException("Group call status unavailable"));
+        }));
     }
 
     private Single<GroupInfoDto> execute(Call<GroupInfoDto> call) {

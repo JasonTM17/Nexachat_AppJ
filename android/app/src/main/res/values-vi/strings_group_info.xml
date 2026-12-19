@@ -18,6 +18,12 @@
     <plurals name="group_info_join">
         <item quantity="other">Tham gia cuộc gọi · %1$d người</item>
     </plurals>
+    <plurals name="group_info_join_voice">
+        <item quantity="other">Tham gia thoại · %1$d người</item>
+    </plurals>
+    <plurals name="group_info_join_video">
+        <item quantity="other">Tham gia video · %1$d người</item>
+    </plurals>
     <string name="group_info_error">Không tải được cài đặt nhóm. Nhấn để thử lại.</string>
     <string name="group_info_update_error">Không lưu được thay đổi. Vui lòng thử lại.</string>
     <string name="group_member_search">Tìm thành viên</string>

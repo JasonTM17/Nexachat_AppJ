@@ -59,7 +59,11 @@ import com.nexachat.feature.chat.live.LiveLocationSender;
 import com.nexachat.feature.chat.live.LiveLocationTracker;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.feed.ShortVideoLinks;
+import com.nexachat.feature.group.GroupInfoRepository;
 import com.nexachat.feature.group.GroupPhotoViewModel;
+import com.nexachat.feature.groupcall.GroupCallActiveDto;
+import com.nexachat.feature.groupcall.GroupCallActivity;
+import com.nexachat.feature.groupcall.GroupCallDiscoveryPolicy;
 import com.nexachat.feature.inbox.ConversationPreferenceMenu;
 import com.nexachat.feature.inbox.InboxUiState;
 import com.nexachat.feature.inbox.InboxViewModel;
@@ -76,6 +80,8 @@ import com.nexachat.summary.SummaryUiState;
 import com.nexachat.summary.SummaryViewModel;
 import com.nexachat.summary.UnreadBannerRule;
 import dagger.hilt.android.AndroidEntryPoint;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.disposables.Disposable;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.Collections;
@@ -99,6 +105,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Inject ForegroundConversationTracker foregroundConversationTracker;
     @Inject LiveLocationSender liveLocationSender;
     @Inject LiveLocationTracker liveLocationTracker;
+    @Inject GroupInfoRepository groupInfoRepository;
     @Inject ContactsRepository contactsRepository;
     @Inject ConversationRepository conversationRepository;
     @Inject SettingsRepository settingsRepository;
@@ -123,6 +130,38 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Nullable private String lastActivitySignature;
     @Nullable private Runnable streakRefresh;
     private final Handler avatarRefreshHandler = new Handler(Looper.getMainLooper());
+    private final Handler groupCallHandler = new Handler(Looper.getMainLooper());
+    private boolean groupCallPolling;
+    private boolean groupCallPollInFlight;
+    @Nullable private GroupCallActiveDto groupCallStatus;
+    @Nullable private Disposable groupCallRequest;
+    private final Runnable groupCallPoll = new Runnable() {
+        @Override public void run() {
+            if (!groupCallPolling || binding == null || !isResumed() || state == null
+                    || !state.isGroup() || conversationId.isBlank()) {
+                stopGroupCallPolling();
+                return;
+            }
+            if (groupCallPollInFlight) return;
+            groupCallPollInFlight = true;
+            if (groupCallRequest != null) groupCallRequest.dispose();
+            groupCallRequest = groupInfoRepository.activeCall(conversationId)
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(status -> {
+                        groupCallPollInFlight = false;
+                        if (!groupCallPolling || binding == null) return;
+                        applyGroupCallStatus(status);
+                        groupCallHandler.postDelayed(groupCallPoll,
+                                GroupCallDiscoveryPolicy.POLL_INTERVAL_MS);
+                    }, error -> {
+                        groupCallPollInFlight = false;
+                        if (groupCallPolling && binding != null) {
+                            groupCallHandler.postDelayed(groupCallPoll,
+                                    GroupCallDiscoveryPolicy.POLL_INTERVAL_MS);
+                        }
+                    });
+        }
+    };
     private final Runnable periodicInboxRefresh = new Runnable() {
         @Override
         public void run() {
@@ -428,6 +467,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 binding.chatToolbarActions);
         binding.callButton.setOnClickListener(v -> startCall(CallMediaType.AUDIO));
         binding.videoCallButton.setOnClickListener(v -> startCall(CallMediaType.VIDEO));
+        binding.groupCallJoinAudio.setOnClickListener(v -> startGroupCall(false));
+        binding.groupCallJoinVideo.setOnClickListener(v -> startGroupCall(true));
         binding.askButton.setTooltipText(getString(R.string.chat_ask_ai));
         binding.askButton.setOnClickListener(v -> showAsk(v.getId()));
         binding.disappearingChip.setOnClickListener(v -> {
@@ -451,6 +492,64 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void startCall(CallMediaType media) {
         ChatCallRouter.launch(requireContext(), conversationId, state, media);
+    }
+
+    private void startGroupCall(boolean video) {
+        if (conversationId == null || conversationId.isBlank()) return;
+        GroupCallActivity.start(requireContext(), conversationId, video);
+    }
+
+    /** Hides the banner on direct chats, re-applies the last status, and starts/stops polling. */
+    private void renderGroupCallState() {
+        if (binding == null) return;
+        if (!state.isGroup()) {
+            groupCallStatus = null;
+            binding.groupCallBanner.setVisibility(View.GONE);
+        } else {
+            applyGroupCallStatus(groupCallStatus);
+        }
+        syncGroupCallPolling();
+    }
+
+    private void applyGroupCallStatus(@Nullable GroupCallActiveDto status) {
+        if (binding == null) return;
+        groupCallStatus = status;
+        boolean show = GroupCallDiscoveryPolicy.shouldShowBanner(
+                state != null && state.isGroup(), status);
+        if (!show || status == null) {
+            binding.groupCallBanner.setVisibility(View.GONE);
+            return;
+        }
+        int count = status.getParticipants();
+        binding.groupCallBannerText.setText(getResources().getQuantityString(
+                R.plurals.group_call_active_banner, count, count));
+        if (binding.groupCallBanner.getVisibility() != View.VISIBLE) {
+            binding.groupCallBanner.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void syncGroupCallPolling() {
+        if (binding == null) return;
+        boolean active = GroupCallDiscoveryPolicy.shouldPoll(isResumed(),
+                state != null && state.isGroup(), conversationId != null && !conversationId.isBlank());
+        if (!active) {
+            stopGroupCallPolling();
+            return;
+        }
+        if (groupCallPolling) return;
+        groupCallPolling = true;
+        groupCallHandler.removeCallbacks(groupCallPoll);
+        groupCallPoll.run();
+    }
+
+    private void stopGroupCallPolling() {
+        groupCallPolling = false;
+        groupCallPollInFlight = false;
+        groupCallHandler.removeCallbacks(groupCallPoll);
+        if (groupCallRequest != null) {
+            groupCallRequest.dispose();
+            groupCallRequest = null;
+        }
     }
 
     /**
@@ -697,6 +796,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             lastProbedBlockPeerId = null;
         }
         renderPeerBlockBanner();
+        renderGroupCallState();
         String peerTitle = state.getPeerName() == null ? getString(R.string.chat_title) : state.getPeerName();
         if (!TextUtils.equals(binding.chatToolbar.getTitle(), peerTitle)) binding.chatToolbar.setTitle(peerTitle);
         applyChatTitleWrapping();
@@ -1858,6 +1958,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             avatarRefreshHandler.postDelayed(
                     periodicInboxRefresh, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
         }
+        syncGroupCallPolling();
     }
 
     private int windowWidthDp() {
@@ -1871,6 +1972,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     @Override public void onPause() {
         avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
+        stopGroupCallPolling();
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (viewModel != null) viewModel.flushComposerDraft();
         if (streakViewModel != null) streakViewModel.onScreenHidden();
@@ -1880,6 +1982,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     @Override public void onDestroyView() {
         avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
+        stopGroupCallPolling();
+        groupCallStatus = null;
         if (viewModel != null && !requireActivity().isChangingConfigurations()) {
             // Leaving the screen drops the glossary draft; a configuration change
             // keeps it so onViewCreated can restore the open editor.

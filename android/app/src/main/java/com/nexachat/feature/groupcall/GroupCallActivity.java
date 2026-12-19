@@ -2,8 +2,10 @@ package com.nexachat.feature.groupcall;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -26,6 +28,7 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -50,7 +53,12 @@ import okhttp3.OkHttpClient;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Foreground-only group room. Leaving this screen also leaves the call. */
+/**
+ * Foreground-hosted group room kept alive across background/app switches and
+ * configuration changes by {@link GroupCallForegroundService}. The room ends on
+ * explicit Leave/Close, session invalidation, a direct-call conflict, or when
+ * the OS/user destroys the screen or process.
+ */
 @AndroidEntryPoint
 public final class GroupCallActivity extends AppCompatActivity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
@@ -64,8 +72,8 @@ public final class GroupCallActivity extends AppCompatActivity {
             """;
     private static final String MICROPHONE = Manifest.permission.RECORD_AUDIO;
     private static final String CAMERA = Manifest.permission.CAMERA;
-    private static final String CONVERSATION = "conversation";
-    private static final String VIDEO = "video";
+    static final String CONVERSATION = "conversation";
+    static final String VIDEO = "video";
 
     @Inject OkHttpClient http;
     @Inject TokenStore tokens;
@@ -79,6 +87,7 @@ public final class GroupCallActivity extends AppCompatActivity {
     private WebView screen;
     private GroupCallChannel channel;
     private boolean ready;
+    @Nullable private BroadcastReceiver leaveReceiver;
     private final ActivityResultLauncher<String[]> permissions = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(), ignored -> {
                 if (!allowed(MICROPHONE)) fail(R.string.call_mic_permission_needed);
@@ -91,10 +100,20 @@ public final class GroupCallActivity extends AppCompatActivity {
                 .putExtra(CONVERSATION, conversationId).putExtra(VIDEO, video));
     }
 
+    /** Single-top return-to-call intent used by the ongoing notification. */
+    static Intent roomIntent(@NonNull Context context, @NonNull String conversationId, boolean video) {
+        return new Intent(context, GroupCallActivity.class)
+                .putExtra(CONVERSATION, conversationId)
+                .putExtra(VIDEO, video)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    }
+
     @Override protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // Never rejoin or start capture automatically after process death.
+        // Normal configuration changes are handled in place via configChanges.
         if (savedInstanceState != null) {
+            GroupCallForegroundService.stop(this);
             finish();
             return;
         }
@@ -102,7 +121,7 @@ public final class GroupCallActivity extends AppCompatActivity {
         try {
             conversation = UUID.fromString(raw == null ? "" : raw);
         } catch (IllegalArgumentException e) {
-            fail(R.string.call_state_failed);
+            fail(R.string.group_call_failed);
             return;
         }
         video = getIntent().getBooleanExtra(VIDEO, false);
@@ -110,6 +129,7 @@ public final class GroupCallActivity extends AppCompatActivity {
             fail(R.string.call_state_busy);
             return;
         }
+        registerLeaveReceiver();
         directCalls.session().observe(this, call -> {
             if (busy(call)) finish();
         });
@@ -133,6 +153,24 @@ public final class GroupCallActivity extends AppCompatActivity {
                 }, ignored -> finish()));
     }
 
+    private void registerLeaveReceiver() {
+        leaveReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                if (intent == null || conversation == null) return;
+                String requested = intent.getStringExtra(
+                        GroupCallForegroundService.EXTRA_CONVERSATION_ID);
+                if (conversation.toString().equals(requested)) {
+                    GroupCallLog.d("leave from notification");
+                    disposeRoom();
+                    finish();
+                }
+            }
+        };
+        ContextCompat.registerReceiver(this, leaveReceiver,
+                new IntentFilter(GroupCallForegroundService.ACTION_LEAVE_REQUEST),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
     private static boolean busy(CallSession call) {
         return call != null && call.getState() != CallState.IDLE && call.getState() != CallState.ENDED;
     }
@@ -143,6 +181,7 @@ public final class GroupCallActivity extends AppCompatActivity {
 
     private void fail(int message) {
         if (!isFinishing() && !isDestroyed()) {
+            GroupCallLog.w("room failed res=" + message);
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             finish();
         }
@@ -163,7 +202,7 @@ public final class GroupCallActivity extends AppCompatActivity {
         });
         setContentView(frame);
         if (WebView.getCurrentWebViewPackage() == null) {
-            fail(R.string.call_state_failed);
+            fail(R.string.group_call_failed);
             return;
         }
         screen = new WebView(this);
@@ -175,6 +214,7 @@ public final class GroupCallActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setJavaScriptEnabled(true);
+        screen.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         screen.setWebViewClient(new RoomClient());
         screen.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest request) {
@@ -195,9 +235,12 @@ public final class GroupCallActivity extends AppCompatActivity {
                 request.grant(resources);
             }
         });
+        GroupCallLog.d("room open video=" + video);
+        // Permissions are verified before openRoom(), so the microphone service can start.
+        GroupCallForegroundService.start(this, conversation.toString(), video);
         screen.loadUrl(INDEX);
         screen.postDelayed(() -> {
-            if (screen != null && !ready) fail(R.string.call_state_failed);
+            if (screen != null && !ready) fail(R.string.group_call_failed);
         }, 12_000);
     }
 
@@ -240,39 +283,49 @@ public final class GroupCallActivity extends AppCompatActivity {
                 view.postWebMessage(new WebMessage(options.toString(), new WebMessagePort[]{ports[1]}),
                         Uri.parse(ORIGIN));
             } catch (JSONException | IllegalStateException e) {
-                fail(R.string.call_state_failed);
+                fail(R.string.group_call_failed);
             }
         }
 
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             disposeRoom();
-            fail(R.string.call_state_failed);
+            fail(R.string.group_call_failed);
             return true;
         }
     }
 
-    @Override protected void onStop() {
-        if (screen != null) {
-            disposeRoom();
-            finish();
-        }
-        super.onStop();
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null) setIntent(intent);
+        // singleTop: tapping the ongoing notification returns to the live room.
     }
 
     private void disposeRoom() {
+        GroupCallLog.d("room dispose");
         if (channel != null) channel.close();
         channel = null;
+        ready = false;
         if (screen != null) {
             WebView current = screen;
             screen = null;
+            current.stopLoading();
             if (current.getParent() instanceof ViewGroup parent) parent.removeView(current);
             current.destroy();
         }
+        GroupCallForegroundService.stop(this);
     }
 
     @Override protected void onDestroy() {
         subscriptions.clear();
         disposeRoom();
+        if (leaveReceiver != null) {
+            try {
+                unregisterReceiver(leaveReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // Already unregistered.
+            }
+            leaveReceiver = null;
+        }
         super.onDestroy();
     }
 }

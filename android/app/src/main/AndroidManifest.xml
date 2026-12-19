@@ -24,6 +24,11 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Video calls use the camera only when the user starts or answers one;
          voice-only devices must still install. -->
+    <!-- Group calls use the microphone only when a room is opened; tablets and
+         mic-less devices must still install. -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
@@ -136,8 +141,14 @@
         <activity
             android:name=".feature.groupcall.GroupCallActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|fontScale|locale|density"
             android:theme="@style/Theme.NexaChat.Views" />
+        <service
+            android:name=".feature.groupcall.GroupCallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera"
+            tools:ignore="ForegroundServicePermission" />
 
         <activity
             android:name=".call.ui.CallActivity"

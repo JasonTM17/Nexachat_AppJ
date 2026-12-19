@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_call_active_banner">
+        <item quantity="other">Cuộc gọi nhóm đang diễn ra · %1$d người</item>
+    </plurals>
+    <string name="group_call_join_audio">Tham gia thoại</string>
+    <string name="group_call_join_video">Tham gia video</string>
+    <string name="group_call_failed">Không thể mở cuộc gọi nhóm. Vui lòng thử lại.</string>
+    <string name="group_call_notification_channel">Cuộc gọi nhóm</string>
+    <string name="group_call_notification_channel_description">Cuộc gọi nhóm đang diễn ra</string>
+    <string name="group_call_notification_title_audio">Cuộc gọi thoại nhóm đang diễn ra</string>
+    <string name="group_call_notification_title_video">Cuộc gọi video nhóm đang diễn ra</string>
+    <string name="group_call_notification_text">Nhấn để quay lại cuộc gọi</string>
+    <string name="group_call_notification_leave">Rời cuộc gọi</string>
+</resources>

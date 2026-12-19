@@ -4,10 +4,17 @@ import android.os.Handler;
 import android.os.Looper;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
+import androidx.annotation.Nullable;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.network.SessionBoundRequest;
+import com.squareup.moshi.JsonAdapter;
+import com.squareup.moshi.Moshi;
+import com.squareup.moshi.Types;
 import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.HttpUrl;
@@ -16,139 +23,323 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
-import org.json.JSONException;
-import org.json.JSONObject;
 
 /**
  * Per-activity, session-bound channel. Only forwards room messages to the
  * conversation chosen by Android. No client-supplied URLs or headers.
  * Port and session state are confined to the main thread.
+ *
+ * <p>The join is acknowledged as {@code JOINED} only after a 2xx reply that
+ * carries a non-empty {@code sessionId}. Failed or malformed joins stay
+ * retryable instead of poisoning the channel; {@code leave} is sent only while
+ * a valid room session is held.
  */
 final class GroupCallChannel {
+    interface Port {
+        void setMessageHandler(MessageHandler handler);
+        void postMessage(String data);
+        void close();
+    }
+
+    interface MessageHandler {
+        void onMessage(@Nullable String data);
+    }
+
+    enum JoinState { IDLE, JOINING, JOINED, FAILED }
+
+    static final int STATUS_INVALID_RESPONSE = 502;
+    private static final int MAX_MESSAGE_CHARS = 150_000;
     private static final MediaType JSON = MediaType.get("application/json");
-    private final Handler main = new Handler(Looper.getMainLooper());
+    private static final Moshi MOSHI = new Moshi.Builder().build();
+    private static final JsonAdapter<Map<String, Object>> MAP =
+            MOSHI.adapter(Types.newParameterizedType(Map.class, String.class, Object.class));
+    private static final JsonAdapter<Object> ANY = MOSHI.adapter(Object.class);
+
     private final OkHttpClient http;
     private final HttpUrl room;
     private final SessionBoundRequest session;
     private final boolean video;
-    private WebMessagePort port;
-    private String roomSession;
-    private boolean joined;
+    private final Executor main;
+    private Port port;
+    @Nullable private String roomSession;
+    private JoinState joinState = JoinState.IDLE;
     private boolean closed;
 
     GroupCallChannel(OkHttpClient http, UUID conversationId, long epoch, boolean video) {
+        this(http, conversationId, epoch, video,
+                HttpUrl.get(AppConfig.API_BASE_URL), mainThreadExecutor());
+    }
+
+    GroupCallChannel(OkHttpClient http, UUID conversationId, long epoch, boolean video,
+                     HttpUrl baseUrl, Executor main) {
         this.http = http;
         this.session = new SessionBoundRequest(epoch);
         this.video = video;
-        this.room = HttpUrl.get(AppConfig.API_BASE_URL).newBuilder()
+        this.main = main;
+        this.room = baseUrl.newBuilder()
                 .addPathSegments("api/v1/conversations")
                 .addPathSegment(conversationId.toString())
                 .addPathSegment("group-call").build();
     }
 
+    private static Executor mainThreadExecutor() {
+        Handler handler = new Handler(Looper.getMainLooper());
+        return handler::post;
+    }
+
     void connect(WebMessagePort port, Runnable ready, Runnable close) {
-        this.port = port;
-        port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
-            @Override public void onMessage(WebMessagePort channel, WebMessage message) {
-                if (closed) return;
-                String data = message.getData();
-                if ("ready".equals(data)) {
-                    ready.run();
-                } else if ("close".equals(data)) {
-                    close.run();
-                } else {
-                    try {
-                        if (data == null || data.length() > 150_000) throw new JSONException("size");
-                        receive(new JSONObject(data));
-                    } catch (JSONException | IllegalArgumentException ex) {
-                        close.run();
-                    }
-                }
+        connect(new WebViewPort(port), ready, close);
+    }
+
+    void connect(Port target, Runnable ready, Runnable close) {
+        this.port = target;
+        target.setMessageHandler(data -> {
+            if (closed) return;
+            if ("ready".equals(data)) {
+                ready.run();
+                return;
+            }
+            if ("close".equals(data)) {
+                close.run();
+                return;
+            }
+            if (data == null || data.length() > MAX_MESSAGE_CHARS) {
+                GroupCallLog.w("protocol error: message size");
+                close.run();
+                return;
+            }
+            try {
+                Map<String, Object> message = MAP.fromJson(data);
+                if (message == null) throw new IllegalArgumentException("empty message");
+                receive(message);
+            } catch (IOException | RuntimeException failure) {
+                GroupCallLog.w("protocol error: " + failure.getClass().getSimpleName());
+                close.run();
             }
         });
     }
 
-    private void receive(JSONObject message) throws JSONException {
-        int id = message.getInt("id");
-        String op = message.getString("operation");
-        JSONObject incoming = message.getJSONObject("body");
-        JSONObject body = new JSONObject();
-        if ("join".equals(op)) {
-            if (joined) throw new JSONException("already joined");
-            joined = true;
-            body.put("video", video);
-        } else {
-            if (roomSession == null || !roomSession.equals(incoming.getString("sessionId"))) {
-                throw new JSONException("invalid room");
-            }
-            body.put("sessionId", roomSession);
-            switch (op) {
-                case "poll" -> body.put("after", incoming.getLong("after"));
-                case "signal" -> {
-                    body.put("to", UUID.fromString(incoming.getString("to")).toString());
-                    body.put("payload", incoming.getString("payload"));
-                }
-                case "leave" -> roomSession = null;
-                default -> throw new JSONException("invalid operation");
-            }
-        }
-        send(id, op, body);
+    JoinState joinState() {
+        return joinState;
     }
 
-    private void send(int id, String op, JSONObject body) {
+    @Nullable
+    String roomSession() {
+        return roomSession;
+    }
+
+    private void receive(Map<String, Object> message) {
+        int id = requireInt(message.get("id"), "id");
+        String op = requireString(message.get("operation"), "operation");
+        Object rawBody = message.get("body");
+        if (!(rawBody instanceof Map<?, ?> incoming)) {
+            throw new IllegalArgumentException("body");
+        }
+        switch (op) {
+            case "join" -> {
+                if (joinState == JoinState.JOINING || joinState == JoinState.JOINED) {
+                    GroupCallLog.d("join duplicate op rejected state=" + joinState);
+                    postReply(id, 409, null);
+                    return;
+                }
+                joinState = JoinState.JOINING;
+                GroupCallLog.d("join request video=" + video);
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("video", video);
+                send(id, op, body);
+            }
+            case "poll", "signal", "leave" -> {
+                String session = roomSession;
+                if (joinState != JoinState.JOINED || session == null
+                        || !session.equals(incoming.get("sessionId"))) {
+                    throw new IllegalArgumentException("invalid room");
+                }
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("sessionId", session);
+                if ("poll".equals(op)) {
+                    body.put("after", requireLong(incoming.get("after"), "after"));
+                } else if ("signal".equals(op)) {
+                    String to = requireString(incoming.get("to"), "to");
+                    String payload = requireString(incoming.get("payload"), "payload");
+                    String validTo;
+                    try {
+                        validTo = UUID.fromString(to).toString();
+                    } catch (IllegalArgumentException invalid) {
+                        throw new IllegalArgumentException("to");
+                    }
+                    body.put("to", validTo);
+                    body.put("payload", payload);
+                } else {
+                    // Clear locally before dispatch so close() cannot send a second leave.
+                    roomSession = null;
+                    joinState = JoinState.IDLE;
+                    GroupCallLog.d("leave request");
+                }
+                send(id, op, body);
+            }
+            default -> throw new IllegalArgumentException("invalid operation");
+        }
+    }
+
+    private void send(int id, String op, Map<String, Object> body) {
+        final String json;
+        try {
+            json = MAP.toJson(body);
+        } catch (RuntimeException failure) {
+            reply(id, op, 0, null);
+            return;
+        }
         Request request = new Request.Builder().url(room.newBuilder().addPathSegment(op).build())
                 .tag(SessionBoundRequest.class, session)
-                .post(RequestBody.create(body.toString(), JSON)).build();
+                .post(RequestBody.create(json, JSON)).build();
         http.newCall(request).enqueue(new Callback() {
             @Override public void onFailure(Call call, IOException error) {
-                main.post(() -> reply(id, op, 0, null));
+                GroupCallLog.d("network failure op=" + op);
+                main.execute(() -> reply(id, op, 0, null));
             }
+
             @Override public void onResponse(Call call, Response response) {
+                int code = response.code();
+                String raw = "";
                 try (response) {
-                    String raw = response.isSuccessful() && response.body() != null
-                            ? response.body().string() : "";
-                    JSONObject result = raw.isEmpty() ? null : new JSONObject(raw);
-                    main.post(() -> reply(id, op, response.code(), result));
-                } catch (IOException | JSONException e) {
-                    main.post(() -> reply(id, op, 0, null));
+                    if (response.isSuccessful() && response.body() != null) {
+                        raw = response.body().string();
+                    }
+                } catch (IOException error) {
+                    raw = "";
                 }
+                Object parsed = null;
+                boolean parsedOk = true;
+                if (!raw.isEmpty()) {
+                    try {
+                        parsed = ANY.fromJson(raw);
+                    } catch (IOException | RuntimeException failure) {
+                        parsedOk = false;
+                    }
+                }
+                final Object result = parsed;
+                final int status = parsedOk ? code : 0;
+                main.execute(() -> reply(id, op, status, result));
             }
         });
     }
 
-    private void reply(int id, String op, int status, JSONObject result) {
-        try {
-            if ("join".equals(op) && result != null) {
-                roomSession = result.optString("sessionId", null);
-                if (closed) leave();
+    private void reply(int id, String op, int status, @Nullable Object result) {
+        if ("join".equals(op)) {
+            String session = status >= 200 && status < 300 ? sessionId(result) : null;
+            if (session == null) {
+                joinState = JoinState.FAILED;
+                roomSession = null;
+                if (status >= 200 && status < 300) status = STATUS_INVALID_RESPONSE;
+                result = null;
+                GroupCallLog.w("join failed status=" + status);
+            } else {
+                joinState = JoinState.JOINED;
+                roomSession = session;
+                GroupCallLog.d("join ok status=" + status);
+                if (closed) {
+                    leave();
+                    return;
+                }
             }
-            if (closed) return;
-            JSONObject event = new JSONObject().put("id", id).put("status", status)
-                    .put("result", result);
-            port.postMessage(new WebMessage(event.toString()));
-        } catch (JSONException | IllegalStateException ex) {
+        } else {
+            GroupCallLog.d("reply op=" + op + " status=" + status);
+        }
+        if (closed) return;
+        postReply(id, status, result);
+    }
+
+    private void postReply(int id, int status, @Nullable Object result) {
+        Port target = port;
+        if (closed || target == null) return;
+        try {
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("id", id);
+            event.put("status", status);
+            event.put("result", result);
+            target.postMessage(MAP.toJson(event));
+        } catch (RuntimeException failure) {
             close();
         }
     }
 
     private void leave() {
-        if (roomSession != null) {
-            JSONObject body = new JSONObject();
-            try {
-                body.put("sessionId", roomSession);
-                roomSession = null;
-                send(-1, "leave", body);
-            } catch (JSONException ignored) {
-                // The room heartbeat also expires departed clients.
-            }
-        }
+        String session = roomSession;
+        if (joinState != JoinState.JOINED || session == null) return;
+        roomSession = null;
+        joinState = JoinState.IDLE;
+        GroupCallLog.d("leave session");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("sessionId", session);
+        send(-1, "leave", body);
     }
 
     void close() {
         if (closed) return;
         closed = true;
         leave();
-        if (port != null) port.close();
+        Port target = port;
         port = null;
+        if (target != null) {
+            try {
+                target.close();
+            } catch (RuntimeException ignored) {
+                // The WebView may already be detached.
+            }
+        }
+    }
+
+    @Nullable
+    private static String sessionId(@Nullable Object result) {
+        if (!(result instanceof Map<?, ?> map)) return null;
+        Object value = map.get("sessionId");
+        if (!(value instanceof String session) || session.isBlank()) return null;
+        return session;
+    }
+
+    private static int requireInt(@Nullable Object value, String field) {
+        if (!(value instanceof Number number)) throw new IllegalArgumentException(field);
+        double raw = number.doubleValue();
+        if (raw != Math.rint(raw)) throw new IllegalArgumentException(field);
+        return number.intValue();
+    }
+
+    private static long requireLong(@Nullable Object value, String field) {
+        if (!(value instanceof Number number)) throw new IllegalArgumentException(field);
+        double raw = number.doubleValue();
+        if (raw != Math.rint(raw)) throw new IllegalArgumentException(field);
+        return number.longValue();
+    }
+
+    private static String requireString(@Nullable Object value, String field) {
+        if (!(value instanceof String text) || text.isEmpty()) {
+            throw new IllegalArgumentException(field);
+        }
+        return text;
+    }
+
+    /** Adapts the WebView message port to the pure-Java channel surface. */
+    private static final class WebViewPort implements Port {
+        private final WebMessagePort port;
+
+        WebViewPort(WebMessagePort port) {
+            this.port = port;
+        }
+
+        @Override public void setMessageHandler(MessageHandler handler) {
+            port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+                @Override public void onMessage(WebMessagePort channel, WebMessage message) {
+                    handler.onMessage(message == null ? null : message.getData());
+                }
+            });
+        }
+
+        @Override public void postMessage(String data) {
+            port.postMessage(new WebMessage(data));
+        }
+
+        @Override public void close() {
+            port.close();
+        }
     }
 }
