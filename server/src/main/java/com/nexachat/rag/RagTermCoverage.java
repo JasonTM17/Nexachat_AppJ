@@ -65,7 +65,7 @@ record RagTermCoverage(SummaryLanguage language, List<String> questionTerms,
                 || seatingCapacity && term.equals("seat") && messageTerms.contains("seats");
     }
 
-    private static boolean containsMatchingTerm(
+    static boolean containsMatchingTerm(
             Set<String> messageTerms, String questionTerm, boolean shortFuzzy) {
         if (messageTerms.contains(questionTerm)) {
             return true;

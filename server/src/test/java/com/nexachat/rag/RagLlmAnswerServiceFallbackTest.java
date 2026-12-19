@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -468,10 +469,10 @@ class RagLlmAnswerServiceFallbackTest {
         ObjectMapper mapper = new ObjectMapper();
         RagPromptBuilder realBuilder = new RagPromptBuilder(mapper, new com.nexachat.summary.llm.Redactor());
         RagPromptBuilder promptBuilder = mock(RagPromptBuilder.class);
-        when(promptBuilder.build(anyString(), any(SummaryLanguage.class), anyList(), anyList()))
+        when(promptBuilder.build(anyString(), any(SummaryLanguage.class), anyList(), anyList(), anyMap()))
                 .thenAnswer(invocation -> {
                     RagPrompt prompt = realBuilder.build(invocation.getArgument(0), invocation.getArgument(1),
-                            invocation.getArgument(2), invocation.getArgument(3));
+                            invocation.getArgument(2), invocation.getArgument(3), invocation.getArgument(4));
                     allowed.set(false);
                     return prompt;
                 });
@@ -742,7 +743,7 @@ class RagLlmAnswerServiceFallbackTest {
         ragProperties.getLlm().setMaxConcurrent(1);
         ragProperties.getLlm().setBulkheadWaitMs(25);
         RagPromptBuilder throwingPromptBuilder = mock(RagPromptBuilder.class);
-        when(throwingPromptBuilder.build(anyString(), any(SummaryLanguage.class), anyList(), anyList()))
+        when(throwingPromptBuilder.build(anyString(), any(SummaryLanguage.class), anyList(), anyList(), anyMap()))
                 .thenThrow(new IllegalStateException("prompt boom"));
         SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
         when(consentRepository.isConsented(userId)).thenReturn(true);

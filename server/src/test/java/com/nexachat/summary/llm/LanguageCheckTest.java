@@ -58,6 +58,22 @@ class LanguageCheckTest {
         assertFalse(LanguageCheck.matches("Ừ đừng", SummaryLanguage.EN));
     }
 
+    @Test
+    void shortVietnameseVenueAnswersPassAndEnglishProseStillFails() {
+        assertTrue(LanguageCheck.matches("Hội trường A.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Tại hội trường A.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Ở hội trường A.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Diễn ra tại hội trường A.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Buổi trình diễn diễn ra tại hội trường A.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Hoi truong A.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Phong 402.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("19:30 ngày 20/12", SummaryLanguage.VI));
+        assertFalse(LanguageCheck.matches("Hội trường A.", SummaryLanguage.EN));
+        assertFalse(LanguageCheck.matches("The meeting is on Friday.", SummaryLanguage.VI));
+        assertFalse(LanguageCheck.matches("Room 402 is booked.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("The meeting is in hall A.", SummaryLanguage.EN));
+    }
+
     private static SummaryMessage message(String text) {
         return new SummaryMessage(UUID.randomUUID(), 1, UUID.randomUUID(), "An", text, Instant.parse("2026-11-06T00:00:00Z"), null);
     }

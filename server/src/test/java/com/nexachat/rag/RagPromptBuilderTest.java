@@ -7,6 +7,7 @@ import com.nexachat.summary.llm.Redactor;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -98,6 +99,37 @@ class RagPromptBuilderTest {
         assertThat(vietnamese.systemMessage()).contains(
                 "Write only in Vietnamese.",
                 "The question is in Vietnamese.",
-                "write the whole answer as Vietnamese sentences");
+                "write the whole answer as Vietnamese sentences",
+                "counts as stating the event's time or place",
+                "Resolve demonstratives and pronouns",
+                "Use the \"at\" timestamps only to resolve relative time words",
+                "\"• \" bullet lines",
+                "{\"answer\":\"string\",\"citations\":[1]}");
+    }
+
+    @Test
+    void includesContextTimestampsAndEditedFlagFromSourceMessages() throws Exception {
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        RagContextItem item = new RagContextItem(2, List.of(firstId, secondId), 5, "U1", "merged");
+        RagMessage earlier = new RagMessage(firstId, UUID.randomUUID(), 5, UUID.randomUUID(), "An",
+                "Họp lúc 9 giờ.", java.time.Instant.parse("2026-12-19T12:30:00Z"), null, null);
+        RagMessage edited = new RagMessage(secondId, UUID.randomUUID(), 6, UUID.randomUUID(), "An",
+                "Họp lúc 9 giờ sáng.", java.time.Instant.parse("2026-12-19T12:31:00Z"),
+                java.time.Instant.parse("2026-12-19T12:45:00Z"), null);
+
+        RagPrompt prompt = builder.build("Họp khi nào?", SummaryLanguage.VI, List.of(item),
+                Map.of(firstId, earlier, secondId, edited));
+
+        JsonNode payload = new ObjectMapper().readTree(prompt.userMessage());
+        JsonNode message = payload.path("messages").get(0);
+        assertThat(message.path("at").asText()).isEqualTo("2026-12-19T12:31:00Z");
+        assertThat(message.path("edited").asBoolean()).isTrue();
+
+        RagPrompt unedited = builder.build("Họp khi nào?", SummaryLanguage.VI, List.of(item),
+                Map.of(firstId, earlier));
+        JsonNode uneditedMessage = new ObjectMapper().readTree(unedited.userMessage()).path("messages").get(0);
+        assertThat(uneditedMessage.path("at").asText()).isEqualTo("2026-12-19T12:30:00Z");
+        assertThat(uneditedMessage.has("edited")).isFalse();
     }
 }

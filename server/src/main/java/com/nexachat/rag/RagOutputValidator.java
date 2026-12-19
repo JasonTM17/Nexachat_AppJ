@@ -31,6 +31,8 @@ public final class RagOutputValidator {
     private static final Pattern URL = LlmOutputValidator.URL;
     private static final Pattern HTML_TAG = Pattern.compile("<[^>]*>");
     private static final Pattern MARKUP = Pattern.compile("[`*_~>#]+");
+    private static final Pattern LINE_BULLET = Pattern.compile("^\\s*[-*•+]\\s+");
+    private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
     private static final Pattern REDACTION_PLACEHOLDER = Pattern.compile(
             "\\[REDACTED_(?:EMAIL|PHONE|NUMBER|TOKEN|URL)]");
     private static final int MIN_ECHOED_SYSTEM_FRAGMENT = 40;
@@ -67,9 +69,13 @@ public final class RagOutputValidator {
         if (rawOutput == null || rawOutput.isBlank() || rawOutput.length() > MAX_OUTPUT_CHARS) {
             return Validation.invalid();
         }
+        String jsonOutput = unformattedJson(rawOutput);
+        if (jsonOutput == null) {
+            return Validation.invalid();
+        }
         JsonNode root;
         try {
-            root = providerResponseReader.readTree(rawOutput);
+            root = providerResponseReader.readTree(jsonOutput);
         } catch (JsonProcessingException | RuntimeException exception) {
             return Validation.invalid();
         }
@@ -206,20 +212,77 @@ public final class RagOutputValidator {
         }
     }
 
+    /**
+     * Some providers wrap an otherwise strict JSON object in one Markdown code fence.
+     * Only a single outer fence with an empty or {@code json} info string is tolerated;
+     * trailing tokens, inner fences and extra content stay invalid.
+     */
+    private static String unformattedJson(String rawOutput) {
+        String normalized = rawOutput.strip();
+        if (!normalized.startsWith("```")) {
+            return normalized;
+        }
+        int lineBreak = -1;
+        for (int index = 0; index < normalized.length(); index++) {
+            char current = normalized.charAt(index);
+            if (current == '\n' || current == '\r') {
+                lineBreak = index;
+                break;
+            }
+        }
+        if (lineBreak < 0 || !normalized.endsWith("```")) {
+            return null;
+        }
+        String header = normalized.substring(3, lineBreak).strip();
+        if (!header.isEmpty() && !header.equalsIgnoreCase("json")) {
+            return null;
+        }
+        String body = normalized.substring(lineBreak + 1, normalized.length() - 3).strip();
+        if (body.isEmpty() || body.contains("```")) {
+            return null;
+        }
+        return body;
+    }
+
     private static CleanedText cleanText(String input) {
         boolean sensitiveRedacted = input != null && REDACTION_PLACEHOLDER.matcher(input).find();
-        String cleaned = MARKDOWN_LINK.matcher(input).replaceAll("$1");
+        String cleaned = input == null ? "" : input.replace("\r\n", "\n").replace('\r', '\n');
+        cleaned = MARKDOWN_LINK.matcher(cleaned).replaceAll("$1");
         cleaned = HTML_TAG.matcher(cleaned).replaceAll(" ");
         if (URL.matcher(cleaned).find()) {
             sensitiveRedacted = true;
             cleaned = URL.matcher(cleaned).replaceAll(" ");
         }
-        cleaned = MARKUP.matcher(cleaned).replaceAll("");
-        cleaned = cleaned.replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", " ")
-                .replaceAll("\\s+", " ").trim();
+        String[] rawLines = cleaned.split("\n", -1);
+        StringBuilder formatted = new StringBuilder(cleaned.length());
+        boolean previousBlank = true;
+        for (String rawLine : rawLines) {
+            String line = rawLine;
+            if (LINE_BULLET.matcher(line).find()) {
+                line = LINE_BULLET.matcher(line).replaceFirst("• ");
+            }
+            line = MARKUP.matcher(line).replaceAll("");
+            line = line.replace('\t', ' ');
+            line = CONTROL.matcher(line).replaceAll(" ");
+            line = line.replaceAll(" {2,}", " ").strip();
+            if (line.isEmpty()) {
+                if (previousBlank) {
+                    continue;
+                }
+                formatted.append('\n');
+                previousBlank = true;
+                continue;
+            }
+            if (!previousBlank) {
+                formatted.append('\n');
+            }
+            formatted.append(line);
+            previousBlank = false;
+        }
+        cleaned = formatted.toString().strip();
         int codePoints = cleaned.codePointCount(0, cleaned.length());
         if (codePoints > MAX_ANSWER_CHARS) {
-            cleaned = cleaned.substring(0, cleaned.offsetByCodePoints(0, MAX_ANSWER_CHARS)).trim();
+            cleaned = cleaned.substring(0, cleaned.offsetByCodePoints(0, MAX_ANSWER_CHARS)).stripTrailing();
         }
         if (REDACTION_PLACEHOLDER.matcher(cleaned).find()) {
             sensitiveRedacted = true;

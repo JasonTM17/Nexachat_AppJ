@@ -149,9 +149,12 @@ location was stated.
 
 
 Broad aggregation or explicit multi-message synthesis prompts such as
-summaries, recaps, action-item lists, and corpus-scoped requests for other
-relevant milestones bypass that lookup evidence requirement because the whole
-recent context is their subject. Narrow composite lookups do not bypass it merely because they are phrased
+summaries, recaps, action-item lists, overviews, and corpus-scoped requests
+for other relevant milestones bypass that lookup evidence requirement because
+the whole recent context is their subject. Demonstrative event questions
+("việc này diễn ra khi nào?", "buổi đó tổ chức ở đâu?") also use the broad
+budget because the referent must be resolved from the conversation. Narrow
+composite lookups do not bypass it merely because they are phrased
 as imperatives. These thresholds are operator-tunable and
 require labeled evaluation before being treated as production calibration.
 
@@ -162,16 +165,48 @@ repeated templates. Deferred messages can fill unused space in recency order.
 The original text, source IDs, eligibility and context limits still apply.
 The provider prompt states the question language and requires translating
 quoted facts into that language even when the messages use another language.
-If a provider still replies in the messages' language, the same primary is
-retried once with an explicit language reminder before fallback/local tiers,
-so a fallback that cannot serve the deployment's region does not turn a
-cross-lingual answer into `NOT_FOUND`.
+Each supplied message includes its UTC `at` timestamp (and `edited: true` when
+edited) so relative time words can be resolved; timestamps are never shown as
+invented facts and stated numbers/dates must be copied exactly or expressed in a
+faithful equivalent form. The prompt instructs the model to resolve
+demonstratives/pronouns ("việc này", "cái đó", "còn X thì sao?") to the most
+recent matching event or topic, to treat a message that states an event's
+time, venue, start or organizer as answering when/where it happens, to answer
+in natural self-contained sentences, and for multi-part/summary/list questions
+to give a one-sentence lead plus up to five grounded "• " bullet lines. Output
+validation tolerates one optional ```json fence around the strict two-key
+object and preserves newlines and bullet lines in cleaned answers while
+stripping markup, HTML and URLs. The answer language check accepts short
+Vietnamese venue answers ("Hội trường A.") when Vietnamese diacritics or
+vocabulary are present, while still rejecting genuinely foreign prose. When a
+provider still replies in the messages' language, the same primary is retried
+once with an explicit language reminder before fallback/local tiers, so a
+fallback that cannot serve the deployment's region does not turn a
+cross-lingual answer into `NOT_FOUND`. A rejected/invalid or ungrounded
+provider answer never collapses into `NO_EVIDENCE`: it degrades through the
+local extractive flow with a truthful `PROVIDER_ERROR` (retryable when an LLM
+attempt was made), so grounded local evidence can still answer; a provider
+error without any attempted call remains non-retryable `NO_EVIDENCE`. Provider
+numeric grounding accepts faithful conversions (thousands separators,
+Vietnamese number words, `k`/`tr`/`nghìn`/`triệu`, 12h↔24h clocks, `19h30`↔
+`19:30`) while still rejecting invented maximal digit runs.
 
 Provider-first questions need at least one salient term in the admitted pool,
 with up to two absent. A clear majority overlap (at least four present and two
 more present than absent) also admits a paraphrase such as "Cuộc họp dự án Hoa
-Mai tổ chức ở đâu?". Broad summary, recap and action-item questions bypass
-this prefilter because their subject is the whole admitted context. A member
+Mai tổ chức ở đâu?". Salient terms are cue-cleaned before counting: glued
+lower-to-upper tokens are split ("nàyBuoi" becomes "này", "Buoi"),
+demonstrative frames such as "việc này", "cái đó", "chuyện đó" are removed,
+interrogative/clock/place scaffolding is ignored, and conservative Vietnamese
+chat shorthand is expanded on whole tokens (`ko`/`k`/`hok` → `khong`, `dc` →
+`duoc`, `j` → `gi`, `vs` → `voi`, `mn` → `moi nguoi`, `cx` → `cung`, `bn` →
+`bao nhieu`, `h` → `gio`, `ntn` → `nhu the nao`). Longer salient terms (six or
+more characters) also tolerate the same bounded prefix/edit-distance typo
+matching used by the evidence gate, so one misspelled key word does not
+replace the provider answer with a prefilter rejection. Broad summary, recap,
+list and action-item questions (including structural list forms) and
+demonstrative event questions bypass this prefilter because their subject is
+the whole admitted context. A member
 named naturally in the question ("Minh Khoa sẽ gửi gì?") is a soft speaker
 mention: it binds only when the name resolves to one eligible sender;
 otherwise the ordinary route runs. Agreement recaps ("Mọi người đã thống nhất
@@ -196,12 +231,18 @@ same-language question would be rejected by the provider-first prefilter, the
 server may ask the same consented LLM tier for a retrieval-only query expansion
 before answering. `RagQueryExpansionService` receives only the redacted
 question and target language; it returns a translation/paraphrase plus 4–8
-in-conversation keywords (capped at 400 output tokens / 8 s, behind the shared
-outbound bulkhead and daily token budget). Only the current question is sent
+in-conversation keywords (capped at 400 output tokens and a 5 s timeout, behind
+the shared outbound bulkhead and daily token budget). If the primary cloud
+target is unusable the fallback target serves the expansion, and a primary 200
+response with unusable JSON gets one fallback attempt before failing closed.
+Only the current question is sent
 for expansion, excluding terms from earlier turns. Generated terms are trimmed
 first to preserve the original question. A second retrieval pass uses local
 embeddings only, with the lexical term limit raised from 8 to 16 so later
-keywords reach the SQL candidate shortlist. Expansion is skipped for broad
+keywords reach the SQL candidate shortlist. Open/provider retrieval terms are
+cue-cleaned content terms (interrogatives, clock/place/agent cues and
+demonstrative frames removed) rather than the raw first eight tokens, so
+question scaffolding cannot crowd out the evidence words. Expansion is skipped for broad
 aggregation (which uses the larger context budget) and for receipt-verified
 follow-up rewrites, where the deterministic rewriter already adds prior-turn
 terms and expanding the bare follow-up added noisy generic keywords.
@@ -312,6 +353,16 @@ rename can leave the message revision unchanged.
   non-admin authenticated callers receive `403 FORBIDDEN`.
 
 ## Saved answers and follow-ups
+
+Every successful answer and every `NOT_FOUND` result carries additive,
+content-free guidance: `suggestedQuestions` (at most three localized ≤120-char
+follow-up/rephrasing prompts from fixed templates) and `clarificationHint`
+(localized explanation plus what to add when rephrasing; null on successful
+answers). They never read message text or excluded/opted-out content. Operator
+logs record only fixed branch outcome codes (`prefilter_rejected`,
+`grounding_rejected`, `abstained`, `provider_error`, `degraded_extractive`,
+`validator_invalid`) plus existing aggregate counters, never questions or
+message content.
 
 A successful Ask response can include a signed `historyReceipt` with a
 maximum lifetime of 15 minutes. It binds the exact question and answer to the

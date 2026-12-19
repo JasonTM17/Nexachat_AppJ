@@ -193,21 +193,32 @@ public class AskService {
 
     public AskResponse ask(UUID conversationId, UUID userId, AskRequest request) {
         AskExecution execution = askForResponse(conversationId, userId, request);
+        SummaryLanguage language = requestedLanguage(request, null);
         if (!execution.consentSnapshot().equals(consentRepository.snapshot(userId))) {
             stats.recordNotFound();
             boolean attempted = execution.response().provenance() != null
                     && execution.response().provenance().llmAttempted();
-            return AskResponse.notFound(execution.response().contextOmitted(),
+            return AskGuidance.apply(AskResponse.notFound(execution.response().contextOmitted(),
                     AskReason.CONSENT_REQUIRED, true, RETRY_AFTER_TRANSIENT_SECONDS,
-                    execution.response().evidenceOmitted(), attempted);
+                    execution.response().evidenceOmitted(), attempted), language);
         }
         if (execution.speaker() != null && (!memberRepository.findJoinedAt(execution.conversationId(), userId)
                 .filter(execution.speaker().admittedFrom()::equals).isPresent()
                 || !retrievalService.speakerUnchanged(execution.conversationId(), execution.speaker()))) {
             stats.recordNotFound();
-            return contextChangedResponse(execution.response().contextOmitted(), llmAttempted(execution.response()));
+            return AskGuidance.apply(contextChangedResponse(execution.response().contextOmitted(),
+                    llmAttempted(execution.response())), language);
         }
         return execution.response();
+    }
+
+    private SummaryLanguage requestedLanguage(AskRequest request, Locale localeHint) {
+        if (request.language() != null && request.language() != SummaryLanguage.AUTO) {
+            return request.language();
+        }
+        String question = RagQuestionNormalizer.withoutConversationalLeadIn(
+                request.question() == null ? "" : request.question().strip());
+        return detectQuestionLanguage(question, localeHint);
     }
 
     AskExecution askForResponse(UUID conversationId, UUID userId, AskRequest request) {
@@ -219,6 +230,9 @@ public class AskService {
         AskDeadline deadline = AskDeadline.start(properties.getAsk().getDeadlineMs());
         stats.recordRequest();
         rateLimiter.consume(userId);
+        String receivedQuestion = request.question();
+        String question = RagQuestionNormalizer.withoutConversationalLeadIn(receivedQuestion.strip());
+        SummaryLanguage language = requestedLanguage(request, localeHint);
         if (!conversationRepository.existsById(conversationId)) {
             throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
         }
@@ -240,23 +254,21 @@ public class AskService {
             stats.recordNotFound();
             return recordAskObservability(new AskExecution(consentSnapshot, AskResponse.notFound(
                     contextOmitted, AskReason.RAG_DISABLED, false, null, false, false)),
-                    retrievedChunks[0], startNanos);
+                    retrievedChunks[0], startNanos, language);
         }
 
         if (context.revision() < 0 || consentSnapshot.epoch() < 0) {
             return recordAskObservability(
                     new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false)),
-                    retrievedChunks[0], startNanos);
+                    retrievedChunks[0], startNanos, language);
         }
-        String receivedQuestion = request.question();
-        String question = RagQuestionNormalizer.withoutConversationalLeadIn(receivedQuestion.strip());
         if (RagPromptInjectionGuard.attemptsOverride(receivedQuestion)
                 || RagPromptInjectionGuard.attemptsOverride(question)) {
             stats.recordPromptInjectionBlocked();
             stats.recordNotFound();
             return recordAskObservability(new AskExecution(consentSnapshot, AskResponse.notFound(
                     contextOmitted, AskReason.PROMPT_INJECTION, false, null, false, false),
-                    conversationId, context), retrievedChunks[0], startNanos);
+                    conversationId, context), retrievedChunks[0], startNanos, language);
         }
         Scope scope = new Scope(userId, conversationId, admittedFrom, context, consentSnapshot);
         // Legacy clients can still ask a standalone question. Their raw prior answers
@@ -267,15 +279,12 @@ public class AskService {
         if (!history.valid()) {
             stats.recordNotFound();
             return recordAskObservability(new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false),
-                    conversationId, context), retrievedChunks[0], startNanos);
+                    conversationId, context), retrievedChunks[0], startNanos, language);
         }
-        SummaryLanguage language = request.language() == null || request.language() == SummaryLanguage.AUTO
-                ? detectQuestionLanguage(question, localeHint)
-                : request.language();
         AskExecution execution = computeForSnapshot(receivedQuestion, question, language, contextOmitted,
                 scope, history, deadline, retrievedChunks);
         if (questionCache.contextUnchanged(conversationId, context)) {
-            return recordAskObservability(execution, retrievedChunks[0], startNanos);
+            return recordAskObservability(execution, retrievedChunks[0], startNanos, language);
         }
 
         // A source mutation made the just-computed visibility snapshot obsolete. Cache and
@@ -285,14 +294,14 @@ public class AskService {
         if (deadline.expired()) {
             return recordAskObservability(new AskExecution(consentSnapshot, timeoutResponse(contextOmitted,
                     llmAttempted(execution.response())), conversationId, context),
-                    retrievedChunks[0], startNanos);
+                    retrievedChunks[0], startNanos, language);
         }
         if (!history.isEmpty() || (!execution.response().usage().cached() && llmAttempted(execution.response()))) {
             // Do not purchase a duplicate provider completion for a source snapshot that is
             // already obsolete. The typed retryable result lets the client retry promptly.
             return recordAskObservability(new AskExecution(consentSnapshot, contextChangedResponse(
                     contextOmitted, llmAttempted(execution.response())), conversationId, context),
-                    retrievedChunks[0], startNanos);
+                    retrievedChunks[0], startNanos, language);
         }
         boolean encryptedNow = conversationRepository.findById(conversationId)
                 .map(Conversation::isE2eeEnabled).orElse(false);
@@ -304,14 +313,14 @@ public class AskService {
         if (freshContext.equals(context)) {
             return recordAskObservability(new AskExecution(consentSnapshot, contextChangedResponse(
                     contextOmitted, llmAttempted(execution.response())), conversationId, context),
-                    retrievedChunks[0], startNanos);
+                    retrievedChunks[0], startNanos, language);
         }
         SummaryConsentRepository.ConsentSnapshot freshConsent = consentRepository.snapshot(userId);
         boolean freshOmitted = aiOptOuts.hasOptedOutMessages(conversationId);
         Instant freshAdmission = memberRepository.findJoinedAt(conversationId, userId).orElse(null);
         if (freshContext.revision() < 0 || freshConsent.epoch() < 0 || !admittedFrom.equals(freshAdmission)) {
             return recordAskObservability(new AskExecution(freshConsent, contextChangedResponse(freshOmitted, false),
-                    conversationId, freshContext), retrievedChunks[0], startNanos);
+                    conversationId, freshContext), retrievedChunks[0], startNanos, language);
         }
         Scope freshScope = new Scope(userId, conversationId, freshAdmission, freshContext, freshConsent);
         AskExecution recomputed = computeForSnapshot(receivedQuestion, question, language, freshOmitted,
@@ -320,9 +329,9 @@ public class AskService {
             stats.recordNotFound();
             return recordAskObservability(new AskExecution(freshConsent, contextChangedResponse(
                     freshOmitted, llmAttempted(recomputed.response())), conversationId, freshContext),
-                    retrievedChunks[0], startNanos);
+                    retrievedChunks[0], startNanos, language);
         }
-        return recordAskObservability(recomputed, retrievedChunks[0], startNanos);
+        return recordAskObservability(recomputed, retrievedChunks[0], startNanos, language);
     }
 
     private AskExecution computeForSnapshot(
@@ -550,8 +559,8 @@ public class AskService {
         String summaryText = joined.length() <= EXTRACTIVE_ANSWER_MAX_CHARS
                 ? joined : joined.substring(0, EXTRACTIVE_ANSWER_MAX_CHARS - 1) + "…";
         List<RagCitation> citations = latest.stream()
-                .map(m -> new RagCitation(m.id(), m.seq(), CitationSnippet.around(m.content(), 0, snippetLimit()),
-                        RagCitation.Role.PRIMARY, m.senderName(), m.createdAt()))
+                .map(m -> citation(m, CitationSnippet.around(m.content(), 0, snippetLimit()),
+                        RagCitation.Role.PRIMARY, language))
                 .toList();
         List<UUID> citedIds = latest.stream().map(RagMessage::id).toList();
         AskProvenance provenance = AskProvenance.origin(AskMode.EXTRACTIVE, null, degradation, llmAttempted);
@@ -621,6 +630,7 @@ public class AskService {
         if (retrieval.isEmpty()) {
             stats.recordProviderFirstRejected();
             stats.recordNotFound();
+            log.info("rag_ask_branch route=provider_first outcome=prefilter_rejected");
             return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
                     false, null, evidenceOmitted, false);
         }
@@ -640,32 +650,41 @@ public class AskService {
             }
         }
         if (outcome.status() == RagLlmOutcome.Status.ANSWER && outcome.answer() != null) {
-            if (!RagProviderFirstGrounding.grounded(
-                    outcome.answer(), retrieval.messages(), question)) {
+            boolean grounded = RagProviderFirstGrounding.grounded(
+                    outcome.answer(), retrieval.messages(), question);
+            if (grounded) {
+                RagQuestionCache.CachedAsk answer = toCachedAsk(
+                        outcome.answer(), retrieval.messages(), retrieval.context(), AskMode.LLM, language,
+                        context, question, userId, null, true, outcome.sensitiveContentRedacted());
+                if (answer != null) {
+                    saveAnswer(userId, consentSnapshot, conversationId, cacheEmbedding, questionHash, answer);
+                    stats.recordLlmCall(retrieval.inputChars(), "fallback".equals(outcome.answer().provider()));
+                    return toResponse(answer, AskMode.LLM, 1, retrieval.inputChars(), false,
+                            outcome.answer().provider(), contextOmitted, evidenceOmitted);
+                }
+            } else {
                 stats.recordProviderFirstGroundingRejected();
-                stats.recordNotFound();
-                return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
-                        false, null, evidenceOmitted, outcome.llmAttempted());
+                log.info("rag_ask_branch route=provider_first outcome=grounding_rejected llmAttempted={}",
+                        outcome.llmAttempted());
             }
-            RagQuestionCache.CachedAsk answer = toCachedAsk(
-                    outcome.answer(), retrieval.messages(), retrieval.context(), AskMode.LLM, language,
-                    context, question, userId, null, true, outcome.sensitiveContentRedacted());
-            if (answer != null) {
-                saveAnswer(userId, consentSnapshot, conversationId, cacheEmbedding, questionHash, answer);
-                stats.recordLlmCall(retrieval.inputChars(), "fallback".equals(outcome.answer().provider()));
-                return toResponse(answer, AskMode.LLM, 1, retrieval.inputChars(), false,
-                        outcome.answer().provider(), contextOmitted, evidenceOmitted);
-            }
-            outcome = RagLlmOutcome.providerError(true);
+            // A rejected or un-citable provider answer is not proof that the chat has no
+            // evidence. Degrade with the provider failure reason so a confident local
+            // extractive answer can still be served and the failure is never mislabeled
+            // as absence of evidence.
+            outcome = RagLlmOutcome.providerError(outcome.llmAttempted());
         }
         if (outcome.status() == RagLlmOutcome.Status.ABSTAIN) {
             stats.recordProviderFirstAbstained();
             stats.recordNotFound();
+            log.info("rag_ask_branch route=provider_first outcome=abstained llmAttempted={}",
+                    outcome.llmAttempted());
             return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
                     false, null, evidenceOmitted, outcome.llmAttempted());
         }
 
         stats.recordProviderFirstDegraded();
+        log.info("rag_ask_branch route=provider_first outcome={} llmAttempted={}",
+                outcome.status().name().toLowerCase(Locale.ROOT), outcome.llmAttempted());
         return computeWithin(scope, question, language, questionHash, contextOmitted, history,
                 deadline, null, retrievedChunks, false, outcome);
     }
@@ -740,23 +759,19 @@ public class AskService {
             retrievedChunks[0] += retrieval.context().size();
         }
         boolean evidenceOmitted = contextOmitted && retrieval.optedOutEvidenceOverlap();
-        boolean degradedAttempted = degradedOutcome != null && degradedOutcome.llmAttempted();
         if (retrieval.isEmpty()) {
             stats.recordNotFound();
-            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
-                    false, null, evidenceOmitted, degradedAttempted);
+            return degradedNotFound(contextOmitted, AskReason.NO_EVIDENCE, evidenceOmitted, degradedOutcome);
         }
         if (retrieval.bestScore() < properties.getRetrieval().getNotFoundThreshold()) {
             stats.recordNotFound();
-            return AskResponse.notFound(contextOmitted, AskReason.LOW_SCORE,
-                    false, null, evidenceOmitted, degradedAttempted);
+            return degradedNotFound(contextOmitted, AskReason.LOW_SCORE, evidenceOmitted, degradedOutcome);
         }
 
         if (requiresAnswerEvidence && RagExtractiveAnswerer.hasConflictingClaims(
                 question, language, retrieval.lookupCandidates(), deadline, speaker != null)) {
             stats.recordNotFound();
-            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
-                    false, null, evidenceOmitted, false);
+            return degradedNotFound(contextOmitted, AskReason.NO_EVIDENCE, evidenceOmitted, degradedOutcome);
         }
 
         List<ScoredMessage> ranked = retrieval.ranked();
@@ -779,8 +794,7 @@ public class AskService {
                 || RagVietnamesePlaceLookup.parse(question, language, speaker != null) != null
                 || requiresAnswerEvidence && !RagNumberedSubject.in(question, language).isEmpty()) {
             stats.recordNotFound();
-            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
-                    false, null, evidenceOmitted, false);
+            return degradedNotFound(contextOmitted, AskReason.NO_EVIDENCE, evidenceOmitted, degradedOutcome);
         }
 
         RagLlmOutcome outcome = null;
@@ -845,6 +859,8 @@ public class AskService {
         if (extractive != null
                 && retrieval.bestScore() >= properties.getRetrieval().getExtractiveThreshold()
                 && canDegradeToExtractive(question, extractive)) {
+            log.info("rag_ask_branch outcome=degraded_extractive reason={} llmAttempted={}",
+                    degradation, llmAttempted);
             return answerExtractive(conversationId, cacheEmbedding, questionHash, language, retrieval,
                     extractive, userId, consentSnapshot, contextOmitted, evidenceOmitted, context,
                     degradation, llmAttempted);
@@ -853,8 +869,26 @@ public class AskService {
         stats.recordNotFound();
         boolean retryable = degradation == AskReason.PROVIDER_ERROR || degradation == AskReason.BULKHEAD_REJECTED;
         Integer retryAfter = degradation == AskReason.BULKHEAD_REJECTED ? RETRY_AFTER_TRANSIENT_SECONDS : null;
+        if (outcome != null) {
+            log.info("rag_ask_branch outcome=not_found_degraded reason={} retryable={} llmAttempted={}",
+                    degradation, retryable, llmAttempted);
+        }
         return AskResponse.notFound(contextOmitted, degradation, retryable, retryAfter,
                 evidenceOmitted, llmAttempted);
+    }
+
+    private AskResponse degradedNotFound(boolean contextOmitted, AskReason fallbackReason,
+                                         boolean evidenceOmitted, RagLlmOutcome degradedOutcome) {
+        if (degradedOutcome == null) {
+            return AskResponse.notFound(contextOmitted, fallbackReason, false, null, evidenceOmitted, false);
+        }
+        AskReason degradation = reasonForOutcome(degradedOutcome);
+        boolean retryable = degradation == AskReason.PROVIDER_ERROR || degradation == AskReason.BULKHEAD_REJECTED;
+        Integer retryAfter = degradation == AskReason.BULKHEAD_REJECTED ? RETRY_AFTER_TRANSIENT_SECONDS : null;
+        log.info("rag_ask_branch outcome=not_found_degraded reason={} retryable={} llmAttempted={}",
+                degradation, retryable, degradedOutcome.llmAttempted());
+        return AskResponse.notFound(contextOmitted, degradation, retryable, retryAfter,
+                evidenceOmitted, degradedOutcome.llmAttempted());
     }
 
     private AskReason reasonForOutcome(RagLlmOutcome outcome) {
@@ -988,9 +1022,9 @@ public class AskService {
                 && retrieval.answerCandidates().stream().noneMatch(scored -> scored.message().equals(message))) {
             return null;
         }
-        RagCitation citation = new RagCitation(message.id(), message.seq(),
+        RagCitation citation = citation(message,
                 CitationSnippet.around(message.content(), selection.result().extraction().startOffset(), snippetLimit()),
-                RagCitation.Role.PRIMARY, message.senderName(), message.createdAt());
+                RagCitation.Role.PRIMARY, language);
         AskProvenance provenance = AskProvenance.origin(mode, null, degradation, llmAttempted);
         return new RagQuestionCache.CachedAsk(
                 selection.result().answer(),
@@ -1025,10 +1059,9 @@ public class AskService {
             if (message == null || citedIds.contains(citationId)) {
                 continue;
             }
-            citations.add(new RagCitation(citationId, message.seq(),
+            citations.add(citation(message,
                     CitationSnippet.forQuestion(message.content(), question, snippetLimit()),
-                    citationRole(context, citationId),
-                    message.senderName(), message.createdAt()));
+                    citationRole(context, citationId), language));
             citedIds.add(citationId);
             citedMessages.add(message);
         }
@@ -1122,6 +1155,43 @@ public class AskService {
         return RagCitation.Role.CONTEXT;
     }
 
+    private RagCitation citation(RagMessage message, String snippet, RagCitation.Role role,
+                                 SummaryLanguage language) {
+        String safeSnippet = snippet == null || snippet.isBlank()
+                ? citationPlaceholder(language) : snippet;
+        String sender = message.senderName() == null || message.senderName().isBlank()
+                ? memberFallback(language) : message.senderName();
+        return new RagCitation(message.id(), message.seq(), safeSnippet, role, sender, message.createdAt());
+    }
+
+    private static List<RagCitation> completeCitations(List<RagCitation> citations, SummaryLanguage language) {
+        if (citations == null || citations.isEmpty()) {
+            return List.of();
+        }
+        List<RagCitation> completed = new ArrayList<>(citations.size());
+        for (RagCitation citation : citations) {
+            if (citation == null) {
+                continue;
+            }
+            String snippet = citation.snippet() == null || citation.snippet().isBlank()
+                    || citation.snippet().equals("…") ? citationPlaceholder(language) : citation.snippet();
+            RagCitation.Role role = citation.role() == null ? RagCitation.Role.PRIMARY : citation.role();
+            String sender = citation.senderName() == null || citation.senderName().isBlank()
+                    ? memberFallback(language) : citation.senderName();
+            completed.add(new RagCitation(citation.messageId(), citation.seq(), snippet, role,
+                    sender, citation.sentAt()));
+        }
+        return List.copyOf(completed);
+    }
+
+    private static String citationPlaceholder(SummaryLanguage language) {
+        return language == SummaryLanguage.VI ? "(không có bản xem trước)" : "(no preview)";
+    }
+
+    private static String memberFallback(SummaryLanguage language) {
+        return language == SummaryLanguage.VI ? "Thành viên" : "Member";
+    }
+
     private AskResponse cachedResponse(
             RagQuestionCache.CachedAsk answer, boolean contextOmitted, String cacheType) {
         AskProvenance provenance = answer.provenance();
@@ -1134,7 +1204,7 @@ public class AskService {
         // that deterministically hits the same cache entry.
         return new AskResponse(
                 answer.answer(),
-                answer.citations(),
+                completeCitations(answer.citations(), answer.language()),
                 AskMode.CACHE,
                 contextOmitted,
                 new AskResponse.Usage(0, 0, true),
@@ -1171,7 +1241,7 @@ public class AskService {
                 : answer.provenance();
         return new AskResponse(
                 answer.answer(),
-                answer.citations(),
+                completeCitations(answer.citations(), answer.language()),
                 mode,
                 contextOmitted,
                 new AskResponse.Usage(llmCalls, inputChars, cached, provider),
@@ -1243,6 +1313,25 @@ public class AskService {
         if (explicitAggregation) {
             return true;
         }
+        boolean structuredAggregation = withoutPoliteness.matches(
+                "^(?:nhung\\s+)?(?:y|diem|noi dung|thong tin|viec|moc|su kien)\\s+"
+                        + "(?:chinh|quan trong|can nho|can lam|can xu ly|phai lam|da chot|da thong nhat|"
+                        + "vua roi|gan day)(?:\\s|$).*")
+                || withoutPoliteness.matches("^(?:can|phai)\\s+(?:lam|chuan bi|xu ly|nop)\\s+gi(?:\\s|$).*")
+                || withoutPoliteness.matches("^(?:nhung\\s+)?(?:gi|dieu gi|viec gi)\\s+(?:can|phai)\\s+"
+                        + "(?:lam|nho|chuan bi|xu ly|nop)(?:\\s|$).*")
+                || withoutPoliteness.matches("^(?:ke ra|neu ra|diem lai|nhac lai|tom gon|ke lai)\\s+.*")
+                || withoutPoliteness.matches("^(?:what|which)\\s+(?:are\\s+)?(?:the\\s+)?"
+                        + "(?:main|key|important|action|next|pending|open|outstanding)\\s+"
+                        + "(?:points?|items?|tasks?|decisions?|steps?|takeaways?|milestones?|events?|dates?)"
+                        + "(?:\\s|$).*")
+                || withoutPoliteness.matches("^(?:list|enumerate|outline)\\s+(?:all\\s+)?(?:the\\s+)?"
+                        + "(?:key\\s+|main\\s+|important\\s+)?"
+                        + "(?:points?|items?|tasks?|decisions?|steps?|milestones?|events?|dates?|things?)"
+                        + "(?:\\s|$).*");
+        if (structuredAggregation) {
+            return true;
+        }
         boolean openEndedScope = folded.contains(" any other relevant ")
                 || folded.contains(" every other relevant ")
                 || folded.contains(" anything else")
@@ -1262,7 +1351,12 @@ public class AskService {
         return withoutPoliteness.matches(
                 "^(when is this happening|who is involved|what is the next step|what are the next steps)(\\s|$).*")
                 || withoutPoliteness.matches(
-                "^(chung ta da quyet dinh gi|viec nay dien ra khi nao|ai dang tham gia|buoc tiep theo la gi|nhung buoc tiep theo la gi)(\\s|$).*");
+                "^(chung ta da quyet dinh gi|viec nay dien ra khi nao|ai dang tham gia|buoc tiep theo la gi|nhung buoc tiep theo la gi)(\\s|$).*")
+                || withoutPoliteness.matches(
+                "^(?:(?:vay|the|con)\\s+)?(?:viec|cai|chuyen|dieu|van de|su kien|buoi|cuoc)\\s+"
+                        + "(?:nay|do|ay|kia|no)\\s+"
+                        + "(?:(?:dien ra|xay ra|to chuc|bat dau|ket thuc|dien|choi|mo)\\b|"
+                        + "(?:la\\s+)?(?:gi|khi nao|o dau|luc nao|bao gio|may gio)\\b).*");
     }
 
     private boolean isLookupLike(String question) {
@@ -1300,9 +1394,14 @@ public class AskService {
         return hash;
     }
 
-    private AskExecution recordAskObservability(AskExecution execution, int retrievedChunks, long startNanos) {
+    private AskExecution recordAskObservability(AskExecution execution, int retrievedChunks, long startNanos,
+                                                SummaryLanguage language) {
+        AskExecution enriched = new AskExecution(execution.consentSnapshot(),
+                AskGuidance.apply(execution.response(), language),
+                execution.conversationId(), execution.contextSnapshot(), execution.speaker(),
+                execution.publication());
         long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
-        AskResponse resp = execution.response();
+        AskResponse resp = enriched.response();
         int chunks = Math.max(retrievedChunks, resp.citations().size());
         stats.recordAskMetrics(latencyMs, chunks);
         AskReason reason = resp.notFoundReason() != null ? resp.notFoundReason() : resp.degradationReason();
@@ -1311,7 +1410,7 @@ public class AskService {
         boolean llmAttempted = resp.provenance() != null && resp.provenance().llmAttempted();
         log.info("rag_ask mode={} reason={} chunks={} inputChars={} latencyMs={} cached={} llmAttempted={}",
                 resp.mode(), reason == null ? "NONE" : reason.name(), chunks, inputChars, latencyMs, cached, llmAttempted);
-        return execution;
+        return enriched;
     }
 
     private record ExtractiveSelection(RagMessage message, RagExtractiveAnswerer.Result result) {

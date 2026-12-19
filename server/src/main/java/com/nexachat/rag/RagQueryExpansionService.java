@@ -36,7 +36,7 @@ public class RagQueryExpansionService implements RagQueryExpansion {
 
     private static final Logger logger = LoggerFactory.getLogger(RagQueryExpansionService.class);
     private static final int MAX_OUTPUT_TOKENS = 400;
-    private static final int MAX_EXPANSION_TIMEOUT_MS = 8_000;
+    private static final int MAX_EXPANSION_TIMEOUT_MS = 5_000;
     private static final long MIN_REMAINING_MS = 5_000L;
     private static final int MAX_TRANSLATION_CHARS = 400;
     private static final int MAX_KEYWORDS = 8;
@@ -122,10 +122,10 @@ public class RagQueryExpansionService implements RagQueryExpansion {
             return Optional.empty();
         }
         LlmClient.TargetConfig primary = llmClient.cloudTarget();
-        if (primary == null) {
+        LlmClient.TargetConfig fallback = llmClient.fallbackTarget();
+        if (primary == null && fallback == null) {
             return Optional.empty();
         }
-        LlmClient.TargetConfig fallback = llmClient.fallbackTarget();
         try {
             if (tokenBudget != null) {
                 tokenBudget.checkBudget(userId);
@@ -150,8 +150,8 @@ public class RagQueryExpansionService implements RagQueryExpansion {
                 return Optional.empty();
             }
             // Each target owns a separate retry clock. Share one expansion budget.
-            int targetMs = (int) (fallback == null ? remaining : remaining / 2);
-            LlmClient.TargetConfig primaryTarget = capped(primary, targetMs);
+            int targetMs = (int) (primary != null && fallback != null ? remaining / 2 : remaining);
+            LlmClient.TargetConfig primaryTarget = primary == null ? null : capped(primary, targetMs);
             LlmClient.TargetConfig fallbackTarget = fallback == null ? null : capped(fallback, targetMs);
             String targetName = targetLanguage == SummaryLanguage.VI ? "Vietnamese" : "English";
             String system = SYSTEM_PROMPT.formatted(targetName);
@@ -169,6 +169,15 @@ public class RagQueryExpansionService implements RagQueryExpansion {
                 tokenBudget.recordUsage(userId, result.promptTokens(), result.completionTokens());
             }
             Optional<Expansion> expansion = parse(result.content());
+            if (expansion.isEmpty() && !result.fallbackUsed() && fallbackTarget != null) {
+                // A 200 response with unusable JSON on the primary still gets one fallback attempt.
+                LlmClient.LlmCallResult retried = llmClient.completeTextWithFallback(
+                        system, user, null, fallbackTarget, outboundAllowed);
+                if (tokenBudget != null) {
+                    tokenBudget.recordUsage(userId, retried.promptTokens(), retried.completionTokens());
+                }
+                expansion = parse(retried.content());
+            }
             if (expansion.isEmpty()) {
                 logger.info("rag_query_expansion outcome=failed");
                 stats.recordQueryExpansionFailure();
