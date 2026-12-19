@@ -8,10 +8,12 @@ import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
+import androidx.fragment.app.FragmentManager;
 import androidx.navigation.fragment.NavHostFragment;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallMediaType;
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.databinding.SheetAuthorProfileBinding;
@@ -48,6 +50,8 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
     private SheetAuthorProfileBinding binding;
     private String authorId = "";
     @Nullable private String resolvedName;
+    @Nullable private String currentCoverUrl;
+    @Nullable private String currentAvatarUrl;
     private boolean actionInFlight;
     private boolean friendRequestInFlight;
     private FeedRepository.Friendship friendship = FeedRepository.Friendship.UNKNOWN;
@@ -157,6 +161,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
                     binding.authorProfileProgress.setVisibility(View.GONE);
                     resolvedName = profile.displayName();
                     binding.authorCover.bind(profile.coverUrl());
+                    currentCoverUrl = profile.coverUrl();
                     renderHeader(profile.displayName(), profile.avatarUrl());
                     if (profile.friendship() != FeedRepository.Friendship.UNKNOWN) {
                         applyFriendship(profile.friendship());
@@ -280,6 +285,85 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         binding.authorProfileAvatar.setName(safeName);
         binding.authorProfileAvatar.setAvatarUrl(avatarUrl);
         binding.authorProfileAvatar.setOnlineStatus(null);
+        currentAvatarUrl = avatarUrl;
+        bindPhotoViewerTaps();
+    }
+
+    /**
+     * Cover and avatar open the fullscreen viewer only when the media URL
+     * policy resolves them; without a photo the views stay inert so a tap can
+     * never open an empty viewer. Works the same on the own-profile sheet.
+     */
+    private void bindPhotoViewerTaps() {
+        if (binding == null) {
+            return;
+        }
+        boolean hasCover = ProfilePhotoViewerRules.canOpen(
+                currentCoverUrl, path -> AppConfig.absoluteMediaUrl(path));
+        if (hasCover) {
+            binding.authorCover.setClickable(true);
+            binding.authorCover.setFocusable(true);
+            binding.authorCover.setOnClickListener(
+                    v -> openPhotoViewer(ProfilePhotoViewerRules.PhotoKind.COVER));
+            binding.authorCover.setContentDescription(
+                    photoActionDescription(ProfilePhotoViewerRules.PhotoKind.COVER));
+        } else {
+            binding.authorCover.setOnClickListener(null);
+            binding.authorCover.setClickable(false);
+            binding.authorCover.setFocusable(false);
+            binding.authorCover.setContentDescription(getString(R.string.profile_cover));
+        }
+        boolean hasAvatar = ProfilePhotoViewerRules.canOpen(
+                currentAvatarUrl, path -> AppConfig.absoluteMediaUrl(path));
+        if (hasAvatar) {
+            binding.authorProfileAvatar.setClickable(true);
+            binding.authorProfileAvatar.setFocusable(true);
+            binding.authorProfileAvatar.setImportantForAccessibility(
+                    View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            binding.authorProfileAvatar.setOnClickListener(
+                    v -> openPhotoViewer(ProfilePhotoViewerRules.PhotoKind.AVATAR));
+            binding.authorProfileAvatar.setContentDescription(
+                    photoActionDescription(ProfilePhotoViewerRules.PhotoKind.AVATAR));
+        } else {
+            binding.authorProfileAvatar.setOnClickListener(null);
+            binding.authorProfileAvatar.setClickable(false);
+            binding.authorProfileAvatar.setFocusable(false);
+            binding.authorProfileAvatar.setImportantForAccessibility(
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            binding.authorProfileAvatar.setContentDescription(
+                    resolvedName == null ? "" : resolvedName);
+        }
+    }
+
+    private String photoActionDescription(ProfilePhotoViewerRules.PhotoKind kind) {
+        String name = resolvedName == null ? "" : resolvedName.trim();
+        boolean cover = kind == ProfilePhotoViewerRules.PhotoKind.COVER;
+        if (name.isEmpty()) {
+            return getString(cover
+                    ? R.string.cd_profile_photo_cover : R.string.cd_profile_photo_avatar);
+        }
+        return getString(cover
+                ? R.string.cd_profile_photo_cover_named : R.string.cd_profile_photo_avatar_named,
+                name);
+    }
+
+    private void openPhotoViewer(@NonNull ProfilePhotoViewerRules.PhotoKind tapped) {
+        if (binding == null) {
+            return;
+        }
+        List<ProfilePhotoViewerRules.GalleryPhoto> gallery = ProfilePhotoViewerRules.buildGallery(
+                currentCoverUrl, currentAvatarUrl, path -> AppConfig.absoluteMediaUrl(path));
+        int startIndex = ProfilePhotoViewerRules.startIndex(gallery, tapped);
+        if (startIndex < 0) {
+            return;
+        }
+        FragmentManager manager = getParentFragmentManager();
+        if (manager.isStateSaved()
+                || manager.findFragmentByTag(ProfilePhotoViewerDialogFragment.TAG) != null) {
+            return;
+        }
+        ProfilePhotoViewerDialogFragment.newInstance(resolvedName, gallery, startIndex)
+                .show(manager, ProfilePhotoViewerDialogFragment.TAG);
     }
 
     private void openChat() {

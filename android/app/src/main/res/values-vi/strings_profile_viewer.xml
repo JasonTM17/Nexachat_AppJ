@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_profile_photo_close">Đóng ảnh</string>
+    <string name="cd_profile_photo_cover">Xem ảnh bìa</string>
+    <string name="cd_profile_photo_avatar">Xem ảnh đại diện</string>
+    <string name="cd_profile_photo_cover_named">Xem ảnh bìa của %1$s</string>
+    <string name="cd_profile_photo_avatar_named">Xem ảnh đại diện của %1$s</string>
+    <string name="profile_photo_kind_cover">Ảnh bìa</string>
+    <string name="profile_photo_kind_avatar">Ảnh đại diện</string>
+    <string name="profile_photo_load_error">Không thể tải ảnh này</string>
+    <string name="profile_photo_image_cd">Ảnh: %1$s, %2$s. Chạm hai lần để thu phóng</string>
+</resources>

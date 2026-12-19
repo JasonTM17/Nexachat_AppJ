@@ -4,10 +4,15 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.os.Build;
 import android.text.Editable;
+import android.text.InputFilter;
 import android.text.Selection;
+import android.text.Spannable;
 import android.text.TextWatcher;
 import android.view.HapticFeedbackConstants;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -15,10 +20,12 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.data.GroupMember;
 import com.nexachat.databinding.FragmentChatBinding;
+import com.nexachat.databinding.ViewEmojiShortcutSuggestionBinding;
 import com.nexachat.feature.chat.sticker.EmojiInsertion;
 import com.nexachat.feature.chat.sticker.StickerCatalog;
 import com.nexachat.feature.inbox.InboxUiState;
@@ -62,6 +69,19 @@ final class ChatComposer {
      * those locks appears while it is open.
      */
     @Nullable private OnBackPressedCallback stickerBackCallback;
+    /**
+     * Zalo-style emoji text shortcuts: a compact suggestion chip above the
+     * input row shows the emoji for an exact shortcut ending at the caret,
+     * a delimiter space auto-replaces the token before it, and send/submit
+     * expands any remaining shortcuts before handing the draft to the
+     * ViewModel. Re-entrant edits are guarded by {@link #expandingShortcut}.
+     */
+    @Nullable private View emojiShortcutSuggestionRow;
+    @Nullable private MaterialButton emojiShortcutSuggestion;
+    private boolean expandingShortcut;
+    private int lastChangeStart = -1;
+    private int lastChangeBefore;
+    private int lastChangeCount;
 
     ChatComposer(Fragment fragment, FragmentChatBinding binding, ChatViewModel viewModel,
             InboxViewModel inboxViewModel, ChatFeedback feedback, Supplier<ChatViewModel.UiState> currentState,
@@ -80,6 +100,9 @@ final class ChatComposer {
     void detach() {
         stickerBackCallback = null;
         mentionPicker = null;
+        emojiShortcutSuggestionRow = null;
+        emojiShortcutSuggestion = null;
+        lastChangeStart = -1;
         binding = null;
     }
 
@@ -95,6 +118,7 @@ final class ChatComposer {
 
     void restoreShortcuts() {
         if (binding != null) updateComposerShortcuts(binding.composerBar.messageInput.length() > 0);
+        refreshEmojiShortcutSuggestion();
     }
 
     void render(ChatViewModel.UiState state) {
@@ -116,10 +140,12 @@ final class ChatComposer {
         if (binding.stickerPanel.getVisibility() == View.VISIBLE && !canOpenStickerPanel()) {
             hideStickerPanel();
         }
+        refreshEmojiShortcutSuggestion();
     }
 
     void bind() {
         configureMentionPicker();
+        setupEmojiShortcutSuggestion();
         binding.composerBar.getRoot().addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, or, ob) -> excludeAttachFromBackGesture());
         excludeAttachFromBackGesture();
@@ -127,6 +153,8 @@ final class ChatComposer {
             if (!binding.composerBar.sendButton.isEnabled()) {
                 return;
             }
+            expandRemainingShortcuts();
+            hideEmojiShortcutSuggestion();
             if (viewModel.isEditing()) {
                 viewModel.submitEdit();
                 binding.composerBar.sendButton.setEnabled(
@@ -180,8 +208,47 @@ final class ChatComposer {
                     applyMentionSpans(binding.composerBar.messageInput, next);
                 }
                 updateMentionPicker(value, binding.composerBar.messageInput.getSelectionStart());
+                if (expandingShortcut) return;
+                lastChangeStart = start;
+                lastChangeBefore = before;
+                lastChangeCount = count;
+                if (isImeComposing(s)) {
+                    hideEmojiShortcutSuggestion();
+                    return;
+                }
+                updateEmojiShortcutSuggestion(value, binding.composerBar.messageInput.getSelectionStart());
             }
-            @Override public void afterTextChanged(Editable s) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (binding == null || settingDraft || s == null) return;
+                int start = lastChangeStart;
+                int before = lastChangeBefore;
+                int count = lastChangeCount;
+                lastChangeStart = -1;
+                lastChangeBefore = 0;
+                lastChangeCount = 0;
+                if (expandingShortcut) return;
+                if (isImeComposing(s)) {
+                    hideEmojiShortcutSuggestion();
+                    return;
+                }
+                EditText input = binding.composerBar.messageInput;
+                EmojiShortcutExpander.Edit edit = EmojiShortcutExpander.expandAfterSpaceTyped(
+                        s, start, before, count, composerMaxLength(input));
+                if (edit != null) {
+                    expandingShortcut = true;
+                    try {
+                        s.replace(edit.getReplacedStart(), edit.getReplacedEnd(), edit.getEmoji());
+                        if (input.getSelectionStart() == input.getSelectionEnd()) {
+                            Selection.setSelection(s, Math.min(edit.getCaret(), s.length()));
+                        }
+                    } finally {
+                        expandingShortcut = false;
+                    }
+                    hideEmojiShortcutSuggestion();
+                    return;
+                }
+                updateEmojiShortcutSuggestion(s.toString(), input.getSelectionStart());
+            }
         });
         composerMentionDraft = viewModel.getMentionDraft();
     }
@@ -204,9 +271,12 @@ final class ChatComposer {
         });
         binding.composerBar.recordingOverlay.addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, or, ob) -> {
-                    if (v.getVisibility() == View.VISIBLE && binding != null
-                            && binding.stickerPanel.getVisibility() == View.VISIBLE) {
-                        hideStickerPanel();
+                    if (v.getVisibility() == View.VISIBLE) {
+                        hideEmojiShortcutSuggestion();
+                        if (binding != null
+                                && binding.stickerPanel.getVisibility() == View.VISIBLE) {
+                            hideStickerPanel();
+                        }
                     }
                 });
         stickerBackCallback = new OnBackPressedCallback(false) {
@@ -222,6 +292,7 @@ final class ChatComposer {
             if (hasFocus) {
                 hideStickerPanel();
             }
+            refreshEmojiShortcutSuggestion();
         });
     }
 
@@ -254,6 +325,7 @@ final class ChatComposer {
             return;
         }
         binding.composerBar.messageInput.clearFocus();
+        hideEmojiShortcutSuggestion();
         hideSoftKeyboard();
         binding.stickerPanel.showEmojis();
         binding.stickerPanel.setVisibility(View.VISIBLE);
@@ -395,6 +467,7 @@ final class ChatComposer {
         applyMentionSpans(binding.composerBar.messageInput, next);
         updateComposerButtons(true);
         updateMentionPicker(nextText, cursor);
+        refreshEmojiShortcutSuggestion();
     }
 
     private void applyMentionSpans(EditText input, MentionDraft draft) {
@@ -455,8 +528,8 @@ final class ChatComposer {
                     Snackbar.LENGTH_LONG).show();
             return;
         }
-        String draft = composerMentionDraft == null
-                ? "" : composerMentionDraft.getContent();
+        String draft = EmojiShortcutExpander.expandAll(
+                composerMentionDraft == null ? "" : composerMentionDraft.getContent());
         if (draft.isBlank()) {
             feedback.anchoredSnackbar(binding.getRoot(), R.string.scheduled_error_body_required,
                     Snackbar.LENGTH_LONG).show();
@@ -503,5 +576,156 @@ final class ChatComposer {
                                 : R.string.scheduled_snackbar,
                         ScheduledMessageText.dateTime(fragment.requireContext(), message.getSendAt())),
                 Snackbar.LENGTH_LONG).show();
+    }
+
+    /** Inflates the compact suggestion chip above the input row; it stays GONE until a shortcut matches. */
+    private void setupEmojiShortcutSuggestion() {
+        ViewGroup composerRoot = binding.composerBar.getRoot();
+        ViewEmojiShortcutSuggestionBinding chip = ViewEmojiShortcutSuggestionBinding.inflate(
+                LayoutInflater.from(composerRoot.getContext()), composerRoot, false);
+        composerRoot.addView(chip.getRoot(), 0);
+        emojiShortcutSuggestionRow = chip.getRoot();
+        emojiShortcutSuggestion = chip.emojiShortcutSuggestion;
+        emojiShortcutSuggestion.setOnClickListener(v -> applyEmojiShortcutSuggestion());
+    }
+
+    /** IME composition (Telex, suggestions, autocorrect) must never be rewritten mid-composition. */
+    private static boolean isImeComposing(@Nullable CharSequence text) {
+        if (!(text instanceof Spannable spannable)) {
+            return false;
+        }
+        return BaseInputConnection.getComposingSpanStart(spannable) >= 0;
+    }
+
+    /** Honors an EditText LengthFilter when present, capped by the shared message ceiling. */
+    private int composerMaxLength(@NonNull EditText input) {
+        int max = EmojiShortcutExpander.DEFAULT_MAX_LENGTH;
+        for (InputFilter filter : input.getFilters()) {
+            if (filter instanceof InputFilter.LengthFilter lengthFilter) {
+                int limit = lengthFilter.getMax();
+                if (limit > 0) {
+                    max = Math.min(max, limit);
+                }
+            }
+        }
+        return max;
+    }
+
+    private boolean canShowEmojiShortcutSuggestion() {
+        if (binding == null || emojiShortcutSuggestionRow == null || emojiShortcutSuggestion == null) {
+            return false;
+        }
+        if (binding.composerBar.recordingOverlay.getVisibility() == View.VISIBLE) {
+            return false;
+        }
+        if (binding.composerBar.getRoot().getVisibility() != View.VISIBLE) {
+            return false;
+        }
+        if (binding.stickerPanel.getVisibility() == View.VISIBLE) {
+            return false;
+        }
+        EditText input = binding.composerBar.messageInput;
+        return input.hasFocus() && input.isEnabled();
+    }
+
+    private void refreshEmojiShortcutSuggestion() {
+        if (binding == null) {
+            return;
+        }
+        if (!canShowEmojiShortcutSuggestion()) {
+            hideEmojiShortcutSuggestion();
+            return;
+        }
+        EditText input = binding.composerBar.messageInput;
+        Editable editable = input.getText();
+        updateEmojiShortcutSuggestion(
+                editable == null ? "" : editable.toString(), input.getSelectionStart());
+    }
+
+    private void updateEmojiShortcutSuggestion(@NonNull String text, int caret) {
+        if (binding == null || emojiShortcutSuggestionRow == null || emojiShortcutSuggestion == null) {
+            return;
+        }
+        if (!canShowEmojiShortcutSuggestion()) {
+            hideEmojiShortcutSuggestion();
+            return;
+        }
+        EmojiShortcuts.Token token = EmojiShortcutExpander.findEndingAt(text, caret);
+        if (token == null) {
+            hideEmojiShortcutSuggestion();
+            return;
+        }
+        emojiShortcutSuggestion.setText(fragment.getString(
+                R.string.emoji_shortcut_suggestion_label, token.getEmoji(), token.getShortcut()));
+        emojiShortcutSuggestion.setContentDescription(fragment.getString(
+                R.string.emoji_shortcut_suggestion_cd, token.getEmoji(), token.getShortcut()));
+        if (emojiShortcutSuggestionRow.getVisibility() != View.VISIBLE) {
+            emojiShortcutSuggestionRow.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void hideEmojiShortcutSuggestion() {
+        if (emojiShortcutSuggestionRow != null
+                && emojiShortcutSuggestionRow.getVisibility() != View.GONE) {
+            emojiShortcutSuggestionRow.setVisibility(View.GONE);
+        }
+    }
+
+    /** Replaces the shortcut ending at the caret when the suggestion chip is tapped. */
+    private void applyEmojiShortcutSuggestion() {
+        if (binding == null) {
+            return;
+        }
+        EditText input = binding.composerBar.messageInput;
+        Editable editable = input.getText();
+        int caret = input.getSelectionStart();
+        if (editable == null || caret < 0 || caret != input.getSelectionEnd()) {
+            hideEmojiShortcutSuggestion();
+            return;
+        }
+        EmojiShortcutExpander.Edit edit = EmojiShortcutExpander.replaceEndingAt(
+                editable, caret, composerMaxLength(input));
+        if (edit == null) {
+            refreshEmojiShortcutSuggestion();
+            return;
+        }
+        expandingShortcut = true;
+        try {
+            editable.replace(edit.getReplacedStart(), edit.getReplacedEnd(), edit.getEmoji());
+            Selection.setSelection(editable, Math.min(edit.getCaret(), editable.length()));
+        } finally {
+            expandingShortcut = false;
+        }
+        hideEmojiShortcutSuggestion();
+        updateMentionPicker(editable.toString(), Math.min(edit.getCaret(), editable.length()));
+    }
+
+    /**
+     * Send/submit pass: turns every remaining boundary-safe shortcut into its
+     * emoji. Replacements run right-to-left on the Editable so the existing
+     * TextWatcher shifts mention offsets and syncs the ViewModel draft before
+     * send() or submitEdit() reads it.
+     */
+    private void expandRemainingShortcuts() {
+        if (binding == null) {
+            return;
+        }
+        Editable editable = binding.composerBar.messageInput.getText();
+        if (editable == null) {
+            return;
+        }
+        List<EmojiShortcutExpander.Replacement> replacements = EmojiShortcutExpander.findAll(editable);
+        if (replacements.isEmpty()) {
+            return;
+        }
+        expandingShortcut = true;
+        try {
+            for (int i = replacements.size() - 1; i >= 0; i--) {
+                EmojiShortcutExpander.Replacement replacement = replacements.get(i);
+                editable.replace(replacement.getStart(), replacement.getEnd(), replacement.getEmoji());
+            }
+        } finally {
+            expandingShortcut = false;
+        }
     }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compact chip label: emoji glyph followed by the typed shortcut. -->
+    <string name="emoji_shortcut_suggestion_label" translatable="false">%1$s  %2$s</string>
+    <string name="emoji_shortcut_suggestion_cd">Insert %1$s for %2$s</string>
+</resources>
