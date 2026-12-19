@@ -13,6 +13,7 @@ public enum AskError {
     CONTEXT_CHANGED,
     EXTERNAL_AI_UNAVAILABLE,
     FEATURE_UNAVAILABLE,
+    BLOCKED,
     UNKNOWN;
 
     boolean isTransientNoAnswer() {

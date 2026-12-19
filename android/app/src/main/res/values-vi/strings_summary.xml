@@ -62,9 +62,9 @@
     <string name="summary_error_local_mode_unavailable">Máy chủ này chưa thể tạo tóm tắt cục bộ.</string>
     <string name="summary_copied_to_clipboard">Đã sao chép tóm tắt</string>
     <string name="summary_loading_content_desc">Đang tạo tóm tắt…</string>
-    <string name="settings_ai_summary_consent_title">Tóm tắt bằng AI bên ngoài</string>
-    <string name="dialog_ai_consent_title">Bật tóm tắt bằng AI?</string>
-    <string name="dialog_ai_consent_message">NexaChat có thể gửi trích đoạn tin nhắn trong cuộc trò chuyện đã chọn đến một dịch vụ AI bên ngoài để tạo bản tóm tắt. Trước khi gửi, NexaChat che một số thông tin như địa chỉ email và số điện thoại.</string>
+    <string name="settings_ai_summary_consent_title">Tính năng AI bên ngoài</string>
+    <string name="dialog_ai_consent_title">Bật tính năng AI bên ngoài?</string>
+    <string name="dialog_ai_consent_message">NexaChat có thể gửi câu hỏi Hỏi đáp của bạn, các câu hỏi và câu trả lời gần đây đã được xác minh, trích đoạn tin nhắn để tạo bản tóm tắt và toàn bộ nội dung tin nhắn bạn dịch đến dịch vụ AI bên ngoài. Trước khi gửi, NexaChat che một số thông tin như địa chỉ email và số điện thoại.</string>
     <string name="dialog_ai_consent_confirm">Đồng ý</string>
     <string name="dialog_ai_consent_dismiss">Hủy</string>
     <string name="settings_consent_update_failed">Không cập nhật được cài đặt AI. Hãy thử lại.</string>

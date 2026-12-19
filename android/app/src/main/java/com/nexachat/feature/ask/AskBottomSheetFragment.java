@@ -424,6 +424,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             case CONTEXT_CHANGED -> R.string.ask_error_context_changed;
             case EXTERNAL_AI_UNAVAILABLE -> R.string.ask_error_external_ai_unavailable;
             case FEATURE_UNAVAILABLE -> R.string.ask_service_unavailable;
+            case BLOCKED -> R.string.ask_blocked;
             case UNKNOWN -> R.string.ask_error_generic;
         });
     }

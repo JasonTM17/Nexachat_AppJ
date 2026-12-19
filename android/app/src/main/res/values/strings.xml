@@ -516,6 +516,7 @@
     <string name="ask_close_accessibility">Close ask this chat</string>
     <string name="ask_loading">Searching this chat…</string>
     <string name="ask_not_found">The messages found don’t have enough information to answer. Try adding a name, topic, or time.</string>
+    <string name="ask_blocked">This question was blocked by the AI safety filter.</string>
     <string name="ask_error_generic">Could not get an answer. Try again.</string>
     <string name="ask_error_offline">No connection. Check your network and try again.</string>
     <string name="ask_e2ee_unavailable">Ask is unavailable in encrypted chats.</string>
@@ -926,7 +927,7 @@
     <string name="translation_failed_retry_cd">Translation failed. Activate to retry.</string>
     <string name="translation_error_generic">Could not translate. Try again.</string>
     <string name="translation_error_consent">To translate, turn on “%1$s” in your profile.</string>
-    <string name="translation_error_opted_out">Translation is disabled while AI features are turned off.</string>
+    <string name="translation_error_opted_out">This person has excluded their messages from AI in this chat.</string>
     <string name="translation_error_e2ee_unavailable">Translation is unavailable for end-to-end encrypted messages.</string>
     <string name="translation_error_unsupported">Translation is not supported for this message.</string>
     <string name="translation_error_offline">Could not connect to translate. Check your connection and try again.</string>

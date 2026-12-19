@@ -503,6 +503,7 @@
     <string name="ask_close_accessibility">Đóng hỏi đáp</string>
     <string name="ask_loading">Đang tìm câu trả lời…</string>
     <string name="ask_not_found">Chưa tìm thấy tin nhắn có đủ thông tin để trả lời. Thử thêm tên người, chủ đề hoặc thời điểm.</string>
+    <string name="ask_blocked">Câu hỏi này đã bị bộ lọc an toàn AI chặn.</string>
     <string name="ask_error_generic">Chưa trả lời được. Hãy thử lại.</string>
     <string name="ask_error_offline">Không có kết nối. Hãy kiểm tra mạng và thử lại.</string>
     <string name="ask_e2ee_unavailable">Hỏi đáp AI không khả dụng trong trò chuyện được mã hóa.</string>
@@ -903,7 +904,7 @@
     <string name="translation_failed">Dịch thất bại</string>
     <string name="translation_failed_retry_cd">Dịch thất bại. Chạm để thử lại.</string>
     <string name="translation_error_consent">Để dịch, hãy bật “%1$s” trong hồ sơ của bạn.</string>
-    <string name="translation_error_opted_out">Không thể dịch khi tính năng AI đang tắt.</string>
+    <string name="translation_error_opted_out">Người gửi đã tắt tính năng AI cho tin nhắn trong cuộc trò chuyện này.</string>
     <string name="translation_error_e2ee_unavailable">Không hỗ trợ dịch cho tin nhắn mã hóa đầu cuối.</string>
     <string name="translation_error_unsupported">Tin nhắn này không hỗ trợ dịch.</string>
     <string name="translation_error_generic">Không thể dịch. Thử lại.</string>

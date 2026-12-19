@@ -49,6 +49,7 @@ public final class AskErrorMapper {
             case "CONTEXT_CHANGED" -> AskError.CONTEXT_CHANGED;
             case "CONSENT_REQUIRED", "CONTEXT_SUPPRESSED" -> AskError.EXTERNAL_AI_UNAVAILABLE;
             case "RAG_DISABLED" -> AskError.FEATURE_UNAVAILABLE;
+            case "PROMPT_INJECTION" -> AskError.BLOCKED;
             default -> null;
         };
     }

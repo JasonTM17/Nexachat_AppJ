@@ -143,7 +143,8 @@ public final class AskViewModel extends ViewModel {
             return;
         }
         draft = next;
-        pendingConsentQuestion = null;
+        // Keep pendingConsentQuestion: the consent save may still be in flight, and
+        // its success must retry the question that triggered the prompt exactly once.
         // Typing must not cancel an in-flight answer: the input is disabled while
         // loading, so this path never ran in production anyway, and a completed
         // answer is appended without touching the draft (it is only cleared when
@@ -292,12 +293,22 @@ public final class AskViewModel extends ViewModel {
         if (!isSessionCurrent()) return;
         synchronizeConversation();
         AskUiState current = state.getValue();
-        if (current == null || current.getStatus() != AskUiState.Status.CONSENT_REQUIRED
-                || pendingConsentQuestion == null || consentRetryUsed) {
+        if (current == null || current.getStatus() != AskUiState.Status.CONSENT_REQUIRED) {
             return;
         }
         String question = pendingConsentQuestion;
+        if (question == null) {
+            AskTurn last = lastTurn();
+            if (last != null && last.getStatus() == AskTurn.Status.CONSENT_REQUIRED) {
+                question = last.getQuestion();
+            }
+        }
         pendingConsentQuestion = null;
+        if (question == null || consentRetryUsed) {
+            // Consent is already settled; drop the stale prompt so it cannot reopen.
+            replaceThread(dropLastConsentTurn(thread), false);
+            return;
+        }
         startRequest(question, true);
     }
 

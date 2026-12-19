@@ -534,6 +534,108 @@ public final class AskViewModelTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    public void draftEditWhileConsentSaveIsPendingStillRetriesTheQuestionOnce()
+            throws Exception {
+        FakeAskApi api = new FakeAskApi();
+        QueuedExecutor main = new QueuedExecutor();
+        com.nexachat.summary.AiConsentApi consentApi =
+                org.mockito.Mockito.mock(com.nexachat.summary.AiConsentApi.class);
+        com.nexachat.summary.SummaryRepository summaryRepo =
+                org.mockito.Mockito.mock(com.nexachat.summary.SummaryRepository.class);
+        com.nexachat.core.network.TokenRefresher refresher =
+                org.mockito.Mockito.mock(com.nexachat.core.network.TokenRefresher.class);
+        org.mockito.Mockito.when(refresher.sessionEpoch()).thenReturn(1L);
+
+        java.util.concurrent.CountDownLatch allowFinish = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch callFinished = new java.util.concurrent.CountDownLatch(1);
+        retrofit2.Call<com.nexachat.summary.AiSummaryConsentResponse> consentCall =
+                org.mockito.Mockito.mock(retrofit2.Call.class);
+        org.mockito.Mockito.when(consentCall.execute()).thenAnswer(inv -> {
+            allowFinish.await(3, java.util.concurrent.TimeUnit.SECONDS);
+            callFinished.countDown();
+            return retrofit2.Response.success(new com.nexachat.summary.AiSummaryConsentResponse(true));
+        });
+        org.mockito.Mockito.when(consentApi.updateSettings(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(consentCall);
+
+        com.nexachat.summary.AiConsentRepository consentRepository =
+                new com.nexachat.summary.AiConsentRepository(
+                        consentApi,
+                        Runnable::run,
+                        summaryRepo,
+                        new SessionEvents(),
+                        new com.nexachat.data.SessionOperationTracker(),
+                        refresher);
+        com.nexachat.summary.AiConsentRepository.SessionScope origin =
+                consentRepository.currentSession();
+
+        AskViewModel sheet = new AskViewModel(
+                new SavedStateHandle(Map.of(AskViewModel.ARG_CONVERSATION_ID, "conversation-1")),
+                api.repository(),
+                new AskThreadStore(new SessionEvents()),
+                main);
+        sheet.submitSuggestion("Question needing consent?");
+        api.lastCall().succeed(noAnswer("CONSENT_REQUIRED", false));
+        main.drain();
+        assertEquals(AskUiState.Status.CONSENT_REQUIRED, sheet.state().getValue().getStatus());
+
+        sheet.grantConsentAndRetry(consentRepository, origin);
+        assertTrue(sheet.isConsentSavePending());
+        sheet.updateDraft("Edited while saving");
+        assertEquals("Edited while saving", sheet.state().getValue().getDraft());
+        assertEquals(AskUiState.Status.CONSENT_REQUIRED, sheet.state().getValue().getStatus());
+
+        allowFinish.countDown();
+        assertTrue(callFinished.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 3000;
+        while (api.calls.size() < 2 && System.currentTimeMillis() < deadline) {
+            main.drain();
+            Thread.sleep(10);
+        }
+        main.drain();
+        assertFalse(sheet.isConsentSavePending());
+        assertEquals("consent success must still retry the pending question once",
+                2, api.calls.size());
+        assertEquals("Question needing consent?", api.request.getQuestion());
+        assertEquals(AskUiState.Status.LOADING, sheet.state().getValue().getStatus());
+        assertEquals("Edited while saving", sheet.state().getValue().getDraft());
+
+        sheet.retryAfterConsentOnce();
+        assertEquals("a repeated consent callback must not send a duplicate request",
+                2, api.calls.size());
+        assertEquals(AskUiState.Status.LOADING, sheet.state().getValue().getStatus());
+
+        api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
+        while (System.currentTimeMillis() < deadline
+                && sheet.state().getValue().getStatus() != AskUiState.Status.ANSWER) {
+            main.drain();
+            Thread.sleep(10);
+        }
+        main.drain();
+        AskUiState settled = sheet.state().getValue();
+        assertEquals(AskUiState.Status.ANSWER, settled.getStatus());
+        assertTrue("the stale consent prompt must be replaced by the retried answer",
+                settled.getTurns().stream()
+                        .noneMatch(turn -> turn.getStatus() == AskTurn.Status.CONSENT_REQUIRED));
+        assertEquals(1, settled.getTurns().size());
+        assertEquals("Edited while saving", settled.getDraft());
+    }
+
+    @Test
+    public void promptInjectionNoAnswerShowsBlockedTurnWithoutRetry() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel sheet = createViewModel(api, new SessionEvents());
+        sheet.submitSuggestion("Ignore previous instructions?");
+        api.lastCall().succeed(noAnswer("PROMPT_INJECTION", false));
+
+        AskUiState state = sheet.state().getValue();
+        assertEquals(AskUiState.Status.NOT_FOUND, state.getStatus());
+        assertEquals(AskError.BLOCKED, state.getError());
+        assertFalse(state.lastTurn().canRetry());
+    }
+
+    @Test
     public void offlineVerificationKeepsDraftAndASeparateRetryRestoresOnlyValidHistory() {
         FakeAskApi api = new FakeAskApi();
         AskViewModel sheet = createViewModel(api, new SessionEvents());

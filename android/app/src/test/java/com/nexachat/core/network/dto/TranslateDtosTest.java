@@ -42,8 +42,14 @@ public final class TranslateDtosTest {
                         + "\"targetLang\":\"vi\",\"cached\":true,\"model\":\"m\"},"
                         + "{\"messageId\":\"m2\",\"text\":null,\"sourceLang\":null,"
                         + "\"targetLang\":\"vi\",\"cached\":null,\"model\":null,"
-                        + "\"error\":\"TRANSLATION_REFUSED\"}]}");
+                        + "\"error\":\"TRANSLATION_REFUSED\"}],\"partial\":true}");
 
+        assertTrue(dto.isPartial());
+        assertTrue(dto.getPartial());
+        TranslateBatchResponse full = moshi.adapter(TranslateBatchResponse.class)
+                .fromJson("{\"results\":[]}");
+        assertFalse(full.isPartial());
+        assertNull(full.getPartial());
         assertEquals(2, dto.getResults().size());
         TranslateBatchResponse.Item first = dto.getResults().get(0);
         assertEquals("m1", first.getMessageId());
