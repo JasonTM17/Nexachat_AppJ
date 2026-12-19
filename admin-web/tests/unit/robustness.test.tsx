@@ -46,13 +46,16 @@ afterEach(() => {
 });
 
 describe('Admin page payload guards', () => {
-  it('AlertsPage rejects a malformed list envelope without crashing', async () => {
+  it.each([
+    ['items: null', { items: null, page: 0, size: 25, total: 5 }],
+    ['items: object', { items: { 0: { id: 'a1' } }, page: 0, size: 25, total: 1 }],
+  ])('AlertsPage rejects a malformed list envelope without crashing (%s)', async (_label, payload) => {
     tokenStore.set('access-token', 'refresh-token');
     const me = meFor('ADMIN');
     apiMock.mockImplementation((path: string) => {
       if (path === '/api/v1/admin/me') return Promise.resolve(me);
       if (path.startsWith('/api/v1/admin/alerts?')) {
-        return Promise.resolve({ items: null, page: 0, size: 25, total: 5 });
+        return Promise.resolve(payload);
       }
       return Promise.reject(new Error(`unstubbed ${path}`));
     });
@@ -68,6 +71,57 @@ describe('Admin page payload guards', () => {
     expect(await screen.findByText(MALFORMED_HINT)).toBeInTheDocument();
     expect(screen.getByText('Something went wrong')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['not an array', 'nope'],
+    ['a null row', [null]],
+    [
+      'a missing field row',
+      [{ reference: 'r1', category: 'SCAM_PHISHING', createdAt: '2026-12-18T09:30:00Z' }],
+    ],
+    [
+      'an invalid source type',
+      [
+        {
+          reference: 'r1',
+          category: 'SCAM_PHISHING',
+          createdAt: '2026-12-18T09:30:00Z',
+          sourceType: 'MESSAGE',
+          sourceId: 'm1',
+          userId: 'u1',
+          userName: 'Mai',
+          snippet: 'x',
+        },
+      ],
+    ],
+  ])('AlertsPage rejects malformed contentSignals (%s) without crashing', async (_label, contentSignals) => {
+    tokenStore.set('access-token', 'refresh-token');
+    const me = meFor('ADMIN');
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path.startsWith('/api/v1/admin/alerts?')) {
+        return Promise.resolve({
+          items: [{ id: 'a1' }],
+          page: 0,
+          size: 25,
+          total: 1,
+          contentSignals,
+        });
+      }
+      return Promise.reject(new Error(`unstubbed ${path}`));
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <AlertsPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(MALFORMED_HINT)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Content safety signals' })).toBeNull();
   });
 
   it('AlertsPage rejects a malformed row or safetySignals field without crashing', async () => {

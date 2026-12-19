@@ -65,12 +65,16 @@ const page = (items: AlertSummary[]): Page<AlertSummary> => ({
 
 // Route api calls by path so the list, detail drawer and the SessionProvider
 // /me lookup can each be stubbed independently of call order.
+type AlertList = Page<AlertSummary> & {
+  safetySignals?: { reference: string; category: string }[];
+  contentSignals?: unknown;
+};
 const stubRoutes = ({
   list = page([alert()]),
   alertDetail = detail(),
   failDetail = false,
 }: {
-  list?: Page<AlertSummary>;
+  list?: AlertList;
   alertDetail?: AlertDetail;
   failDetail?: boolean;
 } = {}) =>
@@ -656,6 +660,97 @@ describe('AlertsPage', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
     expect(openCheck).toBeChecked();
     expect(resolvedCheck).not.toBeChecked();
+  });
+
+  it('renders public content safety signals with author, source, snippet and time', async () => {
+    const list: AlertList = {
+      ...page([alert()]),
+      contentSignals: [
+        {
+          reference: 'content-ref-1',
+          category: 'SCAM_PHISHING',
+          createdAt: '2026-12-18T09:30:00Z',
+          sourceType: 'POST',
+          sourceId: 'post-9',
+          userId: 'user-9',
+          userName: 'Mai',
+          snippet: 'buy crypto now',
+        },
+        {
+          reference: 'content-ref-2',
+          category: 'THREAT_VIOLENCE',
+          createdAt: '2026-12-18T09:31:00Z',
+          sourceType: 'COMMENT',
+          sourceId: 'comment-7',
+          userId: 'user-7',
+          userName: ' ',
+          snippet: '',
+        },
+      ],
+    };
+    stubRoutes({ list });
+    renderPage();
+
+    const section = (
+      await screen.findByRole('heading', { name: 'Content safety signals' })
+    ).closest('section') as HTMLElement;
+    const first = within(section).getByText('buy crypto now').closest('li') as HTMLElement;
+    expect(within(first).getByText('Scams & phishing')).toBeInTheDocument();
+    expect(within(first).getByText('Post')).toBeInTheDocument();
+    expect(within(first).getByText(/Mai/)).toBeInTheDocument();
+    expect(within(first).getByText('content-ref-1')).toBeInTheDocument();
+    expect(first.querySelector('time[datetime="2026-12-18T09:30:00Z"]')).not.toBeNull();
+
+    // Empty author name falls back to the user id; empty snippet falls back
+    // to the reference.
+    const second = within(section).getByText(/user-7/).closest('li') as HTMLElement;
+    expect(within(second).getByText('Comment')).toBeInTheDocument();
+    expect(within(second).getByText('Threats & violence')).toBeInTheDocument();
+    expect(within(second).getAllByText(/content-ref-2/).length).toBe(1);
+    // Message safety signals stay reference-only.
+    expect(screen.queryByRole('heading', { name: 'High-risk signals' })).toBeNull();
+  });
+
+  it('keeps content signals absent for older servers without breaking the list', async () => {
+    stubRoutes();
+    renderPage();
+    await screen.findByText('send me your password');
+    expect(screen.queryByRole('heading', { name: 'Content safety signals' })).toBeNull();
+  });
+
+  it('shows both message and public content safety sections when both are present', async () => {
+    const list: AlertList = {
+      ...page([]),
+      safetySignals: [{ reference: 'msg-ref-1', category: 'SCAM_PHISHING' }],
+      contentSignals: [
+        {
+          reference: 'content-ref-1',
+          category: 'SCAM_PHISHING',
+          createdAt: '2026-12-18T09:30:00Z',
+          sourceType: 'POST',
+          sourceId: 'post-9',
+          userId: 'user-9',
+          userName: 'Mai',
+          snippet: 'public post text',
+        },
+      ],
+    };
+    stubRoutes({ list });
+    renderPage();
+
+    const messageSection = (
+      await screen.findByRole('heading', { name: 'High-risk signals' })
+    ).closest('section') as HTMLElement;
+    expect(within(messageSection).getByText('msg-ref-1')).toBeInTheDocument();
+    // Message signals keep the exact reference + category shape.
+    expect(within(messageSection).queryByText(/Mai/)).toBeNull();
+    expect(within(messageSection).queryByText('public post text')).toBeNull();
+
+    const contentSection = screen
+      .getByRole('heading', { name: 'Content safety signals' })
+      .closest('section') as HTMLElement;
+    expect(within(contentSection).getByText('public post text')).toBeInTheDocument();
+    expect(within(contentSection).getByText(/Mai/)).toBeInTheDocument();
   });
 });
 

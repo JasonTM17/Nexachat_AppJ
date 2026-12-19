@@ -399,4 +399,34 @@ describe('UsersPage', () => {
     const calledPaths = apiMock.mock.calls.map((c) => c[0]);
     expect(calledPaths).not.toContain('/api/v1/admin/users?search=mai&page=1&size=25');
   });
+
+  it('shows the user history monitor in the ADMIN drawer without fetching until started', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes();
+    renderPage();
+
+    await userEvt.click(await screen.findByText('Mai'));
+    const drawer = await screen.findByRole('dialog', { name: 'Mai' });
+    expect(within(drawer).getByRole('heading', { name: 'User history' })).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('History purpose')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Start' })).toBeDisabled();
+    expect(apiMock.mock.calls.some(([path]) => String(path).includes('/activity'))).toBe(false);
+  });
+
+  it('hides the user history monitor from moderators', async () => {
+    const userEvt = userEvent.setup();
+    const moderator = { userId: 'me-mod', role: 'MODERATOR', displayName: 'Mod' };
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(moderator);
+      if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(page([user()]));
+      if (path === '/api/v1/admin/users/u1') return Promise.resolve(detail());
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    await userEvt.click(await screen.findByText('Mai'));
+    const drawer = await screen.findByRole('dialog', { name: 'Mai' });
+    expect(within(drawer).queryByRole('heading', { name: 'User history' })).toBeNull();
+    expect(within(drawer).queryByLabelText('History purpose')).toBeNull();
+  });
 });

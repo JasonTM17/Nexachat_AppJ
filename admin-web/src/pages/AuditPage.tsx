@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { api, type AuditEntry, type Page } from '../api';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import { expectPage } from '../lib/shape';
+import UserActivityHistory from '../components/UserActivityHistory';
 import { Chip, Empty, ErrorBlock, Loading, Pager, fmtTime, truncateJson, useApiErrorMessage } from '../components/ui';
 
 const PAGE_SIZE = 25;
@@ -18,6 +19,7 @@ export default function AuditPage() {
   const [actor, setActor] = useState('');
   const [action, setAction] = useState('');
   const [target, setTarget] = useState('');
+  const [tab, setTab] = useState<'audit' | 'history'>('audit');
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -78,10 +80,63 @@ export default function AuditPage() {
   }, [load]);
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const historySeed = UUID_RE.test(target.trim()) ? target.trim() : undefined;
+
+  const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    let next: 'audit' | 'history' | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      next = tab === 'audit' ? 'history' : 'audit';
+    } else if (e.key === 'Home') {
+      next = 'audit';
+    } else if (e.key === 'End') {
+      next = 'history';
+    }
+    if (!next) return;
+    e.preventDefault();
+    setTab(next);
+    document.getElementById(`audit-tab-${next}`)?.focus();
+  };
 
   return (
     <>
-      <div className="filters">
+      <div
+        className="tab-bar"
+        role="tablist"
+        aria-label={t('audit.tabs')}
+        onKeyDown={onTabKeyDown}
+      >
+        <button
+          type="button"
+          role="tab"
+          id="audit-tab-audit"
+          className="tab"
+          aria-selected={tab === 'audit'}
+          aria-controls="audit-panel-audit"
+          tabIndex={tab === 'audit' ? 0 : -1}
+          onClick={() => setTab('audit')}
+        >
+          {t('audit.tab.audit')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="audit-tab-history"
+          className="tab"
+          aria-selected={tab === 'history'}
+          aria-controls="audit-panel-history"
+          tabIndex={tab === 'history' ? 0 : -1}
+          onClick={() => setTab('history')}
+        >
+          {t('audit.tab.user')}
+        </button>
+      </div>
+      {tab === 'history' ? (
+        <div role="tabpanel" id="audit-panel-history" aria-labelledby="audit-tab-history">
+          <UserActivityHistory key={historySeed ?? 'manual'} initialUserId={historySeed} />
+        </div>
+      ) : (
+        <div role="tabpanel" id="audit-panel-audit" aria-labelledby="audit-tab-audit">
+          <div className="filters">
         <label className="filter-field">
           <span>{t('audit.filter.actor')}</span>
           <input
@@ -250,6 +305,8 @@ export default function AuditPage() {
             </>
           )}
         </>
+      )}
+        </div>
       )}
     </>
   );

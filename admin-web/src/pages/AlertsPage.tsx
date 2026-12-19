@@ -75,20 +75,84 @@ function categoryLabel(
 
 type AlertPage = Page<AlertSummary> & {
   safetySignals?: { reference: string; category: string }[];
+  contentSignals?: ContentSignal[];
 };
 
 type SafetySignal = { reference: string; category: string };
 
+type ContentSignal = {
+  reference: string;
+  category: string;
+  createdAt: string;
+  sourceType: 'POST' | 'COMMENT';
+  sourceId: string;
+  userId: string;
+  userName: string;
+  snippet: string;
+};
+
+const CONTENT_SIGNAL_TYPES = new Set(['POST', 'COMMENT']);
+
+function normalizeContentSignals(raw: unknown): ContentSignal[] {
+  if (!Array.isArray(raw)) throw malformedResponse('alerts');
+  return raw.map((item) => {
+    if (!isRecord(item)) throw malformedResponse('alerts');
+    const {
+      reference,
+      category,
+      createdAt,
+      sourceType,
+      sourceId,
+      userId,
+      userName,
+      snippet,
+    } = item;
+    if (
+      typeof reference !== 'string' ||
+      typeof category !== 'string' ||
+      typeof createdAt !== 'string' ||
+      typeof sourceType !== 'string' ||
+      !CONTENT_SIGNAL_TYPES.has(sourceType) ||
+      typeof sourceId !== 'string' ||
+      typeof userId !== 'string' ||
+      typeof userName !== 'string' ||
+      typeof snippet !== 'string'
+    ) {
+      throw malformedResponse('alerts');
+    }
+    return {
+      reference,
+      category,
+      createdAt,
+      sourceType: sourceType as ContentSignal['sourceType'],
+      sourceId,
+      userId,
+      userName,
+      snippet,
+    };
+  });
+}
+
 function normalizeAlertPage(value: unknown): AlertPage {
   const page = expectPage<AlertSummary>(value, 'alerts');
-  const raw = (value as Record<string, unknown>).safetySignals;
+  const rawValue = value as Record<string, unknown>;
+  const raw = rawValue.safetySignals;
   // Older servers omit the field: preserve `undefined` so the page keeps
   // offering the reveal fallback. A present-but-malformed value is rejected.
-  if (raw === undefined) return page;
-  if (!Array.isArray(raw)) throw malformedResponse('alerts');
-  const safetySignals = raw.filter((item): item is SafetySignal =>
-    isRecord(item) && typeof item.reference === 'string' && typeof item.category === 'string');
-  return { ...page, safetySignals };
+  let safetySignals: SafetySignal[] | undefined;
+  if (raw !== undefined) {
+    if (!Array.isArray(raw)) throw malformedResponse('alerts');
+    safetySignals = raw.filter((item): item is SafetySignal =>
+      isRecord(item) && typeof item.reference === 'string' && typeof item.category === 'string');
+  }
+  const rawContent = rawValue.contentSignals;
+  const contentSignals =
+    rawContent === undefined ? undefined : normalizeContentSignals(rawContent);
+  return {
+    ...page,
+    ...(safetySignals !== undefined ? { safetySignals } : {}),
+    ...(contentSignals !== undefined ? { contentSignals } : {}),
+  };
 }
 
 function normalizeAlertDetail(value: unknown): AlertDetail {
@@ -360,6 +424,54 @@ export default function AlertsPage() {
                   <code dir="ltr">{reference}</code>
                 </li>
               ))}
+            </ul>
+          </section>
+        )}
+        {!stale && !!data?.contentSignals?.length && (
+          <section
+            className="safety-signals content-signals"
+            aria-labelledby="content-safety-title"
+          >
+            <h2 id="content-safety-title">{t('alerts.content.title')}</h2>
+            <p className="muted">{t('alerts.content.hint')}</p>
+            <ul>
+              {data.contentSignals.map((signal) => {
+                const author = signal.userName.trim() || signal.userId;
+                const snippet = signal.snippet.trim() ? signal.snippet : '';
+                return (
+                  <li key={`${signal.sourceType}:${signal.reference}`}>
+                    <div className="content-signal-head">
+                      <Chip tone="high">{categoryLabel(signal.category, t)}</Chip>
+                      <Chip>
+                        {t(
+                          signal.sourceType === 'POST'
+                            ? 'feed.type.post'
+                            : 'feed.type.comment',
+                        )}
+                      </Chip>
+                      <span className="content-signal-author" title={author}>
+                        {t('alerts.content.author')}: {author}
+                      </span>
+                      <time dateTime={signal.createdAt}>{fmtTime(signal.createdAt)}</time>
+                    </div>
+                    {snippet ? (
+                      <p className="snippet content-signal-snippet" dir="auto">
+                        {snippet}
+                      </p>
+                    ) : (
+                      <span className="muted">
+                        {t('alerts.content.reference')}: {signal.reference}
+                      </span>
+                    )}
+                    <div className="content-signal-meta">
+                      {snippet && <code dir="ltr">{signal.reference}</code>}
+                      <span className="muted">
+                        {t('alerts.content.source')}: {signal.sourceId}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

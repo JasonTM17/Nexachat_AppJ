@@ -8,6 +8,7 @@ import {
 import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import MessageMonitor from '../components/MessageMonitor';
 import LoginHistory from '../components/LoginHistory';
+import UserActivityHistory from '../components/UserActivityHistory';
 import { useSession } from '../auth';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import { expectPage, expectRecords, isRecord, malformedResponse } from '../lib/shape';
@@ -496,6 +497,7 @@ export default function UsersPage() {
             <>
               <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
               <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
+              <UserActivityHistory key={'activity-' + selected.user.id} userId={selected.user.id} />
             </>
           )}
           <section>

@@ -204,4 +204,47 @@ describe('AuditPage', () => {
     expect(await screen.findByText('u-moderator')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('defaults to admin audit and switches to user history with a prefilled UUID', async () => {
+    const user = userEvent.setup();
+    const targetId = '9f8e7d6c-5b4a-4321-8fed-0123456789ab';
+    apiMock.mockResolvedValue(page([entry()]));
+    renderPage();
+    await screen.findByText('u-admin');
+
+    const auditTab = screen.getByRole('tab', { name: 'Admin audit' });
+    const historyTab = screen.getByRole('tab', { name: 'User history' });
+    expect(auditTab).toHaveAttribute('aria-selected', 'true');
+    expect(historyTab).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tabpanel', { name: 'Admin audit' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Target'), targetId);
+    await user.click(historyTab);
+    expect(historyTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'User history' })).toBeInTheDocument();
+    expect(screen.queryByText('u-admin')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'User history' })).toBeInTheDocument();
+    expect(screen.getByLabelText('User ID')).toHaveValue(targetId);
+    // Viewing history still requires a purpose and an explicit start.
+    expect(apiMock.mock.calls.some(([path]) => String(path).includes('/activity'))).toBe(false);
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+
+    // Arrow keys move between tabs and the audit table returns.
+    historyTab.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(auditTab).toHaveAttribute('aria-selected', 'true');
+    expect(auditTab).toHaveFocus();
+    expect(await screen.findByText('u-admin')).toBeInTheDocument();
+  });
+
+  it('does not prefill user history with a non-UUID target filter', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([entry()]));
+    renderPage();
+    await screen.findByText('u-admin');
+
+    await user.type(screen.getByLabelText('Target'), 'not-a-uuid');
+    await user.click(screen.getByRole('tab', { name: 'User history' }));
+    expect(screen.getByLabelText('User ID')).toHaveValue('');
+  });
 });
