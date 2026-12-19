@@ -234,7 +234,9 @@ final class RagProviderFirstGrounding {
             }
             if (sequence.size() == 1) {
                 WordToken only = sequence.getFirst();
-                if (!hasNumericContext(nextSurface)) {
+                // "tư" is also a common non-numeric word ("tư nhân", "tư bản", "tư trang");
+                // only compound numerals such as "hai mươi tư" may convert it.
+                if (only.key.equals("tu") || !hasNumericContext(nextSurface)) {
                     return;
                 }
                 if (only.key.equals("nam") && nextSurface != null && nextSurface.equals("nay")) {
