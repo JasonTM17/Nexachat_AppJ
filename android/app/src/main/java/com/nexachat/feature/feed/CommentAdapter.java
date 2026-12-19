@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed;
 
 import android.content.Context;
-import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -14,6 +13,7 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
+import com.nexachat.core.ui.components.RelativeTimeText;
 
 /**
  * Flat comment cards under a post: header-aligned author + time + edited label,
@@ -154,15 +154,7 @@ public final class CommentAdapter extends ListAdapter<FeedRepository.Comment, Co
     }
 
     private static CharSequence relativeTime(Context context, @Nullable String createdAt) {
-        long epochMs = FeedTimeRules.epochMillis(createdAt);
-        if (epochMs <= 0L) {
-            return "";
-        }
-        if (FeedTimeRules.isJustNow(epochMs, System.currentTimeMillis())) {
-            return context.getString(R.string.time_just_now);
-        }
-        return DateUtils.getRelativeTimeSpanString(
-                epochMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+        return RelativeTimeText.format(context, FeedTimeRules.epochMillis(createdAt));
     }
 
     @Override public void onViewRecycled(@NonNull Holder holder) {

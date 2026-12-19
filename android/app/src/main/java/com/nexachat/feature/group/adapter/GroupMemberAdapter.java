@@ -95,6 +95,10 @@ public final class GroupMemberAdapter extends ListAdapter<GroupMember, GroupMemb
             removeMember.setContentDescription(itemView.getContext().getString(
                     removeMemberContentDescriptionRes(), member.getDisplayName()));
             removeMember.setOnClickListener(v -> listener.onRemoveMember(member.getUserId()));
+            // The row's ripple now backs a real action: opening the member profile.
+            itemView.setOnClickListener(v -> listener.onMemberClick(member.getUserId()));
+            itemView.setClickable(true);
+            itemView.setFocusable(true);
         }
     }
 }

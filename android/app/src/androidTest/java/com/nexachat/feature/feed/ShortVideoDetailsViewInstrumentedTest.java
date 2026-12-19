@@ -44,7 +44,21 @@ public final class ShortVideoDetailsViewInstrumentedTest {
                     measureDetails(details);
                     assertEquals(2, caption.getLineCount());
                     String preview = caption.getText().toString();
-                    assertTrue(preview.endsWith("…\u00a0" + more));
+                    boolean ellipsisEnd = preview.endsWith("…\u00a0" + more);
+                    boolean punctEnd = preview.endsWith("\u00a0" + more);
+                    assertTrue(preview, ellipsisEnd || punctEnd);
+                    String shownPrefix = preview.substring(
+                            0, preview.length() - ("\u00a0" + more).length());
+                    char lastShown = shownPrefix.charAt(shownPrefix.length() - 1);
+                    boolean prefixEndsSentence = lastShown == '.' || lastShown == '…'
+                            || lastShown == '!' || lastShown == '?';
+                    if (ellipsisEnd) {
+                        assertFalse("no doubled ellipsis before Show more: " + preview,
+                                prefixEndsSentence);
+                    } else {
+                        assertTrue("punctuation-ending prefix keeps just a spacer: " + preview,
+                                prefixEndsSentence);
+                    }
                     assertEquals(1, caption.getLayout().getLineForOffset(preview.lastIndexOf(more)));
                     capture(details, locale.getLanguage() + "-" + scale + "-preview");
                     assertTrue(caption.isFocusable() && caption.performClick());

@@ -40,7 +40,7 @@
             android:contentDescription="@string/ask_new_thread"
             android:tooltipText="@string/ask_new_thread"
             android:padding="12dp"
-            android:src="@drawable/ic_edit_compose"
+            android:src="@drawable/ic_add"
             android:visibility="gone"
             app:tint="?attr/colorOnSurfaceVariant" />
 

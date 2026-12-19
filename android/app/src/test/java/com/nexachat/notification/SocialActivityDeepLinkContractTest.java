@@ -57,7 +57,14 @@ public final class SocialActivityDeepLinkContractTest {
                         || host.contains("intent.getStringExtra(EXTRA_ACTIVITY_KIND)")
                         || host.contains("intent.getLongExtra(EXTRA_ACTIVITY_SESSION_EPOCH"));
         assertTrue(host.contains("tokenRefresher.isSessionCurrent(social.sessionEpoch())"));
-        assertTrue(host.contains("nav.navigate(R.id.activityFragment, args)"));
+        assertTrue("activity center relaunches replace any existing Activity Center entry",
+                host.contains("nav.navigate(R.id.activityFragment, args, relaunchOptions(R.id.activityFragment))"));
+        assertTrue("singleTop + inclusive popUpTo are applied through the shared policy",
+                host.contains("setLaunchSingleTop(NotificationNavigationPolicy.singleTop(destinationId))")
+                        && host.contains("NotificationNavigationPolicy.popUpToInclusive(destinationId)")
+                        && host.contains("builder.setPopUpTo(popUpTo, true)"));
+        assertTrue("short clips relaunch without stacking duplicate Shorts entries",
+                host.contains("nav.navigate(R.id.shortVideoFragment, args, relaunchOptions(R.id.shortVideoFragment))"));
         assertTrue(host.contains("ActivityFragment.ARG_NOTIFICATION_ID"));
         assertTrue(host.contains("ActivityFragment.ARG_TARGET_ID"));
         assertTrue(host.contains("ActivityFragment.ARG_ACTOR_ID"));

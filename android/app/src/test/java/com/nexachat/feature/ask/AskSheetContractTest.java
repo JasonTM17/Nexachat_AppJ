@@ -135,6 +135,74 @@ public final class AskSheetContractTest {
         }
     }
 
+    @Test
+    public void newThreadConfirmsBeforeClearingMultiTurnThreads() throws Exception {
+        String source = read(SHEET_SOURCE);
+        assertTrue("New thread routes through a confirmation-aware handler",
+                source.contains("binding.askNewThread.setOnClickListener(ignored -> onNewThreadClicked())"));
+        assertTrue(source.contains("AskSheetPolicy.confirmNewThread(turns)"));
+        assertTrue("multi-turn clears only after the confirm dialog",
+                source.contains("R.string.ask_new_thread_confirm_title")
+                        && source.contains("R.string.ask_new_thread_confirm_message"));
+        assertTrue("cancel dismisses without clearing, confirm calls clearThread",
+                source.contains("setNegativeButton(R.string.ask_cancel, null)")
+                        && source.indexOf("viewModel.clearThread();",
+                                source.indexOf("R.string.ask_new_thread_confirm_title")) > 0);
+        Element newThread = sheetView("askNewThread");
+        assertEquals("@string/ask_new_thread", newThread.getAttributeNS(ANDROID, "contentDescription"));
+        assertEquals("a plus icon reads as new instead of edit", "@drawable/ic_add",
+                newThread.getAttributeNS(ANDROID, "src"));
+        Element action = sheetView("askCounter");
+        assertEquals("polite", action.getAttributeNS(ANDROID, "accessibilityLiveRegion"));
+    }
+
+    @Test
+    public void followUpCounterUsesFollowUpCopyInBothLocales() throws Exception {
+        String source = read(SHEET_SOURCE);
+        assertTrue(source.contains("AskSheetPolicy.counterLabelRes(followUp)"));
+        String en = read("src/main/res/values/strings.xml");
+        String vi = read("src/main/res/values-vi/strings.xml");
+        for (String key : new String[]{
+                "ask_follow_up_counter", "ask_new_thread_confirm_title",
+                "ask_new_thread_confirm_message"}) {
+            assertTrue(key + " missing from values/strings.xml", en.contains("name=\"" + key + "\""));
+            assertTrue(key + " missing from values-vi/strings.xml", vi.contains("name=\"" + key + "\""));
+        }
+        assertTrue(en.contains("name=\"ask_follow_up_counter\">Follow-up: %1$d/500<"));
+        assertTrue(vi.contains("name=\"ask_follow_up_counter\">Hỏi thêm: %1$d/500<"));
+    }
+
+    @Test
+    public void answerActionsWrapIntoTwoRowsInsideTheCard() throws Exception {
+        Element actions = turnView("askAnswerActions");
+        assertEquals("vertical", actions.getAttributeNS(ANDROID, "orientation"));
+        Element primary = turnView("askAnswerPrimaryActions");
+        Element feedback = turnView("askAnswerFeedbackActions");
+        assertEquals("horizontal", primary.getAttributeNS(ANDROID, "orientation"));
+        assertEquals("horizontal", feedback.getAttributeNS(ANDROID, "orientation"));
+        for (String id : new String[]{"askCopyButton", "askShareButton", "askRegenerateButton"}) {
+            Element button = turnView(id);
+            assertEquals(id + " stays 48dp wide", "@dimen/min_touch_target",
+                    button.getAttributeNS(ANDROID, "layout_width"));
+            assertEquals(id + " stays 48dp tall", "@dimen/min_touch_target",
+                    button.getAttributeNS(ANDROID, "layout_height"));
+            assertEquals(id + " lives in the primary row", "@+id/askAnswerPrimaryActions",
+                    parentId(button));
+        }
+        for (String id : new String[]{"askFeedbackUp", "askFeedbackDown"}) {
+            Element button = turnView(id);
+            assertEquals(id + " stays 48dp wide", "@dimen/min_touch_target",
+                    button.getAttributeNS(ANDROID, "layout_width"));
+            assertEquals(id + " lives in the feedback row", "@+id/askAnswerFeedbackActions",
+                    parentId(button));
+        }
+    }
+
+    private static String parentId(Element element) {
+        Element parent = (Element) element.getParentNode();
+        return parent.getAttributeNS(ANDROID, "id");
+    }
+
     private static Element turnView(String id) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

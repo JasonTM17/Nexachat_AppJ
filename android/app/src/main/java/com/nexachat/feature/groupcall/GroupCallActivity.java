@@ -2,6 +2,7 @@ package com.nexachat.feature.groupcall;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -28,10 +29,12 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallSession;
@@ -89,11 +92,8 @@ public final class GroupCallActivity extends AppCompatActivity {
     private boolean ready;
     @Nullable private BroadcastReceiver leaveReceiver;
     private final ActivityResultLauncher<String[]> permissions = registerForActivityResult(
-            new ActivityResultContracts.RequestMultiplePermissions(), ignored -> {
-                if (!allowed(MICROPHONE)) fail(R.string.call_mic_permission_needed);
-                else if (video && !allowed(CAMERA)) fail(R.string.call_camera_permission_needed);
-                else openRoom();
-            });
+            new ActivityResultContracts.RequestMultiplePermissions(),
+            ignored -> onPermissionResult());
 
     public static void start(@NonNull Context context, @NonNull String conversationId, boolean video) {
         context.startActivity(new Intent(context, GroupCallActivity.class)
@@ -177,6 +177,74 @@ public final class GroupCallActivity extends AppCompatActivity {
 
     private boolean allowed(String permission) {
         return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Routes the permission result: a first mic denial keeps the existing
+     * toast-and-close flow, a permanently denied mic opens a Settings dialog,
+     * and a denied camera (optional for video) offers a voice-only join.
+     */
+    private void onPermissionResult() {
+        if (isFinishing() || isDestroyed()) return;
+        GroupCallPermissionPolicy.Outcome outcome = GroupCallPermissionPolicy.afterPermissionResult(
+                allowed(MICROPHONE),
+                video,
+                allowed(CAMERA),
+                ActivityCompat.shouldShowRequestPermissionRationale(this, MICROPHONE),
+                ActivityCompat.shouldShowRequestPermissionRationale(this, CAMERA));
+        switch (outcome) {
+            case OPEN_ROOM -> openRoom();
+            case MIC_DENIED -> fail(R.string.call_mic_permission_needed);
+            case MIC_SETTINGS -> showMicSettingsDialog();
+            case CAMERA_VOICE_FALLBACK -> showCameraVoiceFallbackDialog(false);
+            case CAMERA_SETTINGS_FALLBACK -> showCameraVoiceFallbackDialog(true);
+        }
+    }
+
+    private void showMicSettingsDialog() {
+        if (isFinishing() || isDestroyed()) return;
+        new MaterialAlertDialogBuilder(this)
+                .setMessage(R.string.group_call_mic_permission_settings)
+                .setPositiveButton(R.string.call_open_settings, (dialog, which) -> {
+                    openAppSettings();
+                    finish();
+                })
+                .setNegativeButton(R.string.call_permission_cancel,
+                        (dialog, which) -> finish())
+                .setOnCancelListener(dialog -> finish())
+                .show();
+    }
+
+    /** Camera is optional: continue voice-only, with Settings when permanently denied. */
+    private void showCameraVoiceFallbackDialog(boolean permanentDeny) {
+        if (isFinishing() || isDestroyed()) return;
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setMessage(R.string.call_camera_permission_needed)
+                .setPositiveButton(R.string.call_start_as_voice, (dialog, which) -> {
+                    video = false;
+                    openRoom();
+                })
+                .setNegativeButton(R.string.call_permission_cancel,
+                        (dialog, which) -> finish())
+                .setOnCancelListener(dialog -> finish());
+        if (permanentDeny) {
+            builder.setNeutralButton(R.string.call_open_settings, (dialog, which) -> {
+                openAppSettings();
+                finish();
+            });
+        }
+        builder.show();
+    }
+
+    private void openAppSettings() {
+        Intent settings = new Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", getPackageName(), null));
+        try {
+            startActivity(settings);
+        } catch (ActivityNotFoundException ignored) {
+            // Devices without a settings handler keep the current screen.
+        }
     }
 
     private void fail(int message) {

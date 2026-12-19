@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
-import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -38,6 +37,7 @@ import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.ui.ReactionPicker;
 import com.nexachat.core.ui.ReactionSet;
 import com.nexachat.core.ui.components.AvatarView;
+import com.nexachat.core.ui.components.RelativeTimeText;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -456,15 +456,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     }
 
     private static CharSequence relativeTime(Context context, @Nullable String createdAt) {
-        long epochMs = FeedTimeRules.epochMillis(createdAt);
-        if (epochMs <= 0L) {
-            return "";
-        }
-        if (FeedTimeRules.isJustNow(epochMs, System.currentTimeMillis())) {
-            return context.getString(R.string.time_just_now);
-        }
-        return DateUtils.getRelativeTimeSpanString(
-                epochMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+        return RelativeTimeText.format(context, FeedTimeRules.epochMillis(createdAt));
     }
 
     static final class Holder extends RecyclerView.ViewHolder {

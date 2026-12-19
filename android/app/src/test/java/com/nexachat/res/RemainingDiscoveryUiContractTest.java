@@ -113,7 +113,8 @@ public final class RemainingDiscoveryUiContractTest {
         assertTrue(adminStart >= 0 && adminEnd > adminStart);
         assertTrue(adminAvatarClick > adminStart && adminAvatarClick < adminEnd);
         assertTrue(avatarName >= 0 && adminAvatarDescription > avatarName);
-        assertFalse(members.contains("itemView.setOnClickListener("));
+        assertContains(members,
+                "itemView.setOnClickListener(v -> listener.onMemberClick(member.getUserId()))");
         assertContains(members, "removeMemberContentDescriptionRes()");
     }
 

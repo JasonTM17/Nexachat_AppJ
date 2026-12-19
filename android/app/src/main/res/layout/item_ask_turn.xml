@@ -89,69 +89,80 @@
                 android:visibility="gone" />
 
             <LinearLayout
+                android:id="@+id/askAnswerActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_xs"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
-                <ImageButton
-                    android:id="@+id/askCopyButton"
-                    android:layout_width="@dimen/min_touch_target"
-                    android:layout_height="@dimen/min_touch_target"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="@string/ask_copy_answer"
-                    android:tooltipText="@string/ask_copy_answer"
-                    android:padding="12dp"
-                    android:src="@drawable/ic_content_copy"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                <LinearLayout
+                    android:id="@+id/askAnswerPrimaryActions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <ImageButton
-                    android:id="@+id/askShareButton"
-                    android:layout_width="@dimen/min_touch_target"
-                    android:layout_height="@dimen/min_touch_target"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="@string/ask_share_answer"
-                    android:tooltipText="@string/ask_share_answer"
-                    android:padding="12dp"
-                    android:src="@drawable/ic_share"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    <ImageButton
+                        android:id="@+id/askCopyButton"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_copy_answer"
+                        android:tooltipText="@string/ask_copy_answer"
+                        android:padding="12dp"
+                        android:src="@drawable/ic_content_copy"
+                        app:tint="?attr/colorOnSurfaceVariant" />
 
-                <ImageButton
-                    android:id="@+id/askRegenerateButton"
-                    android:layout_width="@dimen/min_touch_target"
-                    android:layout_height="@dimen/min_touch_target"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="@string/ask_regenerate_answer"
-                    android:tooltipText="@string/ask_regenerate_answer"
-                    android:padding="12dp"
-                    android:src="@drawable/ic_refresh"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    <ImageButton
+                        android:id="@+id/askShareButton"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_share_answer"
+                        android:tooltipText="@string/ask_share_answer"
+                        android:padding="12dp"
+                        android:src="@drawable/ic_share"
+                        app:tint="?attr/colorOnSurfaceVariant" />
 
-                <Space
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
+                    <ImageButton
+                        android:id="@+id/askRegenerateButton"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_regenerate_answer"
+                        android:tooltipText="@string/ask_regenerate_answer"
+                        android:padding="12dp"
+                        android:src="@drawable/ic_refresh"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
 
-                <ImageButton
-                    android:id="@+id/askFeedbackUp"
-                    android:layout_width="@dimen/min_touch_target"
-                    android:layout_height="@dimen/min_touch_target"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="@string/ask_feedback_helpful"
-                    android:tooltipText="@string/ask_feedback_helpful"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_thumb_up_outline" />
+                <LinearLayout
+                    android:id="@+id/askAnswerFeedbackActions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="end|center_vertical"
+                    android:orientation="horizontal">
 
-                <ImageButton
-                    android:id="@+id/askFeedbackDown"
-                    android:layout_width="@dimen/min_touch_target"
-                    android:layout_height="@dimen/min_touch_target"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="@string/ask_feedback_not_helpful"
-                    android:tooltipText="@string/ask_feedback_not_helpful"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_thumb_down_outline" />
+                    <ImageButton
+                        android:id="@+id/askFeedbackUp"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_feedback_helpful"
+                        android:tooltipText="@string/ask_feedback_helpful"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_thumb_up_outline" />
+
+                    <ImageButton
+                        android:id="@+id/askFeedbackDown"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_feedback_not_helpful"
+                        android:tooltipText="@string/ask_feedback_not_helpful"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_thumb_down_outline" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

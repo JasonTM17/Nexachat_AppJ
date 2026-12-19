@@ -1,5 +1,7 @@
 package com.nexachat.feature.chat;
 
+import com.nexachat.R;
+
 /** Role rules for the chat toolbar. Call stays on the bar; search, info, and summary stay in overflow. */
 final class ChatToolbarPolicy {
     private ChatToolbarPolicy() {
@@ -48,6 +50,15 @@ final class ChatToolbarPolicy {
     /** Hide the header avatar only when large type would collide with the title. */
     static boolean hideHeaderAvatar(float fontScale) {
         return fontScale >= 1.5f;
+    }
+
+    /**
+     * Label for the toolbar's click accessibility action: group headers open
+     * group info, direct-chat headers open the peer profile (kept reachable at
+     * large type where the avatar hit target is hidden).
+     */
+    static int titleClickLabelRes(boolean group) {
+        return group ? R.string.cd_group_info : R.string.cd_view_profile;
     }
 
     /**

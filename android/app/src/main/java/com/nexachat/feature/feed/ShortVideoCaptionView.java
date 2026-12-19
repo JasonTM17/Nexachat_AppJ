@@ -115,17 +115,17 @@ public final class ShortVideoCaptionView extends AppCompatTextView {
         if (!chars.isBoundary(end)) end = chars.preceding(end);
         while (end > 0) {
             String prefix = flat.substring(0, end).trim();
-            String suffix = "…\u00a0";
-            if (measureText(withAction(prefix + suffix, label), width).getLineCount() <= 2) {
+            if (measureText(withAction(prefix + ShortVideoCaptionRules.previewSuffix(prefix), label), width)
+                    .getLineCount() <= 2) {
                 // Prefer a complete word, but keep long unbroken names and URLs readable.
                 int space = prefix.lastIndexOf(' ');
                 if (end < flat.length() && flat.charAt(end) != ' ' && space > 0 && end - space <= 7) {
                     prefix = prefix.substring(0, space);
                 }
-                return prefix + suffix;
+                return prefix + ShortVideoCaptionRules.previewSuffix(prefix);
             }
             end = chars.preceding(end);
         }
-        return "…\u00a0";
+        return ShortVideoCaptionRules.ELLIPSIS_SUFFIX;
     }
 }
