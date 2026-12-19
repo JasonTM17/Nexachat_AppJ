@@ -1349,9 +1349,9 @@ pointer (shared tokens de-duplicated), online or not.
 | `GET /conversations/{conversationId}/group-info` | Current group member | — | `200` `{description, savePhotos, mediaCount, starredCount, scheduledCount, callParticipants, callActive, callVideo}`. `callActive` is `callParticipants > 0`; `callVideo` is true when any live session visible to the caller is a video call. | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) |
 | `PATCH /conversations/{conversationId}/group-info` | Current group member; ADMIN for `description` | `{description?, savePhotos?}` — at least one; `description` ≤512 chars after trim, no NUL; `savePhotos` is `DEFAULT`, `ALWAYS` or `NEVER` | `200` same overview as GET | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member or unknown conversation) · `NOT_A_GROUP` 400 (member of a DIRECT conversation) · `NOT_ADMIN` 403 (non-admin changes `description`) |
 | `GET /conversations/{conversationId}/group-call/active` | Current group member | — | `200` `{active, participants, video}` with `Cache-Control: no-store, private`. `participants` is the live room size visible to the caller (0-6); `video` is true when any visible live session is a video call; `active` is `participants > 0`. | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (non-member, unknown or DIRECT conversation) · `RATE_LIMITED` 429 (`active` budget; `details.retryAfterSeconds` + `Retry-After`) |
-| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` boolean | `200` `{sessionId, peers, iceServers}`. `peers` are the visible active peers `{sessionId, displayName, video}`, excluding the caller, deleted users and either-direction blocks. Joining is idempotent: a retry while the caller already holds the session in this room returns the same `sessionId` and peers with a renewed lease. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_STATE_INVALID` 409 (caller already in a direct call or holds a group-call lease in another room, or the room already holds six active sessions — blocked members' seats still count) · `RATE_LIMITED` 429 (`join` budget; `details.retryAfterSeconds` + `Retry-After`) |
-| `POST /conversations/{conversationId}/group-call/poll` | Current group member, own session | `{sessionId, after?}` — `after` is ≥0 and defaults to 0 when omitted | `200` `{peers, signals}`. Refreshes the caller's 25-second lease, deletes the caller's signals with `seq <= after`, and returns the visible `peers` plus up to 64 unexpired signals with `seq > after` (`{seq, from, payload}`; `from` is the sending session id). Signals from expired, removed, deleted or blocked senders are filtered in SQL before the 64-row `LIMIT`, so dead senders cannot hide live ones. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (missing, expired, foreign or other-user session) · `RATE_LIMITED` 429 (`poll` budget; `details.retryAfterSeconds` + `Retry-After`) |
-| `POST /conversations/{conversationId}/group-call/signal` | Current group member; caller and recipient sessions active in this room; neither user blocks the other | `{sessionId, to, payload}` — `sessionId` is the caller's session, `to` the recipient's session; `payload` is 1–65,536 characters, non-blank and contains no NUL | `204` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (invalid, expired, foreign, blocked or non-peer session) · `RATE_LIMITED` 429 with `details.retryAfterSeconds` and `Retry-After` (per-user or per-pair signal budget, or the recipient mailbox already holds 128 unexpired signals, would exceed 1 MiB / 1,048,576 UTF-8 payload bytes in total, or would exceed this sender's 32-message / 256 KiB share) |
+| `POST /conversations/{conversationId}/group-call/join` | Current group member | `{video}` boolean | `200` `{sessionId, peers, iceServers}`. `peers` are the visible active peers `{sessionId, displayName, video}`, excluding the caller, deleted or suspended users and either-direction blocks. Joining is idempotent: a retry while the caller already holds the session in this room returns the same `sessionId` and peers with a renewed lease. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_STATE_INVALID` 409 (caller already in a direct call or holds a group-call lease in another room, or the room already holds six active sessions — blocked members' seats still count) · `RATE_LIMITED` 429 (`join` budget; `details.retryAfterSeconds` + `Retry-After`) |
+| `POST /conversations/{conversationId}/group-call/poll` | Current group member, own session | `{sessionId, after?}` — `after` is ≥0 and defaults to 0 when omitted | `200` `{peers, signals}`. Refreshes the caller's 25-second lease, deletes the caller's signals with `seq <= after`, and returns the visible `peers` plus up to 64 unexpired signals with `seq > after` (`{seq, from, payload}`; `from` is the sending session id). Signals from expired, removed, deleted, suspended or blocked senders are filtered in SQL before the 64-row `LIMIT`, so dead senders cannot hide live ones. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (missing, expired, foreign or other-user session) · `RATE_LIMITED` 429 (`poll` budget; `details.retryAfterSeconds` + `Retry-After`) |
+| `POST /conversations/{conversationId}/group-call/signal` | Current group member; caller and recipient sessions active in this room; neither user blocks the other | `{sessionId, to, payload}` — `sessionId` is the caller's session, `to` the recipient's session; `payload` is 1–65,536 characters, non-blank and contains no NUL | `204` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CALL_NOT_FOUND` 404 (invalid, expired, foreign, blocked, suspended/deleted-owner or non-peer session) · `RATE_LIMITED` 429 with `details.retryAfterSeconds` and `Retry-After` (per-user or per-pair signal budget, or the recipient mailbox already holds 128 unexpired signals, would exceed 1 MiB / 1,048,576 UTF-8 payload bytes in total, or would exceed this sender's 32-message / 256 KiB share) |
 | `POST /conversations/{conversationId}/group-call/leave` | Current group member | `{sessionId}` | `204`. Deletes only the caller's own session; a repeat or unknown session is still `204`. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `RATE_LIMITED` 429 (`leave` budget; `details.retryAfterSeconds` + `Retry-After`) |
 
 Descriptions allow 512 characters and are trimmed. Photo settings `DEFAULT`,
@@ -1367,7 +1367,10 @@ identical for `group-info` and `GET ./group-call/active`: a session counts only
 while `expires_at > now()` and its owner is neither deleted (`deleted_at` null)
 nor suspended (`suspended_at` null); either-direction blocks between the caller
 and the session owner hide that session from this caller; the caller's own
-session is always visible to the caller. `group-call/active` returns
+session is always visible to the caller. The same owner-state rule applies
+throughout signaling: `peers`, queued `poll` signals and `signal` relay
+source/recipient resolution also exclude sessions owned by deleted or suspended
+accounts. `group-call/active` returns
 `{active, participants, video}` where `participants` is that visible session
 count (1-6 when active, including the caller when seated) and `video` is the
 `bool_or` of the visible sessions' `video` flags; the response is per-viewer
@@ -1384,14 +1387,19 @@ retrying while the caller already holds an active session in the same room
 returns that same `sessionId` and peers (`200`) with a renewed lease, so a lost
 response never strands a client without a session; a lease held in another room
 is still `409 CALL_STATE_INVALID`. Rooms admit six active sessions in total, so
-a caller sees at most five visible peers. A blocked member holding a seat still
-counts toward the six; only a genuinely full room returns 409 (blocked peers no
-longer hide a free seat). Signals expire 30 seconds after insert and are also
-acknowledged explicitly by `poll` (`after`); `leave` deletes the caller's
-session and cascades the signals it sent or received. Expired sessions and
-signals are invisible immediately and are swept by a scheduled cleanup (default
-every 30 seconds). Removing a member deletes their session through the
-membership foreign key.
+a caller sees at most five visible peers. Blocked, deleted or suspended owners'
+unexpired rows still count toward the six-seat cap; only a genuinely full room
+returns 409 (hidden blocked peers no longer hide a free seat). Signals expire 30
+seconds after insert and are also acknowledged explicitly by `poll` (`after`);
+`leave` deletes the caller's session and cascades the signals it sent or
+received. Expired sessions and signals are invisible immediately and are swept
+by a scheduled cleanup (default every 30 seconds). Removing a member deletes
+their session through the membership foreign key. Suspending or deleting an
+account also hides its unexpired sessions immediately from `peers`, queued
+`poll` signals, `signal` relay targets and idempotent-join lookup as well as
+from `active`/`group-info`; because suspended or deleted accounts cannot
+authenticate, they cannot renew or join and their rows expire within the
+25-second lease.
 
 Direct calls and group calls are mutually exclusive. A user holding a group-call
 lease cannot send a direct `INVITE` (`409 CALL_STATE_INVALID`) or `ACCEPT` one
