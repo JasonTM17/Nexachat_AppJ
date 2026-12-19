@@ -921,20 +921,17 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     }
 
     private void configureGroupAction() {
-        // A wrapped preview can sit directly below the floating action at large font sizes.
-        boolean inline = InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(
-                getResources().getConfiguration().fontScale);
-        binding.createGroupFab.setVisibility(inline ? View.GONE : View.VISIBLE);
-        binding.createGroupInline.setVisibility(inline ? View.VISIBLE : View.GONE);
-        if (inline) {
-            binding.inboxSearchPill.setNextFocusForwardId(R.id.createGroupInline);
-            binding.conversationList.setPaddingRelative(binding.conversationList.getPaddingStart(),
-                    binding.conversationList.getPaddingTop(), binding.conversationList.getPaddingEnd(),
-                    getResources().getDimensionPixelSize(R.dimen.space_md));
-        }
-        View action = inline ? binding.createGroupInline : binding.createGroupFab;
-        androidx.appcompat.widget.TooltipCompat.setTooltipText(action, getText(R.string.inbox_new_group));
-        action.setOnClickListener(
+        // Keep the New group shortcut beside the search pill so a floating button
+        // never covers a conversation row's timestamp or unread badge above the bottom nav.
+        binding.createGroupFab.setVisibility(View.GONE);
+        binding.createGroupInline.setVisibility(View.VISIBLE);
+        binding.inboxSearchPill.setNextFocusForwardId(R.id.createGroupInline);
+        binding.conversationList.setPaddingRelative(binding.conversationList.getPaddingStart(),
+                binding.conversationList.getPaddingTop(), binding.conversationList.getPaddingEnd(),
+                getResources().getDimensionPixelSize(R.dimen.space_md));
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(
+                binding.createGroupInline, getText(R.string.inbox_new_group));
+        binding.createGroupInline.setOnClickListener(
                 v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.groupCreateFragment));
     }
 

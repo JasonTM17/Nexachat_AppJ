@@ -9,6 +9,8 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -65,6 +67,17 @@ public final class InboxBrandBarLayoutTest {
         assertEquals("@dimen/min_touch_target", action.getAttributeNS(ANDROID, "layout_width"));
         assertEquals("@string/inbox_new_group", action.getAttributeNS(ANDROID, "contentDescription"));
         assertEquals("@id/filterAllChip", action.getAttributeNS(ANDROID, "nextFocusForward"));
+    }
+
+    @Test
+    public void groupShortcutStaysInlineSoFloatingButtonNeverCoversRowBadges() throws Exception {
+        String source = Files.readString(
+                Path.of("src/main/java/com/nexachat/feature/inbox/InboxFragment.java"),
+                StandardCharsets.UTF_8);
+        assertTrue("configureGroupAction must hide createGroupFab so badges stay unobstructed",
+                source.contains("binding.createGroupFab.setVisibility(View.GONE);"));
+        assertTrue("configureGroupAction must keep createGroupInline visible",
+                source.contains("binding.createGroupInline.setVisibility(View.VISIBLE);"));
     }
 
     private static Element requireId(String file, String id) throws Exception {

@@ -67,12 +67,19 @@ test('UI-05: composer textarea is a tonal auto-growing surface with a subtle cou
   assert.match(input, /background:\s*transparent;/);
   assert.match(input, /resize:\s*none;/);
   assert.match(input, /field-sizing:\s*content;/);
-  const counter = [...CSS.matchAll(/\.post-counter\s*\{([^}]*)\}/g)]
+  const counter = [...CSS.matchAll(/\.composer-input-surface\s+\.post-counter\s*\{([^}]*)\}/g)]
     .map((match) => match[1])
     .find((body) => /position:\s*absolute;/.test(body)) ?? '';
   assert.match(counter, /position:\s*absolute;/);
   assert.match(counter, /inset-inline-end:\s*14px;/);
   assert.match(counter, /font-size:\s*0\.75rem;/);
+  const unscopedAbsoluteCounters = [...CSS.matchAll(/(?:^|[}\n;])\s*\.post-counter\s*\{([^}]*)\}/g)]
+    .filter((match) => /position:\s*absolute\b/.test(match[1]));
+  assert.equal(
+    unscopedAbsoluteCounters.length,
+    0,
+    'absolute .post-counter must stay scoped to .composer-input-surface so account/comment counters stay in flow',
+  );
   const row = CSS.match(/\.composer-card \.composer-row\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.match(row, /flex-wrap:\s*wrap;/);
   const submit = CSS.match(/\.composer-card \.composer-submit\s*\{([^}]*)\}/)?.[1] ?? '';

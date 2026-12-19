@@ -233,7 +233,7 @@ body:has(.workspace[data-active-view="feed"]:not([hidden])) {
   overflow-y: auto;
 }
 .composer-input-surface .post-input:focus { box-shadow: none; }
-.post-counter {
+.composer-input-surface .post-counter {
   position: absolute;
   inset-inline-end: 14px;
   inset-block-end: 8px;
