@@ -3,11 +3,67 @@ import { isStructuredWireToken } from '../../social-location.js';
 import { isEncryptedConversation } from '../domain/messages.js';
 import { createStickerPicker } from './stickers.js';
 import { formatBytes } from '../domain/attachments.js';
+import { expandShortcuts, matchShortcutAtCaret } from '../domain/emoji-shortcuts.js';
 
 const TYPING_THROTTLE_MS = 2000;
 
 const DRAFT_STORAGE_PREFIX = 'nexachat.chat.drafts.v1.';
 const MAX_STORED_DRAFTS = 100;
+const DEFAULT_MAX_MESSAGE_LENGTH = 10000;
+const SHORTCUT_NAV_KEYS = new Set([
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
+]);
+
+function isHighSurrogate(code) {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code) {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+function maxComposerLength(input) {
+  const fromProp = Number(input?.maxLength);
+  if (Number.isFinite(fromProp) && fromProp > 0) return fromProp;
+  const fromAttr = Number(input?.getAttribute?.('maxlength'));
+  if (Number.isFinite(fromAttr) && fromAttr > 0) return fromAttr;
+  return DEFAULT_MAX_MESSAGE_LENGTH;
+}
+
+// Compact Zalo-style chip anchored above the composer row. The live region is
+// created once with the editor and only toggled so announcements stay reliable.
+function createEmojiShortcutBar(doc, form) {
+  if (!doc || typeof doc.createElement !== 'function' || !form) return null;
+  const make = (tag, className) => {
+    const node = doc.createElement(tag);
+    node.className = className;
+    return node;
+  };
+  const bar = make('div', 'chat-emoji-suggestion');
+  bar.setAttribute('role', 'status');
+  bar.setAttribute('aria-live', 'polite');
+  bar.setAttribute('aria-atomic', 'true');
+  bar.hidden = true;
+  const chip = make('button', 'chat-emoji-suggestion-chip');
+  chip.type = 'button';
+  chip.setAttribute('aria-keyshortcuts', 'Tab');
+  const glyph = make('span', 'chat-emoji-suggestion-glyph');
+  glyph.setAttribute('aria-hidden', 'true');
+  const hint = make('span', 'chat-emoji-suggestion-hint');
+  hint.setAttribute('aria-hidden', 'true');
+  const shortcutText = make('span', 'chat-emoji-suggestion-shortcut');
+  const arrow = make('span', 'chat-emoji-suggestion-arrow');
+  arrow.textContent = '→';
+  arrow.setAttribute('aria-hidden', 'true');
+  const emojiText = make('span', 'chat-emoji-suggestion-emoji');
+  hint.append(shortcutText, arrow, emojiText);
+  const label = make('span', 'sr-only chat-emoji-suggestion-label');
+  chip.append(glyph, hint, label);
+  bar.append(chip);
+  if (typeof form.insertBefore === 'function') form.insertBefore(bar, form.firstChild || null);
+  else form.append?.(bar);
+  return { bar, chip, glyph, shortcutText, emojiText, label };
+}
 
 export function createEditor({
   storage, onSendingChange,
@@ -20,10 +76,16 @@ export function createEditor({
   let pendingFile = null;
   let pendingFileRejection = null;
   let composerStatusKey = null;
+  let composing = false;
+  let dismissedShortcut = null;
+  let activeShortcut = null;
   const drafts = new Map();
+  const shortcutBar = createEmojiShortcutBar(doc, els.composerForm);
   const stickers = createStickerPicker({
     doc, button: els.stickerBtn, tr, input: els.messageInput,
     send: (wire) => {
+      // Sticker wire tokens are structured and must be sent verbatim.
+      hideShortcutSuggestion({ resetDismissed: true });
       els.messageInput?.focus?.({ preventScroll: true });
       void handleSubmitComposer(null, wire);
     },
@@ -124,6 +186,7 @@ export function createEditor({
       els.messageInput.disabled = unavailable;
       els.messageInput.readOnly = sending;
     }
+    if (locked || unavailable) hideShortcutSuggestion({ resetDismissed: true });
     if (els.stickerBtn) els.stickerBtn.disabled = locked || contextMode?.kind === 'edit';
     if (els.stickerBtn?.disabled) stickers.close();
     if (els.fileInput) els.fileInput.disabled = locked;
@@ -143,6 +206,7 @@ export function createEditor({
       resizeComposer();
     }
     contextMode = { kind: 'reply', message: msg };
+    hideShortcutSuggestion();
     renderContextBar();
     els.messageInput?.focus?.();
   }
@@ -156,6 +220,7 @@ export function createEditor({
     renderContextBar();
     if (els.messageInput) {
       els.messageInput.value = msg.content || '';
+      hideShortcutSuggestion();
       resizeComposer();
       els.messageInput.focus?.();
     }
@@ -168,6 +233,7 @@ export function createEditor({
       els.messageInput.value = previous.previousDraft || '';
       resizeComposer();
     }
+    hideShortcutSuggestion();
     renderContextBar();
     persistActiveDraft();
     if (previous) {
@@ -231,6 +297,8 @@ export function createEditor({
   }
 
   function setDraft(convId, draft = {}) {
+    composing = false;
+    hideShortcutSuggestion({ resetDismissed: true });
     const text = draft.context?.kind === 'edit' ? draft.context.previousDraft : draft.text;
     if (convId) writeStoredDraft(convId, text || '');
     if (convId !== getActiveId()) {
@@ -292,8 +360,182 @@ export function createEditor({
     }
   }
 
-  function handleComposerInput() {
+  function shortcutSignature(match) {
+    return `${match.start}:${match.end}:${match.shortcut}`;
+  }
+
+  function hideShortcutSuggestion({ resetDismissed = false } = {}) {
+    activeShortcut = null;
+    if (shortcutBar?.bar) shortcutBar.bar.hidden = true;
+    if (resetDismissed) dismissedShortcut = null;
+  }
+
+  function showShortcutSuggestion(match) {
+    if (!shortcutBar?.bar) return;
+    activeShortcut = match;
+    const typed = match.token || match.shortcut;
+    const label = tr('emojiShortcutInsert', { emoji: match.emoji, shortcut: typed });
+    shortcutBar.glyph.textContent = match.emoji;
+    shortcutBar.shortcutText.textContent = typed;
+    shortcutBar.emojiText.textContent = match.emoji;
+    shortcutBar.label.textContent = label;
+    shortcutBar.chip.setAttribute('aria-label', label);
+    shortcutBar.chip.title = label;
+    shortcutBar.bar.hidden = false;
+  }
+
+  function composerAllowsShortcuts() {
+    const input = els.messageInput;
+    if (!input || input.disabled || input.readOnly) return false;
+    if (!isEnabled() || !getAccount() || !getActiveId()) return false;
+    const conv = getConversations().find((c) => c.id === getActiveId());
+    if (!conv || isEncryptedConversation(conv)) return false;
+    return !submitting.has(getActiveId());
+  }
+
+  function composerSelection(input, value) {
+    const rawStart = input.selectionStart;
+    const rawEnd = input.selectionEnd;
+    const start = typeof rawStart === 'number' && Number.isFinite(rawStart)
+      ? Math.max(0, Math.min(Math.trunc(rawStart), value.length))
+      : value.length;
+    const end = typeof rawEnd === 'number' && Number.isFinite(rawEnd)
+      ? Math.max(0, Math.min(Math.trunc(rawEnd), value.length))
+      : start;
+    return { start, end };
+  }
+
+  function setComposerCaret(input, caret) {
+    const position = Math.max(0, Math.min(Math.trunc(caret), String(input.value ?? '').length));
+    if (typeof input.setSelectionRange === 'function') {
+      try {
+        input.setSelectionRange(position, position);
+        return;
+      } catch {
+        // Some embedded views expose a stub without an editable range.
+      }
+    }
+    input.selectionStart = position;
+    input.selectionEnd = position;
+  }
+
+  function refreshShortcutSuggestion() {
+    const input = els.messageInput;
+    if (!shortcutBar?.bar || !input || composing || !composerAllowsShortcuts()) {
+      if (input?.disabled) dismissedShortcut = null;
+      hideShortcutSuggestion();
+      return;
+    }
+    const value = String(input.value ?? '');
+    if (!value || isStructuredWireToken(value)) {
+      dismissedShortcut = null;
+      hideShortcutSuggestion();
+      return;
+    }
+    const selection = composerSelection(input, value);
+    if (selection.start !== selection.end) {
+      hideShortcutSuggestion();
+      return;
+    }
+    const match = matchShortcutAtCaret(value, selection.start);
+    if (!match) {
+      dismissedShortcut = null;
+      hideShortcutSuggestion();
+      return;
+    }
+    if (shortcutSignature(match) === dismissedShortcut) {
+      activeShortcut = null;
+      shortcutBar.bar.hidden = true;
+      return;
+    }
+    dismissedShortcut = null;
+    showShortcutSuggestion(match);
+  }
+
+  function dispatchComposerInput() {
+    const input = els.messageInput;
+    if (!input) return;
+    const EventCtor = doc?.defaultView?.Event || globalThis.Event;
+    const event = typeof EventCtor === 'function'
+      ? new EventCtor('input', { bubbles: true })
+      : { type: 'input', bubbles: true };
+    input.dispatchEvent(event);
+  }
+
+  // Replace [start, end) with a full emoji. Never splits a surrogate pair and
+  // leaves the value untouched when the replacement would exceed maxlength.
+  function replaceComposerRange(start, end, replacement, caret) {
+    const input = els.messageInput;
+    if (!input || input.disabled || input.readOnly) return false;
+    const value = String(input.value ?? '');
+    if (!Number.isInteger(start) || !Number.isInteger(end)
+        || start < 0 || end > value.length || start > end) return false;
+    if (start > 0 && start < value.length
+        && isHighSurrogate(value.charCodeAt(start - 1)) && isLowSurrogate(value.charCodeAt(start))) return false;
+    if (end > 0 && end < value.length
+        && isHighSurrogate(value.charCodeAt(end - 1)) && isLowSurrogate(value.charCodeAt(end))) return false;
+    const next = value.slice(0, start) + replacement + value.slice(end);
+    if (next.length > maxComposerLength(input)) return false;
+    input.value = next;
+    setComposerCaret(input, typeof caret === 'number' ? caret : start + replacement.length);
+    hideShortcutSuggestion();
+    dispatchComposerInput();
+    return true;
+  }
+
+  function acceptShortcutSuggestion() {
+    if (!activeShortcut || composing || !composerAllowsShortcuts()) return false;
+    const match = activeShortcut;
+    return replaceComposerRange(match.start, match.end, match.emoji, match.start + match.emoji.length);
+  }
+
+  // Zalo-style auto conversion: a delimiter typed right after a matched
+  // shortcut (for example ":) ") swaps the shortcut for the emoji in place
+  // while keeping the delimiter and caret after it.
+  function autoConvertShortcutAtCaret() {
+    const input = els.messageInput;
+    if (!input || composing || !composerAllowsShortcuts()) return false;
+    const value = String(input.value ?? '');
+    if (!value || isStructuredWireToken(value)) return false;
+    const selection = composerSelection(input, value);
+    if (selection.start !== selection.end || selection.start <= 0) return false;
+    const match = matchShortcutAtCaret(value, selection.start, { trailingDelimiter: true });
+    if (!match || !match.delimiter) return false;
+    // Escape keeps this exact token literal until the text is edited.
+    if (shortcutSignature(match) === dismissedShortcut) return false;
+    const nextCaret = selection.start + match.emoji.length - (match.end - match.start);
+    return replaceComposerRange(match.start, match.end, match.emoji, nextCaret);
+  }
+
+  // Expand any shortcut still typed literally before the draft is submitted.
+  // The input event updates safety hints, autosize and the stored draft first.
+  function expandComposerShortcutsBeforeSubmit() {
+    const input = els.messageInput;
+    if (!input || composing || !composerAllowsShortcuts()) return false;
+    const value = String(input.value ?? '');
+    if (!value || isStructuredWireToken(value)) return false;
+    const expanded = expandShortcuts(value);
+    if (expanded === value) return false;
+    if (expanded.length > maxComposerLength(input)) return false;
+    input.value = expanded;
+    setComposerCaret(input, expanded.length);
+    hideShortcutSuggestion();
+    dispatchComposerInput();
+    return true;
+  }
+
+  function submitComposerFromEditor(event) {
+    if (!composing) expandComposerShortcutsBeforeSubmit();
+    hideShortcutSuggestion();
+    return handleSubmitComposer(event);
+  }
+
+  function handleComposerInput(event) {
+    const composingNow = composing || Boolean(event?.isComposing);
+    if (!composingNow && autoConvertShortcutAtCaret()) return;
     resizeComposer();
+    if (composingNow) hideShortcutSuggestion();
+    else refreshShortcutSuggestion();
     if (!isEnabled() || !getAccount() || !getActiveId()) return;
     const conv = getConversations().find((c) => c.id === getActiveId());
     if (!conv || isEncryptedConversation(conv)) return;
@@ -357,17 +599,61 @@ export function createEditor({
     }).observe(input);
   }
   els.messageInput?.addEventListener('input', handleComposerInput);
+  els.messageInput?.addEventListener('compositionstart', () => {
+    composing = true;
+    hideShortcutSuggestion();
+  });
+  els.messageInput?.addEventListener('compositionend', () => {
+    composing = false;
+    refreshShortcutSuggestion();
+  });
+  els.messageInput?.addEventListener('keyup', (e) => {
+    if (SHORTCUT_NAV_KEYS.has(e.key)) refreshShortcutSuggestion();
+  });
+  els.messageInput?.addEventListener('click', () => refreshShortcutSuggestion());
+  els.messageInput?.addEventListener('focus', () => refreshShortcutSuggestion());
+  els.messageInput?.addEventListener('blur', (e) => {
+    // Keyboard activation of the chip moves focus to it without dismissing it.
+    if (e?.relatedTarget && e.relatedTarget === shortcutBar?.chip) return;
+    hideShortcutSuggestion();
+  });
+  els.messageInput?.addEventListener('select', () => refreshShortcutSuggestion());
   els.messageInput?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing) {
       e.preventDefault?.();
-      void handleSubmitComposer(e);
+      void submitComposerFromEditor(e);
+      return;
+    }
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && !composing) {
+      if (activeShortcut && shortcutBar?.bar && !shortcutBar.bar.hidden) {
+        e.preventDefault?.();
+        acceptShortcutSuggestion();
+      }
+      return;
+    }
+    if (e.key === 'Escape' && activeShortcut) {
+      e.preventDefault?.();
+      dismissedShortcut = shortcutSignature(activeShortcut);
+      hideShortcutSuggestion();
     }
   });
   els.composerForm?.addEventListener('submit', (e) => {
     if (doc.activeElement === els.sendBtn || doc.activeElement === doc.body) {
       els.messageInput?.focus?.({ preventScroll: true });
     }
-    void handleSubmitComposer(e);
+    void submitComposerFromEditor(e);
+  });
+  const keepComposerFocus = (e) => { e.preventDefault?.(); };
+  shortcutBar?.chip?.addEventListener('pointerdown', keepComposerFocus);
+  shortcutBar?.chip?.addEventListener('mousedown', keepComposerFocus);
+  shortcutBar?.chip?.addEventListener('blur', (e) => {
+    if (e?.relatedTarget === els.messageInput) return;
+    hideShortcutSuggestion();
+  });
+  shortcutBar?.chip?.addEventListener('click', (e) => {
+    e.preventDefault?.();
+    if (!acceptShortcutSuggestion()) return;
+    els.messageInput?.focus?.({ preventScroll: true });
   });
 
   els.attachMenuBtn?.addEventListener('click', () => toggleAttachMenu());
@@ -396,8 +682,16 @@ export function createEditor({
     }
   });
 
+  function closeComposerPopovers() {
+    stickers.close();
+    composing = false;
+    hideShortcutSuggestion({ resetDismissed: true });
+  }
+
   function translate() {
     stickers.translate();
+    composing = false;
+    hideShortcutSuggestion({ resetDismissed: true });
     updateSafety();
     renderContextBar();
     renderAttachmentPreview();
@@ -410,14 +704,14 @@ export function createEditor({
   }
 
   function clear() {
-    stickers.close();
+    closeComposerPopovers();
     drafts.clear();
     setDraft(null);
     lastTypingSentAt = 0;
   }
 
   return {
-    closeStickers: stickers.close,
+    closeStickers: closeComposerPopovers,
     clearStoredDrafts, startReply, startEdit, clearContextBar, toggleAttachMenu, applyComposerAvailability,
     setComposerStatus, setThreadStatus, setComposeActionsDisabled, getDraft, setDraft, restoreDraft,
     context: () => contextMode, status: () => composerStatusKey, translate, clear,
