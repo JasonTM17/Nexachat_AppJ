@@ -5,6 +5,7 @@ const labels = {
     search: 'Tìm theo tên', matches: 'kết quả', noMatch: 'Không tìm thấy tên phù hợp.',
     suggestions: 'Gợi ý', incoming: 'Lời mời', outgoing: 'Đã gửi', friends: 'Bạn bè',
     request: 'Kết bạn', accept: 'Đồng ý', decline: 'Từ chối', cancel: 'Thu hồi', hide: 'Ẩn', chat: 'Nhắn tin',
+    viewProfile: 'Xem hồ sơ {name}',
     hints: {
       suggestions: 'Những người đã tham gia NexaChat. Khi kết bạn, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.',
       incoming: 'Khi đồng ý, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.',
@@ -21,6 +22,7 @@ const labels = {
     search: 'Search by name', matches: 'results', noMatch: 'No matching names.',
     suggestions: 'Suggestions', incoming: 'Requests', outgoing: 'Sent', friends: 'Friends',
     request: 'Add friend', accept: 'Accept', decline: 'Decline', cancel: 'Cancel request', hide: 'Hide', chat: 'Message',
+    viewProfile: 'View {name}\'s profile',
     hints: {
       suggestions: 'People on NexaChat. Once you become friends, you will be in each other’s contacts and may see each other’s phone numbers.',
       incoming: 'Accepting adds you to each other’s contacts and may reveal your phone numbers to each other.',
@@ -40,7 +42,7 @@ const actions = {
   outgoing: ['cancel'], friends: ['chat'],
 };
 
-export function initFriends({ $, el, avatar, client, getUser, onError, onChanged, openChat }) {
+export function initFriends({ $, el, avatar, client, getUser, onError, onChanged, openChat, openProfile }) {
   const get = id => $('chat-friends-' + id);
   const dialog = get('dialog');
   const list = get('list');
@@ -128,7 +130,19 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
       const row = el('div', 'friend-row');
       const name = person.displayName || 'NexaChat';
       row.dataset.userId = person.userId;
-      row.append(avatar(person, 'avatar-sm'), el('span', 'friend-name', name));
+      const openPersonProfile = trigger => {
+        if (typeof openProfile === 'function') openProfile(person.userId, name, trigger);
+      };
+      const avatarButton = el('button', 'friend-avatar-btn');
+      avatarButton.type = 'button';
+      avatarButton.append(avatar(person, 'avatar-sm'));
+      avatarButton.setAttribute('aria-label', copy.viewProfile.replace('{name}', () => name));
+      avatarButton.addEventListener('click', () => openPersonProfile(avatarButton));
+      const nameButton = el('button', 'friend-name friend-name-btn');
+      nameButton.type = 'button';
+      nameButton.textContent = name;
+      nameButton.addEventListener('click', () => openPersonProfile(nameButton));
+      row.append(avatarButton, nameButton);
       const buttons = el('div', 'friend-buttons');
       for (const [i, action] of actions[tab].entries()) {
         const btn = button(copy[action], 'button ' + (i ? 'button-secondary' : 'button-primary'), () => {

@@ -396,6 +396,60 @@
   font-weight: 600;
 }
 
+.friend-avatar-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.friend-name-btn {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.friend-avatar-btn:focus-visible,
+.friend-name-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.friend-avatar-btn:disabled,
+.friend-name-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+@media (hover: hover) {
+  .friend-avatar-btn:hover:not(:disabled) { background: var(--surface-highest); }
+  .friend-name-btn:hover:not(:disabled) { color: var(--primary); text-decoration: underline; }
+}
+
 .friend-buttons {
   align-items: stretch;
   margin-inline-start: auto;

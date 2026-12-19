@@ -465,6 +465,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     FormDataImpl: FakeFormData,
     onUnreadChange: (n) => unreadCounts.push(n),
     onActivityEvent: overrides.onActivityEvent,
+    openProfile: overrides.openProfile,
     storage: overrides.storage,
   });
 
@@ -6470,4 +6471,101 @@ test('web avatar sync tick: visible signed-in ticks refresh chat inbox and banne
   }
   assert.match(HTML, /<link rel="stylesheet" href="\/social\/styles\/activity-banner\.css">/);
   assert.match(HTML, /id="activity-banner"[^>]*role="status"[^>]*aria-live="polite"/);
+});
+
+test('friends avatar and name buttons open the public profile across every tab and leave row actions intact', async (t) => {
+  const overview = {
+    suggestions: [
+      { userId: 'u-sug', displayName: 'Alice Sug', avatarUrl: '/media/a.png' },
+      { userId: 'u-anon' },
+    ],
+    incoming: [{ userId: 'u-in', displayName: 'Bob Incoming' }],
+    outgoing: [{ userId: 'u-out', displayName: 'Carol Outgoing' }],
+    friends: [{ userId: 'u-friend', displayName: 'Dave Friend' }],
+  };
+  const profileCalls = [];
+  const friendActions = [];
+  const { chat, get, doc } = await openMessengerFixture({
+    getFriendOverview: async () => overview,
+    changeFriendship: async (id, action) => { friendActions.push([id, action]); },
+  }, {
+    envOverrides: { openProfile: (id, name, trigger) => profileCalls.push([id, name, trigger]) },
+  });
+  t.after(() => chat.clear());
+  const list = get('chat-friends-list');
+  const filters = get('chat-friends-filters');
+  const rowFor = id => list.querySelector(`[data-user-id="${id}"]`);
+
+  chat.openFriends('suggestions');
+  await flush();
+  const sugRow = rowFor('u-sug');
+  const avatar = sugRow.querySelector('.friend-avatar-btn');
+  const name = sugRow.querySelector('.friend-name');
+  assert.equal(avatar.tagName, 'BUTTON');
+  assert.equal(avatar.type, 'button');
+  assert.equal(avatar.getAttribute('aria-label'), "View Alice Sug's profile");
+  assert.ok(avatar.querySelector('.avatar-sm'));
+  assert.equal(name.tagName, 'BUTTON');
+  assert.equal(name.type, 'button');
+  assert.equal(name.textContent, 'Alice Sug');
+
+  const anonRow = rowFor('u-anon');
+  const anonAvatar = anonRow.querySelector('.friend-avatar-btn');
+  assert.equal(anonAvatar.getAttribute('aria-label'), "View NexaChat's profile");
+  anonAvatar.click();
+  assert.deepEqual(profileCalls.at(-1), ['u-anon', 'NexaChat', anonAvatar]);
+
+  chat.setLanguage('vi');
+  assert.equal(rowFor('u-sug').querySelector('.friend-avatar-btn').getAttribute('aria-label'), 'Xem hồ sơ Alice Sug');
+  chat.setLanguage('en');
+  const enRow = rowFor('u-sug');
+  const enAvatar = enRow.querySelector('.friend-avatar-btn');
+  assert.equal(enAvatar.getAttribute('aria-label'), "View Alice Sug's profile");
+
+  // Native buttons are focusable and activate on Enter/Space in browsers.
+  enAvatar.focus();
+  assert.equal(doc.activeElement, enAvatar);
+  enAvatar.click();
+  assert.deepEqual(profileCalls.at(-1), ['u-sug', 'Alice Sug', enAvatar]);
+  const enName = enRow.querySelector('.friend-name');
+  enName.click();
+  assert.deepEqual(profileCalls.at(-1), ['u-sug', 'Alice Sug', enName]);
+
+  // Row actions keep calling changeFriendship and never open a profile.
+  const callsBeforeAction = profileCalls.length;
+  enRow.querySelector('[data-action="request"]').click();
+  await flush();
+  assert.deepEqual(friendActions, [['u-sug', 'request']]);
+  assert.equal(profileCalls.length, callsBeforeAction);
+
+  filters.querySelector('[data-tab="incoming"]').click();
+  const inAvatar = rowFor('u-in').querySelector('.friend-avatar-btn');
+  inAvatar.focus();
+  assert.equal(doc.activeElement, inAvatar);
+  inAvatar.click();
+  assert.deepEqual(profileCalls.at(-1), ['u-in', 'Bob Incoming', inAvatar]);
+
+  filters.querySelector('[data-tab="outgoing"]').click();
+  const outName = rowFor('u-out').querySelector('.friend-name');
+  assert.equal(outName.textContent, 'Carol Outgoing');
+  outName.click();
+  assert.deepEqual(profileCalls.at(-1), ['u-out', 'Carol Outgoing', outName]);
+
+  filters.querySelector('[data-tab="friends"]').click();
+  const friendAvatar = rowFor('u-friend').querySelector('.friend-avatar-btn');
+  friendAvatar.click();
+  assert.deepEqual(profileCalls.at(-1), ['u-friend', 'Dave Friend', friendAvatar]);
+  assert.equal(friendActions.length, 1);
+
+  // Without an openProfile callback the buttons still render and clicking is a safe no-op.
+  const env2 = await openMessengerFixture({ getFriendOverview: async () => overview });
+  t.after(() => env2.chat.clear());
+  env2.chat.openFriends('suggestions');
+  await flush();
+  const row2 = env2.get('chat-friends-list').querySelector('[data-user-id="u-sug"]');
+  const avatar2 = row2.querySelector('.friend-avatar-btn');
+  assert.equal(avatar2.getAttribute('aria-label'), "View Alice Sug's profile");
+  avatar2.click();
+  row2.querySelector('.friend-name').click();
+  assert.equal(env2.chat.getActiveView(), 'chat');
 });

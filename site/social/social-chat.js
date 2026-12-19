@@ -51,6 +51,7 @@ export function initSocialChat({
   makeAvatar,
   makeId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `msg-${Date.now()}-${Math.random().toString(16).slice(2)}`),
   onReportConversation,
+  openProfile,
   onUnreadChange = () => {},
   onFriendsChanged = () => {},
   onViewChange = () => {},
@@ -258,6 +259,7 @@ export function initSocialChat({
       onFriendsChanged();
     },
     openChat: openDirectWithUser,
+    openProfile,
   });
 
   const groupPicker = initGroupPicker({

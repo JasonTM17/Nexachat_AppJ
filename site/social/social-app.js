@@ -2842,6 +2842,7 @@ export function initSocialApp(overrides = {}) {
     WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
     onUnreadChange: updateChatUnreadChrome,
     onReportConversation: (id, onSent, trigger) => reports.open('CONVERSATION', id, undefined, onSent, trigger),
+    openProfile: (id, name, trigger) => void authors.open(id, name, trigger),
     onFriendsChanged: () => {
       void activity.refresh();
       home?.membershipChanged();
