@@ -5293,6 +5293,82 @@ test('friends handle empty, retry, double-click, consent, chat and stale session
   assert.equal(list.textContent, '');
 });
 
+test('friends dialog shows every suggestion beyond twelve, filters by folded name and hides a late row', async (t) => {
+  const viewer = { userId: 'u-me', displayName: 'Người 00' };
+  const eligible = Array.from({ length: 30 }, (_, index) => {
+    const n = String(index + 1).padStart(2, '0');
+    return { userId: 'u-sug-' + n, displayName: 'Người ' + n };
+  });
+  let suggestions = [viewer, ...eligible];
+  let overviewLoads = 0;
+  const sent = [];
+  const { chat, get } = await openMessengerFixture({
+    getFriendOverview: async () => {
+      overviewLoads++;
+      return { suggestions, outgoing: [], incoming: [], friends: [] };
+    },
+    changeFriendship: async (id, action) => {
+      sent.push([id, action]);
+      if (action === 'hide') suggestions = suggestions.filter(person => person.userId !== id);
+    },
+  });
+  t.after(() => chat.clear());
+  const list = get('chat-friends-list');
+  const search = get('chat-friends-search');
+  const results = get('chat-friends-results');
+  const rows = () => list.querySelectorAll('.friend-row');
+  const visible = () => rows().filter(row => !row.hidden).map(row => row.dataset.userId);
+  const typeSearch = (value) => {
+    search.value = value;
+    search.dispatchEvent({ type: 'input' });
+  };
+  const expectedIds = eligible.map(person => person.userId);
+
+  chat.openFriends('suggestions');
+  await flush();
+  assert.equal(overviewLoads, 1);
+  assert.equal(rows().length, 30);
+  assert.deepEqual(rows().map(row => row.dataset.userId), expectedIds);
+  assert.deepEqual(rows().map(row => row.querySelector('.friend-name').textContent), eligible.map(person => person.displayName));
+  assert.equal(list.querySelector('[data-user-id="u-me"]'), null);
+  assert.equal(search.hidden, false);
+  assert.equal(results.hidden, true);
+
+  typeSearch('Người 00');
+  assert.deepEqual(visible(), []);
+  assert.equal(results.hidden, false);
+  assert.equal(results.textContent, 'No matching names.');
+
+  typeSearch('Người 30');
+  assert.deepEqual(visible(), ['u-sug-30']);
+  assert.equal(results.hidden, false);
+  assert.equal(results.textContent, '1 results');
+
+  typeSearch('nguoi 17');
+  assert.deepEqual(visible(), ['u-sug-17']);
+  assert.equal(results.textContent, '1 results');
+
+  typeSearch('');
+  assert.equal(visible().length, 30);
+  assert.equal(rows().length, 30);
+  assert.equal(results.hidden, true);
+
+  const lateRow = rows().find(row => row.dataset.userId === 'u-sug-25');
+  assert.ok(lateRow, 'row beyond the first twelve is rendered');
+  const hide = lateRow.querySelector('[data-action="hide"]');
+  assert.equal(hide.textContent, 'Hide');
+  hide.click();
+  await flush();
+  assert.deepEqual(sent, [['u-sug-25', 'hide']]);
+  assert.equal(overviewLoads, 2);
+  assert.equal(rows().length, 29);
+  assert.equal(rows().some(row => row.dataset.userId === 'u-sug-25'), false);
+  assert.deepEqual(rows().map(row => row.dataset.userId), expectedIds.filter(id => id !== 'u-sug-25'));
+  assert.match(get('chat-friends-status').textContent, /Suggestion hidden/);
+  assert.equal(search.hidden, false);
+  assert.equal(visible().length, 29);
+});
+
 test('closing the group picker invalidates late search and creation results', async (t) => {
   const search = deferred();
   const creation = deferred();
