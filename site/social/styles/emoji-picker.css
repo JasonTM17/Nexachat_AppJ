@@ -1,0 +1,124 @@
+/* Emoji tab, category strip and emoji grid inside the chat sticker dialog. */
+
+.chat-sticker-header { flex-wrap: wrap; }
+.chat-sticker-title { min-width: 0; overflow-wrap: anywhere; }
+.chat-sticker-packs { align-items: center; }
+.chat-emoji-panel[hidden], .chat-sticker-choices[hidden] { display: none; }
+.chat-sticker-pack, .chat-sticker-choice, .chat-emoji-tab, .chat-emoji-category, .chat-emoji-choice {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chat-emoji-tab {
+  flex: 0 0 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  aspect-ratio: 1;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.chat-emoji-tab-icon {
+  display: block;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif;
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.chat-emoji-tab[aria-pressed="true"], .chat-emoji-tab:hover {
+  border-color: var(--primary);
+  background: var(--primary-tonal);
+}
+
+.chat-emoji-tab:focus-visible, .chat-sticker-pack:focus-visible, .chat-sticker-choice:focus-visible,
+.chat-emoji-category:focus-visible, .chat-emoji-choice:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.chat-emoji-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.chat-emoji-categories {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-high);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.chat-emoji-category {
+  flex: 0 0 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif;
+  font-size: 1.25rem;
+  line-height: 1;
+  opacity: .72;
+  transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+.chat-emoji-category:hover { background: var(--surface-highest); opacity: 1; }
+.chat-emoji-category[aria-pressed="true"] {
+  background: var(--primary-tonal);
+  border-color: var(--primary);
+  opacity: 1;
+}
+
+.chat-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(44px, 2.25rem), 1fr));
+  align-content: start;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(46dvh, 21rem);
+  padding: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.chat-emoji-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif;
+  font-size: 1.5rem;
+  line-height: 1;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+.chat-emoji-choice:hover { background: var(--surface-high); border-color: var(--hairline); }
+.chat-emoji-choice:active { background: var(--primary-tonal); transform: scale(.92); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-emoji-tab, .chat-emoji-category, .chat-emoji-choice { transition: none; }
+  .chat-emoji-choice:active { transform: none; }
+}

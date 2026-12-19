@@ -22,7 +22,7 @@ export function createEditor({
   let composerStatusKey = null;
   const drafts = new Map();
   const stickers = createStickerPicker({
-    doc, button: els.stickerBtn, tr,
+    doc, button: els.stickerBtn, tr, input: els.messageInput,
     send: (wire) => {
       els.messageInput?.focus?.({ preventScroll: true });
       void handleSubmitComposer(null, wire);
@@ -125,6 +125,7 @@ export function createEditor({
       els.messageInput.readOnly = sending;
     }
     if (els.stickerBtn) els.stickerBtn.disabled = locked || contextMode?.kind === 'edit';
+    if (els.stickerBtn?.disabled) stickers.close();
     if (els.fileInput) els.fileInput.disabled = locked;
     if (els.sendBtn) {
       els.sendBtn.disabled = locked || Boolean(pendingFileRejection && contextMode?.kind !== 'edit');

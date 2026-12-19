@@ -39,6 +39,7 @@
   <link rel="stylesheet" href="/social/styles/navigation.css">
   <link rel="stylesheet" href="/social/styles/thread.css">
   <link rel="stylesheet" href="/social/styles/compact.css">
+  <link rel="stylesheet" href="/social/styles/emoji-picker.css">
   <link rel="stylesheet" href="/social/styles/media.css">
   <link rel="stylesheet" href="/social/styles/conversation.css">
   <link rel="stylesheet" href="/social/styles/groups.css">
@@ -64,6 +65,7 @@
   <link rel="modulepreload" href="/social/chat/data/preferences.js">
   <link rel="modulepreload" href="/social/chat/ui/conversation-settings.js">
   <link rel="modulepreload" href="/social/chat/compose/images.js">
+  <link rel="modulepreload" href="/social/chat/domain/emojis.js">
   <link rel="modulepreload" href="/social/chat/compose/stickers.js">
   <link rel="modulepreload" href="/social/reaction-tray.js">
   <link rel="modulepreload" href="/social/social-account.js">
@@ -948,7 +950,7 @@
             <form class="chat-composer-form" id="chat-composer-form">
               <label class="sr-only" for="chat-message-input" data-i18n="chatComposerLabel">Nhập tin nhắn</label>
               <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…" aria-label="Nhập tin nhắn"></textarea>
-              <button type="button" class="button button-secondary chat-stickers-btn" id="chat-stickers-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Nhãn dán" title="Nhãn dán">
+              <button type="button" class="button button-secondary chat-stickers-btn" id="chat-stickers-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Biểu cảm &amp; nhãn dán" title="Biểu cảm &amp; nhãn dán">
                 <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 5 8 0M9 9v2m6-2v2"/></svg>
               </button>
               <div class="chat-attach-wrap">

@@ -5613,3 +5613,350 @@ test('media lazy-loads via IntersectionObserver and skips redundant pin reloads 
   chat.clear();
   assert.ok(disconnected >= 1);
 });
+
+test('emoji catalog stays unique, valid unicode, localized and bounded for the picker', async () => {
+  const { emojiCategories, emojis, emojiName } = await import('../../site/social/chat/domain/emojis.js');
+  assert.ok(Array.isArray(emojiCategories));
+  assert.equal(emojiCategories.length, 8);
+  assert.equal(emojis.length, emojiCategories.reduce((sum, group) => sum + group.emojis.length, 0));
+  assert.ok(emojis.length >= 120 && emojis.length <= 160, `expected 120-160 emojis, got ${emojis.length}`);
+  assert.deepEqual(emojiCategories.map((group) => group.id), [
+    'smileys', 'gestures', 'hearts', 'animals', 'food', 'activities', 'travel', 'objects',
+  ]);
+  const hasLoneSurrogate = (text) => {
+    for (let i = 0; i < text.length; i += 1) {
+      const code = text.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) { i += 1; continue; }
+        return true;
+      }
+      if (code >= 0xdc00 && code <= 0xdfff) return true;
+    }
+    return false;
+  };
+  const seen = new Set();
+  for (const group of emojiCategories) {
+    assert.ok(group.vi && group.en && group.icon, `category ${group.id} has localized names and an icon`);
+    assert.ok(group.emojis.length >= 12, `category ${group.id} has a usable grid`);
+    for (const item of group.emojis) {
+      assert.equal(seen.has(item.emoji), false, `duplicate emoji ${item.emoji}`);
+      seen.add(item.emoji);
+      assert.match(item.emoji, /\p{Extended_Pictographic}/u);
+      assert.equal(/\s/.test(item.emoji), false);
+      assert.equal(item.emoji.includes('\uFFFD'), false);
+      assert.equal(hasLoneSurrogate(item.emoji), false, `valid unicode sequence for ${item.emoji}`);
+      assert.ok(item.vi.trim().length > 0 && item.en.trim().length > 0, `names for ${item.emoji}`);
+    }
+  }
+  assert.equal(seen.size, emojis.length);
+  assert.equal(emojiName(emojis[0], 'en'), emojis[0].en);
+  assert.equal(emojiName(emojis[0], 'vi'), emojis[0].vi);
+  assert.equal(emojiName({ emoji: '😀', vi: 'Mặt cười' }, 'en'), 'Mặt cười', 'missing English name falls back to Vietnamese');
+  assert.equal(emojiName({ emoji: '😀', en: 'Grinning' }, 'vi'), 'Grinning', 'missing Vietnamese name falls back to English');
+  assert.equal(emojiName({ emoji: '😀' }, 'en'), '😀', 'missing names fall back to the glyph');
+  assert.equal(emojiName('😀', 'vi'), '😀');
+  assert.equal(emojiName(null, 'vi'), '');
+});
+
+test('emoji picker inserts curated emojis at the caret, replaces selections, and stays open for multiple inserts', async (t) => {
+  const { emojiCategories } = await import('../../site/social/chat/domain/emojis.js');
+  const { doc, get, chat } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  let inputEvents = 0;
+  input.addEventListener('input', () => { inputEvents += 1; });
+  get('chat-stickers-btn').click();
+  const dialog = doc.querySelector('.chat-sticker-dialog');
+  const strip = dialog.querySelector('.chat-sticker-packs');
+  const emojiTab = dialog.querySelector('.chat-emoji-tab');
+  assert.equal(strip.children[0], emojiTab, 'Emoji tab is the first entry in the pack strip');
+  assert.equal(emojiTab.getAttribute('aria-pressed'), 'true');
+  assert.equal(emojiTab.getAttribute('aria-label'), 'Emoji');
+  assert.equal(emojiTab.title, 'Emoji');
+  const packs = dialog.querySelectorAll('.chat-sticker-pack');
+  assert.equal(packs.length, 6);
+  assert.ok(packs.every((pack) => pack.getAttribute('aria-pressed') === 'false'));
+  assert.equal(dialog.querySelector('.chat-emoji-panel').hidden, false);
+  assert.equal(dialog.querySelector('.chat-sticker-choices').hidden, true);
+  const categories = dialog.querySelectorAll('.chat-emoji-category');
+  assert.equal(categories.length, emojiCategories.length);
+  assert.equal(categories[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(categories[0].getAttribute('aria-label'), 'Smileys');
+  let choices = dialog.querySelectorAll('.chat-emoji-choice');
+  assert.equal(choices.length, emojiCategories[0].emojis.length);
+  assert.equal(choices[0].tagName, 'BUTTON');
+  assert.equal(choices[0].textContent, emojiCategories[0].emojis[0].emoji);
+  assert.equal(choices[0].getAttribute('aria-label'), emojiCategories[0].emojis[0].en);
+  assert.equal(choices[0].dataset.emoji, emojiCategories[0].emojis[0].emoji);
+
+  input.value = 'ab';
+  input.selectionStart = 1;
+  input.selectionEnd = 1;
+  choices[0].click();
+  assert.equal(input.value, 'a😀b');
+  assert.equal(input.selectionStart, 3);
+  assert.equal(input.selectionEnd, 3);
+  assert.equal(inputEvents, 1);
+  assert.equal(dialog.open, true, 'picker stays open after inserting an emoji');
+
+  choices[1].click();
+  assert.equal(input.value, 'a😀😃b');
+  assert.equal(input.selectionStart, 5);
+  assert.equal(inputEvents, 2);
+  assert.equal(dialog.open, true);
+
+  input.selectionStart = 0;
+  input.selectionEnd = 3;
+  choices[2].click();
+  assert.equal(input.value, '😄😃b');
+  assert.equal(input.selectionStart, 2);
+  assert.equal(input.selectionEnd, 2);
+  assert.equal(inputEvents, 3);
+
+  delete input.selectionStart;
+  delete input.selectionEnd;
+  choices[3].click();
+  assert.equal(input.value, '😄😃b😁');
+  assert.equal(input.selectionStart, 7);
+  assert.equal(inputEvents, 4);
+  assert.equal(dialog.open, true);
+
+  categories[7].click();
+  assert.equal(categories[7].getAttribute('aria-pressed'), 'true');
+  assert.equal(categories[0].getAttribute('aria-pressed'), 'false');
+  choices = dialog.querySelectorAll('.chat-emoji-choice');
+  assert.equal(choices.length, emojiCategories[7].emojis.length);
+  assert.equal(choices[0].textContent, emojiCategories[7].emojis[0].emoji);
+  assert.equal(choices[0].getAttribute('aria-label'), emojiCategories[7].emojis[0].en);
+  assert.equal(input.value, '😄😃b😁');
+  assert.equal(inputEvents, 4);
+});
+
+test('emoji picker keeps sticker packs and encoded sticker sending intact', async (t) => {
+  const { doc, get, chat, calls } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  input.value = 'Keep this draft';
+  get('chat-stickers-btn').click();
+  const dialog = doc.querySelector('.chat-sticker-dialog');
+  const packs = dialog.querySelectorAll('.chat-sticker-pack');
+  assert.equal(packs.length, 6);
+  assert.equal(dialog.querySelector('.chat-emoji-tab').getAttribute('aria-pressed'), 'true');
+  packs[5].click();
+  assert.equal(dialog.querySelector('.chat-emoji-tab').getAttribute('aria-pressed'), 'false');
+  assert.equal(packs[5].getAttribute('aria-pressed'), 'true');
+  assert.equal(dialog.querySelector('.chat-emoji-panel').hidden, true);
+  assert.equal(dialog.querySelector('.chat-sticker-choices').hidden, false);
+  const stickers = dialog.querySelectorAll('.chat-sticker-choice');
+  assert.equal(stickers.length, 16);
+  stickers[1].click();
+  await flush();
+  assert.equal(calls.sentMessages.length, 1);
+  assert.equal(calls.sentMessages[0].body.content, 'nexachat:sticker:v1 gc-capybara/love');
+  assert.equal(calls.sentMessages[0].body.type, 'TEXT');
+  assert.equal(dialog.open, false);
+  assert.equal(get('chat-stickers-btn').getAttribute('aria-expanded'), 'false');
+  assert.equal(input.value, 'Keep this draft');
+  assert.equal(doc.activeElement, input);
+});
+
+test('emoji picker localizes labels, returns focus on close and dismisses via Escape and backdrop', async (t) => {
+  const { doc, get, chat } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const button = get('chat-stickers-btn');
+  assert.equal(button.title, 'Emoji & stickers');
+  assert.equal(button.getAttribute('aria-label'), 'Emoji & stickers');
+  button.click();
+  const dialog = doc.querySelector('.chat-sticker-dialog');
+  assert.equal(dialog.open, true);
+  assert.equal(dialog.getAttribute('aria-label'), 'Emoji & stickers');
+  assert.equal(dialog.querySelector('.chat-sticker-title').textContent, 'Emoji & stickers');
+  const emojiTab = dialog.querySelector('.chat-emoji-tab');
+  assert.equal(emojiTab.getAttribute('aria-label'), 'Emoji');
+  const categories = dialog.querySelectorAll('.chat-emoji-category');
+  assert.equal(categories.length, 8);
+  assert.equal(categories[0].getAttribute('aria-label'), 'Smileys');
+  assert.equal(categories[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(categories[7].getAttribute('aria-label'), 'Objects');
+  assert.equal(dialog.querySelectorAll('.chat-emoji-choice')[0].getAttribute('aria-label'), 'Grinning face');
+  assert.equal(dialog.querySelectorAll('.chat-emoji-choice')[0].title, 'Grinning face');
+
+  dialog.querySelector('.chat-sticker-header .button').click();
+  assert.equal(dialog.open, false);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(doc.activeElement, button);
+
+  button.click();
+  assert.equal(dialog.open, true);
+  dialog.dispatchEvent({ type: 'cancel' });
+  assert.equal(dialog.open, false);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(doc.activeElement, button);
+
+  button.click();
+  dialog.getBoundingClientRect = () => ({ left: 100, top: 100, right: 400, bottom: 300 });
+  dialog.dispatchEvent({ type: 'click', target: dialog, clientX: 200, clientY: 200 });
+  assert.equal(dialog.open, true, 'click inside the dialog does not dismiss it');
+  dialog.dispatchEvent({ type: 'click', target: dialog, clientX: 12, clientY: 12 });
+  assert.equal(dialog.open, false);
+  assert.equal(doc.activeElement, button);
+
+  button.click();
+  dialog.dispatchEvent({ type: 'click', target: emojiTab, clientX: 12, clientY: 12 });
+  assert.equal(dialog.open, true, 'child clicks never count as backdrop clicks');
+
+  chat.setLanguage('vi');
+  assert.equal(dialog.open, false, 'language switch closes the open picker');
+  assert.equal(button.title, 'Biểu cảm & nhãn dán');
+  assert.equal(button.getAttribute('aria-label'), 'Biểu cảm & nhãn dán');
+  assert.equal(dialog.getAttribute('aria-label'), 'Biểu cảm & nhãn dán');
+  button.click();
+  assert.equal(dialog.querySelector('.chat-sticker-title').textContent, 'Biểu cảm & nhãn dán');
+  const viTab = dialog.querySelector('.chat-emoji-tab');
+  assert.equal(viTab.getAttribute('aria-label'), 'Biểu cảm');
+  assert.equal(viTab.title, 'Biểu cảm');
+  const viCategories = dialog.querySelectorAll('.chat-emoji-category');
+  assert.equal(viCategories[0].getAttribute('aria-label'), 'Cảm xúc');
+  assert.equal(viCategories[3].getAttribute('aria-label'), 'Động vật');
+  assert.equal(dialog.querySelectorAll('.chat-emoji-choice')[0].getAttribute('aria-label'), 'Mặt cười toe toét');
+
+  chat.setLanguage('en');
+  assert.equal(dialog.open, false);
+  assert.equal(button.title, 'Emoji & stickers');
+  assert.equal(button.getAttribute('aria-label'), 'Emoji & stickers');
+});
+
+test('emoji insertion respects maxlength 10000 without splitting surrogate pairs', async () => {
+  const { insertEmojiIntoInput } = await import('../../site/social/chat/compose/stickers.js');
+  const hasLoneSurrogate = (text) => {
+    for (let i = 0; i < text.length; i += 1) {
+      const code = text.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) { i += 1; continue; }
+        return true;
+      }
+      if (code >= 0xdc00 && code <= 0xdfff) return true;
+    }
+    return false;
+  };
+  const makeInput = (value, extra = {}) => {
+    const events = [];
+    return {
+      value, disabled: false, maxLength: 10000, events,
+      selectionStart: value.length, selectionEnd: value.length,
+      dispatchEvent(event) { events.push(event); return true; },
+      ...extra,
+    };
+  };
+  assert.equal(insertEmojiIntoInput(null, '😀', null), false);
+
+  const nearlyFull = makeInput('x'.repeat(9999));
+  assert.equal(insertEmojiIntoInput(nearlyFull, '😀', null), false, 'a 2-unit emoji cannot fit in one remaining unit');
+  assert.equal(nearlyFull.value, 'x'.repeat(9999));
+  assert.equal(nearlyFull.value.length, 9999);
+  assert.equal(nearlyFull.events.length, 0);
+  assert.equal(hasLoneSurrogate(nearlyFull.value), false);
+
+  const exact = makeInput('x'.repeat(9998));
+  assert.equal(insertEmojiIntoInput(exact, '😀', null), true);
+  assert.equal(exact.value, 'x'.repeat(9998) + '😀');
+  assert.equal(exact.value.length, 10000);
+  assert.equal(exact.selectionStart, 10000);
+  assert.equal(exact.selectionEnd, 10000);
+  assert.equal(exact.events.length, 1);
+  assert.equal(exact.events[0].type, 'input');
+  assert.equal(exact.events[0].bubbles, true);
+  assert.equal(hasLoneSurrogate(exact.value), false);
+
+  const replacing = makeInput('x'.repeat(9999), { selectionStart: 9998, selectionEnd: 9999 });
+  assert.equal(insertEmojiIntoInput(replacing, '😀', null), true);
+  assert.equal(replacing.value, 'x'.repeat(9998) + '😀');
+  assert.equal(replacing.value.length, 10000);
+
+  const disabled = makeInput('abc', { disabled: true });
+  assert.equal(insertEmojiIntoInput(disabled, '😀', null), false);
+  assert.equal(disabled.value, 'abc');
+
+  const insidePair = makeInput('a😀b', { selectionStart: 2, selectionEnd: 2 });
+  assert.equal(insertEmojiIntoInput(insidePair, '😃', null), true);
+  assert.equal(insidePair.value, 'a😃b');
+  assert.equal(hasLoneSurrogate(insidePair.value), false);
+
+  const noSelection = {
+    value: 'hi', disabled: false, maxLength: 10000, events: [],
+    dispatchEvent(event) { this.events.push(event); },
+  };
+  assert.equal(insertEmojiIntoInput(noSelection, '❤️', null), true);
+  assert.equal(noSelection.value, 'hi❤️');
+  assert.equal(noSelection.selectionStart, 4);
+  assert.equal(noSelection.selectionEnd, 4);
+  assert.equal(noSelection.events.length, 1);
+
+  const rangeInput = {
+    value: 'hi', disabled: false, maxLength: 10000, selectionStart: 1, selectionEnd: 1,
+    dispatchEvent() {},
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+  };
+  assert.equal(insertEmojiIntoInput(rangeInput, '❤️', null), true);
+  assert.equal(rangeInput.value, 'h❤️i');
+  assert.equal(rangeInput.selectionStart, 3);
+  assert.equal(rangeInput.selectionEnd, 3);
+});
+
+test('composer availability closes the emoji picker when edit mode activates', async (t) => {
+  const { doc, get, chat } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const button = get('chat-stickers-btn');
+  button.click();
+  const dialog = doc.querySelector('.chat-sticker-dialog');
+  assert.equal(dialog.open, true);
+  const editAction = get('chat-messages-list').querySelectorAll('.chat-msg-action')
+    .find((item) => item.textContent === 'Edit');
+  assert.ok(editAction);
+  editAction.click();
+  assert.equal(button.disabled, true, 'edit mode disables the picker button');
+  assert.equal(dialog.open, false, 'an open picker closes when edit mode activates');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  button.click();
+  assert.equal(dialog.open, false, 'the disabled button cannot reopen the picker');
+  assert.equal(get('chat-message-input').value, 'Original Alice message');
+});
+
+test('comment footer styles align timestamp with pill actions and separate destructive delete', () => {
+  const css = readFileSync(new URL('../../site/social/styles/feed.css', import.meta.url), 'utf8');
+  const rule = (selector) => css.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}'))?.[1] ?? '';
+  const footer = rule('.comment-footer');
+  assert.match(footer, /display:\s*flex;/);
+  assert.match(footer, /flex-wrap:\s*wrap;/);
+  assert.match(footer, /align-items:\s*center;/);
+  assert.match(footer, /padding-inline:\s*13px 4px;/);
+  const meta = rule('.comment-footer .post-meta-line');
+  assert.match(meta, /display:\s*inline-flex;/);
+  assert.match(meta, /align-items:\s*center;/);
+  assert.match(meta, /min-height:\s*32px;/);
+  const time = rule('.comment-footer .post-time');
+  assert.match(time, /display:\s*inline-flex;/);
+  assert.match(time, /align-items:\s*center;/);
+  assert.match(time, /min-height:\s*32px;/);
+  const pill = rule('.comment-actions .action-pill');
+  assert.match(pill, /min-height:\s*32px;/);
+  assert.match(pill, /min-width:\s*44px;/);
+  assert.match(pill, /border-radius:\s*999px;/);
+  assert.match(pill, /font-weight:\s*600;/);
+  assert.match(pill, /background:\s*var\(--surface-high\);/);
+  const danger = rule('.comment-actions .action-pill.danger');
+  assert.match(danger, /margin-inline-start:\s*4px;/);
+  assert.match(danger, /color:\s*var\(--danger\);/);
+  assert.doesNotMatch(danger, /background:\s*var\(--danger-container\);/);
+  assert.match(css, /\.comment-actions \.action-pill\.danger:hover:not\(:disabled\),\s*\.comment-actions \.action-pill\.danger:focus-visible\s*\{[^}]*background:\s*var\(--danger-container\);[^}]*color:\s*var\(--danger-text\);/);
+  assert.match(css, /\.comment-actions \.action-pill:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\);/);
+  const coarse = css.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  assert.match(coarse, /\.comment-footer \.post-meta-line,[\s\S]*?\.comment-footer \.post-time\s*\{\s*min-height:\s*44px;\s*\}/);
+  assert.match(coarse, /\.comment-actions \.action-pill\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/);
+});
