@@ -24,22 +24,28 @@ import javax.inject.Singleton;
 /** Posts opt-in pointer-only social activity notifications for the active account. */
 @Singleton
 public final class SocialActivityNotifications {
-    private static final String CHANNEL_ID = "social_activity";
+    private static final String CHANNEL_ID = SocialActivityAlertPolicy.CHANNEL_SOCIAL_ACTIVITY;
+    private static final String FRIEND_REQUEST_CHANNEL_ID =
+            SocialActivityAlertPolicy.CHANNEL_FRIEND_REQUESTS;
 
     private final Context context;
     private final NotificationAppVisibility appVisibility;
+    private final SocialActivityAlertLedger alertLedger;
 
     @VisibleForTesting
     SocialActivityNotifications(@NonNull Context context) {
-        this(context, new NotificationAppVisibility());
+        this(context, new NotificationAppVisibility(),
+                new SocialActivityAlertLedger(System::currentTimeMillis));
     }
 
     @Inject
     public SocialActivityNotifications(
             @ApplicationContext @NonNull Context context,
-            @NonNull NotificationAppVisibility appVisibility) {
+            @NonNull NotificationAppVisibility appVisibility,
+            @NonNull SocialActivityAlertLedger alertLedger) {
         this.context = context.getApplicationContext();
         this.appVisibility = appVisibility;
+        this.alertLedger = alertLedger;
     }
 
     public boolean show(
@@ -50,13 +56,20 @@ public final class SocialActivityNotifications {
             @Nullable String actorId,
             long sessionEpoch) {
         Context localized = localized();
-        ensureChannel(localized);
-        if (!NotificationManagerCompat.from(localized).areNotificationsEnabled()) {
+        ensureChannel(localized, kind);
+        boolean notificationsEnabled =
+                NotificationManagerCompat.from(localized).areNotificationsEnabled();
+        boolean permissionGranted = Build.VERSION.SDK_INT < 33
+                || ContextCompat.checkSelfPermission(localized, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+        if (!SocialActivityAlertPolicy.shouldPostSystemNotification(
+                kind, appVisibility.isVisible(), notificationsEnabled, permissionGranted)) {
             return false;
         }
-        if (Build.VERSION.SDK_INT >= 33
-                && ContextCompat.checkSelfPermission(localized, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
+        boolean friendAlert = SocialActivityAlertPolicy.isFriendRequestKind(kind);
+        if (friendAlert && !alertLedger.tryClaim(
+                notificationIdKey, sessionEpoch, SocialActivityAlertLedger.Surface.SYSTEM)) {
+            // The STOMP in-app alert (or a previous FCM copy) already announced this activity.
             return false;
         }
         String safeActor = (actorName == null || actorName.isBlank()) ? "NexaChat" : actorName.trim();
@@ -76,7 +89,8 @@ public final class SocialActivityNotifications {
                 .putExtra(NexaHostActivity.EXTRA_ACTIVITY_SESSION_EPOCH, sessionEpoch);
         PendingIntent pending = PendingIntent.getActivity(
                 localized, id, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(localized, CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(
+                        localized, SocialActivityAlertPolicy.channelIdFor(kind))
                 .setSmallIcon(R.drawable.ic_notifications)
                 .setContentTitle(localized.getString(R.string.activity_push_title))
                 .setContentText(body)
@@ -85,11 +99,17 @@ public final class SocialActivityNotifications {
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
                 .setContentIntent(pending);
-        if (appVisibility.isVisible()) return false;
+        if (friendAlert) {
+            builder.setPriority(NotificationCompat.PRIORITY_HIGH);
+        }
         try {
             NotificationManagerCompat.from(localized).notify(id, builder.build());
             return true;
         } catch (SecurityException ignored) {
+            if (friendAlert) {
+                alertLedger.release(notificationIdKey, sessionEpoch,
+                        SocialActivityAlertLedger.Surface.SYSTEM);
+            }
             return false;
         }
     }
@@ -128,6 +148,7 @@ public final class SocialActivityNotifications {
      * derived per account and would otherwise linger after the session ended.
      */
     public void dismissForSessionEnd() {
+        alertLedger.clear();
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         try {
@@ -135,7 +156,8 @@ public final class SocialActivityNotifications {
                     manager.getActiveNotifications();
             if (alerts == null) return;
             for (android.service.notification.StatusBarNotification alert : alerts) {
-                if (CHANNEL_ID.equals(alert.getNotification().getChannelId())) {
+                String channelId = alert.getNotification().getChannelId();
+                if (CHANNEL_ID.equals(channelId) || FRIEND_REQUEST_CHANNEL_ID.equals(channelId)) {
                     manager.cancel(alert.getTag(), alert.getId());
                 }
             }
@@ -144,13 +166,19 @@ public final class SocialActivityNotifications {
         }
     }
 
-    private void ensureChannel(@NonNull Context context) {
+    private void ensureChannel(@NonNull Context context, @Nullable String kind) {
+        String channelId = SocialActivityAlertPolicy.channelIdFor(kind);
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
+        if (manager == null || manager.getNotificationChannel(channelId) != null) return;
+        boolean friendAlert = SocialActivityAlertPolicy.isFriendRequestKind(kind);
         NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.activity_notification_channel),
-                NotificationManager.IMPORTANCE_DEFAULT);
+                channelId,
+                context.getString(friendAlert
+                        ? R.string.friend_request_notification_channel
+                        : R.string.activity_notification_channel),
+                friendAlert
+                        ? NotificationManager.IMPORTANCE_HIGH
+                        : NotificationManager.IMPORTANCE_DEFAULT);
         manager.createNotificationChannel(channel);
     }
 

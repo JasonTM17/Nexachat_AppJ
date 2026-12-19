@@ -35,7 +35,13 @@ import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
+import com.nexachat.core.network.stomp.ChatEvent;
+import com.nexachat.notification.SocialActivityAlertController;
+import com.nexachat.notification.SocialActivityAlertLedger;
+import com.nexachat.notification.SocialActivityAlertPolicy;
+import com.nexachat.notification.SocialActivityEvents;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.SessionEventsEntryPoint;
@@ -95,6 +101,8 @@ public class NexaHostActivity extends AppCompatActivity {
     @Inject RealtimeSession realtimeSession;
     @Inject com.nexachat.core.database.ConversationDao conversations;
     @Inject AppUpdateCoordinator appUpdateCoordinator;
+    @Inject SocialActivityEvents socialActivityEvents;
+    @Inject SocialActivityAlertLedger socialActivityAlertLedger;
 
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -124,6 +132,8 @@ public class NexaHostActivity extends AppCompatActivity {
     @Nullable private TextView connectivityBanner;
     @Nullable private BottomNavigationView bottomNav;
     @Inject DockProfile dockProfile;
+    @Nullable private SocialActivityAlertController socialActivityAlertController;
+    @Nullable private androidx.appcompat.app.AlertDialog socialActivityAlertDialog;
     private boolean syncingBottomNavSelection;
     @Nullable private ConnectivityManager connectivityManager;
     @Nullable private ConnectivityManager.NetworkCallback networkCallback;
@@ -290,9 +300,27 @@ public class NexaHostActivity extends AppCompatActivity {
                                 getApplicationContext(), SessionEventsEntryPoint.class)
                         .sessionEvents();
         disposables.add(
-                sessionEvents.getEvents()
+                io.reactivex.rxjava3.core.Flowable.merge(
+                                sessionEvents.getEvents(), sessionEvents.getLifecycleEvents())
                         .observeOn(AndroidSchedulers.mainThread())
                         .subscribe(this::onSessionEvent, ignored -> { }));
+        socialActivityAlertController = new SocialActivityAlertController(
+                socialActivityEvents.events(),
+                tokenRefresher::sessionEpoch,
+                tokenRefresher::isSessionCurrent,
+                socialActivityAlertLedger,
+                new SocialActivityAlertController.Presenter() {
+                    @Override
+                    public void showAlert(
+                            @NonNull ChatEvent.ActivityCreated activity, long sessionEpoch) {
+                        showSocialActivityAlert(activity, sessionEpoch);
+                    }
+
+                    @Override
+                    public void dismissAlert() {
+                        dismissSocialActivityAlert();
+                    }
+                });
         handleLaunchExtras(getIntent());
     }
 
@@ -482,10 +510,16 @@ public class NexaHostActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         registerConnectivityCallback();
+        if (socialActivityAlertController != null) {
+            socialActivityAlertController.start();
+        }
     }
 
     @Override
     protected void onStop() {
+        if (socialActivityAlertController != null) {
+            socialActivityAlertController.stop();
+        }
         unregisterConnectivityCallback();
         mainHandler.removeCallbacks(showReconnectRunnable);
         super.onStop();
@@ -547,12 +581,93 @@ public class NexaHostActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (socialActivityAlertController != null) {
+            socialActivityAlertController.stop();
+            socialActivityAlertController = null;
+        }
+        dismissSocialActivityAlert();
         mainHandler.removeCallbacks(showReconnectRunnable);
         if (appUpdateDialogHost != null) {
             appUpdateDialogHost.destroy();
         }
         disposables.clear();
         super.onDestroy();
+    }
+
+    /** Foreground in-app friend-request alert shown over whichever screen is active. */
+    private void showSocialActivityAlert(
+            @NonNull ChatEvent.ActivityCreated activity, long sessionEpoch) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        dismissSocialActivityAlert();
+        boolean friendRequest =
+                SocialActivityAlertPolicy.KIND_FRIEND_REQUEST.equals(activity.kind());
+        String actor = activity.actorName() == null || activity.actorName().isBlank()
+                ? getString(R.string.app_name)
+                : activity.actorName().trim();
+        String title = getString(friendRequest
+                ? R.string.social_activity_alert_friend_request_title
+                : R.string.social_activity_alert_friend_accepted_title);
+        String body = getString(friendRequest
+                ? R.string.activity_friend_request
+                : R.string.activity_friend_accepted, actor);
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(title)
+                .setMessage(body)
+                .setPositiveButton(
+                        friendRequest
+                                ? R.string.social_activity_alert_view_request
+                                : R.string.social_activity_alert_view_friends,
+                        (ignored, which) ->
+                                openActivityCenterFromInAppAlert(activity, sessionEpoch))
+                .setNegativeButton(R.string.action_close, null)
+                .create();
+        dialog.setOnDismissListener(ignored -> {
+            if (socialActivityAlertDialog == dialog) {
+                socialActivityAlertDialog = null;
+            }
+        });
+        socialActivityAlertDialog = dialog;
+        dialog.show();
+    }
+
+    private void dismissSocialActivityAlert() {
+        androidx.appcompat.app.AlertDialog dialog = socialActivityAlertDialog;
+        socialActivityAlertDialog = null;
+        if (dialog != null && dialog.isShowing()) {
+            dialog.dismiss();
+        }
+    }
+
+    private void openActivityCenterFromInAppAlert(
+            @NonNull ChatEvent.ActivityCreated activity, long sessionEpoch) {
+        if (!tokenRefresher.isSessionCurrent(sessionEpoch)) {
+            return;
+        }
+        pendingNotification = null;
+        pendingOpenClipPostId = null;
+        pendingOpenConversationId = null;
+        pendingSocialActivity = new com.nexachat.feature.activity.ActivityNotificationTarget(
+                trimmedExtra(activity.id()),
+                trimmedExtra(activity.kind()),
+                trimmedExtra(activity.targetId()),
+                trimmedExtra(activity.actorId()),
+                trimmedExtra(activity.actorName()),
+                sessionEpoch);
+        dispatchPendingLaunchExtrasIfReady();
+    }
+
+    @Nullable
+    private static String trimmedExtra(@Nullable String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() > 160 ? trimmed.substring(0, 160) : trimmed;
     }
 
     private void registerConnectivityCallback() {
@@ -808,12 +923,20 @@ public class NexaHostActivity extends AppCompatActivity {
     }
 
     private void onSessionEvent(@NonNull SessionEvents.Event event) {
+        if (event instanceof SessionEvents.Event.SessionClosing
+                || event instanceof SessionEvents.Event.SessionAvailable) {
+            pendingSocialActivity = null;
+            dismissSocialActivityAlert();
+            return;
+        }
         boolean sessionExpired = event instanceof SessionEvents.Event.ReauthenticationRequired;
         if (!(event instanceof SessionEvents.Event.LoggedOut) && !sessionExpired) {
             return;
         }
         pendingOpenConversationId = null;
         pendingNotification = null;
+        pendingSocialActivity = null;
+        dismissSocialActivityAlert();
         if (getSupportFragmentManager().isStateSaved()) {
             deferLoginNavigation(sessionExpired);
             return;

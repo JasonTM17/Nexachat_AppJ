@@ -67,6 +67,61 @@ public final class InboxViewModelTest {
     }
 
     @Test
+    public void refreshIfStaleThrottlesResumeRefreshesAgainstInjectedClock() {
+        java.util.concurrent.atomic.AtomicLong clock =
+                new java.util.concurrent.atomic.AtomicLong(2_000_000L);
+        ConversationRepository throttledRepository = mock(ConversationRepository.class);
+        when(throttledRepository.inboxFlow()).thenReturn(BehaviorProcessor.createDefault(List.of()));
+        when(throttledRepository.selfRemovals()).thenReturn(Flowable.never());
+        when(throttledRepository.refreshInboxPage(false)).thenReturn(Single.just(
+                new Result.Success<Boolean>(Boolean.TRUE)));
+        InboxViewModel throttled = new InboxViewModel(
+                throttledRepository, new SavedStateHandle(), clock::get);
+        // The constructor's startup refresh counts as the last refresh.
+        verify(throttledRepository, times(1)).refreshInboxPage(false);
+
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(1)).refreshInboxPage(false);
+
+        clock.addAndGet(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS - 1L);
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(1)).refreshInboxPage(false);
+
+        clock.addAndGet(1L);
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(2)).refreshInboxPage(false);
+
+        // Immediate repeat (e.g. fragment resume right after) is throttled again.
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(2)).refreshInboxPage(false);
+
+        clock.addAndGet(InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(3)).refreshInboxPage(false);
+    }
+
+    @Test
+    public void refreshIfStaleUsesSelectedArchivedVariantAfterInterval() {
+        java.util.concurrent.atomic.AtomicLong clock =
+                new java.util.concurrent.atomic.AtomicLong(3_000_000L);
+        ConversationRepository throttledRepository = mock(ConversationRepository.class);
+        when(throttledRepository.inboxFlow()).thenReturn(BehaviorProcessor.createDefault(List.of()));
+        when(throttledRepository.selfRemovals()).thenReturn(Flowable.never());
+        when(throttledRepository.refreshInboxPage(false)).thenReturn(Single.just(
+                new Result.Success<Boolean>(Boolean.TRUE)));
+        when(throttledRepository.refreshInboxPage(true)).thenReturn(Single.just(
+                new Result.Success<Boolean>(Boolean.TRUE)));
+        InboxViewModel throttled = new InboxViewModel(
+                throttledRepository, new SavedStateHandle(), clock::get);
+        throttled.selectFilter(InboxFilter.ARCHIVED);
+        verify(throttledRepository, times(1)).refreshInboxPage(true);
+
+        clock.addAndGet(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(2)).refreshInboxPage(true);
+    }
+
+    @Test
     public void firstViewAttachmentReusesCompletedStartupRefresh() {
         viewModel.refreshOnViewAttachment();
 

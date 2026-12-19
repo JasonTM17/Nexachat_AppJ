@@ -1124,4 +1124,9 @@
     <string name="feed_comment_reaction_error">Không lưu được cảm xúc. Hãy thử lại.</string>
     <string name="a11y_state_on">Bật</string>
     <string name="a11y_state_off">Tắt</string>
+    <string name="friend_request_notification_channel">Lời mời kết bạn</string>
+    <string name="social_activity_alert_friend_request_title">Lời mời kết bạn</string>
+    <string name="social_activity_alert_friend_accepted_title">Bạn mới</string>
+    <string name="social_activity_alert_view_request">Xem lời mời</string>
+    <string name="social_activity_alert_view_friends">Xem bạn bè</string>
 </resources>

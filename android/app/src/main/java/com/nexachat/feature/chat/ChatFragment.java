@@ -7,6 +7,8 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -120,6 +122,19 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private boolean streakRequested;
     @Nullable private String lastActivitySignature;
     @Nullable private Runnable streakRefresh;
+    private final Handler avatarRefreshHandler = new Handler(Looper.getMainLooper());
+    private final Runnable periodicInboxRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (inboxViewModel == null || binding == null || !isResumed()) {
+                return;
+            }
+            inboxViewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            if (binding != null && isResumed()) {
+                avatarRefreshHandler.postDelayed(this, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+            }
+        }
+    };
     private AppSettingsViewModel settingsViewModel;
     private ScheduledMessagesViewModel scheduledViewModel;
     private long lastScheduledSequence;
@@ -1835,6 +1850,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         viewModel.refreshKeysetNotice();
         viewModel.refreshPeerBlocked();
+        // Return to the chat: re-sync the conversation row (peer avatar/name) through Room.
+        if (inboxViewModel != null) {
+            inboxViewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
+            avatarRefreshHandler.postDelayed(
+                    periodicInboxRefresh, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+        }
     }
 
     private int windowWidthDp() {
@@ -1847,6 +1869,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     @Override public void onPause() {
+        avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (viewModel != null) viewModel.flushComposerDraft();
         if (streakViewModel != null) streakViewModel.onScreenHidden();
@@ -1855,6 +1878,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     @Override public void onDestroyView() {
+        avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
         if (viewModel != null && !requireActivity().isChangingConfigurations()) {
             // Leaving the screen drops the glossary draft; a configuration change
             // keeps it so onViewCreated can restore the open editor.

@@ -10,6 +10,7 @@ import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.PinUpdateDto;
 import com.nexachat.core.network.dto.ReactionUpdateDto;
 import com.nexachat.core.network.dto.ScheduledMessageUpdateDto;
+import com.nexachat.core.network.stomp.dto.ActivityCreatedDto;
 import com.nexachat.core.network.dto.ConversationUpdateDto;
 import com.nexachat.core.network.dto.SendMessageRequest;
 import com.nexachat.core.network.stomp.dto.LiveLocationFrameDto;
@@ -62,6 +63,7 @@ public final class RealtimeSession {
     public static final String USER_INBOX_DESTINATION = "/user/queue/inbox";
     public static final String USER_ERRORS_DESTINATION = "/user/queue/errors";
     public static final String USER_PRESENCE_DESTINATION = "/user/queue/presence";
+    public static final String USER_ACTIVITY_DESTINATION = "/user/queue/activity";
 
     public static final String EVENT_MESSAGE_CREATED = "MESSAGE_CREATED";
     public static final String EVENT_MESSAGE_UPDATED = "MESSAGE_UPDATED";
@@ -76,6 +78,7 @@ public final class RealtimeSession {
     public static final String EVENT_PIN_UPDATED = "PIN_UPDATED";
     public static final String EVENT_SCHEDULED_MESSAGE_UPDATED = "SCHEDULED_MESSAGE_UPDATED";
     public static final String EVENT_LOCATION_LIVE_UPDATED = "LOCATION_LIVE_UPDATED";
+    public static final String EVENT_ACTIVITY_CREATED = "ACTIVITY_CREATED";
 
     /** First parked re-arm delay; doubles per round up to {@link #PARKED_RETRY_MAX_MS}. */
     public static final long PARKED_RETRY_BASE_MS = 5_000L;
@@ -109,6 +112,7 @@ public final class RealtimeSession {
     private final JsonAdapter<PresenceEventDto> presenceAdapter;
     private final JsonAdapter<ConversationUpdateDto> conversationUpdateAdapter;
     private final JsonAdapter<ScheduledMessageUpdateDto> scheduledMessageUpdateAdapter;
+    private final JsonAdapter<ActivityCreatedDto> activityCreatedAdapter;
     private final JsonAdapter<LiveLocationFrameDto> liveLocationAdapter;
 
     private final FlowableProcessor<EpochPublication<StompClient.State>> state =
@@ -215,6 +219,7 @@ public final class RealtimeSession {
         presenceAdapter = moshi.adapter(PresenceEventDto.class);
         conversationUpdateAdapter = moshi.adapter(ConversationUpdateDto.class);
         scheduledMessageUpdateAdapter = moshi.adapter(ScheduledMessageUpdateDto.class);
+        activityCreatedAdapter = moshi.adapter(ActivityCreatedDto.class);
         liveLocationAdapter = moshi.adapter(LiveLocationFrameDto.class);
 
         // DataStore and the session dispatcher can run concurrently. Serialize both transitions
@@ -713,6 +718,7 @@ public final class RealtimeSession {
         stompClient.subscribe(USER_INBOX_DESTINATION);
         stompClient.subscribe(USER_ERRORS_DESTINATION);
         stompClient.subscribe(USER_PRESENCE_DESTINATION);
+        stompClient.subscribe(USER_ACTIVITY_DESTINATION);
         for (String destination : wantedSubscriptions) {
             stompClient.subscribe(destination);
         }
@@ -918,6 +924,22 @@ public final class RealtimeSession {
                 }
                 return new ChatEvent.LocationLiveUpdated(
                         frame, conversationId, envelope.getServerTs());
+            }
+            case EVENT_ACTIVITY_CREATED: {
+                ActivityCreatedDto activity = parse(activityCreatedAdapter, payload);
+                if (activity == null || activity.getKind() == null
+                        || activity.getKind().isBlank()) {
+                    return new ChatEvent.Unknown(eventType, conversationId);
+                }
+                return new ChatEvent.ActivityCreated(
+                        activity.getId(),
+                        activity.getKind(),
+                        activity.getActorId(),
+                        activity.getActorName(),
+                        activity.getActorAvatarUrl(),
+                        activity.getTargetId(),
+                        activity.getCreatedAt(),
+                        envelope.getServerTs());
             }
             default:
                 return new ChatEvent.Unknown(eventType, conversationId);

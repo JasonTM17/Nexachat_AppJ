@@ -21,6 +21,7 @@ public sealed interface ChatEvent
                 ChatEvent.PinUpdated,
                 ChatEvent.LocationLiveUpdated,
                 ChatEvent.ScheduledMessageUpdated,
+                ChatEvent.ActivityCreated,
                 ChatEvent.SendRejected,
                 ChatEvent.Unknown {
 
@@ -408,6 +409,68 @@ public sealed interface ChatEvent
         @Nullable
         public LiveLocationFrameDto getFrame() {
             return frame;
+        }
+
+        @Nullable
+        public String getServerTs() {
+            return serverTs;
+        }
+    }
+
+    /**
+     * {@code ACTIVITY_CREATED} on {@code /user/queue/activity}: a social
+     * activity row (for example a friend request) was created for this account.
+     * {@code id} matches the FCM notification id used for cross-channel dedupe.
+     */
+    record ActivityCreated(
+            @Nullable String id,
+            @Nullable String kind,
+            @Nullable String actorId,
+            @Nullable String actorName,
+            @Nullable String actorAvatarUrl,
+            @Nullable String targetId,
+            @Nullable String createdAt,
+            @Nullable String serverTs) implements ChatEvent {
+
+        @Override
+        @Nullable
+        public String conversationId() {
+            return null;
+        }
+
+        @Nullable
+        public String getId() {
+            return id;
+        }
+
+        @Nullable
+        public String getKind() {
+            return kind;
+        }
+
+        @Nullable
+        public String getActorId() {
+            return actorId;
+        }
+
+        @Nullable
+        public String getActorName() {
+            return actorName;
+        }
+
+        @Nullable
+        public String getActorAvatarUrl() {
+            return actorAvatarUrl;
+        }
+
+        @Nullable
+        public String getTargetId() {
+            return targetId;
+        }
+
+        @Nullable
+        public String getCreatedAt() {
+            return createdAt;
         }
 
         @Nullable

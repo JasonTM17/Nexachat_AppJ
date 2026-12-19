@@ -37,12 +37,14 @@ public final class SessionNotificationCleanupTest {
         reminderId = MessageNotifications.stableId(NotificationWorkRequest.reminder(
                 "owner", 1L, "conversation", "reminder", "a".repeat(32)).occurrenceKey());
         socialId = MessageNotifications.stableId("activity:post-1");
+        int friendRequestId = MessageNotifications.stableId("activity:friend-1");
         missedId = CallNotifications.MISSED_NOTIFICATION_ID;
         StatusBarNotification[] posted = new StatusBarNotification[] {
                 alert("messages", null, messageId),
                 alert("messages", "legacy-message", 42),
                 alert("reminders", null, reminderId),
                 alert("social_activity", null, socialId),
+                alert("friend_requests", null, friendRequestId),
                 alert(CallNotifications.MISSED_CHANNEL_ID, null, missedId),
                 alert(CallNotifications.CHANNEL_ID, null, CallNotifications.INCOMING_NOTIFICATION_ID),
                 alert(CallNotifications.ONGOING_CHANNEL_ID, null, CallNotifications.ONGOING_NOTIFICATION_ID),
@@ -113,6 +115,7 @@ public final class SessionNotificationCleanupTest {
         verify(manager).cancel(null, reminderId);
         // A-M3: stale social activity and missed-call alerts of the closing account go too.
         verify(manager).cancel(null, socialId);
+        verify(manager).cancel(null, MessageNotifications.stableId("activity:friend-1"));
         verify(manager, atLeastOnce()).cancel(null, missedId);
         verify(manager, never()).cancel(null, CallNotifications.INCOMING_NOTIFICATION_ID);
         verify(manager, never()).cancel(null, CallNotifications.ONGOING_NOTIFICATION_ID);

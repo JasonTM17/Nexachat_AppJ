@@ -1151,4 +1151,9 @@
     <string name="feed_comment_reaction_error">Could not save reaction. Try again.</string>
     <string name="a11y_state_on">On</string>
     <string name="a11y_state_off">Off</string>
+    <string name="friend_request_notification_channel">Friend requests</string>
+    <string name="social_activity_alert_friend_request_title">Friend request</string>
+    <string name="social_activity_alert_friend_accepted_title">New friend</string>
+    <string name="social_activity_alert_view_request">View request</string>
+    <string name="social_activity_alert_view_friends">View friends</string>
 </resources>

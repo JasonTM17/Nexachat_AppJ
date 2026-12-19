@@ -449,7 +449,14 @@ public final class FcmMessageProcessor {
     }
 
     private Completable handleSocialActivity(@NonNull Map<String, String> data) {
-        if (socialActivityNotifications == null || appVisibility.isVisible()) {
+        if (socialActivityNotifications == null) {
+            return Completable.complete();
+        }
+        String kind = data.get("kind");
+        // Friend requests must reach the user even while the app is visible; other
+        // social activity stays quiet when the app is in the foreground.
+        boolean friendAlert = SocialActivityAlertPolicy.isFriendRequestKind(kind);
+        if (!friendAlert && appVisibility.isVisible()) {
             return Completable.complete();
         }
         String recipientId = data.get("recipientId");
@@ -457,7 +464,6 @@ public final class FcmMessageProcessor {
         if (!hasText(recipientId) || !hasText(notificationId)) {
             return Completable.complete();
         }
-        String kind = data.get("kind");
         String actorName = data.get("actorName");
         String targetId = data.get("targetId");
         String actorId = data.get("actorId");
@@ -470,7 +476,7 @@ public final class FcmMessageProcessor {
                         return Completable.complete();
                     }
                     tokenRefresher.runIfSessionCurrent(credential.sessionEpoch, () -> {
-                        if (!appVisibility.isVisible()) {
+                        if (friendAlert || !appVisibility.isVisible()) {
                             socialActivityNotifications.show(notificationId, kind, actorName,
                                     targetId, actorId, credential.sessionEpoch);
                         }

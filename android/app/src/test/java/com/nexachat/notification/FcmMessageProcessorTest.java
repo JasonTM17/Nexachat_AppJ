@@ -167,15 +167,37 @@ public final class FcmMessageProcessorTest {
                 .thenReturn(Single.just(true));
 
         processor.processDataPayload(message());
-        processor.processDataPayload(socialActivity());
+        processor.processDataPayload(socialActivity("USER_FOLLOWED", "notification-follow-1"));
         verify(notificationWorkScheduler, never()).enqueue(any());
         verify(social, never()).show(any(), any(), any(), any(), any(), anyLong());
 
         appVisibility.onActivityStopped(profile);
         processor.processDataPayload(message());
-        processor.processDataPayload(socialActivity());
+        processor.processDataPayload(socialActivity("USER_FOLLOWED", "notification-follow-1"));
         verify(notificationWorkScheduler).enqueue(any());
+        verify(social).show("notification-follow-1", "USER_FOLLOWED", "An",
+                "post-123", "actor-1", SESSION_EPOCH);
+    }
+
+    @Test
+    public void friendRequestPushStillShowsHeadsUpWhileAppIsVisible() {
+        Activity inbox = mock(Activity.class);
+        appVisibility.onActivityStarted(inbox);
+
+        processor.processDataPayload(socialActivity());
+
         verify(social).show("notification-1", "FRIEND_REQUEST", "An",
+                "post-123", "actor-1", SESSION_EPOCH);
+    }
+
+    @Test
+    public void friendAcceptedPushStillShowsHeadsUpWhileAppIsVisible() {
+        Activity inbox = mock(Activity.class);
+        appVisibility.onActivityStarted(inbox);
+
+        processor.processDataPayload(socialActivity("FRIEND_ACCEPTED", "notification-acc-1"));
+
+        verify(social).show("notification-acc-1", "FRIEND_ACCEPTED", "An",
                 "post-123", "actor-1", SESSION_EPOCH);
     }
 
@@ -195,7 +217,8 @@ public final class FcmMessageProcessorTest {
 
     @Test
     public void socialPushRechecksVisibilityAfterColdStartAndAccountAdmission() {
-        var pending = processor.processDataPayloadCompletable(socialActivity());
+        var pending = processor.processDataPayloadCompletable(
+                socialActivity("USER_FOLLOWED", "notification-1"));
         appVisibility.onActivityStarted(mock(Activity.class));
         pending.test().assertComplete();
         verify(social, never()).show(any(), any(), any(), any(), any(), anyLong());
@@ -213,9 +236,13 @@ public final class FcmMessageProcessorTest {
     }
 
     private static Map<String, String> socialActivity() {
+        return socialActivity("FRIEND_REQUEST", "notification-1");
+    }
+
+    private static Map<String, String> socialActivity(String kind, String notificationId) {
         return Map.of("type", FcmMessageProcessor.TYPE_SOCIAL_ACTIVITY,
-                "recipientId", RECIPIENT_ID, "notificationId", "notification-1",
-                "kind", "FRIEND_REQUEST", "actorName", "An",
+                "recipientId", RECIPIENT_ID, "notificationId", notificationId,
+                "kind", kind, "actorName", "An",
                 "targetId", "post-123", "actorId", "actor-1");
     }
 

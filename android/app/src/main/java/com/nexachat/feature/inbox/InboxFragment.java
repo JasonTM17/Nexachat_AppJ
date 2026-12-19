@@ -19,6 +19,8 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Layout;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -131,6 +133,19 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     @Nullable private ActiveNowStripBinder activeNowStripBinder;
     private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
             new com.nexachat.core.common.ViewDialogTracker();
+    private final Handler autoRefreshHandler = new Handler(Looper.getMainLooper());
+    private final Runnable periodicRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (viewModel == null || binding == null || !isResumed()) {
+                return;
+            }
+            viewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            if (binding != null && isResumed()) {
+                autoRefreshHandler.postDelayed(this, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+            }
+        }
+    };
     @Nullable private android.view.ViewTreeObserver.OnGlobalFocusChangeListener headerFocusListener;
     @Nullable private View headerFocusRootView;
     @Nullable private AppBarLayout.OnOffsetChangedListener appBarOffsetListener;
@@ -168,6 +183,19 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     public void onResume() {
         super.onResume();
         maybePromptNotificationPermission();
+        if (viewModel != null) {
+            viewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        }
+        schedulePeriodicRefresh();
+    }
+
+    /**
+     * Keeps the visible inbox in sync with peer avatar/name changes without
+     * leaving the screen. Removed in {@link #onPause()} and view teardown.
+     */
+    private void schedulePeriodicRefresh() {
+        autoRefreshHandler.removeCallbacks(periodicRefresh);
+        autoRefreshHandler.postDelayed(periodicRefresh, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
     }
 
     /**
@@ -1521,6 +1549,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
 
     @Override
     public void onPause() {
+        autoRefreshHandler.removeCallbacks(periodicRefresh);
         if (streakViewModel != null) {
             streakViewModel.onScreenHidden();
         }
@@ -1529,6 +1558,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
 
     @Override
     public void onDestroyView() {
+        autoRefreshHandler.removeCallbacks(periodicRefresh);
         blockProbe.set(null);
         blockChanges.clear();
         dialogTracker.dismissAll();

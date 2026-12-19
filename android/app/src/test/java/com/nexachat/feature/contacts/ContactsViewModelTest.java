@@ -69,6 +69,41 @@ public final class ContactsViewModelTest {
     }
 
     @Test
+    public void refreshIfStaleReloadsSharedContactsAfterIntervalOnly() {
+        java.util.concurrent.atomic.AtomicLong clock =
+                new java.util.concurrent.atomic.AtomicLong(4_000_000L);
+        ContactsRepository throttledRepository = mock(ContactsRepository.class);
+        when(throttledRepository.getContactsFlow())
+                .thenReturn(BehaviorProcessor.createDefault(java.util.Optional.empty()));
+        when(throttledRepository.contacts()).thenReturn(Single.just(
+                new Result.Success<>(Collections.emptyList())));
+        ContactsViewModel throttled = new ContactsViewModel(
+                new SavedStateHandle(), throttledRepository, clock::get);
+        // The constructor's initial load counts as the last refresh.
+        verify(throttledRepository, times(1)).contacts();
+
+        throttled.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(1)).contacts();
+
+        clock.addAndGet(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS - 1L);
+        throttled.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(1)).contacts();
+
+        clock.addAndGet(1L);
+        throttled.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(2)).contacts();
+
+        // Immediate repeat is throttled; the periodic tick refreshes again after 30s.
+        throttled.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(2)).contacts();
+
+        clock.addAndGet(ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+        throttled.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(3)).contacts();
+        assertFalse(throttled.getUiState().getValue().isLoading());
+    }
+
+    @Test
     public void searchQueryDraftRestoresFromSavedStateHandle() {
         ContactsViewModel restored = new ContactsViewModel(
                 new SavedStateHandle(Map.of("search_query", "+849")), repository);

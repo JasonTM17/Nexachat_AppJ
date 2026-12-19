@@ -37,6 +37,10 @@ import javax.inject.Inject;
 public final class InboxViewModel extends ViewModel {
 
     private static final String KEY_SELECTED_FILTER = "inbox_selected_filter";
+    /** Minimum spacing for resume/foreground refreshes; rapid tab switches coalesce. */
+    public static final long RESUME_REFRESH_MIN_INTERVAL_MS = 15_000L;
+    /** Cadence of the lightweight periodic refresh while the inbox is resumed. */
+    public static final long PERIODIC_REFRESH_INTERVAL_MS = 30_000L;
 
     private final SavedStateHandle savedStateHandle;
     private final ConversationRepository conversationRepository;
@@ -50,6 +54,7 @@ public final class InboxViewModel extends ViewModel {
             new MutableLiveData<>(Map.of());
     private final MutableLiveData<ApiError> pinError = new MutableLiveData<>(null);
     private final InboxSingleLiveEvent<InboxEvent> events = new InboxSingleLiveEvent<>();
+    private final com.nexachat.core.common.RefreshThrottle refreshThrottle;
     private InboxUiState currentState = mutableUiState.getValue();
     private boolean refreshInFlight;
     @Nullable private Boolean pendingVariantRefresh;
@@ -86,6 +91,16 @@ public final class InboxViewModel extends ViewModel {
         this(conversationRepository, new SavedStateHandle());
     }
 
+    /** Test constructor with an injectable clock for resume-refresh throttling. */
+    @androidx.annotation.VisibleForTesting
+    public InboxViewModel(
+            ConversationRepository conversationRepository,
+            SavedStateHandle savedStateHandle,
+            java.util.function.LongSupplier clock) {
+        this(savedStateHandle, conversationRepository, null, null, clock);
+        start(null, null);
+    }
+
     private InboxViewModel(
             SavedStateHandle savedStateHandle,
             ConversationRepository conversationRepository) {
@@ -97,12 +112,23 @@ public final class InboxViewModel extends ViewModel {
             ConversationRepository conversationRepository,
             @Nullable ComposerDraftRepository composerDraftRepository,
             @Nullable ConversationShortcuts conversationShortcuts) {
+        this(savedStateHandle, conversationRepository, composerDraftRepository,
+                conversationShortcuts, System::currentTimeMillis);
+    }
+
+    private InboxViewModel(
+            SavedStateHandle savedStateHandle,
+            ConversationRepository conversationRepository,
+            @Nullable ComposerDraftRepository composerDraftRepository,
+            @Nullable ConversationShortcuts conversationShortcuts,
+            @NonNull java.util.function.LongSupplier clock) {
         this.savedStateHandle =
                 Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.conversationRepository =
                 Objects.requireNonNull(conversationRepository, "conversationRepository");
         this.composerDraftRepository = composerDraftRepository;
         this.conversationShortcuts = conversationShortcuts;
+        this.refreshThrottle = new com.nexachat.core.common.RefreshThrottle(clock);
         InboxFilter restoredFilter = InboxFilter.fromSavedValue(
                 savedStateHandle.get(KEY_SELECTED_FILTER));
         currentState = new InboxUiState().withSelectedFilter(restoredFilter);
@@ -151,7 +177,21 @@ public final class InboxViewModel extends ViewModel {
         hasAttachedView = true;
     }
 
+    /**
+     * Resume/foreground entry point: refreshes the authoritative inbox only when
+     * the throttle interval elapsed since the last refresh attempt, so returning
+     * to the screen re-syncs peer avatars and previews without a request per tab
+     * switch.
+     */
+    public synchronized void refreshIfStale(long minIntervalMs) {
+        if (!refreshThrottle.shouldRefresh(minIntervalMs)) {
+            return;
+        }
+        refresh();
+    }
+
     private synchronized void refreshVariant(boolean archived) {
+        refreshThrottle.markRefreshed();
         if (refreshInFlight) {
             pendingVariantRefresh = archived;
             return;

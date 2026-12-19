@@ -61,6 +61,18 @@ public final class ContactsFragment extends Fragment {
             binding.letterBubble.setVisibility(View.GONE);
         }
     };
+    private final Runnable periodicRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (viewModel == null || binding == null || !isResumed()) {
+                return;
+            }
+            viewModel.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            if (binding != null && isResumed()) {
+                handler.postDelayed(this, ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+            }
+        }
+    };
 
     @Nullable
     @Override
@@ -454,6 +466,30 @@ public final class ContactsFragment extends Fragment {
                 }
             }, ADD_DONE_DISMISS_MS);
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (viewModel != null) {
+            viewModel.refreshIfStale(ContactsViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        }
+        schedulePeriodicRefresh();
+    }
+
+    @Override
+    public void onPause() {
+        handler.removeCallbacks(periodicRefresh);
+        super.onPause();
+    }
+
+    /**
+     * Keeps visible contact rows in sync with peer avatar/name changes.
+     * Removed in {@link #onPause()} and view teardown.
+     */
+    private void schedulePeriodicRefresh() {
+        handler.removeCallbacks(periodicRefresh);
+        handler.postDelayed(periodicRefresh, ContactsViewModel.PERIODIC_REFRESH_INTERVAL_MS);
     }
 
     @Override

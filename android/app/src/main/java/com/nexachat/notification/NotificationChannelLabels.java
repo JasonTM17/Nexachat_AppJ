@@ -26,6 +26,7 @@ public final class NotificationChannelLabels {
             new Entry("reminders", R.string.reminder_notification_channel,
                     R.string.reminder_notification_channel_description),
             new Entry("social_activity", R.string.activity_notification_channel, 0),
+            new Entry("friend_requests", R.string.friend_request_notification_channel, 0),
             new Entry("push_sync", R.string.push_sync_notification_channel, 0),
             new Entry("calls", R.string.call_notification_channel,
                     R.string.call_notification_incoming),

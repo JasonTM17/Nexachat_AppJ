@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.common.ApiError;
+import com.nexachat.core.common.RefreshThrottle;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.Contact;
@@ -34,10 +35,15 @@ import javax.inject.Inject;
 public final class ContactsViewModel extends ViewModel {
 
     private static final String KEY_SEARCH_QUERY = "search_query";
+    /** Minimum spacing for resume/foreground refreshes; rapid tab switches coalesce. */
+    public static final long RESUME_REFRESH_MIN_INTERVAL_MS = 15_000L;
+    /** Cadence of the lightweight periodic refresh while the screen is resumed. */
+    public static final long PERIODIC_REFRESH_INTERVAL_MS = 30_000L;
 
     private final SavedStateHandle savedStateHandle;
     private final ContactsRepository contactsRepository;
     @Nullable private final ConversationRepository conversationRepository;
+    private final RefreshThrottle refreshThrottle;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> mutableUiState;
     private final MutableLiveData<List<ConversationSummary>> matchedConversations =
@@ -65,16 +71,35 @@ public final class ContactsViewModel extends ViewModel {
         this(savedStateHandle, contactsRepository, null, false);
     }
 
+    /** Test seam with an injectable clock for resume-refresh throttling. */
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            java.util.function.LongSupplier clock) {
+        this(savedStateHandle, contactsRepository, null, false, clock);
+    }
+
     private ContactsViewModel(
             SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository,
             @Nullable ConversationRepository conversationRepository,
             boolean unused) {
+        this(savedStateHandle, contactsRepository, conversationRepository, unused,
+                System::currentTimeMillis);
+    }
+
+    private ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            @Nullable ConversationRepository conversationRepository,
+            boolean unused,
+            @NonNull java.util.function.LongSupplier clock) {
         this.savedStateHandle =
                 Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.contactsRepository =
                 Objects.requireNonNull(contactsRepository, "contactsRepository");
         this.conversationRepository = conversationRepository;
+        this.refreshThrottle = new RefreshThrottle(clock);
         String restoredQuery = savedStateHandle.get(KEY_SEARCH_QUERY);
         UiState initialState = new UiState().withQuery(restoredQuery == null ? "" : restoredQuery);
         mutableUiState = new MutableLiveData<>(initialState);
@@ -136,6 +161,7 @@ public final class ContactsViewModel extends ViewModel {
 
     /** Loads the shared contact list once for this ViewModel instance. */
     public void loadContacts() {
+        refreshThrottle.markRefreshed();
         updateState(state -> state.withLoading(true).withError(null));
         disposables.add(contactsRepository.contacts()
                 .subscribeOn(Schedulers.io())
@@ -148,6 +174,19 @@ public final class ContactsViewModel extends ViewModel {
                         error -> updateState(state -> state.withLoading(false)
                                 .withError(new ApiError.Network(error.getMessage()))
                                 .withContactsLoaded(true))));
+    }
+
+    /**
+     * Resume/foreground entry point: reloads contacts through the shared cache
+     * only when the throttle interval elapsed, so changed peer avatars reach
+     * contact rows without a request per tab switch. Loading/error behaviour
+     * matches {@link #loadContacts()}.
+     */
+    public synchronized void refreshIfStale(long minIntervalMs) {
+        if (!refreshThrottle.shouldRefresh(minIntervalMs)) {
+            return;
+        }
+        loadContacts();
     }
 
     public void onQueryChange(String value) {

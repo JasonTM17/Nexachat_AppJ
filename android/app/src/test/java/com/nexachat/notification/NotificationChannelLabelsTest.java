@@ -19,6 +19,7 @@ public final class NotificationChannelLabelsTest {
                 MessageNotifications.CHANNEL_MESSAGES_V2,
                 "reminders",
                 "social_activity",
+                "friend_requests",
                 "push_sync",
                 CallNotifications.CHANNEL_ID,
                 CallNotifications.ONGOING_CHANNEL_ID,
@@ -39,6 +40,8 @@ public final class NotificationChannelLabelsTest {
                 NotificationChannelLabels.nameResFor("reminders"));
         assertEquals(R.string.activity_notification_channel,
                 NotificationChannelLabels.nameResFor("social_activity"));
+        assertEquals(R.string.friend_request_notification_channel,
+                NotificationChannelLabels.nameResFor("friend_requests"));
         assertEquals(R.string.push_sync_notification_channel,
                 NotificationChannelLabels.nameResFor("push_sync"));
         assertEquals(R.string.call_notification_channel,
