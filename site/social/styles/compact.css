@@ -168,6 +168,18 @@
     box-shadow: var(--popover-shadow);
   }
 
+  /* Lift the header drawer above the floating dock and reserve the dock's
+     footprint so the last settings control (Delete account) can never sit or
+     scroll underneath the dock on phones. */
+  .social-header:has(.settings-disclosure[open]) {
+    z-index: 45;
+  }
+
+  .settings-panel {
+    max-block-size: min(46rem, calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px)));
+    padding-block-end: calc(30px + env(safe-area-inset-bottom, 0px));
+  }
+
   .header-nav-tab {
     min-height: 48px;
     min-width: 0;

@@ -5,13 +5,20 @@ body:has(.workspace[data-active-view="feed"]:not([hidden])) {
 .social-layout:has(.workspace[data-active-view="feed"]) {
   padding-block-start: clamp(8px, 1.3vw, 22px);
 }
-.workspace[data-active-view="feed"] {
-  grid-template-areas: "banner" "controls" "composer" "notes" "stream";
+/* Mobile feed: posts follow the composer; notes/friends sit below the stream.
+   The :has() selector matches social.css specificity so notes cannot jump
+   back above the feed once the notes panel loads. */
+.workspace[data-active-view="feed"],
+.workspace[data-active-view="feed"]:has(.notes-panel:not([hidden])) {
+  grid-template-areas: "banner" "controls" "composer" "stream" "notes";
   gap: 14px;
 }
 .workspace[data-active-view="feed"] .context-panel {
   display: grid;
   gap: 14px;
+}
+.workspace[data-active-view="feed"] .context-panel:not(:has(> :not([hidden]))) {
+  display: none;
 }
 .home-nav { display: none; }
 .home-nav button, .home-person {
