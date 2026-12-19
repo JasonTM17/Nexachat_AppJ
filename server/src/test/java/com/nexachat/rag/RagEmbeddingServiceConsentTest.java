@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -121,6 +122,23 @@ class RagEmbeddingServiceConsentTest {
                 .isEqualTo(1);
         assertThat(stats.snapshot().embeddingFailures()).isZero();
         assertThat(circuitBreaker.allowRequest()).isTrue();
+    }
+
+    @Test
+    void backfillNeverCallsExternalProviderEvenWhenConfigured() {
+        UUID conversationId = UUID.randomUUID();
+        UUID messageId = UUID.randomUUID();
+        RagMessage message = RagTestSupport.message(
+                conversationId, messageId, 1, UUID.randomUUID(), "User",
+                "Content that must not reach an external embedding provider during backfill.");
+        index.add(message);
+        when(consentRepository.isConsented(any())).thenReturn(false);
+
+        int indexed = embeddings.backfill();
+
+        assertThat(indexed).isPositive();
+        assertThat(requestCount.get()).isZero();
+        assertThat(index.loadVectors(LocalLexicalEmbedding.ID, List.of(messageId))).containsKey(messageId);
     }
 
     private static byte[] responsePayload(int inputCount) throws IOException {

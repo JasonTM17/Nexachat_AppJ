@@ -16,6 +16,7 @@ import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.llm.HardeningP6Properties;
 import com.nexachat.summary.llm.Redactor;
 import com.nexachat.translate.TranslationContextRepository.TargetRow;
+import com.nexachat.translate.dto.TranslateBatchItem;
 import com.nexachat.translate.dto.TranslateBatchResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -117,7 +118,15 @@ class TranslateBatchDeadlineTest {
     }
 
     @Test
-    void batchStopsCleanlyAtDeadlineAndSetsPartialFlagInControllerJson() throws Exception {
+    void batchRejectsUnsupportedTargetLanguageWithDocumentedErrorCode() {
+        assertThatThrownBy(() -> service.translateBatchResult(
+                userId, conversationId, List.of(UUID.randomUUID()), "xx"))
+                .isInstanceOfSatisfying(ApiException.class, ex ->
+                        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.TRANSLATION_UNSUPPORTED));
+    }
+
+    @Test
+    void batchStopsAtDeadlineWithOneTypedItemPerRequestedIdAndPartialFlag() throws Exception {
         UUID m1 = UUID.randomUUID();
         UUID m2 = UUID.randomUUID();
         UUID m3 = UUID.randomUUID();
@@ -145,9 +154,17 @@ class TranslateBatchDeadlineTest {
                 userId, conversationId, List.of(m1, m2, m3), "vi");
 
         assertThat(result.partial()).isTrue();
-        assertThat(result.results()).hasSize(1);
-        assertThat(result.results().get(0).messageId()).isEqualTo(m1);
+        assertThat(result.results()).hasSize(3);
+        assertThat(result.results()).extracting(TranslateBatchItem::messageId)
+                .containsExactly(m1, m2, m3);
         assertThat(result.results().get(0).text()).isEqualTo("Tin nhắn đầu tiên");
+        assertThat(result.results().get(0).error()).isNull();
+        for (TranslateBatchItem trailing : result.results().subList(1, 3)) {
+            assertThat(trailing.text()).isNull();
+            assertThat(trailing.sourceLang()).isNull();
+            assertThat(trailing.targetLang()).isEqualTo("vi");
+            assertThat(trailing.error()).isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE.getCode());
+        }
         assertThat(providerCalls.get()).isEqualTo(1);
 
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new TranslateController(service))
@@ -165,8 +182,13 @@ class TranslateBatchDeadlineTest {
                             .content(body))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.partial").value(true))
-                    .andExpect(jsonPath("$.results.length()").value(1))
-                    .andExpect(jsonPath("$.results[0].messageId").value(m1.toString()));
+                    .andExpect(jsonPath("$.results.length()").value(3))
+                    .andExpect(jsonPath("$.results[0].messageId").value(m1.toString()))
+                    .andExpect(jsonPath("$.results[0].error").doesNotExist())
+                    .andExpect(jsonPath("$.results[1].messageId").value(m2.toString()))
+                    .andExpect(jsonPath("$.results[1].error").value("TRANSLATION_UNAVAILABLE"))
+                    .andExpect(jsonPath("$.results[2].messageId").value(m3.toString()))
+                    .andExpect(jsonPath("$.results[2].error").value("TRANSLATION_UNAVAILABLE"));
         } finally {
             SecurityContextHolder.clearContext();
         }

@@ -331,9 +331,17 @@ public class TranslateService {
 
         List<TranslateBatchItem> items = new ArrayList<>(ids.size());
         Map<UUID, BatchSuccess> successes = new LinkedHashMap<>();
-        for (UUID id : ids) {
+        for (int position = 0; position < ids.size(); position++) {
+            UUID id = ids.get(position);
             if (System.nanoTime() - startedNanos >= deadlineBudgetNanos) {
                 partial = true;
+                // One item per requested id: ids the deadline cut off still get
+                // an explicit typed failure instead of disappearing from the
+                // response. No provider call is made for them.
+                for (UUID remaining : ids.subList(position, ids.size())) {
+                    items.add(TranslateBatchItem.failed(remaining, target.code(),
+                            ApiErrorCode.TRANSLATION_UNAVAILABLE.getCode()));
+                }
                 break;
             }
             TargetRow row = rows.get(id);
@@ -719,7 +727,7 @@ public class TranslateService {
 
     private TranslationLanguage requireTargetLanguage(String code) {
         return TranslationLanguage.of(code)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.TRANSLATION_UNSUPPORTED,
                         "Unsupported target language"));
     }
 

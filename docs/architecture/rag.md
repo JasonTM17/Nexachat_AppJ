@@ -17,7 +17,12 @@ four modes:
 
 The route is `POST /api/v1/conversations/{id}/ask`; see
 [`docs/architecture/api-contract.md`](api-contract.md) for the wire format.
-The Android Ask sheet can attach up to three `verifiedPriorTurns` from
+A non-member receives `404 CONVERSATION_NOT_FOUND` under the default
+`nexachat.hardening.p6.normalize-not-member-oracle=true` (with that flag off,
+`403 NOT_MEMBER`). The opt-out routes and
+`POST /api/v1/conversations/{conversationId}/ask/history/validate` return
+`403 NOT_MEMBER` for non-members, and an unknown conversation is
+`404 CONVERSATION_NOT_FOUND`. The Android Ask sheet can attach up to three `verifiedPriorTurns` from
 earlier answers. The server verifies each receipt and its current source
 permissions before using those turns. The legacy `priorTurns` field is accepted
 for compatibility and its answer text is ignored.
@@ -74,7 +79,10 @@ The external provider supports two request shapes:
   `x-goog-api-key` header.
 
 The base URL must be HTTPS, or loopback HTTP for local testing. The API key
-is read from `NEXACHAT_RAG_EMBEDDING_API_KEY`, falling back to
+is required for non-loopback hosts; a loopback endpoint (for example a local
+Ollama-style server) may omit it. Without a key for a non-loopback host the
+external provider is not constructed and retrieval degrades to the local
+provider. The key is read from `NEXACHAT_RAG_EMBEDDING_API_KEY`, falling back to
 `NEXACHAT_SUMMARY_LLM_API_KEY`. It is only placed in the request header and is
 never logged, serialized or echoed in an exception.
 
@@ -309,15 +317,24 @@ A successful Ask response can include a signed `historyReceipt` with a
 maximum lifetime of 15 minutes. It binds the exact question and answer to the
 requesting user, conversation, membership admission, consent epoch and
 source revision. Receipts contain no answer text or source messages. The
-source revision covers the full eligible conversation, so a new shared text
-message can invalidate an earlier receipt even if its citations remain.
+receipt tracks the mutation epoch rather than the append-only context
+sequence, so a new shared text message keeps an earlier receipt valid even
+though the eligible conversation grew. Editing, recalling, expiring,
+suppressing, encrypting or opting out a source advances the mutation epoch and
+invalidates the receipt (`STALE`) even if its citations remain.
 
 Confine saved answers and citation buttons to the original requester and
 show them only after `POST /api/v1/conversations/{conversationId}/ask/history/validate`
 returns the matching `valid` position as true. Send `{"receipts":["…"]}` with
 at most eight receipts. The response is private, uses `Cache-Control: no-store`
-and contains only the ordered boolean array. Validation uses a separate
-60/minute budget and does not contact an AI provider. Revalidate when resuming the sheet or opening
+and returns `{"valid":[true,false],"reasons":["VALID","REVOKED"]}`: one verdict
+and one reason per receipt in request order. `reasons` is `VALID` for a valid
+receipt, `STALE` for an authentic receipt whose context epoch moved on or that
+expired, and `REVOKED` for an identity or consent mismatch, an undecodable or
+forged token, or changed content from a cited speaker. Validation omits answer
+text and citations, uses a separate 60/minute budget and does not contact an AI
+provider. Non-members receive `403 NOT_MEMBER` and an unknown conversation
+returns `404 CONVERSATION_NOT_FOUND`. Revalidate when resuming the sheet or opening
 a saved source. A missing or invalid receipt leaves the draft available for
 a new independent question.
 
@@ -346,8 +363,10 @@ The background backfill always indexes with the local `lexical` provider, even
 when an external embedding provider is configured. It holds a PostgreSQL
 advisory lock (`ScheduledAdvisoryLock`), so with several application instances
 only the node that acquires the lock runs a tick. External embeddings are used
-only on the consent-gated request path; operators must have a lawful basis (for
-example user consent) before setting `NEXACHAT_RAG_EMBEDDING_PROVIDER=openai-compatible`.
+only on the consent-gated request path; the former
+`NEXACHAT_HARDENING_P8_BACKFILL_EXTERNAL_ENABLED` switch has been removed and
+has no effect. Operators must have a lawful basis (for example user consent)
+before setting `NEXACHAT_RAG_EMBEDDING_PROVIDER=openai-compatible`.
 The default `lexical` provider keeps all message text on the server.
 
 Incremental summaries: the ask cache already avoids re-answering unchanged
@@ -418,17 +437,21 @@ All settings work offline with no key.
 
 `tools/rag-eval/run-benchmark.sh` runs `RagBenchmarkEvaluationTest`, a
 synthetic Vietnamese + English corpus (32 conversations, 6,400 messages, 192
-lookup questions with gold message ids). It also includes 96 English/Vietnamese
-negative lookup questions whose facts are absent; every one must return
-`NOT_FOUND` with no LLM call and no citation. Latest reported result:
+lookup questions with gold message ids), 192 augmented questions, 192
+no-evidence questions whose facts are absent, and 96 distractor questions
+against an unrelated conversation. Every no-evidence and distractor question
+must return `NOT_FOUND` with no LLM call and no citation. Latest reported
+result (`9b4db8b0`, 2026-12-19):
 
 ```
 recall@3=1.000 recall@5=1.000 mrr=1.000 citationValidity=1.000
-zeroLlm=70.0% meanInputChars=1640.6 baselineChars=7951.4 reduction=79.4%
-negativeQuestions=96 negativeNotFound=1.000 negativeLlm=0 negativeCitations=0
+zeroLlm=85.0% meanInputChars=1582.9 baselineChars=7594.0 reduction=79.2%
+negativeQuestions=192 negativeNotFound=1.000 negativeLlm=0 negativeCitations=0
+augmentedQuestions=192 augmentedRecall@3=1.000 augmentedRecall@5=1.000 augmentedMRR=1.000
+distractorQuestions=96 distractorNotFound=1.000 distractorLlm=0 distractorCitations=0
 ```
 
 Targets: recall@5 ≥ 0.85 on lookup questions with the lexical provider,
 ≥ 40% of requests with zero LLM calls, input characters reduced by ≥ 70%
-against the whole-window baseline, and 100% `NOT_FOUND` on the negative
-multilingual lookup set.
+against the whole-window baseline, and 100% `NOT_FOUND` on the no-evidence and
+distractor sets.

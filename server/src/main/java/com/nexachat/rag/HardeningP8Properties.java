@@ -11,18 +11,9 @@ import org.springframework.stereotype.Component;
 public class HardeningP8Properties {
 
     private final HybridFts hybridFts = new HybridFts();
-    private boolean backfillExternalEnabled = false;
 
     public HybridFts getHybridFts() {
         return hybridFts;
-    }
-
-    public boolean isBackfillExternalEnabled() {
-        return backfillExternalEnabled;
-    }
-
-    public void setBackfillExternalEnabled(boolean backfillExternalEnabled) {
-        this.backfillExternalEnabled = backfillExternalEnabled;
     }
 
     public static class HybridFts {

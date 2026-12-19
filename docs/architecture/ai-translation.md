@@ -31,8 +31,8 @@ conversation pref → account pref → client app locale.
 flowchart TD
     A[POST /messages/id/translate] --> B{target language supported?}
     B -- no --> E[400 TRANSLATION_UNSUPPORTED]
-    B -- yes --> C{caller is member?}
-    C -- no --> F[403 NOT_MEMBER]
+    B -- yes --> C{message exists and caller is member?}
+    C -- no --> F[404 MESSAGE_NOT_FOUND, probe-safe]
     C -- yes --> D{conversation / message gates}
     D -- e2ee --> G[409 E2EE_AI_UNAVAILABLE]
     D -- deleted / non-text / pre-admission --> H[MESSAGE_DELETED 409 / TRANSLATION_UNSUPPORTED 400 / MESSAGE_NOT_FOUND 404]
@@ -53,9 +53,13 @@ flowchart TD
     V -- yes --> U[store cache row, 200]
 ```
 
-Refusal order matters: membership, E2EE, message-shape, admission window,
-and sender opt-out are evaluated before consent and rate limits so a caller
-cannot burn budget probing gated content.
+Refusal order matters: for single translate the target language is validated
+first, then an unknown message or a caller outside the conversation gets a
+probe-safe `404 MESSAGE_NOT_FOUND` before any E2EE or message-shape oracle;
+E2EE, message-shape, admission window, and sender opt-out are evaluated before
+consent and rate limits so a caller cannot burn budget probing gated content.
+Batch translate and the prefs/glossary routes check membership first and return
+`403 NOT_MEMBER` (and `404 CONVERSATION_NOT_FOUND` for an unknown conversation).
 
 ## Prompt and output hardening
 
@@ -123,7 +127,10 @@ Per-user token buckets: `rate-limit-per-minute` (30) and
 `rate-limit-per-day` (300), counting provider generations only. The batch
 endpoint accepts ≤20 ids, returns one item per requested id, and encodes
 per-item refusals as `{messageId, error: <code>}` instead of failing the
-whole batch; tokens are charged per attempted generation, not per request.
+whole batch; tokens are charged per attempted generation, not per request. If
+the batch deadline elapses between items, the remaining requested ids are
+returned as failed items with `error: "TRANSLATION_UNAVAILABLE"`, no provider
+call is made for them, and the response sets `partial: true`.
 
 ## Providers
 

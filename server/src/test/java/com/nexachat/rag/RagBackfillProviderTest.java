@@ -1,10 +1,8 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.llm.CircuitBreaker;
 import com.nexachat.summary.llm.Redactor;
 import org.junit.jupiter.api.Test;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -12,13 +10,15 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class RagBackfillProviderTest {
 
     @Test
-    void backfillProviderStaysLocalByDefaultAndSwitchesToExternalOnlyWhenOptedIn() {
+    void backfillProviderAlwaysUsesLocalEvenWhenExternalIsConfigured() {
         RagProperties ragProps = new RagProperties();
         ragProps.getEmbedding().setProvider("openai-compatible");
         ragProps.getEmbedding().setBaseUrl("https://api.example.com/v1");
@@ -33,25 +33,16 @@ class RagBackfillProviderTest {
         VectorCache cache = new VectorCache(16);
         RagStats stats = new RagStats();
         Redactor redactor = new Redactor();
-        CircuitBreaker breaker = new CircuitBreaker(Clock.systemUTC());
+        RagEmbeddingService service = new RagEmbeddingService(
+                providers, index, cache, ragProps, stats, redactor);
 
-        HardeningP8Properties defaultP8 = new HardeningP8Properties();
-        RagEmbeddingService defaultService = new RagEmbeddingService(
-                providers, index, cache, ragProps, stats, redactor, breaker, null, defaultP8);
-        assertThat(defaultService.backfillProvider()).isSameAs(providers.local());
-
-        HardeningP8Properties externalP8 = new HardeningP8Properties();
-        externalP8.setBackfillExternalEnabled(true);
-        RagEmbeddingService externalService = new RagEmbeddingService(
-                providers, index, cache, ragProps, stats, redactor, breaker, null, externalP8);
-        assertThat(externalService.backfillProvider()).isSameAs(providers.external());
-        assertThat(externalService.backfillProvider().id()).startsWith("openai-compatible:");
+        assertThat(service.backfillProvider()).isSameAs(providers.local());
 
         // Bounded backfill skips when disabled
         ragProps.getIndex().setBackfillEnabled(false);
-        assertThat(externalService.backfill()).isZero();
+        assertThat(service.backfill()).isZero();
 
-        // When enabled with local provider and 2 messages within rate budget, indexes cleanly
+        // When enabled, the external provider is configured but backfill still indexes with local.
         ragProps.getIndex().setBackfillEnabled(true);
         ragProps.getIndex().setBackfillRatePerMinute(2);
         UUID convId = UUID.randomUUID();
@@ -60,6 +51,7 @@ class RagBackfillProviderTest {
                 new RagMessage(UUID.randomUUID(), convId, 1, uId, "An", "Msg 1", Instant.EPOCH, null, null),
                 new RagMessage(UUID.randomUUID(), convId, 2, uId, "An", "Msg 2", Instant.EPOCH.plusSeconds(1), null, null));
         when(index.findUnindexed(anyString(), anyInt())).thenReturn(msgs);
-        assertThat(defaultService.backfill()).isEqualTo(2);
+        assertThat(service.backfill()).isEqualTo(2);
+        verify(index).findUnindexed(eq(LocalLexicalEmbedding.ID), anyInt());
     }
 }

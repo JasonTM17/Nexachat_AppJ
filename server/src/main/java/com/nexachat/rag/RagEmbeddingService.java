@@ -3,7 +3,6 @@ package com.nexachat.rag;
 import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.llm.CircuitBreaker;
 import com.nexachat.summary.llm.Redactor;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
@@ -38,7 +37,6 @@ public class RagEmbeddingService {
     private final Redactor redactor;
     private final CircuitBreaker circuitBreaker;
     private final SummaryConsentRepository consentRepository;
-    private final HardeningP8Properties p8Properties;
 
     public RagEmbeddingService(
             RagEmbeddingProviders providers,
@@ -48,7 +46,7 @@ public class RagEmbeddingService {
             RagStats stats,
             Redactor redactor) {
         this(providers, index, cache, properties, stats, redactor,
-                new CircuitBreaker(Clock.systemUTC()), null, new HardeningP8Properties());
+                new CircuitBreaker(Clock.systemUTC()), null);
     }
 
     public RagEmbeddingService(
@@ -59,42 +57,7 @@ public class RagEmbeddingService {
             RagStats stats,
             Redactor redactor,
             @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker) {
-        this(providers, index, cache, properties, stats, redactor, circuitBreaker, null,
-                new HardeningP8Properties());
-    }
-
-    public RagEmbeddingService(
-            RagEmbeddingProviders providers,
-            RagMessageIndex index,
-            VectorCache cache,
-            RagProperties properties,
-            RagStats stats,
-            Redactor redactor,
-            @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker,
-            SummaryConsentRepository consentRepository) {
-        this(providers, index, cache, properties, stats, redactor, circuitBreaker,
-                consentRepository, new HardeningP8Properties());
-    }
-
-    public RagEmbeddingService(
-            RagEmbeddingProviders providers,
-            RagMessageIndex index,
-            VectorCache cache,
-            RagProperties properties,
-            RagStats stats,
-            Redactor redactor,
-            @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker,
-            SummaryConsentRepository consentRepository,
-            HardeningP8Properties p8Properties) {
-        this.providers = providers;
-        this.index = index;
-        this.cache = cache;
-        this.properties = properties;
-        this.stats = stats;
-        this.redactor = redactor;
-        this.circuitBreaker = circuitBreaker;
-        this.consentRepository = consentRepository;
-        this.p8Properties = p8Properties == null ? new HardeningP8Properties() : p8Properties;
+        this(providers, index, cache, properties, stats, redactor, circuitBreaker, null);
     }
 
     @Autowired
@@ -106,12 +69,15 @@ public class RagEmbeddingService {
             RagStats stats,
             Redactor redactor,
             @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker,
-            @Autowired(required = false) SummaryConsentRepository consentRepository,
-            ObjectProvider<HardeningP8Properties> p8PropertiesProvider) {
-        this(providers, index, cache, properties, stats, redactor, circuitBreaker, consentRepository,
-                p8PropertiesProvider != null
-                        ? p8PropertiesProvider.getIfAvailable(HardeningP8Properties::new)
-                        : new HardeningP8Properties());
+            @Autowired(required = false) SummaryConsentRepository consentRepository) {
+        this.providers = providers;
+        this.index = index;
+        this.cache = cache;
+        this.properties = properties;
+        this.stats = stats;
+        this.redactor = redactor;
+        this.circuitBreaker = circuitBreaker;
+        this.consentRepository = consentRepository;
     }
 
     public EmbeddingOutcome embedQuestion(String question, boolean consented) {
@@ -183,7 +149,11 @@ public class RagEmbeddingService {
         }
     }
 
-    /** Background backfill; returns the number of messages indexed this run. */
+    /**
+     * Background backfill: returns the number of messages indexed this run.
+     * Always indexes with the local provider so scheduled work never sends
+     * message text to an external provider.
+     */
     public int backfill() {
         if (!properties.isEnabled() || !properties.getIndex().isBackfillEnabled()) {
             return 0;
@@ -228,14 +198,13 @@ public class RagEmbeddingService {
         return indexed;
     }
 
+    /**
+     * Background backfill always uses the local provider: it has no requesting
+     * user whose account consent could gate an external embedding call, so it
+     * never transmits message text to an external provider.
+     */
     EmbeddingProvider backfillProvider() {
-        if (p8Properties.isBackfillExternalEnabled() && providers.externalUsable()) {
-            return providers.external();
-        }
-        if (providers.externalUsable()) {
-            return providers.local();
-        }
-        return providers.primary();
+        return providers.local();
     }
 
     private VectorOutcome ensureVectorsWith(

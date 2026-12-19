@@ -277,7 +277,7 @@ class TranslateServiceTest {
     void unsupportedTargetIsRejected() {
         assertThatThrownBy(() -> service.translate(userId, messageId, "xx"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
-                        .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+                        .isEqualTo(ApiErrorCode.TRANSLATION_UNSUPPORTED));
     }
 
     // ------------------------------------------------------------- cache
@@ -834,7 +834,7 @@ class TranslateServiceTest {
     void prefsUpdateValidatesLanguage() {
         assertThatThrownBy(() -> service.updatePrefs(userId, conversationId, true, "klingon"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
-                        .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+                        .isEqualTo(ApiErrorCode.TRANSLATION_UNSUPPORTED));
     }
 
     @Test

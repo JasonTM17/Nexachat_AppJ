@@ -298,7 +298,6 @@ nexachat:
         enabled: ${NEXACHAT_HARDENING_P8_HYBRID_FTS_ENABLED:true}
         candidate-limit: ${NEXACHAT_HARDENING_P8_HYBRID_FTS_LIMIT:100}
         rrf-k: ${NEXACHAT_HARDENING_P8_RRF_K:60}
-      backfill-external-enabled: ${NEXACHAT_HARDENING_P8_BACKFILL_EXTERNAL_ENABLED:false}
   ws:
     max-total-sessions: ${NEXACHAT_WS_MAX_TOTAL_SESSIONS:150}
     max-sessions-per-user: ${NEXACHAT_WS_MAX_SESSIONS_PER_USER:5}

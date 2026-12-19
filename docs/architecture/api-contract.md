@@ -866,8 +866,8 @@ and BCP-47 forms are normalized).
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `POST /messages/{messageId}/translate` | Bearer member | `{targetLang}` | `200` `{text, sourceLang, targetLang, cached, model}`; `cached: true` on cache hits | `VALIDATION_FAILED` 400 · `TRANSLATION_UNSUPPORTED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `AI_OPTED_OUT` 403 · `AI_CONSENT_REQUIRED` 403 · `CONVERSATION_NOT_FOUND` 404 · `MESSAGE_NOT_FOUND` 404 · `MESSAGE_DELETED` 409 · `E2EE_AI_UNAVAILABLE` 409 · `RATE_LIMITED` 429 · `TRANSLATION_UNAVAILABLE` 503 |
-| `POST /conversations/{conversationId}/translate-batch` | Bearer member | `{messageIds, targetLang}` — ≤20 ids | `200` `{results: [{messageId, text?, sourceLang?, targetLang, cached?, model?, error?}]}` — one item per requested id; per-item refusals carry a stable error code in `error` instead of failing the batch | `VALIDATION_FAILED` 400 · `TRANSLATION_UNSUPPORTED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_AI_UNAVAILABLE` 409 |
+| `POST /messages/{messageId}/translate` | Bearer member | `{targetLang}` | `200` `{text, sourceLang, targetLang, cached, model}`; `cached: true` on cache hits | `VALIDATION_FAILED` 400 · `TRANSLATION_UNSUPPORTED` 400 · `UNAUTHORIZED` 401 · `AI_OPTED_OUT` 403 · `AI_CONSENT_REQUIRED` 403 · `MESSAGE_NOT_FOUND` 404 (unknown message, or caller outside the conversation - probe-safe) · `MESSAGE_DELETED` 409 · `E2EE_AI_UNAVAILABLE` 409 · `RATE_LIMITED` 429 · `TRANSLATION_UNAVAILABLE` 503 |
+| `POST /conversations/{conversationId}/translate-batch` | Bearer member | `{messageIds, targetLang}` - ≤20 ids | `200` `{results: [{messageId, text?, sourceLang?, targetLang, cached?, model?, error?}], partial}` - one item per requested id in request order; per-item refusals and failures carry a stable error code in `error` instead of failing the batch. `partial: true` when the deadline cut processing short; ids not processed are returned with `error: "TRANSLATION_UNAVAILABLE"` and no provider call | `VALIDATION_FAILED` 400 · `TRANSLATION_UNSUPPORTED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_AI_UNAVAILABLE` 409 |
 | `GET /conversations/{conversationId}/translation-glossary` | Bearer member | — | `200` `{conversationId, terms: [{term, replacement?}]}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `PUT /conversations/{conversationId}/translation-glossary` | Bearer member | `{terms: [{term, replacement?}]}` — ≤50 terms, each ≤100 chars; `replacement` absent means "keep verbatim"; case-insensitive dedupe, last wins | `200` stored glossary | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `GET /conversations/{conversationId}/translate-prefs` | Bearer member | — | `200` `{conversationId, autoTranslate, targetLang}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
@@ -1810,7 +1810,10 @@ When a cached answer is replayed, the response carries the stored row's
 `generatedBy`, `model`, `provider` and `fallbackReason` — the labels of the
 engine that actually produced it, not of the request that triggered the replay.
 A stored provider-failure fallback is replayed only briefly (the circuit-breaker
-window) and never bypasses `refresh: true`.
+window) and never bypasses `refresh: true`. A non-member receives
+`404 CONVERSATION_NOT_FOUND` under the default
+`nexachat.hardening.p6.normalize-not-member-oracle=true` (otherwise
+`403 NOT_MEMBER`); an unknown conversation is also `404 CONVERSATION_NOT_FOUND`.
 
 The request body is `{scope, limit?, language?, refresh?, timeZone?}`:
 
@@ -1953,23 +1956,31 @@ omission may have affected retrieval for this ask. `extraction` is additive
 metadata for extractive answers: span or exact-value kind, source message id,
 source offsets, truncation state and exact value type when applicable.
 
-Errors use the standard envelope: `400 VALIDATION_FAILED`, `403 NOT_MEMBER`,
-`404 CONVERSATION_NOT_FOUND`, `429 RATE_LIMITED` (ask bucket: 20/minute and
-200/day per user). A 429 includes `details.retryAfterSeconds`, `details.window`
-(`MINUTE` or `DAY`) and `details.limit`; the same positive retry value is also
-mirrored in the `Retry-After` header. Provider failures degrade to typed
-`NOT_FOUND` or an explicitly marked extractive degradation; the endpoint never
-answers `503` for a provider problem.
+Errors use the standard envelope: `400 VALIDATION_FAILED`,
+`404 CONVERSATION_NOT_FOUND` (unknown conversation, or a non-member under the
+default `nexachat.hardening.p6.normalize-not-member-oracle=true`; with that
+flag off a non-member gets `403 NOT_MEMBER`), `429 RATE_LIMITED` (ask bucket:
+20/minute and 200/day per user). A 429 includes `details.retryAfterSeconds`,
+`details.window` (`MINUTE` or `DAY`) and `details.limit`; the same positive
+retry value is also mirrored in the `Retry-After` header. Provider failures
+degrade to typed `NOT_FOUND` or an explicitly marked extractive degradation;
+the endpoint never answers `503` for a provider problem.
 
 `POST /api/v1/conversations/{conversationId}/ask/history/validate` (Bearer,
 conversation member) checks Ask receipts before a client restores older
 turns or opens their sources. An answer may include an opaque optional
 `historyReceipt`. Send `{"receipts":["opaque-server-receipt"]}` with one to
 eight nonblank receipts of up to 2,048 characters each. The response is
-`200` with `Cache-Control: no-store` and `{"valid":[true]}`, one verdict
-per receipt in request order. Validation omits answer text, citations and
-the reason for an invalid receipt. The route uses the standard error envelope
-for invalid requests, unauthenticated callers and missing membership.
+`200` with `Cache-Control: no-store` and
+`{"valid":[true,false],"reasons":["VALID","REVOKED"]}`, one verdict and one
+reason per receipt in request order. `reasons` is `VALID` for a valid receipt,
+`STALE` for an authentic receipt whose context mutation epoch moved on or that
+expired, and `REVOKED` for an identity or consent mismatch, an undecodable or
+forged token, or changed content from a cited speaker. Appending a new shared
+message does not invalidate a receipt; source mutations do. Validation omits
+answer text and citations. A non-member receives `403 NOT_MEMBER`, an unknown
+conversation `404 CONVERSATION_NOT_FOUND`, and other invalid requests use the
+standard error envelope.
 
 `GET /api/v1/rag/stats` (Bearer) returns aggregate RAG counters only:
 `{requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
