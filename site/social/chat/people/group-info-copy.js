@@ -35,6 +35,11 @@ const UI = {
   scheduleHelp: ['Chọn giờ gửi từ 1 phút đến 365 ngày tới.', 'Pick a time between one minute and 365 days from now.'],
   active: ['Đang gọi', 'In call'], busy: ['Hãy kết thúc cuộc gọi hiện tại trước.', 'End your current call first.'],
   join: ['Tham gia', 'Join'], moreGroup: ['Nhóm', 'Group'], descriptionEmpty: ['Chưa có mô tả', 'No description yet'],
+  joinAudio: ['Tham gia thoại', 'Join voice'], joinVideo: ['Tham gia video', 'Join video'],
+  inCall: ['Cuộc gọi nhóm đang diễn ra', 'Group call in progress'],
+  callPeople: ['{count} người đang tham gia', '{count} in the call'],
+  callMediaVideo: ['Có video', 'Video'], callMediaAudio: ['Chỉ thoại', 'Voice only'],
+  inCallReturn: ['Đang trong cuộc gọi · Quay lại', 'In this call · Return'],
 };
 
 export const groupText = (lang, key) => UI[key][lang === 'en' ? 1 : 0];

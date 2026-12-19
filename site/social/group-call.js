@@ -11,6 +11,7 @@ const labels = {
     denied: 'Cần quyền dùng micro để gọi thoại và quyền camera để gọi video.',
     media: 'Không thể mở micro hoặc camera. Hãy kiểm tra thiết bị và thử lại.',
     access: 'Bạn không còn quyền vào cuộc gọi này.',
+    ended: 'Cuộc gọi đã kết thúc.',
     busy: 'Phòng đã đủ 6 người hoặc tài khoản đang trong cuộc gọi.',
     error: 'Không thể kết nối phòng gọi. Hãy kiểm tra mạng và thử lại.',
   },
@@ -25,6 +26,7 @@ const labels = {
     denied: 'Allow microphone access for calls and camera access for video.',
     media: 'Could not open the microphone or camera. Check your device and try again.',
     access: 'You no longer have access to this call.',
+    ended: 'This call has ended.',
     busy: 'The room is full (6 people) or your account is already in a call.',
     error: 'Could not connect to the call. Check your connection and try again.',
   },
@@ -36,7 +38,19 @@ const icons = {
   leave: 'M2 15Q0 12 4 10C8 7 16 7 20 10Q24 12 22 15L18 17Q16 17 16 15V13Q12 11 8 13V15Q8 17 6 17Z',
 };
 
-function makeRoom(doc, text, video) {
+const LEASE_WATCHDOG_MS = 30000;
+const POLL_CONNECTING_MS = 1000;
+const POLL_STABLE_MS = 2000;
+const POLL_BACKOFF_BASE_MS = 1000;
+const POLL_BACKOFF_MAX_MS = 5000;
+const SIGNAL_RETRY_BASE_MS = 250;
+const SIGNAL_RETRY_MAX_MS = 5000;
+const SIGNAL_MAX_ATTEMPTS = 6;
+const SIGNAL_MAX_QUEUE = 64;
+const CANDIDATE_BATCH_MS = 150;
+const CANDIDATE_LIMIT = 64;
+
+function makeRoom(doc, text, video, groupName) {
   function element(tag, name, content = '') {
     const node = doc.createElement(tag);
     node.className = 'gc-' + name;
@@ -44,7 +58,8 @@ function makeRoom(doc, text, video) {
     return node;
   }
   const dialog = element('dialog', 'room');
-  const title = element('h2', 'heading', video ? text.video : text.audio);
+  const heading = (video ? text.video : text.audio) + (groupName ? ' · ' + groupName : '');
+  const title = element('h2', 'heading', heading);
   const status = element('p', 'status', text.connecting);
   status.setAttribute('role', 'status');
   dialog.setAttribute('aria-label', title.textContent);
@@ -121,35 +136,125 @@ function makeRoom(doc, text, video) {
   return { dialog, grid, status, mic, camera, leave, tile };
 }
 
+function readActiveInfo(data) {
+  if (!data || typeof data !== 'object' || typeof data.active !== 'boolean') return null;
+  const active = data.active === true;
+  const participants = active ? Math.max(0, Math.trunc(Number(data.participants) || 0)) : 0;
+  return { active: active && participants > 0, participants, video: active && Boolean(data.video) };
+}
+
+function retryAfterMs(error) {
+  const values = [
+    error?.retryAfterSeconds,
+    error?.retryAfter,
+    error?.payload?.error?.details?.retryAfterSeconds,
+    error?.payload?.error?.retryAfterSeconds,
+    error?.details?.retryAfterSeconds,
+  ];
+  for (const value of values) {
+    const seconds = Number(value);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.min(60000, Math.round(seconds * 1000));
+  }
+  return 0;
+}
+
+function retryDelay(error, attempt, base, max) {
+  const backoff = Math.min(max, base * 2 ** Math.max(0, attempt - 1));
+  return Math.max(backoff, retryAfterMs(error));
+}
+
 // Each member owns a single connection to each other member. Compare opaque
 // session ids, not user names, so both ends select exactly one offerer.
-export function startGroupCall({ conversationId, video, client, doc, win, lang, onClose }) {
+export function startGroupCall({ conversationId, video, client, doc, win, lang, groupName, onClose, onEnded }) {
   const t = labels[lang] || labels.en;
-  const ui = makeRoom(doc, t, video);
+  const ui = makeRoom(doc, t, video, groupName);
   const peers = new Map();
   const base = '/chat/conversations/' + encodeURIComponent(conversationId) + '/group-call/';
   const post = (op, body) => client.request(base + op, { method: 'POST', body });
+  const bridge = Boolean(client?.groupCallBridge);
   const self = ui.tile(t.me, true);
-  let local, sessionId, iceServers, timer, leaseTimer, ended = false, closed = false;
-  let cursor = 0;
-  let failures = 0;
+  const timers = new Map();
+  let local, sessionId, iceServers, ended = false, closed = false, recovering = false;
+  let cursor = 0, failures = 0, stablePolls = 0, autoRejoinUsed = false;
+  let pollTimer = null, leaseTimer = null, pollSeq = 0;
+
+  function schedule(fn, ms) {
+    const id = win.setTimeout(() => {
+      timers.delete(id);
+      if (!ended) fn();
+    }, ms);
+    timers.set(id, null);
+    return id;
+  }
+  function cancelTimer(id) {
+    if (id === null || id === undefined) return;
+    if (timers.has(id)) {
+      timers.delete(id);
+      win.clearTimeout(id);
+      return;
+    }
+    win.clearTimeout(id);
+  }
+  function cancelAllTimers() {
+    for (const [id, cancel] of [...timers]) {
+      timers.delete(id);
+      win.clearTimeout(id);
+      try { cancel?.(); } catch { /* ignore */ }
+    }
+  }
+  function sleep(ms) {
+    return new Promise(resolve => {
+      const id = win.setTimeout(() => {
+        timers.delete(id);
+        resolve(true);
+      }, ms);
+      timers.set(id, () => resolve(false));
+    });
+  }
 
   function removePeer(id) {
     const peer = peers.get(id);
     if (!peer) return;
     peers.delete(id);
+    cancelTimer(peer.candidateTimer);
+    cancelTimer(peer.cooldownTimer);
+    peer.candidateTimer = peer.cooldownTimer = null;
+    peer.queue.length = 0;
+    peer.current = null;
     peer.pc.close();
     peer.tile.remove();
+  }
+  function notifyEnded() {
+    try { onEnded?.(); } catch { /* ignore */ }
   }
   function end() {
     if (ended) return;
     ended = true;
-    win.clearTimeout(timer);
-    win.clearTimeout(leaseTimer);
-    for (const id of peers.keys()) removePeer(id);
+    recovering = false;
+    cancelAllTimers();
+    pollTimer = leaseTimer = null;
+    pollSeq += 1;
+    for (const id of [...peers.keys()]) removePeer(id);
     for (const track of local?.getTracks() || []) track.stop();
     self.remove();
-    if (sessionId) post('leave', { sessionId }).catch(() => {});
+    const sid = sessionId;
+    if (sid) {
+      let done = false;
+      let fallback = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (fallback !== null) win.clearTimeout(fallback);
+        notifyEnded();
+      };
+      let leaving;
+      try { leaving = Promise.resolve(post('leave', { sessionId: sid })); }
+      catch { leaving = Promise.resolve(); }
+      leaving.then(finish, finish);
+      if (!done) fallback = win.setTimeout(finish, 1500);
+    } else {
+      notifyEnded();
+    }
   }
   function close() {
     if (closed) return;
@@ -177,11 +282,20 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     return { muted: !local.getAudioTracks()[0]?.enabled, camera: !!camera?.enabled && camera.readyState !== 'ended' };
   }
 
-  // A hung fetch must not keep sending media indefinitely after membership
-  // changes. The server grants a 25-second lease on join and each poll.
+  // The server grants a 25-second lease on join and each poll. The watchdog
+  // waits past that lease plus a poll cadence before treating it as lost.
   function renewLease() {
-    win.clearTimeout(leaseTimer);
-    leaseTimer = win.setTimeout(() => fail(t.error), 20000);
+    if (leaseTimer !== null) cancelTimer(leaseTimer);
+    leaseTimer = schedule(onLeaseTimeout, LEASE_WATCHDOG_MS);
+  }
+  function onLeaseTimeout() {
+    leaseTimer = null;
+    if (ended) return;
+    if (recovering) {
+      fail(t.error);
+      return;
+    }
+    void recoverLease();
   }
 
   function updatePeer(peer) {
@@ -191,26 +305,130 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     else peer.tile.notice.textContent = state === 'disconnected' ? t.reconnect : t.connecting;
   }
 
+  function activePeer(peer) {
+    return !ended && !recovering && peers.get(peer.id) === peer;
+  }
+  function enqueue(peer, item) {
+    if (!activePeer(peer)) return;
+    if (item.kind === 'flags') {
+      const index = peer.queue.findIndex(entry => entry.kind === 'flags');
+      if (index >= 0) peer.queue[index] = item;
+      else if (peer.queue.length < SIGNAL_MAX_QUEUE) peer.queue.push(item);
+    } else {
+      if (peer.queue.length >= SIGNAL_MAX_QUEUE) {
+        if (item.kind === 'candidates') return;
+        const drop = peer.queue.findIndex(entry => entry.kind === 'candidates' || entry.kind === 'flags');
+        if (drop >= 0) peer.queue.splice(drop, 1);
+        else return;
+      }
+      peer.queue.push(item);
+    }
+    void drain(peer);
+  }
+  async function drain(peer) {
+    if (peer.sending || !activePeer(peer)) return;
+    peer.sending = true;
+    try {
+      while (activePeer(peer) && !peer.cooldownTimer && peer.queue.length) {
+        const item = peer.queue.shift();
+        peer.current = item;
+        try {
+          await post('signal', { sessionId, to: peer.id, payload: JSON.stringify(item.payload) });
+          if (!activePeer(peer)) return;
+          peer.current = null;
+          peer.attempt = 0;
+        } catch (error) {
+          peer.current = null;
+          if (!activePeer(peer)) return;
+          const status = error?.status;
+          if (status === 401 || status === 403) {
+            fail(t.access);
+            return;
+          }
+          if (status === 404) {
+            // The recipient left; the next roster removes the tile.
+            peer.attempt = 0;
+            continue;
+          }
+          const transient = status === 429 || status === 408 || (status >= 500 && status <= 599) || !status;
+          if (!transient) {
+            // A permanently rejected payload must not tear down the room.
+            peer.attempt = 0;
+            continue;
+          }
+          peer.attempt += 1;
+          if (peer.attempt > SIGNAL_MAX_ATTEMPTS) {
+            peer.attempt = 0;
+            if (item.kind === 'description') peer.tile.notice.textContent = t.failed;
+            continue;
+          }
+          peer.queue.unshift(item);
+          const delay = retryDelay(error, peer.attempt, SIGNAL_RETRY_BASE_MS, SIGNAL_RETRY_MAX_MS);
+          peer.cooldownTimer = schedule(() => {
+            peer.cooldownTimer = null;
+            void drain(peer);
+          }, delay);
+          return;
+        }
+      }
+    } finally {
+      peer.sending = false;
+    }
+  }
+  function sendDescription(peer, description) {
+    enqueue(peer, { kind: 'description', payload: { description, batch: true } });
+  }
+  function sendFlags(peer, force = false) {
+    if (ended) return;
+    const flags = localFlags();
+    const key = flags.muted + ':' + flags.camera;
+    if (!force && peer.lastFlags === key) return;
+    peer.lastFlags = key;
+    enqueue(peer, { kind: 'flags', payload: { muted: flags.muted, camera: flags.camera, batch: true } });
+  }
+  function queueCandidate(peer, candidate) {
+    if (!activePeer(peer) || peer.outCandidates.length >= CANDIDATE_LIMIT) return;
+    peer.outCandidates.push(candidate);
+    if (peer.candidateTimer === null) {
+      peer.candidateTimer = schedule(() => {
+        peer.candidateTimer = null;
+        flushCandidates(peer);
+      }, CANDIDATE_BATCH_MS);
+    }
+  }
+  function flushCandidates(peer) {
+    const list = peer.outCandidates.splice(0);
+    if (!list.length || !activePeer(peer)) return;
+    if (peer.batch === true) {
+      enqueue(peer, { kind: 'candidates', payload: { candidates: list, batch: true } });
+    } else {
+      for (const candidate of list) {
+        enqueue(peer, { kind: 'candidates', payload: { candidate, batch: true } });
+      }
+    }
+  }
+
   function createPeer(member) {
     const id = member.sessionId;
     const pc = new win.RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
     const tile = ui.tile(member.displayName || t.guest);
     const stream = new win.MediaStream();
     tile.showCamera(Boolean(member.video));
-    const peer = { pc, tile, pending: [], muted: false, out: Promise.resolve() };
-    peers.set(id, peer);
-    const active = () => !ended && peers.get(id) === peer;
-    // Trickle ICE can fire during setLocalDescription. A per-peer send queue
-    // and a receive-side buffer handle either candidate/description order.
-    peer.send = message => {
-      peer.out = peer.out.then(async () => {
-        if (!active()) return;
-        await post('signal', { sessionId, to: id, payload: JSON.stringify(message) });
-      }).catch(error => {
-        if (active() && error.status !== 404) fail(error.status === 403 ? t.access : t.error);
-      });
+    const peer = {
+      id, pc, tile, stream, pending: [], muted: false,
+      queue: [], sending: false, attempt: 0, cooldownTimer: null, current: null,
+      candidateTimer: null, outCandidates: [], batch: null, lastFlags: '',
     };
-    pc.onicecandidate = event => { if (event.candidate) peer.send({ candidate: event.candidate }); };
+    peers.set(id, peer);
+    const active = () => activePeer(peer);
+    async function offer(iceRestart) {
+      const description = await pc.createOffer({ iceRestart });
+      if (!active()) return;
+      await pc.setLocalDescription(description);
+      if (!active()) return;
+      sendDescription(peer, pc.localDescription);
+    }
+    pc.onicecandidate = event => { if (event.candidate) queueCandidate(peer, event.candidate); };
     pc.ontrack = event => {
       if (!active()) return;
       stream.addTrack(event.track);
@@ -227,21 +445,16 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     for (const track of local.getTracks()) pc.addTrack(track, local);
     // An audio-only initiator still needs a video m-line for a video answer.
     if (!video && member.video && sessionId < id) pc.addTransceiver('video', { direction: 'recvonly' });
-    async function offer(iceRestart) {
-      const description = await pc.createOffer({ iceRestart });
-      if (!active()) return;
-      await pc.setLocalDescription(description);
-      peer.send({ description: pc.localDescription });
-    }
     if (sessionId < id) void offer(false).catch(() => { if (active()) tile.notice.textContent = t.failed; });
-    peer.send(localFlags());
+    sendFlags(peer, true);
     return peer;
   }
 
   function roster(members) {
-    const live = new Set(members.map(m => m.sessionId));
-    for (const id of peers.keys()) if (!live.has(id)) removePeer(id);
-    for (const member of members) {
+    const list = Array.isArray(members) ? members : [];
+    const live = new Set(list.map(m => m.sessionId));
+    for (const id of [...peers.keys()]) if (!live.has(id)) removePeer(id);
+    for (const member of list) {
       if (member.sessionId !== sessionId && !peers.has(member.sessionId)) createPeer(member);
     }
     const status = peers.size ? (peers.size + 1) + ' ' + t.connected : t.waiting;
@@ -250,22 +463,32 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
 
   async function receive({ from, payload }) {
     const peer = peers.get(from);
-    if (!peer) return;
+    if (!peer || !activePeer(peer)) return;
     const message = JSON.parse(payload);
+    if (!message || typeof message !== 'object') return;
     const { pc } = peer;
+    const noteBatch = () => { peer.batch = message.batch === true; };
+    const addCandidate = async candidate => {
+      if (pc.remoteDescription) await pc.addIceCandidate(candidate);
+      else if (peer.pending.length < CANDIDATE_LIMIT) peer.pending.push(candidate);
+    };
     if (message.description) {
+      noteBatch();
       const expected = sessionId < from ? 'answer' : 'offer';
       if (message.description.type !== expected) return;
       await pc.setRemoteDescription(message.description);
       if (expected === 'offer') {
         await pc.setLocalDescription(await pc.createAnswer());
-        peer.send({ description: pc.localDescription });
+        if (!activePeer(peer)) return;
+        sendDescription(peer, pc.localDescription);
       }
       for (const candidate of peer.pending.splice(0)) await pc.addIceCandidate(candidate);
+    } else if (Array.isArray(message.candidates)) {
+      for (const candidate of message.candidates) await addCandidate(candidate);
     } else if (message.candidate) {
-      if (pc.remoteDescription) await pc.addIceCandidate(message.candidate);
-      else if (peer.pending.length < 64) peer.pending.push(message.candidate);
+      await addCandidate(message.candidate);
     } else if (typeof message.muted === 'boolean') {
+      noteBatch();
       peer.muted = message.muted;
       peer.tile.showCamera(Boolean(message.camera));
       updatePeer(peer);
@@ -277,7 +500,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     self.showCamera(flags.camera);
     self.notice.textContent = video && local.getVideoTracks()[0]?.readyState === 'ended'
       ? t.lostCamera : flags.muted ? t.muted : '';
-    for (const peer of peers.values()) peer.send(flags);
+    for (const peer of peers.values()) sendFlags(peer);
   }
 
   // Losing the camera should not silently freeze an image or end audio. Re-open
@@ -334,16 +557,112 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     };
   }
 
-  async function poll() {
-    if (ended) return;
+  async function requestJoin(retry) {
+    const attempts = retry ? 3 : 1;
+    let attempt = 0;
+    for (;;) {
+      attempt += 1;
+      try {
+        return await post('join', { video });
+      } catch (error) {
+        const status = error?.status;
+        const transient = status === 429 || status === 408 || (status >= 500 && status <= 599) || !status;
+        if (!retry || ended || !transient || attempt >= attempts) throw error;
+        const ok = await sleep(retryDelay(error, attempt, 400, 2000));
+        if (!ok || ended) throw error;
+      }
+    }
+  }
+
+  // A 404 from poll or a stalled poll past the lease means the server lease is
+  // gone. Confirm the room still exists, then join once more with the same
+  // local capture; if the room ended, close cleanly with the ended message.
+  async function recoverLease() {
+    if (ended || closed || recovering) return;
+    if (bridge) {
+      fail(t.ended);
+      return;
+    }
+    if (autoRejoinUsed) {
+      fail(t.ended);
+      return;
+    }
+    recovering = true;
+    autoRejoinUsed = true;
+    stablePolls = 0;
+    pollSeq += 1;
+    if (pollTimer !== null) {
+      cancelTimer(pollTimer);
+      pollTimer = null;
+    }
+    if (leaseTimer !== null) {
+      cancelTimer(leaseTimer);
+      leaseTimer = null;
+    }
+    renewLease();
+    ui.status.textContent = t.reconnect;
     try {
-      const data = await post('poll', { sessionId, after: cursor });
+      if (typeof client?.request === 'function') {
+        let active = null;
+        try {
+          active = await client.request(base + 'active', { method: 'GET' });
+        } catch (error) {
+          if (ended) return;
+          const status = error?.status;
+          if (status === 401 || status === 403) {
+            recovering = false;
+            fail(t.access);
+            return;
+          }
+        }
+        if (ended) return;
+        const stateInfo = readActiveInfo(active);
+        if (stateInfo && (!stateInfo.active || stateInfo.participants <= 0)) {
+          recovering = false;
+          fail(t.ended);
+          return;
+        }
+      }
+      const data = await requestJoin(true);
+      if (ended) {
+        if (data?.sessionId) await Promise.resolve(post('leave', { sessionId: data.sessionId })).catch(() => {});
+        return;
+      }
+      for (const id of [...peers.keys()]) removePeer(id);
+      sessionId = data.sessionId;
+      iceServers = data.iceServers || [];
+      cursor = 0;
+      failures = 0;
+      recovering = false;
+      renewLease();
+      roster(data.peers || []);
+      void poll();
+    } catch (error) {
       if (ended) return;
+      recovering = false;
+      const status = error?.status;
+      if (status === 409) return fail(t.busy);
+      if (status === 401 || status === 403) return fail(t.access);
+      if (status === 404) return fail(t.ended);
+      return fail(t.error);
+    }
+  }
+
+  async function poll() {
+    if (ended || recovering) return;
+    pollTimer = null;
+    const mine = pollSeq;
+    const currentSession = sessionId;
+    try {
+      const data = await post('poll', { sessionId: currentSession, after: cursor });
+      if (ended || recovering || mine !== pollSeq) return;
       renewLease();
       failures = 0;
+      stablePolls += 1;
+      if (autoRejoinUsed && stablePolls >= 3) autoRejoinUsed = false;
       roster(data.peers);
       for (const signal of data.signals || []) {
-        if (ended) return;
+        if (ended || recovering || mine !== pollSeq) return;
         if (signal.seq <= cursor) continue;
         try { await receive(signal); } catch {
           // A malformed signal from one participant must not stall the room.
@@ -353,13 +672,29 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         cursor = signal.seq;
       }
     } catch (error) {
-      if ([401, 403, 404].includes(error.status)) return fail(t.access);
-      if (++failures >= 3) return fail(t.error);
+      if (ended || recovering || mine !== pollSeq) return;
+      const status = error?.status;
+      if (status === 401 || status === 403) return fail(t.access);
+      if (status === 404) {
+        void recoverLease();
+        return;
+      }
+      failures += 1;
       ui.status.textContent = t.reconnect;
+      const delay = retryDelay(error, failures, POLL_BACKOFF_BASE_MS, POLL_BACKOFF_MAX_MS);
+      pollTimer = schedule(() => {
+        pollTimer = null;
+        void poll();
+      }, delay);
+      return;
     }
+    if (ended || recovering || mine !== pollSeq) return;
     const connecting = Array.from(peers.values()).some(p => p.pc.connectionState === 'connecting'
       || p.pc.connectionState === 'new');
-    if (!ended) timer = win.setTimeout(poll, connecting ? 1000 : 2000);
+    pollTimer = schedule(() => {
+      pollTimer = null;
+      void poll();
+    }, connecting ? POLL_CONNECTING_MS : POLL_STABLE_MS);
   }
 
   const cameraOptions = { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 },
@@ -383,10 +718,10 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       self.stream(local);
       self.showCamera(video);
       renewLease();
-      const data = await post('join', { video });
+      const data = await requestJoin(false);
       sessionId = data.sessionId;
       if (ended) {
-        await post('leave', { sessionId });
+        await post('leave', { sessionId }).catch(() => {});
         return;
       }
       renewLease();
@@ -398,8 +733,9 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       local.getAudioTracks()[0]?.addEventListener?.('ended', () => fail(t.media), { once: true });
       void poll();
     } catch (error) {
-      if (error.status === 409) return fail(t.busy);
-      fail([401, 403, 404].includes(error.status) ? t.access : t.error);
+      if (ended) return;
+      if (error?.status === 409) return fail(t.busy);
+      fail([401, 403, 404].includes(error?.status) ? t.access : t.error);
     }
   }
   void join();
@@ -425,6 +761,7 @@ if (globalThis.location?.href === 'https://appassets.androidplatform.net/group-c
       else entry.reject({ status });
     };
     const client = {
+      groupCallBridge: true,
       request(path, { body }) {
         return new Promise((resolve, reject) => {
           const id = ++nextId;

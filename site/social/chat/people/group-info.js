@@ -3,6 +3,9 @@ import { prepareGroupAvatar } from '../compose/images.js';
 import { groupText, symbol } from './group-info-copy.js';
 import { createGroupPhotos } from './group-photos.js';
 import { showGroupArchive, showGroupMessages, showSchedules } from './group-library.js';
+import {
+  GROUP_CALL_POLL_MS, EMPTY_GROUP_CALL, parseActiveInfo, parseGroupInfo,
+} from '../ui/group-call-active.js';
 
 const durations = [[0, 'off'], [3600, 'hour'], [86400, 'day'], [604800, 'week'], [2592000, 'month'], [7776000, 'quarter']];
 const segment = value => {
@@ -13,6 +16,7 @@ const segment = value => {
 export function createGroupInfo({
   state, doc, win, client, el, els, presenter, avatarNodeFor, onError, callController, startGroupCall,
   renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId, onLeave,
+  onCallChange,
 }) {
   const dialog = doc?.getElementById('chat-group-info');
   const identity = doc?.getElementById('chat-thread-identity');
@@ -26,13 +30,23 @@ export function createGroupInfo({
   let status;
   let busy = false;
   let info;
+  let stopCallPoll = null;
+  let activeEndpoint = true;
+  let activeCallId = null;
+  let clearing = false;
   const photos = createGroupPhotos({
     state, client, win, onError(error, id) {
       if (!onError(error) && state.activeConversationId === id) pins.setThreadActionStatus('groupPhotoError');
     },
   });
 
+  function notifyCallChange() {
+    if (!clearing && state.enabled && state.account) onCallChange?.();
+  }
+
   function close() {
+    stopCallPoll?.();
+    stopCallPoll = null;
     generation += 1;
     current = null;
     info = null;
@@ -41,9 +55,13 @@ export function createGroupInfo({
   }
 
   function clear() {
+    clearing = true;
     close();
     endCall?.();
     endCall = null;
+    activeCallId = null;
+    activeEndpoint = true;
+    clearing = false;
     photos.clear();
   }
 
@@ -87,6 +105,8 @@ export function createGroupInfo({
   }
 
   function page(key, back = home) {
+    stopCallPoll?.();
+    stopCallPoll = null;
     const token = ++generation;
     const id = current;
     const epoch = state.sessionEpoch;
@@ -152,14 +172,36 @@ export function createGroupInfo({
       return;
     }
     endCall?.();
-    endCall = startGroupCall({ conversationId: conv.id, video: Boolean(video), client, doc, win, lang: state.lang });
+    const conversationId = conv.id;
+    let callOver = false;
+    let endNotified = false;
+    let callClose;
+    const finish = notify => {
+      callOver = true;
+      if (endCall === callClose) endCall = null;
+      if (activeCallId === conversationId) activeCallId = null;
+      if (notify && !endNotified) {
+        endNotified = true;
+        notifyCallChange();
+      }
+    };
+    callClose = startGroupCall({
+      conversationId, video: Boolean(video), client, doc, win, lang: state.lang,
+      groupName: presenter.conversationTitle(conv),
+      onEnded: () => finish(true),
+      onClose: () => finish(false),
+    });
+    endCall = callClose;
+    if (!callOver) activeCallId = conversationId;
+    notifyCallChange();
     close();
   }
 
   function home() {
     const conv = group();
     if (!current || current !== conv?.id) return close();
-    const { actions, body, request, run } = page('title', close);
+    const view = page('title', close);
+    const { actions, body, request, run, alive } = view;
     const mayEdit = admin();
     const count = conv.members?.length ?? 0;
     info = null;
@@ -181,13 +223,49 @@ export function createGroupInfo({
     }
     const content = el('div', 'gi-settings');
     body.append(profile, quick, content);
+    let callSlot = null;
+    const fromInfo = data => (data && typeof data === 'object' ? parseGroupInfo(data) : { ...EMPTY_GROUP_CALL });
+    function callButton(kind, video, primary) {
+      const btn = button(t(video ? 'joinVideo' : 'joinAudio'), () => startCall(video),
+        'gi-btn ' + (primary ? 'gi-primary' : 'gi-secondary'));
+      btn.dataset.callJoin = kind;
+      return btn;
+    }
+    function renderCall(call) {
+      if (!callSlot) return;
+      callSlot.replaceChildren();
+      const active = Boolean(call?.active && call.participants > 0);
+      callSlot.hidden = !active;
+      if (!active) return;
+      const card = el('div', 'gi-call');
+      card.setAttribute('role', 'group');
+      card.setAttribute('aria-label', t('inCall'));
+      const head = el('div', 'gi-call-head');
+      const dot = el('span', 'gi-call-dot');
+      dot.setAttribute('aria-hidden', 'true');
+      head.append(dot, el('span', 'gi-call-title', t('inCall')));
+      const meta = el('p', 'gi-call-meta',
+        t('callPeople').replace('{count}', String(call.participants)) + ' · '
+        + (call.video ? t('callMediaVideo') : t('callMediaAudio')));
+      card.append(head, meta);
+      const row = el('div', 'gi-call-actions');
+      if (activeCallId === view.id) {
+        row.append(button(t('inCallReturn'), close, 'gi-btn gi-primary'));
+      } else if (call.video) {
+        row.append(callButton('video', true, true), callButton('audio', false, false));
+      } else {
+        row.append(callButton('audio', false, true), callButton('video', true, false));
+      }
+      card.append(row);
+      callSlot.append(card);
+    }
     function render(data) {
       info = data;
       if (mayEdit) actions.append(button(t('edit'), showEdit, 'gi-round'));
       content.replaceChildren();
-      if (data.callParticipants > 0) {
-        content.append(button(t('active') + ' · ' + data.callParticipants + ' · ' + t('join'), () => call(false), 'gi-btn gi-primary'));
-      }
+      callSlot = el('div', 'gi-call-slot');
+      callSlot.hidden = true;
+      content.append(callSlot);
       const desc = data.description || t(mayEdit ? 'writeDescription' : 'descriptionEmpty');
       content.append(mayEdit ? button(desc, showDescription, 'gi-desc') : el('div', 'gi-desc', desc));
       const countLabel = n => n ? String(n) : t('none');
@@ -205,10 +283,112 @@ export function createGroupInfo({
       ), block(row('timer', t(timer), showTimer)), block(row('members', count, showMembers)),
       button(t('leave'), leave, 'gi-btn gi-danger'));
     }
+    function readActive(data) {
+      const fallback = fromInfo(data);
+      if (!activeEndpoint || typeof client?.request !== 'function') return Promise.resolve(fallback);
+      return request('/group-call/active').then(payload => {
+        const parsed = parseActiveInfo(payload);
+        if (parsed) return parsed;
+        activeEndpoint = false;
+        return fallback;
+      }, error => {
+        if (!alive()) return fallback;
+        if (error?.status === 401) throw error;
+        if (error?.status === 404 || error?.status === 405 || error?.status === 501) activeEndpoint = false;
+        return fallback;
+      });
+    }
+    function startGuard(call) {
+      renderCall(call);
+      let disposed = false;
+      let timer = null;
+      let seq = 0;
+      let supported = activeEndpoint;
+      const setT = (fn, ms) => (typeof win?.setTimeout === 'function' ? win.setTimeout(fn, ms) : setTimeout(fn, ms));
+      const clearT = id => (typeof win?.clearTimeout === 'function' ? win.clearTimeout(id) : clearTimeout(id));
+      const live = () => !disposed && alive() && dialog?.open === true;
+      function clearTimer() {
+        if (timer !== null) { clearT(timer); timer = null; }
+      }
+      async function refresh() {
+        if (!live()) return;
+        const mine = ++seq;
+        let next = null;
+        try {
+          if (supported) {
+            let payload;
+            let failed = false;
+            try {
+              payload = await request('/group-call/active');
+            } catch (error) {
+              if (!live() || mine !== seq) return;
+              if (error?.status === 401) { onError?.(error); return; }
+              if (error?.status === 404 || error?.status === 405 || error?.status === 501) {
+                supported = false;
+                activeEndpoint = false;
+              } else if (error?.status === 403) {
+                next = { ...EMPTY_GROUP_CALL };
+              } else {
+                failed = true;
+              }
+            }
+            if (failed) return;
+            if (next === null && supported) {
+              const parsed = parseActiveInfo(payload);
+              if (parsed) next = parsed;
+              else { supported = false; activeEndpoint = false; }
+            }
+          }
+          if (next === null && !supported) {
+            const data = await request('/group-info');
+            if (!live() || mine !== seq) return;
+            if (data && typeof data === 'object') info = data;
+            next = fromInfo(data);
+          }
+        } catch (error) {
+          if (!live() || mine !== seq) return;
+          if (error?.status === 401) onError?.(error);
+          return;
+        }
+        if (!live() || mine !== seq || next === null) return;
+        renderCall(next);
+      }
+      function schedule(delay = GROUP_CALL_POLL_MS) {
+        if (!live() || timer !== null || doc?.hidden === true) return;
+        timer = setT(() => {
+          timer = null;
+          if (!live() || doc?.hidden === true) return;
+          void refresh().finally(() => { if (live() && doc?.hidden !== true) schedule(); });
+        }, delay);
+      }
+      function wake() {
+        if (!live()) return;
+        if (dialog?.open !== true || doc?.hidden === true) { clearTimer(); return; }
+        clearTimer();
+        void refresh().finally(() => schedule());
+      }
+      stopCallPoll = () => {
+        disposed = true;
+        seq += 1;
+        clearTimer();
+        doc?.removeEventListener?.('visibilitychange', wake);
+        win?.removeEventListener?.('focus', wake);
+      };
+      doc?.addEventListener?.('visibilitychange', wake);
+      win?.addEventListener?.('focus', wake);
+      schedule();
+    }
     const retry = button(t('retry'), home);
     retry.hidden = true;
     body.append(retry);
-    void run(() => request('/group-info'), render).then(() => { retry.hidden = !status?.textContent; });
+    void run(async () => {
+      const data = await request('/group-info');
+      const call = await readActive(data);
+      return { data, call };
+    }, ({ data, call }) => {
+      render(data);
+      startGuard(call);
+    }).then(() => { retry.hidden = !status?.textContent; });
   }
 
   function open() {
@@ -439,5 +619,8 @@ export function createGroupInfo({
   els.threadAvatar?.addEventListener('click', open);
   dialog?.addEventListener('cancel', () => close());
   dialog?.addEventListener('click', event => { if (event.target === dialog) close(); });
-  return { open, close, clear, sync, star, startCall, incoming: photos.incoming };
+  return {
+    open, close, clear, sync, star, startCall, incoming: photos.incoming,
+    isInCall: conversationId => Boolean(conversationId && activeCallId === conversationId),
+  };
 }

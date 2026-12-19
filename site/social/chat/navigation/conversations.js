@@ -5,6 +5,7 @@ export function createConversationController({
   state, win, els, repository, history, pendingOpenedConvs, threadLoads, failedHistory, editor, ask,
   wallpaper, locationShare, thread, connection, tr, showStatus, handleChatError, renderInbox,
   renderThreadHeader, loadThreadMessages, acknowledgeRead, reportActivePresence, setActiveView,
+  onMobileViewChange,
 }) {
   const { messagesByConv, hasOlderByConv } = history;
   const { toggleAttachMenu, getDraft, setDraft, applyComposerAvailability } = editor;
@@ -18,8 +19,8 @@ export function createConversationController({
       closeLocationDialog();
     }
     state.mobileView = view;
-    if (!els.workspaceSection) return;
-    els.workspaceSection.dataset.chatView = view;
+    if (els.workspaceSection) els.workspaceSection.dataset.chatView = view;
+    onMobileViewChange?.(view);
   }
 
   function isNarrowViewport() {

@@ -93,6 +93,75 @@
   font-variant-numeric: tabular-nums;
 }
 
+.chat-group-call-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--primary-tonal);
+  color: var(--primary-tonal-text);
+}
+
+.chat-group-call-banner[hidden] { display: none; }
+
+.chat-group-call-banner-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.chat-group-call-banner-text {
+  flex: 1 1 10rem;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.chat-group-call-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.chat-group-call-join {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--primary-tonal-text) 22%, transparent);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--primary-tonal-text);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chat-group-call-join.is-primary {
+  border-color: transparent;
+  background: var(--cta-bg);
+  color: var(--cta-text);
+}
+
+.chat-group-call-join.is-secondary {
+  background: var(--surface);
+  color: var(--primary-tonal-text);
+}
+
+.chat-group-call-join:hover { filter: brightness(1.06); }
+
+.chat-group-call-join:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .chat-new-group-dialog {
   width: min(34rem, calc(100% - 24px));
   max-width: none;

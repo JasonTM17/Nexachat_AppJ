@@ -150,7 +150,37 @@ body:has(.group-info[open]) { overflow: hidden; }
 .gi-settings { gap: 20px; }
 .gi-person small { color: var(--primary); max-width: 24%; }
 .group-info .gi-danger { color: var(--danger); }
-.group-info .gi-primary { color: var(--cta-text); background: var(--cta-bg); }
+/* Keep the CTA pair above the generic surface rule even if that selector grows. */
+.group-info .gi-btn.gi-primary { color: var(--cta-text); background: var(--cta-bg); border-color: transparent; }
+.group-info .gi-btn.gi-secondary {
+  color: var(--primary);
+  background: var(--surface-container);
+  border-color: color-mix(in srgb, var(--hairline) 70%, transparent);
+}
+.gi-call-slot { display: grid; }
+.gi-call-slot:empty { display: none; }
+.gi-call {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--hairline));
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+.gi-call-head { display: flex; align-items: center; gap: 8px; }
+.gi-call-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.gi-call-title { font-weight: 650; font-size: 0.95rem; color: var(--ink); }
+.gi-call-meta { margin: 0; color: var(--muted); font-size: 0.875rem; }
+.gi-call-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 8px; }
+.gi-call-actions .gi-btn { width: 100%; min-height: 48px; }
 .group-info .gi-help { color: var(--muted); margin: 0; font-size: 0.9rem; }
 .gi-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .gi-switch [aria-pressed="true"] { color: var(--primary-tonal-text); background: var(--primary-tonal); }
@@ -170,7 +200,7 @@ body:has(.group-info[open]) { overflow: hidden; }
 .gi-block .chat-file-download { white-space: normal; overflow-wrap: anywhere; }
 @media (hover: hover) {
   .group-info button:not(:disabled, .gi-primary):hover { background-color: var(--surface-highest); }
-  .group-info .gi-primary:hover { background: var(--cta-hover); }
+  .group-info .gi-btn.gi-primary:hover { background: var(--cta-hover); }
 }
 @media (max-width: 30rem) {
   .group-info { height: 100dvh; max-height: 100dvh; width: 100%; border-radius: 0; }
