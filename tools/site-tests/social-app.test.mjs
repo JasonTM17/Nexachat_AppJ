@@ -3471,7 +3471,7 @@ test('feed reaction picker uses the aligned Android/chat emoji set, renders remo
 
   // The picker offers exactly the aligned Android/chat set (🙏 replaces 🔥).
   const tray = openReactions(card);
-  const options = tray.querySelectorAll('.reaction-emoji-option');
+  const options = tray.querySelectorAll('.reaction-emoji-option[data-emoji]');
   assert.deepEqual(options.map((option) => option.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
   assert.deepEqual(options.map((option) => option.textContent), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
   assert.deepEqual(options.map((option) => option.dataset.label), ['Like', 'Love', 'Laugh', 'Surprised', 'Sad', 'Thanks']);
@@ -3488,7 +3488,7 @@ test('feed reaction picker uses the aligned Android/chat emoji set, renders remo
   // and the old pill disappears from the card.
   const switchTray = openReactions(card);
   assert.equal(h.doc.activeElement.dataset.emoji, '🙏');
-  const switchOptions = switchTray.querySelectorAll('.reaction-emoji-option');
+  const switchOptions = switchTray.querySelectorAll('.reaction-emoji-option[data-emoji]');
   assert.deepEqual(switchOptions.map((option) => option.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
   switchOptions[1].click();
   await flush();
@@ -3501,6 +3501,25 @@ test('feed reaction picker uses the aligned Android/chat emoji set, renders remo
     === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('❤️')}`
     && request.init.method === 'PUT'));
   assert.equal(card.querySelector('.reaction-pill[data-emoji="🔥"]'), null);
+
+  // The trailing More button opens the catalog grid; picking a catalog emoji
+  // uses the same post reaction PUT path.
+  const moreTray = openReactions(card);
+  const moreButton = moreTray.children.at(-1);
+  assert.equal(moreButton.dataset.action, 'more-reactions');
+  assert.equal(moreButton.getAttribute('aria-label'), 'More reactions');
+  moreButton.click();
+  assert.equal(moreTray.className.includes('is-expanded'), true);
+  assert.equal(moreTray.querySelector('[data-action="more-reactions"]').getAttribute('aria-expanded'), 'true');
+  const sparkle = moreTray.querySelector('.reaction-extra-option[data-emoji="✨"]');
+  assert.ok(sparkle, 'expanded more picker lists ✨');
+  assert.equal(sparkle.getAttribute('aria-label'), 'React with Sparkles');
+  sparkle.click();
+  await flush();
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="✨"]')?.textContent, '✨ 1');
+  assert.ok(h.requests.some((request) => request.url
+    === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('✨')}`
+    && request.init.method === 'PUT'));
 });
 
 test('photo Notes render authenticated backgrounds on rail and detail cards, and the composer offers CLOSE_FRIENDS', async () => {

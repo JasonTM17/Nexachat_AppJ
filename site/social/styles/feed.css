@@ -502,6 +502,7 @@
   padding: 0;
   font-size: 1.625rem;
   border-radius: 50%;
+  cursor: pointer;
 }
 
 .reaction-pill {
@@ -611,13 +612,14 @@
   z-index: 40;
   top: 0;
   left: 0;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  width: 302px;
-  padding: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  width: 320px;
+  padding: 1px;
   border: 1px solid var(--hairline);
-  border-radius: 999px;
+  border-radius: 26px;
   background: var(--surface-container);
   box-shadow: var(--popover-shadow);
   user-select: none;
@@ -641,10 +643,40 @@
   font-size: min(1.875rem, 9vw, 32px);
 }
 
+/* Compact row: 44px hit targets for the primaries, owned extras and More,
+   even at 320px with 200% text; extra owned emojis wrap onto a second row. */
+.reaction-picker-tray:not(.is-expanded) > .reaction-emoji-option {
+  position: relative;
+  flex: 1 1 44px;
+  width: 44px;
+  min-width: 44px;
+  max-width: 48px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: min(1.875rem, 9vw, 30px);
+  line-height: 1;
+}
+.reaction-picker-tray:not(.is-expanded) > .reaction-more-option {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: min(1.5rem, 8vw, 28px);
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-indent: .04em;
+}
+
 .reaction-emoji-option[data-label]:is(:hover, :focus-visible, .is-target)::after {
   content: attr(data-label);
   position: absolute;
+  left: 50%;
   bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(14rem, calc(100vw - 24px));
+  white-space: normal;
+  text-align: center;
   background: var(--ink);
   color: var(--surface-container);
   border-radius: 999px;
@@ -654,14 +686,136 @@
   pointer-events: none;
 }
 
-.reaction-emoji-option[data-label]:first-child::after { left: 0; }
-.reaction-emoji-option[data-label]:last-child::after { right: 0; }
+.reaction-picker-tray:not(.is-expanded) > .reaction-emoji-option[data-label]:first-child::after {
+  left: 0;
+  transform: none;
+}
+.reaction-picker-tray:not(.is-expanded) > .reaction-emoji-option[data-label]:nth-last-child(2)::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
 .below .reaction-emoji-option[data-label]::after { bottom: auto; top: calc(100% + 6px); }
 .reaction-emoji-option:focus-visible,
 .post-card:focus-visible,
 .shorts-stage:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
+}
+
+/* Expanded More picker: a compact scrollable catalog grid inside the tray. */
+.reaction-picker-tray.is-expanded {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 320px;
+  max-height: calc(100dvh - 16px);
+  padding: 8px;
+  border-radius: 18px;
+}
+.reaction-more-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+}
+.reaction-more-title {
+  flex: 1 1 5rem;
+  min-width: 0;
+  color: var(--ink);
+  font-size: .875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.reaction-back-option {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.reaction-back-option:hover { background: var(--surface-high); color: var(--ink); }
+.reaction-back-option:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.reaction-picker-tray.is-expanded .reaction-more-option {
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.reaction-picker-tray.is-expanded .reaction-more-option[aria-expanded="true"] {
+  background: var(--primary-tonal);
+  color: var(--primary-tonal-text);
+}
+.reaction-more-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 3px;
+  align-content: start;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(46dvh, 20rem);
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.reaction-picker-tray .reaction-more-grid .reaction-emoji-option {
+  position: relative;
+  flex: none;
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  font-size: min(1.5rem, 8.5vw, 28px);
+  line-height: 1;
+}
+.reaction-picker-tray .reaction-more-grid .reaction-emoji-option:focus-visible {
+  outline-offset: -2px;
+}
+.reaction-more-grid .reaction-emoji-option[aria-pressed="true"] {
+  background: var(--primary-tonal);
+  color: var(--primary-tonal-text);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.reaction-picker-tray .reaction-more-grid .reaction-emoji-option:hover:not(:disabled) {
+  background: var(--surface-high);
+  color: var(--ink);
+}
+.reaction-picker-tray .reaction-more-grid .reaction-emoji-option[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--primary-tonal);
+  color: var(--primary-tonal-text);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -676,6 +830,12 @@
 
   .reaction-emoji-option:is(:hover, :focus-visible, .is-target) {
     transform: translateY(-4px) scale(1.14);
+  }
+  .reaction-picker-tray .reaction-more-grid .reaction-emoji-option:is(:hover, :focus-visible, .is-target) {
+    transform: scale(1.08);
+  }
+  .reaction-picker-tray .reaction-more-head .reaction-emoji-option:is(:hover, :focus-visible, .is-target) {
+    transform: none;
   }
 }
 

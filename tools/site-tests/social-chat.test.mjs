@@ -5141,7 +5141,8 @@ test('UX-polish: context-aware Ask AI suggestions, floating options/reactions, a
   assert.equal(list.querySelector('[data-message-id="m-grp-1"]'), grpRow);
   assert.equal(grpRow.querySelector('.chat-msg-options').open, false);
   const tray = grpRow.querySelector('.reaction-picker-tray');
-  assert.deepEqual(tray.children.map(b => b.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏']);
+  assert.deepEqual(tray.children.map(b => b.dataset.emoji), ['👍', '❤️', '😂', '😮', '😢', '🙏', undefined]);
+  assert.equal(tray.children.at(-1).dataset.action, 'more-reactions');
   assert.equal(env.doc.activeElement, tray.children[0]);
   env.doc.dispatchEvent({ type: 'click', target: list });
   assert.equal(grpRow.querySelector('.reaction-picker-tray'), null);

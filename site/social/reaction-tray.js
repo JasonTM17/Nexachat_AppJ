@@ -1,19 +1,31 @@
+import { emojis, emojiName } from './chat/domain/emojis.js';
+
 const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const EMOJI_KEYS = EMOJIS.map((emoji) => emoji.replace(/\uFE0F/g, ''));
+const CATALOG_BY_KEY = new Map(emojis.map((entry) => [entry.emoji.replace(/\uFE0F/g, ''), entry]));
+const MORE_COLUMNS = 6;
 const labels = {
   vi: {
     title: 'Chọn cảm xúc', add: 'Thả cảm xúc', remove: 'Bỏ cảm xúc',
+    more: 'Thêm cảm xúc', back: 'Quay lại',
     names: ['Thích', 'Yêu thích', 'Cười', 'Ngạc nhiên', 'Buồn', 'Cảm ơn'],
     hint: 'Di chuột, nhấn giữ hoặc nhấn phím mũi tên xuống để chọn cảm xúc.',
   },
   en: {
     title: 'Choose a reaction', add: 'React with', remove: 'Remove reaction',
+    more: 'More reactions', back: 'Back',
     names: ['Like', 'Love', 'Laugh', 'Surprised', 'Sad', 'Thanks'],
     hint: 'Hover, hold or press Down Arrow to choose a reaction.',
   },
 };
 
 export function reactionName(emoji, language) {
-  return (labels[language] || labels.vi).names[EMOJIS.indexOf(emoji)] || emoji;
+  const lang = language === 'en' ? 'en' : 'vi';
+  const key = typeof emoji === 'string' ? emoji.replace(/\uFE0F/g, '') : '';
+  const index = EMOJI_KEYS.indexOf(key);
+  if (index >= 0) return labels[lang].names[index];
+  const entry = CATALOG_BY_KEY.get(key);
+  return entry ? emojiName(entry, lang) : emoji;
 }
 
 // A single transient picker per document, including a pending hover/hold.
@@ -48,6 +60,15 @@ export function dismissReactions(doc, container) {
   if (current && (!container || current.host === container || container.contains?.(current.host))) current.close();
 }
 
+function setChildren(parent, nodes) {
+  if (typeof parent.replaceChildren === 'function') {
+    parent.replaceChildren(...nodes);
+    return;
+  }
+  for (const child of Array.from(parent.children || [])) child.remove?.();
+  parent.append(...nodes);
+}
+
 // The popup is absolutely positioned in its host, so showing it never
 // changes scroll height or replaces a playing video, draft or message row.
 function position(tray, anchor, host, pane, point, alignStart) {
@@ -55,24 +76,30 @@ function position(tray, anchor, host, pane, point, alignStart) {
   const doc = anchor.ownerDocument;
   const frame = pane?.getBoundingClientRect();
   const header = !pane && doc.querySelector('.social-header')?.getBoundingClientRect();
-  const left = (frame?.left || 0) + 6;
-  const right = left + (pane || doc.documentElement).clientWidth - 12;
+  const inset = 4;
+  const left = (frame?.left || 0) + inset;
+  const right = left + (pane || doc.documentElement).clientWidth - inset * 2;
   const top = (frame?.top ?? Math.max(0, header?.bottom || 0)) + 6;
   const bottom = (frame ? frame.top + pane.clientHeight : doc.documentElement.clientHeight) - 6;
   const rect = anchor.getBoundingClientRect();
   const origin = host.getBoundingClientRect();
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+  const maxHeight = Math.max(0, bottom - top);
+  if (tray.classList.contains('is-expanded')) tray.style.maxHeight = maxHeight + 'px';
+  else tray.style.maxHeight = '';
   tray.style.maxWidth = Math.max(0, right - left) + 'px';
-  const x = alignStart ? rect.left + tray.offsetWidth / 2 : point?.clientX ?? (rect.left + rect.right) / 2;
+  const width = tray.offsetWidth;
+  const height = tray.offsetHeight;
+  const x = alignStart ? rect.left + width / 2 : point?.clientX ?? (rect.left + rect.right) / 2;
   const y = clamp(point?.clientY ?? (rect.top + rect.bottom) / 2, top, bottom);
   // Keep the message's more-actions trigger usable even on a narrow screen.
   const outside = pane && host !== pane &&
-    Math.max(rect.top - top, bottom - rect.bottom) >= tray.offsetHeight + 5;
-  const above = (outside ? rect.top - 5 : Math.max(rect.top - 5, y - 48)) - tray.offsetHeight;
+    Math.max(rect.top - top, bottom - rect.bottom) >= height + 5;
+  const above = (outside ? rect.top - 5 : Math.max(rect.top - 5, y - 48)) - height;
   const below = outside ? rect.bottom + 5 : Math.min(rect.bottom + 5, y + 48);
-  const placeAbove = above >= top || (below + tray.offsetHeight > bottom && y > (top + bottom) / 2);
-  tray.style.left = clamp(x - tray.offsetWidth / 2, left, right - tray.offsetWidth) - origin.left - host.clientLeft + host.scrollLeft + 'px';
-  tray.style.top = clamp(placeAbove ? above : below, top, bottom - tray.offsetHeight) - origin.top - host.clientTop + host.scrollTop + 'px';
+  const placeAbove = above >= top || (below + height > bottom && y > (top + bottom) / 2);
+  tray.style.left = clamp(x - width / 2, left, Math.max(left, right - width)) - origin.left - (host.clientLeft || 0) + host.scrollLeft + 'px';
+  tray.style.top = clamp(placeAbove ? above : below, top, Math.max(top, bottom - height)) - origin.top - (host.clientTop || 0) + host.scrollTop + 'px';
   tray.classList.toggle('below', !placeAbove);
 }
 
@@ -100,11 +127,16 @@ function bindAnchor({
   const session = sessionFor(doc);
   let timer;
   let tray;
+  let moreButton;
   let press;
   let target;
   let suppressClick = false;
   let origin = anchor;
   let restoring = false;
+  let expanded = false;
+  let activePoint = null;
+  let mineAtOpen = new Set();
+  let rendering = false;
   const words = () => labels[language()] || labels.vi;
   const owns = (node) => Boolean(tray && (node === tray || tray.contains?.(node)));
   const viewport = pane || doc.scrollingElement;
@@ -138,6 +170,10 @@ function bindAnchor({
     const refocus = restore && owns(doc.activeElement);
     tray?.remove();
     tray = null;
+    moreButton = null;
+    expanded = false;
+    activePoint = null;
+    mineAtOpen = new Set();
     trigger?.setAttribute('aria-expanded', 'false');
     if (refocus) {
       restoring = true;
@@ -159,6 +195,216 @@ function bindAnchor({
     else if (!owns(doc.activeElement)) schedule(close, 240);
   }
   const fromTrigger = event => trigger && (event?.target === trigger || trigger.contains?.(event?.target));
+
+  function reposition() {
+    if (!tray) return;
+    position(tray, origin, host, pane, origin === trigger ? null : activePoint, origin === trigger);
+  }
+
+  function expandedEmojis() {
+    const seen = new Set();
+    const list = [];
+    for (const entry of emojis) {
+      if (seen.has(entry.emoji)) continue;
+      seen.add(entry.emoji);
+      list.push(entry.emoji);
+    }
+    for (const emoji of [...EMOJIS, ...mineAtOpen]) {
+      if (seen.has(emoji)) continue;
+      seen.add(emoji);
+      list.push(emoji);
+    }
+    return list;
+  }
+
+  function focusDefault(openedTray) {
+    if (expanded) {
+      const extra = openedTray.querySelector?.('.reaction-extra-option');
+      (extra || moreButton || openedTray.children?.[0])?.focus?.({ preventScroll: true });
+      return;
+    }
+    const buttons = Array.from(openedTray.children || []);
+    const active = buttons.find((button) => button.dataset?.emoji && mineAtOpen.has(button.dataset.emoji));
+    (active || buttons[0])?.focus({ preventScroll: true });
+  }
+
+  function createMoreButton(openedTray) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'reaction-more-option reaction-emoji-option';
+    button.dataset.action = 'more-reactions';
+    button.textContent = '...';
+    button.setAttribute('aria-label', words().more);
+    button.title = words().more;
+    button.setAttribute('aria-haspopup', 'true');
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', (event) => {
+      event?.stopPropagation?.();
+      if (tray !== openedTray || !openedTray.contains?.(button) || !enabled()) return;
+      if (expanded) {
+        expanded = false;
+        renderCompact(openedTray, 'more');
+      } else {
+        expanded = true;
+        renderExpanded(openedTray);
+      }
+    });
+    return button;
+  }
+
+  function renderCompact(openedTray, focus = null) {
+    const options = new Set([...EMOJIS, ...mineAtOpen]);
+    const nodes = [];
+    for (const emoji of options) {
+      const active = mineAtOpen.has(emoji);
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.className = 'reaction-emoji-option';
+      button.dataset.emoji = emoji;
+      button.textContent = emoji;
+      button.setAttribute('aria-pressed', String(active));
+      const name = reactionName(emoji, language());
+      if (trigger) button.dataset.label = name;
+      button.setAttribute('aria-label', (active ? words().remove : words().add) + ' ' + (trigger ? name : emoji));
+      button.addEventListener('click', () => {
+        if (tray !== openedTray || !openedTray.contains?.(button) || !enabled()) return;
+        close(true);
+        choose(emoji, active, origin);
+      });
+      nodes.push(button);
+    }
+    if (!moreButton) moreButton = createMoreButton(openedTray);
+    moreButton.setAttribute('aria-expanded', 'false');
+    nodes.push(moreButton);
+    openedTray.classList.remove('is-expanded');
+    openedTray.dataset.mode = 'compact';
+    openedTray.setAttribute('aria-label', words().title);
+    rendering = true;
+    setChildren(openedTray, nodes);
+    reposition();
+    if (focus === 'more') moreButton.focus({ preventScroll: true });
+    rendering = false;
+  }
+
+  function renderExpanded(openedTray) {
+    if (!moreButton) moreButton = createMoreButton(openedTray);
+    rendering = true;
+    moreButton.setAttribute('aria-expanded', 'true');
+    const head = doc.createElement('div');
+    head.className = 'reaction-more-head';
+    const back = doc.createElement('button');
+    back.type = 'button';
+    back.className = 'reaction-back-option';
+    back.dataset.action = 'back-reactions';
+    back.textContent = words().back;
+    back.setAttribute('aria-label', words().back);
+    back.title = words().back;
+    back.addEventListener('click', (event) => {
+      event?.stopPropagation?.();
+      if (tray !== openedTray || !openedTray.contains?.(back) || !enabled()) return;
+      expanded = false;
+      renderCompact(openedTray, 'more');
+    });
+    const heading = doc.createElement('span');
+    heading.className = 'reaction-more-title';
+    heading.textContent = words().more;
+    head.append(back, heading, moreButton);
+    const grid = doc.createElement('div');
+    grid.className = 'reaction-more-grid';
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-label', words().more);
+    for (const emoji of expandedEmojis()) {
+      const active = mineAtOpen.has(emoji);
+      const name = reactionName(emoji, language());
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.className = 'reaction-emoji-option reaction-extra-option';
+      button.dataset.emoji = emoji;
+      button.textContent = emoji;
+      button.setAttribute('aria-pressed', String(active));
+      button.setAttribute('aria-label', (active ? words().remove : words().add) + ' ' + name);
+      button.addEventListener('click', () => {
+        if (tray !== openedTray || !openedTray.contains?.(button) || !enabled()) return;
+        close(true);
+        choose(emoji, active, origin);
+      });
+      grid.append(button);
+    }
+    openedTray.classList.add('is-expanded');
+    openedTray.dataset.mode = 'expanded';
+    openedTray.setAttribute('aria-label', words().title);
+    setChildren(openedTray, [head, grid]);
+    reposition();
+    const firstExtra = grid.querySelector?.('.reaction-extra-option') || grid.children?.[0];
+    (firstExtra || moreButton).focus({ preventScroll: true });
+    rendering = false;
+  }
+
+  function visibleButtons() {
+    if (!tray?.querySelectorAll) return [];
+    return Array.from(tray.querySelectorAll('button')).filter((button) =>
+      !button.disabled && !button.hidden && !button.closest?.('[hidden]'));
+  }
+
+  function gridColumns(extras) {
+    const first = extras[0];
+    if (first && Number.isFinite(first.offsetTop)) {
+      let count = 0;
+      for (const button of extras) {
+        if (button.offsetTop === first.offsetTop) count += 1;
+        else break;
+      }
+      if (count > 0 && count <= 8) return count;
+    }
+    return MORE_COLUMNS;
+  }
+
+  function handleKeydown(event) {
+    const key = event.key;
+    if (key === 'Escape') {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      close(true);
+      return;
+    }
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
+    const buttons = visibleButtons();
+    if (!buttons.length) return;
+    const index = buttons.indexOf(doc.activeElement);
+    if (index < 0) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    const move = (next) => next?.focus({ preventScroll: true });
+    if (!expanded) {
+      const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+      move(buttons[(index + step + buttons.length) % buttons.length]);
+      return;
+    }
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const step = key === 'ArrowLeft' ? -1 : 1;
+      move(buttons[(index + step + buttons.length) % buttons.length]);
+      return;
+    }
+    const extras = buttons.filter((button) => button.classList.contains('reaction-extra-option'));
+    const gridIndex = extras.indexOf(doc.activeElement);
+    if (gridIndex < 0) {
+      const target = key === 'ArrowDown' ? extras[0] : (extras[extras.length - 1] || buttons[0]);
+      move(target);
+      return;
+    }
+    const columns = gridColumns(extras);
+    if (key === 'ArrowUp') {
+      const next = gridIndex - columns;
+      move(next >= 0 ? extras[next] : buttons[0]);
+    } else {
+      const next = gridIndex + columns;
+      const target = next < extras.length
+        ? extras[next]
+        : extras[Math.min(extras.length - 1, gridIndex + (extras.length - 1 - gridIndex) % columns)];
+      move(target);
+    }
+  }
+
   function open(point, source = fromTrigger(point) ? trigger : anchor) {
     if (!enabled() || anchor.isConnected === false || doc.getSelection?.()?.toString()
         || (anchor.getClientRects && !anchor.getClientRects().length)) {
@@ -171,57 +417,29 @@ function bindAnchor({
     clearTimeout(timer);
     onOpen?.();
     origin = source;
+    activePoint = point || null;
     trigger?.setAttribute('aria-expanded', 'true');
-    const mine = new Set(reactions().filter(r => r?.mine || r?.byMe).map(r => r.emoji));
+    mineAtOpen = new Set(reactions().filter(r => r?.mine || r?.byMe).map(r => r.emoji));
     if (!tray) {
+      // Only the owner can undo a reaction outside the suggested set.
+      expanded = false;
       tray = doc.createElement('div');
       tray.className = 'reaction-picker-tray';
+      tray.dataset.mode = 'compact';
       tray.setAttribute('role', 'group');
       tray.setAttribute('aria-label', words().title);
-      // Only the owner can undo a reaction outside the suggested set.
-      const openedTray = tray;
-      const options = new Set([...EMOJIS, ...mine]);
-      for (const emoji of options) {
-        const active = mine.has(emoji);
-        const button = doc.createElement('button');
-        button.type = 'button';
-        button.className = 'reaction-emoji-option';
-        button.dataset.emoji = emoji;
-        button.textContent = emoji;
-        button.setAttribute('aria-pressed', String(active));
-        const name = reactionName(emoji, language());
-        if (trigger) button.dataset.label = name;
-        button.setAttribute('aria-label', (active ? words().remove : words().add) + ' ' + (trigger ? name : emoji));
-        button.addEventListener('click', () => {
-          if (tray !== openedTray || !enabled()) return;
-          close(true);
-          choose(emoji, active, origin);
-        });
-        tray.append(button);
-      }
       tray.addEventListener('pointerenter', () => clearTimeout(timer));
       tray.addEventListener('pointerleave', leave);
       tray.addEventListener('focusout', (event) => {
-        if (event.relatedTarget && !owns(event.relatedTarget)) close();
+        if (!rendering && event.relatedTarget && !owns(event.relatedTarget)) close();
       });
-      tray.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          close(true);
-        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          event.preventDefault();
-          const buttons = Array.from(tray.children);
-          const index = buttons.indexOf(doc.activeElement);
-          const delta = event.key === 'ArrowLeft' ? -1 : 1;
-          buttons[(index + delta + buttons.length) % buttons.length].focus({ preventScroll: true });
-        }
-      });
+      tray.addEventListener('keydown', handleKeydown);
       host.append(tray);
-    }
-    position(tray, origin, host, pane, origin === trigger ? null : point, origin === trigger);
-    if (!point) {
-      const buttons = Array.from(tray.children);
-      (buttons.find(b => mine.has(b.dataset.emoji)) || buttons[0]).focus({ preventScroll: true });
+      renderCompact(tray);
+      if (!point) focusDefault(tray);
+    } else {
+      reposition();
+      if (!point) focusDefault(tray);
     }
   }
 
