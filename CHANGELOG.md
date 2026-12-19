@@ -6,6 +6,19 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.86] - 2026-12-19
+
+- Improve Vietnamese conversation search for questions about places and
+  who performed an action. Distinguish missing evidence from failed AI calls.
+- Keep background indexing local and clarify how external AI handles
+  questions, summaries and translation.
+- Android restores the previous answer when regeneration is cancelled,
+  ties summaries to the active session and handles partial translations.
+- Desktop and web respect the retry delay and keep pending privacy changes
+  from being submitted twice.
+
+See [the release notes](docs/release-notes/v1.2.86.md).
+
 ## [1.2.85] - 2026-12-19
 
 - Faster message loading across server, web, and Android:
