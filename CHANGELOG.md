@@ -6,6 +6,28 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.87] - 2026-12-20
+
+- Ask AI handles natural Vietnamese questions (including unaccented, mistyped,
+  glued and follow-up wording), grounds times and amounts faithfully, answers
+  summaries and action lists with grounded bullet points, and returns localized
+  clarification hints and follow-up suggestions.
+- Group voice and video calls are discoverable from the group chat and group
+  info with video-aware joining, resilient signaling and polling, and Android
+  keeps active calls alive in the background or with the screen locked.
+- Android Ask AI shows structured answers, provenance badges, richer sources,
+  follow-up chips and clearer recovery; profile photos respect system bars and
+  several profile, Activity, Shorts, group-info and timestamp polish issues are
+  fixed.
+- Web gets refreshed sign-in previews, confirmed sign-out from the account
+  dialog, a cleaner empty chat inbox and new-chat flow, safer emoji
+  auto-convert, Shorts comment reporting and richer Ask AI answers.
+- Seeded feed and Shorts media were regenerated without missing-glyph boxes,
+  friend suggestions no longer include staff or leftover test accounts, and new
+  RAG depth and Android layering guard tests protect future changes.
+
+See [the release notes](docs/release-notes/v1.2.87.md).
+
 ## [1.2.86] - 2026-12-19
 
 - Improve Vietnamese conversation search for questions about places and
