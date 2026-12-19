@@ -20,6 +20,7 @@ export function createGroupCallBanner({
   let epoch = state.sessionEpoch;
   let source = 'active';
   let call = { active: false, participants: 0, video: false };
+  let liveText = null;
 
   function group() {
     if (!state.enabled || !state.account || state.activeView !== 'chat') return null;
@@ -50,22 +51,35 @@ export function createGroupCallBanner({
     const conv = group();
     const show = Boolean(conv && call.active && call.participants > 0 && !inRoom(conv.id));
     if (!show) {
-      banner.hidden = true;
+      // Reset the cached sentence so a later active call (even with the same
+      // count) announces itself once when the banner reappears. Repeated polls
+      // while the banner stays visible never rewrite the live region.
+      liveText = null;
+      if (!banner.hidden) banner.hidden = true;
       return;
     }
-    banner.hidden = false;
-    if (text) text.textContent = tr('groupCallBanner', { count: call.participants });
+    if (banner.hidden) banner.hidden = false;
+    if (text) {
+      // This node is the polite live region. Only touch it when the announced
+      // sentence actually changes; a 3s poll returning the same count must not
+      // re-trigger screen-reader announcements.
+      const nextText = tr('groupCallBanner', { count: call.participants });
+      if (nextText !== liveText) {
+        liveText = nextText;
+        text.textContent = nextText;
+      }
+    }
     const audioLabel = tr('groupCallJoinVoice');
     const videoLabel = tr('groupCallJoinVideo');
     if (audioBtn) {
-      audioBtn.textContent = audioLabel;
-      audioBtn.setAttribute('aria-label', audioLabel);
+      if (audioBtn.textContent !== audioLabel) audioBtn.textContent = audioLabel;
+      if (audioBtn.getAttribute?.('aria-label') !== audioLabel) audioBtn.setAttribute('aria-label', audioLabel);
       audioBtn.classList.toggle('is-primary', !call.video);
       audioBtn.classList.toggle('is-secondary', call.video);
     }
     if (videoBtn) {
-      videoBtn.textContent = videoLabel;
-      videoBtn.setAttribute('aria-label', videoLabel);
+      if (videoBtn.textContent !== videoLabel) videoBtn.textContent = videoLabel;
+      if (videoBtn.getAttribute?.('aria-label') !== videoLabel) videoBtn.setAttribute('aria-label', videoLabel);
       videoBtn.classList.toggle('is-primary', call.video);
       videoBtn.classList.toggle('is-secondary', !call.video);
     }
@@ -225,6 +239,7 @@ export function createGroupCallBanner({
     currentConv = null;
     source = 'active';
     call = { active: false, participants: 0, video: false };
+    liveText = null;
     render();
   }
 
