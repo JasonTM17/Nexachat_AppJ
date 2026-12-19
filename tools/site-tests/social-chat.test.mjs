@@ -5944,37 +5944,152 @@ test('composer availability closes the emoji picker when edit mode activates', a
   assert.equal(get('chat-message-input').value, 'Original Alice message');
 });
 
-test('comment footer styles align timestamp with pill actions and separate destructive delete', () => {
+test('comment thread uses compact inline bubbles and low-noise text action links', () => {
   const css = readFileSync(new URL('../../site/social/styles/feed.css', import.meta.url), 'utf8');
   const rule = (selector) => css.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}'))?.[1] ?? '';
+
+  // Palette: soft surface-tinted bubble in both themes, action tint derived from ink.
+  const region = rule('.comments-region');
+  assert.match(region, /--comment-bubble-bg:\s*var\(--surface-container\);/);
+  assert.match(region, /--comment-bubble-border:\s*color-mix\(in srgb, var\(--hairline\) 72%, transparent\);/);
+  assert.match(region, /--comment-action-hover:\s*color-mix\(in srgb, var\(--ink\) 7%, transparent\);/);
+  assert.match(css, /:root\[data-theme="dark"\] \.comments-region\s*\{[^}]*--comment-bubble-bg:\s*var\(--surface-high\);/);
+
+  // Bubble: compact, fit-content, asymmetric modern radius, soft background.
+  const bubble = rule('.comment-bubble');
+  assert.match(bubble, /width:\s*fit-content;/);
+  assert.match(bubble, /max-width:\s*min\(100%,\s*34rem\);/);
+  assert.match(bubble, /padding:\s*7px 12px 8px;/);
+  assert.match(bubble, /border-radius:\s*4px 16px 16px 16px;/);
+  assert.match(bubble, /background:\s*var\(--comment-bubble-bg\);/);
+  assert.match(bubble, /line-height:\s*1\.45;/);
+  assert.match(rule('.comment-bubble:has(.inline-edit-form)'), /width:\s*100%;/);
+
+  // Inline author + body flow: semibold 0.875rem name, 0.9375rem body on one sentence line.
+  const authorTrigger = rule('.comment-card .author-trigger');
+  assert.match(authorTrigger, /display:\s*inline;/);
+  assert.match(authorTrigger, /min-height:\s*0;/);
+  const authorName = rule('.comment-card .author-name');
+  assert.match(authorName, /display:\s*inline;/);
+  assert.match(authorName, /font-size:\s*\.875rem;/);
+  assert.match(authorName, /font-weight:\s*600;/);
+  assert.match(rule('.comment-card .author-meta'), /display:\s*inline;/);
+  assert.match(rule('.comment-body-wrap'), /display:\s*inline;/);
+  assert.match(rule('.comment-body-wrap::before'), /content:\s*" ";/);
+  assert.match(rule('.comment-body-wrap:has(.inline-edit-form)'), /display:\s*block;/);
+  const body = rule('.comment-body');
+  assert.match(body, /display:\s*inline;/);
+  assert.match(body, /margin:\s*0;/);
+  assert.match(body, /font-size:\s*\.9375rem;/);
+  assert.match(body, /line-height:\s*1\.45;/);
+  assert.match(body, /white-space:\s*pre-wrap;/);
+  assert.match(body, /overflow-wrap:\s*anywhere;/);
+
+  // Footer: 32px rows, muted 0.75rem timestamp, text aligned with bubble content.
   const footer = rule('.comment-footer');
   assert.match(footer, /display:\s*flex;/);
   assert.match(footer, /flex-wrap:\s*wrap;/);
   assert.match(footer, /align-items:\s*center;/);
-  assert.match(footer, /padding-inline:\s*13px 4px;/);
+  assert.match(footer, /column-gap:\s*14px;/);
+  assert.match(footer, /row-gap:\s*0;/);
+  assert.match(footer, /padding-inline-start:\s*13px;/);
   const meta = rule('.comment-footer .post-meta-line');
   assert.match(meta, /display:\s*inline-flex;/);
   assert.match(meta, /align-items:\s*center;/);
+  assert.match(meta, /flex:\s*0 1 auto;/);
+  assert.match(meta, /flex-wrap:\s*wrap;/);
+  assert.match(meta, /min-width:\s*0;/);
   assert.match(meta, /min-height:\s*32px;/);
   const time = rule('.comment-footer .post-time');
   assert.match(time, /display:\s*inline-flex;/);
   assert.match(time, /align-items:\s*center;/);
   assert.match(time, /min-height:\s*32px;/);
+  assert.match(time, /color:\s*var\(--muted\);/);
+  assert.match(time, /white-space:\s*nowrap;/);
+  assert.match(css, /\.comment-footer \.post-time,\s*\.comment-footer \.edited-badge\s*\{\s*font-size:\s*\.75rem;\s*line-height:\s*1\.2;\s*\}/);
+  assert.match(rule('.comment-footer .comment-actions'), /margin-inline-start:\s*-8px;/);
+
+  // Actions: transparent text links at rest; tinted pill only on hover/focus/pressed.
   const pill = rule('.comment-actions .action-pill');
   assert.match(pill, /min-height:\s*32px;/);
-  assert.match(pill, /min-width:\s*44px;/);
+  assert.match(pill, /padding:\s*5px 8px;/);
   assert.match(pill, /border-radius:\s*999px;/);
+  assert.match(pill, /background:\s*transparent;/);
+  assert.match(pill, /color:\s*var\(--muted\);/);
+  assert.match(pill, /font-size:\s*\.8125rem;/);
   assert.match(pill, /font-weight:\s*600;/);
-  assert.match(pill, /background:\s*var\(--surface-high\);/);
+  assert.match(pill, /line-height:\s*1\.2;/);
+  assert.match(pill, /white-space:\s*normal;/);
+  assert.match(pill, /overflow-wrap:\s*anywhere;/);
+  assert.doesNotMatch(pill, /background:\s*var\(--surface/);
+  assert.match(css, /\.comment-actions \.action-pill:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--comment-action-hover\);[^}]*color:\s*var\(--ink\);/);
+  assert.match(css, /\.comment-actions \.action-pill:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\);[^}]*outline-offset:\s*2px;[^}]*background:\s*var\(--comment-action-hover\);/);
+  assert.match(css, /\.comment-actions \.action-pill\[aria-pressed="true"\],\s*\.comment-actions \.action-pill\[aria-pressed="true"\]:hover:not\(:disabled\),\s*\.comment-actions \.action-pill\[aria-pressed="true"\]:focus-visible\s*\{[^}]*background:\s*var\(--primary-tonal\);[^}]*color:\s*var\(--primary-tonal-text\);[^}]*font-weight:\s*700;/);
   const danger = rule('.comment-actions .action-pill.danger');
-  assert.match(danger, /margin-inline-start:\s*4px;/);
   assert.match(danger, /color:\s*var\(--danger\);/);
+  assert.match(danger, /background:\s*transparent;/);
   assert.doesNotMatch(danger, /background:\s*var\(--danger-container\);/);
+  assert.doesNotMatch(danger, /margin-inline-start/);
   assert.match(css, /\.comment-actions \.action-pill\.danger:hover:not\(:disabled\),\s*\.comment-actions \.action-pill\.danger:focus-visible\s*\{[^}]*background:\s*var\(--danger-container\);[^}]*color:\s*var\(--danger-text\);/);
-  assert.match(css, /\.comment-actions \.action-pill:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\);/);
+
+  // Coarse pointers get 44px hit areas while keeping the same resting look.
   const coarse = css.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
   assert.match(coarse, /\.comment-footer \.post-meta-line,[\s\S]*?\.comment-footer \.post-time\s*\{\s*min-height:\s*44px;\s*\}/);
-  assert.match(coarse, /\.comment-actions \.action-pill\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/);
+  assert.match(coarse, /\.comment-parent\s*\{\s*min-height:\s*44px;\s*\}/);
+  assert.match(coarse, /\.comment-actions \.action-pill\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;[^}]*padding:\s*8px 12px;/);
+  assert.match(css, /@media \(pointer: coarse\) \{[^@]*?\.comment-bubble \.inline-edit-buttons \.button\s*\{\s*min-height:\s*44px;\s*\}[^@]*?\.comment-reply-draft \.action-pill\s*\{\s*min-height:\s*44px;/);
+
+  // Reply reference, reply draft, inline edit, composer, load-more and empty/error states stay refined.
+  assert.match(rule('.comment-card.is-reply'), /margin-inline-start:\s*clamp\(12px,\s*5vw,\s*40px\);/);
+  const parent = rule('.comment-parent');
+  assert.match(parent, /display:\s*flex;/);
+  assert.match(parent, /width:\s*fit-content;/);
+  assert.match(parent, /min-height:\s*24px;/);
+  assert.match(parent, /color:\s*var\(--primary\);/);
+  assert.match(parent, /font-size:\s*\.8125rem;/);
+  assert.match(parent, /font-weight:\s*600;/);
+  const draft = rule('.comment-reply-draft:not([hidden])');
+  assert.match(draft, /border-inline-start:\s*3px solid var\(--primary\);/);
+  assert.match(draft, /font-size:\s*\.8125rem;/);
+  assert.match(rule('.comment-reply-draft .action-pill'), /min-height:\s*32px;/);
+  assert.match(rule('.comment-reply-draft .action-pill'), /background:\s*transparent;/);
+  assert.match(rule('.comment-reply-draft .action-pill'), /color:\s*var\(--primary\);/);
+  const editForm = rule('.comment-bubble .inline-edit-form');
+  assert.match(editForm, /width:\s*100%;/);
+  assert.match(editForm, /margin:\s*2px 0 0;/);
+  const editInput = rule('.comment-bubble .inline-edit-input');
+  assert.match(editInput, /font-size:\s*\.9375rem;/);
+  assert.match(editInput, /line-height:\s*1\.45;/);
+  const editButton = rule('.comment-bubble .inline-edit-buttons .button');
+  assert.match(editButton, /min-height:\s*36px;/);
+  assert.match(editButton, /border-radius:\s*999px;/);
+  assert.match(editButton, /font-size:\s*\.8125rem;/);
+  const composer = rule('.comment-form-row');
+  assert.match(composer, /background:\s*var\(--comment-bubble-bg\);/);
+  assert.match(composer, /border:\s*1px solid var\(--comment-bubble-border\);/);
+  assert.match(composer, /border-radius:\s*25px;/);
+  assert.match(rule('.comment-counter'), /font-size:\s*\.75rem;/);
+  const more = rule('.comments-load-more');
+  assert.match(more, /min-height:\s*36px;/);
+  assert.match(more, /border-radius:\s*999px;/);
+  assert.match(more, /background:\s*transparent;/);
+  assert.match(more, /color:\s*var\(--primary\);/);
+  assert.match(rule('.comments-status-text'), /font-size:\s*\.875rem;/);
+  assert.match(rule('.comments-error-banner'), /border-radius:\s*12px;/);
+  assert.match(rule('.comments-error-banner'), /background:\s*var\(--danger-container\);/);
+});
+
+test('comment author trigger keeps inline phrasing markup and accessible name', () => {
+  const source = readFileSync(new URL('../../site/social/feed/comments.js', import.meta.url), 'utf8');
+  // A <button> may only contain phrasing content; author-meta must stay a span so author and body can flow inline.
+  assert.match(source, /const meta = el\('span', 'author-meta'\);/);
+  assert.doesNotMatch(source, /el\('div', 'author-meta'\)/);
+  assert.match(source, /meta\.append\(el\('span', 'author-name', displayName\(comment\.author\)\)\);/);
+  assert.match(source, /trigger\.append\(meta\);/);
+  assert.match(source, /trigger\.addEventListener\('click', \(\) => void openAuthorProfile\(comment\.author\.id, displayName\(comment\.author\), trigger\)\);/);
+  assert.match(source, /bubble\.append\(parent, trigger\);/);
+  assert.match(source, /bubble\.append\(bodyWrap\);/);
+  assert.match(source, /card\.append\(bubble, footer\);/);
 });
 
 // ---------- Web worker A: friend-request banner and chat avatar sync ----------

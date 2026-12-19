@@ -429,7 +429,7 @@ export function createComments({
     const trigger = el('button', 'author-trigger');
     trigger.type = 'button';
     trigger.append(createAvatarNode(comment.author, 'avatar-sm'));
-    const meta = el('div', 'author-meta');
+    const meta = el('span', 'author-meta');
     meta.append(el('span', 'author-name', displayName(comment.author)));
     const metaLine = el('div', 'post-meta-line');
     const time = el('time', 'post-time', formatTime(comment.createdAt));
