@@ -232,6 +232,8 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userErrors_authenticated_allowed"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userPresence_authenticated_allowed"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userCallQueue_authenticated_allowed"),
+                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userActivityQueue_authenticated_allowed"),
+                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userActivityQueue_unauthenticated_rejected"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_anotherUsersPresenceQueue_rejected"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_unknownUserQueue_rejected"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_matrixDestinationsEnforceTheirDeclaredPolicy")),

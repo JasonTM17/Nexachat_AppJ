@@ -11,3 +11,4 @@ SUBSCRIBE	/user/queue/inbox	OWN_QUEUE	stomp_own_queue
 SUBSCRIBE	/user/queue/errors	OWN_QUEUE	stomp_own_queue
 SUBSCRIBE	/user/queue/presence	OWN_QUEUE	stomp_own_queue
 SUBSCRIBE	/user/queue/calls	OWN_QUEUE	stomp_own_queue
+SUBSCRIBE	/user/queue/activity	OWN_QUEUE	stomp_own_queue

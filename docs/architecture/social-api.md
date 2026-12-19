@@ -15,9 +15,19 @@ that production is currently serving them.
 
 Settings → Privacy and notifications reads `GET /api/social/v1/account/settings`.
 Only changed boolean fields from `showPresence`, `showSeen`, `socialNotifications`
-and `streakReminders` are sent to `PATCH` on that route. Mobile push preferences
-do not grant OS notification permission. The external AI control in Ask updates
-`aiSummaryConsent` separately.
+and `streakReminders` are sent to `PATCH` on that route. `socialNotifications`
+opts the account into pointer-only `SOCIAL_ACTIVITY` FCM pushes for reactions,
+comments, note replies, follows and contact-added notices; `FRIEND_REQUEST`
+and `FRIEND_ACCEPTED` pushes are always dispatched (subject to a registered
+device token and OS notification permission) so a pending friend request or
+acceptance is never silent. Mobile push preferences do not grant OS
+notification permission. Signed-in clients subscribed to STOMP
+`/user/queue/activity` also receive `ACTIVITY_CREATED` envelopes for the
+recipient's own activity with payload
+`{id, kind, actorId, actorName, actorAvatarUrl?, targetId, createdAt}`
+(`conversationId` is null; see
+[`docs/architecture/websocket-protocol.md`](websocket-protocol.md#4-destinations)).
+The external AI control in Ask updates `aiSummaryConsent` separately.
 
 In an eligible chat, Ask → My messages in this chat reads
 `/api/social/v1/chat/conversations/{id}/ai-opt-out` with `GET`. Explicit

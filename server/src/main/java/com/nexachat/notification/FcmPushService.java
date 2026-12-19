@@ -39,7 +39,9 @@ public interface FcmPushService {
                                     UUID callerId, String callerName, String callType, long timestamp);
 
     /**
-     * Pointer-only social activity push (opt-in via {@code socialNotifications}).
+     * Pointer-only social activity push. {@code FRIEND_REQUEST} and
+     * {@code FRIEND_ACCEPTED} are always dispatched at high priority; other
+     * kinds are opt-in via {@code socialNotifications} and use normal priority.
      * Default no-op preserves existing test doubles.
      */
     default void sendSocialActivityNotification(

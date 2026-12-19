@@ -779,6 +779,106 @@ class FcmPushServiceTest {
         assertThat(mockGateway.getSentPushes()).isEmpty();
     }
 
+    // -------------------------------------------- social activity priorities
+
+    @Test
+    void friendRequestSocialActivityUsesHighPriorityAndUnchangedTtl() {
+        User user = mock(User.class);
+        UserDeviceToken token = UserDeviceToken.create(
+                user, "friend-request-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        UUID notificationId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+
+        pushService.sendSocialActivityNotification(
+                userId, List.of(token), notificationId, "FRIEND_REQUEST", targetId, "Nguyễn Văn A");
+
+        assertThat(mockGateway.getSentPushes()).singleElement().satisfies(push -> {
+            assertThat(push.token()).isEqualTo("friend-request-token");
+            assertThat(push.priority()).isEqualTo("HIGH");
+            assertThat(push.ttlSeconds()).isEqualTo(86400L);
+            assertThat(push.data())
+                    .containsEntry("type", "SOCIAL_ACTIVITY")
+                    .containsEntry("recipientId", userId.toString())
+                    .containsEntry("notificationId", notificationId.toString())
+                    .containsEntry("kind", "FRIEND_REQUEST")
+                    .containsEntry("targetId", targetId.toString())
+                    .containsEntry("actorName", "Nguyễn Văn A");
+        });
+    }
+
+    @Test
+    void friendAcceptedSocialActivityUsesHighPriority() {
+        User user = mock(User.class);
+        UserDeviceToken token = UserDeviceToken.create(
+                user, "friend-accepted-token", UserDeviceToken.Platform.ANDROID, "Phone");
+
+        pushService.sendSocialActivityNotification(
+                userId, List.of(token), UUID.randomUUID(), "FRIEND_ACCEPTED", UUID.randomUUID(), "An");
+
+        assertThat(mockGateway.getSentPushes()).singleElement()
+                .extracting(MockFcmGateway.SentPush::priority).isEqualTo("HIGH");
+    }
+
+    @Test
+    void otherSocialActivityKeepsNormalPriority() {
+        User user = mock(User.class);
+        UserDeviceToken token = UserDeviceToken.create(
+                user, "reaction-token", UserDeviceToken.Platform.ANDROID, "Phone");
+
+        pushService.sendSocialActivityNotification(
+                userId, List.of(token), UUID.randomUUID(), "POST_REACTION", UUID.randomUUID(), "An");
+
+        assertThat(mockGateway.getSentPushes()).singleElement().satisfies(push -> {
+            assertThat(push.priority()).isEqualTo("NORMAL");
+            assertThat(push.ttlSeconds()).isEqualTo(86400L);
+        });
+    }
+
+    @Test
+    void notificationEventListenerPushesFriendRequestHighPriorityWithoutOptIn() {
+        UUID senderId = UUID.randomUUID();
+        UUID notificationId = UUID.randomUUID();
+        User recipient = mock(User.class);
+        when(recipient.getId()).thenReturn(userId);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(recipient));
+        User actor = mock(User.class);
+        when(actor.getDisplayName()).thenReturn("An");
+        when(userRepository.findById(senderId)).thenReturn(Optional.of(actor));
+        UserDeviceToken token = UserDeviceToken.create(
+                recipient, "friend-fcm-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(token));
+
+        eventListener.onActivityCreated(new com.nexachat.activity.ActivityModels.ActivityCreatedEvent(
+                notificationId, userId, senderId,
+                com.nexachat.activity.ActivityModels.ActivityKind.FRIEND_REQUEST, senderId));
+
+        assertThat(mockGateway.getSentPushes()).singleElement().satisfies(push -> {
+            assertThat(push.token()).isEqualTo("friend-fcm-token");
+            assertThat(push.priority()).isEqualTo("HIGH");
+            assertThat(push.data())
+                    .containsEntry("type", "SOCIAL_ACTIVITY")
+                    .containsEntry("recipientId", userId.toString())
+                    .containsEntry("notificationId", notificationId.toString())
+                    .containsEntry("kind", "FRIEND_REQUEST")
+                    .containsEntry("targetId", senderId.toString())
+                    .containsEntry("actorName", "An");
+        });
+    }
+
+    @Test
+    void notificationEventListenerSkipsReactionPushWhenOptInIsDisabled() {
+        User recipient = mock(User.class);
+        when(recipient.isSocialNotificationsEnabled()).thenReturn(false);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(recipient));
+
+        eventListener.onActivityCreated(new com.nexachat.activity.ActivityModels.ActivityCreatedEvent(
+                UUID.randomUUID(), userId, UUID.randomUUID(),
+                com.nexachat.activity.ActivityModels.ActivityKind.POST_REACTION, UUID.randomUUID()));
+
+        assertThat(mockGateway.getSentPushes()).isEmpty();
+    }
+
     private void stubPushRecipients(List<UUID> admitted, List<UUID> muted) {
         when(memberRepository.findPushRecipients(eq(conversationId), any(Instant.class), any(Instant.class)))
                 .thenReturn(admitted.stream()

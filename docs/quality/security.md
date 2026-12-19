@@ -170,8 +170,9 @@ the implementing source file.
   (StompSessionRegistry.java).
 - SUBSCRIBE authZ: `/topic/conversations.{uuid}` is allowed only when
   `conversation_members` contains `(conversationId, userId)`;
-  only `/user/queue/inbox`, `/user/queue/errors`, `/user/queue/presence`, and
-  `/user/queue/calls` are allowed for the authenticated user's own destination;
+  only `/user/queue/inbox`, `/user/queue/errors`, `/user/queue/presence`,
+  `/user/queue/calls`, and `/user/queue/activity` are allowed for the
+  authenticated user's own destination;
   direct `/user/{id}/queue/*`, unknown queues, and every other destination are denied
   by default
   (StompAuthChannelInterceptor.onSubscribe).

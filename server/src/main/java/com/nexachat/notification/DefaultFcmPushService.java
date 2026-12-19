@@ -182,7 +182,16 @@ public class DefaultFcmPushService implements FcmPushService {
         data.put("kind", kind != null ? kind : "");
         data.put("targetId", targetId != null ? targetId.toString() : "");
         data.put("actorName", truncateUtf8(actorName, MAX_CALLER_NAME_UTF8_BYTES));
-        dispatchToTokens(tokens, data, "NORMAL", 86400L);
+        // Friend-request lifecycle pushes must surface promptly even when the
+        // recipient never opted into other social notifications; ordinary
+        // social activity keeps normal priority.
+        String priority = isRelationshipCritical(kind) ? "HIGH" : "NORMAL";
+        dispatchToTokens(tokens, data, priority, 86400L);
+    }
+
+    private static boolean isRelationshipCritical(String kind) {
+        return com.nexachat.activity.ActivityModels.ActivityKind.FRIEND_REQUEST.name().equals(kind)
+                || com.nexachat.activity.ActivityModels.ActivityKind.FRIEND_ACCEPTED.name().equals(kind);
     }
 
     static String truncateUtf8(String value, int maxBytes) {

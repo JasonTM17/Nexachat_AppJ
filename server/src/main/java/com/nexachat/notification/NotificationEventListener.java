@@ -1,6 +1,7 @@
 package com.nexachat.notification;
 
 import com.nexachat.activity.ActivityModels.ActivityCreatedEvent;
+import com.nexachat.activity.ActivityModels.ActivityKind;
 import com.nexachat.call.CallRegistry;
 import com.nexachat.call.CallRingingEvent;
 import com.nexachat.call.CallSession;
@@ -207,14 +208,24 @@ public class NotificationEventListener {
         });
     }
 
+    /**
+     * Pointer-only social activity push. Friend-request lifecycle kinds
+     * ({@code FRIEND_REQUEST}, {@code FRIEND_ACCEPTED}) are relationship-critical
+     * and always dispatch to the recipient's active device tokens, even when
+     * {@code socialNotifications} is off. Every other kind keeps the opt-in
+     * gate. Deleted or suspended recipients and stale token registrations are
+     * always skipped.
+     */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onActivityCreated(ActivityCreatedEvent event) {
-        if (event == null || event.recipientId() == null) {
+        if (event == null || event.recipientId() == null || event.kind() == null) {
             return;
         }
         User recipient = userRepository.findById(event.recipientId()).orElse(null);
-        if (recipient == null || !recipient.isSocialNotificationsEnabled()
-                || recipient.getDeletedAt() != null || recipient.getSuspendedAt() != null) {
+        if (recipient == null || recipient.getDeletedAt() != null || recipient.getSuspendedAt() != null) {
+            return;
+        }
+        if (!isRelationshipCritical(event.kind()) && !recipient.isSocialNotificationsEnabled()) {
             return;
         }
         List<UserDeviceToken> activeTokens = ownedDevices(
@@ -223,9 +234,10 @@ public class NotificationEventListener {
         if (activeTokens == null || activeTokens.isEmpty()) {
             return;
         }
-        String actorName = userRepository.findById(event.actorId())
-                .map(User::getDisplayName)
-                .orElse("");
+        String actorName = event.actorId() == null ? ""
+                : userRepository.findById(event.actorId())
+                        .map(User::getDisplayName)
+                        .orElse("");
         fcmPushService.sendSocialActivityNotification(
                 event.recipientId(),
                 activeTokens,
@@ -233,5 +245,9 @@ public class NotificationEventListener {
                 event.kind().name(),
                 event.targetId(),
                 actorName);
+    }
+
+    private static boolean isRelationshipCritical(ActivityKind kind) {
+        return kind == ActivityKind.FRIEND_REQUEST || kind == ActivityKind.FRIEND_ACCEPTED;
     }
 }

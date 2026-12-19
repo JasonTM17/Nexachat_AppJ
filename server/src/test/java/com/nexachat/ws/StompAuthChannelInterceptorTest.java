@@ -384,6 +384,20 @@ class StompAuthChannelInterceptorTest {
     }
 
     @Test
+    void subscribe_userActivityQueue_authenticated_allowed() {
+        Message<?> message = subscribeMessage("/user/queue/activity", true);
+
+        assertThat(interceptor.preSend(message, channel)).isSameAs(message);
+    }
+
+    @Test
+    void subscribe_userActivityQueue_unauthenticated_rejected() {
+        Message<?> message = subscribeMessage("/user/queue/activity", false);
+
+        assertThat(interceptor.preSend(message, channel)).isNull();
+    }
+
+    @Test
     void subscribe_anotherUsersPresenceQueue_rejected() {
         Message<?> message = subscribeMessage(
                 "/user/" + UUID.randomUUID() + "/queue/presence", true);

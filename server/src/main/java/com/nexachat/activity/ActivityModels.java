@@ -41,6 +41,22 @@ public final class ActivityModels {
             Instant createdAt) {
     }
 
+    /**
+     * Realtime {@code ACTIVITY_CREATED} payload on {@code /user/queue/activity}.
+     * Mirrors {@link ActivityItem} without read state, snippet or secondary id;
+     * the actor avatar is a relative URL or omitted when unset.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ActivityRealtimePayload(
+            UUID id,
+            ActivityKind kind,
+            UUID actorId,
+            String actorName,
+            String actorAvatarUrl,
+            UUID targetId,
+            Instant createdAt) {
+    }
+
     public record ActivityPage(
             List<ActivityItem> items,
             String nextCursor,

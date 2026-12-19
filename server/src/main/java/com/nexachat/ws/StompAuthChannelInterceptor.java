@@ -56,8 +56,8 @@ import java.util.regex.Pattern;
  *       query param (§11.1: query params leak into access logs).</li>
  *   <li><b>SUBSCRIBE (authZ)</b>: {@code /topic/conversations.{uuid}} is
  *       allowed only for conversation members;
- *       {@code /user/queue/{inbox,errors,presence,calls}} is allowed for an
- *       authenticated session and resolves to that principal's own queue.
+ *       {@code /user/queue/{inbox,errors,presence,calls,activity}} is allowed
+ *       for an authenticated session and resolves to that principal's own queue.
  *       Every other destination is denied by default.</li>
  *   <li><b>SEND (authZ)</b>: {@code /app/conversations/{uuid}/...} re-checks
  *       membership before the frame can reach a {@code @MessageMapping} —
@@ -100,7 +100,8 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             Pattern.compile("^/app/calls/(" + UUID_PATTERN + ")/signal$");
 
     /** Authenticated sessions may subscribe only to the supported own queues. */
-    private static final Pattern USER_QUEUE = Pattern.compile("^/user/queue/(inbox|errors|presence|calls)$");
+    private static final Pattern USER_QUEUE =
+            Pattern.compile("^/user/queue/(inbox|errors|presence|calls|activity)$");
 
     private record RevocationActor(UUID userId, Instant issuedAt, Instant expiresAt, Long accessTokenVersion) {
     }

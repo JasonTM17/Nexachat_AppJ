@@ -308,13 +308,107 @@ class NotificationEventListenerTest {
         org.mockito.Mockito.verifyNoMoreInteractions(fcmPushService);
     }
 
+    // ------------------------------------------------- social activity policy
+
+    @Test
+    void friendRequestPushesEvenWhenSocialNotificationsAreDisabled() {
+        UUID notificationId = UUID.randomUUID();
+        User recipient = mock(User.class);
+        User actor = mock(User.class);
+        when(recipient.getId()).thenReturn(recipientId);
+        lenient().when(recipient.isSocialNotificationsEnabled()).thenReturn(false);
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
+        when(userRepository.findById(senderId)).thenReturn(Optional.of(actor));
+        when(actor.getDisplayName()).thenReturn("Sender Name");
+        UserDeviceToken token = UserDeviceToken.create(
+                recipient, "recipient-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(token));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(token));
+
+        listener.onActivityCreated(new ActivityCreatedEvent(
+                notificationId, recipientId, senderId, ActivityKind.FRIEND_REQUEST, senderId));
+
+        verify(fcmPushService).sendSocialActivityNotification(
+                recipientId, List.of(token), notificationId, "FRIEND_REQUEST", senderId, "Sender Name");
+    }
+
+    @Test
+    void friendAcceptedPushesEvenWhenSocialNotificationsAreDisabled() {
+        UUID notificationId = UUID.randomUUID();
+        UUID accepterId = UUID.randomUUID();
+        User recipient = mock(User.class);
+        User actor = mock(User.class);
+        when(recipient.getId()).thenReturn(recipientId);
+        lenient().when(recipient.isSocialNotificationsEnabled()).thenReturn(false);
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
+        when(userRepository.findById(accepterId)).thenReturn(Optional.of(actor));
+        when(actor.getDisplayName()).thenReturn("Accepter");
+        UserDeviceToken token = UserDeviceToken.create(
+                recipient, "recipient-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(token));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(token));
+
+        listener.onActivityCreated(new ActivityCreatedEvent(
+                notificationId, recipientId, accepterId, ActivityKind.FRIEND_ACCEPTED, accepterId));
+
+        verify(fcmPushService).sendSocialActivityNotification(
+                recipientId, List.of(token), notificationId, "FRIEND_ACCEPTED", accepterId, "Accepter");
+    }
+
+    @Test
+    void postReactionStillSkipsPushWhenSocialNotificationsAreDisabled() {
+        User recipient = mock(User.class);
+        when(recipient.isSocialNotificationsEnabled()).thenReturn(false);
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
+
+        listener.onActivityCreated(new ActivityCreatedEvent(
+                UUID.randomUUID(), recipientId, senderId, ActivityKind.POST_REACTION, UUID.randomUUID()));
+
+        verifyNoInteractions(fcmPushService);
+        verify(tokenRepository, never()).findByUserId(recipientId);
+    }
+
+    @Test
+    void socialActivityPushesWhenOptedIn() {
+        UUID notificationId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        User recipient = mock(User.class);
+        User actor = mock(User.class);
+        when(recipient.getId()).thenReturn(recipientId);
+        when(recipient.isSocialNotificationsEnabled()).thenReturn(true);
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
+        when(userRepository.findById(senderId)).thenReturn(Optional.of(actor));
+        when(actor.getDisplayName()).thenReturn("Reactor");
+        UserDeviceToken token = UserDeviceToken.create(
+                recipient, "recipient-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(token));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(token));
+
+        listener.onActivityCreated(new ActivityCreatedEvent(
+                notificationId, recipientId, senderId, ActivityKind.POST_REACTION, postId));
+
+        verify(fcmPushService).sendSocialActivityNotification(
+                recipientId, List.of(token), notificationId, "POST_REACTION", postId, "Reactor");
+    }
+
+    @Test
+    void deletedRecipientNeverReceivesFriendRequestPush() {
+        User recipient = mock(User.class);
+        when(recipient.getDeletedAt()).thenReturn(Instant.parse("2026-12-18T00:00:00Z"));
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
+
+        listener.onActivityCreated(new ActivityCreatedEvent(
+                UUID.randomUUID(), recipientId, senderId, ActivityKind.FRIEND_REQUEST, senderId));
+
+        verifyNoInteractions(fcmPushService, tokenRepository);
+    }
+
     @Test
     void staleSocialRegistrationCannotReceiveActivity() {
         UserDeviceToken stale = sharedRow(Instant.parse("2026-11-10T08:00:00Z"), recipientId);
         UserDeviceToken current = sharedRow(Instant.parse("2026-11-11T08:00:00Z"), UUID.randomUUID());
         User recipient = stale.getUser();
         when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
-        when(recipient.isSocialNotificationsEnabled()).thenReturn(true);
         when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(stale));
         when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(current, stale));
 

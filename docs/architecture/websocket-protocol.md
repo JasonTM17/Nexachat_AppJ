@@ -96,6 +96,7 @@ and expects one from the server every 10 s.
 | S→C | `/user/queue/errors` | SUBSCRIBE | `{code,clientMessageId?}` |
 | S→C | `/user/queue/presence` | SUBSCRIBE | `USER_ONLINE` / `USER_OFFLINE` envelope |
 | S→C | `/user/queue/calls` | SUBSCRIBE | `CallEvent` JSON; see [`docs/architecture/calls.md`](calls.md) |
+| S→C | `/user/queue/activity` | SUBSCRIBE | `ACTIVITY_CREATED` envelope for the recipient's social activity |
 
 Both chat-level acknowledgement aliases are authorized against the payload's
 `conversationId` before dispatch. The connection user must still be a current
@@ -111,8 +112,9 @@ Notes:
 - `/user/queue/*` is a per-connection user queue from the CONNECT principal;
   it is not shared between devices.
 - Supported user-queue subscriptions are exactly `/user/queue/inbox`,
-  `/user/queue/errors`, `/user/queue/presence`, and `/user/queue/calls`; each
-  resolves only to the authenticated user's own sessions.
+  `/user/queue/errors`, `/user/queue/presence`, `/user/queue/calls`, and
+  `/user/queue/activity`; each resolves only to the authenticated user's own
+  sessions.
 - SEND is rate-limited per user: 30 `messages` / 10 s and 60 `typing` / 10 s,
   configured by `nexachat.rate-limit.stomp.*`. An over-budget frame is dropped
   and reported on `/user/queue/errors` as
@@ -149,6 +151,7 @@ frames for the events below — this is the contract, not a defect.
 | `REACTION_UPDATED`, `PIN_UPDATED` | yes | no — topic-only by design, because neither changes an unread badge (`InteractionBroadcastListener.java:20-22`) |
 | `USER_TYPING` | yes | no (`WsMessageController.java:83`) |
 | `USER_ONLINE`, `USER_OFFLINE` | no | no — `/user/queue/presence` only |
+| `ACTIVITY_CREATED` | no | no — `/user/queue/activity` only, to the recipient's own sessions |
 | errors, call signaling | no | no — `/user/queue/errors`, `/user/queue/calls` |
 
 **The frame carries no message identity.** The envelope is
@@ -252,6 +255,7 @@ uses a separate `CallEvent` payload on `/user/queue/calls`; see
 | `USER_OFFLINE` | `{userId, online:false, lastSeenAt}`; `conversationId` is null |
 | `LOCATION_LIVE_UPDATED` | `{sessionId, userId, lat, lon, expiresAt, status}` broadcast on the conversation topic for live-location sharing; E2EE conversations refuse live sessions, updates are re-checked for membership/expiry and the outbound block gate applies (see [api-contract.md](api-contract.md#live-location--apiv1conversationsidlocation-live)) |
 | `SCHEDULED_MESSAGE_UPDATED` | `{scheduledId, clientMessageId, status, failureCode, sendAt, sentMessageId}` sent to the author's `/user/queue/inbox` on terminal transitions so all devices converge (see [api-contract.md](api-contract.md#scheduled-messages--apiv1conversationsidscheduled-messages)) |
+| `ACTIVITY_CREATED` | `{id, kind, actorId, actorName, actorAvatarUrl?, targetId, createdAt}` sent only to the recipient's `/user/queue/activity` after commit (`conversationId` is null). Mirrors an `ActivityItem` without `read`, `snippet` or `secondaryId`; `kind` is `POST_REACTION`, `POST_COMMENT`, `NOTE_REPLY`, `CONTACT_ADDED`, `FRIEND_REQUEST`, `FRIEND_ACCEPTED` or `USER_FOLLOWED`; `actorAvatarUrl` is a relative URL and is omitted when unset (clients treat missing/null alike); phone and email are never included. Not sent when the actor or recipient is missing, deleted or suspended, when a block exists in either direction, or for self-activity. `FRIEND_REQUEST` and `FRIEND_ACCEPTED` are the relationship-critical kinds clients surface as visible friend-request notifications; dedupe by `payload.id` and refresh from `GET /api/v1/activity` if needed |
 
 Group polls emit no frame — the frozen vocabulary has no poll event. Clients
 track them through `GET /polls/changes`, which applies the member-admission

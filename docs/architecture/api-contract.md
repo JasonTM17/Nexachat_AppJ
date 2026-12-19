@@ -1006,6 +1006,11 @@ scan on small datasets.
 accepts any of the fields independently; an omitted field remains unchanged,
 and an empty object is rejected. `streakReminders` opts the account in or out
 of the daily `STREAK_REMINDER` push (see [Streaks](#streaks--apiv1streaks-and-apiv1conversationsidstreak)).
+`socialNotifications` opts the account into pointer-only `SOCIAL_ACTIVITY` FCM
+pushes for reactions, comments, note replies, follows and contact-added
+notices; `FRIEND_REQUEST` and `FRIEND_ACCEPTED` pushes are always sent
+regardless of this switch (subject to a registered device token and OS
+notification permission), so a pending friend request is never silent.
 
 `showSeen=false` is the Zalo-style reciprocal "hidden seen" state: the caller's
 `MESSAGE_READ` receipts are not broadcast and the caller does not receive other
@@ -2380,11 +2385,55 @@ Self-actions and either-direction blocked pairs are not recorded.
   `clientMessageId` replay records nothing. It refreshes and pushes at most once
   per **5 minutes**.
 
-The coalescing upserts keep the existing row `id`; `ActivityCreatedEvent` (and
-the opt-in, pointer-only `SOCIAL_ACTIVITY` FCM push) reuses that id and is
-emitted only for an insert or a post-cooldown refresh. A refresh moves
-`createdAt` to now, clears `read`, and moves the row to the top of the keyset
-order.
+The coalescing upserts keep the existing row `id`; `ActivityCreatedEvent`
+(which drives the `/user/queue/activity` `ACTIVITY_CREATED` STOMP frame and the
+pointer-only `SOCIAL_ACTIVITY` FCM push) reuses that id and is emitted only for
+an insert or a post-cooldown refresh. A refresh moves `createdAt` to now,
+clears `read`, and moves the row to the top of the keyset order.
+
+### Realtime activity events and push policy
+
+After the recording transaction commits, the recipient's own STOMP sessions
+subscribed to `/user/queue/activity` receive one `ACTIVITY_CREATED` envelope
+(`conversationId` is null):
+
+```json
+{
+  "eventType": "ACTIVITY_CREATED",
+  "conversationId": null,
+  "serverTs": "2026-12-19T09:30:00.123Z",
+  "payload": {
+    "id": "<activity notification id>",
+    "kind": "FRIEND_REQUEST",
+    "actorId": "<actor uuid>",
+    "actorName": "An",
+    "actorAvatarUrl": "/api/v1/files/avatars/<actor uuid>/avatar.png",
+    "targetId": "<target uuid>",
+    "createdAt": "2026-12-19T09:30:00.120Z"
+  }
+}
+```
+
+`payload` mirrors an `ActivityItem` without `read`, `snippet` or
+`secondaryId`; `actorAvatarUrl` is a relative URL and is omitted when unset
+(clients treat missing/null alike); actor name/avatar are resolved from the
+actor user row and phone/email are never included. The frame is sent only to
+the recipient (never broadcast on a conversation topic, never to another
+user), and is suppressed when the recipient or actor is missing, deleted or
+suspended, when a block exists in either direction, or for self-activity.
+Clients dedupe by `payload.id`; `FRIEND_REQUEST` and `FRIEND_ACCEPTED` are the
+relationship-critical kinds used for visible friend-request notifications.
+
+FCM `SOCIAL_ACTIVITY` push policy: `FRIEND_REQUEST` and `FRIEND_ACCEPTED` are
+relationship-critical and always dispatch to the recipient's currently owned
+device tokens at `HIGH` priority, even when `socialNotifications` is `false`
+(deleted/suspended recipients and stale/shared-owner tokens are still skipped,
+and delivery still depends on the device having a registered token and OS
+notification permission). Other kinds (`POST_REACTION`, `POST_COMMENT`,
+`NOTE_REPLY`, `CONTACT_ADDED`, `USER_FOLLOWED`) keep the opt-in
+`socialNotifications` gate and use `NORMAL` priority. All social activity
+pushes keep the 86,400-second TTL and carry only pointer fields (`type`,
+`recipientId`, `notificationId`, `kind`, `targetId`, `actorName`).
 
 Cleanup is both eager and defensive:
 
@@ -2414,4 +2463,5 @@ these records and marks them as superseded. They are excluded from `items`,
 happens to equal a note ID.
 
 Regression coverage: `ActivityAndNotesMediaIT`, `FollowServiceTest`,
-`NotesFlowIT`, `ActivityServiceTest`.
+`NotesFlowIT`, `ActivityServiceTest`, `ActivityBroadcastListenerTest`,
+`ActivityFlowIT`, `NotificationEventListenerTest`, `FcmPushServiceTest`.
