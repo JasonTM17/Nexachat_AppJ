@@ -1,11 +1,13 @@
 import { displayName, postImageList } from './media.js';
 import { shortVideo } from '../social-short-videos.js';
+import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 
 export function renderProfileContent({
   els, ui, tab, items, loading, failed, nextCursor, shortsEnabled, openShort, openPost,
 }) {
   if (!els.authorProfilePosts || !els.authorProfileShorts) return;
-  const { el, t, formatTime, setStatus, createSvgIcon } = ui;
+  const { el, t, setStatus, createSvgIcon } = ui;
+  const lang = typeof ui.language === 'function' ? ui.language() : (t('locale') === 'en-US' ? 'en' : 'vi');
   const isShorts = shortsEnabled && tab === 'shorts';
   const visibleItems = shortsEnabled
     ? items
@@ -56,7 +58,19 @@ export function renderProfileContent({
       const kindIcon = createSvgIcon(typeIconPath, 'author-post-chip-icon');
       if (kindIcon) kindBadge.append(kindIcon);
       kindBadge.append(el('span', '', typeLabel));
-      head.append(kindBadge, el('span', 'author-post-card-time', formatTime(post.createdAt)));
+      const timeLabel = formatRelativeTime(post.createdAt, lang);
+      const fullTime = formatAbsoluteTime(post.createdAt, lang);
+      const timeEl = el('time', 'author-post-card-time', timeLabel);
+      if (post.createdAt) {
+        timeEl.dateTime = post.createdAt;
+        timeEl.setAttribute('datetime', post.createdAt);
+      }
+      if (fullTime) {
+        timeEl.title = fullTime;
+        timeEl.setAttribute('title', fullTime);
+        timeEl.setAttribute('aria-label', fullTime);
+      }
+      head.append(kindBadge, timeEl);
       itemBtn.append(head);
       if (post.body) {
         itemBtn.append(el('p', 'author-post-card-body', post.body));

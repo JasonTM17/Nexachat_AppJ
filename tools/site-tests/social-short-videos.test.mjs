@@ -1829,3 +1829,50 @@ test('redundant renders skip caption layout measurements until the caption chang
   await flush();
   assert.equal(reads, 1, 'caption change measures layout once');
 });
+
+test('Shorts comments use the shared relative time with an absolute tooltip instead of a 2-digit year', async (t) => {
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const createdAt = new Date(now - 5 * 60_000).toISOString();
+  const commentId = 'dddddddd-1111-2222-3333-444444444444';
+  const clipWithComments = { ...clip, commentCount: 1 };
+  const h = viewer(undefined, () => clipWithComments, undefined, undefined, {
+    firstPage: { items: [clipWithComments], nextCursor: null },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => ({
+        items: [{
+          id: commentId,
+          author: { displayName: 'Minh' },
+          body: 'Nice clip',
+          mine: false,
+          createdAt,
+        }],
+        nextCursor: null,
+      })],
+    ]),
+  });
+  const listEl = h.control('comments-list');
+  listEl.children = [];
+  listEl.replaceChildren = (...nodes) => { listEl.children = nodes; };
+  listEl.append = (...nodes) => { listEl.children.push(...nodes); };
+  await flush();
+  h.click('comments');
+  await flush();
+  const findByClass = (root, cls) => {
+    if (!root) return null;
+    if (root.className === cls) return root;
+    for (const child of root.children || []) {
+      const found = findByClass(child, cls);
+      if (found) return found;
+    }
+    return null;
+  };
+  const timeEl = findByClass(listEl.children[0], 'shorts-comment-time');
+  assert.ok(timeEl, 'comment renders a time element');
+  assert.equal(timeEl.textContent, '5m ago');
+  assert.equal(timeEl.getAttribute('datetime'), createdAt);
+  assert.doesNotMatch(timeEl.textContent, /\d{1,2}\/\d{1,2}\/\d{2}/, 'no 2-digit-year short date');
+  assert.ok(timeEl.title, 'full absolute timestamp is available on hover');
+  assert.equal(timeEl.getAttribute('aria-label'), timeEl.title);
+  assert.doesNotMatch(timeEl.title, /\d{1,2}\/\d{1,2}\/\d{2}/, 'tooltip uses medium localized date');
+});

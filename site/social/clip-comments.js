@@ -1,3 +1,5 @@
+import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
+
 // Own the drawer, draft and paged comments. The viewer owns playback and clip identity.
 export function createClipComments({
   byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged,
@@ -143,14 +145,21 @@ export function createClipComments({
       } else {
         metaRow.append(strong);
       }
-      if (comment?.createdAt) {
-        const dt = new Date(comment.createdAt);
-        if (!Number.isNaN(dt.valueOf())) {
-          const time = document.createElement('time');
-          time.className = 'shorts-comment-time';
-          time.textContent = new Intl.DateTimeFormat(language() === 'en' ? 'en-US' : 'vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(dt);
-          metaRow.append(time);
+      const lang = language();
+      const relativeTime = formatRelativeTime(comment?.createdAt, lang);
+      if (relativeTime) {
+        const fullTime = formatAbsoluteTime(comment.createdAt, lang);
+        const time = document.createElement('time');
+        time.className = 'shorts-comment-time';
+        time.textContent = relativeTime;
+        time.dateTime = comment.createdAt || '';
+        time.setAttribute('datetime', comment.createdAt || '');
+        if (fullTime) {
+          time.title = fullTime;
+          time.setAttribute('title', fullTime);
+          time.setAttribute('aria-label', fullTime);
         }
+        metaRow.append(time);
       }
       if (comment?.mine && comment?.id) {
         const delBtn = document.createElement('button');
