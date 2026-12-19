@@ -394,6 +394,7 @@
   flex: 1 1 8rem;
   overflow-wrap: anywhere;
   font-weight: 600;
+  line-height: 1.25;
 }
 
 .friend-avatar-btn {
@@ -427,7 +428,7 @@
   color: inherit;
   font: inherit;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.25;
   text-align: start;
   cursor: pointer;
   touch-action: manipulation;
@@ -455,19 +456,102 @@
   margin-inline-start: auto;
 }
 
+.friend-empty {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 18px 0 6px;
+}
+
+.friend-empty .subtle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.friend-empty .button {
+  margin-top: 0;
+}
+
 @media (max-width: 480px) {
+  .friend-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 8px;
+    padding-block: 8px;
+  }
+
+  .friend-avatar-btn { grid-area: 1 / 1; }
+
+  .friend-name-btn {
+    grid-area: 1 / 2;
+    flex: none;
+  }
+
   .friend-buttons {
+    grid-area: 1 / 3;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-inline-start: 0;
+  }
+
+  /* Accept/Decline stay equal width so neither choice looks preferred. */
+  .friend-buttons:has([data-action="accept"]) {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    flex-basis: 100%;
-    gap: 10px;
   }
+
+  .friend-buttons .button {
+    width: auto;
+    min-width: 44px;
+    height: auto;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+
+  .friend-buttons:has([data-action="accept"]) .button {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Tiny containers (fold phones or 200% text) drop actions under the name
+   instead of squeezing the name or overflowing the dialog. */
+@container (width < 15rem) {
+  .friend-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding-block: 8px;
+  }
+
+  .friend-name-btn {
+    flex: 1 1 8rem;
+    max-width: 100%;
+  }
+
+  .friend-buttons {
+    display: grid;
+    flex: 1 1 100%;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-inline-start: 0;
+  }
+
   .friend-buttons .button {
     width: 100%;
     min-width: 0;
-    height: 100%;
-    overflow-wrap: anywhere;
+    min-height: 44px;
   }
 }
 
