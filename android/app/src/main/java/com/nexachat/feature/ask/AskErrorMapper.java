@@ -47,7 +47,7 @@ public final class AskErrorMapper {
             case "SINGLE_FLIGHT_TIMEOUT", "BULKHEAD_REJECTED", "PROVIDER_ERROR", "IN_PROGRESS" ->
                     AskError.TEMPORARILY_UNAVAILABLE;
             case "CONTEXT_CHANGED" -> AskError.CONTEXT_CHANGED;
-            case "CONSENT_REQUIRED", "CONTEXT_SUPPRESSED" -> AskError.EXTERNAL_AI_UNAVAILABLE;
+            case "CONSENT_REQUIRED" -> AskError.EXTERNAL_AI_UNAVAILABLE;
             case "RAG_DISABLED" -> AskError.FEATURE_UNAVAILABLE;
             case "PROMPT_INJECTION" -> AskError.BLOCKED;
             default -> null;

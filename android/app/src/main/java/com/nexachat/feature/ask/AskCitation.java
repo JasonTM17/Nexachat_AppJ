@@ -9,22 +9,30 @@ public final class AskCitation {
     @Nullable private final String snippet;
     @Nullable private final String senderName;
     @Nullable private final String sentAt;
+    @Nullable private final String role;
 
     AskCitation() {
         this(null, null, null);
     }
 
     public AskCitation(@Nullable String messageId, @Nullable Long seq, @Nullable String snippet) {
-        this(messageId, seq, snippet, null, null);
+        this(messageId, seq, snippet, null, null, null);
     }
 
     public AskCitation(@Nullable String messageId, @Nullable Long seq, @Nullable String snippet,
                        @Nullable String senderName, @Nullable String sentAt) {
+        this(messageId, seq, snippet, senderName, sentAt, null);
+    }
+
+    public AskCitation(@Nullable String messageId, @Nullable Long seq, @Nullable String snippet,
+                       @Nullable String senderName, @Nullable String sentAt,
+                       @Nullable String role) {
         this.messageId = messageId;
         this.seq = seq;
         this.snippet = snippet;
         this.senderName = senderName;
         this.sentAt = sentAt;
+        this.role = role;
     }
 
     @Nullable
@@ -52,5 +60,11 @@ public final class AskCitation {
     @Nullable
     public String getSentAt() {
         return sentAt;
+    }
+
+    /** {@code PRIMARY} or {@code CONTEXT}; null on older backends or primary rows. */
+    @Nullable
+    public String getRole() {
+        return role;
     }
 }

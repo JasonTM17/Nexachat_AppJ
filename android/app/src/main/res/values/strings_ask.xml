@@ -4,6 +4,13 @@
     <string name="ask_error_temporarily_unavailable">Could not answer right now. Try again later or ask about a specific person, place or time.</string>
     <string name="ask_error_context_changed">This chat changed while Ask was looking for an answer.</string>
     <string name="ask_error_external_ai_unavailable">External AI is unavailable for this question with the current permissions.</string>
+    <string name="ask_not_found_no_evidence">No message in this chat answers that yet. Try adding a name, topic, or time.</string>
+    <string name="ask_not_found_low_score">The matching messages are not close enough to answer this. Try naming a person, topic, or time.</string>
+    <string name="ask_not_found_context_suppressed">Some messages in this chat are excluded from AI, so they can’t be used to answer. Try asking about something else in the chat.</string>
+    <string name="ask_clarify_hint_no_evidence">Try adding a name, topic, or time.</string>
+    <string name="ask_clarify_hint_low_score">Try asking more specifically about a message or sender.</string>
+    <string name="ask_clarify_hint_context_suppressed">Some messages were excluded from AI. Try asking about the rest of the chat.</string>
+    <string name="ask_clarify_hint_default">Try being more specific — for example, add a name or time.</string>
     <string name="ask_service_unavailable">Ask is unavailable on this server.</string>
     <string name="ask_retry_available">You can try asking again now.</string>
     <string name="ask_rate_limit_reached">You\'ve reached the Ask AI limit.</string>

@@ -74,6 +74,18 @@ public final class DtoProguardKeepContractTest {
                 "AskResponse.answer must rely on reflective field retention",
                 unannotatedFields.contains("AskResponse.answer")
         );
+        assertTrue(
+                "AskResponse.suggestedQuestions must rely on reflective field retention",
+                unannotatedFields.contains("AskResponse.suggestedQuestions")
+        );
+        assertTrue(
+                "AskResponse.clarificationHint must rely on reflective field retention",
+                unannotatedFields.contains("AskResponse.clarificationHint")
+        );
+        assertTrue(
+                "AskCitation.role must rely on reflective field retention",
+                unannotatedFields.contains("AskCitation.role")
+        );
     }
 
     @Test
@@ -98,6 +110,10 @@ public final class DtoProguardKeepContractTest {
                 "Must keep com.nexachat.feature.ask DTO classes",
                 rulesContent.contains("com.nexachat.feature.ask.AskRequest") &&
                 rulesContent.contains("com.nexachat.feature.ask.AskResponse")
+        );
+        assertTrue(
+                "Must keep AskCitation with its role field",
+                rulesContent.contains("-keep class com.nexachat.feature.ask.AskCitation { *; }")
         );
         assertTrue(
                 "Must keep com.nexachat.summary.**",
@@ -141,6 +157,13 @@ public final class DtoProguardKeepContractTest {
         assertNotNull(response);
         assertEquals("The plan was accepted", response.getAnswer());
         assertEquals("LEXICAL", response.getMode());
+
+        AskResponse additive = moshi.adapter(AskResponse.class).fromJson(
+                "{\"answer\":\"Saved\",\"mode\":\"CACHE\",\"suggestedQuestions\":[\"When?\"],"
+                        + "\"clarificationHint\":\"Try again\"}");
+        assertNotNull(additive);
+        assertEquals(List.of("When?"), additive.getSuggestedQuestions());
+        assertEquals("Try again", additive.getClarificationHint());
     }
 
     @Test

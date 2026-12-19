@@ -2,6 +2,7 @@ package com.nexachat.feature.ask;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -144,21 +145,172 @@ public final class AskViewModelTest {
     }
 
     @Test
-    public void freshThreadRestoresTemplatesAfterNoAnswerAndPreservesEditedDraft() {
+    public void noAnswerClearsComposerForEditChipAndFreshThreadRestoresTemplates() {
         FakeAskApi api = new FakeAskApi();
         AskViewModel viewModel = createViewModel(api, new SessionEvents());
         viewModel.submitSuggestion("When?");
         api.lastCall().succeed(response(null, "NOT_FOUND"));
+        AskUiState abstained = viewModel.state().getValue();
+        assertEquals(AskUiState.Status.NOT_FOUND, abstained.getStatus());
+        assertEquals("the failed question must not stay glued in the composer",
+                "", abstained.getDraft());
+        assertEquals(1, abstained.getTurns().size());
+        assertEquals("When?", abstained.lastTurn().getQuestion());
+        assertFalse(abstained.suggestionsVisible());
+        assertTrue(abstained.turnSuggestionsVisible());
+        // The edit-question chip restores the failed question into the editable composer.
+        viewModel.updateDraft(abstained.lastTurn().getQuestion());
         assertEquals("When?", viewModel.state().getValue().getDraft());
         viewModel.clearThread();
         assertTrue(viewModel.state().getValue().suggestionsVisible());
 
         viewModel.submitSuggestion("When?");
         api.lastCall().succeed(response(null, "NOT_FOUND"));
+        assertEquals("", viewModel.state().getValue().getDraft());
         viewModel.updateDraft("When is the meeting?");
         viewModel.clearThread();
         assertEquals("When is the meeting?", viewModel.state().getValue().getDraft());
         assertTrue(viewModel.state().getValue().getTurns().isEmpty());
+    }
+
+    @Test
+    public void abstainKeepsClarificationAndSuggestedQuestionsOnTheTurn() throws Exception {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel viewModel = createViewModel(api, new SessionEvents());
+        viewModel.submitSuggestion("What did we decide?");
+        AskResponse abstain = new Moshi.Builder().build().adapter(AskResponse.class).fromJson(
+                "{\"answer\":null,\"citations\":[],\"mode\":\"NOT_FOUND\","
+                        + "\"notFoundReason\":\"LOW_SCORE\",\"retryable\":false,\"contextOmitted\":false,"
+                        + "\"suggestedQuestions\":[\"Who proposed it?\",\"When is it due?\"],"
+                        + "\"clarificationHint\":\"Add a name or a date.\"}");
+        assertNotNull(abstain);
+        api.lastCall().succeed(abstain);
+
+        AskUiState state = viewModel.state().getValue();
+        assertEquals(AskUiState.Status.NOT_FOUND, state.getStatus());
+        assertNull("ABSTAIN responses stay response-less for older callers",
+                state.getResponse());
+        assertNull(state.getError());
+        assertEquals("", state.getDraft());
+        AskTurn turn = state.lastTurn();
+        assertNotNull(turn);
+        assertEquals("LOW_SCORE", turn.getNoAnswerReason());
+        assertEquals("Add a name or a date.", turn.getClarificationHint());
+        assertEquals(List.of("Who proposed it?", "When is it due?"), turn.getSuggestedQuestions());
+        assertTrue(state.turnSuggestionsVisible());
+
+        viewModel.updateDraft(turn.getQuestion());
+        assertEquals("What did we decide?", viewModel.state().getValue().getDraft());
+    }
+
+    @Test
+    public void contextSuppressedAbstainIsNotMisreportedAsExternalAiUnavailable() throws Exception {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel viewModel = createViewModel(api, new SessionEvents());
+        viewModel.submitSuggestion("What about the excluded plan?");
+        AskResponse suppressed = new Moshi.Builder().build().adapter(AskResponse.class).fromJson(
+                "{\"answer\":null,\"citations\":[],\"mode\":\"NOT_FOUND\","
+                        + "\"notFoundReason\":\"CONTEXT_SUPPRESSED\",\"retryable\":false,"
+                        + "\"contextOmitted\":true}");
+        assertNotNull(suppressed);
+        api.lastCall().succeed(suppressed);
+
+        AskUiState state = viewModel.state().getValue();
+        assertEquals(AskUiState.Status.NOT_FOUND, state.getStatus());
+        assertNull("excluded context is an abstain, not an external AI permission error",
+                state.getError());
+        assertEquals("", state.getDraft());
+        assertTrue(state.isContextOmitted());
+        AskTurn turn = state.lastTurn();
+        assertNotNull(turn);
+        assertEquals("CONTEXT_SUPPRESSED", turn.getNoAnswerReason());
+        assertEquals(AskNotFoundCopy.ReasonKind.CONTEXT_SUPPRESSED,
+                AskNotFoundCopy.kind(turn.getNoAnswerReason()));
+        assertTrue(turn.getSuggestedQuestions().isEmpty());
+        assertFalse(turn.canRetry());
+    }
+
+    @Test
+    public void retryableNotFoundKeepsExistingRetryFlowAndDraft() throws Exception {
+        FakeAskApi api = new FakeAskApi();
+        AtomicLong clock = new AtomicLong(1_000L);
+        AskViewModel viewModel = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(new SessionEvents()), Runnable::run, clock::get);
+        viewModel.submitSuggestion("Which room is booked?");
+        AskResponse timeout = new Moshi.Builder().build().adapter(AskResponse.class).fromJson(
+                "{\"answer\":null,\"citations\":[],\"mode\":\"NOT_FOUND\","
+                        + "\"notFoundReason\":\"TIMEOUT\",\"retryable\":true,\"retryAfterSeconds\":1,"
+                        + "\"suggestedQuestions\":[\"ignored while retrying\"]}");
+        assertNotNull(timeout);
+        api.lastCall().succeed(timeout);
+
+        AskUiState state = viewModel.state().getValue();
+        assertEquals(AskUiState.Status.ERROR, state.getStatus());
+        assertEquals(AskError.TIMED_OUT, state.getError());
+        assertFalse(state.turnSuggestionsVisible());
+        assertEquals("Which room is booked?", state.getDraft());
+        assertEquals(1_000L, viewModel.remainingRetryMillis());
+        assertTrue(state.lastTurn().canRetry());
+
+        clock.set(2_000L);
+        viewModel.retry();
+        assertEquals(2, api.calls.size());
+        assertEquals("Which room is booked?", api.request.getQuestion());
+        api.lastCall().succeed(response("Room 12.", "EXTRACTIVE"));
+        assertEquals(AskUiState.Status.ANSWER, viewModel.state().getValue().getStatus());
+        assertEquals("", viewModel.state().getValue().getDraft());
+    }
+
+    @Test
+    public void suggestedQuestionsFollowAnswersRegardlessOfDraftAndResetOnNewThread() throws Exception {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel viewModel = createViewModel(api, new SessionEvents());
+        viewModel.submitSuggestion("When is the meeting?");
+        AskResponse answer = new Moshi.Builder().build().adapter(AskResponse.class).fromJson(
+                "{\"answer\":\"Friday at 9.\",\"citations\":[{\"messageId\":\"m1\",\"seq\":4,"
+                        + "\"snippet\":\"Friday at 9\",\"senderName\":\"Lan\",\"role\":\"PRIMARY\"}],"
+                        + "\"mode\":\"LLM\",\"suggestedQuestions\":[\"Who said this?\",\"Where is it?\"]}");
+        assertNotNull(answer);
+        api.lastCall().succeed(answer);
+
+        AskUiState answered = viewModel.state().getValue();
+        assertEquals(AskUiState.Status.ANSWER, answered.getStatus());
+        assertEquals("", answered.getDraft());
+        assertTrue(answered.turnSuggestionsVisible());
+        assertFalse("starter templates stay hidden once a turn exists", answered.suggestionsVisible());
+        assertEquals(List.of("Who said this?", "Where is it?"), answered.lastTurn().getSuggestedQuestions());
+        assertEquals(List.of("Who said this?", "Where is it?"),
+                answered.getResponse().getSuggestedQuestions());
+
+        viewModel.updateDraft("A follow-up draft");
+        assertTrue("follow-up chips remain visible while a draft is typed",
+                viewModel.state().getValue().turnSuggestionsVisible());
+        assertFalse(viewModel.state().getValue().suggestionsVisible());
+
+        viewModel.clearThread();
+        AskUiState cleared = viewModel.state().getValue();
+        assertTrue(cleared.getTurns().isEmpty());
+        assertEquals("A follow-up draft", cleared.getDraft());
+        assertFalse(cleared.turnSuggestionsVisible());
+        viewModel.updateDraft("");
+        assertTrue(viewModel.state().getValue().suggestionsVisible());
+    }
+
+    @Test
+    public void draftTypedWhileAbstainLoadsIsNotCleared() {
+        FakeAskApi api = new FakeAskApi();
+        QueuedExecutor main = new QueuedExecutor();
+        AskViewModel viewModel = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(new SessionEvents()), main);
+        viewModel.submitSuggestion("Old question?");
+        api.lastCall().succeed(response(null, "NOT_FOUND"));
+        viewModel.updateDraft("New draft typed while waiting");
+        main.drain();
+
+        AskUiState state = viewModel.state().getValue();
+        assertEquals(AskUiState.Status.NOT_FOUND, state.getStatus());
+        assertEquals("New draft typed while waiting", state.getDraft());
+        assertEquals("Old question?", state.lastTurn().getQuestion());
     }
 
     @Test
@@ -1203,20 +1355,26 @@ public final class AskViewModelTest {
     }
 
     @Test
-    public void toggleFeedbackTogglesHelpfulAndNotHelpfulStates() {
+    public void toggleFeedbackTogglesHelpfulAndNotHelpfulStates() throws Exception {
         FakeAskApi api = new FakeAskApi();
         SessionEvents sessions = new SessionEvents();
         sessions.emitSessionAvailable();
         AskViewModel viewModel = createViewModel(api, sessions);
 
         viewModel.submitSuggestion("What time is standup?");
-        api.lastCall().succeed(response("09:30.", "EXTRACTIVE"));
+        AskResponse response = new Moshi.Builder().build().adapter(AskResponse.class).fromJson(
+                "{\"answer\":\"09:30.\",\"citations\":[],\"mode\":\"EXTRACTIVE\","
+                        + "\"suggestedQuestions\":[\"Who said this?\"]}");
+        assertNotNull(response);
+        api.lastCall().succeed(response);
         AskTurn turn = viewModel.state().getValue().getTurns().get(0);
         assertEquals(AskTurn.Feedback.NONE, turn.getFeedback());
+        assertEquals(List.of("Who said this?"), turn.getSuggestedQuestions());
 
         viewModel.toggleFeedback(turn, AskTurn.Feedback.HELPFUL);
         turn = viewModel.state().getValue().getTurns().get(0);
         assertEquals(AskTurn.Feedback.HELPFUL, turn.getFeedback());
+        assertEquals(List.of("Who said this?"), turn.getSuggestedQuestions());
 
         viewModel.toggleFeedback(turn, AskTurn.Feedback.HELPFUL);
         turn = viewModel.state().getValue().getTurns().get(0);

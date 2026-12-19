@@ -93,6 +93,63 @@ public final class AskSheetContractTest {
                         && sendGate.contains("getDraft().trim().isEmpty()"));
     }
 
+    @Test
+    public void liveAnnouncementAndStructuredAnswerWiringAreScoped() throws Exception {
+        Element live = sheetView("askLiveAnnouncement");
+        assertEquals("polite", live.getAttributeNS(ANDROID, "accessibilityLiveRegion"));
+        assertEquals("yes", live.getAttributeNS(ANDROID, "importantForAccessibility"));
+        assertEquals("false", live.getAttributeNS(ANDROID, "focusable"));
+        assertEquals("0", live.getAttributeNS(ANDROID, "alpha"));
+
+        String source = read(SHEET_SOURCE);
+        assertTrue(source.contains("AskSuggestions.forConversation(group, conversationName)"));
+        assertTrue(source.contains("onSuggestionClick"));
+        int fill = source.indexOf("private void fillDraftFromSuggestion(");
+        int nextMethod = source.indexOf("private void handleCitationClick(");
+        assertTrue("chip tap handler must exist before citation handling", fill >= 0 && nextMethod > fill);
+        String chipHandler = source.substring(fill, nextMethod);
+        assertTrue(chipHandler.contains("viewModel.updateDraft(next)"));
+        assertTrue(chipHandler.contains("input.requestFocus()"));
+        assertTrue(chipHandler.contains("setSelection"));
+        assertFalse("chips fill the editable draft and must never auto-send",
+                chipHandler.contains("submit("));
+        assertTrue(source.contains("AskNotFoundCopy.clarificationText(requireContext(), lastTurn)"));
+        assertTrue(source.contains("R.plurals.ask_answer_ready"));
+
+        String viewModel = read("src/main/java/com/nexachat/feature/ask/AskViewModel.java");
+        assertTrue("abstain clears the matching composer draft",
+                viewModel.contains("turn.getStatus() == AskTurn.Status.NOT_FOUND"));
+        String chat = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        assertTrue("direct chats pass the peer name into Ask starters",
+                chat.contains("state.getPeerName() : null"));
+    }
+
+    @Test
+    public void answerCardContainsStructuredBlocksAndChipSections() throws Exception {
+        for (String id : new String[]{"askAnswerSummary", "askAnswerBlocks", "askTurnClarification",
+                "askTurnSuggestionsLabel", "askTurnSuggestions"}) {
+            Element node = turnView(id);
+            assertEquals(id, "wrap_content", node.getAttributeNS(ANDROID, "layout_height"));
+            assertEquals(id, "", node.getAttributeNS(ANDROID, "maxLines"));
+            assertEquals(id, "", node.getAttributeNS(ANDROID, "ellipsize"));
+        }
+    }
+
+    private static Element turnView(String id) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        Document document = factory.newDocumentBuilder()
+                .parse(Path.of("src/main/res/layout/item_ask_turn.xml").toFile());
+        NodeList nodes = document.getElementsByTagName("*");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element node = (Element) nodes.item(i);
+            if (("@+id/" + id).equals(node.getAttributeNS(ANDROID, "id"))) {
+                return node;
+            }
+        }
+        throw new AssertionError("Missing " + id + " in item_ask_turn.xml");
+    }
+
     private static Element sheetView(String id) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

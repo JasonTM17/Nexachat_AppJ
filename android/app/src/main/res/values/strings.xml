@@ -480,8 +480,8 @@
     <string name="voice_recording_duration_zero">00:00</string>
 
     <string name="ask_title">Ask AI</string>
-    <string name="ask_empty_helper">Find details in this chat. Tap a source to see the original message.</string>
-    <string name="ask_draft_helper">Add a name or date to make your question more specific.</string>
+    <string name="ask_empty_helper">Answers use only messages in this chat; tap a source to open the original message.</string>
+    <string name="ask_draft_helper">Answers use only this chat. Add a name or date to make your question more specific.</string>
     <string name="ask_suggestions_label">Choose a question to edit</string>
     <string name="ask_starter_timing">Time</string>
     <string name="ask_suggestion_timing">What time is %1$s?</string>
@@ -498,6 +498,7 @@
     <string name="ask_starter_recent">Latest</string>
     <string name="ask_suggestion_recent">What did we talk about in %1$s?</string>
     <string name="ask_topic_recent">the latest messages</string>
+    <string name="ask_suggestion_recent_peer">What did %1$s say most recently?</string>
     <string name="ask_starter_media">Photos &amp; files</string>
     <string name="ask_suggestion_media">What photos, files, or links were shared (%1$s)?</string>
     <string name="ask_topic_media">recently</string>
@@ -513,7 +514,7 @@
     <string name="ask_cancel">Cancel</string>
     <string name="ask_retry">Retry</string>
     <string name="ask_close_accessibility">Close ask this chat</string>
-    <string name="ask_loading">Searching this chat…</string>
+    <string name="ask_loading">Searching this chat and composing an answer…</string>
     <string name="ask_not_found">The messages found don’t have enough information to answer. Try adding a name, topic, or time.</string>
     <string name="ask_blocked">This question was blocked by the AI safety filter.</string>
     <string name="ask_error_generic">Could not get an answer. Try again.</string>
@@ -530,7 +531,28 @@
         <item quantity="other">Try again in %d seconds.</item>
     </plurals>
     <string name="ask_question_counter">Question: %1$d/500</string>
-    <string name="ask_from_message">Quoted from chat</string>
+    <string name="ask_from_message">From messages</string>
+    <string name="ask_mode_ai">AI answer</string>
+    <string name="ask_mode_cache_from_ai">Saved answer · from AI</string>
+    <string name="ask_mode_cache_from_messages">Saved answer · from messages</string>
+    <string name="ask_citation_role_context">Context</string>
+    <string name="ask_follow_up_label">Ask next:</string>
+    <string name="ask_clarify_label">Try asking:</string>
+    <string name="ask_edit_question_chip">Edit question</string>
+    <string name="ask_followup_fallback_detail">What else was mentioned about this?</string>
+    <string name="ask_followup_fallback_who">Who said this?</string>
+    <string name="ask_fallback_when">When did this happen?</string>
+    <string name="ask_fallback_who">Who was involved?</string>
+    <string name="ask_fallback_recent">What was discussed recently?</string>
+    <string name="ask_answer_card_label">Answer</string>
+    <plurals name="ask_based_on_messages">
+        <item quantity="one">Based on %d message</item>
+        <item quantity="other">Based on %d messages</item>
+    </plurals>
+    <plurals name="ask_answer_ready">
+        <item quantity="one">Answer ready · %d source</item>
+        <item quantity="other">Answer ready · %d sources</item>
+    </plurals>
     <string name="ask_citations_label">Original messages</string>
     <string name="ask_source_number">Source %1$s</string>
     <string name="ask_citation_label">Source %1$s · %2$s</string>
@@ -542,7 +564,7 @@
     <string name="ask_history_retry">Retry verification</string>
     <string name="ask_source_load_failed">Could not open the source message. Try again.</string>
     <string name="ask_context_omitted">Some messages in this chat were not included.</string>
-    <string name="ask_mode_cache">Cached answer</string>
+    <string name="ask_mode_cache">Saved answer</string>
     <string name="ask_degraded_notice">This answer may be incomplete.</string>
     <string name="ask_evidence_omitted_notice">Some relevant messages were not included.</string>
     <string name="ask_redacted_notice">Sensitive details were removed from this answer.</string>

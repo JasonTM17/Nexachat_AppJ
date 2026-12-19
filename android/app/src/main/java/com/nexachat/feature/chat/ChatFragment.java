@@ -1493,7 +1493,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             return;
         }
         AskBottomSheetFragment sheet = AskBottomSheetFragment.newInstance(
-                conversationId, state != null && state.isGroup());
+                conversationId, state != null && state.isGroup(),
+                state != null && !state.isGroup() ? state.getPeerName() : null);
         sheet.requireArguments().putInt(ARG_ASK_OPENER_ID, openerId);
         attachAskListener(sheet);
         sheet.show(getChildFragmentManager(), "ask_sheet");

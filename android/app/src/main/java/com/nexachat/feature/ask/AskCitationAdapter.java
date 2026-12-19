@@ -39,7 +39,8 @@ public final class AskCitationAdapter
                             && Objects.equals(oldItem.getSeq(), newItem.getSeq())
                             && Objects.equals(oldItem.getSenderName(), newItem.getSenderName())
                             && Objects.equals(oldItem.getSentAt(), newItem.getSentAt())
-                            && Objects.equals(oldItem.getSnippet(), newItem.getSnippet());
+                            && Objects.equals(oldItem.getSnippet(), newItem.getSnippet())
+                            && Objects.equals(oldItem.getRole(), newItem.getRole());
                 }
             };
 
@@ -67,8 +68,8 @@ public final class AskCitationAdapter
         String sourceNumber = Integer.toString(position + 1);
         String sender = citation.getSenderName() == null ? "" : citation.getSenderName().trim();
         String sentAt = formatSentAt(context, citation.getSentAt());
-        String detail = sender.isEmpty() ? sentAt
-                : sentAt.isEmpty() ? sender : sender + " · " + sentAt;
+        String role = formatRole(context, citation.getRole());
+        String detail = joinDetail(role, sender, sentAt);
         String label = detail.isEmpty()
                 ? context.getString(R.string.ask_source_number, sourceNumber)
                 : context.getString(R.string.ask_citation_label, sourceNumber, detail);
@@ -85,6 +86,30 @@ public final class AskCitationAdapter
         holder.binding.getRoot().setEnabled(target != null);
         holder.binding.getRoot().setOnClickListener(target == null ? null : view -> listener.onCitationClick(target));
         holder.binding.getRoot().setClickable(target != null);
+    }
+
+    @Nullable
+    private static String formatRole(@NonNull Context context, @Nullable String role) {
+        if (role == null) {
+            return null;
+        }
+        return "CONTEXT".equalsIgnoreCase(role.trim())
+                ? context.getString(R.string.ask_citation_role_context) : null;
+    }
+
+    private static String joinDetail(@Nullable String role, @Nullable String sender,
+                                     @Nullable String sentAt) {
+        StringBuilder detail = new StringBuilder();
+        for (String part : new String[]{role, sender, sentAt}) {
+            if (part == null || part.isEmpty()) {
+                continue;
+            }
+            if (detail.length() > 0) {
+                detail.append(" · ");
+            }
+            detail.append(part);
+        }
+        return detail.toString();
     }
 
     @Nullable
