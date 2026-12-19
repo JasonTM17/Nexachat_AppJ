@@ -9,7 +9,7 @@ from uuid import UUID
 
 from playwright.sync_api import expect, sync_playwright
 
-from social_notes_browser_smoke import API, IDENTITY, ORIGIN, SITE, NotesFixture
+from social_notes_browser_smoke import API, IDENTITY, ORIGIN, SITE, NotesFixture, sign_out_via_account
 
 
 def social_csp():
@@ -138,7 +138,7 @@ def check_feed(browser, width):
         expect(audience).to_be_enabled()
         expect(audience).to_have_value("ONLY_ME")
         assert len(fixture.writes) == 1 and fixture.writes[0]["audience"] == "ONLY_ME"
-        page.locator("#logout-button").click()
+        sign_out_via_account(page)
         expect(cards).to_have_count(0)
         expect(page.locator("#login-form")).to_be_visible()
 

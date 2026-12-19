@@ -350,6 +350,15 @@ function buildDocumentFromHtml(html) {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 15));
 
+async function confirmSignOut(h, triggerId = 'logout-button') {
+  h.doc.getElementById(triggerId).click();
+  await flush();
+  const dialog = h.doc.getElementById('confirm-dialog');
+  assert.equal(dialog.open, true, 'sign-out must ask for confirmation first');
+  h.doc.getElementById('confirm-dialog-ok').click();
+  await flush();
+}
+
 function jsonRes(status, body) {
   return new Response(body == null ? null : JSON.stringify(body), {
     status,
@@ -485,17 +494,50 @@ test('theme starts light on dark systems and restores an explicit dark preferenc
   assert.equal(restored.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'false');
 });
 
-test('the welcome screen keeps its title without extra explanations in either language', async () => {
+test('the welcome screen keeps one accessible title without extra explanations in either language', async () => {
   const h = makeHarness({ hash: '#lang-en' });
   await h.ready;
-  assert.equal(h.doc.getElementById('social-title').textContent, 'NexaChat Social');
+  const title = () => h.doc.getElementById('social-title');
+  assert.equal(title().textContent, 'NexaChat Social');
+  assert.ok(title().classList.contains('sr-only'), 'the brand is the visible heading; the h1 stays screen-reader only');
+  assert.equal(h.doc.querySelector('.hero-copy'), null);
   assert.equal(h.doc.getElementById('social-lead'), null);
   assert.equal(h.doc.querySelectorAll('.auth-help').length, 0);
   h.doc.getElementById('lang-vi-button').click();
   assert.equal(h.doc.documentElement.lang, 'vi');
-  assert.equal(h.doc.getElementById('social-title').textContent, 'NexaChat Social');
+  assert.equal(title().textContent, 'NexaChat Social');
   assert.equal(h.doc.getElementById('social-lead'), null);
   assert.equal(h.doc.querySelectorAll('.auth-help').length, 0);
+});
+
+test('the welcome hero swaps a fresh, localized 1600x1080 feed preview per theme and language', async () => {
+  const h = makeHarness();
+  await h.ready;
+  const preview = () => h.doc.getElementById('welcome-social-preview');
+  assert.ok(preview());
+  assert.equal(preview().getAttribute('width'), '1600');
+  assert.equal(preview().getAttribute('height'), '1080');
+  assert.equal(preview().getAttribute('decoding'), 'async');
+  assert.equal(preview().getAttribute('src'), '/assets/social-preview-vi-light.webp');
+  assert.equal(preview().getAttribute('alt'), 'Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn');
+  const frame = h.doc.querySelector('.welcome-preview-frame');
+  assert.ok(frame && frame.getAttribute('aria-hidden') !== 'true', 'the preview image is exposed with its localized alt');
+  assert.ok(frame.querySelector('.welcome-preview-chrome'));
+  assert.equal(frame.querySelector('.welcome-preview-url').textContent, 'nexachat.io.vn/social');
+
+  h.doc.getElementById('theme-toggle').click();
+  assert.equal(preview().getAttribute('src'), '/assets/social-preview-vi-dark.webp');
+  h.doc.getElementById('lang-en-button').click();
+  assert.equal(preview().getAttribute('src'), '/assets/social-preview-en-dark.webp');
+  assert.equal(preview().getAttribute('alt'), 'NexaChat Social feed with the post composer, feed posts, 24-hour notes and Short videos');
+  h.doc.getElementById('theme-toggle').click();
+  assert.equal(preview().getAttribute('src'), '/assets/social-preview-en-light.webp');
+
+  const restored = makeHarness({ storage: h.storage });
+  await restored.ready;
+  const restoredPreview = restored.doc.getElementById('welcome-social-preview');
+  assert.equal(restoredPreview.getAttribute('src'), '/assets/social-preview-en-light.webp');
+  assert.equal(restoredPreview.getAttribute('alt'), 'NexaChat Social feed with the post composer, feed posts, 24-hour notes and Short videos');
 });
 
 test('changing language keeps the login draft and persists only the locale', async () => {
@@ -1221,8 +1263,7 @@ test('reaction list can retry and never repaints results after logout', async ()
   more.click();
   await flush();
   assert.equal(attempts, 2);
-  h.doc.getElementById('logout-button').click();
-  await flush();
+  await confirmSignOut(h);
   resolvePeople();
   await flush();
   assert.equal(people.open, false);
@@ -1531,9 +1572,8 @@ test('avatars recover after transient failure, expire session on 401, update on 
   assert.ok(card2.querySelector('.author-trigger img.avatar-img'), 'transiently failed avatar1 recovers on later render');
   assert.equal(h.revokedUrls.length, 2, 'pruned unused avatar2 blob URL');
 
-  // Sign out revokes remaining avatar1 blob URL
-  h.doc.getElementById('logout-button').click();
-  await flush();
+  // Sign out (confirmed) revokes remaining avatar1 blob URL
+  await confirmSignOut(h);
   assert.equal(h.revokedUrls.length, 3, 'sign out revokes remaining blob URLs');
 
   // 401 on avatar expires session
@@ -2458,15 +2498,38 @@ test('WD-8/WD-10: confirmAction closes on logout & guards uiEpoch; reaction pick
   assert.deepEqual(reactionRequests.at(-1), ['DELETE', '❤️']);
   assert.equal(card.querySelector('.reaction-pill'), null);
 
-  // WD-8: open confirm dialog via Delete -> trigger logout -> dialog closes cleanly & delete is aborted
+  // WD-8: a pending delete confirm is superseded by the sign-out confirm;
+  // delete stays aborted, cancelling sign-out keeps the session, and confirming
+  // sign-out runs clearSocialState.
   const dlg = h.doc.getElementById('confirm-dialog');
   if (dlg) {
+    const session = h.doc.getElementById('session-panel');
+    card.querySelector('[data-action="delete"]').click();
+    assert.equal(dlg.open, true);
+    assert.equal(h.doc.getElementById('confirm-dialog-ok').textContent, 'Delete');
+    h.doc.getElementById('logout-button').click();
+    await flush();
+    assert.equal(dlg.open, true);
+    assert.equal(h.doc.getElementById('confirm-dialog-ok').textContent, 'Sign out');
+    assert.equal(h.doc.getElementById('confirm-dialog-message').textContent, 'Sign out of your account in this browser?');
+    assert.equal(h.doc.getElementById('confirm-dialog-cancel').textContent, 'Cancel');
+    h.doc.getElementById('confirm-dialog-cancel').click();
+    await flush();
+    assert.equal(dlg.open, false);
+    assert.equal(deleteCalls, 0);
+    assert.equal(session.hidden, false, 'cancelling sign-out must leave the session intact');
+
+    // A confirmed sign-out closes an open delete confirm and clears the session.
     card.querySelector('[data-action="delete"]').click();
     assert.equal(dlg.open, true);
     h.doc.getElementById('logout-button').click();
     await flush();
+    assert.equal(dlg.open, true);
+    h.doc.getElementById('confirm-dialog-ok').click();
+    await flush();
     assert.equal(dlg.open, false);
     assert.equal(deleteCalls, 0);
+    assert.equal(session.hidden, true, 'confirmed sign-out clears the session');
   }
 });
 
@@ -2896,7 +2959,9 @@ test('W-L1: a pending 150ms image-lightbox timer is cancelled by sign-out', asyn
   const imgBtn = h.doc.getElementById(`post-${imgPost.id}`).querySelector('button.post-image-trigger');
   assert.ok(imgBtn);
   imgBtn.click(); // starts the 150ms lightbox timer
-  h.doc.getElementById('logout-button').click(); // clearSocialState must cancel it
+  h.doc.getElementById('logout-button').click();
+  assert.equal(h.doc.getElementById('confirm-dialog').open, true);
+  h.doc.getElementById('confirm-dialog-ok').click(); // clearSocialState must cancel it
   await flush();
   await new Promise((resolve) => setTimeout(resolve, 250));
   const lightbox = h.doc.getElementById('media-lightbox');
@@ -3716,8 +3781,7 @@ test('photo Notes render authenticated backgrounds on rail and detail cards, and
   // Signing out revokes every cached note photo object URL.
   const noteBlobUrls = Array.from(list.querySelectorAll('img.note-photo')).map((img) => img.src);
   assert.ok(noteBlobUrls.length >= 2);
-  h.doc.getElementById('logout-button').click();
-  await flush();
+  await confirmSignOut(h);
   assert.equal(h.doc.getElementById('notes-list').children.length, 0);
   assert.equal(noteBlobUrls.every((url) => h.revokedUrls.includes(url)), true);
 });
@@ -4529,4 +4593,122 @@ test('feed posts and comments show localized relative times with absolute toolti
   assert.equal(commentTimeEn.textContent, '2h ago');
   assert.equal(commentTimeEn.title, formatAbsoluteTime(commentCreatedAt, 'en'));
   assert.equal(commentTimeEn.getAttribute('aria-label'), formatAbsoluteTime(commentCreatedAt, 'en'));
+});
+
+test('sign-out from the header and the Account dialog asks for confirmation, keeps the session on cancel, and signs out only when confirmed', async () => {
+  const user = { id: '11111111-1111-1111-1111-111111111111', displayName: 'An Nguyen' };
+  let logoutCalls = 0;
+  const h = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url === '/api/social/v1/session/logout') {
+        logoutCalls += 1;
+        return new Response(null, { status: 204 });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: user.id, displayName: user.displayName, email: 'an@example.test', emailVerified: true,
+          phone: null, passwordSet: true, bio: '',
+        });
+      }
+      if (url === '/api/social/v1/account/identities') return jsonRes(200, { identities: [] });
+      if (url === '/api/social/v1/chat/friends/active') return jsonRes(200, { online: [], offline: [], incomingCount: 0 });
+      if (url === '/api/social/v1/notes') return jsonRes(200, { serverNow: new Date().toISOString(), own: null, notes: [] });
+      return null;
+    },
+  });
+  await h.ready;
+  const signIn = async () => {
+    h.doc.getElementById('login-identifier').value = 'an@example.test';
+    h.doc.getElementById('login-password').value = 'pass-123';
+    h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+    await flush();
+  };
+  await signIn();
+  const dlg = h.doc.getElementById('confirm-dialog');
+  const ok = h.doc.getElementById('confirm-dialog-ok');
+  const cancel = h.doc.getElementById('confirm-dialog-cancel');
+  const msg = h.doc.getElementById('confirm-dialog-message');
+  const session = h.doc.getElementById('session-panel');
+  const signedOut = h.doc.getElementById('signed-out-panel');
+  const accountDialog = h.doc.getElementById('account-dialog');
+  const accountLogout = h.doc.getElementById('account-logout-button');
+  assert.ok(accountLogout, 'Account dialog exposes a dedicated sign-out action');
+  assert.equal(accountLogout.textContent.trim(), 'Đăng xuất');
+  assert.equal(accountLogout.closest('.account-signout') !== null, true, 'sign-out is a clearly separated Account dialog section');
+
+  // Header button opens the confirm step first; cancelling leaves the session intact.
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  assert.equal(dlg.open, true);
+  assert.equal(msg.textContent, 'Đăng xuất khỏi tài khoản trên trình duyệt này?');
+  assert.equal(ok.textContent, 'Đăng xuất');
+  assert.equal(cancel.textContent, 'Hủy');
+  assert.equal(logoutCalls, 0);
+  assert.equal(session.hidden, false);
+  cancel.click();
+  await flush();
+  assert.equal(dlg.open, false);
+  assert.equal(logoutCalls, 0);
+  assert.equal(session.hidden, false);
+  assert.equal(signedOut.hidden, true);
+
+  // Account dialog action opens the same confirm step; Escape (cancel event) keeps the session and the Account dialog.
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+  assert.equal(accountDialog.open, true);
+  accountLogout.click();
+  await flush();
+  assert.equal(dlg.open, true);
+  assert.equal(accountDialog.open, true);
+  dlg.dispatchEvent({ type: 'cancel' });
+  await flush();
+  assert.equal(dlg.open, false);
+  assert.equal(logoutCalls, 0);
+  assert.equal(session.hidden, false);
+  assert.equal(accountDialog.open, true, 'cancelling sign-out returns to the Account dialog');
+
+  // English labels follow the active language, and confirming clears the session once.
+  h.doc.getElementById('lang-en-button').click();
+  await flush();
+  assert.equal(accountLogout.textContent.trim(), 'Sign out');
+  accountLogout.click();
+  await flush();
+  assert.equal(dlg.open, true);
+  assert.equal(msg.textContent, 'Sign out of your account in this browser?');
+  assert.equal(ok.textContent, 'Sign out');
+  assert.equal(cancel.textContent, 'Cancel');
+  assert.equal(logoutCalls, 0);
+  ok.click();
+  await flush();
+  assert.equal(dlg.open, false);
+  assert.equal(accountDialog.open, false, 'confirmed sign-out closes the Account dialog');
+  assert.equal(logoutCalls, 1);
+  assert.equal(session.hidden, true);
+  assert.equal(signedOut.hidden, false);
+  assert.equal(h.doc.getElementById('login-status').dataset.statusKey, 'signedOut');
+
+  // The English desktop header path also confirms before signing out.
+  await signIn();
+  assert.equal(session.hidden, false);
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  assert.equal(dlg.open, true);
+  assert.equal(msg.textContent, 'Sign out of your account in this browser?');
+  assert.equal(ok.textContent, 'Sign out');
+  cancel.click();
+  await flush();
+  assert.equal(session.hidden, false, 'cancelled header sign-out keeps the session');
+  assert.equal(logoutCalls, 1);
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  ok.click();
+  await flush();
+  assert.equal(dlg.open, false);
+  assert.equal(logoutCalls, 2);
+  assert.equal(session.hidden, true);
+  assert.equal(signedOut.hidden, false);
 });

@@ -76,11 +76,16 @@ def _check_narrow_session_header(page, ctx: SuiteContext) -> None:
     try:
         page.set_viewport_size({"width": 320, "height": 780})
         page.evaluate("document.documentElement.style.fontSize = '32px'")
-        for selector in ("#activity-trigger", "#settings-trigger", "#session-user-pill", "#logout-button"):
+        for selector in ("#activity-trigger", "#settings-trigger", "#session-user-pill"):
             box = page.locator(selector).bounding_box()
             check(box is not None and box["width"] >= 47.5 and box["height"] >= 47.5
                   and box["x"] >= 0 and box["x"] + box["width"] <= 320,
                   f"Signed-in header target clipped at 320px and 200% text: {selector} {box}")
+        check(not page.locator("#logout-button").is_visible(),
+              "Mobile header must not expose a one-tap sign-out button")
+        brand = page.locator(".header-inner .brand__name").bounding_box()
+        check(brand is not None and brand["width"] >= 24 and brand["height"] >= 8,
+              f"Signed-in mobile header wordmark missing: {brand}")
         ctx.capture_screenshot(page, "social-mobile-vi.png", full_page=False)
     finally:
         page.evaluate("size => document.documentElement.style.fontSize = size", original)
@@ -304,6 +309,8 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                 with page.expect_response(lambda r: "/api/social/v1/session/logout" in r.url
                                           and r.request.method == "POST") as logout:
                     page.click("#logout-button")
+                    page.wait_for_selector("#confirm-dialog[open]", timeout=10000)
+                    page.click("#confirm-dialog-ok")
                 check(logout.value.status == 204, f"S1 logout returned {logout.value.status}")
                 page.wait_for_selector("#signed-out-panel:not([hidden])", timeout=10000)
                 rec.assert_clean("S1 social lifecycle")
@@ -336,7 +343,9 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
         with BrowserDriver(ctx.proxy_base_url) as driver:
             with driver.new_page(width=1440, height=900, color_scheme="light", locale="en-US") as (page, rec):
                 page.goto(f"{ctx.proxy_base_url}/social/#lang-en", wait_until="networkidle")
-                check(page.locator("#social-title").is_visible(), "Social heading missing")
+                check(page.locator(".social-header .brand").is_visible(), "Social header brand missing")
+                check(page.locator(".welcome-preview-frame").is_visible(), "Social auth preview missing")
+                check(page.locator("#social-title").count() == 1, "Social accessible heading missing")
                 check(page.locator("#social-lead, .auth-help").count() == 0, "extra EN welcome explanations")
 
                 # Sign in again after S1 revoked the author's earlier access token.

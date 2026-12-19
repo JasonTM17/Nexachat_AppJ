@@ -695,6 +695,10 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   padding: clamp(16px, 4vw, 40px) var(--gutter) 48px;
 }
 
+.social-layout:has(.welcome:not([hidden])) {
+  width: min(100%, 80rem);
+}
+
 .welcome {
   display: grid;
   gap: 24px;
@@ -707,7 +711,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 .welcome-showcase {
   display: grid;
   gap: 20px;
-  align-content: start;
+  align-content: center;
   min-width: 0;
 }
 .welcome-auth-column {
@@ -716,38 +720,70 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   align-content: start;
   min-width: 0;
 }
-.hero-copy { align-self: center; }
 h1, h2, h3 { font-family: var(--nexa-font-heading); text-wrap: balance; overflow-wrap: break-word; word-break: normal; }
 p { overflow-wrap: anywhere; }
 h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.02em; }
-.hero-copy h1 { font-size: clamp(1.375rem, 1.15rem + 2.5vw, 3.25rem); font-weight: 800; }
 h2 { margin: 0 0 var(--space); font-size: 1.125rem; line-height: 1.28; }
 h3 { margin: 0; font-size: 1rem; }
 .muted { color: var(--muted); }
 
 .welcome-preview-frame {
-  position: relative;
   overflow: hidden;
   border: 1px solid var(--hairline);
   border-radius: var(--card-radius);
-  box-shadow: var(--card-shadow);
-  background: var(--surface-low);
+  background: var(--surface-lowest);
+  box-shadow: var(--popover-shadow);
 }
 
-.welcome-preview-frame::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
-  block-size: 4.5rem;
-  pointer-events: none;
-  background: linear-gradient(to top, var(--canvas) 0%, transparent 100%);
+.welcome-preview-chrome {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 36px;
+  padding: 6px 14px;
+  border-block-end: 1px solid var(--hairline);
+  background: var(--surface-low);
+  font: 500 0.75rem / 1.4 var(--social-welcome-font);
+}
+
+.welcome-preview-dots {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.welcome-preview-dots i {
+  display: block;
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--muted) 36%, transparent);
+}
+
+.welcome-preview-url {
+  justify-self: center;
+  max-inline-size: 100%;
+  padding: 3px 14px;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface-lowest);
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.welcome-preview-spacer {
+  inline-size: 39px;
 }
 
 .welcome-preview-web {
   display: block;
   inline-size: 100%;
   block-size: auto;
+  aspect-ratio: 40 / 27;
+  object-fit: cover;
+  object-position: top left;
 }
 
 .workspace {
@@ -813,11 +849,11 @@ h3 { margin: 0; font-size: 1rem; }
 
 @media (min-width: 56rem) {
   .welcome {
-    width: min(100%, 66rem);
-    min-block-size: min(36rem, 75dvh);
-    grid-template-columns: minmax(0, 1.12fr) minmax(21rem, 0.88fr);
-    align-items: start;
-    gap: clamp(24px, 5vw, 56px);
+    width: min(100%, 78rem);
+    min-block-size: min(34rem, 75dvh);
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 25rem);
+    align-items: center;
+    gap: clamp(24px, 2.5vw, 32px);
   }
 
   .workspace:not([data-active-view="chat"]):has(.notes-panel:not([hidden])) {

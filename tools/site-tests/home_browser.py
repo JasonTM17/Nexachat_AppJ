@@ -259,6 +259,8 @@ def check(browser, width, theme, lang, scale, output):
         with page.expect_request("**/chat/friends/active"):
             loc("#refresh-button").click()
         loc("#logout-button").click()
+        expect(loc("#confirm-dialog")).to_be_visible()
+        loc("#confirm-dialog-ok").click()
         expect(loc("#login-form")).to_be_visible()
         expect(loc("#nav-tab-profile .avatar-initial")).to_have_count(0)
         expect(offline).to_have_count(0)

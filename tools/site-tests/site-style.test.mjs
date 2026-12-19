@@ -10,7 +10,40 @@ test('Social keeps the logo at the viewport edge when feed and chat swap content
   const header = SOCIAL_CSS.match(/\.header-inner\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.match(header, /width:\s*100%;/);
   assert.doesNotMatch(header, /--site-width/);
-  assert.match(SOCIAL_CSS, /\.header-inner:has\(\.header-session:not\(\[hidden\]\)\) \.brand\s*\{[^}]*justify-content:\s*flex-start;/);
+  // UI-12: signed-in phones keep the brand wordmark visible and drop the
+  // one-tap header sign-out control; sign-out lives in the Account dialog.
+  assert.doesNotMatch(
+    SOCIAL_CSS,
+    /\.header-inner:has\(\.header-session:not\(\[hidden\]\)\) \.brand__name\s*\{[^}]*clip-path:\s*inset\(50%\);/,
+  );
+  assert.match(SOCIAL_CSS, /@media \(max-width:\s*860px\)\s*\{[\s\S]*?\.header-signout\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(SOCIAL_CSS, /@media \(max-width:\s*860px\)\s*\{[\s\S]*?\.brand__name\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/);
+  const socialHtml = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+  const accountStart = socialHtml.indexOf('<dialog class="report-dialog account-dialog" id="account-dialog"');
+  const accountHtml = socialHtml.slice(accountStart, socialHtml.indexOf('</dialog>', accountStart));
+  assert.match(accountHtml, /<section class="account-signout" aria-labelledby="account-signout-title">/);
+  assert.match(accountHtml, /id="account-logout-button"[^>]*>[\s\S]*?<span data-i18n="signout">Đăng xuất<\/span>/);
+});
+
+test('auth hero keeps one accessible heading and a crisp framed preview instead of the stale mockup', () => {
+  assert.doesNotMatch(SOCIAL_CSS, /\.hero-copy\s+h1\s*\{/);
+  assert.doesNotMatch(SOCIAL_CSS, /\.welcome-preview-frame::after\s*\{/);
+  assert.match(SOCIAL_CSS, /\.welcome-preview-frame\s*\{[^}]*overflow:\s*hidden;[^}]*border-radius:\s*var\(--card-radius\);/);
+  assert.match(SOCIAL_CSS, /\.welcome-preview-chrome\s*\{/);
+  assert.match(SOCIAL_CSS, /\.welcome-preview-web\s*\{[^}]*aspect-ratio:\s*40\s*\/\s*27;[^}]*object-fit:\s*cover;/);
+  assert.match(SOCIAL_CSS, /@media \(min-width:\s*56rem\)\s*\{[\s\S]*?\.welcome\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(20rem,\s*25rem\);/);
+  const social = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+  assert.match(social, /<h1 class="sr-only" id="social-title" data-i18n="title">NexaChat Social<\/h1>/);
+  assert.doesNotMatch(social, /class="hero-copy"/);
+  assert.match(
+    social,
+    /<img class="welcome-preview-web" id="welcome-social-preview" src="\/assets\/social-preview-vi-light\.webp" width="1600" height="1080" decoding="async" alt="Bảng tin NexaChat Social/,
+  );
+  const frame = social.slice(social.indexOf('<div class="welcome-preview-frame">'), social.indexOf('</section>', social.indexOf('<div class="welcome-preview-frame">')));
+  assert.ok(!/class="welcome-preview-frame"[^>]*aria-hidden/.test(frame), 'the preview frame must expose its localized image alt');
+  assert.ok(frame.includes('class="welcome-preview-chrome" aria-hidden="true"'));
+  const home = readFileSync(new URL('../../site/index.html', import.meta.url), 'utf8');
+  assert.equal((home.match(/width="1600" height="1080"/g) || []).length, 2);
 });
 
 test('social.css enforces responsive modal/filter wrapping, search cancel suppression, and outline input border', () => {

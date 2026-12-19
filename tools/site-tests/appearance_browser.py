@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from home_browser import HomeFixture
-from social_notes_browser_smoke import API, IDENTITY, ORIGIN, SITE, instant, login
+from social_notes_browser_smoke import API, IDENTITY, ORIGIN, SITE, instant, login, sign_out_via_account
 
 
 class Fixture(HomeFixture):
@@ -228,7 +228,7 @@ def check(browser, width, lang, theme, scale):
     loc("#author-dialog-close").click()
     # An unavailable CDN preview must never take away the ability to remove a public image.
     loc("#account-dialog-close").click()
-    loc("#logout-button").click()
+    sign_out_via_account(page)
     login(page, "owner")
     fixture.fail_cover_read = True
     with page.expect_response(lambda r: r.url.endswith(fixture.cover) and r.status == 503):
@@ -250,11 +250,11 @@ def check(browser, width, lang, theme, scale):
     expect(loc("#personal-wallpaper")).to_have_attribute("data-preset", "ocean")
     assert fixture.writes == [("POST", "/account/cover")] * 2 + [("POST", "/account/avatar"), ("DELETE", "/account/cover")]
     loc("#account-dialog-close").click()
-    loc("#logout-button").click()
+    sign_out_via_account(page)
     expect(loc("#personal-wallpaper")).to_be_hidden()
     login(page, "friend")
     expect(loc("#personal-wallpaper")).to_be_hidden()
-    loc("#logout-button").click()
+    sign_out_via_account(page)
     login(page, "owner")
     expect(loc("#personal-wallpaper")).to_have_attribute("data-preset", "ocean")
     loc("#settings-trigger").click()
