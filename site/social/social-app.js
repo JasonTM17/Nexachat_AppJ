@@ -17,6 +17,7 @@ import { createPostReactions } from './feed/reactions.js';
 import { createComposer } from './feed/composer.js';
 import { createActivity } from './feed/activity.js';
 import { createActivityBanner } from './feed/activity-banner.js';
+import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
 
 export { avatarPaletteIndex };
 
@@ -1729,8 +1730,15 @@ function buildAuthorHeader(author, createdAt, editedAt, includeMoreMenu = false)
   const meta = el('div', 'author-meta');
   meta.append(el('span', 'author-name', displayName(author)));
   const metaLine = el('div', 'post-meta-line');
-  const time = el('time', 'post-time', formatTime(createdAt));
+  const fullTime = formatTime(createdAt);
+  const time = el('time', 'post-time', formatRelativeTime(createdAt, lang));
   time.dateTime = createdAt || '';
+  time.setAttribute('datetime', createdAt || '');
+  if (fullTime) {
+    time.title = fullTime;
+    time.setAttribute('title', fullTime);
+    time.setAttribute('aria-label', fullTime);
+  }
   const audience = el('span', 'post-audience-label');
   audience.hidden = true;
   metaLine.append(time, audience);
@@ -1896,8 +1904,19 @@ function syncPostCard(article, post) {
   }
   const timeEl = article.querySelector('.post-header .post-time');
   if (timeEl) {
-    timeEl.textContent = formatTime(post.createdAt);
+    const fullTime = formatTime(post.createdAt);
+    timeEl.textContent = formatRelativeTime(post.createdAt, lang);
     timeEl.dateTime = post.createdAt || '';
+    timeEl.setAttribute('datetime', post.createdAt || '');
+    if (fullTime) {
+      timeEl.title = fullTime;
+      timeEl.setAttribute('title', fullTime);
+      timeEl.setAttribute('aria-label', fullTime);
+    } else {
+      timeEl.title = '';
+      timeEl.removeAttribute('title');
+      timeEl.removeAttribute('aria-label');
+    }
   }
   const editedEl = article.querySelector('.post-header .edited-badge');
   if (editedEl) {
@@ -2253,11 +2272,7 @@ async function sharePost(post, button) {
 }
 
 function formatTime(value) {
-  const date = value ? new Date(value) : null;
-  if (!date || Number.isNaN(date.valueOf())) {
-    return '';
-  }
-  return new Intl.DateTimeFormat(t('locale'), { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  return formatAbsoluteTime(value, lang);
 }
 
 let cancelPendingConfirmDialog = null;
@@ -2657,7 +2672,7 @@ function initFeedControllers(overrides = {}) {
     enabled: () => surfaceState === 'enabled',
     expire: expireSession,
   };
-  const ui = { el, t, actionButton, setStatus, formatTime, handleError, createSvgIcon };
+  const ui = { el, t, actionButton, setStatus, formatTime, handleError, createSvgIcon, language: () => lang };
   const cards = {
     findPost: id => posts.find(item => item.id === id),
     findCardForPost, syncPostCard, setCardStatus, handleCardError,
@@ -2709,6 +2724,7 @@ function initFeedControllers(overrides = {}) {
   });
   activity = createActivity({
     client, session, els, el, t, setStatus, createAvatarNode: media.createAvatarNode,
+    language: () => lang,
     openPost: openShortVideoPost, openAuthorProfile: authors.open,
     openFriends: (tab, actorId) => socialChat?.openFriends(tab, actorId),
     onBannerActivity: (item) => activityBanner?.announce?.(item),

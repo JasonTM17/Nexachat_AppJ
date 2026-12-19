@@ -1,6 +1,7 @@
 import { SocialApiError, SocialSessionError } from '../social-client.js';
 import { bindReactionTray, reactionName } from '../reaction-tray.js';
 import { displayName } from './media.js';
+import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 
 // One controller per feed. Keep drafts and confirmed writes independent of the
 // latest page read, and reject older counts across feed/short-video refreshes.
@@ -8,7 +9,7 @@ export function createComments({
   client, session, makeId, document, feedStatus, ui, cards, media, confirmAction, language = () => 'vi',
   openAuthorProfile, openReport, createInlineEditForm, syncInlineEditForm,
 }) {
-  const { el, t, actionButton, setStatus, formatTime, handleError } = ui;
+  const { el, t, actionButton, setStatus, handleError } = ui;
   const { findPost, findCardForPost, syncPostCard, setCardStatus, handleCardError } = cards;
   const { createAvatarNode, syncAvatarNode } = media;
   const commentsState = new Map();
@@ -432,8 +433,15 @@ export function createComments({
     const meta = el('span', 'author-meta');
     meta.append(el('span', 'author-name', displayName(comment.author)));
     const metaLine = el('div', 'post-meta-line');
-    const time = el('time', 'post-time', formatTime(comment.createdAt));
+    const fullTime = formatAbsoluteTime(comment.createdAt, language());
+    const time = el('time', 'post-time', formatRelativeTime(comment.createdAt, language()));
     time.dateTime = comment.createdAt || '';
+    time.setAttribute('datetime', comment.createdAt || '');
+    if (fullTime) {
+      time.title = fullTime;
+      time.setAttribute('title', fullTime);
+      time.setAttribute('aria-label', fullTime);
+    }
     metaLine.append(time);
     const edited = el('span', 'edited-badge', t('edited'));
     edited.hidden = !comment.editedAt;
@@ -477,22 +485,26 @@ export function createComments({
     }
     const timeEl = card.querySelector('.post-time');
     if (timeEl) {
-      const fullTime = formatTime(comment.createdAt);
-      const minutes = Math.floor((Date.now() - Date.parse(comment.createdAt)) / 60000);
-      timeEl.textContent = minutes >= 0 && minutes < 1440
-        ? (minutes < 1 ? t('justNow') : minutes < 60 ? t('minutesAgo', { count: minutes })
-          : t('hoursAgo', { count: Math.floor(minutes / 60) }))
-        : fullTime;
-      timeEl.title = fullTime;
-      timeEl.setAttribute('aria-label', fullTime);
+      const fullTime = formatAbsoluteTime(comment.createdAt, language());
+      timeEl.textContent = formatRelativeTime(comment.createdAt, language());
+      if (fullTime) {
+        timeEl.title = fullTime;
+        timeEl.setAttribute('title', fullTime);
+        timeEl.setAttribute('aria-label', fullTime);
+      } else {
+        timeEl.title = '';
+        timeEl.removeAttribute('title');
+        timeEl.removeAttribute('aria-label');
+      }
       timeEl.dateTime = comment.createdAt || '';
+      timeEl.setAttribute('datetime', comment.createdAt || '');
     }
     const editedEl = card.querySelector('.edited-badge');
     if (editedEl) {
       editedEl.hidden = !comment.editedAt;
       editedEl.textContent = t('edited');
       if (comment.editedAt) {
-        editedEl.title = formatTime(comment.editedAt);
+        editedEl.title = formatAbsoluteTime(comment.editedAt, language());
       }
     }
 

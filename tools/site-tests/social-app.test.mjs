@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { avatarPaletteIndex, initSocialApp } from '../../site/social/social-app.js';
+import { formatAbsoluteTime } from '../../site/social/relative-time.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
 const CSS = socialStyles();
@@ -4431,4 +4432,65 @@ test('B-10: #post-<uuid> permalinks fetch posts outside the first page, reuse lo
     1,
     'loaded deep target is highlighted without re-fetching',
   );
+});
+
+test('feed posts and comments show localized relative times with absolute tooltips and update on language switch', async (t) => {
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh' };
+  const postId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const commentId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const postCreatedAt = new Date(now - 5 * 60_000).toISOString();
+  const commentCreatedAt = new Date(now - 2 * 60 * 60_000).toISOString();
+  const post = {
+    id: postId, author: user, body: 'Fresh post', image: null, video: null,
+    createdAt: postCreatedAt, editedAt: null, commentCount: 1, reactions: [], mine: true,
+  };
+  const comment = {
+    id: commentId, postId, author: user, body: 'Fresh comment',
+    createdAt: commentCreatedAt, editedAt: null, mine: true, reactions: [],
+  };
+  const h = makeHarness({
+    handler: (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [post], nextCursor: null });
+      if (url.startsWith(`/api/social/v1/posts/${postId}/comments`)) {
+        return jsonRes(200, { items: [comment], nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await signInHarness(h);
+  const card = h.doc.getElementById(`post-${postId}`);
+  assert.ok(card);
+  const postTime = card.querySelector('.post-header .post-time');
+  assert.equal(postTime.textContent, '5 phút trước');
+  assert.equal(postTime.dateTime, postCreatedAt);
+  assert.equal(postTime.getAttribute('datetime'), postCreatedAt);
+  assert.equal(postTime.title, formatAbsoluteTime(postCreatedAt, 'vi'));
+  assert.equal(postTime.getAttribute('title'), formatAbsoluteTime(postCreatedAt, 'vi'));
+  assert.equal(postTime.getAttribute('aria-label'), formatAbsoluteTime(postCreatedAt, 'vi'));
+
+  card.querySelector('[data-action="comments"]').click();
+  await flush();
+  await flush();
+  const commentTime = card.querySelector('.comment-card .post-time');
+  assert.ok(commentTime);
+  assert.equal(commentTime.textContent, '2 giờ trước');
+  assert.equal(commentTime.title, formatAbsoluteTime(commentCreatedAt, 'vi'));
+  assert.equal(commentTime.getAttribute('aria-label'), formatAbsoluteTime(commentCreatedAt, 'vi'));
+  assert.equal(commentTime.getAttribute('datetime'), commentCreatedAt);
+
+  h.doc.getElementById('lang-en-button').click();
+  await flush();
+  assert.equal(postTime.textContent, '5m ago');
+  assert.equal(postTime.title, formatAbsoluteTime(postCreatedAt, 'en'));
+  assert.equal(postTime.getAttribute('aria-label'), formatAbsoluteTime(postCreatedAt, 'en'));
+  assert.equal(postTime.getAttribute('datetime'), postCreatedAt);
+  const commentTimeEn = card.querySelector('.comment-card .post-time');
+  assert.equal(commentTimeEn.textContent, '2h ago');
+  assert.equal(commentTimeEn.title, formatAbsoluteTime(commentCreatedAt, 'en'));
+  assert.equal(commentTimeEn.getAttribute('aria-label'), formatAbsoluteTime(commentCreatedAt, 'en'));
 });

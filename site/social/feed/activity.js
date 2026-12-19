@@ -1,3 +1,4 @@
+import { formatRelativeTime } from '../relative-time.js';
 import { SocialSessionError } from '../social-client.js';
 
 const FRIEND_ACTIVITY_KINDS = new Set(['FRIEND_REQUEST', 'FRIEND_ACCEPTED']);
@@ -11,7 +12,7 @@ function isFriendActivity(item) {
 // must never replace a newer list response, including after sign-out.
 export function createActivity({
   client, session, els, el, t, setStatus, createAvatarNode, openPost, openFriends, openAuthorProfile,
-  onBannerActivity, isVisible,
+  onBannerActivity, isVisible, language = null,
 }) {
   let activityAvailable = null;
   let activityUnreadCount = 0;
@@ -42,16 +43,9 @@ export function createActivity({
     renderActivityChrome();
   }
 
-  function formatRelativeActivityTime(iso) {
-    const date = iso ? new Date(iso) : null;
-    if (!date || Number.isNaN(date.valueOf())) return '';
-    const diffSec = Math.max(0, Math.floor((Date.now() - date.valueOf()) / 1000));
-    if (diffSec < 60) return t('justNow');
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return t('minutesAgo', { count: diffMin });
-    const diffHour = Math.floor(diffMin / 60);
-    if (diffHour < 24) return t('hoursAgo', { count: diffHour });
-    return t('daysAgo', { count: Math.floor(diffHour / 24) });
+  function currentLanguage() {
+    if (typeof language === 'function') return language();
+    return t('locale') === 'en-US' ? 'en' : 'vi';
   }
 
   function renderActivityChrome() {
@@ -88,7 +82,7 @@ export function createActivity({
       if (item.snippet) {
         body.append(el('span', 'activity-item-snippet', item.snippet));
       }
-      const meta = formatRelativeActivityTime(item.createdAt);
+      const meta = formatRelativeTime(item.createdAt, currentLanguage());
       if (meta) body.append(el('span', 'activity-item-time', meta));
       row.append(body);
       row.addEventListener('click', () => {

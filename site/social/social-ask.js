@@ -1,3 +1,5 @@
+import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
+
 const copy = {
   vi: {
     ask: 'Hỏi AI', title: 'Hỏi về cuộc trò chuyện', close: 'Đóng', stop: 'Dừng chờ',
@@ -463,10 +465,14 @@ export function initChatAsk({
       row.scrollIntoView?.({ block: 'center' });
     }) : doc.createElement('div');
     item.className = 'chat-ask-source';
-    const time = Date.parse(sentAt);
-    const date = Number.isFinite(time)
-      ? new Intl.DateTimeFormat(text === copy.vi ? 'vi-VN' : 'en-US', { dateStyle: 'short', timeStyle: 'short' }).format(time) : '';
-    append(item, 'strong', [senderName || text.message, date, role === 'CONTEXT' && text.context].filter(Boolean).join(' · '));
+    const lang = text === copy.vi ? 'vi' : 'en';
+    const date = formatRelativeTime(sentAt, lang);
+    const heading = append(item, 'strong', [senderName || text.message, date, role === 'CONTEXT' && text.context].filter(Boolean).join(' · '));
+    const fullTime = formatAbsoluteTime(sentAt, lang);
+    if (fullTime) {
+      heading.title = fullTime;
+      heading.setAttribute('title', fullTime);
+    }
     append(item, 'span', snippet);
     append(item, 'small', loaded ? text.jump + ' →' : available ? text.load : text.outside);
     result.append(item);
