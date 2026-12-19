@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.os.Build;
 import android.text.Editable;
+import android.text.Selection;
 import android.text.TextWatcher;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -18,6 +19,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.data.GroupMember;
 import com.nexachat.databinding.FragmentChatBinding;
+import com.nexachat.feature.chat.sticker.EmojiInsertion;
 import com.nexachat.feature.chat.sticker.StickerCatalog;
 import com.nexachat.feature.inbox.InboxUiState;
 import com.nexachat.feature.inbox.InboxViewModel;
@@ -50,11 +52,14 @@ final class ChatComposer {
     @Nullable private ChatMentionPicker mentionPicker;
     private boolean settingDraft;
     /**
-     * Zalo-style sticker panel above the composer: the sticker button toggles
-     * it, the IME and the panel are mutually exclusive (opening the panel
-     * closes the keyboard, focusing the input closes the panel), and picking
-     * a sticker sends it as shared content while the panel stays open for
-     * chained sending.
+     * Zalo-style emoji/sticker panel above the composer: the smiley button
+     * toggles it, the IME and the panel are mutually exclusive (opening the
+     * panel closes the keyboard, focusing the input closes the panel), and
+     * picking a sticker sends it as shared content while picking an emoji
+     * inserts it at the composer cursor; the panel stays open for chained
+     * picks. The panel cannot open in edit mode, while recording, while sends
+     * are keyset-paused, or when the composer is hidden, and closes if any of
+     * those locks appears while it is open.
      */
     @Nullable private OnBackPressedCallback stickerBackCallback;
 
@@ -108,6 +113,9 @@ final class ChatComposer {
         updateMentionPicker(input, binding.composerBar.messageInput.getSelectionStart());
         boolean hasText = input != null && !input.isBlank();
         updateComposerButtons(hasText || editing != null);
+        if (binding.stickerPanel.getVisibility() == View.VISIBLE && !canOpenStickerPanel()) {
+            hideStickerPanel();
+        }
     }
 
     void bind() {
@@ -187,6 +195,20 @@ final class ChatComposer {
             binding.stickerPanel.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             viewModel.sendSharedContent(sticker);
         });
+        binding.stickerPanel.setOnEmojiSelectedListener(emoji -> {
+            if (binding == null) {
+                return;
+            }
+            binding.stickerPanel.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            insertEmoji(emoji);
+        });
+        binding.composerBar.recordingOverlay.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    if (v.getVisibility() == View.VISIBLE && binding != null
+                            && binding.stickerPanel.getVisibility() == View.VISIBLE) {
+                        hideStickerPanel();
+                    }
+                });
         stickerBackCallback = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
@@ -209,22 +231,64 @@ final class ChatComposer {
         }
         if (binding.stickerPanel.getVisibility() == View.VISIBLE) {
             hideStickerPanel();
-        } else {
+        } else if (canOpenStickerPanel()) {
             showStickerPanel();
         }
     }
 
+    /** Panel entry rules: available outside edit mode, recording, send locks and a hidden composer. */
+    private boolean canOpenStickerPanel() {
+        if (binding == null || viewModel.isEditing()) {
+            return false;
+        }
+        boolean recording = binding.composerBar.recordingOverlay.getVisibility() == View.VISIBLE;
+        if (recording || binding.composerBar.getRoot().getVisibility() != View.VISIBLE) {
+            return false;
+        }
+        ChatViewModel.UiState state = currentState.get();
+        return state == null || !state.isSendingPaused();
+    }
+
     private void showStickerPanel() {
-        if (binding == null) {
+        if (binding == null || !canOpenStickerPanel()) {
             return;
         }
         binding.composerBar.messageInput.clearFocus();
         hideSoftKeyboard();
+        binding.stickerPanel.showEmojis();
         binding.stickerPanel.setVisibility(View.VISIBLE);
         binding.composerBar.stickerButton.setSelected(true);
         if (stickerBackCallback != null) {
             stickerBackCallback.setEnabled(true);
         }
+    }
+
+    /**
+     * Inserts a picked emoji at the composer cursor (or replaces the current
+     * selection) without stealing focus, so the panel stays open for chaining.
+     * The local Editable replacement keeps the existing TextWatcher in charge
+     * of draft persistence, mention offsets and send/mic button state.
+     */
+    private void insertEmoji(@NonNull String emoji) {
+        if (binding == null) {
+            return;
+        }
+        EditText input = binding.composerBar.messageInput;
+        Editable editable = input.getText();
+        if (editable == null) {
+            return;
+        }
+        EmojiInsertion.Result result = EmojiInsertion.insert(
+                editable, input.getSelectionStart(), input.getSelectionEnd(),
+                emoji, EmojiInsertion.DEFAULT_MAX_LENGTH);
+        if (result.isChanged()) {
+            editable.replace(result.getReplacedStart(), result.getReplacedEnd(), emoji);
+        }
+        int length = editable.length();
+        int selectionStart = Math.min(result.getSelectionStart(), length);
+        int selectionEnd = Math.min(result.getSelectionEnd(), length);
+        Selection.setSelection(editable, selectionStart, selectionEnd);
+        updateMentionPicker(editable.toString(), selectionStart);
     }
 
     void hideStickerPanel() {
@@ -341,20 +405,27 @@ final class ChatComposer {
 
     /** Keep the input stable as the draft grows. All shortcuts also live under Add. */
     private void updateComposerShortcuts(boolean composing) {
+        if (binding == null) return;
         // The HUD is hidden before the recorder finishes stopping on release.
         boolean recording = binding.composerBar.recordingOverlay.getVisibility() == View.VISIBLE;
         boolean tools = !recording && !viewModel.isEditing();
+        if (!tools && binding.stickerPanel.getVisibility() == View.VISIBLE) {
+            hideStickerPanel();
+        }
+        boolean panelOpen = binding.stickerPanel.getVisibility() == View.VISIBLE;
         int width = windowWidthDp.getAsInt();
         boolean compact = composing || width < 380
                 || fragment.getResources().getConfiguration().fontScale >= 1.3f;
         binding.composerBar.attachButton.setVisibility(tools ? View.VISIBLE : View.GONE);
         // Give the text field at least 200dp on typical phones. Camera remains under Add.
         binding.composerBar.cameraButton.setVisibility(tools && !compact && width >= 432 ? View.VISIBLE : View.GONE);
-        binding.composerBar.stickerButton.setVisibility(tools && !compact ? View.VISIBLE : View.GONE);
+        // Keep the active toggle visible while the panel is open so it can close it.
+        binding.composerBar.stickerButton.setVisibility(
+                tools && (!compact || panelOpen) ? View.VISIBLE : View.GONE);
     }
 
     void onPickSticker() {
-        if (binding != null && !viewModel.isEditing()) toggleStickerPanel();
+        if (binding != null && canOpenStickerPanel()) toggleStickerPanel();
     }
 
     private void updateComposerButtons(boolean showSend) {

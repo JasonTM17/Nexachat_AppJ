@@ -9,7 +9,7 @@
         android:layout_width="40dp"
         android:layout_height="40dp"
         android:layout_gravity="center"
-        android:contentDescription="@string/sticker_fallback"
+        android:importantForAccessibility="no"
         android:scaleType="fitCenter" />
 
     <View
@@ -18,5 +18,6 @@
         android:layout_height="2dp"
         android:layout_gravity="bottom"
         android:background="?attr/colorPrimary"
+        android:importantForAccessibility="no"
         android:visibility="gone" />
 </FrameLayout>

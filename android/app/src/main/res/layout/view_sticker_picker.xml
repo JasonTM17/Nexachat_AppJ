@@ -15,9 +15,18 @@
         android:background="?attr/colorOutlineVariant" />
 
     <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/emojiGrid"
+        android:layout_width="match_parent"
+        android:layout_height="248dp"
+        android:clipToPadding="false"
+        android:padding="@dimen/space_xs"
+        android:visibility="gone" />
+
+    <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/stickerGrid"
         android:layout_width="match_parent"
         android:layout_height="248dp"
         android:clipToPadding="false"
-        android:padding="@dimen/space_xs" />
+        android:padding="@dimen/space_xs"
+        android:visibility="gone" />
 </merge>
