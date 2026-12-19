@@ -28,4 +28,14 @@ public final class GroupCallDiscoveryPolicyTest {
         assertFalse(GroupCallDiscoveryPolicy.shouldShowBanner(
                 true, new GroupCallActiveDto(false, 2, false)));
     }
+
+    @Test
+    public void bannerTextUpdatesOnlyWhenRenderedTextChanges() {
+        assertTrue(GroupCallDiscoveryPolicy.shouldUpdateBannerText(null, "Group call · 2"));
+        assertFalse(GroupCallDiscoveryPolicy.shouldUpdateBannerText(
+                "Group call · 2", "Group call · 2"));
+        assertTrue(GroupCallDiscoveryPolicy.shouldUpdateBannerText(
+                "Group call · 2", "Group call · 3"));
+        assertFalse(GroupCallDiscoveryPolicy.shouldUpdateBannerText("Group call · 2", null));
+    }
 }

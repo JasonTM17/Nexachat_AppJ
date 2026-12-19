@@ -39,6 +39,15 @@ public final class GroupCallActiveDto {
         return Boolean.TRUE.equals(video);
     }
 
+    /**
+     * True when the response carried the boolean {@code active} field. A 2xx
+     * body that is empty or old-shape leaves it null and must be treated as an
+     * unusable answer rather than as an inactive room.
+     */
+    public boolean hasActiveFlag() {
+        return active != null;
+    }
+
     /** A room is active only when the server says so and at least one participant is present. */
     public boolean isActive() {
         return Boolean.TRUE.equals(active) && getParticipants() > 0;
