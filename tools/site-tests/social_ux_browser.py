@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from social_notes_browser_smoke import API, IDENTITY, ORIGIN, PUBLIC_POST, NotesFixture, login
+from social_notes_browser_smoke import API, IDENTITY, ORIGIN, PUBLIC_POST, NotesFixture, login, sign_out_via_account
 
 
 class UxFixture(NotesFixture):
@@ -165,7 +165,7 @@ def exercise(browser, width, lang, scheme, scale, output):
     expect(loc("#account-dialog")).to_be_hidden()
     expect(loc("#session-user-pill")).to_be_focused()
     assert page.evaluate("getComputedStyle(document.documentElement).overflowY !== 'hidden'")
-    loc("#logout-button").click()
+    sign_out_via_account(page)
     expect(loc("#login-form")).to_be_visible()
     context.close()
     print(label, errors or "PASS", flush=True)

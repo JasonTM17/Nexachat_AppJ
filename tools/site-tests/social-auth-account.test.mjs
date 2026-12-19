@@ -292,6 +292,15 @@ function buildDocumentFromHtml(html) {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+async function confirmSignOut(doc) {
+  doc.getElementById('logout-button').click();
+  await flush();
+  const dialog = doc.getElementById('confirm-dialog');
+  assert.equal(dialog.open, true, 'sign-out must ask for confirmation first');
+  doc.getElementById('confirm-dialog-ok').click();
+  await flush();
+}
+
 function jsonRes(status, body) {
   return new Response(body == null ? null : JSON.stringify(body), {
     status,
@@ -1190,9 +1199,10 @@ test('MAIL_UNAVAILABLE exposes phone signup fallback preserving draft, and passw
   await flush();
   assert.equal(h.doc.getElementById('workspace').hidden, false);
 
-  // Sign out & test 2-step Password Reset
-  h.doc.getElementById('logout-button').click();
-  await flush();
+  // Confirmed sign out & test 2-step Password Reset
+  await confirmSignOut(h.doc);
+  assert.equal(h.doc.getElementById('signed-out-panel').hidden, false);
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
   h.doc.getElementById('auth-forgot-link').click();
   assert.equal(h.doc.getElementById('auth-panel-reset').hidden, false);
   h.doc.getElementById('reset-identifier').value = 'lan@example.com';
@@ -1874,9 +1884,10 @@ test('UX-12: clear resets profileSaving so signing back in does not stick profil
   h.doc.getElementById('account-profile-form').dispatchEvent({ type: 'submit', preventDefault() {} });
   assert.equal(h.doc.getElementById('account-profile-save').disabled, true);
 
-  // Sign out mid-flight then sign back in cleanly
-  h.doc.getElementById('logout-button').click();
-  await flush();
+  // Confirmed sign-out mid-flight then sign back in cleanly
+  await confirmSignOut(h.doc);
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
+  assert.equal(h.doc.getElementById('login-identifier').value, '');
   h.doc.getElementById('login-identifier').value = '+84912345678';
   h.doc.getElementById('login-password').value = 'my-pass-123';
   h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });

@@ -40,6 +40,7 @@
     font-size: 0.95rem;
     gap: 8px;
     min-width: 0;
+    flex-shrink: 1;
   }
 
   .brand__name {
@@ -49,8 +50,7 @@
   }
 
   .brand__context,
-  .settings-trigger-label,
-  .header-signout-label {
+  .settings-trigger-label {
     display: none;
   }
 
@@ -61,18 +61,23 @@
 
   .header-session {
     flex-wrap: nowrap;
-    flex-shrink: 1;
+    flex-shrink: 0;
     gap: 6px;
     min-width: 0;
   }
 
   .settings-trigger,
-  .activity-trigger,
-  .header-signout {
+  .activity-trigger {
     min-width: 48px;
     min-height: 48px;
     padding: 6px;
     justify-content: center;
+  }
+
+  /* Compact headers keep the brand wordmark plus bell, settings and avatar.
+     Sign-out lives in the Account dialog behind its confirmation step. */
+  .header-signout {
+    display: none;
   }
 
   .header-user-pill {
@@ -84,22 +89,6 @@
   .header-user-name {
     max-width: 4.5rem;
     font-size: 0.8125rem;
-  }
-}
-
-@media (max-width: 480px) {
-  /* Keep the home link's name for assistive technology and reserve space for
-     account actions when the signed-in header uses large type. */
-  .header-inner:has(.header-session:not([hidden])) .brand {
-    width: 48px;
-    justify-content: flex-start;
-  }
-
-  .header-inner:has(.header-session:not([hidden])) .brand__name {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    clip-path: inset(50%);
   }
 }
 
@@ -119,8 +108,7 @@
   }
 
   .settings-trigger,
-  .activity-trigger,
-  .header-signout {
+  .activity-trigger {
     padding: 4px;
   }
 
@@ -139,8 +127,10 @@
   }
   .header-user-name {
     position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
-    max-width: 3rem;
   }
 }
 

@@ -117,6 +117,15 @@ class NotesFixture:
         if suffix == "/session/logout":
             route.fulfill(status=204)
             return
+        if suffix == "/account/me":
+            self.fulfill(route, {
+                "id": IDENTITY[actor], "displayName": NAME[actor], "email": None, "emailVerified": False,
+                "phone": None, "passwordSet": True, "bio": "",
+            })
+            return
+        if suffix == "/account/identities":
+            self.fulfill(route, {"identities": []})
+            return
         if suffix == "/posts":
             self.fulfill(route, {"items": [{
                 "id": "c3b077cc-04a5-45ab-91c6-ae90865aeb7c", "body": PUBLIC_POST,
@@ -204,6 +213,16 @@ def login(page, role):
     page.locator("#login-button").click()
     expect(page.locator("#session-panel")).to_be_visible()
     expect(page.get_by_text(PUBLIC_POST, exact=True)).to_be_visible()
+
+
+def sign_out_via_account(page):
+    """Sign out through the Account dialog + confirm step (works at every width)."""
+    page.locator("#session-user-pill").click()
+    expect(page.locator("#account-dialog-body")).to_be_visible()
+    page.locator("#account-logout-button").click()
+    expect(page.locator("#confirm-dialog")).to_be_visible()
+    page.locator("#confirm-dialog-ok").click()
+    expect(page.locator("#signed-out-panel")).to_be_visible()
 
 
 def foreground(page, visible):
@@ -353,6 +372,8 @@ def main():
             owner.locator("#refresh-button").click()
         assert fixture.pending is not None
         owner.locator("#logout-button").click()
+        expect(owner.locator("#confirm-dialog")).to_be_visible()
+        owner.locator("#confirm-dialog-ok").click()
         expect(owner.locator("#notes-panel")).to_be_hidden()
         expect(owner.locator("#notes-list")).to_be_empty()
         login(owner, "stranger")
@@ -366,6 +387,9 @@ def main():
                 'Chỉ chia sẻ với Bạn thân')"""
         )
         owner.locator("#logout-button").click()
+        expect(owner.locator("#confirm-dialog")).to_be_visible()
+        owner.locator("#confirm-dialog-ok").click()
+        expect(owner.locator("#signed-out-panel")).to_be_visible()
         login(owner, "owner")
         fixture.note["audience"] = "CLOSE_FRIENDS"
         fixture.selected.add("close")

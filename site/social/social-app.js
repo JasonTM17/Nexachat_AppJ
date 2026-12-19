@@ -49,6 +49,7 @@ const TEXT = {
     signedInAs: '{name}',
     signout: 'Đăng xuất',
     signingOut: 'Đang đăng xuất…',
+    confirmSignOut: 'Đăng xuất khỏi tài khoản trên trình duyệt này?',
     signedOut: 'Đã đăng xuất trên trình duyệt này.',
     signoutUnconfirmed: 'Đã đăng xuất cục bộ, nhưng máy chủ chưa xác nhận thu hồi phiên.',
     composerTitle: 'Bạn đang nghĩ gì?',
@@ -319,6 +320,7 @@ const TEXT = {
     signedInAs: '{name}',
     signout: 'Sign out',
     signingOut: 'Signing out…',
+    confirmSignOut: 'Sign out of your account in this browser?',
     signedOut: 'Signed out in this browser.',
     signoutUnconfirmed: 'Signed out locally, but the server did not confirm session revocation.',
     composerTitle: 'What’s on your mind?',
@@ -1020,8 +1022,8 @@ function updateWelcomePreviewImage() {
     els.welcomeSocialPreview.setAttribute('src', nextSrc);
   }
   const nextAlt = localePart === 'en'
-    ? 'NexaChat Social feed preview'
-    : 'Xem trước bảng tin NexaChat Social';
+    ? 'NexaChat Social feed with the post composer, feed posts, 24-hour notes and Short videos'
+    : 'Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn';
   if (els.welcomeSocialPreview.getAttribute('alt') !== nextAlt) {
     els.welcomeSocialPreview.setAttribute('alt', nextAlt);
   }
@@ -2293,7 +2295,7 @@ function formatTime(value) {
 
 let cancelPendingConfirmDialog = null;
 
-function confirmAction(message, returnFocusOverride = null) {
+function confirmAction(message, returnFocusOverride = null, options = {}) {
   const dlg = env.document?.getElementById?.('confirm-dialog');
   const msgEl = env.document?.getElementById?.('confirm-dialog-message');
   const okBtn = env.document?.getElementById?.('confirm-dialog-ok');
@@ -2306,6 +2308,8 @@ function confirmAction(message, returnFocusOverride = null) {
   }
   const returnFocus = returnFocusOverride || env.document?.activeElement || null;
   msgEl.textContent = message;
+  okBtn.textContent = options.confirmLabel || t('delete');
+  cancelBtn.textContent = options.cancelLabel || t('cancel');
   return new Promise((resolve) => {
     let done = false;
     const finish = (result) => {
@@ -2481,6 +2485,29 @@ async function signIn(event) {
     els.loginButton.disabled = false;
     els.loginButton.textContent = t('signinButton');
   }
+}
+
+let signOutPromptOpen = false;
+
+// Every sign-out entry point (desktop header and the Account dialog) asks for
+// confirmation first, so a stray tap can never end the session immediately.
+async function requestSignOut(trigger = null) {
+  if (signOutPromptOpen || !account) {
+    return;
+  }
+  signOutPromptOpen = true;
+  let confirmed = false;
+  try {
+    const returnFocus = trigger || env.document?.activeElement || null;
+    const prompt = confirmAction(t('confirmSignOut'), returnFocus, { confirmLabel: t('signout') });
+    confirmed = prompt && typeof prompt.then === 'function' ? await prompt : prompt;
+  } finally {
+    signOutPromptOpen = false;
+  }
+  if (!confirmed || !account) {
+    return;
+  }
+  void signOut();
 }
 
 async function signOut() {
@@ -3081,7 +3108,8 @@ export function initSocialApp(overrides = {}) {
   els.loginPassword.addEventListener('input', () => {
     els.loginPassword.removeAttribute('aria-invalid');
   });
-  els.logoutButton.addEventListener('click', () => void signOut());
+  els.logoutButton.addEventListener('click', () => void requestSignOut(els.logoutButton));
+  $('account-logout-button')?.addEventListener('click', () => void requestSignOut($('account-logout-button')));
   els.updateBannerLater?.addEventListener('click', dismissUpdateNotice);
   els.updateBannerAction?.addEventListener('click', (event) => {
     const bridge = env.window?.nexachatDesktop;
