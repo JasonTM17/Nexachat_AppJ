@@ -7,6 +7,9 @@ const postIdPattern = new RegExp(`^${idPattern}$`, 'i');
 const clipPath = new RegExp(`^/social/clip/(${idPattern})/?$`, 'i');
 const maxClipDuration = 90_000;
 const swipeDistance = 44;
+// Keep only the active clip plus its two adjacent clips (previous/next) in memory.
+const maxClipCacheEntries = 3;
+const maxClipBlobBytes = 25 * 1024 * 1024;
 
 const labels = {
   vi: {
@@ -85,6 +88,17 @@ function formatDuration(seconds) {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 }
 
+function abortedRequest() {
+  const error = new Error('Aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function isUnavailableError(error) {
+  return Boolean(error?.unavailable) || [401, 403, 404].includes(error?.status)
+    || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED';
+}
+
 export function clipIdFromPath(pathname) {
   return typeof pathname === 'string' ? clipPath.exec(pathname)?.[1].toLowerCase() ?? null : null;
 }
@@ -153,9 +167,15 @@ export function initShortVideos({
   let userMuted = true;
   let feedMode = 'all';
   let pending = null;
+  let pendingIndex = null;
   let queuedDirection = 0;
   let objectUrl = null;
   let clipIds = [];
+  // Bounded media pool: id -> { status, controller, promise, detail, blob, objectUrl }.
+  // An entry is fetched once, activated without re-downloading, and revoked on eviction.
+  const clipCache = new Map();
+  let cacheClock = 0;
+  let measuredCaptionKey = '';
   const mediaHints = new Map();
   const followStates = new Map();
   const followInFlight = new Set();
@@ -392,17 +412,44 @@ export function initShortVideos({
     syncPlaybackUi();
   }
 
-  function releaseVideo() {
-    const previousUrl = objectUrl;
+  function dropEntry(id) {
+    const entry = clipCache.get(id);
+    if (!entry) return;
+    clipCache.delete(id);
+    if (entry.status === 'loading') entry.status = 'cancelled';
+    if (entry.controller && !entry.controller.signal.aborted) entry.controller.abort();
+    if (entry.objectUrl) {
+      const url = entry.objectUrl;
+      entry.objectUrl = null;
+      window.URL.revokeObjectURL(url);
+    }
+    entry.blob = null;
+  }
+
+  function clearClipCache() {
+    for (const id of [...clipCache.keys()]) dropEntry(id);
+  }
+
+  function abortPending() {
+    const gate = pending;
+    pending = null;
+    pendingIndex = null;
+    if (gate) gate.abort();
+  }
+
+  function releaseVideo({ keepEntry = false } = {}) {
+    const activeId = visibleClip?.id;
+    const hadUrl = Boolean(objectUrl);
     objectUrl = null;
     player.hidden = true;
+    player.setAttribute?.('preload', 'none');
     clearBackdrop();
-    if (previousUrl) {
+    if (hadUrl) {
       player.pause?.();
       player.removeAttribute?.('src');
       player.load?.();
-      window.URL.revokeObjectURL(previousUrl);
     }
+    if (activeId && !keepEntry) dropEntry(activeId);
     syncPlaybackUi();
   }
 
@@ -414,6 +461,7 @@ export function initShortVideos({
     }
     if (burstNode) burstNode.hidden = true;
     releaseVideo();
+    clearClipCache();
     visibleClip = null;
     visibleAuthor = null;
     visibleReactions = [];
@@ -430,8 +478,7 @@ export function initShortVideos({
   }
 
   function clear(returnFocus = false) {
-    pending?.abort();
-    pending = null;
+    abortPending();
     queuedDirection = 0;
     active = false;
     resumeOnReturn = false;
@@ -493,9 +540,77 @@ export function initShortVideos({
     }
   }
 
-  async function loadClip(id, signal) {
-    const post = client.request(`/posts/${id}`, { signal });
-    const hint = mediaHints.get(id);
+  function touchEntry(entry) {
+    clipCache.delete(entry.id);
+    clipCache.set(entry.id, entry);
+    entry.usedAt = ++cacheClock;
+  }
+
+  function prefetchTargets() {
+    if (!visibleClip || index < 0) return [];
+    // Data saver keeps only the upcoming clip; normal browsing warms both sides.
+    const saveData = Boolean(window.navigator?.connection?.saveData);
+    const targets = [];
+    for (const direction of (saveData ? [1] : [1, -1])) {
+      const position = index + direction;
+      if (position >= 0 && position < clipIds.length && clipIds[position] !== visibleClip.id) {
+        targets.push(clipIds[position]);
+      }
+    }
+    return targets;
+  }
+
+  function pruneClipCache() {
+    const keep = new Set();
+    const visibleId = visibleClip?.id;
+    if (visibleId) keep.add(visibleId);
+    const targetId = pendingIndex !== null && pendingIndex >= 0 ? clipIds[pendingIndex] : null;
+    if (targetId) keep.add(targetId);
+    for (const direction of [1, -1]) {
+      const position = index + direction;
+      if (position >= 0 && position < clipIds.length) keep.add(clipIds[position]);
+    }
+    for (const id of [...clipCache.keys()]) {
+      if (!keep.has(id)) dropEntry(id);
+    }
+    while (clipCache.size > maxClipCacheEntries) {
+      const victim = [...clipCache.values()].find(entry => entry.id !== visibleId && entry.id !== targetId);
+      if (!victim) break;
+      dropEntry(victim.id);
+    }
+  }
+
+  function schedulePrefetch() {
+    if (!active || !visibleClip || pending || document.hidden) return;
+    pruneClipCache();
+    for (const id of prefetchTargets()) {
+      if (clipCache.has(id) || clipCache.size >= maxClipCacheEntries) continue;
+      const entry = {
+        id, status: 'loading', controller: null, promise: null, detail: null, blob: null, objectUrl: null, usedAt: 0,
+      };
+      clipCache.set(id, entry);
+      touchEntry(entry);
+      startEntryLoad(entry);
+    }
+  }
+
+  function createClipEntry(id) {
+    const entry = {
+      id, status: 'loading', controller: null, promise: null, detail: null, blob: null, objectUrl: null, usedAt: 0,
+    };
+    clipCache.set(id, entry);
+    touchEntry(entry);
+    startEntryLoad(entry);
+    return entry;
+  }
+
+  function startEntryLoad(entry) {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    entry.controller = controller;
+    entry.status = 'loading';
+    const id = entry.id;
+    const hint = mediaHints.get(id) || null;
     const hintGate = hint ? new AbortController() : null;
     const abortHint = () => hintGate?.abort();
     let hintedMedia;
@@ -505,27 +620,81 @@ export function initShortVideos({
       // A hinted media failure can arrive before the post says whether this path is current.
       void hintedMedia.catch(() => {});
     }
-    try {
-      const rawPost = await post;
-      const clip = shortVideo(rawPost);
-      if (signal.aborted || clip?.id !== id) return null;
-      const author = rawPost?.author ? {
-        id: rawPost.author.id || null,
-        displayName: rawPost.author.displayName || clip.name || '',
-        avatarUrl: rawPost.author.avatarUrl || null,
-      } : null;
-      const reactions = Array.isArray(rawPost?.reactions) ? rawPost.reactions : [];
-      const commentCount = Number(rawPost?.commentCount || 0);
-      if (clip.media === hint) return { clip, author, reactions, commentCount, blob: await hintedMedia };
+    entry.promise = (async () => {
+      try {
+        const rawPost = await client.request(`/posts/${id}`, { signal });
+        if (signal.aborted) throw abortedRequest();
+        const clip = shortVideo(rawPost);
+        if (!clip || clip.id !== id) {
+          throw Object.assign(new Error('clip unavailable'), { unavailable: true, silent: true });
+        }
+        const author = rawPost?.author ? {
+          id: rawPost.author.id || null,
+          displayName: rawPost.author.displayName || clip.name || '',
+          avatarUrl: rawPost.author.avatarUrl || null,
+        } : null;
+        const reactions = Array.isArray(rawPost?.reactions) ? rawPost.reactions : [];
+        const commentCount = Number(rawPost?.commentCount || 0);
+        let blob;
+        if (clip.media === hint) {
+          blob = await hintedMedia;
+        } else {
+          mediaHints.delete(id);
+          abortHint();
+          blob = await client.request(clip.media, { signal, asBlob: true });
+        }
+        if (signal.aborted) throw abortedRequest();
+        const mimeType = String(blob?.type || '').split(';')[0].trim().toLowerCase();
+        if (mimeType !== 'video/mp4' || blob.size < 1 || blob.size > maxClipBlobBytes) {
+          throw Object.assign(new Error('invalid clip media'), { invalidMedia: true });
+        }
+        entry.detail = { clip, author, reactions, commentCount };
+        entry.blob = blob;
+        entry.status = 'ready';
+        return entry;
+      } catch (error) {
+        if (clipCache.get(id) === entry) clipCache.delete(id);
+        if (entry.status === 'loading') entry.status = 'failed';
+        throw error;
+      } finally {
+        signal.removeEventListener('abort', abortHint);
+        abortHint();
+      }
+    })();
+    entry.promise.catch(() => {});
+  }
 
-      mediaHints.delete(id);
-      abortHint();
-      const blob = await client.request(clip.media, { signal, asBlob: true });
-      return { clip, author, reactions, commentCount, blob };
-    } finally {
-      signal.removeEventListener('abort', abortHint);
-      abortHint();
+  function activateEntry(entry) {
+    const { clip, author, reactions, commentCount } = entry.detail;
+    if (!entry.objectUrl) {
+      entry.objectUrl = window.URL.createObjectURL(entry.blob);
+      entry.blob = null;
     }
+    const targetUrl = entry.objectUrl;
+    const switchingSource = player.src !== targetUrl;
+    if (objectUrl && switchingSource) player.pause?.();
+    objectUrl = targetUrl;
+    visibleClip = clip;
+    visibleAuthor = author;
+    visibleReactions = Array.isArray(reactions) ? reactions : [];
+    if (author?.id) ensureAuthorFollowHydrated(author.id);
+    comments.setClip(commentCount);
+    captionExpanded = false;
+    details.scrollTop = 0;
+    player.muted = userMuted;
+    player.preload = 'auto';
+    player.setAttribute?.('preload', 'auto');
+    if (switchingSource) {
+      clearBackdrop();
+      player.src = targetUrl;
+    }
+    player.hidden = false;
+    touchEntry(entry);
+    pruneClipCache();
+    schedulePrefetch();
+    if (!document.hidden) playVisibleClip();
+    else resumeOnReturn = true;
+    render();
   }
 
   function show(position) {
@@ -536,39 +705,76 @@ export function initShortVideos({
     clipGeneration += 1;
     comments.discardDraft();
     clearShare();
-    index = position;
     const id = clipIds[position];
+    index = position;
     const reload = () => show(position);
-    void request((signal) => loadClip(id, signal), (result) => {
-      if (!result) {
+    // A new target always supersedes the previous in-flight load.
+    abortPending();
+    if (!id) return;
+    retryAction = null;
+    let entry = clipCache.get(id);
+    if (entry?.status === 'ready') {
+      message = '';
+      activateEntry(entry);
+      return;
+    }
+    if (!entry || entry.status !== 'loading') {
+      if (entry) clipCache.delete(id);
+      entry = createClipEntry(id);
+    }
+    touchEntry(entry);
+    const gate = {
+      signal: entry.controller.signal,
+      abort() {
+        if (clipCache.get(entry.id) === entry) dropEntry(entry.id);
+        else if (entry.status === 'loading') {
+          entry.status = 'cancelled';
+          if (entry.controller && !entry.controller.signal.aborted) entry.controller.abort();
+        }
+      },
+    };
+    pending = gate;
+    pendingIndex = position;
+    message = 'loading';
+    pruneClipCache();
+    render();
+    let activated = false;
+    entry.promise.then(() => {
+      if (pending !== gate || !active) return;
+      pending = null;
+      pendingIndex = null;
+      message = '';
+      activated = true;
+      activateEntry(entry);
+    }, (error) => {
+      if (pending !== gate || !active || gate.signal.aborted) return;
+      pending = null;
+      pendingIndex = null;
+      if (isUnavailableError(error)) {
         clearClip();
         message = 'unavailable';
-        return;
-      }
-      const { clip, author, reactions, commentCount, blob } = result;
-      const mimeType = String(blob.type || '').split(';')[0].trim().toLowerCase();
-      if (mimeType !== 'video/mp4' || blob.size < 1 || blob.size > 25 * 1024 * 1024) {
+        retryAction = null;
+        if (!error?.silent) onError(error);
+      } else if (error?.invalidMedia) {
         message = 'failed';
         retryAction = reload;
-        return;
+      } else {
+        message = 'failed';
+        retryAction = reload;
+        onError(error);
       }
-      const previousUrl = objectUrl;
-      objectUrl = window.URL.createObjectURL(blob);
-      visibleClip = clip;
-      visibleAuthor = author;
-      visibleReactions = Array.isArray(reactions) ? reactions : [];
-      if (author?.id) ensureAuthorFollowHydrated(author.id);
-      comments.setClip(commentCount);
-      captionExpanded = false;
-      details.scrollTop = 0;
-      player.muted = userMuted;
-      clearBackdrop();
-      player.src = objectUrl;
-      player.hidden = false;
-      if (previousUrl) window.URL.revokeObjectURL(previousUrl);
-      playVisibleClip();
-      syncPlaybackUi();
-    }, 'failed', reload);
+    }).finally(() => {
+      if (pending === gate) {
+        pending = null;
+        pendingIndex = null;
+      }
+      if (!activated) render();
+      if (!pending) {
+        const direction = queuedDirection;
+        queuedDirection = 0;
+        if (!message && direction) step(direction);
+      }
+    });
   }
 
   function confirmLastClip() {
@@ -584,12 +790,15 @@ export function initShortVideos({
         retryAction = () => show(index);
       } else {
         visibleClip = current;
+        const cached = clipCache.get(clip.id);
+        if (cached?.detail) cached.detail.clip = current;
         if (post?.author) {
           visibleAuthor = {
             id: post.author.id || visibleAuthor?.id || null,
             displayName: post.author.displayName || current.name || '',
             avatarUrl: post.author.avatarUrl ?? visibleAuthor?.avatarUrl ?? null,
           };
+          if (cached?.detail) cached.detail.author = visibleAuthor;
         }
         message = 'end';
       }
@@ -675,8 +884,7 @@ export function initShortVideos({
     if (active) {
       if (postId && clipIdFromPath(`/social/clip/${postId}`)) {
         const normalized = postId.toLowerCase();
-        pending?.abort();
-        pending = null;
+        abortPending();
         queuedDirection = 0;
         const existingIndex = clipIds.indexOf(normalized);
         if (existingIndex !== -1) {
@@ -711,8 +919,7 @@ export function initShortVideos({
 
   function switchFeedMode(nextMode) {
     if (!active || feedMode === nextMode) return;
-    pending?.abort();
-    pending = null;
+    abortPending();
     queuedDirection = 0;
     feedMode = nextMode;
     deepLinkAnchor = null;
@@ -731,7 +938,19 @@ export function initShortVideos({
   function step(direction) {
     if (!active) return;
     if (pending) {
-      // Keep one swipe or keyboard direction while the visible clip is being replaced.
+      if (pendingIndex !== null && !deepLinkAnchor) {
+        // Advance from the in-flight target so rapid swipes stay responsive:
+        // the stale load is aborted and only the latest target is fetched.
+        const target = pendingIndex + direction;
+        if (target >= 0 && target < clipIds.length) {
+          show(target);
+        } else if (direction > 0 && target >= clipIds.length && canLoadMore) {
+          abortPending();
+          loadPage(1);
+        }
+        return;
+      }
+      // Page loads keep one queued swipe for when the next page arrives.
       if (visibleClip) queuedDirection = direction;
       return;
     }
@@ -771,9 +990,12 @@ export function initShortVideos({
     if (document.hidden) {
       resumeOnReturn = !player.paused;
       player.pause();
-    } else if (resumeOnReturn) {
-      resumeOnReturn = false;
-      void playVisibleClip();
+    } else {
+      schedulePrefetch();
+      if (resumeOnReturn) {
+        resumeOnReturn = false;
+        void playVisibleClip();
+      }
     }
   });
 
@@ -883,6 +1105,8 @@ export function initShortVideos({
       });
       if (reqSessionGen === sessionGen && enabled && res && Array.isArray(res.reactions)) {
         onReactionsChanged?.(clip.id, res.reactions);
+        const cached = clipCache.get(clip.id);
+        if (cached?.detail) cached.detail.reactions = res.reactions;
         if (active && requestGen === clipGeneration && visibleClip?.id === clip.id) {
           visibleReactions = res.reactions;
         }
@@ -900,7 +1124,12 @@ export function initShortVideos({
       if (reqSessionGen === sessionGen && active) render();
     }
   }
-  function syncCaption() {
+  function syncCaption(force = false) {
+    // Reading scrollHeight forces layout. Re-measure only when the caption,
+    // expansion state or language changes, or a resize asks for a fresh pass.
+    const key = `${language}\u0000${captionExpanded}\u0000${visibleClip?.caption ?? ''}`;
+    if (!force && key === measuredCaptionKey) return;
+    measuredCaptionKey = key;
     details.setAttribute('data-expanded', String(captionExpanded));
     captionToggle.setAttribute('aria-expanded', String(captionExpanded));
     captionToggle.textContent = captionExpanded ? labels[language].less : labels[language].more;
@@ -922,11 +1151,11 @@ export function initShortVideos({
     }
     if (!captionExpanded) captionNode.scrollTop = 0;
   }
-  if (typeof ResizeObserver === 'function') new ResizeObserver(syncCaption).observe(captionNode);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => syncCaption(true)).observe(captionNode);
   const toggleCaption = () => {
     if (!visibleClip?.caption || captionToggle.hidden) return;
     captionExpanded = !captionExpanded;
-    syncCaption();
+    syncCaption(true);
   };
   captionToggle.addEventListener('click', (event) => {
     event?.stopPropagation?.();
@@ -1060,6 +1289,8 @@ export function initShortVideos({
     if (inCommentsOrInput || event.target === player || event.target === link || event.target === details
         || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
+    // Auto-repeat must not skip several clips unpredictably while keys are held.
+    if (event.repeat) return;
     step(event.key === 'ArrowDown' ? 1 : -1);
   });
   // A second touch may land on the caption or controls outside the player.

@@ -205,8 +205,12 @@ def exercise(browser, width, output=None):
             session.send("Input.dispatchTouchEvent",
                          {"type": kind, "touchPoints": [] if kind == "touchEnd" else [point]})
     else:
+        stage_box = stage.bounding_box()
         nav = page.locator(".shorts-navigation").bounding_box()
-        assert 0 <= width - nav["x"] - nav["width"] <= 48, nav
+        gap = nav["x"] - (stage_box["x"] + stage_box["width"])
+        assert 0 <= gap <= 24, (gap, nav, stage_box)
+        assert abs((nav["y"] + nav["height"] / 2) - (stage_box["y"] + stage_box["height"] / 2)) <= 2, (nav, stage_box)
+        assert nav["x"] + nav["width"] < width - 48, (nav, width)
         stage.hover()
         page.mouse.wheel(0, 160)
         page.mouse.wheel(0, 12)

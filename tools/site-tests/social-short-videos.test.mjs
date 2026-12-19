@@ -126,7 +126,7 @@ function swipeUp(stage) {
   }));
 }
 
-test('a feed clip fetches fresh media during the detail request without attaching it early', async () => {
+test('the next clip prefetches fresh media during its detail request without attaching it early', async () => {
   let finishDetail;
   const h = viewer(undefined, undefined, undefined, undefined, {
     firstPage: { items: [clip, second], nextCursor: null },
@@ -136,13 +136,19 @@ test('a feed clip fetches fresh media during the detail request without attachin
     ]),
   });
   await flush();
-  assert.equal(h.requests.includes(`/videos/${secondMedia}`), false);
-
-  swipeUp(h.control('stage'));
-  await flush();
+  // Adjacent prefetch warms detail + media once, but keeps the visible clip untouched.
   assert.equal(h.requests.filter((path) => path === `/posts/${secondId}`).length, 1);
   assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 1);
   assert.equal(h.control('caption').textContent, clip.body);
+  assert.equal(h.player.src, 'blob:qa-clip');
+  assert.deepEqual(h.created, ['blob:qa-clip'], 'prefetch must not allocate an object URL before activation');
+
+  swipeUp(h.control('stage'));
+  await flush();
+  assert.equal(h.requests.filter((path) => path === `/posts/${secondId}`).length, 1, 'swipe promotes the in-flight prefetch');
+  assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 1);
+  assert.equal(h.control('caption').textContent, clip.body, 'the previous frame and caption stay until the next clip is ready');
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'true');
   assert.deepEqual(h.created, ['blob:qa-clip']);
 
   finishDetail({ ...second, body: 'Fresh caption' });
@@ -321,21 +327,25 @@ test('a delayed detail and media fetch keep the previous frame and caption until
   assert.equal(h.control('details').scrollTop, 0);
   assert.equal(h.control('stage').getAttribute('aria-busy'), 'false');
   assert.equal(h.control('status').textContent, '');
-  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+  assert.deepEqual(h.revoked, [], 'the previous clip stays cached for instant back-navigation');
 
   h.click('original');
   assert.deepEqual(h.originalPosts, [secondId]);
-  assert.deepEqual(h.revoked, ['blob:qa-clip', 'blob:qa-clip-2']);
+  assert.deepEqual(h.revoked.slice().sort(), ['blob:qa-clip', 'blob:qa-clip-2']);
 });
 
-test('fast swipes queue one extra step after the pending clip resolves', async () => {
+test('rapid swipes cancel the stale target and settle on the latest clip', async () => {
   let finishSecond;
   let finishThird;
+  let secondSignal;
   const h = viewer(undefined, undefined, undefined, undefined, {
     firstPage: { items: [clip, second, third], nextCursor: null },
     routes: new Map([
       [`/posts/${secondId}`, () => second],
-      [`/videos/${secondMedia}`, () => new Promise((resolve) => { finishSecond = resolve; })],
+      [`/videos/${secondMedia}`, (signal) => new Promise((resolve) => {
+        secondSignal = signal;
+        finishSecond = resolve;
+      })],
       [`/posts/${thirdId}`, () => third],
       [`/videos/${thirdMedia}`, () => new Promise((resolve) => { finishThird = resolve; })],
     ]),
@@ -343,30 +353,49 @@ test('fast swipes queue one extra step after the pending clip resolves', async (
   await flush();
   for (let i = 0; i < 4; i += 1) swipeUp(h.control('stage'));
   await flush();
+  // Four swipes from the first of three clips land on the last clip; the stale
+  // second-clip media fetch is aborted instead of queueing behind it.
+  assert.equal(secondSignal.aborted, true, 'superseded prefetch is cancelled');
   assert.equal(h.requests.filter((path) => path === `/posts/${secondId}`).length, 1);
-  assert.equal(h.requests.includes(`/posts/${thirdId}`), false);
+  assert.equal(h.requests.filter((path) => path === `/posts/${thirdId}`).length, 1);
+  assert.equal(h.requests.filter((path) => path === `/videos/${thirdMedia}`).length, 1);
+  assert.equal(h.control('caption').textContent, clip.body, 'previous frame stays until the latest target is ready');
+  assert.equal(h.player.src, 'blob:qa-clip');
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'true');
+  assert.deepEqual(h.created, ['blob:qa-clip']);
 
   finishSecond(mp4());
   await flush();
-  assert.equal(h.control('caption').textContent, second.body);
-  assert.equal(h.requests.filter((path) => path === `/posts/${thirdId}`).length, 1);
+  assert.equal(h.control('caption').textContent, clip.body, 'cancelled target must not replace the view');
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+
   finishThird(mp4());
   await flush();
   assert.equal(h.control('caption').textContent, third.body);
+  assert.equal(h.player.src, 'blob:qa-clip-2');
   assert.equal(h.control('stage').getAttribute('aria-busy'), 'false');
-  assert.deepEqual(h.revoked, ['blob:qa-clip', 'blob:qa-clip-2']);
+  assert.deepEqual(h.created, ['blob:qa-clip', 'blob:qa-clip-2']);
+  // The first clip is now two steps away and its object URL is released.
+  assert.deepEqual(h.revoked, ['blob:qa-clip']);
 });
 
-test('closing while the next clip loads aborts it and releases only the visible object URL', async () => {
-  let finishMedia;
-  let abortedSignal;
+test('closing while a rapid-swipe target loads aborts every fetch and releases only created object URLs', async () => {
+  let finishSecondMedia;
+  let secondMediaSignal;
+  let finishThirdMedia;
+  let thirdMediaSignal;
   const h = viewer(undefined, undefined, undefined, undefined, {
     firstPage: { items: [clip, second, third], nextCursor: null },
     routes: new Map([
       [`/posts/${secondId}`, () => second],
       [`/videos/${secondMedia}`, (signal) => new Promise((resolve) => {
-        abortedSignal = signal;
-        finishMedia = resolve;
+        secondMediaSignal = signal;
+        finishSecondMedia = resolve;
+      })],
+      [`/posts/${thirdId}`, () => third],
+      [`/videos/${thirdMedia}`, (signal) => new Promise((resolve) => {
+        thirdMediaSignal = signal;
+        finishThirdMedia = resolve;
       })],
     ]),
   });
@@ -374,27 +403,26 @@ test('closing while the next clip loads aborts it and releases only the visible 
   swipeUp(h.control('stage'));
   swipeUp(h.control('stage'));
   await flush();
-  assert.deepEqual(h.revoked, []);
+  assert.equal(secondMediaSignal.aborted, true, 'superseded target is cancelled');
+  assert.equal(thirdMediaSignal.aborted, false);
+  assert.deepEqual(h.revoked, [], 'prefetched blobs do not allocate object URLs');
   h.click('close');
-  assert.equal(abortedSignal.aborted, true);
-  assert.deepEqual(h.revoked, ['blob:qa-clip']);
-  h.click('button');
+  assert.equal(thirdMediaSignal.aborted, true, 'closing aborts the in-flight target');
+  assert.deepEqual(h.revoked, ['blob:qa-clip'], 'only the visible object URL existed');
+  finishSecondMedia(mp4());
+  finishThirdMedia(mp4());
   await flush();
-  finishMedia(mp4());
-  await flush();
-  assert.equal(h.control('caption').textContent, clip.body);
-  assert.equal(h.player.src, 'blob:qa-clip-2');
-  assert.equal(h.requests.includes(`/posts/${thirdId}`), false);
-  assert.deepEqual(h.created, ['blob:qa-clip', 'blob:qa-clip-2']);
-  h.click('close');
-  assert.deepEqual(h.revoked, ['blob:qa-clip', 'blob:qa-clip-2']);
+  assert.equal(h.control('caption').textContent, '');
+  assert.equal(h.player.hidden, true);
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'false');
+  assert.deepEqual(h.created, ['blob:qa-clip'], 'late responses after close cannot allocate URLs');
 });
 
-test('a failed replacement keeps the visible clip with a retry and discards its queued swipe', async () => {
+test('a failed replacement keeps the visible clip with a retry and clears the failed swipe', async () => {
   let rejectMedia;
   let attempts = 0;
   const h = viewer(undefined, undefined, undefined, undefined, {
-    firstPage: { items: [clip, second, third], nextCursor: null },
+    firstPage: { items: [clip, second], nextCursor: null },
     routes: new Map([
       [`/posts/${secondId}`, () => second],
       [`/videos/${secondMedia}`, () => ++attempts === 1
@@ -418,8 +446,9 @@ test('a failed replacement keeps the visible clip with a retry and discards its 
   await flush();
   assert.equal(h.control('caption').textContent, second.body);
   assert.equal(h.control('retry').hidden, true);
-  assert.equal(h.requests.includes(`/posts/${thirdId}`), false);
-  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+  assert.equal(h.player.src, 'blob:qa-clip-2');
+  assert.equal(attempts, 2);
+  assert.deepEqual(h.revoked, []);
 });
 
 test('an authorization error while loading a replacement clears the visible clip and actions', async () => {
@@ -1517,4 +1546,286 @@ test('Shorts feed tablist handles ArrowRight, ArrowLeft, End, and Home cleanly',
   feedTabs.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Home' }));
   await flush();
   assert.equal(h.control('tab-foryou').getAttribute('aria-selected'), 'true');
+});
+
+function makeClipSet(count) {
+  const ids = [];
+  const rows = [];
+  const media = [];
+  for (let i = 1; i <= count; i += 1) {
+    const suffix = String(i).padStart(12, '0');
+    const id = `0000000${i}-1111-4111-8111-${suffix}`;
+    const mid = `aaaaaaaa-2222-4222-8222-${suffix}`;
+    ids.push(id);
+    media.push(`/videos/${mid}`);
+    rows.push({
+      id,
+      author: { displayName: `Creator ${i}` },
+      body: `Caption ${i}`,
+      video: { durationMs: 3000, mimeType: 'video/mp4', url: `/api/v1/feed/videos/${mid}` },
+    });
+  }
+  return { ids, rows, media };
+}
+
+function clipRoutes(set, { pending = false } = {}) {
+  const byId = new Map(set.rows.map((row) => [row.id, row]));
+  const routes = new Map();
+  const detailSignals = {};
+  const mediaSignals = {};
+  const resolvers = [];
+  for (let i = 0; i < set.rows.length; i += 1) {
+    const row = set.rows[i];
+    const detailKey = `/posts/${row.id}`;
+    const mediaKey = set.media[i];
+    if (!pending) {
+      routes.set(detailKey, () => row);
+      routes.set(mediaKey, () => new Blob([`clip-${i + 1}`], { type: 'video/mp4' }));
+      continue;
+    }
+    routes.set(detailKey, (signal) => {
+      detailSignals[i + 1] = signal;
+      return new Promise((resolve) => resolvers.push({ clip: i + 1, resolve: () => resolve(row) }));
+    });
+    routes.set(mediaKey, (signal) => {
+      mediaSignals[i + 1] = signal;
+      return new Promise((resolve) => resolvers.push({
+        clip: i + 1,
+        resolve: () => resolve(new Blob([`clip-${i + 1}`], { type: 'video/mp4' })),
+      }));
+    });
+  }
+  const finish = (n) => {
+    for (const item of resolvers.filter((entry) => entry.clip === n)) item.resolve();
+  };
+  return { byId, routes, detailSignals, mediaSignals, finish };
+}
+
+test('prefetch stays inside the bounded active/adjacent window and evicts old object URLs', async () => {
+  const set = makeClipSet(5);
+  const fixture = clipRoutes(set);
+  const h = viewer(undefined, () => set.rows[0], undefined, undefined, {
+    firstPage: { items: set.rows, nextCursor: null },
+    routes: fixture.routes,
+  });
+  const count = (path) => h.requests.filter((entry) => entry === path).length;
+  const arrowDown = () => h.control('dialog').dispatchEvent(
+    Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowDown' }),
+  );
+  await flush();
+
+  // Active clip 1 + next clip 2 only; nothing beyond the adjacent window.
+  for (let i = 1; i <= 2; i += 1) {
+    assert.equal(count(`/posts/${set.ids[i - 1]}`), 1, `detail ${i} prefetched once`);
+    assert.equal(count(set.media[i - 1]), 1, `media ${i} prefetched once`);
+  }
+  assert.equal(count(`/posts/${set.ids[2]}`), 0, 'clip 3 must wait until clip 2 is active');
+  assert.equal(h.created.length, 1, 'only the active clip allocates an object URL');
+  assert.equal(h.player.src, 'blob:qa-clip');
+  assert.equal(h.player.getAttribute('preload'), 'auto');
+
+  // Unrelated renders must not restart or duplicate prefetch requests.
+  h.click('mute');
+  h.player.dispatchEvent(new Event('volumechange'));
+  await flush();
+  assert.equal(count(`/posts/${set.ids[1]}`), 1);
+  assert.equal(count(set.media[1]), 1);
+
+  // Clip 2 is already warm: switching happens synchronously without a loading state.
+  arrowDown();
+  assert.equal(h.control('caption').textContent, 'Caption 2');
+  assert.equal(h.player.src, 'blob:qa-clip-2');
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'false');
+  assert.equal(h.control('status').textContent, '');
+  assert.equal(count(`/posts/${set.ids[1]}`), 1, 'warmed clip is not fetched again');
+  await flush();
+  assert.equal(count(`/posts/${set.ids[2]}`), 1, 'clip 3 prefetched once as the next neighbour');
+  assert.equal(count(set.media[2]), 1);
+  assert.equal(count(`/posts/${set.ids[3]}`), 0, 'clip 4 stays outside the window');
+  assert.equal(h.created.length, 2);
+  assert.deepEqual(h.revoked, [], 'previous clip 1 stays cached for back-navigation');
+
+  // Two steps forward: clip 1 leaves the window and its object URL is released.
+  arrowDown();
+  assert.equal(h.control('caption').textContent, 'Caption 3');
+  await flush();
+  assert.equal(count(`/posts/${set.ids[3]}`), 1);
+  assert.equal(count(set.media[3]), 1);
+  assert.equal(count(`/posts/${set.ids[4]}`), 0);
+  assert.deepEqual(h.revoked, ['blob:qa-clip'], 'clip 1 evicted when two steps away');
+
+  arrowDown();
+  assert.equal(h.control('caption').textContent, 'Caption 4');
+  await flush();
+  assert.equal(count(`/posts/${set.ids[4]}`), 1, 'clip 5 prefetched once');
+  assert.equal(count(set.media[4]), 1);
+  assert.equal(h.created.length, 4);
+  assert.deepEqual(h.revoked, ['blob:qa-clip', 'blob:qa-clip-2'], 'cache holds at most the active clip and two neighbours');
+
+  // Returning to the still-warm previous clip reuses its existing object URL.
+  const createdBefore = h.created.length;
+  h.control('dialog').dispatchEvent(
+    Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowUp' }),
+  );
+  assert.equal(h.control('caption').textContent, 'Caption 3');
+  assert.equal(h.player.src, 'blob:qa-clip-3');
+  assert.equal(h.created.length, createdBefore, 'cached clip reuses its object URL');
+  assert.equal(count(`/posts/${set.ids[2]}`), 1);
+  assert.equal(count(set.media[2]), 1);
+  assert.equal(h.requests.some((path) => path.includes('/comments')), false, 'prefetching never loads comments');
+
+  h.click('close');
+  assert.equal(h.player.getAttribute('preload'), 'none');
+  assert.deepEqual(h.revoked.slice().sort(), h.created.slice().sort(), 'closing releases every cached object URL');
+});
+
+test('clip switches reuse the single video node without teardown and keep comments lazy', async () => {
+  const set = makeClipSet(3);
+  const fixture = clipRoutes(set);
+  const h = viewer(undefined, () => set.rows[0], undefined, undefined, {
+    firstPage: { items: set.rows, nextCursor: null },
+    routes: fixture.routes,
+  });
+  const node = h.player;
+  let plays = 0;
+  let pauses = 0;
+  let loads = 0;
+  let removals = 0;
+  let srcWrites = 0;
+  let currentSrc = node.src;
+  node.play = async () => { plays += 1; };
+  node.pause = () => { pauses += 1; };
+  node.load = () => { loads += 1; };
+  const baseRemove = node.removeAttribute.bind(node);
+  node.removeAttribute = (name) => { if (name === 'src') removals += 1; return baseRemove(name); };
+  Object.defineProperty(node, 'src', {
+    get: () => currentSrc,
+    set: (value) => { srcWrites += 1; currentSrc = value; },
+    configurable: true,
+    enumerable: true,
+  });
+  await flush();
+  assert.equal(h.control('player'), node);
+  assert.equal(plays, 1, 'only the active clip starts playback');
+  assert.equal(srcWrites, 1);
+  assert.equal(loads, 0);
+  assert.equal(removals, 0);
+  assert.equal(node.getAttribute('preload'), 'auto');
+  assert.equal(h.control('comments-drawer').hidden, true);
+
+  const stepNext = () => h.control('dialog').dispatchEvent(
+    Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowDown' }),
+  );
+  stepNext();
+  await flush();
+  stepNext();
+  await flush();
+  assert.equal(h.control('caption').textContent, 'Caption 3');
+  assert.equal(h.control('player'), node, 'the same video element is reused across clip switches');
+  assert.equal(srcWrites, 3, 'one source write per distinct clip, never re-created');
+  assert.equal(plays, 3, 'playback is only requested for the active clip');
+  assert.ok(pauses >= 2, 'the outgoing clip is paused on each switch');
+  assert.equal(loads, 0, 'switching clips must not tear down the decoder with load()');
+  assert.equal(removals, 0, 'switching clips must not strip the src attribute');
+  assert.equal(h.requests.some((path) => path.includes('/comments')), false);
+  assert.equal(h.control('comments-list').children.length, 0);
+
+  // Opening the drawer is what triggers the single lazy comments fetch.
+  h.click('comments');
+  await flush();
+  assert.equal(h.requests.filter((path) => path.includes('/comments?limit=20')).length, 1);
+  h.click('comments-close');
+
+  h.click('close');
+  assert.equal(loads, 1, 'closing is the only teardown');
+  assert.equal(removals, 1);
+  assert.equal(node.getAttribute('preload'), 'none');
+  assert.equal(node.hidden, true);
+  assert.deepEqual(h.revoked.slice().sort(), h.created.slice().sort());
+});
+
+test('rapid keyboard navigation aborts stale targets, ignores auto-repeat, and settles on the latest clip', async () => {
+  const set = makeClipSet(4);
+  // Clip 1 media is local; clips 2-4 stay pending so we can observe cancellation.
+  const fixture = clipRoutes(set, { pending: true });
+  const routes = new Map(fixture.routes);
+  routes.set(`/posts/${set.ids[0]}`, () => set.rows[0]);
+  routes.set(set.media[0], () => new Blob(['clip'], { type: 'video/mp4' }));
+  const h = viewer(undefined, () => set.rows[0], undefined, undefined, {
+    firstPage: { items: set.rows, nextCursor: null },
+    routes,
+  });
+  const keydown = (opts = {}) => h.control('dialog').dispatchEvent(
+    Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowDown', ...opts }),
+  );
+  const { detailSignals, mediaSignals, finish } = fixture;
+  await flush();
+  assert.equal(detailSignals[2]?.aborted, false, 'clip 2 prefetched in background');
+  assert.equal(mediaSignals[2]?.aborted, false);
+  assert.equal(h.requests.filter((path) => path === `/posts/${set.ids[1]}`).length, 1);
+  assert.equal(h.requests.filter((path) => path === `/posts/${set.ids[2]}`).length, 0);
+
+  keydown(); // promote in-flight clip 2
+  assert.equal(detailSignals[2].aborted, false);
+  keydown(); // advance to clip 3 -> cancel clip 2
+  assert.equal(detailSignals[2].aborted, true, 'stale detail request aborted');
+  assert.equal(mediaSignals[2].aborted, true, 'stale media request aborted');
+  assert.equal(detailSignals[3].aborted, false);
+  keydown(); // advance to clip 4 -> cancel clip 3
+  assert.equal(detailSignals[3].aborted, true);
+  assert.equal(mediaSignals[3].aborted, true);
+  assert.equal(detailSignals[4].aborted, false);
+  keydown(); // already at the last clip: stays put
+  keydown({ repeat: true }); // held key must not skip unpredictably
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'true');
+  assert.equal(h.control('caption').textContent, 'Caption 1', 'previous frame stays until the latest target is ready');
+  assert.equal(h.player.src, 'blob:qa-clip');
+  assert.equal(h.requests.filter((path) => path === `/posts/${set.ids[3]}`).length, 1);
+
+  await flush();
+  finish(2);
+  finish(3);
+  await flush();
+  assert.equal(h.control('caption').textContent, 'Caption 1', 'cancelled targets cannot replace the view');
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'true');
+  assert.equal(h.created.length, 1);
+
+  finish(4);
+  await flush();
+  assert.equal(h.control('caption').textContent, 'Caption 4');
+  assert.equal(h.control('counter').textContent, '4 / 4');
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'false');
+  assert.equal(h.player.src, 'blob:qa-clip-2');
+  assert.equal(h.created.length, 2);
+  assert.deepEqual(h.revoked, ['blob:qa-clip'], 'distant clip URL released');
+  assert.equal(h.requests.some((path) => path.includes('/comments')), false);
+});
+
+test('redundant renders skip caption layout measurements until the caption changes', async () => {
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => mp4()],
+    ]),
+  });
+  await flush();
+  const captionNode = h.control('caption');
+  let reads = 0;
+  Object.defineProperty(captionNode, 'scrollHeight', { get: () => { reads += 1; return 20; }, configurable: true });
+  Object.defineProperty(captionNode, 'clientHeight', { get: () => 20, configurable: true });
+
+  // Mute toggles and volumechange re-render the viewer without touching caption layout.
+  h.click('mute');
+  h.click('mute');
+  h.player.dispatchEvent(new Event('volumechange'));
+  assert.equal(reads, 0, 'unchanged caption must not force a layout read on unrelated renders');
+
+  // A different caption triggers exactly one fresh measurement.
+  h.control('dialog').dispatchEvent(
+    Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowDown' }),
+  );
+  assert.equal(h.control('caption').textContent, second.body);
+  await flush();
+  assert.equal(reads, 1, 'caption change measures layout once');
 });
