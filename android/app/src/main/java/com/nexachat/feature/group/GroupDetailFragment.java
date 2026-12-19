@@ -163,7 +163,12 @@ public final class GroupDetailFragment extends Fragment {
 
     @Override public void onResume() {
         super.onResume();
-        if (infoActions != null) infoActions.refresh();
+        if (infoActions != null) infoActions.onResumed();
+    }
+
+    @Override public void onPause() {
+        if (infoActions != null) infoActions.onPaused();
+        super.onPause();
     }
 
     void openInviteManager() {
@@ -468,6 +473,7 @@ public final class GroupDetailFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (infoActions != null) infoActions.onPaused();
         infoActions = null;
         dialogTracker.dismissAll();
         if (renameDialog != null) {

@@ -193,7 +193,7 @@
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/liveLocationBanner">
+        app:layout_constraintTop_toBottomOf="@id/groupCallBanner">
 
         <ImageView
             android:layout_width="@dimen/icon_size_sm"
@@ -348,6 +348,54 @@
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/live_location_stop_action"
             android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Ephemeral active group-call banner: under live location, above search/list. -->
+    <LinearLayout
+        android:id="@+id/groupCallBanner"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_md"
+        android:paddingVertical="@dimen/space_xs"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/liveLocationBanner">
+
+        <TextView
+            android:id="@+id/groupCallBannerText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurface" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/groupCallJoinAudio"
+                style="@style/Widget.NexaChat.Button.Tonal"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:layout_weight="1"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/group_call_join_audio" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/groupCallJoinVideo"
+                style="@style/Widget.NexaChat.Button.Tonal"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/group_call_join_video" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout

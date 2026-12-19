@@ -10,11 +10,16 @@ import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.MessageRepository;
 import com.nexachat.data.ChatMessage;
+import com.nexachat.feature.groupcall.GroupCallActiveDto;
+import com.nexachat.feature.groupcall.GroupCallDiscoveryPolicy;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import javax.inject.Inject;
 
@@ -33,11 +38,16 @@ public final class GroupInfoViewModel extends ViewModel {
     private final GroupInfoRepository groups;
     private final ConversationRepository conversations;
     private final CompositeDisposable work = new CompositeDisposable();
+    private final CompositeDisposable polling = new CompositeDisposable();
     private final MutableLiveData<GroupInfoDto> info = new MutableLiveData<>();
     private final MutableLiveData<ConversationSummary> conversation = new MutableLiveData<>();
+    private final MutableLiveData<GroupCallActiveDto> activeCall = new MutableLiveData<>();
     private final MutableLiveData<Boolean> busy = new MutableLiveData<>(false);
     private final MutableLiveData<Boolean> loadFailed = new MutableLiveData<>(false);
     private final MutableLiveData<Boolean> saveFailed = new MutableLiveData<>(false);
+    private boolean pollingCalls;
+    private boolean pollInFlight;
+    @Nullable private Disposable pollTicker;
 
     @Inject
     public GroupInfoViewModel(SavedStateHandle state, GroupInfoRepository groups,
@@ -59,6 +69,7 @@ public final class GroupInfoViewModel extends ViewModel {
 
     LiveData<GroupInfoDto> info() { return info; }
     LiveData<ConversationSummary> conversation() { return conversation; }
+    LiveData<GroupCallActiveDto> activeCall() { return activeCall; }
     LiveData<Boolean> busy() { return busy; }
     LiveData<Boolean> loadFailed() { return loadFailed; }
     LiveData<Boolean> saveFailed() { return saveFailed; }
@@ -70,6 +81,42 @@ public final class GroupInfoViewModel extends ViewModel {
         run(groups.load(id), true);
         work.add(messages.refreshPins(id).subscribeOn(Schedulers.io())
                 .subscribe(ignored -> {}, error -> pins.postValue(List.of())));
+    }
+
+    /**
+     * Refreshes the active room immediately and every
+     * {@link GroupCallDiscoveryPolicy#POLL_INTERVAL_MS} while the screen is visible.
+     */
+    void startActiveCallPolling() {
+        if (id == null || id.isBlank() || pollingCalls) return;
+        pollingCalls = true;
+        pollActiveCall();
+        pollTicker = Observable.interval(
+                        GroupCallDiscoveryPolicy.POLL_INTERVAL_MS,
+                        GroupCallDiscoveryPolicy.POLL_INTERVAL_MS,
+                        TimeUnit.MILLISECONDS, Schedulers.computation())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(ignored -> pollActiveCall(), error -> { });
+        polling.add(pollTicker);
+    }
+
+    void stopActiveCallPolling() {
+        pollingCalls = false;
+        pollInFlight = false;
+        pollTicker = null;
+        polling.clear();
+    }
+
+    private void pollActiveCall() {
+        if (!pollingCalls || pollInFlight || id == null || id.isBlank()) return;
+        pollInFlight = true;
+        Disposable request = groups.activeCall(id)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(status -> {
+                    pollInFlight = false;
+                    if (pollingCalls) activeCall.setValue(status);
+                }, error -> pollInFlight = false);
+        polling.add(request);
     }
 
     void saveDescription(String value) {
@@ -133,6 +180,8 @@ public final class GroupInfoViewModel extends ViewModel {
     }
 
     @Override protected void onCleared() {
+        pollingCalls = false;
         work.dispose();
+        polling.dispose();
     }
 }
