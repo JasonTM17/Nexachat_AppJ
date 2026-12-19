@@ -59,6 +59,15 @@ public final class ShortVideoStage extends FrameLayout {
         onMove = listener;
     }
 
+    /**
+     * Connects accessibility scroll actions and directional keys to the pager. Drags are left to
+     * the nested ViewPager2 so its native fling rendering handles vertical swipes.
+     */
+    void setPagerNavigation(@NonNull IntConsumer listener) {
+        playbackContent = null;
+        onMove = listener;
+    }
+
     void setDirections(boolean previous, boolean next) {
         if (previousEnabled != previous) {
             previousEnabled = previous;
@@ -159,7 +168,8 @@ public final class ShortVideoStage extends FrameLayout {
     }
 
     private void beginGesture(MotionEvent event) {
-        tracking = previousEnabled || nextEnabled || isClickable();
+        // Pager mode (playbackContent == null) never intercepts drags: ViewPager2 owns swipe gestures.
+        tracking = playbackContent != null && (previousEnabled || nextEnabled || isClickable());
         dragging = false;
         verticalDrag = false;
         if (!tracking) return;
