@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -38,6 +39,9 @@ class FriendFlowIT extends FeatureItSupport {
         assertThat(countRows("SELECT count(*) FROM contacts")).isZero();
         assertOnly(overview(sender), "outgoing", recipient);
         assertOnly(overview(recipient), "incoming", sender);
+        // Pending outgoing and incoming request peers are excluded from suggestions.
+        assertOnly(overview(sender), "suggestions", unrelated);
+        assertOnly(overview(recipient), "suggestions", unrelated);
         assertThat(overview(unrelated).path("incoming").isEmpty()).isTrue();
         JsonNode inbox = activity(recipient);
         assertThat(inbox.path("unreadCount").asInt()).isOne();
@@ -65,20 +69,38 @@ class FriendFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void suggestionsAreMinimalBoundedAndDismissedForViewerOnly() throws Exception {
+    void suggestionsListEveryEligibleAccountAndDismissForViewerOnly() throws Exception {
         Actor viewer = newUser("Viewer");
-        Actor target = newUser("Peer");
+        Actor hidden = newUser("Hidden Peer");
         JsonNode first = overview(viewer);
-        assertOnly(first, "suggestions", target);
+        assertOnly(first, "suggestions", hidden);
         assertThat(first.toString()).doesNotContain("phone", "email", "lastSeen", "presence", "aliasName");
-        act(viewer, target, "hide").andExpect(status().isNoContent());
+        act(viewer, hidden, "hide").andExpect(status().isNoContent());
         assertThat(overview(viewer).path("suggestions").isEmpty()).isTrue();
-        assertOnly(overview(target), "suggestions", viewer);
-        for (int i = 0; i < 15; ++i) newUser("Peer " + i);
+        assertOnly(overview(hidden), "suggestions", viewer);
+        // More peers than the old 32+32 UUID window and 12-row cap could ever return.
+        Actor[] peers = new Actor[80];
+        for (int i = 0; i < peers.length; ++i) peers[i] = newUser("Peer %02d".formatted(i));
+        // One-way contact for the peer that sorts last alphabetically must still rank first.
+        jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id) VALUES (?, ?)",
+                viewer.id(), peers[79].id());
         JsonNode items = overview(viewer).path("suggestions");
-        assertThat(items.size()).isEqualTo(12);
+        assertThat(items.size()).isEqualTo(80);
         assertThat(items).isEqualTo(overview(viewer).path("suggestions"));
-        assertThat(items.toString()).doesNotContain(target.id().toString(), viewer.id().toString());
+        List<String> ids = new ArrayList<>();
+        for (JsonNode item : items) {
+            assertThat(item.size()).isEqualTo(3);
+            assertThat(item.has("userId") && item.has("displayName") && item.has("avatarUrl")).isTrue();
+            ids.add(item.get("userId").asText());
+        }
+        List<String> expectedIds = new ArrayList<>();
+        expectedIds.add(peers[79].id().toString());
+        for (int i = 0; i < 79; ++i) expectedIds.add(peers[i].id().toString());
+        assertThat(ids).containsExactlyElementsOf(expectedIds);
+        assertThat(ids).doesNotContain(hidden.id().toString(), viewer.id().toString());
+        assertThat(items.toString()).doesNotContain("phone", "email", "lastSeen", "presence", "aliasName");
+        // Dismissal is viewer-scoped: the hidden peer still sees the viewer.
+        assertThat(overview(hidden).path("suggestions").toString()).contains(viewer.id().toString());
     }
 
     @Test
@@ -89,6 +111,8 @@ class FriendFlowIT extends FeatureItSupport {
         Actor suspended = newUser("Suspended");
         jdbcTemplate.update("UPDATE users SET deleted_at = now() WHERE id = ?", deleted.id());
         jdbcTemplate.update("UPDATE users SET suspended_at = now() WHERE id = ?", suspended.id());
+        // Deleted and suspended accounts never appear in suggestions.
+        assertOnly(overview(a), "suggestions", b);
         act(a, deleted, "request").andExpect(status().isNotFound());
         act(a, suspended, "request").andExpect(status().isNotFound());
         act(a, b, "request").andExpect(status().isNoContent());
@@ -125,7 +149,10 @@ class FriendFlowIT extends FeatureItSupport {
                 .isBetween(1L, 86_400L);
         assertThat(activity(recipient).path("items").isEmpty()).isTrue();
         assertThat(overview(sender).path("suggestions").isEmpty()).isTrue();
+        assertThat(overview(recipient).path("suggestions").isEmpty()).isTrue();
         jdbcTemplate.update("UPDATE friend_requests SET closed_at = now() - interval '25 hours'");
+        assertOnly(overview(sender), "suggestions", recipient);
+        assertOnly(overview(recipient), "suggestions", sender);
         act(recipient, sender, "request").andExpect(status().isNoContent());
         act(recipient, sender, "cancel").andExpect(status().isNoContent());
         act(recipient, sender, "cancel").andExpect(status().isNoContent());

@@ -64,21 +64,15 @@ public class FriendRepository {
     }
 
     /**
-     * Rank the viewer's own contacts first, then use a small fixed UUID neighbourhood
-     * so hiding suggestions cannot be used to walk the entire user directory.
-     * Do not rank by the other person's address book or last-seen time.
+     * List every eligible active account, with the viewer's existing one-way contacts first.
+     * The owner intentionally exposes the whole directory because the network is small; there
+     * is no UUID-neighbourhood sampling or row cap. Do not rank by the other person's address
+     * book or last-seen time.
      */
     List<Person> suggestions(UUID me) {
         return jdbc.query("""
-                WITH candidates AS (
-                    (SELECT id FROM users WHERE id > :me ORDER BY id LIMIT 32)
-                    UNION
-                    (SELECT id FROM users WHERE id < :me ORDER BY id DESC LIMIT 32)
-                    UNION
-                    (SELECT contact_user_id FROM contacts WHERE owner_id = :me ORDER BY contact_user_id LIMIT 500)
-                )
                 SELECT u.id, u.display_name, u.avatar_url
-                FROM candidates c JOIN users u ON u.id = c.id
+                FROM users u
                 LEFT JOIN contacts mine ON mine.owner_id = :me AND mine.contact_user_id = u.id
                 WHERE
                 """ + VISIBLE + " AND NOT EXISTS (" + MUTUAL + ") " + """
@@ -87,7 +81,7 @@ public class FriendRepository {
                     SELECT 1 FROM friend_requests r
                     WHERE ((r.sender_id = :me AND r.recipient_id = u.id) OR (r.sender_id = u.id AND r.recipient_id = :me))
                       AND (r.closed_at IS NULL OR r.closed_at > now() - interval '24 hours'))
-                ORDER BY mine.owner_id IS NULL, u.display_name, u.id LIMIT 12
+                ORDER BY mine.owner_id IS NULL, u.display_name, u.id
                 """, Map.of("me", me), PERSON);
     }
 
