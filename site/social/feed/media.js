@@ -7,6 +7,17 @@ import { createMediaCache } from './media-cache.js';
 
 const MAX_FEED_IMAGES = 10;
 
+// Feed cards draw photos at ~344 CSS px (688 device px at DPR 2); the 640w
+// variant is pixel-sufficient there while lightbox opens the full original.
+export const FEED_IMAGE_VARIANT_WIDTH = 640;
+const CANONICAL_IMAGE_PATH_RE = /^\/images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function feedImageVariantPath(canonicalPath) {
+  return typeof canonicalPath === 'string' && CANONICAL_IMAGE_PATH_RE.test(canonicalPath)
+    ? `${canonicalPath}?w=${FEED_IMAGE_VARIANT_WIDTH}`
+    : null;
+}
+
 export function displayName(userOrAuthor) {
   return (userOrAuthor && userOrAuthor.displayName) || 'NexaChat';
 }
@@ -64,6 +75,11 @@ export function createFeedMedia({
     fetchBlob: path => client.requestFile(path), accepts: acceptsImage, url: env.URL,
   });
   const imageCache = createMediaCache({
+    fetchBlob: fetchPostBlob, accepts: acceptsImage, url: env.URL, timeoutMs: 30000,
+  });
+  // Full-size originals load only when the lightbox opens and are bounded to
+  // the currently viewed photo; card/gallery caches keep the 640w variant.
+  const lightboxImageCache = createMediaCache({
     fetchBlob: fetchPostBlob, accepts: acceptsImage, url: env.URL, timeoutMs: 30000,
   });
   const videos = createMediaCache({
@@ -174,6 +190,7 @@ export function createFeedMedia({
   const pendingImageClickTimers = new Set();
   let imageObserver = null;
   let lightboxReturnFocus = null;
+  let lightboxToken = 0;
 
   function clear() {
     resetVideos();
@@ -182,6 +199,7 @@ export function createFeedMedia({
     for (const timerId of pendingImageClickTimers) clearTimeout(timerId);
     pendingImageClickTimers.clear();
     imageCache.clear();
+    lightboxImageCache.clear();
     videos.clear();
     avatars.clear();
   }
@@ -190,7 +208,10 @@ export function createFeedMedia({
     const wantedImages = new Set();
     const wantedVideos = new Set();
     for (const post of posts) {
-      for (const image of postImageList(post)) wantedImages.add(canonicalImageRequestPath(image.url));
+      for (const image of postImageList(post)) {
+        const variantPath = feedImageVariantPath(canonicalImageRequestPath(image.url));
+        if (variantPath) wantedImages.add(variantPath);
+      }
       if (post.video) wantedVideos.add(canonicalVideoRequestPath(post.video.url));
     }
     imageCache.retain(wantedImages);
@@ -198,9 +219,35 @@ export function createFeedMedia({
     avatars.retain(new Set(avatarPaths.map(safeAvatarFilePath).filter(Boolean)));
   }
 
-  function openMediaLightbox(imageSrc, caption, triggerEl) {
+  function isLightboxOpen() {
+    return Boolean(els.mediaLightbox
+      && (els.mediaLightbox.open || els.mediaLightbox.hasAttribute?.('open')));
+  }
+
+  function loadLightboxFullSize(imagePath, token) {
+    const epoch = session.epoch();
+    lightboxImageCache.retain(new Set([imagePath]));
+    const cached = lightboxImageCache.peek(imagePath);
+    const pending = cached ? Promise.resolve(cached) : lightboxImageCache.load(imagePath);
+    void pending.then((objectUrl) => {
+      if (token !== lightboxToken || epoch !== session.epoch() || !els.mediaLightboxImg
+          || !isLightboxOpen() || lightboxImageCache.peek(imagePath) !== objectUrl) {
+        return;
+      }
+      els.mediaLightboxImg.src = objectUrl;
+    }).catch((error) => {
+      if (error instanceof SocialSessionError && epoch === session.epoch()) {
+        session.expire();
+      }
+      // Keep the visible card variant when the full-size original cannot load.
+    });
+  }
+
+  function openMediaLightbox(imageSrc, caption, triggerEl, fullImagePath = null) {
     if (!els.mediaLightbox || !els.mediaLightboxImg || !imageSrc) return;
     lightboxReturnFocus = triggerEl || env.document?.activeElement || null;
+    lightboxToken += 1;
+    const token = lightboxToken;
     els.mediaLightboxImg.src = imageSrc;
     els.mediaLightboxImg.alt = caption || t('imageAlt');
     if (els.mediaLightboxCaption) {
@@ -214,9 +261,13 @@ export function createFeedMedia({
       els.mediaLightbox.setAttribute('open', '');
     }
     els.mediaLightboxClose?.focus?.();
+    if (typeof fullImagePath === 'string' && CANONICAL_IMAGE_PATH_RE.test(fullImagePath)) {
+      loadLightboxFullSize(fullImagePath, token);
+    }
   }
 
   function closeMediaLightbox() {
+    lightboxToken += 1;
     if (!els.mediaLightbox) return;
     if (els.mediaLightbox.open || els.mediaLightbox.hasAttribute('open')) {
       if (typeof els.mediaLightbox.close === 'function') {
@@ -380,7 +431,7 @@ export function createFeedMedia({
     imageObserver.observe(container);
   }
 
-  function bindPostImageTrigger(trigger, post, objectUrl, burstContainer) {
+  function bindPostImageTrigger(trigger, post, objectUrl, burstContainer, fullImagePath = null) {
     let clickTimer = null;
     trigger.addEventListener('click', () => {
       if (clickTimer) return;
@@ -389,7 +440,7 @@ export function createFeedMedia({
         clickTimer = null;
         pendingImageClickTimers.delete(timerId);
         if (clickEpoch !== session.epoch() || !session.signedIn() || !trigger.isConnected) return;
-        openMediaLightbox(objectUrl, post.body || '', trigger);
+        openMediaLightbox(objectUrl, post.body || '', trigger, fullImagePath);
       }, 150);
       clickTimer = timerId;
       pendingImageClickTimers.add(timerId);
@@ -435,8 +486,8 @@ export function createFeedMedia({
     container.append(retry);
   }
 
-  async function decodedPhoto(id, media) {
-    const objectUrl = await imageCache.load(id);
+  async function decodedPhoto(cacheKey, media) {
+    const objectUrl = await imageCache.load(cacheKey);
     const image = el('img', 'post-image');
     image.decoding = 'async';
     if (Number.isInteger(media.width) && media.width > 0) image.width = media.width;
@@ -446,7 +497,7 @@ export function createFeedMedia({
       // The observer already gates the request. Decode before replacing the skeleton.
       await image.decode?.();
     } catch (error) {
-      if (imageCache.peek(id) === objectUrl) imageCache.evict(id);
+      if (imageCache.peek(cacheKey) === objectUrl) imageCache.evict(cacheKey);
       throw error;
     }
     return { image, objectUrl };
@@ -456,14 +507,15 @@ export function createFeedMedia({
     const epoch = session.epoch();
     const mediaUrl = media.url;
     const id = canonicalImageRequestPath(mediaUrl);
-    if (!id) {
+    const cacheKey = feedImageVariantPath(id);
+    if (!cacheKey) {
       failImage(post, container, media);
       return;
     }
     try {
-      const { image, objectUrl } = await decodedPhoto(id, media);
+      const { image, objectUrl } = await decodedPhoto(cacheKey, media);
       if (epoch !== session.epoch() || !container.isConnected || container.dataset.mediaUrl !== mediaUrl
-          || !hasPost(post.id) || imageCache.peek(id) !== objectUrl) {
+          || !hasPost(post.id) || imageCache.peek(cacheKey) !== objectUrl) {
         return;
       }
       image.alt = t('imageAlt');
@@ -476,7 +528,7 @@ export function createFeedMedia({
       expandBadge.setAttribute('aria-hidden', 'true');
       const expandIcon = createSvgIcon('M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z', 'post-expand-icon');
       if (expandIcon) expandBadge.append(expandIcon);
-      bindPostImageTrigger(trigger, post, objectUrl, container);
+      bindPostImageTrigger(trigger, post, objectUrl, container, id);
       trigger.append(image);
       container.append(trigger);
       if (retrying && env.document.activeElement === env.document.body) trigger.focus({ preventScroll: true });
@@ -494,7 +546,7 @@ export function createFeedMedia({
     }
   }
 
-  function fillImageSetTile(post, imageWrap, tile, img, index, count, objectUrl) {
+  function fillImageSetTile(post, imageWrap, tile, img, index, count, objectUrl, fullImagePath) {
     const label = t('photoAlt', { index: index + 1, count });
     tile.disabled = false;
     tile.classList.remove('is-loading');
@@ -502,7 +554,7 @@ export function createFeedMedia({
     tile.removeAttribute('aria-busy');
     tile.dataset.imageError = '';
     img.alt = label;
-    bindPostImageTrigger(tile, post, objectUrl, imageWrap);
+    bindPostImageTrigger(tile, post, objectUrl, imageWrap, fullImagePath);
     tile.replaceChildren(img);
     tile.setAttribute('aria-label', t('viewPhoto', { index: index + 1, count }));
     tile.setAttribute('aria-haspopup', 'dialog');
@@ -522,20 +574,21 @@ export function createFeedMedia({
   async function loadImageSetTile(post, imageWrap, tile, image, index, count, signature) {
     const epoch = session.epoch();
     const id = canonicalImageRequestPath(image && image.url);
+    const cacheKey = feedImageVariantPath(id);
     const mediaUrl = image && image.url;
-    if (!id) {
+    if (!cacheKey) {
       failImageSetTile(tile, index, count);
       return;
     }
     try {
-      const photo = await decodedPhoto(id, image);
+      const photo = await decodedPhoto(cacheKey, image);
       const { objectUrl } = photo;
       if (epoch !== session.epoch() || !tile.isConnected || !imageWrap.isConnected
           || imageWrap.dataset.mediaUrl !== signature || tile.dataset.mediaUrl !== mediaUrl
-          || !hasPost(post.id) || imageCache.peek(id) !== objectUrl) {
+          || !hasPost(post.id) || imageCache.peek(cacheKey) !== objectUrl) {
         return;
       }
-      fillImageSetTile(post, imageWrap, tile, photo.image, index, count, objectUrl);
+      fillImageSetTile(post, imageWrap, tile, photo.image, index, count, objectUrl, id);
     } catch (error) {
       if (error instanceof SocialSessionError) {
         if (epoch === session.epoch()) {

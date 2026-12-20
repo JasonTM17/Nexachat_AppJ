@@ -3,6 +3,7 @@ package com.nexachat.feed;
 import com.nexachat.attachment.ByteRanges;
 import com.nexachat.attachment.MediaResponseHelper;
 import com.nexachat.attachment.SizedInputStreamResource;
+import com.nexachat.attachment.StorageService;
 import com.nexachat.attachment.dto.PresignUploadDto;
 import com.nexachat.common.MultipartRequests;
 import com.nexachat.common.dto.JwtPrincipal;
@@ -46,8 +47,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -77,19 +83,27 @@ public class FeedController {
     private final FeedImageService imageService;
     private final SocialSettingsService socialSettings;
     private final FollowService followService;
+    private final FeedImageVariantService variantService;
 
     public FeedController(FeedService feedService, FeedImageService imageService,
                           SocialSettingsService socialSettings) {
-        this(feedService, imageService, socialSettings, null);
+        this(feedService, imageService, socialSettings, null, null);
+    }
+
+    public FeedController(FeedService feedService, FeedImageService imageService,
+                          SocialSettingsService socialSettings, FollowService followService) {
+        this(feedService, imageService, socialSettings, followService, null);
     }
 
     @Autowired
     public FeedController(FeedService feedService, FeedImageService imageService,
-                          SocialSettingsService socialSettings, FollowService followService) {
+                          SocialSettingsService socialSettings, FollowService followService,
+                          FeedImageVariantService variantService) {
         this.feedService = feedService;
         this.imageService = imageService;
         this.socialSettings = socialSettings;
         this.followService = followService;
+        this.variantService = variantService == null ? new FeedImageVariantService() : variantService;
     }
 
     @GetMapping("/posts")
@@ -285,9 +299,78 @@ public class FeedController {
     @GetMapping("/images/{imageId}")
     public ResponseEntity<Resource> image(@AuthenticationPrincipal JwtPrincipal principal,
                                           @PathVariable UUID imageId,
+                                          @RequestParam(name = "w", required = false) String widthParam,
                                           @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
         UUID viewerId = requireUserId(principal);
+        Integer width = FeedImageVariantService.parseWidth(widthParam);
         FeedStore.ImageRow metadata = imageService.loadImageMetadata(viewerId, imageId);
+        if (width != null && FeedImageVariantService.supportsVariant(metadata, width)) {
+            ResponseEntity<Resource> variant = variantResponse(metadata, width, ifNoneMatch);
+            if (variant != null) {
+                return variant;
+            }
+        }
+        return originalImageResponse(metadata, ifNoneMatch);
+    }
+
+    public ResponseEntity<Resource> image(JwtPrincipal principal, UUID imageId, String ifNoneMatch) {
+        return image(principal, imageId, null, ifNoneMatch);
+    }
+
+    private ResponseEntity<Resource> variantResponse(FeedStore.ImageRow metadata, int width,
+                                                     String ifNoneMatch) {
+        String etag = FeedImageVariantService.variantEtag(metadata.id(), width);
+        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return mediaNotModified(etag, metadata);
+        }
+        Optional<byte[]> variant = variantService.getOrRender(metadata.id(), width,
+                () -> renderVariant(metadata, width));
+        if (variant.isEmpty()) {
+            return null;
+        }
+        byte[] bytes = variant.get();
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_JPEG)
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .eTag(etag)
+                .cacheControl(mediaCacheControl(metadata))
+                .contentLength(bytes.length)
+                .body(new SizedInputStreamResource(new ByteArrayInputStream(bytes), bytes.length));
+    }
+
+    private Optional<byte[]> renderVariant(FeedStore.ImageRow metadata, int width) {
+        byte[] original;
+        try (FeedImageService.ImageContent content = imageService.openAuthorized(metadata)) {
+            original = readBoundedBytes(content.content().content());
+            if (original == null) {
+                return Optional.empty();
+            }
+        } catch (IOException failure) {
+            return Optional.empty();
+        }
+        return variantService.encodeVariant(original, metadata.mimeType(), width);
+    }
+
+    private static byte[] readBoundedBytes(InputStream input) throws IOException {
+        if (input == null) {
+            return null;
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16 * 1024];
+        long total = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            total += read;
+            if (total > StorageService.MAX_FILE_SIZE_BYTES) {
+                return null;
+            }
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    private ResponseEntity<Resource> originalImageResponse(FeedStore.ImageRow metadata, String ifNoneMatch) {
         String etag = MediaResponseHelper.strongEtag(metadata.id(), null);
         if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
             return mediaNotModified(etag, metadata);

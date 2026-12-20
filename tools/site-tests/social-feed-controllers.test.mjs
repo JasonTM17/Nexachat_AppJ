@@ -4,7 +4,8 @@ import { createActivity } from '../../site/social/feed/activity.js';
 import { createComments } from '../../site/social/feed/comments.js';
 import { createComposer } from '../../site/social/feed/composer.js';
 import { createMediaCache } from '../../site/social/feed/media-cache.js';
-import { postImageList } from '../../site/social/feed/media.js';
+import { FEED_IMAGE_VARIANT_WIDTH, feedImageVariantPath, postImageList } from '../../site/social/feed/media.js';
+import { canonicalImageRequestPath } from '../../site/social/social-media.js';
 import { createReportDialog } from '../../site/social/feed/report-dialog.js';
 import { createPostReactions } from '../../site/social/feed/reactions.js';
 
@@ -126,6 +127,21 @@ test('a primary image supports legacy paths and galleries cannot pull untrusted 
   assert.deepEqual(postImageList({ image, images: [untrusted] }), [image]);
   assert.deepEqual(postImageList({ image, images: [untrusted, ...gallery] }), gallery.slice(0, 10));
   assert.deepEqual(postImageList({ image: untrusted }), []);
+});
+
+test('feed card variants append only the fixed width to validated canonical image paths', () => {
+  const uuid = '01111111-1111-4111-8111-111111111111';
+  const canonical = canonicalImageRequestPath('/api/social/v1/images/' + uuid);
+  assert.equal(canonical, '/images/' + uuid);
+  assert.equal(FEED_IMAGE_VARIANT_WIDTH, 640);
+  assert.equal(feedImageVariantPath(canonical), '/images/' + uuid + '?w=640');
+  assert.notEqual(feedImageVariantPath(canonical), canonical, 'variant cache key differs from full-size original');
+  assert.equal(feedImageVariantPath(canonicalImageRequestPath('/api/v1/feed/images/' + uuid)), '/images/' + uuid + '?w=640');
+  assert.equal(feedImageVariantPath(canonicalImageRequestPath('https://example.org/api/social/v1/images/' + uuid)), null);
+  assert.equal(feedImageVariantPath(null), null);
+  assert.equal(feedImageVariantPath('/images/' + uuid + '?w=9999'), null);
+  assert.equal(feedImageVariantPath('/api/social/v1/images/' + uuid), null);
+  assert.equal(feedImageVariantPath('/images/../secret'), null);
 });
 
 test('a short-video comment update survives an older feed refresh, then clears at sign-out', () => {
