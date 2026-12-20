@@ -33,3 +33,16 @@ export const sameGroupCall = (a, b) => Boolean(a && b)
   && a.active === b.active
   && a.participants === b.participants
   && a.video === b.video;
+
+// Normalizes a realtime GROUP_CALL_UPDATED payload. Ended events and zero
+// participants always hide the call; participants are clamped like /active.
+export function parseRealtimeCall(payload) {
+  if (!payload || typeof payload !== 'object') return { ...EMPTY_GROUP_CALL };
+  const participants = Math.max(0, Math.trunc(Number(payload.participants) || 0));
+  const active = payload.active === true && participants > 0 && payload.ended !== true;
+  return {
+    active,
+    participants: active ? participants : 0,
+    video: active && Boolean(payload.video),
+  };
+}

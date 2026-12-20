@@ -4,7 +4,8 @@ import { groupText, symbol } from './group-info-copy.js';
 import { createGroupPhotos } from './group-photos.js';
 import { showGroupArchive, showGroupMessages, showSchedules } from './group-library.js';
 import {
-  GROUP_CALL_POLL_MS, EMPTY_GROUP_CALL, parseActiveInfo, parseGroupInfo,
+  GROUP_CALL_POLL_MS, GROUP_CALL_RECONCILE_MS, EMPTY_GROUP_CALL,
+  parseActiveInfo, parseGroupInfo, parseRealtimeCall,
 } from '../ui/group-call-active.js';
 
 const durations = [[0, 'off'], [3600, 'hour'], [86400, 'day'], [604800, 'week'], [2592000, 'month'], [7776000, 'quarter']];
@@ -16,7 +17,7 @@ const segment = value => {
 export function createGroupInfo({
   state, doc, win, client, el, els, presenter, avatarNodeFor, onError, callController, startGroupCall,
   renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId, onLeave,
-  onCallChange,
+  onCallChange, isRealtimeConnected,
 }) {
   const dialog = doc?.getElementById('chat-group-info');
   const identity = doc?.getElementById('chat-thread-identity');
@@ -31,6 +32,7 @@ export function createGroupInfo({
   let busy = false;
   let info;
   let stopCallPoll = null;
+  let realtimeGuard = null;
   let activeEndpoint = true;
   let activeCallId = null;
   let activeCallToken = null;
@@ -44,6 +46,13 @@ export function createGroupInfo({
 
   function notifyCallChange() {
     if (!clearing && state.enabled && state.account) onCallChange?.();
+  }
+
+  function realtimeConnected() {
+    try { return Boolean(isRealtimeConnected?.()); } catch { return false; }
+  }
+  function pollDelay() {
+    return realtimeConnected() ? GROUP_CALL_RECONCILE_MS : GROUP_CALL_POLL_MS;
   }
 
   function close() {
@@ -323,6 +332,7 @@ export function createGroupInfo({
       let timer = null;
       let seq = 0;
       let supported = activeEndpoint;
+      let realtimeState = realtimeConnected();
       const setT = (fn, ms) => (typeof win?.setTimeout === 'function' ? win.setTimeout(fn, ms) : setTimeout(fn, ms));
       const clearT = id => (typeof win?.clearTimeout === 'function' ? win.clearTimeout(id) : clearTimeout(id));
       const live = () => !disposed && alive() && dialog?.open === true;
@@ -372,7 +382,7 @@ export function createGroupInfo({
         if (!live() || mine !== seq || next === null) return;
         renderCall(next);
       }
-      function schedule(delay = GROUP_CALL_POLL_MS) {
+      function schedule(delay = pollDelay()) {
         if (!live() || timer !== null || doc?.hidden === true) return;
         timer = setT(() => {
           timer = null;
@@ -386,10 +396,36 @@ export function createGroupInfo({
         clearTimer();
         void refresh().finally(() => schedule());
       }
+      // GROUP_CALL_UPDATED is authoritative while STOMP is connected: update
+      // the call card immediately and discard any older in-flight poll result.
+      function applyRealtime(convId, payload) {
+        if (!live() || !convId || convId !== view.id || !payload || typeof payload !== 'object') return false;
+        seq += 1;
+        renderCall(parseRealtimeCall(payload));
+        return true;
+      }
+      // Reconnect catches up missed events once then reconciles slowly; losing
+      // realtime replaces a pending 30s reconciliation with the 3s fallback.
+      function realtimeChanged() {
+        const connected = realtimeConnected();
+        if (connected === realtimeState) return;
+        realtimeState = connected;
+        if (!live() || doc?.hidden === true) return;
+        if (connected) {
+          clearTimer();
+          void refresh().finally(() => schedule());
+        } else if (timer !== null) {
+          clearTimer();
+          schedule();
+        }
+      }
+      const guard = { apply: applyRealtime, changed: realtimeChanged };
+      realtimeGuard = guard;
       stopCallPoll = () => {
         disposed = true;
         seq += 1;
         clearTimer();
+        if (realtimeGuard === guard) realtimeGuard = null;
         doc?.removeEventListener?.('visibilitychange', wake);
         win?.removeEventListener?.('focus', wake);
       };
@@ -641,5 +677,7 @@ export function createGroupInfo({
   return {
     open, close, clear, sync, star, startCall, incoming: photos.incoming,
     isInCall: conversationId => Boolean(conversationId && activeCallId === conversationId),
+    applyRealtime: (convId, payload) => Boolean(realtimeGuard?.apply(convId, payload)),
+    realtimeChanged: () => { realtimeGuard?.changed(); },
   };
 }
