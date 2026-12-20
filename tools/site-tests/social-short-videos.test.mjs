@@ -56,6 +56,24 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
   const revoked = [];
   const created = [];
   const originalPosts = [];
+  const timers = new Map();
+  let timerSequence = 0;
+  const timerSet = fixtures.setTimeout ?? ((fn, ms) => {
+    const id = ++timerSequence;
+    timers.set(id, { fn, ms: Number(ms) || 0 });
+    return id;
+  });
+  const timerClear = fixtures.clearTimeout ?? ((id) => { timers.delete(id); });
+  const runTimers = (maxDelay = Infinity) => {
+    let ran = 0;
+    for (const [id, timer] of [...timers.entries()].sort((a, b) => a[1].ms - b[1].ms)) {
+      if (timer.ms > maxDelay || !timers.has(id)) continue;
+      timers.delete(id);
+      timer.fn();
+      ran += 1;
+    }
+    return ran;
+  };
   const player = Object.assign(control('player'), {
     currentTime: 0,
     removeAttribute() { this.src = ''; },
@@ -68,8 +86,8 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
     window: {
       location: { pathname: fixtures.pathname ?? '/social/' },
       navigator,
-      setTimeout: fixtures.setTimeout,
-      clearTimeout: fixtures.clearTimeout,
+      setTimeout: timerSet,
+      clearTimeout: timerClear,
       URL: {
         createObjectURL() {
           const value = created.length === 0 ? 'blob:qa-clip' : `blob:qa-clip-${created.length + 1}`;
@@ -99,7 +117,7 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
   module.setEnabled(true);
   const click = (name) => control(name).dispatchEvent(new Event('click'));
   getElementById(launcher).dispatchEvent(new Event('click'));
-  return { click, control, player, requests, created, revoked, originalPosts, module, focusedId: () => document.activeElement?.id, activeElement: () => document.activeElement };
+  return { click, control, player, requests, created, revoked, originalPosts, module, timers, runTimers, focusedId: () => document.activeElement?.id, activeElement: () => document.activeElement };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -136,6 +154,11 @@ test('the next clip prefetches fresh media during its detail request without att
     ]),
   });
   await flush();
+  // Opening Shorts loads only the active clip; the adjacent prefetch waits for playback + idle.
+  assert.equal(h.requests.filter((path) => path === `/posts/${secondId}`).length, 0);
+  assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 0);
+  h.runTimers(250);
+  await flush();
   // Adjacent prefetch warms detail + media once, but keeps the visible clip untouched.
   assert.equal(h.requests.filter((path) => path === `/posts/${secondId}`).length, 1);
   assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 1);
@@ -156,6 +179,136 @@ test('the next clip prefetches fresh media during its detail request without att
   assert.equal(h.control('caption').textContent, 'Fresh caption');
   assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 1);
   assert.deepEqual(h.created, ['blob:qa-clip', 'blob:qa-clip-2']);
+});
+
+test('opening Shorts loads only the active clip until playback starts, then warms the next clip after an idle delay', async () => {
+  let finishPlay;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second, third], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => mp4()],
+      [`/posts/${thirdId}`, () => third],
+      [`/videos/${thirdMedia}`, () => mp4()],
+    ]),
+  });
+  let plays = 0;
+  h.player.play = () => {
+    plays += 1;
+    return new Promise((resolve) => { finishPlay = resolve; });
+  };
+  await flush();
+  const count = (path) => h.requests.filter((entry) => entry === path).length;
+  assert.equal(count(`/posts/${postId}`), 1);
+  assert.equal(count(`/videos/${mediaId}`), 1);
+  assert.equal(count(`/posts/${secondId}`), 0, 'adjacent detail is not fetched on open');
+  assert.equal(count(`/videos/${secondMedia}`), 0, 'adjacent media blob is not fetched on open');
+  assert.equal(count(`/posts/${thirdId}`), 0);
+  assert.equal(count(`/videos/${thirdMedia}`), 0);
+  assert.equal(h.control('caption').textContent, clip.body);
+  assert.equal(h.player.src, 'blob:qa-clip');
+  assert.equal(plays, 1);
+  assert.equal(h.runTimers(250), 0, 'no idle prefetch is armed before playback starts');
+
+  finishPlay();
+  await flush();
+  assert.equal(count(`/posts/${secondId}`), 0, 'prefetch waits for the idle delay after playback starts');
+  assert.equal(count(`/videos/${secondMedia}`), 0);
+  assert.equal(h.runTimers(250), 1);
+  await flush();
+  assert.equal(count(`/posts/${secondId}`), 1);
+  assert.equal(count(`/videos/${secondMedia}`), 1);
+  assert.equal(count(`/posts/${thirdId}`), 0, 'clips beyond the active/adjacent window stay untouched');
+  assert.equal(count(`/videos/${thirdMedia}`), 0);
+  assert.deepEqual(h.created, ['blob:qa-clip'], 'warming the next clip must not allocate an object URL early');
+});
+
+test('a first-frame media event arms the idle next-clip prefetch once even before play resolves', async () => {
+  let finishPlay;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => mp4()],
+    ]),
+  });
+  h.player.play = () => new Promise((resolve) => { finishPlay = resolve; });
+  await flush();
+  const count = (path) => h.requests.filter((entry) => entry === path).length;
+  assert.equal(count(`/posts/${secondId}`), 0);
+  h.player.dispatchEvent(new Event('loadeddata'));
+  h.player.dispatchEvent(new Event('canplay'));
+  h.player.dispatchEvent(new Event('playing'));
+  await flush();
+  assert.equal(count(`/posts/${secondId}`), 0, 'readiness events still wait for the idle delay');
+  assert.equal(h.runTimers(250), 1, 'duplicate readiness events share one idle timer');
+  await flush();
+  assert.equal(count(`/posts/${secondId}`), 1);
+  assert.equal(count(`/videos/${secondMedia}`), 1);
+  finishPlay();
+  await flush();
+  h.runTimers(250);
+  await flush();
+  assert.equal(count(`/posts/${secondId}`), 1, 'late play resolution must not duplicate the prefetch');
+  assert.equal(count(`/videos/${secondMedia}`), 1);
+});
+
+test('save-data skips adjacent prefetch on open and after swiping while loading clips on demand', async () => {
+  const h = viewer(undefined, undefined, undefined, { connection: { saveData: true } }, {
+    firstPage: { items: [clip, second, third], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => mp4()],
+      [`/posts/${thirdId}`, () => third],
+      [`/videos/${thirdMedia}`, () => mp4()],
+    ]),
+  });
+  await flush();
+  const count = (path) => h.requests.filter((entry) => entry === path).length;
+  assert.equal(count(`/posts/${postId}`), 1);
+  assert.equal(count(`/videos/${mediaId}`), 1);
+  assert.equal(count(`/posts/${secondId}`), 0);
+  assert.equal(count(`/videos/${secondMedia}`), 0);
+  assert.equal(h.runTimers(250), 0, 'saveData must not arm the idle prefetch timer');
+  await flush();
+  assert.equal(count(`/posts/${secondId}`), 0, 'saveData must not prefetch the next clip');
+  assert.equal(count(`/videos/${secondMedia}`), 0);
+  assert.equal(count(`/posts/${thirdId}`), 0);
+  assert.equal(count(`/videos/${thirdMedia}`), 0);
+
+  h.click('next');
+  await flush();
+  assert.equal(h.control('caption').textContent, second.body);
+  assert.equal(h.player.src, 'blob:qa-clip-2');
+  assert.equal(count(`/posts/${secondId}`), 1, 'swiping loads the next clip on demand');
+  assert.equal(count(`/videos/${secondMedia}`), 1);
+  h.runTimers(250);
+  await flush();
+  assert.equal(count(`/posts/${thirdId}`), 0, 'saveData keeps skipping prefetch after a swipe');
+  assert.equal(count(`/videos/${thirdMedia}`), 0);
+  assert.deepEqual(h.created, ['blob:qa-clip', 'blob:qa-clip-2']);
+});
+
+test('closing Shorts before the idle delay cancels the pending adjacent prefetch', async () => {
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second, third], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => mp4()],
+      [`/posts/${thirdId}`, () => third],
+      [`/videos/${thirdMedia}`, () => mp4()],
+    ]),
+  });
+  const count = (path) => h.requests.filter((entry) => entry === path).length;
+  await flush();
+  assert.equal(h.timers.size, 1, 'playback started and armed the idle prefetch timer');
+  h.click('close');
+  assert.equal(h.timers.size, 0, 'closing cancels the pending idle prefetch timer');
+  assert.equal(h.runTimers(250), 0);
+  await flush();
+  assert.equal(count(`/posts/${secondId}`), 0);
+  assert.equal(count(`/videos/${secondMedia}`), 0);
+  assert.equal(h.control('dialog').open, false);
 });
 
 test('a stale media hint is aborted and only the current post media can be attached', async () => {
@@ -1665,6 +1818,12 @@ test('prefetch stays inside the bounded active/adjacent window and evicts old ob
     Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowDown' }),
   );
   await flush();
+  assert.equal(count(`/posts/${set.ids[0]}`), 1);
+  assert.equal(count(set.media[0]), 1);
+  assert.equal(count(`/posts/${set.ids[1]}`), 0, 'next clip waits for playback + idle delay');
+  assert.equal(count(set.media[1]), 0);
+  h.runTimers(250);
+  await flush();
 
   // Active clip 1 + next clip 2 only; nothing beyond the adjacent window.
   for (let i = 1; i <= 2; i += 1) {
@@ -1691,6 +1850,9 @@ test('prefetch stays inside the bounded active/adjacent window and evicts old ob
   assert.equal(h.control('status').textContent, '');
   assert.equal(count(`/posts/${set.ids[1]}`), 1, 'warmed clip is not fetched again');
   await flush();
+  assert.equal(count(`/posts/${set.ids[2]}`), 0, 'next neighbour waits for the idle delay after the switch');
+  h.runTimers(250);
+  await flush();
   assert.equal(count(`/posts/${set.ids[2]}`), 1, 'clip 3 prefetched once as the next neighbour');
   assert.equal(count(set.media[2]), 1);
   assert.equal(count(`/posts/${set.ids[3]}`), 0, 'clip 4 stays outside the window');
@@ -1701,6 +1863,8 @@ test('prefetch stays inside the bounded active/adjacent window and evicts old ob
   arrowDown();
   assert.equal(h.control('caption').textContent, 'Caption 3');
   await flush();
+  h.runTimers(250);
+  await flush();
   assert.equal(count(`/posts/${set.ids[3]}`), 1);
   assert.equal(count(set.media[3]), 1);
   assert.equal(count(`/posts/${set.ids[4]}`), 0);
@@ -1708,6 +1872,8 @@ test('prefetch stays inside the bounded active/adjacent window and evicts old ob
 
   arrowDown();
   assert.equal(h.control('caption').textContent, 'Caption 4');
+  await flush();
+  h.runTimers(250);
   await flush();
   assert.equal(count(`/posts/${set.ids[4]}`), 1, 'clip 5 prefetched once');
   assert.equal(count(set.media[4]), 1);
@@ -1812,6 +1978,9 @@ test('rapid keyboard navigation aborts stale targets, ignores auto-repeat, and s
   );
   const { detailSignals, mediaSignals, finish } = fixture;
   await flush();
+  assert.equal(h.requests.filter((path) => path === `/posts/${set.ids[1]}`).length, 0, 'adjacent prefetch waits for the idle delay');
+  h.runTimers(250);
+  await flush();
   assert.equal(detailSignals[2]?.aborted, false, 'clip 2 prefetched in background');
   assert.equal(mediaSignals[2]?.aborted, false);
   assert.equal(h.requests.filter((path) => path === `/posts/${set.ids[1]}`).length, 1);
@@ -1861,6 +2030,8 @@ test('redundant renders skip caption layout measurements until the caption chang
       [`/videos/${secondMedia}`, () => mp4()],
     ]),
   });
+  await flush();
+  h.runTimers(250);
   await flush();
   const captionNode = h.control('caption');
   let reads = 0;

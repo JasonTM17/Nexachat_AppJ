@@ -10,6 +10,8 @@ const swipeDistance = 44;
 // Keep only the active clip plus its two adjacent clips (previous/next) in memory.
 const maxClipCacheEntries = 3;
 const maxClipBlobBytes = 25 * 1024 * 1024;
+// Adjacent clips warm only after the active clip starts playing, then after a short idle gap.
+const prefetchIdleDelayMs = 200;
 
 const labels = {
   vi: {
@@ -194,6 +196,8 @@ export function initShortVideos({
   let touchStart = null;
   let lastTapAt = 0;
   let burstTimer = null;
+  let prefetchTimer = null;
+  let prefetchReady = false;
 
   let captionExpanded = false;
 
@@ -444,6 +448,7 @@ export function initShortVideos({
   }
 
   function releaseVideo({ keepEntry = false } = {}) {
+    resetPrefetch();
     const activeId = visibleClip?.id;
     const hadUrl = Boolean(objectUrl);
     objectUrl = null;
@@ -554,10 +559,10 @@ export function initShortVideos({
 
   function prefetchTargets() {
     if (!visibleClip || index < 0) return [];
-    // Data saver keeps only the upcoming clip; normal browsing warms both sides.
-    const saveData = Boolean(window.navigator?.connection?.saveData);
+    // Data saver loads clips only when the viewer lands on them.
+    if (window.navigator?.connection?.saveData) return [];
     const targets = [];
-    for (const direction of (saveData ? [1] : [1, -1])) {
+    for (const direction of [1, -1]) {
       const position = index + direction;
       if (position >= 0 && position < clipIds.length && clipIds[position] !== visibleClip.id) {
         targets.push(clipIds[position]);
@@ -586,7 +591,28 @@ export function initShortVideos({
     }
   }
 
-  function schedulePrefetch() {
+  function setPrefetchTimer(callback, delay) {
+    if (typeof window.setTimeout === 'function') return window.setTimeout(callback, delay);
+    return setTimeout(callback, delay);
+  }
+
+  function clearPrefetchTimer(timer) {
+    if (typeof window.clearTimeout === 'function') window.clearTimeout(timer);
+    else clearTimeout(timer);
+  }
+
+  function cancelPrefetchTimer() {
+    if (prefetchTimer === null) return;
+    clearPrefetchTimer(prefetchTimer);
+    prefetchTimer = null;
+  }
+
+  function resetPrefetch() {
+    cancelPrefetchTimer();
+    prefetchReady = false;
+  }
+
+  function warmAdjacentClips() {
     if (!active || !visibleClip || pending || document.hidden) return;
     pruneClipCache();
     for (const id of prefetchTargets()) {
@@ -598,6 +624,25 @@ export function initShortVideos({
       touchEntry(entry);
       startEntryLoad(entry);
     }
+  }
+
+  function schedulePrefetch() {
+    if (prefetchTimer !== null || !prefetchReady) return;
+    if (!active || !visibleClip || pending || document.hidden) return;
+    if (window.navigator?.connection?.saveData) return;
+    const timer = setPrefetchTimer(() => {
+      if (prefetchTimer !== timer) return;
+      prefetchTimer = null;
+      if (!prefetchReady) return;
+      warmAdjacentClips();
+    }, prefetchIdleDelayMs);
+    prefetchTimer = timer;
+  }
+
+  function noteClipReady() {
+    if (!active || !visibleClip || !objectUrl || pending) return;
+    prefetchReady = true;
+    schedulePrefetch();
   }
 
   function createClipEntry(id) {
@@ -671,6 +716,7 @@ export function initShortVideos({
   }
 
   function activateEntry(entry) {
+    resetPrefetch();
     const { clip, author, reactions, commentCount } = entry.detail;
     if (!entry.objectUrl) {
       entry.objectUrl = window.URL.createObjectURL(entry.blob);
@@ -697,7 +743,6 @@ export function initShortVideos({
     player.hidden = false;
     touchEntry(entry);
     pruneClipCache();
-    schedulePrefetch();
     if (!document.hidden) playVisibleClip();
     else resumeOnReturn = true;
     render();
@@ -979,12 +1024,18 @@ export function initShortVideos({
     const url = objectUrl;
     try {
       await player.play();
+      if (active && objectUrl === url) noteClipReady();
     } catch (error) {
       // Browsers may block sound on the next clip after an asynchronous fetch.
       if (active && objectUrl === url && !document.hidden && !player.muted && error?.name === 'NotAllowedError') {
         userMuted = player.muted = true;
         render();
-        await player.play().catch(() => syncPlaybackUi());
+        try {
+          await player.play();
+          if (active && objectUrl === url) noteClipReady();
+        } catch {
+          syncPlaybackUi();
+        }
       } else {
         syncPlaybackUi();
       }
@@ -994,6 +1045,7 @@ export function initShortVideos({
   document.addEventListener?.('visibilitychange', () => {
     if (!active || !objectUrl) return;
     if (document.hidden) {
+      cancelPrefetchTimer();
       resumeOnReturn = !player.paused;
       player.pause();
     } else {
@@ -1345,8 +1397,10 @@ export function initShortVideos({
     }
   });
   player.addEventListener('play', syncPlaybackUi);
-  player.addEventListener('playing', syncPlaybackUi);
+  player.addEventListener('playing', () => { syncPlaybackUi(); noteClipReady(); });
   player.addEventListener('pause', syncPlaybackUi);
+  player.addEventListener('loadeddata', () => { syncPlaybackUi(); noteClipReady(); });
+  player.addEventListener('canplay', () => { syncPlaybackUi(); noteClipReady(); });
   player.addEventListener('loadedmetadata', syncPlaybackUi);
   player.addEventListener('timeupdate', syncPlaybackUi);
   player.addEventListener('error', () => {
