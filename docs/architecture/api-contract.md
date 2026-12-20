@@ -2450,12 +2450,26 @@ Both authenticated aliases use the same [Notes policy and payloads](notes.md).
 | `PUT /api/v1/notes/me` | `PUT /api/social/v1/notes/me` | Publish or update the caller's note |
 | `POST /api/v1/notes/me/image` | `POST /api/social/v1/notes/me/image` | Attach or replace photo background on active note |
 | `DELETE /api/v1/notes/me/image` | `DELETE /api/social/v1/notes/me/image` | Remove photo background from active note |
-| `GET /api/v1/notes/{noteId}/image` | `GET /api/social/v1/notes/{noteId}/image` | Stream note background image for authorized viewers |
+| `GET /api/v1/notes/{noteId}/image` | `GET /api/social/v1/notes/{noteId}/image` | Stream note background image for authorized viewers (optional allowlisted `w` variant) |
 | `DELETE /api/v1/notes/{noteId}` | `DELETE /api/social/v1/notes/{noteId}` | Remove the caller's note |
 | `GET /api/v1/notes/close-friends` | `GET /api/social/v1/notes/close-friends` | Reciprocal contacts and the caller's selections |
 | `PUT /api/v1/notes/close-friends/{userId}` | `PUT /api/social/v1/notes/close-friends/{userId}` | Select a close friend |
 | `DELETE /api/v1/notes/close-friends/{userId}` | `DELETE /api/social/v1/notes/close-friends/{userId}` | Remove a close friend selection |
 | `POST /api/v1/notes/{noteId}/reply` | `POST /api/social/v1/notes/{noteId}/reply` | Send a private text reply |
+
+`GET /api/v1/notes/{noteId}/image` (and the `/api/social/v1/...` alias) accepts an
+optional allowlisted `w` query parameter (`320`, `640`, or `960`) alongside the
+cache-busting `v=<revision>` value. Absent or blank `w` streams the stored image
+unchanged. A supported JPEG/PNG source wider than `w` returns a resized RGB JPEG
+(aspect ratio preserved, never upscaled, metadata stripped) with a strong variant
+`ETag` (`"<storageKey>-w<width>-v<encoderVersion>"`); a matching `If-None-Match`
+returns `304` with the same validator and headers and no body. Variant responses
+keep `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and
+`Content-Disposition: inline`. Any other `w` value returns `400 VALIDATION_FAILED`
+listing the allowed widths. Authentication and note visibility are resolved on
+every request before validator, cache, or render work; WebP, corrupt, unsupported,
+narrow, or unencodable sources transparently fall back to the existing full-size
+stream.
 
 ## Activity Center & Link Previews
 

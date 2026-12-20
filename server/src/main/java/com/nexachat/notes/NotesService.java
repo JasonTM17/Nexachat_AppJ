@@ -38,6 +38,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -46,7 +47,7 @@ public class NotesService {
     private static final Logger log = LoggerFactory.getLogger(NotesService.class);
     private static final Duration LIFETIME = Duration.ofHours(24);
     private static final int MAX_GRAPHEMES = 80;
-    private static final int MAX_NOTE_IMAGE_BYTES = 5 * 1024 * 1024;
+    static final int MAX_NOTE_IMAGE_BYTES = 5 * 1024 * 1024;
     private static final Pattern GRAPHEME = Pattern.compile("\\X");
 
     private final NotesRepository repository;
@@ -218,6 +219,10 @@ public class NotesService {
         }
     }
 
+    /** Visibility-checked reference to the stored note image, resolved before any variant work. */
+    public record NoteImageReference(String storageKey, String mimeType) {
+    }
+
     public Note attachImage(UUID viewer, MultipartFile file) {
         requireEnabled();
         StorageService storage = requireStorage();
@@ -316,8 +321,17 @@ public class NotesService {
     }
 
     public NoteImageContent openImage(UUID viewer, UUID noteId) {
+        return openImage(resolveImage(viewer, noteId));
+    }
+
+    /**
+     * Resolves the caller's visible note image without opening storage, so
+     * variant responses can check their validator and cache only after the
+     * exact same authentication and visibility rules as the full-size stream.
+     */
+    public NoteImageReference resolveImage(UUID viewer, UUID noteId) {
         requireEnabled();
-        StorageService storage = requireStorage();
+        requireStorage();
         PlatformTransactionManager txManager = transactionManagerProvider == null
                 ? null : transactionManagerProvider.getIfAvailable();
         final String key;
@@ -330,7 +344,47 @@ public class NotesService {
             key = repository.visibleImageKey(viewer, noteId, Instant.now())
                     .orElseThrow(NotesService::unavailable);
         }
-        return new NoteImageContent(mimeFromKey(key), storage.open(key));
+        return new NoteImageReference(key, mimeFromKey(key));
+    }
+
+    public NoteImageContent openImage(NoteImageReference reference) {
+        StorageService storage = requireStorage();
+        return new NoteImageContent(reference.mimeType(), storage.open(reference.storageKey()));
+    }
+
+    /**
+     * Reads one bounded copy of a note image for variant rendering. The known
+     * stored size is checked before reading, and the stream is capped so an
+     * oversized or non-image source never buffers more than {@code maxBytes}.
+     */
+    Optional<byte[]> readImageBytes(NoteImageReference reference, long maxBytes) {
+        StorageService storage = requireStorage();
+        try (StorageService.StreamHandle handle = storage.open(reference.storageKey())) {
+            if (handle == null || handle.sizeBytes() < 0 || handle.sizeBytes() > maxBytes) {
+                return Optional.empty();
+            }
+            return readBoundedBytes(handle.content(), maxBytes);
+        } catch (IOException failure) {
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<byte[]> readBoundedBytes(InputStream input, long maxBytes) throws IOException {
+        if (input == null) {
+            return Optional.empty();
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16 * 1024];
+        long total = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                return Optional.empty();
+            }
+            out.write(buffer, 0, read);
+        }
+        return Optional.of(out.toByteArray());
     }
 
     private StorageService requireStorage() {

@@ -130,6 +130,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.summary.SummaryScopeApiIT", "+84709"),
             Map.entry("com.nexachat.social.SocialSettingsFlowIT", "+84713"),
             Map.entry("com.nexachat.notes.NotesFlowIT", "+84714"),
+            Map.entry("com.nexachat.notes.NotesImageVariantIT", "+84779"),
             Map.entry("com.nexachat.migration.NotesMigrationIT", "+84715"),
             Map.entry("com.nexachat.migration.ActivityHistoryMigrationIT", "+84730"),
             Map.entry("com.nexachat.migration.RagMediaContextMigrationIT", "+84732"),

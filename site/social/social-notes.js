@@ -8,7 +8,11 @@ const refreshInterval = 30_000;
 const requestTimeout = 15_000;
 const oneHour = 3_600_000;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const noteImageUrlPattern = /^\/api\/(?:v1|social\/v1)\/notes\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/image(?:\?v=(\d+))?$/i;
+const noteImageWidths = new Set([320, 640, 960]);
+const noteCardImageWidth = 320;
+const noteDialogImageWidth = 640;
+const noteImageUrlPattern = /^\/api\/(?:v1|social\/v1)\/notes\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/image$/i;
+const noteImageBasePattern = /^\/notes\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/image(?:\?v=(\d+))?$/;
 const segmenter = typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
   : null;
@@ -80,17 +84,56 @@ export function countNoteCharacters(text) {
 
 // Note photos are served by an authenticated endpoint. Only the canonical
 // same-origin path for this note is accepted; callers fetch it as a blob and
-// render an object URL instead of putting the URL in an <img src>.
-export function noteImageRequestPath(imageUrl, noteId) {
+// render an object URL instead of putting the URL in an <img src>. The
+// optional `?w=` width is stripped from the stable base path and re-applied
+// per display slot (card vs dialog) by noteImageVariantPath; `?v=` is kept.
+function readNoteImageQuery(query) {
+  const params = new Map();
+  if (!query) return params;
+  for (const part of query.split('&')) {
+    const pair = part.split('=');
+    if (pair.length !== 2) return null;
+    const [key, value] = pair;
+    if ((key !== 'v' && key !== 'w') || !/^\d+$/.test(value) || params.has(key)) return null;
+    params.set(key, value);
+  }
+  return params;
+}
+
+function parseNoteImageUrl(imageUrl, noteId) {
   if (typeof imageUrl !== 'string' || typeof noteId !== 'string' || !uuid.test(noteId)) {
     return null;
   }
-  const match = noteImageUrlPattern.exec(imageUrl);
+  const queryIndex = imageUrl.indexOf('?');
+  const path = queryIndex < 0 ? imageUrl : imageUrl.slice(0, queryIndex);
+  const query = queryIndex < 0 ? '' : imageUrl.slice(queryIndex + 1);
+  const match = noteImageUrlPattern.exec(path);
   if (!match || match[1].toLowerCase() !== noteId.toLowerCase()) {
     return null;
   }
-  return '/notes/' + encodeURIComponent(noteId.toLowerCase()) + '/image'
-    + (match[2] ? '?v=' + match[2] : '');
+  const params = readNoteImageQuery(query);
+  if (!params) return null;
+  return {
+    noteId: noteId.toLowerCase(),
+    version: params.get('v') ?? null,
+    width: params.get('w') ?? null,
+  };
+}
+
+export function noteImageRequestPath(imageUrl, noteId) {
+  const parsed = parseNoteImageUrl(imageUrl, noteId);
+  if (!parsed) return null;
+  return '/notes/' + encodeURIComponent(parsed.noteId) + '/image'
+    + (parsed.version ? '?v=' + parsed.version : '');
+}
+
+export function noteImageVariantPath(imagePath, width) {
+  if (typeof imagePath !== 'string' || !noteImageWidths.has(width)) {
+    return null;
+  }
+  const match = noteImageBasePattern.exec(imagePath);
+  if (!match) return null;
+  return imagePath + (match[2] ? '&' : '?') + 'w=' + width;
 }
 
 export function readNotesSnapshot(payload, requestStartedAt, now) {
@@ -166,6 +209,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   let photoEpoch = 0;
   let photoObserver = null;
   let quotePhotoPath = '';
+  let quotePhotoUpgradeFailed = '';
   const photoCache = new Map();
   const pendingPhotos = new Map();
 
@@ -212,6 +256,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
 
   function clearQuotePhoto() {
     quotePhotoPath = '';
+    quotePhotoUpgradeFailed = '';
     quote.classList.remove('has-photo');
     quote.removeAttribute('data-image-path');
     quote.removeAttribute('data-image-error');
@@ -234,63 +279,67 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       if (live(note) && note.imagePath) wanted.add(note.imagePath);
     }
     if (quotePhotoPath) wanted.add(quotePhotoPath);
-    for (const [path, entry] of photoCache) {
-      if (wanted.has(path)) continue;
+    for (const [requestPath, entry] of photoCache) {
+      // Keep every cached width for a still-wanted note image (card 320 and
+      // dialog 640) and revoke entries for replaced or expired images.
+      if (wanted.has(entry.basePath)) continue;
       if (entry.objectUrl) URLImpl?.revokeObjectURL?.(entry.objectUrl);
-      photoCache.delete(path);
+      photoCache.delete(requestPath);
     }
   }
 
-  function acquireNotePhoto(note) {
-    const path = note?.imagePath;
-    if (!path || !canRenderPhotos) return null;
-    const existing = photoCache.get(path);
+  function acquireNotePhoto(basePath, width) {
+    const requestPath = noteImageVariantPath(basePath, width);
+    if (!requestPath || !canRenderPhotos) return null;
+    const existing = photoCache.get(requestPath);
     if (existing) return existing;
     const epoch = photoEpoch;
-    const entry = { promise: null, objectUrl: null };
-    entry.promise = client.request(path, { asBlob: true })
+    const entry = { basePath, requestPath, promise: null, objectUrl: null };
+    entry.promise = client.request(requestPath, { asBlob: true })
       .then((blob) => {
         if (epoch !== photoEpoch) throw new Error('stale note photo');
         if (!ALLOWED_IMAGE_MIME_TYPES.has(blob.type)) throw new Error('unsupported note image type');
-        if (photoCache.get(path) !== entry) throw new Error('stale note photo request');
+        if (photoCache.get(requestPath) !== entry) throw new Error('stale note photo request');
         entry.objectUrl = URLImpl.createObjectURL(blob);
         return entry.objectUrl;
       })
       .catch((error) => {
-        if (photoCache.get(path) === entry) photoCache.delete(path);
+        if (photoCache.get(requestPath) === entry) photoCache.delete(requestPath);
         throw error;
       });
-    photoCache.set(path, entry);
+    photoCache.set(requestPath, entry);
     return entry;
   }
 
-  async function runNotePhotoLoad(slot, note, path, onLoad, onFail) {
+  async function runNotePhotoLoad(slot, basePath, width, onLoad, onFail) {
     const epoch = photoEpoch;
-    const entry = acquireNotePhoto(note);
+    const entry = acquireNotePhoto(basePath, width);
     if (!entry) return;
     try {
       const objectUrl = entry.objectUrl || (entry.promise ? await entry.promise : null);
-      if (!objectUrl || epoch !== photoEpoch || !slot.isConnected || slot.dataset.imagePath !== path) {
+      if (!objectUrl || epoch !== photoEpoch || !slot.isConnected || slot.dataset.imagePath !== basePath) {
         return;
       }
       onLoad(objectUrl);
     } catch (error) {
-      if (epoch !== photoEpoch || !slot.isConnected || slot.dataset.imagePath !== path) return;
+      if (epoch !== photoEpoch || !slot.isConnected || slot.dataset.imagePath !== basePath) return;
       if (handleAuthError(error)) return;
       onFail(error);
     }
   }
 
-  function queueNotePhoto(slot, note, onLoad, onFail) {
+  function queueNotePhoto(slot, note, width, onLoad, onFail) {
     const path = note?.imagePath;
     if (!path || !canRenderPhotos || !live(note)) return;
+    const requestPath = noteImageVariantPath(path, width);
+    if (!requestPath) return;
     slot.dataset.imagePath = path;
-    const cached = photoCache.get(path);
+    const cached = photoCache.get(requestPath);
     if (cached && cached.objectUrl) {
       onLoad(cached.objectUrl);
       return;
     }
-    const start = () => void runNotePhotoLoad(slot, note, path, onLoad, onFail);
+    const start = () => void runNotePhotoLoad(slot, path, width, onLoad, onFail);
     const Observer = window?.IntersectionObserver;
     if (typeof Observer !== 'function') {
       start();
@@ -324,6 +373,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       quote.textContent = viewed.text;
       return;
     }
+    if (quotePhotoPath !== path) quotePhotoUpgradeFailed = '';
     quotePhotoPath = path;
     if (quote.dataset.imageError === path) {
       quote.classList.remove('has-photo');
@@ -345,12 +395,30 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     quote.classList.add('has-photo');
     quote.dataset.imagePath = path;
     quote.replaceChildren(layer, text);
-    const cached = photoCache.get(path);
-    if (cached && cached.objectUrl) {
-      img.src = cached.objectUrl;
+    const smallRequest = noteImageVariantPath(path, noteCardImageWidth);
+    const cachedSmall = smallRequest ? photoCache.get(smallRequest) : null;
+    if (cachedSmall && cachedSmall.objectUrl) {
+      // The quote reuses the card's cached small variant immediately, then
+      // the dialog preview upgrades to the larger variant in the background.
+      img.src = cachedSmall.objectUrl;
+      if (!quotePhotoUpgradeFailed) {
+        void runNotePhotoLoad(quote, path, noteDialogImageWidth, (objectUrl) => {
+          if (quote.dataset.imagePath !== path || !layer.isConnected) return;
+          img.src = objectUrl;
+        }, () => {
+          if (quote.dataset.imagePath !== path) return;
+          quotePhotoUpgradeFailed = path;
+        });
+      }
       return;
     }
-    void runNotePhotoLoad(quote, { imagePath: path }, path, (objectUrl) => {
+    const largeRequest = noteImageVariantPath(path, noteDialogImageWidth);
+    const cachedLarge = largeRequest ? photoCache.get(largeRequest) : null;
+    if (cachedLarge && cachedLarge.objectUrl) {
+      img.src = cachedLarge.objectUrl;
+      return;
+    }
+    void runNotePhotoLoad(quote, path, noteDialogImageWidth, (objectUrl) => {
       if (quote.dataset.imagePath !== path) return;
       img.src = objectUrl;
     }, () => {
@@ -437,7 +505,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     }
     list.replaceChildren(...cards);
     for (const task of photoTasks) {
-      queueNotePhoto(task.slot, task.note, task.activate, task.fail);
+      queueNotePhoto(task.slot, task.note, noteCardImageWidth, task.activate, task.fail);
     }
     byId('notes-heading').textContent = t('heading');
     compose.textContent = t(live(own) ? 'edit' : 'write');

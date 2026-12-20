@@ -15,9 +15,11 @@ import com.nexachat.notes.NotesModels.ReplyRequest;
 import com.nexachat.notes.NotesModels.SaveRequest;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -27,12 +29,15 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @RestController
@@ -40,10 +45,18 @@ import java.util.UUID;
 public class NotesController {
     private final NotesService service;
     private final ObjectProvider<UploadAdmission> uploadAdmission;
+    private final NotesImageVariantService variantService;
 
     public NotesController(NotesService service, ObjectProvider<UploadAdmission> uploadAdmission) {
+        this(service, uploadAdmission, new NotesImageVariantService());
+    }
+
+    @Autowired
+    public NotesController(NotesService service, ObjectProvider<UploadAdmission> uploadAdmission,
+                           NotesImageVariantService variantService) {
         this.service = service;
         this.uploadAdmission = uploadAdmission;
+        this.variantService = variantService == null ? new NotesImageVariantService() : variantService;
     }
 
     @GetMapping
@@ -102,8 +115,58 @@ public class NotesController {
 
     @GetMapping("/{noteId}/image")
     public ResponseEntity<Resource> image(@AuthenticationPrincipal JwtPrincipal principal,
-                                          @PathVariable UUID noteId) {
-        NotesService.NoteImageContent content = service.openImage(user(principal), noteId);
+                                          @PathVariable UUID noteId,
+                                          @RequestParam(name = "w", required = false) String widthParam,
+                                          @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        UUID viewer = user(principal);
+        Integer width = NotesImageVariantService.parseWidth(widthParam);
+        if (width == null) {
+            return fullSizeResponse(service.openImage(viewer, noteId));
+        }
+        // Visibility is resolved on every request, before any validator check,
+        // cache lookup, storage read or render.
+        NotesService.NoteImageReference reference = service.resolveImage(viewer, noteId);
+        ResponseEntity<Resource> variant = variantResponse(reference, width, ifNoneMatch);
+        if (variant != null) {
+            return variant;
+        }
+        return fullSizeResponse(service.openImage(reference));
+    }
+
+    /**
+     * Resized JPEG response for a visible note image. A matching variant
+     * validator is answered 304 before storage is opened; WebP, corrupt,
+     * unsupported, narrow or failed renders return {@code null} so the caller
+     * falls through to the existing full-size stream.
+     */
+    private ResponseEntity<Resource> variantResponse(NotesService.NoteImageReference reference, int width,
+                                                     String ifNoneMatch) {
+        if (!NotesImageVariantService.supportsVariantKey(reference.storageKey())) {
+            return null;
+        }
+        String etag = NotesImageVariantService.variantEtag(reference.storageKey(), width);
+        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return notModified(etag);
+        }
+        Optional<byte[]> variant = variantService.getOrRender(reference.storageKey(), width,
+                () -> service.readImageBytes(reference, NotesService.MAX_NOTE_IMAGE_BYTES)
+                        .flatMap(original -> variantService.encodeVariant(
+                                original, reference.mimeType(), width)));
+        if (variant.isEmpty()) {
+            return null;
+        }
+        byte[] bytes = variant.get();
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_JPEG)
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .eTag(etag)
+                .cacheControl(CacheControl.noStore())
+                .contentLength(bytes.length)
+                .body(new SizedInputStreamResource(new ByteArrayInputStream(bytes), bytes.length));
+    }
+
+    private static ResponseEntity<Resource> fullSizeResponse(NotesService.NoteImageContent content) {
         return MediaResponseHelper.respondSafely(content, c -> ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(c.mimeType()))
                 .header("X-Content-Type-Options", "nosniff")
@@ -111,6 +174,19 @@ public class NotesController {
                 .cacheControl(CacheControl.noStore())
                 .contentLength(c.stream().sizeBytes())
                 .body(new SizedInputStreamResource(c.stream().content(), c.stream().sizeBytes())));
+    }
+
+    /**
+     * {@code 304 Not Modified} for a matching variant validator: the ETag and
+     * the unchanged no-store privacy policy are repeated and no body is sent.
+     */
+    private static ResponseEntity<Resource> notModified(String etag) {
+        return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                .eTag(etag)
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .build();
     }
 
     private static <T> ResponseEntity<T> privateResponse(T value) {

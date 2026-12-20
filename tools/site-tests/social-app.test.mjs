@@ -3780,9 +3780,13 @@ test('photo Notes render authenticated backgrounds on rail and detail cards, and
         ownRevision += 1;
         return jsonRes(200, snapshot().own);
       }
-      const imageMatch = /^\/api\/social\/v1\/notes\/([0-9a-f-]+)\/image\?v=(\d+)$/.exec(url);
+      const imageMatch = /^\/api\/social\/v1\/notes\/([0-9a-f-]+)\/image\?v=(\d+)(?:&w=(\d+))?$/.exec(url);
       if (imageMatch) {
-        photoRequests.push({ id: imageMatch[1] });
+        photoRequests.push({
+          id: imageMatch[1],
+          version: Number(imageMatch[2]),
+          width: imageMatch[3] ? Number(imageMatch[3]) : null,
+        });
         if (imageMatch[1] === ids.peerBroken) {
           return jsonRes(500, { error: { code: 'NOTE_IMAGE_FAIL' } });
         }
@@ -3832,9 +3836,19 @@ test('photo Notes render authenticated backgrounds on rail and detail cards, and
   assert.equal(brokenCard.classList.contains('has-photo'), false);
   assert.equal(brokenCard.querySelector('.note-photo-layer'), null);
   assert.equal(brokenCard.querySelector('.note-body').textContent, 'Broken photo from Dung');
-  assert.deepEqual(photoRequests.map((request) => request.id).sort(), [ids.own, ids.peerPhoto, ids.peerBroken].sort());
+  // Every card requests the small 320 variant, never the full-size image, and each is fetched once.
+  assert.deepEqual(
+    photoRequests.map(({ id, version, width }) => ({ id, version, width }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+    [
+      { id: ids.own, version: 7, width: 320 },
+      { id: ids.peerBroken, version: 2, width: 320 },
+      { id: ids.peerPhoto, version: 3, width: 320 },
+    ].sort((a, b) => a.id.localeCompare(b.id)),
+  );
 
   // Detail/reply card shows the same photo background and the note text.
+  const peerCardPhotoUrl = peerCard.querySelector('.note-photo-layer img.note-photo').src;
   peerCard.click();
   assert.equal(h.doc.getElementById('note-dialog').open, true);
   const quote = h.doc.getElementById('note-quote');
@@ -3842,7 +3856,21 @@ test('photo Notes render authenticated backgrounds on rail and detail cards, and
   assert.equal(quote.classList.contains('has-photo'), true);
   assert.equal(quote.textContent, 'Photo from Lan');
   assert.ok(quote.querySelector('.note-quote-text'));
-  assert.ok(quote.querySelector('.note-photo-layer img.note-photo').src.startsWith('blob:test-'));
+  // The quote reuses the card's cached 320 variant immediately without another 320 request.
+  assert.equal(quote.querySelector('.note-photo-layer img.note-photo').src, peerCardPhotoUrl);
+  await flush();
+  // The dialog preview then requests and switches to the larger 640 variant separately.
+  const quotePhotoUrl = quote.querySelector('.note-photo-layer img.note-photo').src;
+  assert.ok(quotePhotoUrl.startsWith('blob:test-'));
+  assert.notEqual(quotePhotoUrl, peerCardPhotoUrl);
+  assert.equal(peerCard.querySelector('.note-photo-layer img.note-photo').src, peerCardPhotoUrl);
+  assert.deepEqual(
+    photoRequests.filter((request) => request.id === ids.peerPhoto)
+      .map(({ version, width }) => ({ version, width })),
+    [{ version: 3, width: 320 }, { version: 3, width: 640 }],
+  );
+  assert.equal(photoRequests.filter((request) => request.id === ids.own).length, 1);
+  assert.equal(photoRequests.filter((request) => request.id === ids.peerBroken).length, 1);
   assert.equal(h.doc.activeElement, h.doc.getElementById('note-input'));
   h.doc.getElementById('note-cancel').click();
   assert.equal(h.doc.getElementById('note-dialog').open, false);
@@ -3879,13 +3907,26 @@ test('photo Notes render authenticated backgrounds on rail and detail cards, and
   });
   assert.equal(h.doc.getElementById('notes-status').textContent, 'Note saved.');
   assert.equal(cardFor(ids.own).querySelector('.note-body').textContent, 'Updated photo note');
+  // The edited note's revision bump fetches its new 320 variant; the untouched peer photo stays cached.
+  assert.deepEqual(
+    photoRequests.filter((request) => request.id === ids.own)
+      .map(({ version, width }) => ({ version, width })),
+    [{ version: 7, width: 320 }, { version: 8, width: 320 }],
+  );
+  assert.deepEqual(
+    photoRequests.filter((request) => request.id === ids.peerPhoto)
+      .map(({ version, width }) => ({ version, width })),
+    [{ version: 3, width: 320 }, { version: 3, width: 640 }],
+  );
 
-  // Signing out revokes every cached note photo object URL.
+  // Signing out revokes every cached note photo object URL, including the dialog variant.
   const noteBlobUrls = Array.from(list.querySelectorAll('img.note-photo')).map((img) => img.src);
   assert.ok(noteBlobUrls.length >= 2);
+  assert.ok(!noteBlobUrls.includes(quotePhotoUrl));
   await confirmSignOut(h);
   assert.equal(h.doc.getElementById('notes-list').children.length, 0);
   assert.equal(noteBlobUrls.every((url) => h.revokedUrls.includes(url)), true);
+  assert.equal(h.revokedUrls.includes(quotePhotoUrl), true);
 });
 
 test('tab visibilitychange does not re-apply language/surface DOM when config is unchanged', async () => {
