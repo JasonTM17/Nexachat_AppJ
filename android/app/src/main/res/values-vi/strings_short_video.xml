@@ -23,4 +23,8 @@
     <string name="short_video_open_from_chat">Mở video ngắn trong NexaChat</string>
     <string name="short_video_show_more">Xem thêm</string>
     <string name="short_video_show_less">Thu gọn</string>
+    <string name="short_video_share_label">Chia sẻ</string>
+    <string name="short_video_original_label">Bài gốc</string>
+    <string name="short_video_like_cd">Thích video</string>
+    <string name="short_video_unlike_cd">Bỏ thích video</string>
 </resources>

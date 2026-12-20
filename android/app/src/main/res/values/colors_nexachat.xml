@@ -95,6 +95,11 @@
     <color name="nexa_short_video_share">#B84D3249</color>
     <color name="nexa_short_video_action_stroke">#8AF9EEF9</color>
     <color name="nexa_short_video_action_ripple">#33FFFCFF</color>
+    <color name="nexa_short_video_like">#FFFF2C55</color>
+    <color name="nexa_short_video_glass">#66000000</color>
+    <color name="nexa_short_video_glass_stroke">#40FFFFFF</color>
+    <color name="nexa_short_video_progress_track">#59FFFFFF</color>
+    <color name="nexa_short_video_caption_text">#FFF2ECF2</color>
     <color name="nexa_call_surface">#FF1D1920</color>
     <color name="nexa_call_surface_end">#FF302333</color>
     <!-- Preserve the launcher artwork independently of the interface accent. -->

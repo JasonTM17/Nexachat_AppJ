@@ -16,8 +16,12 @@ import java.util.List;
 public final class ShortsPlayerPoolPolicy {
     /** Active clip plus at most one clip on each side. */
     public static final int MAX_PLAYERS = 3;
+    /** Idle ExoPlayer instances kept for reuse when a clip leaves the retention window. */
+    public static final int MAX_SPARE_PLAYERS = 1;
     /** Quiet period after a page settles before creating/preparing adjacent players. */
-    public static final long PRELOAD_SETTLE_DELAY_MS = 120L;
+    public static final long PRELOAD_SETTLE_DELAY_MS = 80L;
+    /** Detached pager pages kept in the RecyclerView view cache beyond the offscreen pages. */
+    public static final int PAGE_VIEW_CACHE_SIZE = 2;
     /** Prefetch bytes for the clip two pages ahead so longer swipe runs stay warm. */
     public static final int PREFETCH_LOOKAHEAD_PAGES = 2;
     /** Quiet period before warming the next author's avatar bitmap. */

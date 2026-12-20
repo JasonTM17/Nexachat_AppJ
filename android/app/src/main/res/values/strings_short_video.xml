@@ -24,4 +24,8 @@
     <string name="short_video_open_from_chat">Open short video in NexaChat</string>
     <string name="short_video_show_more">Show more</string>
     <string name="short_video_show_less">Show less</string>
+    <string name="short_video_share_label">Share</string>
+    <string name="short_video_original_label">Original</string>
+    <string name="short_video_like_cd">Like video</string>
+    <string name="short_video_unlike_cd">Remove your like</string>
 </resources>

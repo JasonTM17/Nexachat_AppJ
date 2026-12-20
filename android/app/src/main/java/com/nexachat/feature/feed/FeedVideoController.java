@@ -353,6 +353,35 @@ public final class FeedVideoController {
     }
 
     /**
+     * Stops playback, clears the media item and detaches every bound view while keeping the
+     * underlying player instance alive so the Shorts pool can reuse it for the next clip without
+     * rebuilding an ExoPlayer on the main thread. Returns false when no player was ever created.
+     */
+    boolean recycleForReuse() {
+        if (activeSlot != null) {
+            activeSlot.playerView.setPlayer(null);
+            activeSlot = null;
+        }
+        if (previewView != null) {
+            previewView.setPlayer(null);
+            previewView = null;
+        }
+        if (player != null) {
+            player.setPlayWhenReady(false);
+            player.stop();
+            player.clearMediaItems();
+        }
+        activePostId = null;
+        activeUrl = null;
+        activeMediaId = null;
+        hasError = false;
+        lastErrorAccessDenied = false;
+        restartOnActivate = false;
+        renderedFirstFrame = false;
+        return player != null;
+    }
+
+    /**
      * Makes this controller the active pooled Shorts player. When the clip was primed or played
      * earlier, playback resumes in place without calling {@code setMediaUrl}/{@code prepare}.
      */
@@ -385,7 +414,9 @@ public final class FeedVideoController {
             PlayerGateway exo = player;
             activeSlot = new ActiveSlot(holderKey, playerView, playPause, mute, buffering, errorOverlay);
             container.setClipToOutline(true);
-            playerView.setPlayer(exo.asMedia3Player());
+            if (playerView.getPlayer() != exo.asMedia3Player()) {
+                playerView.setPlayer(exo.asMedia3Player());
+            }
             exo.setLooping(looping);
             exo.setMuted(muted);
             if (restartOnActivate && !hasError
@@ -616,7 +647,9 @@ public final class FeedVideoController {
         lastErrorAccessDenied = false;
         restartOnActivate = false;
         activeSlot = new ActiveSlot(holderKey, playerView, playPause, mute, buffering, errorOverlay);
-        playerView.setPlayer(exo.asMedia3Player());
+        if (playerView.getPlayer() != exo.asMedia3Player()) {
+            playerView.setPlayer(exo.asMedia3Player());
+        }
         exo.setLooping(looping);
         exo.setMuted(muted);
         exo.setMediaUrl(absoluteUrl, mediaId);
@@ -684,14 +717,16 @@ public final class FeedVideoController {
                 mediaAccessListener.onMediaError(activePostId, lastErrorAccessDenied);
             }
         });
-        if (mediaAccessListener != null) {
-            created.setFirstFrameListener(mediaId -> {
-                if (activePostId == null || !mediaId.equals(activeMediaId) || renderedFirstFrame || hasError) return;
-                renderedFirstFrame = true;
-                syncActiveUi();
+        // Registered once per player and resolved against the current clip, so recycled players
+        // reused by the Shorts pool keep reporting first frames for their next clip.
+        created.setFirstFrameListener(mediaId -> {
+            if (activePostId == null || !mediaId.equals(activeMediaId) || renderedFirstFrame || hasError) return;
+            renderedFirstFrame = true;
+            syncActiveUi();
+            if (mediaAccessListener != null) {
                 mediaAccessListener.onMediaReady(activePostId);
-            });
-        }
+            }
+        });
         player = created;
         return created;
     }

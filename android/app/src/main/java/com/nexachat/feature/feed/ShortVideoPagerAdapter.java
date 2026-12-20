@@ -1,8 +1,10 @@
 package com.nexachat.feature.feed;
 
+import android.animation.ValueAnimator;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
@@ -59,6 +61,7 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
     @Nullable private String activePostId;
     private boolean immersiveMode;
     @Nullable private ReelPageHolder activeHolder;
+    @Nullable private Player listenedPlayer;
     /** Refits the active page whenever the bound player reports a new video size. */
     private final Player.Listener videoSizeListener = new Player.Listener() {
         @Override
@@ -97,12 +100,9 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
     }
 
     private void detachActiveHolder() {
-        if (activeHolder == null) {
-            return;
-        }
-        Player player = activeHolder.playerView.getPlayer();
-        if (player != null) {
-            player.removeListener(videoSizeListener);
+        if (listenedPlayer != null) {
+            removeVideoSizeListener(listenedPlayer);
+            listenedPlayer = null;
         }
         activeHolder = null;
     }
@@ -113,13 +113,37 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
         }
         activeHolder = holder;
         Player player = holder.playerView.getPlayer();
-        if (player != null) {
-            player.removeListener(videoSizeListener);
-            player.addListener(videoSizeListener);
+        if (listenedPlayer != player) {
+            if (listenedPlayer != null) {
+                removeVideoSizeListener(listenedPlayer);
+            }
+            listenedPlayer = player;
+            if (player != null) {
+                player.addListener(videoSizeListener);
+            }
         }
         fitActiveVideo();
         // First bind can run before the page has been measured; refit once layout has a size.
-        holder.playerView.post(this::fitActiveVideo);
+        if (holder.playerView.getWidth() == 0) {
+            holder.playerView.post(this::fitActiveVideo);
+        }
+    }
+
+    private void removeVideoSizeListener(@NonNull Player player) {
+        try {
+            player.removeListener(videoSizeListener);
+        } catch (RuntimeException ignored) {
+            // A pooled player may already have been released while its page was being recycled.
+        }
+    }
+
+    /** Opens the reaction picker anchored on the active clip page (long-press on the like rail). */
+    boolean openReactionPicker() {
+        ReelPageHolder holder = activeHolder;
+        if (holder == null || !holder.itemView.isAttachedToWindow()) {
+            return false;
+        }
+        return holder.itemView.performLongClick();
     }
 
     /**
@@ -140,9 +164,13 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
         boolean fill = ShortVideoStage.canFillPortrait(
                 holder.playerView.getWidth(), holder.playerView.getHeight(),
                 video.width, video.height, video.pixelWidthHeightRatio);
-        holder.playerView.setResizeMode(fill
+        int mode = fill
                 ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                : AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        if (holder.resizeMode != mode) {
+            holder.resizeMode = mode;
+            holder.playerView.setResizeMode(mode);
+        }
     }
 
     @NonNull
@@ -189,7 +217,9 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
         picker.bindLongPress(holder.playPause);
         picker.bindMedia(holder.itemView, () -> {
             showHeartBurst(holder.heartBurst);
-            pageCallback.onReaction(post, "❤️");
+            if (!FeedRules.hasReaction(post.reactions(), "❤️")) {
+                pageCallback.onReaction(post, "❤️");
+            }
         });
     }
 
@@ -218,9 +248,10 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
     }
 
     private void releaseHolderBinding(@NonNull ReelPageHolder holder) {
-        if (holder == activeHolder) {
+        if (activeHolder == holder) {
             detachActiveHolder();
         }
+        holder.resizeMode = -1;
         if (holder.boundPostId != null) {
             boundHolders.remove(holder.boundPostId, holder);
             playerPool.unregisterHolder(holder);
@@ -230,20 +261,32 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
 
     private static void showHeartBurst(@NonNull ImageView heart) {
         heart.animate().cancel();
-        heart.setScaleX(0.4f);
-        heart.setScaleY(0.4f);
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            heart.setAlpha(0f);
+            return;
+        }
+        heart.setScaleX(0.3f);
+        heart.setScaleY(0.3f);
+        heart.setRotation(-12f);
         heart.setAlpha(0f);
         heart.animate()
-                .alpha(0.95f)
-                .scaleX(1.15f)
-                .scaleY(1.15f)
-                .setDuration(180L)
+                .alpha(1f)
+                .scaleX(1.25f)
+                .scaleY(1.25f)
+                .rotation(0f)
+                .setDuration(140L)
+                .setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> heart.animate()
-                        .alpha(0f)
-                        .scaleX(1.35f)
-                        .scaleY(1.35f)
-                        .setStartDelay(220L)
-                        .setDuration(220L)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(90L)
+                        .withEndAction(() -> heart.animate()
+                                .alpha(0f)
+                                .scaleX(1.35f)
+                                .scaleY(1.35f)
+                                .setStartDelay(220L)
+                                .setDuration(240L)
+                                .start())
                         .start())
                 .start();
     }
@@ -256,6 +299,7 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
         final View errorOverlay;
         final MaterialButton retry;
         @Nullable String boundPostId;
+        int resizeMode = -1;
 
         ReelPageHolder(@NonNull View itemView) {
             super(itemView);
