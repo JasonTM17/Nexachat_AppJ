@@ -24,6 +24,10 @@ export { avatarPaletteIndex };
 const THEME_KEY = 'social.theme.v2';
 const LANGUAGE_KEY = 'social.language';
 const SITE_LANGUAGE_KEY = 'nexachat-lang';
+// Boolean-only display hint ("1"): never an account id, name, token, or other
+// personal data. It lets a returning member's reload paint the workspace
+// skeleton while /session/restore is in flight instead of the welcome shell.
+const SIGNED_IN_HINT_KEY = 'social.signedInHint';
 
 const TEXT = {
   vi: {
@@ -622,6 +626,9 @@ let updateNotice = null;
 let configRequest = 0;
 let pendingRestore = null;
 let lastBootstrapVisualSignature = null;
+// True only between startup and the first restore/config outcome when the
+// signed-in hint was present; drives the no-private-data workspace skeleton.
+let startupHintPending = false;
 
 let env = {};
 
@@ -890,13 +897,17 @@ function applySurfaceState() {
   const enabled = surfaceState === 'enabled';
   const member = enabled && Boolean(account);
   const loading = surfaceState === 'loading';
+  // Returning member with a startup hint: keep the welcome shell hidden and
+  // show only the static workspace skeleton until restore resolves.
+  const startupSkeleton = startupHintPending && !member;
   if (!member) activityBanner?.clear?.();
   notesPanel.setEnabled(member);
   shortVideos.setEnabled(member && featureConfig?.shortVideosVisible !== false);
   socialChat?.setEnabled(member);
-  els.welcome.hidden = member;
-  els.welcomeLoading.hidden = !loading;
-  els.workspace.hidden = !member;
+  els.welcome.hidden = member || startupSkeleton;
+  els.welcomeLoading.hidden = !loading || startupSkeleton;
+  els.workspace.hidden = !member && !startupSkeleton;
+  if (els.workspaceSkeleton) els.workspaceSkeleton.hidden = !startupSkeleton;
   els.unavailablePanel.hidden = enabled || loading;
   els.signedOut.hidden = !enabled || member;
   els.session.hidden = !member;
@@ -998,6 +1009,32 @@ function applyVideoGate() {
   }
 }
 
+function readSignedInHint() {
+  try {
+    return env.localStorage?.getItem(SIGNED_IN_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberSignedInHint() {
+  try {
+    if (env.localStorage?.getItem(SIGNED_IN_HINT_KEY) !== '1') {
+      env.localStorage?.setItem(SIGNED_IN_HINT_KEY, '1');
+    }
+  } catch {
+    // Storage can be unavailable in privacy mode; the hint is optional.
+  }
+}
+
+function forgetSignedInHint() {
+  try {
+    env.localStorage?.removeItem?.(SIGNED_IN_HINT_KEY);
+  } catch {
+    // Ignore storage errors; the in-memory state still falls back to welcome.
+  }
+}
+
 function readStoredTheme() {
   try {
     const stored = env.localStorage && env.localStorage.getItem(THEME_KEY);
@@ -1015,11 +1052,21 @@ function updateWelcomePreviewImage() {
   if (!els.welcomeSocialPreview) {
     return;
   }
+  // A returning member's welcome shell stays hidden while restore is in
+  // flight, so the lazy preview is not given a source until it can show.
+  if (startupHintPending && !account) {
+    return;
+  }
   const localePart = lang === 'en' ? 'en' : 'vi';
   const themePart = isDarkActive() ? 'dark' : 'light';
-  const nextSrc = `/assets/social-preview-${localePart}-${themePart}.webp`;
+  const base = `/assets/social-preview-${localePart}-${themePart}`;
+  const nextSrc = `${base}.webp`;
+  const nextSrcset = `${base}-640.webp 640w, ${base}-960.webp 960w, ${nextSrc} 1600w`;
   if (els.welcomeSocialPreview.getAttribute('src') !== nextSrc) {
     els.welcomeSocialPreview.setAttribute('src', nextSrc);
+  }
+  if (els.welcomeSocialPreview.getAttribute('srcset') !== nextSrcset) {
+    els.welcomeSocialPreview.setAttribute('srcset', nextSrcset);
   }
   const nextAlt = localePart === 'en'
     ? 'NexaChat Social feed with the post composer, feed posts, 24-hour notes and Short videos'
@@ -1076,6 +1123,9 @@ async function restoreOnStartup() {
   const owner = client;
   const timer = setTimeout(() => {
     if (owner !== client || surfaceState !== 'loading' || !featureConfig?.webEnabled || account) return;
+    // A returning member keeps the workspace skeleton until restore settles so
+    // the welcome shell never paints and swaps out underneath the workspace.
+    if (startupHintPending) return;
     surfaceState = 'enabled';
     applySurfaceState();
     applyLanguage();
@@ -1096,8 +1146,11 @@ async function restoreOnStartup() {
 function discardStartupRestore() {
   if (!pendingRestore || account) return;
   pendingRestore = null;
+  const hadHint = startupHintPending;
+  startupHintPending = false;
   client.discardRestore();
   if (els.loginStatus.dataset.statusKey === 'restoringSession') setStatus(els.loginStatus, '');
+  if (hadHint && !account) applySurfaceState();
 }
 
 async function bootstrapConfig({ attemptRestore = false } = {}) {
@@ -1132,14 +1185,28 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
     const restored = await current;
     if (request !== configRequest || bootClient !== client || pendingRestore !== current) return;
     pendingRestore = null;
-    if (account) return;
+    if (account) {
+      startupHintPending = false;
+      return;
+    }
     if (restored?.user) {
+      startupHintPending = false;
       surfaceState = 'enabled';
       await completeSignIn(restored, { justRegistered: false });
       return;
     }
-    if (surfaceState === 'enabled') return;
+    // Restore failed, expired (204/401/404), or returned no account: drop the
+    // hint so the welcome/signed-out shell paints cleanly.
+    startupHintPending = false;
+    forgetSignedInHint();
+    if (surfaceState === 'enabled') {
+      applySurfaceState();
+      applyLanguage();
+      return;
+    }
   } else if (!config?.webEnabled) {
+    startupHintPending = false;
+    forgetSignedInHint();
     discardStartupRestore();
   }
   if (config) {
@@ -1357,6 +1424,9 @@ function setSignedIn(user, options = {}) {
   }
   uiEpoch += 1;
   account = user;
+  startupHintPending = false;
+  if (account) rememberSignedInHint();
+  else forgetSignedInHint();
   applySurfaceState();
   appearance?.setViewer(user?.id ?? user?.userId);
   preferences?.setSignedIn(true);
@@ -1385,6 +1455,8 @@ function clearSocialState() {
 
   uiEpoch += 1;
   account = null;
+  startupHintPending = false;
+  forgetSignedInHint();
   activeWorkspaceView = 'feed';
   pendingHashChat = null;
   preferences?.setSignedIn(false);
@@ -1396,6 +1468,7 @@ function clearSocialState() {
   nextCursor = null;
   feedLoading = false;
   feedRequestSeq += 1;
+  if (els.workspace) els.workspace.removeAttribute('data-feed-loading');
   searchQuery = '';
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
@@ -1488,6 +1561,8 @@ async function handleError(error, fallbackKey, statusElement, options = {}) {
     }
     featureConfig = null;
     surfaceState = 'disabled';
+    startupHintPending = false;
+    forgetSignedInHint();
     applySurfaceState();
     applyLanguage();
     // Re-read the current flags and supersede any config read started before
@@ -1590,6 +1665,10 @@ async function loadFeed(reset) {
     nextCursor = null;
     els.loadMoreButton.hidden = true;
   }
+  // Phones place notes/friends below the feed; keep that rail out of the
+  // viewport while the first page is still loading so it never jumps below
+  // the stream once posts render.
+  if (els.workspace && !posts.length) els.workspace.setAttribute('data-feed-loading', 'true');
   els.refreshButton.disabled = true;
   els.loadMoreButton.disabled = true;
   setStatus(els.feedStatus, 'loading', true);
@@ -1635,6 +1714,7 @@ async function loadFeed(reset) {
       els.refreshButton.disabled = false;
       els.loadMoreButton.disabled = false;
       els.loadMoreButton.hidden = !nextCursor;
+      if (els.workspace) els.workspace.removeAttribute('data-feed-loading');
     }
   }
 }
@@ -2613,6 +2693,7 @@ function getElements() {
     welcomeSocialPreview: $('welcome-social-preview'),
     welcome: $('welcome'),
     welcomeLoading: $('social-loading'),
+    workspaceSkeleton: $('workspace-skeleton'),
     workspace: $('workspace'),
     signedOut: $('signed-out-panel'),
     session: $('session-panel'),
@@ -2814,6 +2895,10 @@ export function initSocialApp(overrides = {}) {
   };
 
   client = createSocialClient(env.fetch);
+  startupHintPending = readSignedInHint();
+  // The pre-paint boot guard (social-boot.js) has handed over: JS state now
+  // owns the welcome/skeleton/workspace visibility for the rest of the session.
+  env.document.documentElement.removeAttribute?.('data-signed-in-hint');
   els = getElements();
   initFeedControllers(overrides);
   notesPanel = initSocialNotes({

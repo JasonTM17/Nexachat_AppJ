@@ -190,12 +190,12 @@ body {
   line-height: 1.55;
 }
 
-body:has(.welcome:not([hidden])) {
+html:not([data-signed-in-hint]) body:has(.welcome:not([hidden])) {
   background-image: none;
   font-family: var(--social-welcome-font);
 }
 
-body:has(.welcome:not([hidden])) :is(.brand, h1, h2, h3) { font-family: var(--social-welcome-font); }
+html:not([data-signed-in-hint]) body:has(.welcome:not([hidden])) :is(.brand, h1, h2, h3) { font-family: var(--social-welcome-font); }
 
 button, input, textarea, select { font: inherit; }
 button, a, input, textarea, select { min-height: 48px; }
@@ -695,7 +695,10 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   padding: clamp(16px, 4vw, 40px) var(--gutter) 48px;
 }
 
-.social-layout:has(.welcome:not([hidden])) {
+/* Pre-paint signed-in hint (set by social-boot.js): keep the welcome shell
+   hidden and the static workspace skeleton visible until social-app.js runs. */
+html[data-signed-in-hint] .welcome { display: none !important; }
+html:not([data-signed-in-hint]) .social-layout:has(.welcome:not([hidden])) {
   width: min(100%, 80rem);
 }
 
@@ -854,6 +857,12 @@ h3 { margin: 0; font-size: 1rem; }
     grid-template-columns: minmax(0, 1fr) minmax(20rem, 25rem);
     align-items: center;
     gap: clamp(24px, 2.5vw, 32px);
+  }
+
+  /* Reserve the auth column's settled height before the loading card swaps to
+     the sign-in form so the showcase and column never shift on first paint. */
+  .welcome-auth-column {
+    min-block-size: 34rem;
   }
 
   .workspace:not([data-active-view="chat"]):has(.notes-panel:not([hidden])) {

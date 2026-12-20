@@ -273,8 +273,12 @@ test('the social page keeps interactive panels behind the config arbiter and wir
 
   const surface = extractFunction('applySurfaceState');
   assert.match(surface, /const member = enabled && Boolean\(account\)/);
+  assert.match(surface, /const startupSkeleton = startupHintPending && !member/);
+  assert.match(surface, /els\.welcome\.hidden = member \|\| startupSkeleton/);
+  assert.match(surface, /els\.workspace\.hidden = !member && !startupSkeleton/);
+  assert.match(surface, /els\.workspaceSkeleton\.hidden = !startupSkeleton/);
   assert.match(surface, /els\.signedOut\.hidden = !enabled \|\| member/);
-  for (const panel of ['workspace', 'session', 'composer', 'feedPanel']) {
+  for (const panel of ['session', 'composer', 'feedPanel']) {
     assert.match(surface, new RegExp(`els\\.${panel}\\.hidden = !member`));
   }
   assert.match(surface, /surfaceState === 'disabled' \? 'socialDisabled'/);

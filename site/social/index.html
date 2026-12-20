@@ -32,6 +32,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
   <script src="/assets/app-color.js"></script>
+  <script src="/social/social-boot.js"></script>
   <link rel="stylesheet" href="/social/social.css">
   <link rel="stylesheet" href="/social/styles/shorts.css">
   <link rel="stylesheet" href="/social/styles/feed.css">
@@ -335,7 +336,7 @@
             <span class="welcome-preview-url">nexachat.io.vn/social</span>
             <span class="welcome-preview-spacer"></span>
           </div>
-          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-light.webp" width="1600" height="1080" decoding="async" alt="Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn">
+          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-light.webp" srcset="/assets/social-preview-vi-light-640.webp 640w, /assets/social-preview-vi-light-960.webp 960w, /assets/social-preview-vi-light.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px" width="1600" height="1080" loading="lazy" decoding="async" alt="Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn">
         </div>
       </section>
 
@@ -518,6 +519,28 @@
           </div>
         </section>
 
+      </div>
+    </div>
+
+    <div class="workspace-skeleton" id="workspace-skeleton" aria-hidden="true" hidden>
+      <div class="skeleton-card skeleton-controls">
+        <span class="skeleton-bar skeleton-title"></span>
+        <span class="skeleton-bar skeleton-toolbar"></span>
+        <div class="skeleton-pills"><span></span><span></span><span></span><span></span></div>
+      </div>
+      <div class="skeleton-card skeleton-composer">
+        <span class="skeleton-avatar"></span>
+        <span class="skeleton-bar skeleton-prompt"></span>
+        <span class="skeleton-circle"></span>
+      </div>
+      <div class="skeleton-card skeleton-post">
+        <div class="skeleton-post-head">
+          <span class="skeleton-avatar"></span>
+          <span class="skeleton-bar skeleton-author"></span>
+        </div>
+        <span class="skeleton-bar skeleton-line"></span>
+        <span class="skeleton-bar skeleton-line skeleton-line-short"></span>
+        <div class="skeleton-media"></div>
       </div>
     </div>
 

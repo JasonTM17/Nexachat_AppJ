@@ -169,16 +169,21 @@ test('UI-08: active zero-message thread renders a centered localized title/subti
   assert.match(subtitle, /color:\s*var\(--muted\);/);
   assert.match(subtitle, /overflow-wrap:\s*anywhere;/);
 
-  // Shared tonal icon badge, theme-aware, self-contained mask (no external resource).
+  // Shared tonal icon badge, theme-aware, same-origin SVG mask. The /social
+  // CSP img-src 'self' blob: blocks data: mask images, so the glyph lives in
+  // a static same-origin SVG asset instead of a data URI.
   const icon = ruleBody(NAV_CSS, '\\.chat-empty-icon');
   assert.match(icon, /background:\s*var\(--primary-tonal\);/);
   assert.match(icon, /color:\s*var\(--primary-tonal-text\);/);
   assert.match(THREAD_CSS, /\.chat-thread-empty \.chat-empty-icon,\s*\.chat-empty-state \.chat-empty-icon\s*\{[^}]*width:\s*64px;[^}]*height:\s*64px;/);
   const glyphStart = NAV_CSS.indexOf('.chat-empty-icon::before');
   const iconGlyph = NAV_CSS.slice(glyphStart, NAV_CSS.indexOf('}', glyphStart));
-  assert.match(iconGlyph, /mask:\s*url\("data:image\/svg\+xml,/);
-  assert.match(iconGlyph, /-webkit-mask:\s*url\("data:image\/svg\+xml,/);
-  assert.doesNotMatch(iconGlyph, /https?:\/\//, 'icon mask is inline, never an external fetch');
+  assert.match(iconGlyph, /mask:\s*url\("\/social\/assets\/chat-empty-icon\.svg"\)\s*center\s*\/\s*contain\s+no-repeat;/);
+  assert.match(iconGlyph, /-webkit-mask:\s*url\("\/social\/assets\/chat-empty-icon\.svg"\)\s*center\s*\/\s*contain\s+no-repeat;/);
+  assert.doesNotMatch(iconGlyph, /data:image|https?:\/\//, 'icon mask is a same-origin asset, never a data URI or external fetch');
+  const glyphSvg = readFileSync(new URL('../../site/social/assets/chat-empty-icon.svg', import.meta.url), 'utf8');
+  assert.match(glyphSvg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24"/);
+  assert.doesNotMatch(glyphSvg, /%3A|http%3A/i, 'SVG namespace must not be percent-encoded');
 
   // Mobile keeps the empty state compact and clear of the floating dock at 100% and 200% text.
   assert.match(COMPACT_CSS, /\.chat-inbox-empty\s*\{[^}]*min-height:\s*clamp\(240px, calc\(100dvh - 330px\), 480px\);/);
