@@ -113,6 +113,38 @@ class FileControllerRangeTest {
     }
 
     @Test
+    void serverGeneratedAvatarRangeKeepsExisting206NoStoreBehavior() {
+        UUID userId = UUID.randomUUID();
+        String key = "avatars/123e4567-e89b-12d3-a456-426614174000.png";
+        StorageService storage = mock(StorageService.class);
+        AttachmentService attachmentService = mock(AttachmentService.class);
+        FileController controller = new FileController(storage, attachmentService);
+        byte[] body = "0123456789".getBytes();
+
+        when(attachmentService.assertStorageKeyReadable(key, userId)).thenReturn(Optional.empty());
+        when(storage.readPrefix(key, 64 * 1024)).thenReturn(prefix(body));
+        when(storage.openRange(key, 0L, 4L))
+                .thenReturn(new StorageService.StreamHandle(new ByteArrayInputStream(body, 0, 4), 10L));
+
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, "/api/v1/files/" + key);
+        req.addHeader("Range", "bytes=0-3");
+        req.addHeader("If-None-Match", MediaResponseHelper.strongEtagForStorageKey(key));
+
+        ResponseEntity<?> response = controller.serve(req, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
+        assertThat(response.getHeaders().getETag()).isNull();
+        assertThat(response.getHeaders().getCacheControl()).contains("no-store").contains("private");
+        assertThat(response.getHeaders().getFirst("Content-Range")).isEqualTo("bytes 0-3/10");
+        verify(storage, never()).open(anyString());
+    }
+
+    private static StorageService.PrefixRead prefix(byte[] content) {
+        return new StorageService.PrefixRead(content, content.length);
+    }
+
+    @Test
     void disappearingMessageAttachmentUsesNoStoreOmitsEtagAndSkipsNotModified() {
         UUID userId = UUID.randomUUID();
         UUID attId = UUID.randomUUID();

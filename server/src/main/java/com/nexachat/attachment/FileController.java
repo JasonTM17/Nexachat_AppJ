@@ -36,11 +36,16 @@ import java.util.concurrent.TimeUnit;
  * <p><b>Caching:</b> whole-object attachment GETs are immutable — the stored
  * bytes never change after upload — so they carry a strong ETag derived from
  * the attachment identity ({@code id} + {@code created_at}) and
- * {@code Cache-Control: private, max-age=86400, immutable}. A matching
- * {@code If-None-Match} (single tag, weak form, list, or {@code *}) is
- * answered with {@code 304 Not Modified} and no storage read at all. Keys
- * with no attachment row — avatars and other profile-public files — keep the
- * previous {@code no-store, private} behaviour.</p>
+ * {@code Cache-Control: private, max-age=86400, immutable}. Server-generated
+ * avatar keys ({@code avatars/<uuid>.<ext>} per {@link AvatarUrlPolicy}) are
+ * immutable too — a replacement upload stores a new UUID key and deletes the
+ * old one — so they carry a strong ETag derived from the storage key and the
+ * same cache policy. A matching {@code If-None-Match} (single tag, weak form,
+ * list, or {@code *}) is answered with {@code 304 Not Modified} and no storage
+ * read at all. Other keys with no attachment row — hand-placed or legacy
+ * {@code avatars/} names and other profile-public files — keep the previous
+ * {@code no-store, private} behaviour; disappearing attachments stay
+ * {@code no-store} without an ETag.</p>
  *
  * <p><b>ISO-BMFF window (range requests only):</b> a brand-only sniff cannot
  * tell an audio-only voice note from a video because Android's
@@ -169,7 +174,7 @@ public class FileController {
      */
     private ResponseEntity<?> serveWhole(String storageKey, MessageAttachment attachment, String ifNoneMatch) {
         boolean disappearing = AttachmentService.isDisappearing(attachment);
-        String etag = (attachment == null || disappearing) ? null : etagOf(attachment);
+        String etag = serveEtag(storageKey, attachment, disappearing);
         if (etag != null && MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
             return notModified(etag);
         }
@@ -209,6 +214,25 @@ public class FileController {
                 .build();
     }
 
+
+    /**
+     * Strong ETag for the whole-object representation: the immutable
+     * attachment identity when a row exists, otherwise the immutable
+     * server-generated avatar key. Disappearing attachments and keys outside
+     * the avatar policy stay uncached without an ETag.
+     */
+    private static String serveEtag(String storageKey, MessageAttachment attachment, boolean disappearing) {
+        if (disappearing) {
+            return null;
+        }
+        if (attachment != null) {
+            return etagOf(attachment);
+        }
+        if (AvatarUrlPolicy.isServerGeneratedAvatarStorageKey(storageKey)) {
+            return MediaResponseHelper.strongEtagForStorageKey(storageKey);
+        }
+        return null;
+    }
 
     /**
      * Strong entity tag from the immutable attachment identity. Stored bytes
