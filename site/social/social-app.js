@@ -1,15 +1,9 @@
-import { createAuthorDialog } from './feed/author-dialog.js';
-import { createReportDialog } from './feed/report-dialog.js';
 import { initPreferences } from './preferences.js';
 import { initAppearance } from './appearance.js';
 import { bindReactionTray, dismissReactions, reactionName } from './reaction-tray.js';
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
 import { initHome } from './home.js';
-import { initSocialNotes } from './social-notes.js';
-import { initShortVideos, shortVideo } from './social-short-videos.js';
 import { authRetryAfterSeconds, initSocialAuth } from './social-auth.js';
-import { initSocialAccount } from './social-account.js';
-import { initSocialChat } from './social-chat.js';
 import { officialDownloadUrl, resolveUpdateNotice, snoozeUpdateNotice } from './social-update.js';
 import { createFeedMedia, displayName, postImageList, avatarPaletteIndex } from './feed/media.js';
 import { createComments } from './feed/comments.js';
@@ -18,6 +12,7 @@ import { createComposer } from './feed/composer.js';
 import { createActivity } from './feed/activity.js';
 import { createActivityBanner } from './feed/activity-banner.js';
 import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
+import { shortVideo } from './short-video-meta.js';
 
 export { avatarPaletteIndex };
 
@@ -295,6 +290,7 @@ const TEXT = {
     locationDialogTitle: 'Gửi vị trí hiện tại',
     locationLabelHint: 'Nhãn (tùy chọn)',
     locationSendBtn: 'Gửi vị trí',
+    deleteAccountLink: 'Xóa tài khoản',
     updateAvailableTitle: 'Đã có phiên bản NexaChat mới',
     updateAvailableBody: 'Phiên bản {latest} đã có trên trang web chính thức. Bản bạn đang dùng: {current}.',
     updateAvailableAction: 'Cập nhật trên trang web chính thức',
@@ -566,6 +562,7 @@ const TEXT = {
     locationDialogTitle: 'Send current location',
     locationLabelHint: 'Label (optional)',
     locationSendBtn: 'Send location',
+    deleteAccountLink: 'Delete account',
     updateAvailableTitle: 'A new NexaChat version is available',
     updateAvailableBody: 'Version {latest} is now available on the official website. You are using {current}.',
     updateAvailableAction: 'Update on the official website',
@@ -631,6 +628,91 @@ let lastBootstrapVisualSignature = null;
 let startupHintPending = false;
 
 let env = {};
+
+// Heavy features (chat, Shorts, notes, account, author/report dialogs) are
+// dynamic imports loaded on demand or on idle after the first feed paint, so
+// the signed-out auth shell stays small. Each app initialization gets a fresh
+// generation; late imports from an older document are discarded.
+let feedContext = null;
+let appOverrides = {};
+let signedInOptions = {};
+let lazyEpoch = 0;
+let lazyCache = Object.create(null);
+const lazyPending = new Set();
+let idlePrefetchHandle = null;
+let idlePrefetchUsesIdle = false;
+let lazyPrefetched = false;
+let chatViewSeq = 0;
+let chatAppliedViewSeq = 0;
+let chatViewRequest = null;
+
+// Feature CSS stays off the signed-out critical path. Each sheet keeps its
+// original cascade position relative to the core stylesheets (anchor href), so
+// both the static core order and the lazily injected order match.
+const LAZY_STYLES = {
+  shorts: [
+    ['/social/styles/shorts.css', '/social/styles/feed.css'],
+  ],
+  chat: [
+    ['/social/styles/thread.css', '/social/styles/compact.css'],
+    ['/social/styles/emoji-picker.css', '/social/styles/media.css'],
+    ['/social/styles/emoji-shortcuts.css', '/social/styles/media.css'],
+    ['/social/styles/groups.css', '/social/home.css'],
+    ['/social/group-info.css', '/assets/app-color.css'],
+    ['/social/group-call.css', '/assets/app-color.css'],
+    ['/social/chat-settings.css', null],
+  ],
+};
+let stylePromises = Object.create(null);
+
+function canAwaitStyleLoads() {
+  return env.window?.document === env.document;
+}
+
+function ensureStyles(kind) {
+  const specs = LAZY_STYLES[kind] || [];
+  const doc = env.document;
+  if (!specs.length || !doc?.createElement || typeof doc.querySelectorAll !== 'function') {
+    return Promise.resolve();
+  }
+  const head = doc.head || doc.documentElement;
+  if (!head) return Promise.resolve();
+  const waits = [];
+  for (const [href, anchor] of specs) {
+    if (!stylePromises[href]) {
+      const link = doc.createElement('link');
+      link.setAttribute('rel', 'stylesheet');
+      link.setAttribute('href', href);
+      link.setAttribute('data-lazy-style', href);
+      const loaded = new Promise((resolve) => {
+        let done = false;
+        let timer = null;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (timer != null) clearTimeout(timer);
+          resolve();
+        };
+        if (canAwaitStyleLoads()) {
+          link.addEventListener('load', finish);
+          link.addEventListener('error', finish);
+          timer = setTimeout(finish, 4000);
+        }
+        const links = Array.from(doc.querySelectorAll('link'));
+        const anchorEl = anchor ? links.find((el) => el.getAttribute?.('rel') === 'stylesheet'
+          && el.getAttribute?.('href') === anchor) : null;
+        if (anchorEl?.parentNode) anchorEl.parentNode.insertBefore(link, anchorEl);
+        else head.appendChild(link);
+        // The lightweight Node DOM shim has no resource loader; resolve at once
+        // so feature tests exercise on-demand initialization without hanging.
+        if (!canAwaitStyleLoads()) finish();
+      });
+      stylePromises[href] = loaded;
+    }
+    waits.push(stylePromises[href]);
+  }
+  return Promise.all(waits).then(() => undefined);
+}
 
 function $(id) {
   return env.document.getElementById(id);
@@ -901,8 +983,8 @@ function applySurfaceState() {
   // show only the static workspace skeleton until restore resolves.
   const startupSkeleton = startupHintPending && !member;
   if (!member) activityBanner?.clear?.();
-  notesPanel.setEnabled(member);
-  shortVideos.setEnabled(member && featureConfig?.shortVideosVisible !== false);
+  notesPanel?.setEnabled(member);
+  shortVideos?.setEnabled(member && featureConfig?.shortVideosVisible !== false);
   socialChat?.setEnabled(member);
   els.welcome.hidden = member || startupSkeleton;
   els.welcomeLoading.hidden = !loading || startupSkeleton;
@@ -1238,7 +1320,7 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
     posts = posts.filter((post) => !shortVideo(post));
     pruneMedia();
     reconcileFeed();
-    authors.hideShorts();
+    authors?.hideShorts?.();
   } else if (account && config?.shortVideosVisible === true && wasPaused) {
     void loadFeed(true);
   }
@@ -1248,8 +1330,8 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
 function applyLanguage() {
   dismissReactions(env.document);
   env.document.documentElement.lang = lang;
-  notesPanel.setLanguage(lang);
-  shortVideos.setLanguage(lang);
+  notesPanel?.setLanguage(lang);
+  shortVideos?.setLanguage(lang);
   socialAuth?.applyLanguage(lang);
   socialAccount?.applyLanguage(lang);
   appearance?.translate(lang);
@@ -1298,16 +1380,20 @@ function applyLanguage() {
   if (els.logoutButton) {
     els.logoutButton.setAttribute('aria-label', t('signout'));
   }
+  if (els.settingsDeleteAccount) {
+    els.settingsDeleteAccount.href = `/delete-account.html#lang-${lang}`;
+    els.settingsDeleteAccount.textContent = t('deleteAccountLink');
+  }
   if (els.mediaLightbox) {
     els.mediaLightbox.setAttribute('aria-label', t('lightboxLabel'));
   }
   if (els.mediaLightboxClose) {
     els.mediaLightboxClose.setAttribute('aria-label', t('closeModal'));
   }
-  authors.translate();
+  authors?.translate();
   updateThemeToggleUi();
   composer.updatePostCounter();
-  reports.updateCounter();
+  reports?.updateCounter();
   renderAuthorFilterChip();
   if (account) {
     els.sessionUser.textContent = t('signedInAs', { name: displayName(account) });
@@ -1380,7 +1466,7 @@ function actionButton(text, className = '') {
 // manages the authenticated resources they need and revokes all others.
 function pruneMedia() {
   const avatarPaths = [
-    account?.avatarUrl, ...authors.avatarPaths(),
+    account?.avatarUrl, ...(authors?.avatarPaths?.() || []),
     ...reactions.avatarPaths(), ...(socialChat?.getActiveAvatarPaths?.() || []),
   ];
   for (const friend of home?.people() || []) avatarPaths.push(friend.avatarUrl);
@@ -1415,8 +1501,8 @@ function updateUserIdentityChrome() {
 }
 
 function setSignedIn(user, options = {}) {
-  notesPanel.setEnabled(false);
-  shortVideos.setEnabled(false);
+  notesPanel?.setEnabled(false);
+  shortVideos?.setEnabled(false);
   // A concurrent sign-in for another account must not leak the previous
   // session's feed/chat/account state into the new one.
   if (account) {
@@ -1424,6 +1510,7 @@ function setSignedIn(user, options = {}) {
   }
   uiEpoch += 1;
   account = user;
+  signedInOptions = options || {};
   startupHintPending = false;
   if (account) rememberSignedInHint();
   else forgetSignedInHint();
@@ -1444,12 +1531,20 @@ function setSignedIn(user, options = {}) {
   if (pendingHashChat?.open) {
     const convId = pendingHashChat.conversationId || null;
     pendingHashChat = null;
-    socialChat?.setActiveView('chat', { initialConversationId: convId });
+    void requestChatView('chat', { initialConversationId: convId });
+  } else if (socialChat?.getActiveView?.() === 'chat') {
+    // A previous session's open thread must not reappear for the next account.
+    void requestChatView('feed');
   }
 }
 
 function clearSocialState() {
   home?.setViewer(null);
+  cancelIdlePrefetch();
+  lazyPrefetched = false;
+  signedInOptions = {};
+  chatViewRequest = null;
+  chatAppliedViewSeq = chatViewSeq;
   dismissReactions(env.document);
   reactions.clear();
 
@@ -1513,8 +1608,8 @@ function clearSocialState() {
   els.loadMoreButton.disabled = false;
   setStatus(els.feedStatus, '');
   setStatus(els.composerStatus, '');
-  reports.close();
-  authors.clear();
+  reports?.close();
+  authors?.clear();
   if (els.loginIdentifier) {
     els.loginIdentifier.removeAttribute('aria-invalid');
   }
@@ -1715,6 +1810,7 @@ async function loadFeed(reset) {
       els.loadMoreButton.disabled = false;
       els.loadMoreButton.hidden = !nextCursor;
       if (els.workspace) els.workspace.removeAttribute('data-feed-loading');
+      if (reset) scheduleIdlePrefetch();
     }
   }
 }
@@ -1788,7 +1884,7 @@ function findCardForPost(postId) {
 async function openShortVideoPost(postId) {
   const epoch = uiEpoch;
   if (activeWorkspaceView === 'chat') {
-    socialChat?.setActiveView('feed');
+    void requestChatView('feed');
   }
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
@@ -1849,7 +1945,7 @@ function buildAuthorHeader(author, createdAt, editedAt, includeMoreMenu = false)
   meta.append(metaLine);
   trigger.append(meta);
   if (author && author.id) {
-    trigger.addEventListener('click', () => void authors.open(author.id, displayName(author), trigger));
+    trigger.addEventListener('click', () => void openAuthorProfile(author.id, displayName(author), trigger));
   }
   header.append(trigger);
   if (includeMoreMenu) {
@@ -2171,7 +2267,7 @@ function syncPostActions(actions, article, post) {
         const triggerFocus = article.querySelector('.post-more-trigger') || reportBtn;
         openMoreMenus.delete(article._post.id);
         if (moreDropdown) moreDropdown.hidden = true;
-        reports.open('POST', article._post.id, undefined, undefined, triggerFocus);
+        openReportDialog('POST', article._post.id, undefined, undefined, triggerFocus);
       });
       overflowContainer.append(reportBtn);
     }
@@ -2457,7 +2553,7 @@ async function applyAuthorFilter(profile) {
     return;
   }
   if (activeWorkspaceView === 'chat') {
-    socialChat?.setActiveView?.('feed');
+    void requestChatView('feed');
   }
   shortVideos?.clear?.(false);
   const leftFocusedPost = clearFocusedPost();
@@ -2469,7 +2565,7 @@ async function applyAuthorFilter(profile) {
     displayName: displayName(profile),
   };
   renderAuthorFilterChip();
-  authors.close();
+  authors?.close?.();
   if (els.authorFilterChip && !els.authorFilterChip.hidden) els.authorFilterClear?.focus();
   await loadFeed(true);
   if (account && (!env.document.activeElement || !env.document.activeElement.isConnected)) {
@@ -2669,6 +2765,8 @@ function getElements() {
     activityStatus: $('activity-status'),
     activityList: $('activity-list'),
     activityBanner: $('activity-banner'),
+    sessionUserPill: $('session-user-pill'),
+    shortsButton: $('shorts-button'),
     feedControls: $('feed-controls'),
     feedMediaFilters: $('feed-media-filters'),
     composerQuickPhoto: $('composer-quick-photo'),
@@ -2683,6 +2781,7 @@ function getElements() {
     authorDialogMessage: $('author-dialog-message'),
     settingsDisclosure: $('settings-disclosure'),
     settingsTrigger: $('settings-trigger'),
+    settingsDeleteAccount: $('settings-delete-account'),
     viButton: $('lang-vi-button'),
     enButton: $('lang-en-button'),
     themeToggle: $('theme-toggle'),
@@ -2801,33 +2900,15 @@ function initFeedControllers(overrides = {}) {
     findPost: id => posts.find(item => item.id === id),
     findCardForPost, syncPostCard, setCardStatus, handleCardError,
   };
+  feedContext = { session, ui, cards };
   media = createFeedMedia({
     client, env, els, session, el, actionButton, createSvgIcon, t,
     hasPost: id => Boolean(cards.findPost(id)),
     onDoubleTap: post => reactions.heartOnPhoto(post),
   });
-  reports = createReportDialog({
-    document: env.document, client, els, session, setStatus,
-    refreshNotes: () => notesPanel.refresh(),
-  });
-  authors = createAuthorDialog({
-    document: env.document, client, els, session, ui,
-    viewer: () => account,
-    createAvatarNode: media.createAvatarNode,
-    setCover: url => appearance?.setCover('author-cover', url),
-    shorts: () => shortVideos,
-    shortsEnabled: () => featureConfig?.shortVideosVisible !== false,
-    openPost: openShortVideoPost, applyAuthorFilter,
-    message: id => socialChat?.openDirectWithUser(id),
-    membershipChanged: () => {
-      home?.membershipChanged();
-      void activity?.refresh?.();
-    },
-    refreshFollowing: () => { if (feedMediaFilter === 'following') void loadFeed(true); },
-  });
   comments = createComments({
     language: () => lang,
-    client, session, ui, media, cards, confirmAction, openAuthorProfile: authors.open, openReport: reports.open,
+    client, session, ui, media, cards, confirmAction, openAuthorProfile, openReport: openReportDialog,
     createInlineEditForm, syncInlineEditForm, document: env.document,
     makeId: () => env.crypto.randomUUID(), feedStatus: els.feedStatus,
   });
@@ -2843,22 +2924,397 @@ function initFeedControllers(overrides = {}) {
   activityBanner = createActivityBanner({
     client, session, els, el, t,
     createAvatarNode: media.createAvatarNode,
-    openFriends: (tab, actorId) => socialChat?.openFriends(tab, actorId),
+    openFriends: (tab, actorId) => openChatFriends(tab, actorId),
     onMarkedRead: (id) => activity?.markItemRead?.(id),
   });
   activity = createActivity({
     client, session, els, el, t, setStatus, createAvatarNode: media.createAvatarNode,
     language: () => lang,
-    openPost: openShortVideoPost, openAuthorProfile: authors.open,
-    openFriends: (tab, actorId) => socialChat?.openFriends(tab, actorId),
+    openPost: openShortVideoPost, openAuthorProfile,
+    openFriends: (tab, actorId) => openChatFriends(tab, actorId),
     onBannerActivity: (item) => activityBanner?.announce?.(item),
     isVisible: () => !env.document.hidden,
   });
 }
 
+// ---------------------------------------------------------------------------
+// Lazy feature loading
+// ---------------------------------------------------------------------------
+
+function isMember() {
+  return surfaceState === 'enabled' && Boolean(account);
+}
+
+function currentGoogleWebClientId() {
+  return (featureConfig && featureConfig.googleWebClientId) || '';
+}
+
+function ensureLazy(key, loader) {
+  const existing = lazyCache[key];
+  if (existing) return existing;
+  const epoch = lazyEpoch;
+  const promise = Promise.resolve().then(() => loader(epoch));
+  lazyCache[key] = promise;
+  lazyPending.add(promise);
+  promise.then(
+    () => { lazyPending.delete(promise); },
+    () => {
+      lazyPending.delete(promise);
+      if (lazyCache[key] === promise) delete lazyCache[key];
+    },
+  );
+  return promise;
+}
+
+function cancelIdlePrefetch() {
+  if (idlePrefetchHandle == null) return;
+  if (idlePrefetchUsesIdle && typeof env.window?.cancelIdleCallback === 'function') {
+    env.window.cancelIdleCallback(idlePrefetchHandle);
+  } else {
+    clearTimeout(idlePrefetchHandle);
+  }
+  idlePrefetchHandle = null;
+}
+
+// Returning members get the feed first; chat, notes and the dialog modules
+// warm in idle time after the first page settles so the first open is instant.
+function scheduleIdlePrefetch() {
+  if (idlePrefetchHandle != null || lazyPrefetched || !isMember()) return;
+  const epoch = lazyEpoch;
+  const run = () => {
+    idlePrefetchHandle = null;
+    if (epoch !== lazyEpoch || !isMember()) return;
+    lazyPrefetched = true;
+    prefetchLazyFeatures();
+  };
+  if (typeof env.window?.requestIdleCallback === 'function') {
+    idlePrefetchUsesIdle = true;
+    idlePrefetchHandle = env.window.requestIdleCallback(run, { timeout: 1500 });
+  } else {
+    idlePrefetchUsesIdle = false;
+    idlePrefetchHandle = setTimeout(run, 0);
+  }
+}
+
+function prefetchLazyFeatures() {
+  if (!isMember()) return;
+  void ensureNotes().catch(() => {});
+  void ensureChat().catch(() => {});
+  void ensureShorts().catch(() => {});
+  void ensureAccount().catch(() => {});
+  void ensureAuthorDialog().catch(() => {});
+  void ensureReports().catch(() => {});
+}
+
+// Resolves once queued idle prefetches and in-flight feature imports settle.
+// Browsers never need to call this; tests and diagnostics use it.
+export async function whenSocialAppIdle() {
+  for (let turn = 0; turn < 6; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (lazyPending.size > 0) {
+      await Promise.allSettled([...lazyPending]);
+    }
+    if (idlePrefetchHandle == null && lazyPending.size === 0) return;
+  }
+  while (lazyPending.size > 0) {
+    await Promise.allSettled([...lazyPending]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+function ensureNotes() {
+  return ensureLazy('notes', async (epoch) => {
+    const { initSocialNotes } = await import('./social-notes.js');
+    if (epoch !== lazyEpoch) return null;
+    notesPanel = initSocialNotes({
+      document: env.document,
+      window: env.window,
+      client,
+      url: env.URL,
+      makeAvatar: media.createAvatarNode,
+      makeId: () => env.crypto.randomUUID(),
+      sessionExpired: expireSession,
+      socialDisabled: (error) => void handleError(error),
+      reportNote: (id, version, onSent) => openReportDialog('NOTE', id, version, onSent),
+    });
+    notesPanel.setLanguage(lang);
+    if (env.document.hidden) notesPanel.setForeground(false);
+    notesPanel.setEnabled(isMember());
+    return notesPanel;
+  });
+}
+
+function refreshNotesPanel() {
+  if (notesPanel) {
+    void notesPanel.refresh();
+    return;
+  }
+  if (isMember()) void ensureNotes().catch(() => {});
+}
+
+function ensureShorts() {
+  return ensureLazy('shorts', async (epoch) => {
+    const [{ initShortVideos }] = await Promise.all([
+      import('./social-short-videos.js'),
+      ensureStyles('shorts'),
+    ]);
+    if (epoch !== lazyEpoch) return null;
+    shortVideos = initShortVideos({
+      document: env.document,
+      window: env.window,
+      client,
+      viewerId: () => account?.id || null,
+      createAvatarNode: media.createAvatarNode,
+      openAuthorProfile: (authorId, name, triggerEl) => void openAuthorProfile(authorId, name, triggerEl),
+      getAuthorFollowState: (authorId) => authors?.followState?.(authorId),
+      onFollowChanged: (authorId, res) => authors?.followChanged?.(authorId, res),
+      openOriginal: (postId) => void openShortVideoPost(postId),
+      beforeOpen: () => {
+        media.suspendPlayback();
+        env.document.querySelectorAll('video').forEach((video) => {
+          if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
+            video.pause?.();
+          }
+        });
+      },
+      reactionWrites: reactions.writes,
+      onReactionsChanged: reactions.sync,
+      onCommentsChanged: comments.onCommentsChanged,
+      openReport: (commentId, trigger) => openReportDialog('COMMENT', commentId, undefined, undefined, trigger),
+      onError: (error) => {
+        if (error instanceof SocialSessionError || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
+          void handleError(error, 'feedError', els.feedStatus);
+        }
+      },
+      // social-app owns the trigger buttons so a click can load this module on demand.
+      autoBindTriggers: false,
+    });
+    shortVideos.setLanguage(lang);
+    shortVideos.setEnabled(isMember() && featureConfig?.shortVideosVisible !== false);
+    return shortVideos;
+  });
+}
+
+function openShortsDialog(postId = null, trigger = null) {
+  if (shortVideos) {
+    shortVideos.openPost(postId, trigger || undefined);
+    return;
+  }
+  const epoch = lazyEpoch;
+  void ensureShorts().then((controller) => {
+    if (!controller || epoch !== lazyEpoch) return;
+    controller.openPost(postId, trigger || undefined);
+  }).catch(() => {});
+}
+
+function ensureAccount() {
+  return ensureLazy('account', async (epoch) => {
+    const { initSocialAccount } = await import('./social-account.js');
+    if (epoch !== lazyEpoch) return null;
+    socialAccount = initSocialAccount({
+      document: env.document,
+      window: env.window,
+      client,
+      acquireGoogleIdToken: appOverrides.acquireGoogleIdToken,
+      getGoogleWebClientId: currentGoogleWebClientId,
+      createAvatarNode: media.createAvatarNode,
+      onSessionExpired: expireSession,
+      onProfileUpdated: (profileData) => {
+        if (account && profileData?.displayName) {
+          account = { ...account, displayName: profileData.displayName,
+            avatarUrl: profileData.avatarUrl ?? account.avatarUrl };
+          if ('coverUrl' in profileData) appearance?.setCover('account-cover', profileData.coverUrl);
+          updateUserIdentityChrome();
+        }
+      },
+    });
+    socialAccount.applyLanguage(lang);
+    if (account) socialAccount.setSignedIn(account, signedInOptions);
+    else socialAccount.clear();
+    return socialAccount;
+  });
+}
+
+function openAccountDialog(trigger) {
+  if (socialAccount) {
+    socialAccount.openDialog(trigger);
+    return;
+  }
+  const epoch = lazyEpoch;
+  void ensureAccount().then((controller) => {
+    if (!controller || epoch !== lazyEpoch) return;
+    controller.openDialog(trigger);
+  }).catch(() => {});
+}
+
+function ensureReports() {
+  return ensureLazy('reports', async (epoch) => {
+    const { createReportDialog } = await import('./feed/report-dialog.js');
+    if (epoch !== lazyEpoch) return null;
+    const { session } = feedContext;
+    reports = createReportDialog({
+      document: env.document, client, els, session, setStatus,
+      refreshNotes: () => { if (notesPanel) return notesPanel.refresh(); },
+    });
+    reports.updateCounter();
+    return reports;
+  });
+}
+
+function openReportDialog(targetType, targetId, expectedNoteVersion, onSent, returnFocusOverride) {
+  if (reports) {
+    reports.open(targetType, targetId, expectedNoteVersion, onSent, returnFocusOverride);
+    return;
+  }
+  const epoch = lazyEpoch;
+  const focus = returnFocusOverride ?? env.document?.activeElement ?? null;
+  void ensureReports().then((controller) => {
+    if (!controller || epoch !== lazyEpoch) return;
+    controller.open(targetType, targetId, expectedNoteVersion, onSent, focus);
+  }).catch(() => {});
+}
+
+function ensureAuthorDialog() {
+  return ensureLazy('authors', async (epoch) => {
+    const [{ createAuthorDialog }] = await Promise.all([
+      import('./feed/author-dialog.js'),
+      ensureShorts().catch(() => null),
+    ]);
+    if (epoch !== lazyEpoch) return null;
+    const { session, ui } = feedContext;
+    authors = createAuthorDialog({
+      document: env.document, client, els, session, ui,
+      viewer: () => account,
+      createAvatarNode: media.createAvatarNode,
+      setCover: url => appearance?.setCover('author-cover', url),
+      shorts: () => shortVideos,
+      shortsEnabled: () => featureConfig?.shortVideosVisible !== false,
+      openPost: openShortVideoPost, applyAuthorFilter,
+      message: id => openChatDirectWithUser(id),
+      membershipChanged: () => {
+        home?.membershipChanged();
+        void activity?.refresh?.();
+      },
+      refreshFollowing: () => { if (feedMediaFilter === 'following') void loadFeed(true); },
+    });
+    authors.translate();
+    return authors;
+  });
+}
+
+function openAuthorProfile(userId, name, trigger) {
+  if (authors) return authors.open(userId, name, trigger);
+  const epoch = lazyEpoch;
+  return ensureAuthorDialog().then((controller) => {
+    if (!controller || epoch !== lazyEpoch) return undefined;
+    return controller.open(userId, name, trigger);
+  }).catch(() => undefined);
+}
+
+function applyChatViewState(view) {
+  dismissReactions(env.document);
+  activeWorkspaceView = view === 'chat' ? 'chat' : 'feed';
+  applyWorkspaceViewChrome();
+  if (activeWorkspaceView === 'feed' && env.window?.location?.hash?.startsWith('#chat')) {
+    env.window.location.hash = '#lang-' + lang;
+  }
+}
+
+function ensureChat() {
+  return ensureLazy('chat', async (epoch) => {
+    const [{ initSocialChat }] = await Promise.all([
+      import('./social-chat.js'),
+      ensureStyles('chat'),
+    ]);
+    if (epoch !== lazyEpoch) return null;
+    const chat = initSocialChat({
+      document: env.document,
+      window: env.window,
+      client,
+      stompFactory: appOverrides.stompFactory,
+      makeAvatar: media.createAvatarNode,
+      makeId: () => env.crypto.randomUUID(),
+      URLImpl: env.URL,
+      FormDataImpl: env.FormData,
+      WebSocketImpl: appOverrides.WebSocket || (env.window && env.window.WebSocket),
+      onUnreadChange: updateChatUnreadChrome,
+      onReportConversation: (id, onSent, trigger) => openReportDialog('CONVERSATION', id, undefined, onSent, trigger),
+      openProfile: (id, name, trigger) => void openAuthorProfile(id, name, trigger),
+      onFriendsChanged: () => {
+        void activity.refresh();
+        home?.membershipChanged();
+      },
+      onViewChange: (view) => applyChatViewState(view),
+      onActivityEvent: (envelope) => activity?.handleActivityEvent?.(envelope),
+      onSessionExpired: expireSession,
+    });
+    socialChat = chat;
+    chat.setLanguage(lang);
+    chat.setEnabled(isMember());
+    if (account) chat.setSignedIn(account);
+    if (env.document.hidden) chat.setForeground(false);
+    const pending = chatViewRequest;
+    if (pending && pending.seq > chatAppliedViewSeq) {
+      chatAppliedViewSeq = pending.seq;
+      if (chatViewRequest === pending) chatViewRequest = null;
+      chat.setActiveView(pending.view, pending.options);
+    }
+    return chat;
+  });
+}
+
+function requestChatView(view, options = {}) {
+  const target = view === 'chat' ? 'chat' : 'feed';
+  const seq = ++chatViewSeq;
+  if (socialChat) {
+    chatAppliedViewSeq = seq;
+    chatViewRequest = null;
+    socialChat.setActiveView(target, options);
+    return Promise.resolve(socialChat);
+  }
+  chatViewRequest = { view: target, options, seq };
+  applyChatViewState(target);
+  const epoch = lazyEpoch;
+  return ensureChat().then((chat) => {
+    if (!chat || epoch !== lazyEpoch) return null;
+    if (chatViewRequest && chatViewRequest.seq > chatAppliedViewSeq) {
+      const pending = chatViewRequest;
+      chatAppliedViewSeq = pending.seq;
+      chatViewRequest = null;
+      chat.setActiveView(pending.view, pending.options);
+    }
+    return chat;
+  }).catch(() => null);
+}
+
+function openChatFriends(tab, actorId) {
+  if (socialChat) {
+    socialChat.openFriends(tab, actorId);
+    return;
+  }
+  const epoch = lazyEpoch;
+  void ensureChat().then((chat) => {
+    if (!chat || epoch !== lazyEpoch) return;
+    chat.openFriends(tab, actorId);
+  }).catch(() => {});
+}
+
+function openChatDirectWithUser(userId) {
+  if (socialChat) {
+    socialChat.openDirectWithUser(userId);
+    return;
+  }
+  const epoch = lazyEpoch;
+  void ensureChat().then((chat) => {
+    if (!chat || epoch !== lazyEpoch) return;
+    chat.openDirectWithUser(userId);
+  }).catch(() => {});
+}
+
 export function initSocialApp(overrides = {}) {
   home?.setViewer(null);
   home = null;
+  cancelIdlePrefetch();
   notesPanel?.setEnabled(false);
   shortVideos?.setEnabled(false);
   activityBanner?.clear();
@@ -2877,6 +3333,24 @@ export function initSocialApp(overrides = {}) {
   activityTimer = null;
   media?.clear();
   composer?.revokeSelectedPreview();
+  // Drop lazy controllers and in-flight loads from the previous document.
+  notesPanel = null;
+  shortVideos = null;
+  socialAccount = null;
+  socialChat = null;
+  authors = null;
+  reports = null;
+  feedContext = null;
+  appOverrides = overrides;
+  signedInOptions = {};
+  lazyEpoch += 1;
+  lazyCache = Object.create(null);
+  lazyPending.clear();
+  lazyPrefetched = false;
+  stylePromises = Object.create(null);
+  chatViewSeq = 0;
+  chatAppliedViewSeq = 0;
+  chatViewRequest = null;
 
   surfaceState = 'loading';
   featureConfig = null;
@@ -2901,47 +3375,7 @@ export function initSocialApp(overrides = {}) {
   env.document.documentElement.removeAttribute?.('data-signed-in-hint');
   els = getElements();
   initFeedControllers(overrides);
-  notesPanel = initSocialNotes({
-    document: env.document,
-    window: env.window,
-    client,
-    url: env.URL,
-    makeAvatar: media.createAvatarNode,
-    makeId: () => env.crypto.randomUUID(),
-    sessionExpired: expireSession,
-    socialDisabled: (error) => void handleError(error),
-    reportNote: (id, version, onSent) => reports.open('NOTE', id, version, onSent),
-  });
-  shortVideos = initShortVideos({
-    document: env.document,
-    window: env.window,
-    client,
-    viewerId: () => account?.id || null,
-    createAvatarNode: media.createAvatarNode,
-    openAuthorProfile: (authorId, name, triggerEl) => void authors.open(authorId, name, triggerEl),
-    getAuthorFollowState: authors.followState,
-    onFollowChanged: authors.followChanged,
-    openOriginal: (postId) => void openShortVideoPost(postId),
-    beforeOpen: () => {
-      media.suspendPlayback();
-      env.document.querySelectorAll('video').forEach((video) => {
-        if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
-          video.pause?.();
-        }
-      });
-    },
-    reactionWrites: reactions.writes,
-    onReactionsChanged: reactions.sync,
-    onCommentsChanged: comments.onCommentsChanged,
-    openReport: (commentId, trigger) => reports.open('COMMENT', commentId, undefined, undefined, trigger),
-
-    onError: (error) => {
-      if (error instanceof SocialSessionError || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
-        void handleError(error, 'feedError', els.feedStatus);
-      }
-    },
-  });
-  const getGoogleWebClientId = () => (featureConfig && featureConfig.googleWebClientId) || '';
+  const getGoogleWebClientId = () => currentGoogleWebClientId();
   socialAuth = initSocialAuth({
     document: env.document,
     window: env.window,
@@ -2955,53 +3389,9 @@ export function initSocialApp(overrides = {}) {
   });
   preferences = initPreferences({ $, client, expireSession });
   appearance = initAppearance({
-    $, document: env.document, client, expire: expireSession, updateProfile: patch => socialAccount.updatePhotos(patch),
-    openProfile: (id, trigger) => void authors.open(id, account.displayName, trigger),
-  });
-  socialAccount = initSocialAccount({
-    document: env.document,
-    window: env.window,
-    client,
-    acquireGoogleIdToken: overrides.acquireGoogleIdToken,
-    getGoogleWebClientId,
-    createAvatarNode: media.createAvatarNode,
-    onSessionExpired: expireSession,
-    onProfileUpdated: (profileData) => {
-      if (account && profileData?.displayName) {
-        account = { ...account, displayName: profileData.displayName,
-          avatarUrl: profileData.avatarUrl ?? account.avatarUrl };
-        if ('coverUrl' in profileData) appearance?.setCover('account-cover', profileData.coverUrl);
-        updateUserIdentityChrome();
-      }
-    },
-  });
-  socialChat = initSocialChat({
-    document: env.document,
-    window: env.window,
-    client,
-    stompFactory: overrides.stompFactory,
-    makeAvatar: media.createAvatarNode,
-    makeId: () => env.crypto.randomUUID(),
-    URLImpl: env.URL,
-    FormDataImpl: env.FormData,
-    WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
-    onUnreadChange: updateChatUnreadChrome,
-    onReportConversation: (id, onSent, trigger) => reports.open('CONVERSATION', id, undefined, onSent, trigger),
-    openProfile: (id, name, trigger) => void authors.open(id, name, trigger),
-    onFriendsChanged: () => {
-      void activity.refresh();
-      home?.membershipChanged();
-    },
-    onViewChange: (view) => {
-      dismissReactions(env.document);
-      activeWorkspaceView = view;
-      applyWorkspaceViewChrome();
-      if (view === 'feed' && env.window?.location?.hash?.startsWith('#chat')) {
-        env.window.location.hash = '#lang-' + lang;
-      }
-    },
-    onActivityEvent: (envelope) => activity?.handleActivityEvent?.(envelope),
-    onSessionExpired: expireSession,
+    $, document: env.document, client, expire: expireSession,
+    updateProfile: patch => socialAccount?.updatePhotos?.(patch),
+    openProfile: (id, trigger) => void openAuthorProfile(id, account?.displayName || '', trigger),
   });
 
   lang = preferredLanguage(env.window?.location?.hash);
@@ -3051,9 +3441,14 @@ export function initSocialApp(overrides = {}) {
     });
   }
 
+  const homeChat = {
+    setActiveView: (view, options) => { void requestChatView(view, options); },
+    openDirectWithUser: (userId) => { openChatDirectWithUser(userId); },
+    openFriends: (tab, actorId) => { openChatFriends(tab, actorId); },
+  };
   home = initHome({
     $, el, doc: env.document, client, avatar: media.createAvatarNode,
-    chat: socialChat, profile: trigger => socialAccount?.openDialog(trigger), expireSession,
+    chat: homeChat, profile: trigger => openAccountDialog(trigger), expireSession,
   });
   if (els.feedMediaFilters) {
     const filterButtons = Array.from(els.feedMediaFilters.querySelectorAll('.feed-filter-pill'));
@@ -3135,7 +3530,7 @@ export function initSocialApp(overrides = {}) {
       const hashChat = chatTargetFromHash(nextHash);
       if (hashChat) {
         if (account) {
-          socialChat?.setActiveView('chat', { initialConversationId: hashChat.conversationId });
+          void requestChatView('chat', { initialConversationId: hashChat.conversationId });
         } else {
           pendingHashChat = hashChat;
         }
@@ -3145,7 +3540,7 @@ export function initSocialApp(overrides = {}) {
       if (hashPostId) {
         pendingHashPostId = hashPostId;
         if (account && activeWorkspaceView === 'chat') {
-          socialChat?.setActiveView('feed');
+          void requestChatView('feed');
         }
         if (account) {
           void resolvePendingHashPost();
@@ -3158,14 +3553,14 @@ export function initSocialApp(overrides = {}) {
         applyLanguage();
       }
       if (account && activeWorkspaceView === 'chat' && nextHash !== '#chat' && nextHash !== '#main') {
-        socialChat?.setActiveView('feed');
+        void requestChatView('feed');
       }
     });
     env.window.addEventListener('pagehide', () => {
       resumeInFlight = null;
-      notesPanel.setForeground(false);
-      notesPanel.clear();
-      shortVideos.clear();
+      notesPanel?.setForeground(false);
+      notesPanel?.clear();
+      shortVideos?.clear();
       socialChat?.setForeground(false);
     });
     env.window.addEventListener('pageshow', (event) => {
@@ -3176,15 +3571,34 @@ export function initSocialApp(overrides = {}) {
   }
   $('activity-find-friends')?.addEventListener('click', () => {
     els.activityDisclosure.open = false;
-    socialChat?.openFriends();
+    openChatFriends();
   });
-  $('nav-tab-friends')?.addEventListener('click', () => socialChat?.openFriends('friends'));
-  $('nav-tab-profile')?.addEventListener('click', event => socialAccount?.openDialog(event.currentTarget));
+  $('nav-tab-friends')?.addEventListener('click', () => openChatFriends('friends'));
+  $('nav-tab-profile')?.addEventListener('click', (event) => {
+    const trigger = event.currentTarget;
+    openAccountDialog(trigger);
+  });
+  els.sessionUserPill?.addEventListener('click', () => {
+    // initSocialAccount binds its own listener once loaded; until then this
+    // fallback loads the module and opens the dialog for the same click.
+    if (socialAccount) return;
+    const trigger = els.sessionUserPill;
+    void ensureAccount().then((controller) => {
+      if (controller) controller.openDialog(trigger);
+    }).catch(() => {});
+  });
   els.navTabFeed?.addEventListener('click', () => {
-    socialChat?.setActiveView('feed');
+    void requestChatView('feed');
   });
   els.navTabChat?.addEventListener('click', () => {
-    socialChat?.setActiveView('chat');
+    void requestChatView('chat');
+  });
+  els.navTabShorts?.addEventListener('click', (event) => {
+    const trigger = event.currentTarget || els.navTabShorts;
+    openShortsDialog(null, trigger);
+  });
+  els.shortsButton?.addEventListener('click', () => {
+    openShortsDialog(null, els.shortsButton);
   });
   els.loginForm.addEventListener('submit', (event) => void signIn(event));
   els.loginIdentifier.addEventListener('input', () => {
@@ -3217,7 +3631,7 @@ export function initSocialApp(overrides = {}) {
 
   els.refreshButton.addEventListener('click', () => {
     void loadFeed(true);
-    void notesPanel.refresh();
+    refreshNotesPanel();
     void home?.refresh(true);
     void activity.refresh();
   });
@@ -3261,8 +3675,9 @@ export function initSocialApp(overrides = {}) {
     }
     // A restored page can return to the background while configuration loads.
     if (env.document.hidden) return;
-    notesPanel.setForeground(true);
+    notesPanel?.setForeground(true);
     socialChat?.setForeground(true);
+    scheduleIdlePrefetch();
     checkNotifications();
   }
 
@@ -3270,8 +3685,8 @@ export function initSocialApp(overrides = {}) {
     if (env.document.hidden) {
       resumeInFlight = null;
       home?.pause();
-      notesPanel.setForeground(false);
-      shortVideos.pause();
+      notesPanel?.setForeground(false);
+      shortVideos?.pause();
       socialChat?.setForeground(false);
     } else {
       void resumeWorkspace();

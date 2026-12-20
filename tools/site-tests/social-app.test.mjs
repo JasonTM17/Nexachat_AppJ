@@ -2,7 +2,7 @@ import { socialStyles } from './social-styles.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { avatarPaletteIndex, initSocialApp } from '../../site/social/social-app.js';
+import { avatarPaletteIndex, initSocialApp, whenSocialAppIdle } from '../../site/social/social-app.js';
 import { formatAbsoluteTime } from '../../site/social/relative-time.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
@@ -348,7 +348,10 @@ function buildDocumentFromHtml(html) {
   return doc;
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 15));
+const flush = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await whenSocialAppIdle();
+};
 
 async function confirmSignOut(h, triggerId = 'logout-button') {
   h.doc.getElementById(triggerId).click();
@@ -377,11 +380,12 @@ function createStorage() {
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit, deferIdle = false } = {}) {
   const doc = buildDocumentFromHtml(HTML);
   const requests = [];
   const copied = [];
   const revokedUrls = [];
+  const idleCallbacks = [];
   let urlCounter = 0;
 
   const fetchImpl = async (url, init = {}) => {
@@ -409,6 +413,15 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     opener,
     close: () => {},
     ...(desktop ? { nexachatDesktop: desktop } : {}),
+    ...(deferIdle ? {
+      requestIdleCallback: (callback) => {
+        idleCallbacks.push(callback);
+        return idleCallbacks.length;
+      },
+      cancelIdleCallback: (handle) => {
+        if (handle > 0) idleCallbacks[handle - 1] = null;
+      },
+    } : {}),
   };
 
   const historyStub = {
@@ -445,7 +458,14 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     ...(prepareImage ? { prepareImage } : {}),
   });
 
-  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub };
+  const runIdle = () => {
+    for (let index = 0; index < idleCallbacks.length; index += 1) {
+      const callback = idleCallbacks[index];
+      idleCallbacks[index] = null;
+      if (typeof callback === 'function') callback();
+    }
+  };
+  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub, idleCallbacks, runIdle };
 }
 
 test('Social has a white canvas and layered surfaces, shared brand colors and a hidden rule', () => {
@@ -5057,4 +5077,261 @@ test('signed-in hint keeps the hidden welcome preview inert until the signed-out
     preview().getAttribute('srcset'),
     '/assets/social-preview-en-dark-640.webp 640w, /assets/social-preview-en-dark-960.webp 960w, /assets/social-preview-en-dark.webp 1600w',
   );
+});
+
+test('lazy features stay off the signed-out shell, load on demand before idle, then idle-warm the rest without duplicate CSS', async () => {
+  const meId = '11111111-1111-4111-8111-111111111111';
+  const otherId = '22222222-2222-4222-8222-222222222222';
+  const postId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const post = {
+    id: postId,
+    author: { id: otherId, displayName: 'Lan Nguyen', avatarUrl: null },
+    body: 'Lazy feature smoke post',
+    image: null, video: null,
+    createdAt: '2026-12-20T07:00:00Z', editedAt: null,
+    commentCount: 0, reactions: [], mine: false,
+  };
+  const requests = [];
+  const h = makeHarness({
+    deferIdle: true,
+    handler: async (url, init = {}) => {
+      requests.push({ url, method: init.method || 'GET' });
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: meId, displayName: 'Minh Anh', avatarUrl: null },
+          accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref',
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [post], nextCursor: null });
+      if (url === '/api/social/v1/notes') return jsonRes(200, { serverNow: '2026-12-20T08:00:00Z', own: null, notes: [] });
+      if (url === '/api/social/v1/chat/friends/active') return jsonRes(200, { online: [], offline: [], incomingCount: 0 });
+      if (url === '/api/social/v1/chat/conversations') return jsonRes(200, []);
+      if (url === '/api/social/v1/chat/sync') return jsonRes(200, { deltas: [], serverTime: '2026-12-20T08:00:00Z' });
+      if (url === '/api/social/v1/activity/unread-count') return jsonRes(200, { count: 0 });
+      if (url.startsWith('/api/social/v1/activity')) return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      if (url === `/api/social/v1/authors/${otherId}`) {
+        return jsonRes(200, {
+          userId: otherId, displayName: 'Lan Nguyen', avatarUrl: null, bio: 'Bio', postCount: 1,
+          followerCount: 0, followingCount: 0, following: false, followedBy: false, friendshipStatus: 'NONE',
+        });
+      }
+      if (url === `/api/social/v1/authors/${otherId}/posts?limit=9`) return jsonRes(200, { items: [post], nextCursor: null });
+      if (url === '/api/social/v1/reports' && (init.method || 'GET') === 'POST') return jsonRes(201, { id: 'rep-1' });
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, { id: meId, phone: null, displayName: 'Minh Anh', avatarUrl: null, email: 'a@example.test', emailVerified: true, passwordSet: true, bio: '' });
+      }
+      if (url === '/api/social/v1/session/logout') return new Response(null, { status: 204 });
+      if (url === '/api/social/v1/account/identities') return jsonRes(200, { identities: [] });
+      if (url.startsWith('/api/social/v1/account/wallpaper')) return jsonRes(200, { preset: 'plum', dim: 0, imageUrl: null });
+      return null;
+    },
+  });
+  const styleLinks = () => Array.from(h.doc.querySelectorAll('link'))
+    .filter((link) => link.getAttribute('rel') === 'stylesheet')
+    .map((link) => link.getAttribute('href'));
+  const lazyStyleLinks = () => Array.from(h.doc.querySelectorAll('link'))
+    .filter((link) => link.hasAttribute('data-lazy-style'))
+    .map((link) => link.getAttribute('data-lazy-style'));
+  const LEGACY_STYLES = [
+    '/assets/fonts/nexa-fonts.css', '/social/social.css', '/social/styles/shorts.css',
+    '/social/styles/feed.css', '/social/styles/activity-banner.css', '/social/styles/dialogs.css',
+    '/social/styles/navigation.css', '/social/styles/thread.css', '/social/styles/compact.css',
+    '/social/styles/emoji-picker.css', '/social/styles/emoji-shortcuts.css', '/social/styles/media.css',
+    '/social/styles/conversation.css', '/social/styles/groups.css', '/social/home.css',
+    '/social/group-info.css', '/social/group-call.css', '/assets/app-color.css', '/social/chat-settings.css',
+  ];
+
+  await h.ready;
+  await flush();
+  assert.equal(h.doc.getElementById('welcome').hidden, false);
+  assert.deepEqual(styleLinks(), [], 'the small DOM shim parses body only; no feature CSS link is injected signed out');
+  assert.deepEqual(lazyStyleLinks(), []);
+  assert.equal(h.idleCallbacks.length, 0, 'signed-out boot must not schedule idle prefetch');
+
+  h.doc.getElementById('login-identifier').value = 'a@example.test';
+  h.doc.getElementById('login-password').value = 'pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.ok(h.doc.getElementById(`post-${postId}`), 'feed renders before heavy features');
+  assert.equal(h.idleCallbacks.filter(Boolean).length, 1, 'sign-in queues one idle prefetch after the first feed page');
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/notes'), 'notes stay lazy until needed or idle');
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'), 'chat inbox stays lazy until needed or idle');
+  assert.deepEqual(lazyStyleLinks(), [], 'no feature CSS is injected before a feature or idle prefetch runs');
+  assert.equal(h.doc.getElementById('notes-panel').hidden, true);
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, true);
+
+  // A click before idle must still open the feature and inject its stylesheet.
+  h.doc.getElementById('nav-tab-shorts').click();
+  await flush();
+  assert.equal(h.doc.getElementById('shorts-dialog').open, true);
+  assert.deepEqual(lazyStyleLinks(), ['/social/styles/shorts.css']);
+  h.doc.getElementById('shorts-close').click();
+  await flush();
+  assert.equal(h.doc.getElementById('shorts-dialog').open, false);
+
+  // Chat on demand loads the chat graph and its six feature stylesheets.
+  h.doc.getElementById('nav-tab-chat').click();
+  await flush();
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, false);
+  assert.equal(h.doc.getElementById('nav-tab-chat').getAttribute('aria-pressed'), 'true');
+  assert.equal(lazyStyleLinks().length, 8);
+  assert.ok(lazyStyleLinks().includes('/social/styles/thread.css'));
+  assert.ok(lazyStyleLinks().includes('/social/group-call.css'));
+  const LEGACY_LAZY_STYLES = [
+    '/social/styles/shorts.css', '/social/styles/thread.css', '/social/styles/emoji-picker.css',
+    '/social/styles/emoji-shortcuts.css', '/social/styles/groups.css', '/social/group-info.css',
+    '/social/group-call.css', '/social/chat-settings.css',
+  ];
+  assert.deepEqual(lazyStyleLinks(), LEGACY_LAZY_STYLES, 'feature CSS keeps the legacy /social cascade order');
+
+  // Back to Feed, then Account / Author / Report on demand.
+  h.doc.getElementById('nav-tab-feed').click();
+  await flush();
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, true);
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+  assert.equal(h.doc.getElementById('account-dialog').open, true);
+  h.doc.getElementById('account-dialog-close').click();
+  await flush();
+  assert.equal(h.doc.getElementById('account-dialog').open, false);
+  h.doc.getElementById(`post-${postId}`).querySelector('.author-trigger').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog').open, true);
+  assert.equal(h.doc.getElementById('author-dialog-title').textContent, 'Lan Nguyen');
+  h.doc.getElementById('author-dialog-close').click();
+  await flush();
+  h.doc.getElementById(`post-${postId}`).querySelector('.post-more-trigger').click();
+  h.doc.getElementById(`post-${postId}`).querySelector('[data-action="report"]').click();
+  await flush();
+  assert.equal(h.doc.getElementById('report-dialog').open, true);
+  h.doc.getElementById('report-cancel').click();
+  await flush();
+
+  // The deferred idle prefetch now runs; only notes still needs loading.
+  assert.equal(h.doc.getElementById('notes-panel').hidden, true);
+  h.runIdle();
+  await flush();
+  assert.equal(h.doc.getElementById('notes-panel').hidden, false);
+  assert.ok(requests.some((r) => r.url === '/api/social/v1/notes'));
+  assert.deepEqual(lazyStyleLinks(), LEGACY_LAZY_STYLES, 'idle prefetch does not duplicate or reorder CSS');
+  assert.equal(Array.from(h.doc.querySelectorAll('link')).filter((l) => l.hasAttribute('data-lazy-style')).length, 8);
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  h.doc.getElementById('confirm-dialog-ok').click();
+  await flush();
+});
+
+test('a #chat deep link loads the lazy chat module and opens Messages after sign-in', async () => {
+  const meId = '11111111-1111-4111-8111-111111111111';
+  const requests = [];
+  const h = makeHarness({
+    hash: '#chat',
+    deferIdle: true,
+    handler: async (url) => {
+      requests.push(url);
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: meId, displayName: 'Minh Anh', avatarUrl: null },
+          accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref',
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+      if (url === '/api/social/v1/notes') return jsonRes(200, { serverNow: '2026-12-20T08:00:00Z', own: null, notes: [] });
+      if (url === '/api/social/v1/chat/friends/active') return jsonRes(200, { online: [], offline: [], incomingCount: 0 });
+      if (url === '/api/social/v1/chat/conversations') return jsonRes(200, []);
+      if (url === '/api/social/v1/chat/sync') return jsonRes(200, { deltas: [], serverTime: '2026-12-20T08:00:00Z' });
+      if (url === '/api/social/v1/activity/unread-count') return jsonRes(200, { count: 0 });
+      if (url.startsWith('/api/social/v1/activity')) return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      if (url === '/api/social/v1/session/logout') return new Response(null, { status: 204 });
+      return null;
+    },
+  });
+  await h.ready;
+  await flush();
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, true, 'signed-out deep link stays inert');
+  h.doc.getElementById('login-identifier').value = 'a@example.test';
+  h.doc.getElementById('login-password').value = 'pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, false);
+  assert.equal(h.doc.getElementById('nav-tab-chat').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.doc.getElementById('feed-panel').hidden, true);
+  assert.ok(requests.includes('/api/social/v1/chat/conversations'));
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  h.doc.getElementById('confirm-dialog-ok').click();
+  await flush();
+});
+
+test('lazy chat resets its view across account switches and canceled idle work does not leak the next session', async () => {
+  const userA = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Account A' };
+  const userB = { id: '33333333-3333-4333-8333-333333333333', displayName: 'Account B' };
+  const requests = [];
+  let loginCount = 0;
+  const h = makeHarness({
+    deferIdle: true,
+    handler: async (url, init = {}) => {
+      requests.push({ url, method: init.method || 'GET' });
+      if (url === '/api/social/v1/session/login') {
+        loginCount += 1;
+        return jsonRes(200, {
+          user: loginCount === 1 ? userA : userB,
+          accessToken: `acc-${loginCount}`, accessTokenExpiresIn: 3600, refreshToken: `ref-${loginCount}`,
+        });
+      }
+      if (url === '/api/social/v1/session/logout') return new Response(null, { status: 204 });
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+      if (url === '/api/social/v1/notes') return jsonRes(200, { serverNow: '2026-12-20T08:00:00Z', own: null, notes: [] });
+      if (url === '/api/social/v1/chat/friends/active') return jsonRes(200, { online: [], offline: [], incomingCount: 0 });
+      if (url === '/api/social/v1/chat/conversations') return jsonRes(200, []);
+      if (url === '/api/social/v1/chat/sync') return jsonRes(200, { deltas: [], serverTime: '2026-12-20T08:00:00Z' });
+      if (url === '/api/social/v1/activity/unread-count') return jsonRes(200, { count: 0 });
+      if (url.startsWith('/api/social/v1/activity')) return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      return null;
+    },
+  });
+  await h.ready;
+  await flush();
+  const signIn = async (email) => {
+    h.doc.getElementById('login-identifier').value = email;
+    h.doc.getElementById('login-password').value = 'pass-123';
+    h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+    await flush();
+  };
+  await signIn('a@example.test');
+  // Open Chat on demand (idle prefetch was deferred).
+  h.doc.getElementById('nav-tab-chat').click();
+  await flush();
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, false);
+  assert.equal(h.doc.getElementById('session-user').textContent, 'Account A');
+
+  // Sign out from the Chat view; pending idle work for A is canceled.
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  h.doc.getElementById('confirm-dialog-ok').click();
+  await flush();
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, true);
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
+  assert.equal(h.doc.getElementById('welcome').hidden, false);
+  h.runIdle();
+  await flush();
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/notes'), 'canceled idle prefetch must not run after logout');
+
+  // The next account starts on Feed, not in A's open Chat workspace.
+  await signIn('b@example.test');
+  assert.equal(h.doc.getElementById('session-user').textContent, 'Account B');
+  assert.equal(h.doc.getElementById('nav-tab-feed').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.doc.getElementById('feed-panel').hidden, false);
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, true);
+  const conversationsForB = requests.filter((r) => r.url === '/api/social/v1/chat/conversations').length;
+  assert.ok(conversationsForB >= 1, 'chat re-syncs for the new account');
+  // B's idle prefetch was queued again and loads notes/features cleanly.
+  h.runIdle();
+  await flush();
+  assert.ok(requests.some((r) => r.url === '/api/social/v1/notes'));
+  assert.equal(h.doc.getElementById('session-user').textContent, 'Account B');
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  h.doc.getElementById('confirm-dialog-ok').click();
+  await flush();
 });

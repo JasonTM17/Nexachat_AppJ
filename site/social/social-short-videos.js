@@ -1,11 +1,12 @@
 import { createClipComments } from './clip-comments.js';
 import { bindReactionTray } from './reaction-tray.js';
-import { addVideoBackdrop, canonicalVideoRequestPath } from './social-media.js';
+import { addVideoBackdrop } from './social-media.js';
+import { clipShareUrl, shortVideo } from './short-video-meta.js';
+
+export { clipShareUrl, shortVideo };
 
 const idPattern = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
-const postIdPattern = new RegExp(`^${idPattern}$`, 'i');
 const clipPath = new RegExp(`^/social/clip/(${idPattern})/?$`, 'i');
-const maxClipDuration = 90_000;
 const swipeDistance = 44;
 // Keep only the active clip plus its two adjacent clips (previous/next) in memory.
 const maxClipCacheEntries = 3;
@@ -105,22 +106,10 @@ export function clipIdFromPath(pathname) {
   return typeof pathname === 'string' ? clipPath.exec(pathname)?.[1].toLowerCase() ?? null : null;
 }
 
-export function clipShareUrl(postId) {
-  return typeof postId === 'string' && postIdPattern.test(postId)
-    ? `https://nexachat.io.vn/social/clip/${postId.toLowerCase()}` : null;
-}
-
-export function shortVideo(post) {
-  const duration = post?.video?.durationMs;
-  const media = post?.video?.mimeType === 'video/mp4' && canonicalVideoRequestPath(post.video.url);
-  return clipShareUrl(post?.id) && Number.isInteger(duration) && duration > 0 && duration <= maxClipDuration
-    && media ? { id: post.id.toLowerCase(), media, name: post.author?.displayName || '', caption: post.body || '' } : null;
-}
-
 export function initShortVideos({
   document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged, onCommentsChanged,
   openAuthorProfile, openReport, createAvatarNode, viewerId, getAuthorFollowState, onFollowChanged,
-  reactionWrites = new Map(),
+  reactionWrites = new Map(), autoBindTriggers = true,
 }) {
   const byId = (id) => document.getElementById(id);
   const entry = byId('shorts-button');
@@ -1110,8 +1099,10 @@ export function initShortVideos({
     })();
   }
 
-  entry.addEventListener('click', () => open());
-  navEntry?.addEventListener('click', () => open(null, navEntry));
+  if (autoBindTriggers) {
+    entry.addEventListener('click', () => open());
+    navEntry?.addEventListener('click', () => open(null, navEntry));
+  }
   closeButton.addEventListener('click', () => clear(true));
   previous.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));

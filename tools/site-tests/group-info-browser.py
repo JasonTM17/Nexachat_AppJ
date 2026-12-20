@@ -7,6 +7,28 @@ from playwright.sync_api import sync_playwright
 
 SITE = Path(__file__).resolve().parents[2] / "site"
 
+# Lazy feature CSS is injected by social-app.js in production. These isolated
+# fixtures boot the chat module directly without the app entry, so restore the
+# chat stylesheets at the same cascade anchors before serving index.html.
+LAZY_CHAT_STYLES = (
+    ('/social/styles/compact.css', ('/social/styles/thread.css',)),
+    ('/social/styles/media.css', ('/social/styles/emoji-picker.css', '/social/styles/emoji-shortcuts.css')),
+    ('/social/home.css', ('/social/styles/groups.css',)),
+    ('/assets/app-color.css', ('/social/group-info.css', '/social/group-call.css')),
+)
+
+
+def with_chat_styles(html):
+    for anchor, paths in LAZY_CHAT_STYLES:
+        missing = [path for path in paths if f'href="{path}"' not in html]
+        marker = f'<link rel="stylesheet" href="{anchor}">'
+        if missing and marker in html:
+            links = ''.join(f'<link rel="stylesheet" href="{path}">\n  ' for path in missing)
+            html = html.replace(marker, links + marker, 1)
+    if '/social/chat-settings.css' not in html:
+        html = html.replace('</head>', '<link rel="stylesheet" href="/social/chat-settings.css">\n</head>', 1)
+    return html
+
 
 def serve(route):
     url = urlsplit(route.request.url)
@@ -16,8 +38,8 @@ def serve(route):
     elif path.name == "index.html":
         html = path.read_text(encoding="utf-8")
         # Boot only Social chat. Account and service worker bootstrap stay disabled.
-        route.fulfill(content_type="text/html; charset=utf-8",
-                      body=html.replace('<script type="module" src="/social/social-app.js"></script>', ''))
+        body = with_chat_styles(html).replace('<script type="module" src="/social/social-app.js"></script>', '')
+        route.fulfill(content_type="text/html; charset=utf-8", body=body)
     else:
         route.fulfill(path=path)
 

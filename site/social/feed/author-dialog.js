@@ -1,5 +1,5 @@
 import { SocialSessionError } from '../social-client.js';
-import { shortVideo } from '../social-short-videos.js';
+import { shortVideo } from '../short-video-meta.js';
 import { displayName } from './media.js';
 import { renderProfileContent } from './profile-content.js';
 import { createProfilePhotoViewer } from './profile-photo-viewer.js';
