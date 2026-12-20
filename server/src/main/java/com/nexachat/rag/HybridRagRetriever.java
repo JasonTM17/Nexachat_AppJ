@@ -125,6 +125,51 @@ public class HybridRagRetriever {
         return String.join(" | ", tokens);
     }
 
+    private static final String FTS_SELECT_COLUMNS = """
+            m.id, m.conversation_id, m.seq, m.sender_id,
+            u.display_name AS sender_name, m.type, m.content, att.att_names,
+            m.created_at, m.edited_at, m.reply_to_id""";
+
+    private static final String FTS_RANK_SQL = """
+            ts_rank_cd(to_tsvector('simple', public.f_unaccent(
+                CASE WHEN m.type = 'TEXT' AND att.att_names IS NULL
+                     THEN COALESCE(m.content, '')
+                     ELSE COALESCE(m.content, '') || ' ' || att.media_search
+                END
+            )), q.query, 32) AS fts_rank""";
+
+    private static final String FTS_MEDIA_LATERAL = """
+            LEFT JOIN LATERAL (
+                SELECT STRING_AGG(
+                           CASE WHEN btrim(COALESCE(a.original_name, '')) <> '' THEN a.original_name ELSE a.mime_type END,
+                           ', ' ORDER BY a.created_at ASC, a.id ASC
+                       ) AS att_names,
+                       (CASE
+                           WHEN m.type = 'IMAGE' THEN 'anh hinh photo image'
+                           WHEN m.type = 'VIDEO' THEN 'video clip'
+                           WHEN m.type = 'AUDIO' THEN 'ghi am thoai audio voice'
+                           WHEN m.type = 'FILE' THEN 'tep file tai lieu'
+                           WHEN m.content LIKE 'nexachat:sticker:v1 %' THEN 'nhan dan sticker'
+                           WHEN m.content LIKE 'nexachat:loc:v1 %' THEN 'vi tri location dia diem'
+                           WHEN m.content LIKE E'nexachat:contact:v1\\n%' THEN 'danh ba contact'
+                           ELSE ''
+                       END || COALESCE(' ' || STRING_AGG(
+                           CASE WHEN btrim(COALESCE(a.original_name, '')) <> '' THEN a.original_name ELSE a.mime_type END,
+                           ' ' ORDER BY a.created_at ASC, a.id ASC
+                       ), '')) AS media_search
+                FROM message_attachments a
+                WHERE a.message_id = m.id
+            ) att ON TRUE""";
+
+    private static final String FTS_ELIGIBILITY_TAIL = """
+              AND (s.member_joined_at IS NULL OR m.created_at >= s.member_joined_at)
+              AND NOT EXISTS (
+                  SELECT 1 FROM conversation_ai_opt_outs o
+                  WHERE o.conversation_id = m.conversation_id
+                    AND o.user_id = m.sender_id
+              )
+            """;
+
     static SqlQuery buildFtsSqlQuery(
             UUID conversationId,
             UUID viewerId,
@@ -138,7 +183,7 @@ public class HybridRagRetriever {
                 WITH q AS (
                     SELECT to_tsquery('simple', ?) AS query
                 ),
-                admitted_scope AS (
+                admitted_scope AS NOT MATERIALIZED (
                     SELECT c.id AS conversation_id,
                 """);
         params.add(tsQueryText);
@@ -161,45 +206,78 @@ public class HybridRagRetriever {
                 """);
             params.add(conversationId);
         }
-        sql.append("""
-                ),
-                fts_candidates AS (
-                    SELECT m.id, m.conversation_id, m.seq, m.sender_id,
-                           u.display_name AS sender_name, m.type, m.content, att.att_names,
-                           m.created_at, m.edited_at, m.reply_to_id,
-                           ts_rank_cd(to_tsvector('simple', public.f_unaccent(
-                               CASE WHEN m.type = 'TEXT' AND att.att_names IS NULL
-                                    THEN COALESCE(m.content, '')
-                                    ELSE COALESCE(m.content, '') || ' ' || att.media_search
-                               END
-                           )), q.query, 32) AS fts_rank
+        // Content branch: the predicate matches the V61 partial GIN index expression
+        // exactly (type = 'TEXT', content IS NOT NULL, deleted_at/encryption NULL), so
+        // the planner can serve plain-text matches from idx_messages_rag_fts_simple_unaccent.
+        sql.append("),\nfts_text AS (\n    SELECT ").append(FTS_SELECT_COLUMNS).append(",\n    ")
+                .append(FTS_RANK_SQL).append("\n").append("""
                     FROM messages m
                     JOIN admitted_scope s ON s.conversation_id = m.conversation_id
                     JOIN users u ON u.id = m.sender_id
                     CROSS JOIN q
-                    LEFT JOIN LATERAL (
-                        SELECT STRING_AGG(
-                                   CASE WHEN btrim(COALESCE(a.original_name, '')) <> '' THEN a.original_name ELSE a.mime_type END,
-                                   ', ' ORDER BY a.created_at ASC, a.id ASC
-                               ) AS att_names,
-                               (CASE
-                                   WHEN m.type = 'IMAGE' THEN 'anh hinh photo image'
-                                   WHEN m.type = 'VIDEO' THEN 'video clip'
-                                   WHEN m.type = 'AUDIO' THEN 'ghi am thoai audio voice'
-                                   WHEN m.type = 'FILE' THEN 'tep file tai lieu'
-                                   WHEN m.content LIKE 'nexachat:sticker:v1 %' THEN 'nhan dan sticker'
-                                   WHEN m.content LIKE 'nexachat:loc:v1 %' THEN 'vi tri location dia diem'
-                                   WHEN m.content LIKE E'nexachat:contact:v1\\n%' THEN 'danh ba contact'
-                                   ELSE ''
-                               END || COALESCE(' ' || STRING_AGG(
-                                   CASE WHEN btrim(COALESCE(a.original_name, '')) <> '' THEN a.original_name ELSE a.mime_type END,
-                                   ' ' ORDER BY a.created_at ASC, a.id ASC
-                               ), '')) AS media_search
-                        FROM message_attachments a
-                        WHERE a.message_id = m.id
-                    ) att ON TRUE
+                """).append(FTS_MEDIA_LATERAL).append("\n").append("""
                     WHERE u.deleted_at IS NULL
+                      AND m.type = 'TEXT'
+                      AND NOT m.peer_suppressed
+                      AND m.deleted_at IS NULL
+                      AND (m.expires_at IS NULL OR m.expires_at > now())
+                      AND m.encryption IS NULL
+                      AND m.content IS NOT NULL
+                      AND btrim(m.content) <> ''
+                      AND to_tsvector('simple', public.f_unaccent(m.content)) @@ q.query
+                """).append(FTS_ELIGIBILITY_TAIL);
+        appendFtsBranchFilters(sql, params, admittedFrom, senderId);
+        // Media/structured branch: non-TEXT rows and structured TEXT rows, restricted
+        // by the same predicate shape as the V82 partial index idx_messages_rag_media_scope.
+        // Attachment names still come from the lateral aggregate and are evaluated only
+        // for rows that index returns.
+        sql.append("),\nfts_media_indexed AS (\n    SELECT ").append(FTS_SELECT_COLUMNS).append(",\n    ")
+                .append(FTS_RANK_SQL).append("\n").append("""
+                    FROM messages m
+                    JOIN admitted_scope s ON s.conversation_id = m.conversation_id
+                    JOIN users u ON u.id = m.sender_id
+                    CROSS JOIN q
+                """).append(FTS_MEDIA_LATERAL).append("\n").append("""
+                    WHERE u.deleted_at IS NULL
+                      AND m.deleted_at IS NULL
+                      AND m.encryption IS NULL
+                      AND (
+                          m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                          OR m.content LIKE 'nexachat:sticker:v1 %'
+                          OR m.content LIKE 'nexachat:loc:v1 %'
+                          OR m.content LIKE E'nexachat:contact:v1\\n%'
+                      )
                       AND m.type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                      AND NOT m.peer_suppressed
+                      AND (m.expires_at IS NULL OR m.expires_at > now())
+                      AND (
+                          (m.content IS NOT NULL AND btrim(m.content) <> ''
+                              AND to_tsvector('simple', public.f_unaccent(m.content)) @@ q.query)
+                          OR (
+                              att.media_search <> ''
+                              AND to_tsvector('simple', public.f_unaccent(att.media_search)) @@ q.query
+                          )
+                      )
+                """).append(FTS_ELIGIBILITY_TAIL);
+        appendFtsBranchFilters(sql, params, admittedFrom, senderId);
+        // Attachment-bearing TEXT rows (the existing GIN index covers TEXT content, while
+        // attachment names/media keywords live in the lateral aggregate). Driving from the
+        // distinct attachment message ids keeps this branch proportional to attachments
+        // instead of the whole conversation.
+        sql.append("),\nfts_media_attached AS (\n    SELECT ").append(FTS_SELECT_COLUMNS).append(",\n    ")
+                .append(FTS_RANK_SQL).append("\n").append("""
+                    FROM (
+                        SELECT DISTINCT a.message_id
+                        FROM message_attachments a
+                        WHERE a.message_id IS NOT NULL
+                    ) linked
+                    JOIN messages m ON m.id = linked.message_id
+                    JOIN admitted_scope s ON s.conversation_id = m.conversation_id
+                    JOIN users u ON u.id = m.sender_id
+                    CROSS JOIN q
+                """).append(FTS_MEDIA_LATERAL).append("\n").append("""
+                    WHERE m.type = 'TEXT'
+                      AND u.deleted_at IS NULL
                       AND NOT m.peer_suppressed
                       AND m.deleted_at IS NULL
                       AND (m.expires_at IS NULL OR m.expires_at > now())
@@ -212,23 +290,19 @@ public class HybridRagRetriever {
                               AND to_tsvector('simple', public.f_unaccent(att.media_search)) @@ q.query
                           )
                       )
-                      AND (s.member_joined_at IS NULL OR m.created_at >= s.member_joined_at)
-                      AND NOT EXISTS (
-                          SELECT 1 FROM conversation_ai_opt_outs o
-                          WHERE o.conversation_id = m.conversation_id
-                            AND o.user_id = m.sender_id
-                      )
-                """);
-        if (admittedFrom != null) {
-            sql.append("      AND m.created_at >= ?\n");
-            params.add(OffsetDateTime.ofInstant(admittedFrom, ZoneOffset.UTC));
-        }
-        if (senderId != null) {
-            sql.append("      AND m.sender_id = ?\n");
-            params.add(senderId);
-        }
+                """).append(FTS_ELIGIBILITY_TAIL);
+        appendFtsBranchFilters(sql, params, admittedFrom, senderId);
         sql.append("""
-                    ORDER BY fts_rank DESC, m.seq DESC
+                ),
+                fts_candidates AS (
+                    SELECT * FROM (
+                        SELECT * FROM fts_text
+                        UNION
+                        SELECT * FROM fts_media_indexed
+                        UNION
+                        SELECT * FROM fts_media_attached
+                    ) unified_hits
+                    ORDER BY fts_rank DESC, seq DESC
                     LIMIT ?
                 )
                 SELECT id, conversation_id, seq, sender_id, sender_name, type, content, att_names,
@@ -238,6 +312,18 @@ public class HybridRagRetriever {
                 """);
         params.add(Math.max(1, limit));
         return new SqlQuery(sql.toString(), List.copyOf(params));
+    }
+
+    private static void appendFtsBranchFilters(
+            StringBuilder sql, List<Object> params, Instant admittedFrom, UUID senderId) {
+        if (admittedFrom != null) {
+            sql.append("      AND m.created_at >= ?\n");
+            params.add(OffsetDateTime.ofInstant(admittedFrom, ZoneOffset.UTC));
+        }
+        if (senderId != null) {
+            sql.append("      AND m.sender_id = ?\n");
+            params.add(senderId);
+        }
     }
 
     /**

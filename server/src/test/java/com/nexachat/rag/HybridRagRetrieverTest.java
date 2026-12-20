@@ -32,6 +32,7 @@ class HybridRagRetrieverTest {
                 convId, viewerId, tsQuery, Instant.parse("2026-12-01T00:00:00Z"), senderId, 100);
 
         assertThat(sqlQuery.sql())
+                .contains("admitted_scope AS NOT MATERIALIZED")
                 .contains("NOT c.e2ee_enabled")
                 .contains("u.deleted_at IS NULL")
                 .contains("NOT m.peer_suppressed")
@@ -40,8 +41,40 @@ class HybridRagRetrieverTest {
                 .contains("m.encryption IS NULL")
                 .contains("conversation_ai_opt_outs")
                 .contains("m.created_at >= s.member_joined_at")
-                .contains("public.f_unaccent(m.content)");
+                .contains("public.f_unaccent(m.content)")
+                .contains("AND m.type = 'TEXT'")
+                .contains("AND m.content IS NOT NULL")
+                .contains("AND to_tsvector('simple', public.f_unaccent(m.content)) @@ q.query")
+                .contains("fts_text AS")
+                .contains("fts_media_indexed AS")
+                .contains("fts_media_attached AS")
+                .contains("m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')")
+                .contains("m.content LIKE E'nexachat:contact:v1\\n%'")
+                .contains("to_tsvector('simple', public.f_unaccent(att.media_search)) @@ q.query")
+                .contains("UNION")
+                .contains("ORDER BY fts_rank DESC, seq ASC");
         assertThat(sqlQuery.params()).contains(tsQuery, viewerId, convId, senderId, 100);
+        assertThat(countPlaceholders(sqlQuery.sql())).isEqualTo(sqlQuery.params().size());
+    }
+
+    @Test
+    void ftsQueryBindsEveryBranchWhenViewerAdmissionAndSpeakerAreAbsent() {
+        UUID convId = UUID.randomUUID();
+        HybridRagRetriever.SqlQuery sqlQuery = HybridRagRetriever.buildFtsSqlQuery(
+                convId, null, "kiem", null, null, 25);
+        assertThat(sqlQuery.sql()).contains("CAST(NULL AS timestamptz) AS member_joined_at");
+        assertThat(sqlQuery.params()).containsExactly("kiem", convId, 25);
+        assertThat(countPlaceholders(sqlQuery.sql())).isEqualTo(sqlQuery.params().size());
+    }
+
+    private static int countPlaceholders(String sql) {
+        int count = 0;
+        for (int index = 0; index < sql.length(); index++) {
+            if (sql.charAt(index) == '?') {
+                count++;
+            }
+        }
+        return count;
     }
 
     @Test
