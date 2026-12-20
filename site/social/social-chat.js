@@ -4,6 +4,7 @@ import { createArchive } from './chat/ui/archive.js';
 import { bindChatControls } from './chat/ui/controls.js';
 import { createGroupInfo } from './chat/people/group-info.js';
 import { createGroupCallBanner } from './chat/ui/group-call-banner.js';
+import { createGroupCallAlert } from './chat/ui/group-call-alert.js';
 import { startGroupCall } from './group-call.js';
 import { createChatSession } from './chat/navigation/session.js';
 import { createViewController } from './chat/navigation/views.js';
@@ -321,6 +322,7 @@ export function initSocialChat({
   });
 
   let groupCallBanner = null;
+  let groupCallAlert = null;
   const groupInfo = createGroupInfo({
     state, doc, win, client, el, els, presenter, avatarNodeFor, onError: handleChatError, callController,
     startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
@@ -331,9 +333,18 @@ export function initSocialChat({
     state, doc, win, els, client, tr, isThreadVisible, onError: handleChatError,
     setTimer, clearTimer,
     onJoin: (conversationId, video) => {
+      groupCallAlert?.dismissForConversation(conversationId);
       if (state.activeConversationId === conversationId) groupInfo.startCall(video);
     },
     isInRoom: conversationId => groupInfo.isInCall(conversationId),
+  });
+  groupCallAlert = createGroupCallAlert({
+    state, els, el, tr, setTimer, clearTimer,
+    onJoin: (conversationId, video) => groupInfo.startCall(video, conversationId),
+    isInRoom: conversationId => groupInfo.isInCall(conversationId),
+    isViewingConversation: conversationId => Boolean(
+      conversationId && state.activeView === 'chat'
+      && state.activeConversationId === conversationId && isThreadVisible()),
   });
   const header = createThreadHeader({
     els, tr, ask, wallpaper, avatarNodeFor, presenter, typingByConv, liveLocationByConv,
@@ -381,6 +392,9 @@ export function initSocialChat({
     groupInfo.sync();
     settings.sync();
     groupCallBanner?.sync();
+    if (state.activeView === 'chat' && state.activeConversationId) {
+      groupCallAlert?.dismissForConversation(state.activeConversationId);
+    }
   }
 
   function tr(key, vars) { return translate(state.lang, key, vars); }
@@ -419,6 +433,10 @@ export function initSocialChat({
     clearTimer, presenter, thread, renderInbox, renderThreadHeader, notifyUnreadCount,
     announceNewMessage, refreshInbox, applyIncomingMessage, applyDeletedMessage,
     applyReactionUpdate,
+    onGroupCallUpdated: (convId, payload) => {
+      groupCallBanner?.applyRealtime(convId, payload);
+      groupCallAlert?.handleUpdate(convId, payload);
+    },
   });
 
   const pages = createPageController({
@@ -433,7 +451,10 @@ export function initSocialChat({
     state, win, els, repository, history, pendingOpenedConvs, threadLoads, failedHistory, editor, ask,
     wallpaper, locationShare, thread, connection, tr, showStatus, handleChatError, renderInbox,
     renderThreadHeader, loadThreadMessages, acknowledgeRead, reportActivePresence, setActiveView,
-    onMobileViewChange: view => { if (view !== 'thread') groupCallBanner?.sync(); },
+    onMobileViewChange: view => {
+      if (view !== 'thread') groupCallBanner?.sync();
+      else groupCallAlert?.dismissForConversation(state.activeConversationId);
+    },
   });
   const { isNarrowViewport, setActiveMobileView } = navigation;
 
@@ -453,6 +474,7 @@ export function initSocialChat({
   const session = createChatSession({
     groupInfo,
     groupCallBanner,
+    groupCallAlert,
     archive, settings,
     pins,
     state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,

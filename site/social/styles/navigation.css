@@ -558,6 +558,20 @@
   text-overflow: ellipsis;
 }
 
+.chat-group-call-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .chat-streak-pill {
   flex: none;
   border-radius: 999px;

@@ -150,3 +150,79 @@
     transform: translateY(0);
   }
 }
+
+/* ---------- Global in-app group-call alert ---------- */
+
+.group-call-alert-region {
+  position: fixed;
+  inset-inline: 0;
+  top: calc(env(safe-area-inset-top, 0px) + 76px);
+  z-index: 75;
+  display: flex;
+  justify-content: center;
+  padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+}
+
+.group-call-alert-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "dot copy"
+    "actions actions";
+  align-items: center;
+  gap: 8px 10px;
+  width: min(100%, 480px);
+  padding: 10px 10px 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 52%, var(--hairline));
+  border-radius: var(--card-radius, 18px);
+  background: var(--primary-tonal, var(--surface));
+  color: var(--ink);
+  box-shadow: var(--popover-shadow);
+  pointer-events: auto;
+  animation: activity-banner-in 180ms ease-out;
+}
+
+.group-call-alert-dot {
+  grid-area: dot;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.group-call-alert-copy {
+  grid-area: copy;
+  min-width: 0;
+}
+
+.group-call-alert-text {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.group-call-alert-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (min-width: 640px) {
+  .group-call-alert-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "dot copy actions";
+    width: min(100%, 660px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group-call-alert-card {
+    animation: none;
+  }
+}

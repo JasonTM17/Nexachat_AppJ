@@ -14,4 +14,25 @@
     <string name="group_call_notification_title_video">Group video call in progress</string>
     <string name="group_call_notification_text">Tap to return to the call</string>
     <string name="group_call_notification_leave">Leave call</string>
+    <string name="group_call_incoming_channel">Incoming group calls</string>
+    <string name="group_call_incoming_channel_description">Alerts when a group call starts</string>
+    <string name="group_call_incoming_title_audio">Group voice call · %1$s</string>
+    <string name="group_call_incoming_title_video">Group video call · %1$s</string>
+    <string name="group_call_incoming_body_audio">%1$s started a voice call</string>
+    <string name="group_call_incoming_body_video">%1$s started a video call</string>
+    <string name="group_call_incoming_default_group">Group</string>
+    <string name="group_call_incoming_default_starter">Someone</string>
+    <plurals name="group_call_inbox_badge">
+        <item quantity="one">In call · %1$d</item>
+        <item quantity="other">In call · %1$d</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_voice">
+        <item quantity="one">Voice call in progress, %1$d person</item>
+        <item quantity="other">Voice call in progress, %1$d people</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_video">
+        <item quantity="one">Video call in progress, %1$d person</item>
+        <item quantity="other">Video call in progress, %1$d people</item>
+    </plurals>
+    <string name="group_call_alert_dismiss">Dismiss</string>
 </resources>

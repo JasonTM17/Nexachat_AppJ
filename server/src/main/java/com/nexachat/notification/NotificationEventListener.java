@@ -6,6 +6,7 @@ import com.nexachat.call.CallRegistry;
 import com.nexachat.call.CallRingingEvent;
 import com.nexachat.call.CallSession;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.conversation.GroupCallStateEvent;
 import com.nexachat.conversation.dto.PushRecipientRow;
 import com.nexachat.message.MessageCreatedEvent;
 import com.nexachat.message.MessageRepository;
@@ -19,6 +20,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.event.TransactionPhase;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -245,6 +247,65 @@ public class NotificationEventListener {
                 event.kind().name(),
                 event.targetId(),
                 actorName);
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onGroupCallState(GroupCallStateEvent event) {
+        if (event == null || event.conversationId() == null || (!event.started() && !event.ended())) {
+            return;
+        }
+        Instant now = clock.instant();
+        Instant occurred = event.occurredAt() != null ? event.occurredAt() : now;
+        List<PushRecipientRow> members = memberRepository.findPushRecipients(
+                event.conversationId(), occurred, now);
+        if (members == null || members.isEmpty()) {
+            return;
+        }
+        Set<UUID> candidates = new java.util.LinkedHashSet<>();
+        for (PushRecipientRow member : members) {
+            if (member == null || member.userId() == null) {
+                continue;
+            }
+            if (event.started()) {
+                if (member.userId().equals(event.actorUserId())) {
+                    continue;
+                }
+                if (member.muted()) {
+                    continue;
+                }
+            }
+            candidates.add(member.userId());
+        }
+        if (event.actorUserId() != null && !candidates.isEmpty()) {
+            List<UUID> blocked = blockRepository.findRelatedIdsEitherDirection(event.actorUserId(), candidates);
+            if (blocked != null && !blocked.isEmpty()) {
+                candidates.removeAll(new HashSet<>(blocked));
+            }
+        }
+        if (candidates.isEmpty()) {
+            return;
+        }
+        long timestampMs = occurred.toEpochMilli();
+        ownedDevices(tokenRepository.findByUserIdIn(candidates), candidates).forEach((recipientId, tokens) -> {
+            if (event.started()) {
+                fcmPushService.sendGroupCallStartedNotification(
+                        recipientId,
+                        tokens,
+                        event.conversationId(),
+                        event.groupTitle(),
+                        event.actorUserId(),
+                        event.actorDisplayName(),
+                        event.video(),
+                        1,
+                        timestampMs);
+            } else {
+                fcmPushService.sendGroupCallEndedNotification(
+                        recipientId,
+                        tokens,
+                        event.conversationId(),
+                        timestampMs);
+            }
+        });
     }
 
     private static boolean isRelationshipCritical(ActivityKind kind) {

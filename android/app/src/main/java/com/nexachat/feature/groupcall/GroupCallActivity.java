@@ -82,6 +82,7 @@ public final class GroupCallActivity extends AppCompatActivity {
     @Inject TokenStore tokens;
     @Inject SessionEvents events;
     @Inject CallManager directCalls;
+    @Inject GroupCallEvents groupCallEvents;
 
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private UUID conversation;
@@ -304,6 +305,12 @@ public final class GroupCallActivity extends AppCompatActivity {
             }
         });
         GroupCallLog.d("room open video=" + video);
+        if (groupCallEvents != null && conversation != null) {
+            groupCallEvents.enterRoom(conversation.toString());
+        }
+        if (conversation != null) {
+            GroupCallNotifications.cancelIncoming(this, conversation.toString());
+        }
         // Permissions are verified before openRoom(), so the microphone service can start.
         GroupCallForegroundService.start(this, conversation.toString(), video);
         screen.loadUrl(INDEX);
@@ -370,6 +377,9 @@ public final class GroupCallActivity extends AppCompatActivity {
 
     private void disposeRoom() {
         GroupCallLog.d("room dispose");
+        if (groupCallEvents != null && conversation != null) {
+            groupCallEvents.leaveRoom(conversation.toString());
+        }
         if (channel != null) channel.close();
         channel = null;
         ready = false;

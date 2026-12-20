@@ -480,3 +480,17 @@ test('banner keeps last state on transient poll errors and still clears on logou
   await env.clock.advance(9000);
   assert.equal(env.requests.length, 2);
 });
+
+test('applyRealtime updates banner immediately and hides on ended without polling', async () => {
+  const env = makeEnv({ active: { active: false, participants: 0, video: false } });
+  env.banner.applyRealtime('g', { active: true, participants: 2, video: true, ended: false });
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.els.groupCallBannerText.textContent, 'Cuộc gọi nhóm đang diễn ra · 2 người');
+  assert.equal(env.els.groupCallJoinVideo.classList.contains('is-primary'), true);
+
+  env.banner.applyRealtime('other', { active: false, participants: 0, video: false, ended: true });
+  assert.equal(env.els.groupCallBanner.hidden, false, 'other conversation does not affect banner');
+
+  env.banner.applyRealtime('g', { active: false, participants: 0, video: false, ended: true });
+  assert.equal(env.els.groupCallBanner.hidden, true);
+});

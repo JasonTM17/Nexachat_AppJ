@@ -38,6 +38,7 @@ import java.util.Objects;
 public final class ConversationListAdapter extends ListAdapter<ConversationSummary, ConversationListAdapter.Holder> {
 
     private static final Object DRAFT_PAYLOAD = new Object();
+    private static final Object GROUP_CALL_PAYLOAD = new Object();
 
     public interface Listener {
         void onConversationClick(@NonNull String conversationId);
@@ -48,6 +49,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     private List<ConversationLabel> labelDefinitions = List.of();
     @NonNull
     private Map<String, String> composerDrafts = Map.of();
+    @NonNull
+    private Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> activeGroupCalls = Map.of();
     @Nullable
     private final String currentUserId;
     @NonNull
@@ -99,7 +102,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         ConversationSummary conversation = getItem(position);
         holder.bind(conversation, currentUserId, justNowLabel, yesterdayLabel, listener,
-                labelDefinitions, composerDrafts.get(conversation.getId()));
+                labelDefinitions, composerDrafts.get(conversation.getId()),
+                activeGroupCalls.get(conversation.getId()));
     }
 
     @Override
@@ -108,6 +112,11 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         if (conversation == holder.boundConversation && !payloads.isEmpty()
                 && payloads.stream().allMatch(payload -> payload == DRAFT_PAYLOAD)) {
             holder.bindDraft(conversation, currentUserId, composerDrafts.get(conversation.getId()));
+            return;
+        }
+        if (conversation == holder.boundConversation && !payloads.isEmpty()
+                && payloads.stream().allMatch(payload -> payload == GROUP_CALL_PAYLOAD)) {
+            holder.bindGroupCallBadge(conversation, activeGroupCalls.get(conversation.getId()));
             return;
         }
         onBindViewHolder(holder, position);
@@ -123,6 +132,27 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         if (labelDefinitions.equals(labels)) return;
         labelDefinitions = List.copyOf(labels);
         notifyItemRangeChanged(0, getItemCount());
+    }
+
+    public void setActiveGroupCalls(
+            @NonNull Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> calls) {
+        Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> next = Map.copyOf(calls);
+        Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> previous = activeGroupCalls;
+        activeGroupCalls = next;
+        List<ConversationSummary> conversations = getCurrentList();
+        for (int position = 0; position < conversations.size(); position++) {
+            String conversationId = conversations.get(position).getId();
+            var prev = previous.get(conversationId);
+            var curr = next.get(conversationId);
+            boolean same = (prev == null && curr == null)
+                    || (prev != null && curr != null
+                            && prev.isActive() == curr.isActive()
+                            && prev.getParticipants() == curr.getParticipants()
+                            && prev.isVideo() == curr.isVideo());
+            if (!same) {
+                notifyItemChanged(position, GROUP_CALL_PAYLOAD);
+            }
+        }
     }
 
     public void setComposerDrafts(@NonNull Map<String, String> drafts) {
@@ -151,6 +181,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         private final TextView unreadBadge;
         private final ImageView muteIcon;
         private final StreakBadge streakBadge;
+        @Nullable private final TextView groupCallBadge;
         private final ChipGroup labelChips;
         @Nullable private ConversationSummary boundConversation;
         @Nullable private Runnable muteExpiryRefresh;
@@ -166,6 +197,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             unreadBadge = itemView.findViewById(R.id.unreadBadge);
             muteIcon = itemView.findViewById(R.id.muteIcon);
             streakBadge = itemView.findViewById(R.id.streakBadge);
+            groupCallBadge = itemView.findViewById(R.id.groupCallBadge);
             labelChips = itemView.findViewById(R.id.labelChips);
         }
 
@@ -176,7 +208,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 @NonNull String yesterdayLabel,
                 @NonNull Listener listener,
                 @NonNull List<ConversationLabel> labelDefinitions,
-                @Nullable String composerDraft
+                @Nullable String composerDraft,
+                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall
         ) {
             clearMuteExpiry();
             boundConversation = conversation;
@@ -231,6 +264,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             if (streakBadge != null) {
                 streakBadge.setStreak(conversation.getStreakCount(), conversation.isStreakAtRisk());
             }
+            applyGroupCallBadge(conversation, activeGroupCall);
             bindMuteIndicator(conversation);
             applyTitleVerticalAlignment();
 
@@ -265,6 +299,39 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 listener.onConversationLongClick(conversation);
                 return true;
             });
+        }
+
+        void bindGroupCallBadge(
+                @NonNull ConversationSummary conversation,
+                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall) {
+            boundConversation = conversation;
+            applyGroupCallBadge(conversation, activeGroupCall);
+            applyTitleVerticalAlignment();
+            itemView.setContentDescription(rowAccessibilityDescription());
+        }
+
+        private void applyGroupCallBadge(
+                @NonNull ConversationSummary conversation,
+                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall) {
+            if (groupCallBadge == null) return;
+            boolean show = conversation.isGroup()
+                    && activeGroupCall != null
+                    && activeGroupCall.isActive()
+                    && activeGroupCall.getParticipants() > 0;
+            if (!show) {
+                groupCallBadge.setVisibility(View.GONE);
+                groupCallBadge.setContentDescription(null);
+                return;
+            }
+            int count = activeGroupCall.getParticipants();
+            groupCallBadge.setVisibility(View.VISIBLE);
+            groupCallBadge.setText(itemView.getResources().getQuantityString(
+                    R.plurals.group_call_inbox_badge, count, count));
+            groupCallBadge.setContentDescription(itemView.getResources().getQuantityString(
+                    activeGroupCall.isVideo()
+                            ? R.plurals.group_call_inbox_cd_video
+                            : R.plurals.group_call_inbox_cd_voice,
+                    count, count));
         }
 
         void bindDraft(
@@ -354,6 +421,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             addVisibleText(parts, time);
             addVisibleText(parts, preview);
             addVisibleDescription(parts, unreadBadge);
+            addVisibleDescription(parts, groupCallBadge);
             addVisibleDescription(parts, streakBadge);
             addVisibleDescription(parts, pinIndicator);
             addVisibleDescription(parts, muteIcon);
@@ -403,6 +471,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         private void applyTitleVerticalAlignment() {
             boolean hasPreviewLine = preview.getVisibility() == View.VISIBLE;
             boolean hasTrailingBadges = (unreadBadge != null && unreadBadge.getVisibility() == View.VISIBLE)
+                    || (groupCallBadge != null && groupCallBadge.getVisibility() == View.VISIBLE)
                     || (pinIndicator != null && pinIndicator.getVisibility() == View.VISIBLE)
                     || (muteIcon != null && muteIcon.getVisibility() == View.VISIBLE)
                     || (streakBadge != null && streakBadge.getVisibility() == View.VISIBLE);

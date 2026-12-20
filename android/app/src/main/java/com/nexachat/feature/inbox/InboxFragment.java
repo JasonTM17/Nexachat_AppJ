@@ -99,6 +99,9 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     @Inject SettingsRepository settingsRepository;
     @Inject SafetyRepository safety;
     @Inject com.nexachat.data.SessionOperationTracker operations;
+    @Inject com.nexachat.feature.groupcall.GroupCallEvents groupCallEvents;
+    private final io.reactivex.rxjava3.disposables.SerialDisposable groupCallSubscription =
+            new io.reactivex.rxjava3.disposables.SerialDisposable();
     private final SerialDisposable blockProbe = new SerialDisposable();
     private final io.reactivex.rxjava3.disposables.CompositeDisposable blockChanges =
             new io.reactivex.rxjava3.disposables.CompositeDisposable();
@@ -571,6 +574,14 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                 getString(R.string.time_just_now),
                 getString(R.string.time_yesterday));
         adapter.setComposerDrafts(lastComposerDrafts);
+        adapter.setActiveGroupCalls(groupCallEvents.snapshot());
+        groupCallSubscription.set(groupCallEvents.observeAll()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(calls -> {
+                    if (adapter != null) {
+                        adapter.setActiveGroupCalls(calls);
+                    }
+                }, ignored -> { }));
         binding.conversationList.setAdapter(adapter);
     }
 
@@ -1602,6 +1613,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         renderedLabels = List.of();
         labelFiltersInitialized = false;
         lastPaginationErrorMessageId = 0;
+        groupCallSubscription.set(null);
         super.onDestroyView();
         binding = null;
     }

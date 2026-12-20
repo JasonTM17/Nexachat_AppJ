@@ -1,6 +1,7 @@
 export function createChatSession({
   groupInfo,
   groupCallBanner,
+  groupCallAlert,
   pins, archive, settings,
   state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
   thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
@@ -51,6 +52,7 @@ export function createChatSession({
       wallpaper.clear();
       groupInfo?.clear();
       groupCallBanner?.clear();
+      groupCallAlert?.clear();
       inbox.closeActions();
       state.threadSelection += 1;
       disconnectStomp();
@@ -75,6 +77,7 @@ export function createChatSession({
     ask.close();
     wallpaper.clear();
     groupCallBanner?.clear();
+    groupCallAlert?.clear();
     groupInfo?.clear();
     toggleAttachMenu(false);
     closeLocationDialog();
@@ -161,6 +164,7 @@ export function createChatSession({
     ask.sync(state.lang);
     wallpaper.sync(state.lang);
     callController.syncLanguage();
+    groupCallAlert?.render();
     updateSyncBadge();
     els.filterTabs?.setAttribute('aria-label', tr('filterLabel'));
     if (els.searchInput) {
@@ -194,6 +198,7 @@ export function createChatSession({
     ask.close();
     wallpaper.close();
     groupCallBanner?.clear();
+    groupCallAlert?.clear();
     groupInfo?.clear();
     inbox.closeActions();
     closeImageLightbox();

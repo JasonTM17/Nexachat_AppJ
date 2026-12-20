@@ -780,3 +780,30 @@ test('redundant mute toggles coalesce into one flags signal while a description 
   f.close();
   await flush();
 });
+
+test('tile video elements are hidden from accessibility tree while tiles stay accessible', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: true };
+  const f = fixture({
+    video: true,
+    handler: async ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return null;
+    },
+  });
+  await flush();
+  const grid = f.dialog.children[2];
+  assert.equal(grid.children.length, 2, 'local and remote tiles rendered');
+  for (const tile of grid.children) {
+    assert.notEqual(tile.attributes['aria-hidden'], 'true', 'tile container stays accessible');
+    const video = tile.children.find(child => child.tagName === 'VIDEO');
+    assert.ok(video, 'tile contains a video element');
+    assert.equal(video.attributes['aria-hidden'], 'true');
+    assert.equal(video.tabIndex, -1);
+    assert.equal(video.controls, false);
+    assert.equal(video.disablePictureInPicture, true);
+    assert.equal(video.attributes.controlslist, 'nodownload nofullscreen noremoteplayback');
+  }
+  f.close();
+  await flush();
+});

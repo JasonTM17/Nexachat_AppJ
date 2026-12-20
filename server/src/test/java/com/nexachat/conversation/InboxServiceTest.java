@@ -477,4 +477,25 @@ class InboxServiceTest {
         assertThat(hiddenByCaller.peerDeliveredSeq()).isEqualTo(10L);
         verifyNoInteractions(userRepository);
     }
+
+    @Test
+    void listInbox_projectsActiveGroupCallStateFromBatchedReader() {
+        GroupCallActiveReader reader = org.mockito.Mockito.mock(GroupCallActiveReader.class);
+        inboxService.setGroupCallActiveReader(reader);
+        InboxConversationRow groupRow = new InboxConversationRow(
+                conversationId, Conversation.Type.GROUP, "Project Room", null, null, 3L,
+                Instant.parse("2026-01-02T03:04:05Z"), 0L, false, null, false, false, null);
+        when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of(groupRow));
+        when(memberRepository.findInboxMemberViews(List.of(conversationId)))
+                .thenReturn(List.of(new InboxMemberView(conversationId, userId, "Me", null,
+                        ConversationMember.Role.ADMIN)));
+        when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
+                .thenReturn(List.of());
+        when(reader.findActiveCalls(userId, List.of(conversationId)))
+                .thenReturn(java.util.Map.of(conversationId, new GroupCallActiveReader.Snapshot(3, true)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+        assertThat(entry.activeCallParticipants()).isEqualTo(3);
+        assertThat(entry.activeCallVideo()).isTrue();
+    }
 }

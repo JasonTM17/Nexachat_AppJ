@@ -47,6 +47,7 @@ credentials = "1.6.0"
 # Keep the runtime consistent with the metadata in googleid and Firebase Auth.
 googleid = "1.2.1"
 kotlin = "2.4.20"
+kotlinx-serialization = "1.8.1"
 # Media3 pulls 33.3.1-android. CVE-2026-102554 is fixed in 33.7.2.
 guava = "33.8.0-android"
 zxing-core = "3.5.4"
@@ -58,6 +59,7 @@ androidx-test-runner = "1.7.0"
 
 [libraries]
 kotlin-stdlib = { group = "org.jetbrains.kotlin", name = "kotlin-stdlib", version.ref = "kotlin" }
+kotlinx-serialization-bom = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-bom", version.ref = "kotlinx-serialization" }
 # Activity / Navigation / Lifecycle / Views
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }

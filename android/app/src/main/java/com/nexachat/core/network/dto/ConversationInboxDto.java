@@ -46,6 +46,10 @@ public final class ConversationInboxDto {
     @Nullable private Long peerReadSeq;
     /** Highest message seq delivered to a non-blocked peer; absent in legacy payloads. */
     @Nullable private Long peerDeliveredSeq;
+    /** Active group-call participant count for GROUP rows; absent in legacy payloads. */
+    @Nullable private Integer activeCallParticipants;
+    /** True when the active group call includes video; absent in legacy payloads. */
+    @Nullable private Boolean activeCallVideo;
 
     public ConversationInboxDto() {
         this(null, null, null, null, null, null, null, null, null, null, null, null, null, null, List.of(), null,
@@ -427,6 +431,21 @@ public final class ConversationInboxDto {
     public void setPeerWatermarks(@Nullable Long peerReadSeq, @Nullable Long peerDeliveredSeq) {
         this.peerReadSeq = peerReadSeq;
         this.peerDeliveredSeq = peerDeliveredSeq;
+    }
+
+    /** Active group-call participant count; 0 when idle or absent. */
+    public int resolvedActiveCallParticipants() {
+        return activeCallParticipants == null ? 0 : Math.max(0, activeCallParticipants);
+    }
+
+    /** True when an active group call has video enabled. */
+    public boolean resolvedActiveCallVideo() {
+        return resolvedActiveCallParticipants() > 0 && Boolean.TRUE.equals(activeCallVideo);
+    }
+
+    public void setActiveGroupCall(@Nullable Integer participants, @Nullable Boolean video) {
+        this.activeCallParticipants = participants;
+        this.activeCallVideo = video;
     }
 
     @Nullable

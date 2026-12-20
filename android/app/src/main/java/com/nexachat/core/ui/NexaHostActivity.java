@@ -104,6 +104,10 @@ public class NexaHostActivity extends AppCompatActivity {
     @Inject AppUpdateCoordinator appUpdateCoordinator;
     @Inject SocialActivityEvents socialActivityEvents;
     @Inject SocialActivityAlertLedger socialActivityAlertLedger;
+    @Inject com.nexachat.feature.groupcall.GroupCallEvents groupCallEvents;
+    @Inject com.nexachat.feature.groupcall.GroupCallAlertLedger groupCallAlertLedger;
+    @Inject com.nexachat.notification.ForegroundConversationTracker foregroundConversationTracker;
+    @Inject com.nexachat.call.core.CallManager directCallManager;
 
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -135,6 +139,9 @@ public class NexaHostActivity extends AppCompatActivity {
     @Inject DockProfile dockProfile;
     @Nullable private SocialActivityAlertController socialActivityAlertController;
     @Nullable private androidx.appcompat.app.AlertDialog socialActivityAlertDialog;
+    @Nullable private com.nexachat.feature.groupcall.GroupCallAlertController groupCallAlertController;
+    @Nullable private androidx.appcompat.app.AlertDialog groupCallAlertDialog;
+    @Nullable private String groupCallAlertConversationId;
     private boolean syncingBottomNavSelection;
     @Nullable private ConnectivityManager connectivityManager;
     @Nullable private ConnectivityManager.NetworkCallback networkCallback;
@@ -320,6 +327,29 @@ public class NexaHostActivity extends AppCompatActivity {
                     @Override
                     public void dismissAlert() {
                         dismissSocialActivityAlert();
+                    }
+                });
+        groupCallAlertController = new com.nexachat.feature.groupcall.GroupCallAlertController(
+                groupCallEvents,
+                foregroundConversationTracker,
+                groupCallAlertLedger,
+                tokenRefresher::isSessionCurrent,
+                () -> {
+                    var call = directCallManager.currentSessionSnapshot();
+                    return call != null
+                            && call.getState() != com.nexachat.call.core.CallState.IDLE
+                            && call.getState() != com.nexachat.call.core.CallState.ENDED;
+                },
+                new com.nexachat.feature.groupcall.GroupCallAlertController.Presenter() {
+                    @Override
+                    public void showAlert(
+                            @NonNull com.nexachat.feature.groupcall.GroupCallEvents.IncomingGroupCall alert) {
+                        showGroupCallAlert(alert);
+                    }
+
+                    @Override
+                    public void dismissAlert(@NonNull String conversationId) {
+                        dismissGroupCallAlert(conversationId);
                     }
                 });
         handleLaunchExtras(getIntent());
@@ -530,10 +560,16 @@ public class NexaHostActivity extends AppCompatActivity {
         if (socialActivityAlertController != null) {
             socialActivityAlertController.start();
         }
+        if (groupCallAlertController != null) {
+            groupCallAlertController.start();
+        }
     }
 
     @Override
     protected void onStop() {
+        if (groupCallAlertController != null) {
+            groupCallAlertController.stop();
+        }
         if (socialActivityAlertController != null) {
             socialActivityAlertController.stop();
         }
@@ -598,10 +634,15 @@ public class NexaHostActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (groupCallAlertController != null) {
+            groupCallAlertController.stop();
+            groupCallAlertController = null;
+        }
         if (socialActivityAlertController != null) {
             socialActivityAlertController.stop();
             socialActivityAlertController = null;
         }
+        dismissGroupCallAlert(null);
         dismissSocialActivityAlert();
         mainHandler.removeCallbacks(showReconnectRunnable);
         if (appUpdateDialogHost != null) {
@@ -653,6 +694,65 @@ public class NexaHostActivity extends AppCompatActivity {
     private void dismissSocialActivityAlert() {
         androidx.appcompat.app.AlertDialog dialog = socialActivityAlertDialog;
         socialActivityAlertDialog = null;
+        if (dialog != null && dialog.isShowing()) {
+            dialog.dismiss();
+        }
+    }
+
+    private void showGroupCallAlert(
+            @NonNull com.nexachat.feature.groupcall.GroupCallEvents.IncomingGroupCall alert) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        dismissGroupCallAlert(null);
+        String groupName = (alert.groupName() == null || alert.groupName().isBlank())
+                ? getString(R.string.group_call_incoming_default_group)
+                : alert.groupName().trim();
+        String starterName = (alert.starterName() == null || alert.starterName().isBlank())
+                ? getString(R.string.group_call_incoming_default_starter)
+                : alert.starterName().trim();
+        String title = getString(alert.video()
+                ? R.string.group_call_incoming_title_video
+                : R.string.group_call_incoming_title_audio, groupName);
+        String body = getString(alert.video()
+                ? R.string.group_call_incoming_body_video
+                : R.string.group_call_incoming_body_audio, starterName);
+        String convId = alert.conversationId();
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(
+                this, R.style.ThemeOverlay_NexaChat_MaterialAlertDialog_Emphasized)
+                .setTitle(title)
+                .setMessage(body)
+                .setPositiveButton(
+                        alert.video() ? R.string.group_call_join_video : R.string.group_call_join_audio,
+                        (ignored, which) -> com.nexachat.feature.groupcall.GroupCallActivity.start(
+                                this, convId, alert.video()))
+                .setNeutralButton(
+                        alert.video() ? R.string.group_call_join_audio : R.string.group_call_join_video,
+                        (ignored, which) -> com.nexachat.feature.groupcall.GroupCallActivity.start(
+                                this, convId, !alert.video()))
+                .setNegativeButton(R.string.group_call_alert_dismiss, null)
+                .create();
+        dialog.setOnDismissListener(ignored -> {
+            if (groupCallAlertDialog == dialog) {
+                groupCallAlertDialog = null;
+                groupCallAlertConversationId = null;
+                if (groupCallAlertController != null) {
+                    groupCallAlertController.onAlertDismissed(convId);
+                }
+            }
+        });
+        groupCallAlertDialog = dialog;
+        groupCallAlertConversationId = convId;
+        dialog.show();
+    }
+
+    private void dismissGroupCallAlert(@Nullable String conversationId) {
+        if (conversationId != null && !conversationId.equals(groupCallAlertConversationId)) {
+            return;
+        }
+        androidx.appcompat.app.AlertDialog dialog = groupCallAlertDialog;
+        groupCallAlertDialog = null;
+        groupCallAlertConversationId = null;
         if (dialog != null && dialog.isShowing()) {
             dialog.dismiss();
         }

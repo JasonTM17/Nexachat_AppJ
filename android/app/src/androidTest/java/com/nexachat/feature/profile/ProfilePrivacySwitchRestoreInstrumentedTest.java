@@ -129,7 +129,7 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
 
             int seenBefore = pendingPrivacyWrites(scenario, profile);
             scenario.onActivity(activity -> assertTrue("Accessibility click was not handled",
-                    profile.requireView().findViewById(R.id.showSeen).performAccessibilityAction(
+                    profile.requireView().findViewById(R.id.showSeenRow).performAccessibilityAction(
                             AccessibilityNodeInfo.ACTION_CLICK, null)));
             assertEquals("One accessibility toggle queues exactly one write",
                     seenBefore + 1, pendingPrivacyWrites(scenario, profile));

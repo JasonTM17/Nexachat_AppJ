@@ -232,12 +232,17 @@ public final class FeedPostActionsInstrumentedTest {
             });
             PostAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
             FeedRepository.Author author = new FeedRepository.Author("author", "Test author", null);
-            for (String audience : new String[]{null, "EVERYONE", "FRIENDS", "ONLY_ME", "CUSTOM"}) {
-                FeedRepository.Post post = new FeedRepository.Post(
-                        "post-" + audience, author, "body", null, null, null, null, null,
-                        0, List.of(), true, audience);
-                adapter.submitList(List.of(post));
-                adapter.onBindViewHolder(holder, 0);
+            String[] audiences = new String[]{null, "EVERYONE", "FRIENDS", "ONLY_ME", "CUSTOM"};
+            List<FeedRepository.Post> posts = new ArrayList<>();
+            for (String audience : audiences) {
+                posts.add(new FeedRepository.Post(
+                        "post-" + audience, author, "body", null, List.of(), null, null, null,
+                        0, List.of(), true, audience));
+            }
+            adapter.submitList(posts);
+            for (int index = 0; index < audiences.length; index++) {
+                String audience = audiences[index];
+                adapter.onBindViewHolder(holder, index);
                 int expected = "FRIENDS".equals(audience) ? R.string.feed_audience_friends
                         : "ONLY_ME".equals(audience) ? R.string.feed_audience_only_me : 0;
                 if (expected == 0) {

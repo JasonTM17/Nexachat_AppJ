@@ -111,7 +111,7 @@ public interface FeedRepository {
 
         @NonNull
         public List<Image> resolvedImages() {
-            if (!images.isEmpty()) {
+            if (images != null && !images.isEmpty()) {
                 return images;
             }
             return image == null ? List.of() : List.of(image);

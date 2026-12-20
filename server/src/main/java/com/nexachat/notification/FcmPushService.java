@@ -52,4 +52,31 @@ public interface FcmPushService {
             UUID targetId,
             String actorName) {
     }
+
+    /**
+     * High-priority pointer push when a group call starts (0 -&gt; 1 live seat).
+     * Carries bounded metadata only so the client payload stays under 512 bytes.
+     */
+    default void sendGroupCallStartedNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID conversationId,
+            String groupName,
+            UUID starterId,
+            String starterName,
+            boolean video,
+            int participants,
+            long timestampMs) {
+    }
+
+    /**
+     * High-priority pointer push when the last live seat leaves or expires so
+     * clients can dismiss stale incoming group-call notifications.
+     */
+    default void sendGroupCallEndedNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID conversationId,
+            long timestampMs) {
+    }
 }

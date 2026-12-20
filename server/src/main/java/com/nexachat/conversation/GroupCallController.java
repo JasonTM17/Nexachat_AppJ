@@ -11,6 +11,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,8 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.nexachat.conversation.GroupInfoController.notMember;
@@ -49,13 +54,21 @@ public class GroupCallController {
     private final TurnCredentialsProvider turn;
     private final CallRegistry calls;
     private final GroupCallRateLimiter rateLimiter;
+    private final ApplicationEventPublisher events;
 
     public GroupCallController(JdbcTemplate db, TurnCredentialsProvider turn, CallRegistry calls,
                                GroupCallRateLimiter rateLimiter) {
+        this(db, turn, calls, rateLimiter, event -> {});
+    }
+
+    @Autowired
+    public GroupCallController(JdbcTemplate db, TurnCredentialsProvider turn, CallRegistry calls,
+                               GroupCallRateLimiter rateLimiter, ApplicationEventPublisher events) {
         this.db = db;
         this.turn = turn;
         this.calls = calls;
         this.rateLimiter = rateLimiter;
+        this.events = events != null ? events : event -> {};
     }
 
     public record Join(boolean video) {}
@@ -130,6 +143,7 @@ public class GroupCallController {
         if (activeSeats != null && activeSeats >= ROOM_CAPACITY) {
             throw busy();
         }
+        int liveSeatsBefore = countLiveSeats(conversationId);
         UUID session = UUID.randomUUID();
         int inserted = db.update("""
                 INSERT INTO group_call_sessions (id, conversation_id, user_id, video, expires_at)
@@ -144,6 +158,15 @@ public class GroupCallController {
             }
             throw busy();
         }
+        events.publishEvent(new GroupCallStateEvent(
+                conversationId,
+                groupTitle(conversationId),
+                user,
+                displayName(user),
+                liveSeatsBefore == 0,
+                false,
+                body.video(),
+                Instant.now()));
         return joined(session, conversationId, user);
     }
 
@@ -228,8 +251,21 @@ public class GroupCallController {
         UUID user = principal.userId();
         rateLimiter.checkLeave(user);
         requireMember(conversationId, user);
-        db.update("DELETE FROM group_call_sessions WHERE id=? AND user_id=? AND conversation_id=?",
+        int deleted = db.update("DELETE FROM group_call_sessions WHERE id=? AND user_id=? AND conversation_id=?",
                 body.sessionId(), user, conversationId);
+        if (deleted > 0) {
+            Active remaining = liveCallState(conversationId);
+            boolean ended = remaining.participants() == 0;
+            events.publishEvent(new GroupCallStateEvent(
+                    conversationId,
+                    groupTitle(conversationId),
+                    user,
+                    displayName(user),
+                    false,
+                    ended,
+                    !ended && remaining.video(),
+                    Instant.now()));
+        }
         return ResponseEntity.noContent().build();
     }
 
@@ -320,8 +356,64 @@ public class GroupCallController {
             fixedDelayString = "${nexachat.group-call.cleanup-interval-ms:30000}",
             initialDelayString = "${nexachat.group-call.cleanup-interval-ms:30000}")
     public void expireSessions() {
-        db.update("DELETE FROM group_call_sessions WHERE expires_at<=now()");
+        List<UUID> expired = db.queryForList(
+                "DELETE FROM group_call_sessions WHERE expires_at<=now() RETURNING conversation_id",
+                UUID.class);
         db.update("DELETE FROM group_call_signals WHERE expires_at<=now()");
+        if (expired != null && !expired.isEmpty()) {
+            Set<UUID> conversations = new LinkedHashSet<>(expired);
+            Instant now = Instant.now();
+            for (UUID convId : conversations) {
+                if (convId == null) {
+                    continue;
+                }
+                Active remaining = liveCallState(convId);
+                boolean ended = remaining.participants() == 0;
+                events.publishEvent(new GroupCallStateEvent(
+                        convId,
+                        groupTitle(convId),
+                        null,
+                        null,
+                        false,
+                        ended,
+                        !ended && remaining.video(),
+                        now));
+            }
+        }
+    }
+
+    private int countLiveSeats(UUID group) {
+        Integer count = db.queryForObject("""
+                SELECT count(*) FROM group_call_sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.conversation_id = ? AND s.expires_at > now()
+                  AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+                """, Integer.class, group);
+        return count == null ? 0 : count;
+    }
+
+    private Active liveCallState(UUID group) {
+        Active state = db.query("""
+                SELECT count(*), COALESCE(bool_or(s.video), false)
+                FROM group_call_sessions s JOIN users u ON u.id = s.user_id
+                WHERE s.conversation_id = ? AND s.expires_at > now()
+                  AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+                """, rs -> {
+            if (!rs.next()) return new Active(false, 0, false);
+            int participants = rs.getInt(1);
+            return new Active(participants > 0, participants, rs.getBoolean(2));
+        }, group);
+        return state != null ? state : new Active(false, 0, false);
+    }
+
+    private String groupTitle(UUID group) {
+        return db.query("SELECT title FROM conversations WHERE id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, group);
+    }
+
+    private String displayName(UUID user) {
+        return db.query("SELECT display_name FROM users WHERE id = ?",
+                rs -> rs.next() ? rs.getString(1) : null, user);
     }
 
     private static ApiException busy() {

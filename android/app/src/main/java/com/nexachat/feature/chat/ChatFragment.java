@@ -106,6 +106,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Inject LiveLocationSender liveLocationSender;
     @Inject LiveLocationTracker liveLocationTracker;
     @Inject GroupInfoRepository groupInfoRepository;
+    @Inject com.nexachat.feature.groupcall.GroupCallEvents groupCallEvents;
+    @Nullable private Disposable groupCallStoreSub;
     @Inject ContactsRepository contactsRepository;
     @Inject ConversationRepository conversationRepository;
     @Inject SettingsRepository settingsRepository;
@@ -542,6 +544,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         if (groupCallPolling) return;
         groupCallPolling = true;
+        if (groupCallStoreSub == null || groupCallStoreSub.isDisposed()) {
+            groupCallStoreSub = groupCallEvents.observe(conversationId)
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(status -> {
+                        if (groupCallPolling && binding != null) {
+                            applyGroupCallStatus(status);
+                        }
+                    }, ignored -> { });
+        }
         groupCallHandler.removeCallbacks(groupCallPoll);
         groupCallPoll.run();
     }
@@ -550,6 +561,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         groupCallPolling = false;
         groupCallPollInFlight = false;
         groupCallHandler.removeCallbacks(groupCallPoll);
+        if (groupCallStoreSub != null) {
+            groupCallStoreSub.dispose();
+            groupCallStoreSub = null;
+        }
         if (groupCallRequest != null) {
             groupCallRequest.dispose();
             groupCallRequest = null;

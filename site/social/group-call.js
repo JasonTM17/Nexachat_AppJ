@@ -97,6 +97,11 @@ function makeRoom(doc, text, video, groupName) {
     player.autoplay = true;
     player.playsInline = true;
     player.muted = local;
+    player.setAttribute('aria-hidden', 'true');
+    player.tabIndex = -1;
+    player.controls = false;
+    player.disablePictureInPicture = true;
+    player.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback');
     player.classList.toggle('gc-self', local);
     const identity = element('span', 'name', name);
     const notice = element('span', 'notice', local ? '' : text.connecting);

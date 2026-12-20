@@ -584,6 +584,77 @@ public final class FcmMessageProcessorTest {
                 RECIPIENT_ID, deadline, SESSION_EPOCH, CallMediaType.AUDIO);
     }
 
+    @Test
+    public void groupCallStartedUpdatesStoreAndEmitsInAppWhenVisibleAndEndedClearsIt() {
+        var store = new com.nexachat.feature.groupcall.GroupCallEvents();
+        var ledger = new com.nexachat.feature.groupcall.GroupCallAlertLedger(clock::get);
+        var visibility = mock(NotificationAppVisibility.class);
+        when(visibility.isVisible()).thenReturn(true);
+        var gcProcessor = new FcmMessageProcessor(
+                callManager, context, launcher, reminderPushEvents, tokenRefresher, tokenStore,
+                moshi, notificationAdmission, notificationWorkScheduler,
+                foregroundConversationTracker, visibility, streakNotifications, null,
+                store, ledger, Schedulers.trampoline(), clock::get);
+        var alerts = store.observeIncomingAlerts().test();
+
+        long now = clock.get();
+        gcProcessor.processDataPayload(Map.of(
+                "type", FcmMessageProcessor.TYPE_GROUP_CALL_STARTED,
+                "recipientId", RECIPIENT_ID,
+                "conversationId", "conv-grp",
+                "starterId", "user-alice",
+                "starterName", "Alice",
+                "groupName", "Design Team",
+                "video", "true",
+                "participants", "1",
+                "timestamp", String.valueOf(now),
+                "expiresAt", String.valueOf(now + 90_000L)));
+
+        var active = store.get("conv-grp");
+        org.junit.Assert.assertNotNull(active);
+        org.junit.Assert.assertTrue(active.isActive());
+        org.junit.Assert.assertTrue(active.isVideo());
+        org.junit.Assert.assertEquals(1, active.getParticipants());
+        alerts.assertValueCount(1);
+
+        // Expired push is ignored
+        gcProcessor.processDataPayload(Map.of(
+                "type", FcmMessageProcessor.TYPE_GROUP_CALL_STARTED,
+                "recipientId", RECIPIENT_ID,
+                "conversationId", "conv-expired",
+                "timestamp", String.valueOf(now - 120_000L),
+                "expiresAt", String.valueOf(now - 1_000L)));
+        org.junit.Assert.assertNull(store.get("conv-expired"));
+
+        // Wrong recipient is ignored
+        gcProcessor.processDataPayload(Map.of(
+                "type", FcmMessageProcessor.TYPE_GROUP_CALL_STARTED,
+                "recipientId", "other-user",
+                "conversationId", "conv-other",
+                "timestamp", String.valueOf(now),
+                "expiresAt", String.valueOf(now + 90_000L)));
+        org.junit.Assert.assertNull(store.get("conv-other"));
+
+        // Viewing the group suppresses the in-app alert while still updating store
+        when(foregroundConversationTracker.isForegroundConversation("conv-fg")).thenReturn(true);
+        gcProcessor.processDataPayload(Map.of(
+                "type", FcmMessageProcessor.TYPE_GROUP_CALL_STARTED,
+                "recipientId", RECIPIENT_ID,
+                "conversationId", "conv-fg",
+                "timestamp", String.valueOf(now),
+                "expiresAt", String.valueOf(now + 90_000L)));
+        org.junit.Assert.assertNotNull(store.get("conv-fg"));
+        alerts.assertValueCount(1);
+
+        // Ended clears active state
+        gcProcessor.processDataPayload(Map.of(
+                "type", FcmMessageProcessor.TYPE_GROUP_CALL_ENDED,
+                "recipientId", RECIPIENT_ID,
+                "conversationId", "conv-grp",
+                "timestamp", String.valueOf(now + 5_000L)));
+        org.junit.Assert.assertNull(store.get("conv-grp"));
+    }
+
     private Map<String, String> callInvite(
             String callId, String recipientId, long startedAtMs, long ringExpiresAtMs) {
         Map<String, String> data = new HashMap<>();

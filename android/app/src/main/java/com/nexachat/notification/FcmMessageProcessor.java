@@ -17,6 +17,9 @@ import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
 import com.nexachat.data.TimeAndJwt;
+import com.nexachat.feature.groupcall.GroupCallAlertLedger;
+import com.nexachat.feature.groupcall.GroupCallNotifications;
+import com.nexachat.feature.groupcall.GroupCallEvents;
 import com.nexachat.feature.reminder.ReminderPushEvents;
 import com.squareup.moshi.Moshi;
 import dagger.hilt.android.qualifiers.ApplicationContext;
@@ -52,6 +55,8 @@ public final class FcmMessageProcessor {
     public static final String TYPE_REMINDER = "REMINDER";
     public static final String TYPE_STREAK_REMINDER = "STREAK_REMINDER";
     public static final String TYPE_SOCIAL_ACTIVITY = "SOCIAL_ACTIVITY";
+    public static final String TYPE_GROUP_CALL_STARTED = "GROUP_CALL_STARTED";
+    public static final String TYPE_GROUP_CALL_ENDED = "GROUP_CALL_ENDED";
 
     @FunctionalInterface
     public interface IncomingCallLauncher {
@@ -80,6 +85,8 @@ public final class FcmMessageProcessor {
     private final NotificationAppVisibility appVisibility;
     private final StreakNotifications streakNotifications;
     @Nullable private final SocialActivityNotifications socialActivityNotifications;
+    @Nullable private final GroupCallEvents groupCallEvents;
+    @Nullable private final GroupCallAlertLedger groupCallAlertLedger;
     private final Scheduler ioScheduler;
     private final LongSupplier clock;
     private final CompositeDisposable subscriptions = new CompositeDisposable();
@@ -97,11 +104,14 @@ public final class FcmMessageProcessor {
             @NonNull ForegroundConversationTracker foregroundConversationTracker,
             @NonNull NotificationAppVisibility appVisibility,
             @NonNull StreakNotifications streakNotifications,
-            @NonNull SocialActivityNotifications socialActivityNotifications) {
+            @NonNull SocialActivityNotifications socialActivityNotifications,
+            @NonNull GroupCallEvents groupCallEvents,
+            @NonNull GroupCallAlertLedger groupCallAlertLedger) {
         this(callManager, context, defaultLauncher(context), reminderPushEvents,
                 tokenRefresher, tokenStore, moshi, notificationAdmission,
                 notificationWorkScheduler, foregroundConversationTracker, appVisibility,
-                streakNotifications, socialActivityNotifications, Schedulers.io(), System::currentTimeMillis);
+                streakNotifications, socialActivityNotifications, groupCallEvents,
+                groupCallAlertLedger, Schedulers.io(), System::currentTimeMillis);
     }
 
     @VisibleForTesting
@@ -121,7 +131,8 @@ public final class FcmMessageProcessor {
             @NonNull LongSupplier clock) {
         this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
                 moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
-                new NotificationAppVisibility(), streakNotifications, null, ioScheduler, clock);
+                new NotificationAppVisibility(), streakNotifications, null, null, null,
+                ioScheduler, clock);
     }
 
     FcmMessageProcessor(
@@ -140,6 +151,30 @@ public final class FcmMessageProcessor {
             @Nullable SocialActivityNotifications socialActivityNotifications,
             @NonNull Scheduler ioScheduler,
             @NonNull LongSupplier clock) {
+        this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
+                moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
+                appVisibility, streakNotifications, socialActivityNotifications, null, null,
+                ioScheduler, clock);
+    }
+
+    FcmMessageProcessor(
+            @NonNull CallManager callManager,
+            @NonNull Context context,
+            @NonNull IncomingCallLauncher callLauncher,
+            @NonNull ReminderPushEvents reminderPushEvents,
+            @NonNull TokenRefresher tokenRefresher,
+            @NonNull TokenStore tokenStore,
+            @NonNull Moshi moshi,
+            @NonNull NotificationAdmission notificationAdmission,
+            @NonNull NotificationWorkScheduler notificationWorkScheduler,
+            @NonNull ForegroundConversationTracker foregroundConversationTracker,
+            @NonNull NotificationAppVisibility appVisibility,
+            @NonNull StreakNotifications streakNotifications,
+            @Nullable SocialActivityNotifications socialActivityNotifications,
+            @Nullable GroupCallEvents groupCallEvents,
+            @Nullable GroupCallAlertLedger groupCallAlertLedger,
+            @NonNull Scheduler ioScheduler,
+            @NonNull LongSupplier clock) {
         this.callManager = callManager;
         this.context = context.getApplicationContext();
         this.callLauncher = callLauncher;
@@ -153,6 +188,8 @@ public final class FcmMessageProcessor {
         this.appVisibility = appVisibility;
         this.streakNotifications = streakNotifications;
         this.socialActivityNotifications = socialActivityNotifications;
+        this.groupCallEvents = groupCallEvents;
+        this.groupCallAlertLedger = groupCallAlertLedger;
         this.ioScheduler = ioScheduler;
         this.clock = clock;
         subscriptions.add(this.tokenRefresher.sessionSignals().subscribe(signal -> {
@@ -224,6 +261,10 @@ public final class FcmMessageProcessor {
             return handleStreakReminder(data).onErrorComplete();
         } else if (TYPE_SOCIAL_ACTIVITY.equalsIgnoreCase(type)) {
             return handleSocialActivity(data).onErrorComplete();
+        } else if (TYPE_GROUP_CALL_STARTED.equalsIgnoreCase(type)) {
+            return handleGroupCallStarted(data).onErrorComplete();
+        } else if (TYPE_GROUP_CALL_ENDED.equalsIgnoreCase(type)) {
+            return handleGroupCallEnded(data).onErrorComplete();
         }
         return Completable.complete();
     }
@@ -480,6 +521,97 @@ public final class FcmMessageProcessor {
                             socialActivityNotifications.show(notificationId, kind, actorName,
                                     targetId, actorId, credential.sessionEpoch);
                         }
+                    });
+                    return Completable.complete();
+                });
+    }
+
+    private Completable handleGroupCallStarted(@NonNull Map<String, String> data) {
+        String conversationId = data.get("conversationId");
+        String recipientId = data.get("recipientId");
+        if (!hasText(conversationId) || !hasText(recipientId)) {
+            return Completable.complete();
+        }
+        long timestampMs;
+        long expiresAtMs;
+        try {
+            timestampMs = Long.parseLong(data.get("timestamp"));
+            expiresAtMs = Long.parseLong(data.get("expiresAt"));
+        } catch (RuntimeException malformed) {
+            return Completable.complete();
+        }
+        if (timestampMs <= 0L || expiresAtMs <= clock.getAsLong()) {
+            return Completable.complete();
+        }
+        boolean video = Boolean.parseBoolean(data.get("video"));
+        int participants = Math.max(1, parseStreakCount(data.get("participants")));
+        String groupName = data.get("groupName");
+        String starterName = data.get("starterName");
+        String starterId = data.get("starterId");
+        return currentSessionCredential()
+                .subscribeOn(ioScheduler)
+                .flatMapCompletable(credential -> {
+                    String currentUserId = TimeAndJwt.userIdFromJwt(credential.accessToken, moshi);
+                    if (!recipientId.equals(currentUserId)
+                            || !tokenRefresher.isSessionCurrent(credential.sessionEpoch)) {
+                        return Completable.complete();
+                    }
+                    tokenRefresher.runIfSessionCurrent(credential.sessionEpoch, () -> {
+                        if (groupCallEvents != null) {
+                            groupCallEvents.updateCall(conversationId, true, participants, video);
+                        }
+                        if (groupCallEvents != null && groupCallEvents.isInRoom(conversationId)) {
+                            return;
+                        }
+                        if (foregroundConversationTracker.isForegroundConversation(conversationId)) {
+                            return;
+                        }
+                        if (appVisibility.isVisible()) {
+                            if (groupCallEvents != null) {
+                                groupCallEvents.emitIncoming(
+                                        new GroupCallEvents.IncomingGroupCall(
+                                                conversationId, groupName, starterId, starterName,
+                                                video, participants, timestampMs, credential.sessionEpoch));
+                            }
+                            return;
+                        }
+                        if (groupCallAlertLedger != null && !groupCallAlertLedger.tryClaim(
+                                conversationId, timestampMs, credential.sessionEpoch,
+                                GroupCallAlertLedger.Surface.SYSTEM)) {
+                            return;
+                        }
+                        boolean posted = GroupCallNotifications.showIncoming(
+                                context, conversationId, groupName, starterName, video,
+                                participants, credential.sessionEpoch, recipientId);
+                        if (!posted && groupCallAlertLedger != null) {
+                            groupCallAlertLedger.release(
+                                    conversationId, timestampMs, credential.sessionEpoch,
+                                    GroupCallAlertLedger.Surface.SYSTEM);
+                        }
+                    });
+                    return Completable.complete();
+                });
+    }
+
+    private Completable handleGroupCallEnded(@NonNull Map<String, String> data) {
+        String conversationId = data.get("conversationId");
+        String recipientId = data.get("recipientId");
+        if (!hasText(conversationId) || !hasText(recipientId)) {
+            return Completable.complete();
+        }
+        return currentSessionCredential()
+                .subscribeOn(ioScheduler)
+                .flatMapCompletable(credential -> {
+                    String currentUserId = TimeAndJwt.userIdFromJwt(credential.accessToken, moshi);
+                    if (!recipientId.equals(currentUserId)
+                            || !tokenRefresher.isSessionCurrent(credential.sessionEpoch)) {
+                        return Completable.complete();
+                    }
+                    tokenRefresher.runIfSessionCurrent(credential.sessionEpoch, () -> {
+                        if (groupCallEvents != null) {
+                            groupCallEvents.updateCall(conversationId, false, 0, false);
+                        }
+                        GroupCallNotifications.cancelIncoming(context, conversationId);
                     });
                     return Completable.complete();
                 });

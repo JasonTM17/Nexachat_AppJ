@@ -914,4 +914,38 @@ class FcmPushServiceTest {
 
         assertThat(mockGateway.getSentPushes()).isEmpty();
     }
+
+    @Test
+    void groupCallStartedAndEndedPayloadsStayUnder512BytesWithLongVietnameseNames() throws Exception {
+        User user = mock(User.class);
+        UserDeviceToken token = UserDeviceToken.create(user, "fcm-token-gc", UserDeviceToken.Platform.ANDROID, "Pixel");
+        String longGroup = "Nhóm học tập phát triển ứng dụng di động và kiểm thử tự động hàng tuần cực kỳ dài";
+        String longStarter = "Nguyễn Thị Phương Thảo Hoàn Mỹ Trường An Đông Nam Á Cực Kỳ Dài";
+        long nowMs = 1797730000000L;
+
+        pushService.sendGroupCallStartedNotification(
+                userId, List.of(token), conversationId, longGroup, UUID.randomUUID(), longStarter, true, 2, nowMs);
+        pushService.sendGroupCallEndedNotification(userId, List.of(token), conversationId, nowMs + 5000L);
+
+        List<MockFcmGateway.SentPush> sent = mockGateway.getSentPushes();
+        assertThat(sent).hasSize(2);
+
+        MockFcmGateway.SentPush started = sent.get(0);
+        assertThat(started.priority()).isEqualTo("HIGH");
+        assertThat(started.data().get("type")).isEqualTo("GROUP_CALL_STARTED");
+        assertThat(started.data().get("video")).isEqualTo("true");
+        assertThat(started.data().get("participants")).isEqualTo("2");
+        assertThat(started.data().get("expiresAt")).isEqualTo(String.valueOf(nowMs + 90_000L));
+        int rawBytes = started.data().entrySet().stream()
+                .mapToInt(e -> e.getKey().getBytes(StandardCharsets.UTF_8).length
+                        + e.getValue().getBytes(StandardCharsets.UTF_8).length)
+                .sum();
+        assertThat(rawBytes).as("GROUP_CALL_STARTED key+value UTF-8 bytes must stay < 512").isLessThan(512);
+
+        MockFcmGateway.SentPush ended = sent.get(1);
+        assertThat(ended.priority()).isEqualTo("HIGH");
+        assertThat(ended.data().get("type")).isEqualTo("GROUP_CALL_ENDED");
+        assertThat(ended.data().get("conversationId")).isEqualTo(conversationId.toString());
+        assertThat(ended.data().get("recipientId")).isEqualTo(userId.toString());
+    }
 }

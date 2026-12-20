@@ -44,8 +44,26 @@ public record InboxEntry(
         String wallpaperKey,
         int wallpaperDim,
         long peerReadSeq,
-        long peerDeliveredSeq
+        long peerDeliveredSeq,
+        int activeCallParticipants,
+        boolean activeCallVideo
 ) {
+
+    /** Pre-group-call shape for callers that predate active group-call snapshots. */
+    public InboxEntry(UUID id, String type, String title, String avatarUrl,
+                      List<Member> members, LastMessage lastMessage, long unreadCount,
+                      long lastReadSeq, PeerPresence peerPresence, boolean muted,
+                      Instant mutedUntil, boolean archived, boolean aiOptOut,
+                      boolean pinned, Instant pinnedAt, List<UUID> labels,
+                      boolean lastMessageEncrypted, boolean e2eeEnabled,
+                      int disappearingSeconds, int streakCount, boolean streakAtRisk,
+                      String wallpaperKey, int wallpaperDim,
+                      long peerReadSeq, long peerDeliveredSeq) {
+        this(id, type, title, avatarUrl, members, lastMessage, unreadCount, lastReadSeq,
+                peerPresence, muted, mutedUntil, archived, aiOptOut, pinned, pinnedAt, labels,
+                lastMessageEncrypted, e2eeEnabled, disappearingSeconds, streakCount, streakAtRisk,
+                wallpaperKey, wallpaperDim, peerReadSeq, peerDeliveredSeq, 0, false);
+    }
 
     /** Pre-watermark shape for callers that predate {@code peerReadSeq}/{@code peerDeliveredSeq}. */
     public InboxEntry(UUID id, String type, String title, String avatarUrl,

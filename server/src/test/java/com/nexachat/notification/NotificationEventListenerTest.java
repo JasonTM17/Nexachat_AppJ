@@ -430,6 +430,58 @@ class NotificationEventListenerTest {
         verifyNoInteractions(fcmPushService);
     }
 
+    @Test
+    void groupCallStartedSkipsStarterMutedAndBlockedRecipients() {
+        UUID mutedId = UUID.randomUUID();
+        UUID blockedId = UUID.randomUUID();
+        Instant occurred = Instant.parse("2026-12-19T12:00:00Z");
+        when(memberRepository.findPushRecipients(eq(conversationId), any(), any()))
+                .thenReturn(List.of(
+                        new PushRecipientRow(senderId, false),
+                        new PushRecipientRow(recipientId, false),
+                        new PushRecipientRow(mutedId, true),
+                        new PushRecipientRow(blockedId, false)));
+        when(blockRepository.findRelatedIdsEitherDirection(eq(senderId), any()))
+                .thenReturn(List.of(blockedId));
+        User recipient = mock(User.class);
+        when(recipient.getId()).thenReturn(recipientId);
+        UserDeviceToken token = UserDeviceToken.create(recipient, "tok-gc-1",
+                UserDeviceToken.Platform.ANDROID, "Phone");
+        when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(token));
+
+        listener.onGroupCallState(new com.nexachat.conversation.GroupCallStateEvent(
+                conversationId, "Design Team", senderId, "Alice", true, false, true, occurred));
+
+        verify(fcmPushService).sendGroupCallStartedNotification(
+                eq(recipientId), eq(List.of(token)), eq(conversationId), eq("Design Team"),
+                eq(senderId), eq("Alice"), eq(true), eq(1), eq(occurred.toEpochMilli()));
+        verify(fcmPushService, never()).sendGroupCallStartedNotification(
+                eq(senderId), any(), any(), any(), any(), any(), anyBoolean(), any(Integer.class), anyLong());
+        verify(fcmPushService, never()).sendGroupCallStartedNotification(
+                eq(mutedId), any(), any(), any(), any(), any(), anyBoolean(), any(Integer.class), anyLong());
+        verify(fcmPushService, never()).sendGroupCallStartedNotification(
+                eq(blockedId), any(), any(), any(), any(), any(), anyBoolean(), any(Integer.class), anyLong());
+    }
+
+    @Test
+    void groupCallEndedNotifiesUnblockedMembersIncludingMuted() {
+        UUID mutedId = UUID.randomUUID();
+        Instant occurred = Instant.parse("2026-12-19T12:01:00Z");
+        when(memberRepository.findPushRecipients(eq(conversationId), any(), any()))
+                .thenReturn(List.of(new PushRecipientRow(mutedId, true)));
+        User mutedUser = mock(User.class);
+        when(mutedUser.getId()).thenReturn(mutedId);
+        UserDeviceToken token = UserDeviceToken.create(mutedUser, "tok-gc-2",
+                UserDeviceToken.Platform.ANDROID, "Phone");
+        when(tokenRepository.findByUserId(mutedId)).thenReturn(List.of(token));
+
+        listener.onGroupCallState(new com.nexachat.conversation.GroupCallStateEvent(
+                conversationId, "Design Team", null, null, false, true, false, occurred));
+
+        verify(fcmPushService).sendGroupCallEndedNotification(
+                eq(mutedId), eq(List.of(token)), eq(conversationId), eq(occurred.toEpochMilli()));
+    }
+
     private static UserDeviceToken sharedRow(Instant updatedAt, UUID ownerId) {
         UserDeviceToken row = mock(UserDeviceToken.class);
         when(row.getToken()).thenReturn("shared-device-token");

@@ -166,8 +166,11 @@ export function createGroupInfo({
     };
   }
 
-  function startCall(video) {
-    const conv = group();
+  function startCall(video, targetConversationId) {
+    const conv = targetConversationId
+      ? state.conversations.find(entry => entry.id === targetConversationId
+          && String(entry.type || '').toUpperCase() === 'GROUP')
+      : group();
     if (!conv || !state.enabled || !state.account) return;
     if (callController.hasActiveCall()) {
       pins.setThreadActionStatus('groupCallBusy');

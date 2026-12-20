@@ -22,6 +22,7 @@ public sealed interface ChatEvent
                 ChatEvent.LocationLiveUpdated,
                 ChatEvent.ScheduledMessageUpdated,
                 ChatEvent.ActivityCreated,
+                ChatEvent.GroupCallUpdated,
                 ChatEvent.SendRejected,
                 ChatEvent.Unknown {
 
@@ -477,6 +478,20 @@ public sealed interface ChatEvent
         public String getServerTs() {
             return serverTs;
         }
+    }
+
+    record GroupCallUpdated(
+            @Nullable String conversationId,
+            boolean active,
+            int participants,
+            boolean video,
+            boolean started,
+            boolean ended,
+            @Nullable String starterUserId,
+            @Nullable String starterName,
+            @Nullable String groupName,
+            long startedAtMs,
+            @Nullable String serverTs) implements ChatEvent {
     }
 
     record Unknown(

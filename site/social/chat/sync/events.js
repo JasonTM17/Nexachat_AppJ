@@ -6,7 +6,7 @@ export function createChatEvents({
   state, typingByConv, readReceiptByConv, deliveredReceiptByConv, liveLocationByConv, setTimer,
   clearTimer, presenter, thread, renderInbox, renderThreadHeader, notifyUnreadCount,
   announceNewMessage, refreshInbox, applyIncomingMessage, applyDeletedMessage,
-  applyReactionUpdate,
+  applyReactionUpdate, onGroupCallUpdated,
 }) {
   const { updateLastOwnReceiptInPlace } = thread;
   const { peerMemberFor, conversationTitle } = presenter;
@@ -156,6 +156,26 @@ export function createChatEvents({
             liveLocationByConv.delete(convId);
           }
           if (convId === state.activeConversationId) renderThreadHeader();
+        }
+        break;
+      case 'GROUP_CALL_UPDATED':
+        if (convId) {
+          const participants = Math.max(0, Math.trunc(Number(payload.participants) || 0));
+          const active = payload.active === true && participants > 0 && payload.ended !== true;
+          const nextParticipants = active ? participants : 0;
+          const nextVideo = active && Boolean(payload.video);
+          let updated = false;
+          state.conversations = state.conversations.map((conv) => {
+            if (conv.id !== convId) return conv;
+            updated = true;
+            return {
+              ...conv,
+              activeCallParticipants: nextParticipants,
+              activeCallVideo: nextVideo,
+            };
+          });
+          if (updated) renderInbox();
+          onGroupCallUpdated?.(convId, payload);
         }
         break;
       default:

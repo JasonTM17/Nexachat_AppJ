@@ -131,6 +131,7 @@ export function createInboxView({
     for (const conv of visible) {
       const key = [
         lang, conv.lastMessage?.createdAt, conv.id === activeConversationId, conv.type, Boolean(conv.peerPresence?.online), Boolean(conv.pinned), conv.streakCount,
+        Math.max(0, Number(conv.activeCallParticipants || 0)), Boolean(conv.activeCallVideo),
         conversationTitle(conv), conversationAvatarTarget(conv), snippetForConversation(conv),
         Math.max(0, Number(conv.unreadCount || 0)),
       ];
@@ -177,6 +178,16 @@ export function createInboxView({
 
       const bottom = el('span', 'chat-row-bottom');
       bottom.append(el('span', 'chat-row-snippet', snippetForConversation(conv)));
+      const activeCallCount = conv.type === 'GROUP' ? Math.max(0, Math.trunc(Number(conv.activeCallParticipants) || 0)) : 0;
+      if (activeCallCount > 0) {
+        const isVideo = Boolean(conv.activeCallVideo);
+        const callPill = el('span', 'chat-group-call-pill' + (isVideo ? ' is-video' : ''),
+          tr('groupCallInboxPill', { count: activeCallCount }));
+        const callLabel = tr(isVideo ? 'groupCallInboxLabelVideo' : 'groupCallInboxLabelVoice', { count: activeCallCount });
+        callPill.title = callLabel;
+        callPill.setAttribute('aria-label', callLabel);
+        bottom.append(callPill);
+      }
       if (conv.type === 'DIRECT' && Number.isInteger(conv.streakCount) && conv.streakCount > 0) {
         const streak = el('span', 'chat-streak-pill', '🔥 ' + conv.streakCount);
         streak.title = tr('streakDays', { n: conv.streakCount });

@@ -69,6 +69,8 @@ public class InboxService {
     private StreakService streakService;
     /** Optional: resolved when wired by Spring or test helper for reciprocal {@code showSeen} gating. */
     private UserRepository userRepository;
+    /** Optional: batched live group-call snapshots for GROUP rows in the inbox. */
+    private GroupCallActiveReader groupCallActiveReader;
 
     @Autowired
     public InboxService(ConversationMemberRepository memberRepository,
@@ -113,6 +115,11 @@ public class InboxService {
     @Autowired(required = false)
     void setUserRepository(UserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    @Autowired(required = false)
+    void setGroupCallActiveReader(GroupCallActiveReader groupCallActiveReader) {
+        this.groupCallActiveReader = groupCallActiveReader;
     }
 
     @Transactional(readOnly = true)
@@ -224,9 +231,17 @@ public class InboxService {
                 .filter(row -> row.type() == Conversation.Type.DIRECT)
                 .map(InboxConversationRow::id)
                 .toList();
+        List<UUID> groupConversationIds = rows.stream()
+                .filter(row -> row.type() == Conversation.Type.GROUP)
+                .map(InboxConversationRow::id)
+                .toList();
         Map<UUID, InboxEntry.PeerPresence> peerPresenceByConversation =
                 directConversationIds.isEmpty() ? Map.of()
                         : presenceService.peerPresence(userId, directConversationIds);
+        Map<UUID, GroupCallActiveReader.Snapshot> activeCallsByConversation =
+                groupCallActiveReader == null || groupConversationIds.isEmpty()
+                        ? Map.of()
+                        : groupCallActiveReader.findActiveCalls(userId, groupConversationIds);
         Map<UUID, List<UUID>> labelsByConversation =
                 labelReader.findInboxLabelIds(userId, conversationIds);
 
@@ -275,6 +290,8 @@ public class InboxService {
                             peerReadSeq = mv.lastReadSeq();
                         }
                     }
+                    GroupCallActiveReader.Snapshot activeCall =
+                            activeCallsByConversation.get(row.id());
                     return new InboxEntry(
                             row.id(),
                             row.type().name(),
@@ -300,7 +317,9 @@ public class InboxService {
                             row.wallpaperKey(),
                             row.wallpaperDim(),
                             peerReadSeq,
-                            peerDeliveredSeq);
+                            peerDeliveredSeq,
+                            activeCall != null ? activeCall.participants() : 0,
+                            activeCall != null && activeCall.video());
                 })
                 .toList();
     }

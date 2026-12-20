@@ -31,6 +31,13 @@ public final class NotificationOpenActivity extends ComponentActivity {
             finish();
             return;
         }
+        if (launch != null
+                && launch.getBooleanExtra(
+                        com.nexachat.feature.groupcall.GroupCallNotifications.EXTRA_JOIN_GROUP_CALL,
+                        false)) {
+            handleJoinGroupCall(launch);
+            return;
+        }
         NotificationWorkRequest request = NotificationWorkRequest.fromIntent(launch);
         if (request == null) {
             finish();
@@ -84,6 +91,37 @@ public final class NotificationOpenActivity extends ComponentActivity {
                 request.getSessionEpoch(), NotificationWorkRequest.TYPE_REMINDER.equals(request.getType()), isGroup);
         startActivity(mainIntent().putExtra(InternalLaunchHandoff.EXTRA_NONCE,
                 InternalLaunchHandoff.prepareNotification(target)));
+    }
+
+    private void handleJoinGroupCall(@NonNull Intent launch) {
+        String conversationId = bound(launch,
+                com.nexachat.feature.groupcall.GroupCallNotifications.EXTRA_GROUP_CALL_CONVERSATION_ID);
+        String recipientId = bound(launch,
+                com.nexachat.feature.groupcall.GroupCallNotifications.EXTRA_GROUP_CALL_RECIPIENT_ID);
+        boolean video = launch.getBooleanExtra(
+                com.nexachat.feature.groupcall.GroupCallNotifications.EXTRA_GROUP_CALL_VIDEO, false);
+        long sessionEpoch = launch.getLongExtra(
+                com.nexachat.feature.groupcall.GroupCallNotifications.EXTRA_GROUP_CALL_SESSION_EPOCH, -1L);
+        if (conversationId == null || recipientId == null || sessionEpoch < 0L) {
+            finish();
+            return;
+        }
+        validation = admission.syncAndCheck(recipientId, sessionEpoch, conversationId)
+                .flatMap(allowed -> allowed
+                        ? Single.fromCallable(() -> admission.runIfCurrent(
+                                recipientId, sessionEpoch, conversationId, conversation -> {
+                                    if (!"GROUP".equalsIgnoreCase(conversation.getType())) {
+                                        return;
+                                    }
+                                    com.nexachat.feature.groupcall.GroupCallNotifications
+                                            .cancelIncoming(this, conversationId);
+                                    com.nexachat.feature.groupcall.GroupCallActivity.start(
+                                            this, conversationId, video);
+                                }))
+                        : Single.just(false))
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(ignored -> finish(), ignored -> finish());
     }
 
     private void openActivityCenter(@NonNull Intent launch) {

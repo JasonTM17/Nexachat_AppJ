@@ -97,6 +97,54 @@ public final class ConversationListAdapterInstrumentedTest {
         });
     }
 
+    @Test
+    public void groupCallBadgeUpdatesViaPartialBindAndFitsAtDoubleFontScale() throws Exception {
+        onMain(() -> {
+            ConversationListAdapter adapter = newAdapter();
+            adapter.submitList(List.of(conversation("team")));
+            RowChanges changes = new RowChanges();
+            adapter.registerAdapterDataObserver(changes);
+
+            Context base = ApplicationProvider.getApplicationContext();
+            android.content.res.Configuration config = new android.content.res.Configuration(
+                    base.getResources().getConfiguration());
+            config.fontScale = 2.0f;
+            Context scaled = new ContextThemeWrapper(
+                    base.createConfigurationContext(config), R.style.Theme_NexaChat_Views);
+            FrameLayout parent = new FrameLayout(scaled);
+            ConversationListAdapter.Holder holder = adapter.onCreateViewHolder(parent, 0);
+            adapter.onBindViewHolder(holder, 0);
+            TextView badge = holder.itemView.findViewById(R.id.groupCallBadge);
+            assertNotNull(badge);
+            assertEquals(View.GONE, badge.getVisibility());
+
+            adapter.setActiveGroupCalls(Map.of("team",
+                    new com.nexachat.feature.groupcall.GroupCallActiveDto(true, 2, true)));
+            assertEquals(List.of(0), changes.positions);
+            assertNotNull(changes.payload);
+            adapter.onBindViewHolder(holder, 0, List.of(changes.payload));
+            assertEquals(View.VISIBLE, badge.getVisibility());
+            assertTrue(badge.getText().toString().contains("2"));
+            assertTrue(holder.itemView.getContentDescription().toString().contains("Video call"));
+
+            int widthPx = Math.round(320 * scaled.getResources().getDisplayMetrics().density);
+            holder.itemView.measure(
+                    View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            holder.itemView.layout(0, 0, holder.itemView.getMeasuredWidth(),
+                    holder.itemView.getMeasuredHeight());
+            assertTrue("group call badge must stay inside row bounds at 200% font scale",
+                    badge.getRight() <= holder.itemView.getWidth());
+
+            changes.positions.clear();
+            adapter.setActiveGroupCalls(Map.of());
+            assertEquals(List.of(0), changes.positions);
+            adapter.onBindViewHolder(holder, 0, List.of(changes.payload));
+            assertEquals(View.GONE, badge.getVisibility());
+            assertFalse(holder.itemView.getContentDescription().toString().contains("Video call"));
+        });
+    }
+
     private static void onMain(Runnable action) throws Exception {
         FutureTask<Void> task = new FutureTask<>(action, null);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(task);

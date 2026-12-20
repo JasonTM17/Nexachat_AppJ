@@ -18,6 +18,8 @@ public class DefaultFcmPushService implements FcmPushService {
     // Leaves enough headroom for the fixed CALL_INVITE pointer fields so the
     // serialized data payload stays below the client's 512-byte drop ceiling.
     private static final int MAX_CALLER_NAME_UTF8_BYTES = 96;
+    private static final int MAX_GROUP_CALL_TEXT_UTF8_BYTES = 64;
+    private static final long GROUP_CALL_ALERT_TTL_MS = 90_000L;
 
     private static final Logger log = LoggerFactory.getLogger(DefaultFcmPushService.class);
     private static final long DEFAULT_RING_TIMEOUT_MS = 45_000L;
@@ -187,6 +189,53 @@ public class DefaultFcmPushService implements FcmPushService {
         // social activity keeps normal priority.
         String priority = isRelationshipCritical(kind) ? "HIGH" : "NORMAL";
         dispatchToTokens(tokens, data, priority, 86400L);
+    }
+
+    @Override
+    public void sendGroupCallStartedNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID conversationId,
+            String groupName,
+            UUID starterId,
+            String starterName,
+            boolean video,
+            int participants,
+            long timestampMs) {
+        if (recipientId == null || conversationId == null || tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "GROUP_CALL_STARTED");
+        data.put("recipientId", recipientId.toString());
+        data.put("conversationId", conversationId.toString());
+        if (starterId != null) {
+            data.put("starterId", starterId.toString());
+        }
+        data.put("groupName", truncateUtf8(groupName, MAX_GROUP_CALL_TEXT_UTF8_BYTES));
+        data.put("starterName", truncateUtf8(starterName, MAX_GROUP_CALL_TEXT_UTF8_BYTES));
+        data.put("video", video ? "true" : "false");
+        data.put("participants", String.valueOf(Math.max(1, participants)));
+        data.put("timestamp", String.valueOf(timestampMs));
+        data.put("expiresAt", String.valueOf(Math.addExact(timestampMs, GROUP_CALL_ALERT_TTL_MS)));
+        dispatchToTokens(tokens, data, "HIGH", 60L);
+    }
+
+    @Override
+    public void sendGroupCallEndedNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID conversationId,
+            long timestampMs) {
+        if (recipientId == null || conversationId == null || tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "GROUP_CALL_ENDED");
+        data.put("recipientId", recipientId.toString());
+        data.put("conversationId", conversationId.toString());
+        data.put("timestamp", String.valueOf(timestampMs));
+        dispatchToTokens(tokens, data, "HIGH", 60L);
     }
 
     private static boolean isRelationshipCritical(String kind) {

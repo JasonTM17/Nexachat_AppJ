@@ -634,6 +634,9 @@ dependencies {
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
+    // Align kotlinx-serialization core and json (Room androidTest pulls json 1.8.1 while lifecycle pulls bom 1.7.3).
+    implementation platform(libs.kotlinx.serialization.bom)
+
     // E2EE v1: X25519 + HKDF subtle primitives for direct-chat encryption
     implementation(libs.tink.android)
 

@@ -85,6 +85,19 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp" />
 
+        <TextView
+            android:id="@+id/groupCallBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_unread_badge"
+            android:gravity="center"
+            android:minHeight="24dp"
+            android:paddingHorizontal="@dimen/space_sm"
+            android:textAppearance="?attr/textAppearanceLabelSmall"
+            android:textColor="@color/brand_on_fill"
+            android:visibility="gone" />
+
         <ImageView
             android:id="@+id/pinIndicator"
             android:layout_width="16dp"

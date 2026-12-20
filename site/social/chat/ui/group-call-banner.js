@@ -249,6 +249,20 @@ export function createGroupCallBanner({
     hideBanner();
   }
 
+  function applyRealtime(convId, payload) {
+    if (!convId || !payload || typeof payload !== 'object') return;
+    if (convId !== state.activeConversationId) return;
+    const participants = Math.max(0, Math.trunc(Number(payload.participants) || 0));
+    const active = payload.active === true && participants > 0 && payload.ended !== true;
+    currentConv = convId;
+    epoch = state.sessionEpoch;
+    setCall({
+      active,
+      participants: active ? participants : 0,
+      video: active && Boolean(payload.video),
+    });
+  }
+
   function onAudio() {
     const conv = group();
     if (conv && onJoin) onJoin(conv.id, false);
@@ -266,5 +280,5 @@ export function createGroupCallBanner({
   audioBtn?.addEventListener?.('click', onAudio);
   videoBtn?.addEventListener?.('click', onVideo);
   hideBanner();
-  return { sync, refresh, clear };
+  return { sync, refresh, clear, applyRealtime };
 }

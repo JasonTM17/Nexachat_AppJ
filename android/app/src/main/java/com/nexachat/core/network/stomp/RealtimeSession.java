@@ -11,6 +11,7 @@ import com.nexachat.core.network.dto.PinUpdateDto;
 import com.nexachat.core.network.dto.ReactionUpdateDto;
 import com.nexachat.core.network.dto.ScheduledMessageUpdateDto;
 import com.nexachat.core.network.stomp.dto.ActivityCreatedDto;
+import com.nexachat.core.network.stomp.dto.GroupCallUpdateDto;
 import com.nexachat.core.network.dto.ConversationUpdateDto;
 import com.nexachat.core.network.dto.SendMessageRequest;
 import com.nexachat.core.network.stomp.dto.LiveLocationFrameDto;
@@ -79,6 +80,7 @@ public final class RealtimeSession {
     public static final String EVENT_SCHEDULED_MESSAGE_UPDATED = "SCHEDULED_MESSAGE_UPDATED";
     public static final String EVENT_LOCATION_LIVE_UPDATED = "LOCATION_LIVE_UPDATED";
     public static final String EVENT_ACTIVITY_CREATED = "ACTIVITY_CREATED";
+    public static final String EVENT_GROUP_CALL_UPDATED = "GROUP_CALL_UPDATED";
 
     /** First parked re-arm delay; doubles per round up to {@link #PARKED_RETRY_MAX_MS}. */
     public static final long PARKED_RETRY_BASE_MS = 5_000L;
@@ -113,6 +115,7 @@ public final class RealtimeSession {
     private final JsonAdapter<ConversationUpdateDto> conversationUpdateAdapter;
     private final JsonAdapter<ScheduledMessageUpdateDto> scheduledMessageUpdateAdapter;
     private final JsonAdapter<ActivityCreatedDto> activityCreatedAdapter;
+    private final JsonAdapter<GroupCallUpdateDto> groupCallUpdateAdapter;
     private final JsonAdapter<LiveLocationFrameDto> liveLocationAdapter;
 
     private final FlowableProcessor<EpochPublication<StompClient.State>> state =
@@ -220,6 +223,7 @@ public final class RealtimeSession {
         conversationUpdateAdapter = moshi.adapter(ConversationUpdateDto.class);
         scheduledMessageUpdateAdapter = moshi.adapter(ScheduledMessageUpdateDto.class);
         activityCreatedAdapter = moshi.adapter(ActivityCreatedDto.class);
+        groupCallUpdateAdapter = moshi.adapter(GroupCallUpdateDto.class);
         liveLocationAdapter = moshi.adapter(LiveLocationFrameDto.class);
 
         // DataStore and the session dispatcher can run concurrently. Serialize both transitions
@@ -939,6 +943,24 @@ public final class RealtimeSession {
                         activity.getActorAvatarUrl(),
                         activity.getTargetId(),
                         activity.getCreatedAt(),
+                        envelope.getServerTs());
+            }
+            case EVENT_GROUP_CALL_UPDATED: {
+                GroupCallUpdateDto update = parse(groupCallUpdateAdapter, payload);
+                if (update == null || conversationId == null || conversationId.isBlank()) {
+                    return new ChatEvent.Unknown(eventType, conversationId);
+                }
+                return new ChatEvent.GroupCallUpdated(
+                        conversationId,
+                        update.resolvedActive(),
+                        update.resolvedParticipants(),
+                        update.resolvedVideo(),
+                        update.resolvedStarted(),
+                        update.resolvedEnded(),
+                        update.getStarterUserId(),
+                        update.getStarterName(),
+                        update.getGroupName(),
+                        update.resolvedStartedAtMs(),
                         envelope.getServerTs());
             }
             default:

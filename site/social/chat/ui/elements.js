@@ -40,6 +40,7 @@ export function chatElements($) {
     groupCallBannerText: $('chat-group-call-banner-text'),
     groupCallJoinAudio: $('chat-group-call-join-audio'),
     groupCallJoinVideo: $('chat-group-call-join-video'),
+    groupCallAlert: $('group-call-alert'),
     wallpaperBtn: $('chat-wallpaper-btn'),
     imageLightbox: $('chat-image-lightbox'),
     imageLightboxImg: $('chat-image-lightbox-img'),

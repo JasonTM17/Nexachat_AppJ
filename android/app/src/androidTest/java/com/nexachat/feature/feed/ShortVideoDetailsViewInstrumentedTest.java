@@ -47,8 +47,8 @@ public final class ShortVideoDetailsViewInstrumentedTest {
                     boolean ellipsisEnd = preview.endsWith("…\u00a0" + more);
                     boolean punctEnd = preview.endsWith("\u00a0" + more);
                     assertTrue(preview, ellipsisEnd || punctEnd);
-                    String shownPrefix = preview.substring(
-                            0, preview.length() - ("\u00a0" + more).length());
+                    String suffix = ellipsisEnd ? "…\u00a0" + more : "\u00a0" + more;
+                    String shownPrefix = preview.substring(0, preview.length() - suffix.length());
                     char lastShown = shownPrefix.charAt(shownPrefix.length() - 1);
                     boolean prefixEndsSentence = lastShown == '.' || lastShown == '…'
                             || lastShown == '!' || lastShown == '?';

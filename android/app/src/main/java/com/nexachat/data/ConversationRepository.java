@@ -203,6 +203,7 @@ public final class ConversationRepository implements AutoCloseable {
     @Nullable private Single<Result<Boolean>> inFlightNextInboxPage;
     private final ConversationPreferences preferences;
     private final ConversationSettings settings;
+    @Inject com.nexachat.feature.groupcall.GroupCallEvents groupCallEvents;
 
     /** Test seam without E2EE; production wiring uses the injected constructor. */
     public ConversationRepository(
@@ -1274,6 +1275,9 @@ public final class ConversationRepository implements AutoCloseable {
                             clearHiddenDirectPeers(fetch.items, presenceSeeds, myId);
                             if (!archived) {
                                 updatePresenceObservers(fetch.items, myId, firstPage, generation);
+                                if (groupCallEvents != null) {
+                                    groupCallEvents.applyInboxSnapshot(fetch.items, firstPage);
+                                }
                             }
                         }
                     }))
