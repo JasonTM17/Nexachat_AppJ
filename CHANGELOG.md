@@ -6,6 +6,26 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.89] - 2026-12-20
+
+- Web reloads are smoother: signed-in reloads paint a private-data-free workspace
+  skeleton from a boolean hint, the signed-out welcome layout is reserved, static
+  assets use stale-while-revalidate caching, the welcome preview has responsive
+  640w/960w variants, and the chat empty-state icon no longer triggers a CSP mask
+  error.
+- Feed cards load 640w JPEG variants from the new allowlisted image sizing
+  endpoint while the lightbox keeps the full-size original; Shorts load only the
+  active clip first and prefetch adjacent clips after playback starts.
+- Group-info call cards update immediately over STOMP and poll less while
+  connected; call setup coalesces ICE candidates so typical setup sends one
+  candidate batch; Android caches the access token in memory and applies the same
+  realtime-aware call polling cadence.
+- Ask AI caches unanswerable outcomes for a short, revision-bound TTL, matches
+  normalized summary paraphrases under the lexical provider, and uses a faster
+  cache-hit path with combined rate-limit and response-scope queries.
+
+See [the release notes](docs/release-notes/v1.2.89.md).
+
 ## [1.2.88] - 2026-12-20
 
 - Restore browser caching for authenticated media and avatars so repeated
