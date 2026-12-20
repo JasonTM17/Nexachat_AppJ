@@ -606,6 +606,10 @@ public class AskService {
         RagEmbeddingService.EmbeddingOutcome questionEmbedding =
                 embeddingService.embedQuestion(userId, retrievalQuestion, true, deadline);
         RagEmbeddingService.EmbeddingOutcome cacheEmbedding = canReplay ? questionEmbedding : null;
+        // Mirror computeWithin's semantic-cache scope: broad overview questions only,
+        // never closed-relation lookups that must answer from the cited evidence.
+        boolean closedRelation = RagRelationLookup.parse(question, language) != null;
+        boolean requiresAnswerEvidence = closedRelation || !isBroadAggregationQuestion(question);
         if (canReplay) {
             Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
                     conversationId, questionEmbedding.model(), questionHash, userId);
@@ -624,6 +628,14 @@ public class AskService {
                     && questionCache.citationsValid(exact.get().citedIds(), exact.get().citedHash())) {
                 stats.recordCacheHit();
                 return cachedResponse(exact.get(), contextOmitted, "exact");
+            }
+            if (consentSnapshot.consented()) {
+                Optional<AskResponse> semantic = semanticCacheHit(conversationId, userId, question,
+                        language, context, questionEmbedding, contextOmitted, requiresAnswerEvidence);
+                if (semantic.isPresent()) {
+                    stats.recordCacheHit();
+                    return semantic.get();
+                }
             }
         }
 
@@ -753,27 +765,11 @@ public class AskService {
                 return cachedResponse(exact.get(), contextOmitted, "exact");
             }
 
-            double semanticThreshold = properties.getRetrieval().getSemanticCacheThreshold();
-            if (!requiresAnswerEvidence) {
-                String questionSkeleton = RagQuestionNormalizer.semanticSkeleton(question);
-                boolean localLexicalModel = LocalLexicalEmbedding.ID.equals(questionEmbedding.model());
-                for (RagQuestionCache.CachedQuestion candidate : questionCache.findCandidates(
-                        conversationId, questionEmbedding.model(), userId)) {
-                    if (!AskMode.LLM.name().equals(candidate.ask().mode())) {
-                        continue;
-                    }
-                    boolean embeddingEquivalent = VectorCodec.cosine(
-                            questionEmbedding.vector(), candidate.vector()) >= semanticThreshold;
-                    boolean skeletonEquivalent = localLexicalModel && questionSkeleton != null
-                            && questionSkeleton.equals(candidate.questionSkeleton());
-                    if ((embeddingEquivalent || skeletonEquivalent)
-                            && candidate.ask().expectedContentVersion() == context.revision()
-                            && candidate.ask().language() == language
-                            && questionCache.citationsValid(candidate.ask().citedIds(), candidate.ask().citedHash())) {
-                        stats.recordCacheHit();
-                        return cachedResponse(candidate.ask(), contextOmitted, "semantic");
-                    }
-                }
+            Optional<AskResponse> semantic = semanticCacheHit(conversationId, userId, question,
+                    language, context, questionEmbedding, contextOmitted, requiresAnswerEvidence);
+            if (semantic.isPresent()) {
+                stats.recordCacheHit();
+                return semantic.get();
             }
         }
 
@@ -914,6 +910,48 @@ public class AskService {
         }
         return AskResponse.notFound(contextOmitted, degradation, retryable, retryAfter,
                 evidenceOmitted, llmAttempted);
+    }
+
+    /**
+     * Semantic replay shared by the provider-first and local-evidence routes.
+     * Only cached LLM answers in the same context revision, same language and with
+     * still-valid cited messages are eligible. Matching uses the cosine threshold
+     * or, under the local lexical embedding only, the conservative token skeleton.
+     * Callers gate this on consent, replayability (no verified history, no named
+     * speaker, no content before admission) and broad-overview status.
+     */
+    private Optional<AskResponse> semanticCacheHit(
+            UUID conversationId,
+            UUID userId,
+            String question,
+            SummaryLanguage language,
+            RagQuestionCache.ContextSnapshot context,
+            RagEmbeddingService.EmbeddingOutcome questionEmbedding,
+            boolean contextOmitted,
+            boolean requiresAnswerEvidence) {
+        if (requiresAnswerEvidence || questionEmbedding == null) {
+            return Optional.empty();
+        }
+        double semanticThreshold = properties.getRetrieval().getSemanticCacheThreshold();
+        String questionSkeleton = RagQuestionNormalizer.semanticSkeleton(question);
+        boolean localLexicalModel = LocalLexicalEmbedding.ID.equals(questionEmbedding.model());
+        for (RagQuestionCache.CachedQuestion candidate : questionCache.findCandidates(
+                conversationId, questionEmbedding.model(), userId)) {
+            if (!AskMode.LLM.name().equals(candidate.ask().mode())) {
+                continue;
+            }
+            boolean embeddingEquivalent = VectorCodec.cosine(
+                    questionEmbedding.vector(), candidate.vector()) >= semanticThreshold;
+            boolean skeletonEquivalent = localLexicalModel && questionSkeleton != null
+                    && questionSkeleton.equals(candidate.questionSkeleton());
+            if ((embeddingEquivalent || skeletonEquivalent)
+                    && candidate.ask().expectedContentVersion() == context.revision()
+                    && candidate.ask().language() == language
+                    && questionCache.citationsValid(candidate.ask().citedIds(), candidate.ask().citedHash())) {
+                return Optional.of(cachedResponse(candidate.ask(), contextOmitted, "semantic"));
+            }
+        }
+        return Optional.empty();
     }
 
     private AskResponse degradedNotFound(boolean contextOmitted, AskReason fallbackReason,

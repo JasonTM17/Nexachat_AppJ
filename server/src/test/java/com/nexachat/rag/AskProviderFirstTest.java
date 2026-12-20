@@ -20,6 +20,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -803,6 +805,331 @@ class AskProviderFirstTest {
             assertThat(response.notFoundReason()).as(question).isNotEqualTo(AskReason.PROMPT_INJECTION);
         }
         assertThat(stats.snapshot().promptInjectionBlocked()).isZero();
+    }
+
+    @Test
+    void semanticSkeletonParaphraseReplaysInProviderFirstModeWithoutCallingProvider() {
+        String paraphrase = "Tóm tắt cuộc trò chuyện giúp mình";
+        RagQuestionCache.CachedAsk cached = cachedLlmAnswer(
+                "Họp lúc 9 giờ sáng thứ Năm tại phòng 402 tầng 4.", meeting,
+                SummaryLanguage.VI, 1, "primary", "summarize");
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        float[] opposite = oppositeOf(embeddings.embedQuestion(paraphrase, false).vector());
+        when(questionCache.findCandidates(eq(conversationId), eq(LocalLexicalEmbedding.ID), eq(userId)))
+                .thenReturn(List.of(new RagQuestionCache.CachedQuestion(cached, opposite, "cached-hash", "summarize")));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest(paraphrase, SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.CACHE);
+        assertThat(response.answer()).isEqualTo("Họp lúc 9 giờ sáng thứ Năm tại phòng 402 tầng 4.");
+        assertThat(response.usage().cached()).isTrue();
+        assertThat(response.usage().llmCalls()).isZero();
+        assertThat(response.provenance().cacheType()).isEqualTo("semantic");
+        assertThat(response.provenance().originMode()).isEqualTo("LLM");
+        assertThat(response.provenance().generationProvider()).isEqualTo("primary");
+        assertThat(response.provenance().llmAttempted()).isTrue();
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(meeting.id());
+        verify(questionCache).findCandidates(conversationId, LocalLexicalEmbedding.ID, userId);
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(llmAnswerService, never())
+                .answerVerifiedHistory(any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void semanticCosineParaphraseReplaysInProviderFirstModeWithoutCallingProvider() {
+        String question = "Tóm tắt nội dung chính của cuộc trò chuyện";
+        RagQuestionCache.CachedAsk cached = cachedLlmAnswer(
+                "Họp lúc 9 giờ sáng thứ Năm tại phòng 402 tầng 4.", meeting,
+                SummaryLanguage.VI, 1, "primary", "summarize ngan sach");
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        float[] vector = embeddings.embedQuestion(question, false).vector();
+        when(questionCache.findCandidates(eq(conversationId), eq(LocalLexicalEmbedding.ID), eq(userId)))
+                .thenReturn(List.of(new RagQuestionCache.CachedQuestion(
+                        cached, vector.clone(), "cached-hash", "summarize ngan sach")));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest(question, SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.CACHE);
+        assertThat(response.provenance().cacheType()).isEqualTo("semantic");
+        assertThat(response.usage().llmCalls()).isZero();
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void semanticDistinctContradictoryAndNonLlmCandidatesMissAndCallProviderInProviderFirstMode() {
+        String notDone = "Tóm tắt những việc chưa làm";
+        RagQuestionCache.CachedAsk extractive = new RagQuestionCache.CachedAsk(
+                "stale extractive", List.of(), AskMode.EXTRACTIVE.name(), List.of(meeting.id()), "hash",
+                SummaryLanguage.VI, 1, null, null, false, null, null,
+                RagQuestionNormalizer.semanticSkeleton(notDone));
+        RagQuestionCache.CachedAsk contradictory = cachedLlmAnswer(
+                "Mọi người đã chuẩn bị tài liệu.", meeting,
+                SummaryLanguage.VI, 1, "primary", "summarize nhung viec da lam");
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        float[] vector = embeddings.embedQuestion(notDone, false).vector();
+        when(questionCache.findCandidates(eq(conversationId), eq(LocalLexicalEmbedding.ID), eq(userId)))
+                .thenReturn(List.of(
+                        new RagQuestionCache.CachedQuestion(extractive, vector.clone(), "extractive-hash",
+                                RagQuestionNormalizer.semanticSkeleton(notDone)),
+                        new RagQuestionCache.CachedQuestion(contradictory, oppositeOf(vector), "cached-hash",
+                                "summarize nhung viec da lam")));
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "Mọi người chưa làm việc nào.", List.of(meeting.id())), false));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest(notDone, SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.LLM);
+        assertThat(response.answer()).isEqualTo("Mọi người chưa làm việc nào.");
+        assertThat(response.provenance().cacheType()).isNull();
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void providerFirstExactAndNegativeCacheStillTakePrecedenceOverSemanticLookup() {
+        RagQuestionCache.CachedAsk exact = cachedLlmAnswer(
+                "Họp lúc 9 giờ sáng thứ Năm tại phòng 402 tầng 4.", meeting,
+                SummaryLanguage.VI, 1, "primary", "summarize");
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(exact));
+        float[] vector = embeddings.embedQuestion("Tóm tắt cuộc trò chuyện", false).vector();
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
+                new RagQuestionCache.CachedQuestion(exact, vector, "cached-hash", "summarize")));
+
+        AskResponse exactReplay = service.ask(conversationId, userId,
+                new AskRequest("Tóm tắt cuộc trò chuyện", SummaryLanguage.VI));
+
+        assertThat(exactReplay.mode()).isEqualTo(AskMode.CACHE);
+        assertThat(exactReplay.provenance().cacheType()).isEqualTo("exact");
+        verify(questionCache, never()).findCandidates(any(), any(), any());
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+
+        RagQuestionCache.CachedAsk negative = new RagQuestionCache.CachedAsk(
+                null, List.of(), AskMode.NOT_FOUND.name(), List.of(), null, SummaryLanguage.VI, 1, null,
+                AskProvenance.attemptOnly(true), false, null,
+                new RagQuestionCache.CachedNegative(AskReason.NO_EVIDENCE, false, 1), null);
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(negative));
+
+        AskResponse negativeReplay = service.ask(conversationId, userId,
+                new AskRequest("Tóm tắt cuộc trò chuyện", SummaryLanguage.VI));
+
+        assertThat(negativeReplay.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(negativeReplay.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(negativeReplay.usage().cached()).isTrue();
+        assertThat(negativeReplay.usage().llmCalls()).isZero();
+        assertThat(negativeReplay.provenance().originMode()).isEqualTo("NOT_FOUND");
+        assertThat(negativeReplay.provenance().cacheType()).isEqualTo("negative");
+        assertThat(negativeReplay.provenance().llmAttempted()).isTrue();
+        verify(questionCache, never()).findCandidates(any(), any(), any());
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(questionCache, never())
+                .saveIfConsentSnapshotMatches(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void providerFirstSemanticCacheIsNotReadWithoutConsent() {
+        setConsent(false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Tóm tắt cuộc trò chuyện", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isNotEqualTo(AskMode.CACHE);
+        verify(questionCache, never()).findExact(any(), any(), any(), any());
+        verify(questionCache, never()).findCandidates(any(), any(), any());
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void providerFirstSemanticCacheRejectsStaleRevisionAndLanguageMismatch() {
+        String question = "Tóm tắt cuộc trò chuyện";
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        float[] opposite = oppositeOf(embeddings.embedQuestion(question, false).vector());
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "Họp lúc 9 giờ sáng thứ Năm tại phòng 402 tầng 4.", List.of(meeting.id())), false));
+
+        RagQuestionCache.CachedAsk staleRevision = cachedLlmAnswer(
+                "stale", meeting, SummaryLanguage.VI, 2, "primary", "summarize");
+        when(questionCache.findCandidates(eq(conversationId), eq(LocalLexicalEmbedding.ID), eq(userId)))
+                .thenReturn(List.of(new RagQuestionCache.CachedQuestion(
+                        staleRevision, opposite, "stale-hash", "summarize")));
+        AskResponse revisionMiss = service.ask(conversationId, userId,
+                new AskRequest(question, SummaryLanguage.VI));
+        assertThat(revisionMiss.mode()).isEqualTo(AskMode.LLM);
+        assertThat(revisionMiss.answer()).isNotEqualTo("stale");
+
+        RagQuestionCache.CachedAsk otherLanguage = cachedLlmAnswer(
+                "stale", meeting, SummaryLanguage.EN, 1, "primary", "summarize");
+        when(questionCache.findCandidates(eq(conversationId), eq(LocalLexicalEmbedding.ID), eq(userId)))
+                .thenReturn(List.of(new RagQuestionCache.CachedQuestion(
+                        otherLanguage, opposite, "other-language-hash", "summarize")));
+        AskResponse languageMiss = service.ask(conversationId, userId,
+                new AskRequest(question, SummaryLanguage.VI));
+        assertThat(languageMiss.mode()).isEqualTo(AskMode.LLM);
+        assertThat(languageMiss.answer()).isNotEqualTo("stale");
+
+        verify(llmAnswerService, times(2))
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void providerFirstSemanticCacheRejectsInvalidCitationsAndNonBroadQuestions() {
+        String question = "Tóm tắt cuộc trò chuyện";
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        when(questionCache.citationsValid(any(), any())).thenReturn(false);
+        RagQuestionCache.CachedAsk cached = cachedLlmAnswer(
+                "stale", meeting, SummaryLanguage.VI, 1, "primary", "summarize");
+        float[] opposite = oppositeOf(embeddings.embedQuestion(question, false).vector());
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
+                new RagQuestionCache.CachedQuestion(cached, opposite, "stale-hash", "summarize")));
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "Họp lúc 9 giờ sáng thứ Năm tại phòng 402 tầng 4.", List.of(meeting.id())), false));
+
+        AskResponse invalidCitations = service.ask(conversationId, userId,
+                new AskRequest(question, SummaryLanguage.VI));
+
+        assertThat(invalidCitations.mode()).isEqualTo(AskMode.LLM);
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+
+        when(questionCache.citationsValid(any(), any())).thenReturn(true);
+        String lookup = "Phòng họp ở đâu?";
+        float[] vector = embeddings.embedQuestion(lookup, false).vector();
+        RagQuestionCache.CachedAsk lookupCached = cachedLlmAnswer(
+                "Phòng 402 tầng 4.", meeting, SummaryLanguage.VI, 1, "primary",
+                RagQuestionNormalizer.semanticSkeleton(lookup));
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
+                new RagQuestionCache.CachedQuestion(lookupCached, vector, "lookup-hash",
+                        RagQuestionNormalizer.semanticSkeleton(lookup))));
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "Phòng 402 tầng 4.", List.of(meeting.id())), false));
+
+        AskResponse nonBroad = service.ask(conversationId, userId,
+                new AskRequest(lookup, SummaryLanguage.VI));
+
+        assertThat(nonBroad.mode()).isEqualTo(AskMode.LLM);
+        verify(llmAnswerService, times(2))
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void providerFirstSemanticLookupSkipsNonBroadQuestionsBeforeScanningCandidates() {
+        String lookup = "Phòng họp ở đâu?";
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
+                new RagQuestionCache.CachedQuestion(
+                        cachedLlmAnswer("stale", meeting, SummaryLanguage.VI, 1, "primary", "lookup"),
+                        embeddings.embedQuestion(lookup, false).vector(), "lookup-hash", "lookup")));
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "Phòng 402 tầng 4.", List.of(meeting.id())), false));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest(lookup, SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.LLM);
+        verify(questionCache, never()).findCandidates(any(), any(), any());
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void providerFirstSkeletonFallbackRequiresTheLocalLexicalEmbedding() {
+        String question = "Summarize the conversation";
+        RagQuestionCache.CachedAsk cached = cachedLlmAnswer(
+                "The meeting is in room 402.", meeting, SummaryLanguage.EN, 1, "primary", "summarize");
+        RagEmbeddingService externalEmbeddings = mock(RagEmbeddingService.class);
+        when(externalEmbeddings.embedQuestion(any(), any(), anyBoolean(), any()))
+                .thenReturn(new RagEmbeddingService.EmbeddingOutcome(
+                        new float[256], "openai-compatible:gemini-embedding-001"));
+        AskService externalService = new AskService(
+                rateLimiter, conversationRepository, memberRepository, consentRepository,
+                externalEmbeddings, retrieval, questionCache, llmAnswerService, properties, stats,
+                Clock.systemUTC());
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        when(questionCache.findCandidates(eq(conversationId),
+                eq("openai-compatible:gemini-embedding-001"), eq(userId)))
+                .thenReturn(List.of(new RagQuestionCache.CachedQuestion(
+                        cached, new float[256], "cached-hash", "summarize")));
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "The meeting is in room 402.", List.of(meeting.id())), false));
+
+        AskResponse response = externalService.ask(conversationId, userId,
+                new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.LLM);
+        verify(questionCache).findCandidates(conversationId, "openai-compatible:gemini-embedding-001", userId);
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void providerFirstVerifiedHistoryNeverReplaysSemanticCache() {
+        String question = "Tóm tắt cuộc trò chuyện";
+        RagQuestionCache.CachedAsk cached = cachedLlmAnswer(
+                "Họp lúc 9 giờ sáng thứ Năm tại phòng 402 tầng 4.", meeting,
+                SummaryLanguage.VI, 1, "primary", "summarize");
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(cached));
+        float[] vector = embeddings.embedQuestion(question, false).vector();
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
+                new RagQuestionCache.CachedQuestion(cached, vector, "cached-hash", "summarize")));
+        AskHistoryService history = mock(AskHistoryService.class);
+        AskHistoryReceiptCodec.Scope receiptScope = new AskHistoryReceiptCodec.Scope(
+                userId, conversationId, Instant.EPOCH,
+                new RagQuestionCache.ContextSnapshot(1, null, 0), new ConsentSnapshot(true, 1));
+        AskHistoryReceiptCodec.Receipt receipt = new AskHistoryReceiptCodec.Receipt(
+                receiptScope, List.of(), Instant.now().plusSeconds(600), "proof");
+        String priorQuestion = "Họp lúc mấy giờ?";
+        String priorAnswer = "Họp lúc 9 giờ sáng thứ Năm.";
+        when(history.verifyTurns(any(), any())).thenReturn(new AskHistoryService.VerifiedHistory(
+                List.of(new AskPriorTurn(priorQuestion, priorAnswer)), List.of(receipt), true));
+        when(history.currentBeforeSend(any(), any())).thenReturn(true);
+        AskService withHistory = new AskService(
+                rateLimiter, conversationRepository, memberRepository, consentRepository,
+                embeddings, retrieval, questionCache, llmAnswerService, properties, stats,
+                ConversationAiOptOuts.none(), Clock.systemUTC(), history);
+        when(llmAnswerService.answerVerifiedHistory(any(), any(), any(), any(), any(), any(),
+                any(), any(), any())).thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "Họp lúc 9 giờ sáng thứ Năm tại phòng 402 tầng 4.", List.of(meeting.id())), false));
+
+        AskResponse response = withHistory.ask(conversationId, userId, new AskRequest(
+                question, SummaryLanguage.VI, List.of(),
+                List.of(new VerifiedAskPriorTurn(priorQuestion, priorAnswer, "receipt-token"))));
+
+        assertThat(response.mode()).isEqualTo(AskMode.LLM);
+        assertThat(response.provenance().cacheType()).isNull();
+        verify(questionCache, never()).findExact(any(), any(), any(), any());
+        verify(questionCache, never()).findCandidates(any(), any(), any());
+        verify(llmAnswerService).answerVerifiedHistory(any(), any(), any(), any(), any(), any(),
+                any(), any(), any());
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    private RagQuestionCache.CachedAsk cachedLlmAnswer(
+            String answer, RagMessage cited, SummaryLanguage language, long version,
+            String provider, String skeleton) {
+        RagCitation citation = new RagCitation(cited.id(), cited.seq(), cited.content(),
+                RagCitation.Role.PRIMARY, "User", Instant.parse("2026-12-19T10:00:00Z"));
+        return new RagQuestionCache.CachedAsk(
+                answer, List.of(citation), AskMode.LLM.name(), List.of(cited.id()), "hash",
+                language, version, null, AskProvenance.origin(AskMode.LLM, provider, null, true),
+                false, null, null, skeleton);
+    }
+
+    private static float[] oppositeOf(float[] vector) {
+        float[] opposite = new float[vector.length];
+        for (int index = 0; index < vector.length; index++) {
+            opposite[index] = -vector[index];
+        }
+        return opposite;
     }
 
     private RagMessage addMessage(UUID senderId, long seq, String content) {
