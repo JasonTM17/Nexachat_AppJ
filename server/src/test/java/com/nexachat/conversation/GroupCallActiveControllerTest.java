@@ -67,7 +67,6 @@ class GroupCallActiveControllerTest {
 
     @Test
     void activeReturnsLiveSnapshotWithNoStorePrivateCaching() throws Exception {
-        member(true);
         snapshot(new GroupCallController.Active(true, 2, true));
         MockMvc mvc = mvc(120);
 
@@ -89,7 +88,6 @@ class GroupCallActiveControllerTest {
 
     @Test
     void idleRoomReturnsZeroCountAndFalseFlags() throws Exception {
-        member(true);
         snapshot(new GroupCallController.Active(false, 0, false));
         MockMvc mvc = mvc(120);
 
@@ -103,7 +101,7 @@ class GroupCallActiveControllerTest {
 
     @Test
     void nonMemberIsRefusedWithTheSignalingNotMemberError() throws Exception {
-        member(false);
+        snapshot(null);
         MockMvc mvc = mvc(120);
 
         mvc.perform(get("/api/v1/conversations/" + conversation + "/group-call/active")
@@ -114,7 +112,6 @@ class GroupCallActiveControllerTest {
 
     @Test
     void activeDiscoveryHasItsOwnRateLimitWithRetryHint() throws Exception {
-        member(true);
         snapshot(new GroupCallController.Active(true, 1, false));
         MockMvc mvc = mvc(2);
         String path = "/api/v1/conversations/" + conversation + "/group-call/active";
@@ -229,9 +226,9 @@ class GroupCallActiveControllerTest {
     }
 
     private void snapshot(GroupCallController.Active active) {
-        when(jdbc.query(contains("COALESCE(bool_or(s.video)"),
+        when(jdbc.query(contains("SELECT live.participants, live.video"),
                 ArgumentMatchers.<ResultSetExtractor<GroupCallController.Active>>any(),
-                any(), any(), any()))
+                any(), any(), any(), any()))
                 .thenReturn(active);
     }
 }
