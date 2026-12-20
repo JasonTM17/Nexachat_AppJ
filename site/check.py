@@ -1715,14 +1715,13 @@ def run_gate_self_tests():
     if "https://evil.example/x" not in meta_urls:
         failures.append("collect_urls_for_external_scan must still scan the rest of the page")
 
-    valid_no_store = {
-        "cache-control": "private, no-store",
+    valid_proxy_headers = {
         "cdn-cache-control": "no-store",
         "vercel-cdn-cache-control": "no-store",
     }
     valid_headers_by_source = {
-        "/api/social/v1/(.*)": valid_no_store,
-        "/api/v1/files/(.*)": valid_no_store,
+        "/api/social/v1/(.*)": valid_proxy_headers,
+        "/api/v1/files/(.*)": valid_proxy_headers,
     }
     valid_rewrites = [
         {"source": "/api/social/v1/session/login", "destination": "https://api.nexachat.io.vn/api/social/v1/session/login"},
@@ -1787,10 +1786,19 @@ def run_gate_self_tests():
     if not users_wildcard:
         failures.append("self-test: broad chat user proxy must fail")
     _, missing_files_hdr_failures = validate_social_and_files_proxy(
-        {"/api/social/v1/(.*)": valid_no_store}, valid_rewrites
+        {"/api/social/v1/(.*)": valid_proxy_headers}, valid_rewrites
     )
     if not missing_files_hdr_failures:
         failures.append("self-test: missing /api/v1/files/(.*) no-store headers must fail")
+    _, overridden_proxy_failures = validate_social_and_files_proxy(
+        {
+            "/api/social/v1/(.*)": {**valid_proxy_headers, "cache-control": "private, no-store"},
+            "/api/v1/files/(.*)": valid_proxy_headers,
+        },
+        valid_rewrites,
+    )
+    if not overridden_proxy_failures:
+        failures.append("self-test: browser Cache-Control override on API proxy must fail")
     _, catchall_v1_failures = validate_social_and_files_proxy(
         valid_headers_by_source,
         valid_rewrites + [{"source": "/api/v1/:path*", "destination": "https://api.nexachat.io.vn/api/v1/:path*"}],
