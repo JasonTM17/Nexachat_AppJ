@@ -935,7 +935,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
         method,
         headers,
         credentials: 'omit',
-        cache: 'no-store',
+        // JSON and mutations must stay out of the HTTP cache. Blob GETs (feed
+        // media, attachments, avatars) use it so the API's private max-age and
+        // ETag headers can serve repeat views without another download.
+        cache: asBlob && method === 'GET' ? 'default' : 'no-store',
         redirect: 'error',
       };
       if (signal) {
