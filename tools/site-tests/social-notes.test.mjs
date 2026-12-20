@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSocialClient, SocialSessionError } from '../../site/social/social-client.js';
-import { countNoteCharacters, noteImageRequestPath, readNotesSnapshot } from '../../site/social/social-notes.js';
+import {
+  countNoteCharacters, noteImageRequestPath, noteImageVariantPath, readNotesSnapshot,
+} from '../../site/social/social-notes.js';
 
 const id = 'c3b077cc-04a5-45ab-91c6-ae90865aeb7c';
 const serverNow = '2026-11-29T09:00:00Z';
@@ -114,6 +116,11 @@ test('Notes parse only the canonical authenticated image path for the same note 
   assert.equal(noteImageRequestPath(`/api/v1/notes/${id}/image?v=4`, id), `/notes/${id}/image?v=4`);
   assert.equal(noteImageRequestPath(`/api/social/v1/notes/${id}/image?v=12`, id), `/notes/${id}/image?v=12`);
   assert.equal(noteImageRequestPath(`/api/v1/notes/${id}/image`, id), `/notes/${id}/image`);
+  // Width parameters on both API shapes are accepted and stripped from the stable base path.
+  assert.equal(noteImageRequestPath(`/api/v1/notes/${id}/image?v=4&w=320`, id), `/notes/${id}/image?v=4`);
+  assert.equal(noteImageRequestPath(`/api/social/v1/notes/${id}/image?v=12&w=640`, id), `/notes/${id}/image?v=12`);
+  assert.equal(noteImageRequestPath(`/api/v1/notes/${id}/image?w=320`, id), `/notes/${id}/image`);
+  assert.equal(noteImageRequestPath(`/api/social/v1/notes/${id}/image?w=640&v=9`, id), `/notes/${id}/image?v=9`);
   const other = '11111111-1111-4111-8111-111111111111';
   const unsafe = [
     null,
@@ -123,7 +130,13 @@ test('Notes parse only the canonical authenticated image path for the same note 
     `https://evil.example/api/v1/notes/${id}/image?v=4`,
     `//evil.example/api/v1/notes/${id}/image?v=4`,
     `/api/v1/notes/${id}/image?v=4&x=1`,
+    `/api/v1/notes/${id}/image?v=4&w=`,
+    `/api/v1/notes/${id}/image?w=abc`,
+    `/api/v1/notes/${id}/image?w=320&w=640`,
+    `/api/v1/notes/${id}/image?v=4&v=5`,
+    `/api/v1/notes/${id}/image?v=4&w=320&w=640`,
     `/api/v1/notes/${id}/image?next=/x`,
+    `/api/v1/notes/${id}/image#w=320`,
     `/api/v1/files/avatars/${id}.png`,
     `/api/social/v1/notes/${id}/image/../x`,
     `../api/v1/notes/${id}/image`,
@@ -137,9 +150,40 @@ test('Notes parse only the canonical authenticated image path for the same note 
   assert.equal(data.own.imagePath, `/notes/${id}/image?v=4`);
   assert.equal(data.notes[0].imagePath, `/notes/${id}/image?v=4`);
 
+  // A server-supplied width is stripped from the base path so each slot picks its own width.
+  const widthPhoto = { ...peer, imageUrl: `/api/social/v1/notes/${id}/image?v=4&w=640` };
+  const widthData = readNotesSnapshot({ serverNow, own: widthPhoto, notes: [widthPhoto] }, 0, 0);
+  assert.equal(widthData.own.imagePath, `/notes/${id}/image?v=4`);
+  assert.equal(widthData.notes[0].imagePath, `/notes/${id}/image?v=4`);
+
   const malformed = { ...peer, imageUrl: 'https://evil.example/photo.png' };
   const safe = readNotesSnapshot({ serverNow, own: null, notes: [malformed] }, 0, 0);
   assert.equal(safe.notes.length, 1, 'a dropped image URL must not drop the text note');
   assert.equal(safe.notes[0].imagePath, null);
   assert.equal(safe.notes[0].text, peer.text);
+});
+
+test('noteImageVariantPath appends only allowlisted widths to a canonical base path', () => {
+  const base = `/notes/${id}/image`;
+  assert.equal(noteImageVariantPath(`${base}?v=4`, 320), `${base}?v=4&w=320`);
+  assert.equal(noteImageVariantPath(`${base}?v=4`, 640), `${base}?v=4&w=640`);
+  assert.equal(noteImageVariantPath(`${base}?v=4`, 960), `${base}?v=4&w=960`);
+  assert.equal(noteImageVariantPath(base, 320), `${base}?w=320`);
+  for (const width of [0, 160, 480, 641, 1080, -320, '320', null, undefined, 320.5]) {
+    assert.equal(noteImageVariantPath(`${base}?v=4`, width), null, `rejects width ${String(width)}`);
+  }
+  for (const path of [
+    null,
+    undefined,
+    '',
+    `/api/v1/notes/${id}/image?v=4`,
+    `/notes/${id}/image?v=4&w=320`,
+    `/notes/${id}/image?x=1`,
+    `/notes/${id}/image?v=`,
+    `/notes/${id}/image?v=4&next=/x`,
+    `/notes/odd/image?v=4`,
+    `/notes/${id}/image/../x`,
+  ]) {
+    assert.equal(noteImageVariantPath(path, 320), null, `rejects path ${String(path)}`);
+  }
 });

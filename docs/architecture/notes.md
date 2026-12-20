@@ -33,7 +33,11 @@ current rail and reply draft in memory and clear them on session exit.
 - A note may carry one photo background: `POST /notes/me/image` attaches or
   replaces it on the caller's active note, `DELETE /notes/me/image` removes it,
   and `GET /notes/{noteId}/image` streams it to authorized viewers; `Note`
-  exposes `imageUrl` when present.
+  exposes `imageUrl` when present. The image route accepts an optional
+  allowlisted `w=320|640|960` variant: supported JPEG/PNG sources wider than `w`
+  return a bounded resized JPEG with a strong `ETag`/`304` while keeping
+  `Cache-Control: no-store`; invalid widths return `400 VALIDATION_FAILED`, and
+  unsupported, narrow, or unencodable sources fall back to the full-size stream.
 - A reply sends `{clientMessageId, text}`. It returns `conversationId`
   and `messageId`. The server derives the recipient from the note, checks
   mutual contact, permission and expiry again, and writes to the normal direct chat. Retries
