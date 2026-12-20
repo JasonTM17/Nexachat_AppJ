@@ -368,6 +368,12 @@ public class RagProperties {
         private int rateLimitPerMinute = 20;
         private int rateLimitPerDay = 200;
         private int cacheTtlHours = 24;
+        /**
+         * Short TTL for cached unanswerable outcomes (NO_EVIDENCE / LOW_SCORE).
+         * Negative rows are also capped by the context expiry and invalidated by
+         * the same context revision/sequence checks as positive answers.
+         */
+        private int negativeCacheTtlMinutes = 10;
         private long singleFlightWaitMs = 100_000L;
         /** End-to-end server budget for one ask, deliberately below Android's 130-second read timeout. */
         private long deadlineMs = 110_000L;
@@ -431,6 +437,14 @@ public class RagProperties {
 
         public void setCacheTtlHours(int cacheTtlHours) {
             this.cacheTtlHours = cacheTtlHours;
+        }
+
+        public int getNegativeCacheTtlMinutes() {
+            return negativeCacheTtlMinutes;
+        }
+
+        public void setNegativeCacheTtlMinutes(int negativeCacheTtlMinutes) {
+            this.negativeCacheTtlMinutes = Math.clamp(negativeCacheTtlMinutes, 1, 60);
         }
     }
 }

@@ -3,6 +3,8 @@ package com.nexachat.rag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Locks the observed {@link RagQuestionNormalizer#normalize} contract as
@@ -31,5 +33,55 @@ class RagQuestionNormalizerTest {
         assertEquals("a b c", RagQuestionNormalizer.normalize("a...b??c"));
         assertEquals("hello world 7", RagQuestionNormalizer.normalize("!!  Hello  World 7!! "));
         assertEquals("it s ready", RagQuestionNormalizer.normalize("it's ready"));
+    }
+
+    @Test
+    void semanticSkeletonTreatsSummaryParaphrasesAsEquivalent() {
+        assertEquals("summarize",
+                RagQuestionNormalizer.semanticSkeleton("Tóm tắt nội dung chính của cuộc trò chuyện"));
+        assertEquals("summarize",
+                RagQuestionNormalizer.semanticSkeleton("Tóm tắt cuộc trò chuyện giúp mình"));
+        assertEquals("summarize",
+                RagQuestionNormalizer.semanticSkeleton("Tóm tắt lại nội dung chính của cuộc trò chuyện này"));
+        assertEquals("summarize",
+                RagQuestionNormalizer.semanticSkeleton("Summarize the main points of this chat"));
+        assertEquals("summarize",
+                RagQuestionNormalizer.semanticSkeleton("Catch me up on this conversation"));
+        assertEquals("summarize",
+                RagQuestionNormalizer.semanticSkeleton("Please summarize the conversation"));
+        assertEquals("summarize",
+                RagQuestionNormalizer.semanticSkeleton("Tổng hợp nội dung chính của cuộc trò chuyện"));
+    }
+
+    @Test
+    void semanticSkeletonKeepsDistinctIntentsEntitiesNumbersTimeAndNegation() {
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("List the action items"),
+                RagQuestionNormalizer.semanticSkeleton("Summarize the main points"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("Summarize the budget"),
+                RagQuestionNormalizer.semanticSkeleton("Summarize the venue"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("Summarize the meeting on Monday"),
+                RagQuestionNormalizer.semanticSkeleton("Summarize the meeting on Tuesday"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("Summarize what Minh said"),
+                RagQuestionNormalizer.semanticSkeleton("Summarize what Lan said"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("Tóm tắt những việc đã làm"),
+                RagQuestionNormalizer.semanticSkeleton("Tóm tắt những việc chưa làm"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("Summarize the conversation in English"),
+                RagQuestionNormalizer.semanticSkeleton("Summarize the conversation in Vietnamese"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("Summarize 3 decisions"),
+                RagQuestionNormalizer.semanticSkeleton("Summarize 4 decisions"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("Summarize the approved items"),
+                RagQuestionNormalizer.semanticSkeleton("Summarize the rejected items"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton("Summarize the conversation without guessing"),
+                RagQuestionNormalizer.semanticSkeleton("Summarize the conversation"));
+        assertNotEquals(RagQuestionNormalizer.semanticSkeleton(
+                        "Tóm tắt nội dung chính của cuộc trò chuyện về ngân sách"),
+                RagQuestionNormalizer.semanticSkeleton("Tóm tắt nội dung chính của cuộc trò chuyện"));
+    }
+
+    @Test
+    void semanticSkeletonIsNullWhenOnlyFillerRemainsAndEmptyInputIsSafe() {
+        assertNull(RagQuestionNormalizer.semanticSkeleton(null));
+        assertNull(RagQuestionNormalizer.semanticSkeleton("   "));
+        assertNull(RagQuestionNormalizer.semanticSkeleton("the of this chat"));
     }
 }

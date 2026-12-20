@@ -33,6 +33,20 @@ public class RagQuestionCache {
     private static final int SEMANTIC_SCAN_LIMIT = 200;
     private static final String CONVERSATION_LOCK_PREFIX = "rag-question-cache:";
     private static final String ANSWER_POLICY = "ask-grounding-v20:";
+    private static final String NEGATIVE_CITED_HASH = RagHashes.sha256("rag-negative-cache");
+    private static final String LIGHT_CONTEXT_SQL = """
+            SELECT ai_context_version, ai_context_seq,
+                   (now() >= CAST(? AS timestamptz)) AS expiry_passed
+            FROM conversations WHERE id = ?
+            """;
+    private static final String LOCK_RESPONSE_SCOPE_SQL = """
+            SELECT c.ai_context_version, c.ai_context_seq, cm.joined_at,
+                   (now() >= CAST(? AS timestamptz)) AS expiry_passed
+            FROM conversations c
+            JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = ?
+            WHERE c.id = ?
+            FOR SHARE OF c, cm
+            """;
 
     /**
      * Served by the V82 partial index idx_messages_conv_expires_active
@@ -118,10 +132,12 @@ public class RagQuestionCache {
                     statement.setInt(4, SEMANTIC_SCAN_LIMIT);
                 },
                 (rs, rowNum) -> {
-                    CachedAsk ask = mapAsk(rs);
+                    CachedAskPayload payload = readPayload(rs.getString("payload_json"));
+                    CachedAsk ask = mapAsk(rs, payload);
                     float[] vector = VectorCodec.decode(rs.getBytes("question_vector"),
                             rs.getBytes("question_vector").length / Float.BYTES);
-                    return new CachedQuestion(ask, vector, rs.getString("question_hash"));
+                    return new CachedQuestion(ask, vector, rs.getString("question_hash"),
+                            payload.questionSkeleton());
                 });
     }
 
@@ -141,15 +157,33 @@ public class RagQuestionCache {
         return snapshots.stream().findFirst().orElse(new ContextSnapshot(-1, null, -1));
     }
 
+    /**
+     * Validates the context against the version/sequence pair that every source
+     * mutation advances (V60/V79 triggers) and the time-based expiry boundary.
+     * Unlike the initial {@link #contextSnapshot}, this never reruns the correlated
+     * MIN(expires_at) subquery: an earlier expiry can only appear with a message
+     * change, which advances the sequence/version compared here.
+     */
     public boolean contextUnchanged(UUID conversationId, ContextSnapshot expected) {
-        return expected != null && expected.revision() >= 0
-                && (expected.expiresAt() == null || clock.instant().isBefore(expected.expiresAt()))
-                && expected.equals(contextSnapshot(conversationId));
+        if (!expiryCurrent(expected, clock)) {
+            return false;
+        }
+        List<long[]> current = jdbcTemplate.query(
+                LIGHT_CONTEXT_SQL,
+                (rs, rowNum) -> new long[]{
+                        rs.getLong("ai_context_version"),
+                        rs.getLong("ai_context_seq"),
+                        rs.getBoolean("expiry_passed") ? 1L : 0L},
+                expiryParameter(expected),
+                conversationId);
+        return !current.isEmpty()
+                && current.getFirst()[0] == expected.epoch()
+                && current.getFirst()[1] == expected.revision()
+                && current.getFirst()[2] == 0L;
     }
 
     public boolean epochUnchanged(UUID conversationId, ContextSnapshot expected) {
-        if (expected == null || expected.epoch() < 0
-                || (expected.expiresAt() != null && !clock.instant().isBefore(expected.expiresAt()))) {
+        if (expected == null || expected.epoch() < 0 || !expiryCurrent(expected, clock)) {
             return false;
         }
         return expected.sameEpoch(contextSnapshot(conversationId));
@@ -157,14 +191,71 @@ public class RagQuestionCache {
 
     /** The caller holds a transaction; source mutations conflict with this parent lock. */
     public boolean lockContextForResponse(UUID conversationId, ContextSnapshot expected) {
+        if (expected == null || expected.revision() < 0) {
+            return false;
+        }
         List<long[]> versions = jdbcTemplate.query(
-                "SELECT ai_context_version, ai_context_seq FROM conversations WHERE id = ? FOR SHARE",
-                (rs, rowNum) -> new long[]{rs.getLong("ai_context_version"), rs.getLong("ai_context_seq")},
+                """
+                SELECT ai_context_version, ai_context_seq,
+                       (now() >= CAST(? AS timestamptz)) AS expiry_passed
+                FROM conversations WHERE id = ? FOR SHARE
+                """,
+                (rs, rowNum) -> new long[]{
+                        rs.getLong("ai_context_version"),
+                        rs.getLong("ai_context_seq"),
+                        rs.getBoolean("expiry_passed") ? 1L : 0L},
+                expiryParameter(expected),
                 conversationId);
-        return expected != null && !versions.isEmpty()
+        return !versions.isEmpty()
                 && versions.getFirst()[0] == expected.epoch()
                 && versions.getFirst()[1] == expected.revision()
-                && contextUnchanged(conversationId, expected);
+                && versions.getFirst()[2] == 0L
+                && expiryCurrent(expected, clock);
+    }
+
+    /**
+     * Locks the conversation row and the requester's membership row together and
+     * validates the context snapshot and admission time in one round trip. While
+     * the transaction holds these shared locks neither a source mutation nor a
+     * membership change can commit before the response is serialized.
+     */
+    public boolean lockResponseScope(
+            UUID conversationId,
+            UUID userId,
+            ContextSnapshot expected,
+            Instant expectedAdmittedFrom) {
+        if (expected == null || expected.revision() < 0 || expectedAdmittedFrom == null) {
+            return false;
+        }
+        List<LockedScope> rows = jdbcTemplate.query(
+                LOCK_RESPONSE_SCOPE_SQL,
+                (rs, rowNum) -> new LockedScope(
+                        rs.getLong("ai_context_version"),
+                        rs.getLong("ai_context_seq"),
+                        rs.getObject("joined_at", OffsetDateTime.class).toInstant(),
+                        rs.getBoolean("expiry_passed")),
+                expiryParameter(expected),
+                userId,
+                conversationId);
+        if (rows.size() != 1) {
+            return false;
+        }
+        LockedScope locked = rows.getFirst();
+        return locked.epoch() == expected.epoch()
+                && locked.revision() == expected.revision()
+                && locked.joinedAt().equals(expectedAdmittedFrom)
+                && !locked.expiryPassed()
+                && expiryCurrent(expected, clock);
+    }
+
+    private static OffsetDateTime expiryParameter(ContextSnapshot expected) {
+        return expected.expiresAt() == null ? null
+                : OffsetDateTime.ofInstant(expected.expiresAt(), ZoneOffset.UTC);
+    }
+
+    static boolean expiryCurrent(ContextSnapshot expected, Clock clock) {
+        return expected != null && expected.revision() >= 0
+                && (expected.expiresAt() == null || clock.instant().isBefore(expected.expiresAt()));
     }
 
     @Transactional
@@ -207,15 +298,25 @@ public class RagQuestionCache {
             return false;
         }
         lockConversation(conversationId);
+        boolean negative = ask.negative() != null;
         if (!contextUnchanged(conversationId,
-                new ContextSnapshot(ask.expectedContentVersion(), ask.expectedContextExpiry(), lockedEpoch))
-                || !citationsValid(ask.citedIds(), ask.citedHash())) {
+                new ContextSnapshot(ask.expectedContentVersion(), ask.expectedContextExpiry(), lockedEpoch))) {
+            return false;
+        }
+        if (negative) {
+            if (ask.negative().expectedConsentEpoch() != expectedConsent.epoch()
+                    || ask.answer() != null || !ask.citations().isEmpty() || !ask.citedIds().isEmpty()) {
+                return false;
+            }
+        } else if (!citationsValid(ask.citedIds(), ask.citedHash())) {
             return false;
         }
 
         Instant createdAt = clock.instant();
-        Instant expiresAt = createdAt.plusSeconds(
-                Math.max(1, properties.getAsk().getCacheTtlHours()) * 3600L);
+        long ttlSeconds = negative
+                ? Math.max(1, properties.getAsk().getNegativeCacheTtlMinutes()) * 60L
+                : Math.max(1, properties.getAsk().getCacheTtlHours()) * 3600L;
+        Instant expiresAt = createdAt.plusSeconds(ttlSeconds);
         if (ask.expectedContextExpiry() != null && ask.expectedContextExpiry().isBefore(expiresAt)) {
             expiresAt = ask.expectedContextExpiry();
         }
@@ -224,7 +325,8 @@ public class RagQuestionCache {
         try {
             payload = objectMapper.writeValueAsString(new CachedAskPayload(
                     ask.answer(), ask.citations(), ask.mode(), ask.provenance(),
-                    ask.sensitiveContentRedacted(), ask.extraction()));
+                    ask.sensitiveContentRedacted(), ask.extraction(),
+                    ask.negative(), ask.questionSkeleton()));
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("ask cache payload is invalid", exception);
         }
@@ -255,7 +357,8 @@ public class RagQuestionCache {
                     statement.setString(6, payload);
                     statement.setArray(7, statement.getConnection().createArrayOf(
                             "uuid", ask.citedIds().toArray(UUID[]::new)));
-                    statement.setString(8, ask.citedHash());
+                    statement.setString(8, negative || ask.citedHash() == null
+                            ? NEGATIVE_CITED_HASH : ask.citedHash());
                     statement.setObject(9, OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC));
                     statement.setObject(10, OffsetDateTime.ofInstant(cacheExpiry, ZoneOffset.UTC));
                     statement.setLong(11, lockedEpoch);
@@ -302,13 +405,18 @@ public class RagQuestionCache {
     }
 
     private CachedAsk mapAsk(java.sql.ResultSet rs) throws java.sql.SQLException {
-        String payloadJson = rs.getString("payload_json");
-        CachedAskPayload payload;
+        return mapAsk(rs, readPayload(rs.getString("payload_json")));
+    }
+
+    private CachedAskPayload readPayload(String payloadJson) {
         try {
-            payload = objectMapper.readValue(payloadJson, CachedAskPayload.class);
+            return objectMapper.readValue(payloadJson, CachedAskPayload.class);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("ask cache payload is invalid", exception);
         }
+    }
+
+    private CachedAsk mapAsk(java.sql.ResultSet rs, CachedAskPayload payload) throws java.sql.SQLException {
         UUID[] citedIds = new UUID[0];
         Array array = rs.getArray("cited_message_ids");
         if (array != null) {
@@ -328,7 +436,9 @@ public class RagQuestionCache {
                 null,
                 payload.provenance(),
                 payload.sensitiveContentRedacted() != null && payload.sensitiveContentRedacted(),
-                payload.extraction());
+                payload.extraction(),
+                payload.negative(),
+                payload.questionSkeleton());
     }
 
     private static String storageModel(String embeddingModel, UUID userId) {
@@ -349,13 +459,23 @@ public class RagQuestionCache {
             Instant expectedContextExpiry,
             AskProvenance provenance,
             boolean sensitiveContentRedacted,
-            AskExtraction extraction) {
+            AskExtraction extraction,
+            CachedNegative negative,
+            String questionSkeleton) {
+
+        public CachedAsk(String answer, List<RagCitation> citations, String mode, List<UUID> citedIds,
+                         String citedHash, SummaryLanguage language, long expectedContentVersion,
+                         Instant expectedContextExpiry, AskProvenance provenance,
+                         boolean sensitiveContentRedacted, AskExtraction extraction) {
+            this(answer, citations, mode, citedIds, citedHash, language, expectedContentVersion,
+                    expectedContextExpiry, provenance, sensitiveContentRedacted, extraction, null, null);
+        }
 
         public CachedAsk(String answer, List<RagCitation> citations, String mode, List<UUID> citedIds,
                          String citedHash, SummaryLanguage language, long expectedContentVersion,
                          Instant expectedContextExpiry) {
             this(answer, citations, mode, citedIds, citedHash, language, expectedContentVersion,
-                    expectedContextExpiry, null, false, null);
+                    expectedContextExpiry, null, false, null, null, null);
         }
 
         public CachedAsk(String answer, List<RagCitation> citations, String mode, List<UUID> citedIds,
@@ -379,7 +499,16 @@ public class RagQuestionCache {
         }
     }
 
-    public record CachedQuestion(CachedAsk ask, float[] vector, String questionHash) {
+    public record CachedNegative(AskReason reason, boolean evidenceOmitted, long expectedConsentEpoch) {
+    }
+
+    public record CachedQuestion(CachedAsk ask, float[] vector, String questionHash, String questionSkeleton) {
+        public CachedQuestion(CachedAsk ask, float[] vector, String questionHash) {
+            this(ask, vector, questionHash, null);
+        }
+    }
+
+    private record LockedScope(long epoch, long revision, Instant joinedAt, boolean expiryPassed) {
     }
 
     public record ContextSnapshot(long revision, Instant expiresAt, long epoch) {
@@ -398,6 +527,8 @@ public class RagQuestionCache {
             String mode,
             AskProvenance provenance,
             Boolean sensitiveContentRedacted,
-            AskExtraction extraction) {
+            AskExtraction extraction,
+            CachedNegative negative,
+            String questionSkeleton) {
     }
 }

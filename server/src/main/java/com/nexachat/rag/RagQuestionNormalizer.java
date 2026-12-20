@@ -3,9 +3,12 @@ package com.nexachat.rag;
 import com.nexachat.summary.engine.Tokenizer;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,6 +37,27 @@ public final class RagQuestionNormalizer {
             Map.entry("ntn", "nhu the nao"),
             Map.entry("h", "gio"));
 
+    /**
+     * Conservative question-scaffolding phrases removed before the semantic cache
+     * token skeleton is computed. Content words, entities, numbers, times and
+     * negation markers are deliberately never removed.
+     */
+    private static final Pattern SEMANTIC_POLITE_PHRASE = Pattern.compile(
+            "(?<![\\p{L}\\p{N}])(?:vui long|cho toi|cho minh|giup toi|giup minh|"
+                    + "please|can you|could you|would you|will you|help me)(?![\\p{L}\\p{N}])");
+    private static final Pattern SEMANTIC_SUMMARY_INTENT = Pattern.compile(
+            "(?<![\\p{L}\\p{N}])(?:catch me up|tom tat|tong hop|tong quan|"
+                    + "summarize|summary|recap)(?![\\p{L}\\p{N}])");
+    private static final Set<String> SEMANTIC_FILLER_TOKENS = Set.of(
+            // English articles, polite particles, corpus anchors and generic summary nouns.
+            "the", "a", "an", "of", "to", "for", "on", "in", "about", "this", "that",
+            "these", "those", "our", "my", "me", "us", "we", "i", "you", "just", "kindly",
+            "again", "chat", "conversation", "thread", "group", "main", "key", "content",
+            "contents", "points",
+            // Vietnamese function words, plural markers and generic conversation/summary nouns.
+            "cua", "cuoc", "tro", "chuyen", "noi", "dung", "chinh", "cac", "la", "gi", "ve",
+            "trong", "chung", "ta", "nhom", "lai", "nhe", "nay");
+
     private RagQuestionNormalizer() {
     }
 
@@ -49,6 +73,32 @@ public final class RagQuestionNormalizer {
     static String normalizeForCache(String text) {
         // Accents and punctuation can change a request's intent even when its search tokens match.
         return Tokenizer.nfc(text).toLowerCase(Locale.ROOT).replaceAll("(?U)\\s+", " ").strip();
+    }
+
+    /**
+     * Normalized token skeleton for the semantic answer cache under local lexical
+     * embeddings. Accent-folded, case-folded, word-order-insensitive and stripped
+     * only of curated question scaffolding/filler tokens. Summary-family verbs are
+     * canonicalized to {@code summarize}. Content terms, entities, numbers, time
+     * words and negation markers remain distinct so different or contradictory
+     * questions never share a skeleton. Returns {@code null} when nothing but
+     * filler remains.
+     */
+    static String semanticSkeleton(String question) {
+        if (question == null || question.isBlank()) {
+            return null;
+        }
+        String folded = normalize(prepareQuestion(question, true));
+        folded = SEMANTIC_POLITE_PHRASE.matcher(folded).replaceAll(" ");
+        folded = SEMANTIC_SUMMARY_INTENT.matcher(folded).replaceAll(" summarize ");
+        TreeSet<String> tokens = new TreeSet<>();
+        for (String token : Arrays.asList(folded.split("\\s+"))) {
+            if (token.isEmpty() || SEMANTIC_FILLER_TOKENS.contains(token)) {
+                continue;
+            }
+            tokens.add(token);
+        }
+        return tokens.isEmpty() ? null : String.join(" ", tokens);
     }
 
     /**
