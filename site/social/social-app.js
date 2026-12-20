@@ -2814,6 +2814,7 @@ function initFeedControllers(overrides = {}) {
     document: env.document, client, els, session, ui,
     viewer: () => account,
     createAvatarNode: media.createAvatarNode,
+    loadFullPhoto: media.loadFullPhoto,
     setCover: url => appearance?.setCover('author-cover', url),
     shorts: () => shortVideos,
     shortsEnabled: () => featureConfig?.shortVideosVisible !== false,

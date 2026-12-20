@@ -4,6 +4,12 @@
 // #profile-photo-viewer dialog. It looks its nodes up by id so the author
 // dialog does not need extra element wiring, and it watches the cover/avatar
 // containers because both images arrive asynchronously as blob object URLs.
+//
+// Small avatar nodes load the 160w variant; when the viewer opens one, it
+// shows that preview immediately and upgrades to the full-size original via
+// the optional loadFullPhoto callback, keeping the preview if that fails.
+
+import { avatarVariantPath } from '../social-media.js';
 
 export const PROFILE_PHOTO_COPY = {
   vi: {
@@ -96,7 +102,7 @@ function forceHideDialog(dialog) {
   dialog.removeAttribute?.('open');
 }
 
-export function createProfilePhotoViewer({ document: docArg, language } = {}) {
+export function createProfilePhotoViewer({ document: docArg, language, loadFullPhoto } = {}) {
   const doc = docArg || globalThis.document;
   const get = (id) => doc?.getElementById?.(id) || null;
   const els = {
@@ -130,6 +136,8 @@ export function createProfilePhotoViewer({ document: docArg, language } = {}) {
   let opened = false;
   let closingRestoreFocus = true;
   let destroyed = false;
+  let photoLoadToken = 0;
+  let photoPreviewSrc = '';
 
   function languageCode() {
     const value = typeof language === 'function' ? language() : language;
@@ -153,7 +161,12 @@ export function createProfilePhotoViewer({ document: docArg, language } = {}) {
     if (coverSrc) list.push({ kind: 'cover', src: coverSrc });
     const avatarImg = els.avatar?.querySelector?.('img');
     const avatarSrc = imageSrc(avatarImg);
-    if (avatarSrc) list.push({ kind: 'avatar', src: avatarSrc });
+    if (avatarSrc) {
+      const avatarNode = avatarImg?.closest?.('.avatar-initial');
+      const rawPath = avatarNode?.dataset?.avatarUrl || '';
+      const fullPath = rawPath && avatarVariantPath(rawPath) !== rawPath ? rawPath : '';
+      list.push({ kind: 'avatar', src: avatarSrc, ...(fullPath ? { fullPath } : {}) });
+    }
     return { name, list };
   }
 
@@ -228,6 +241,23 @@ export function createProfilePhotoViewer({ document: docArg, language } = {}) {
     if (els.fallback) els.fallback.hidden = false;
   }
 
+  function upgradeToFullPhoto(item, token) {
+    if (!item.fullPath || typeof loadFullPhoto !== 'function') return;
+    Promise.resolve()
+      .then(() => loadFullPhoto(item.fullPath))
+      .then((fullUrl) => {
+        if (token !== photoLoadToken || !opened || !els.img || typeof fullUrl !== 'string' || !fullUrl) return;
+        const current = gallery[index];
+        if (!current || current.src !== item.src) return;
+        const shown = els.img.getAttribute?.('src') || '';
+        if (shown === fullUrl) return;
+        els.img.setAttribute?.('src', fullUrl);
+      })
+      .catch(() => {
+        // Keep the already-visible variant preview when the full-size load fails.
+      });
+  }
+
   function renderItem() {
     const item = gallery[index];
     if (!item) return;
@@ -237,17 +267,22 @@ export function createProfilePhotoViewer({ document: docArg, language } = {}) {
       showError();
       return;
     }
+    const token = ++photoLoadToken;
+    photoPreviewSrc = item.src;
     els.img.hidden = true;
     els.img.removeAttribute?.('src');
     els.img.setAttribute?.('src', item.src);
     // A cached blob can already be decoded; the load event still fires but the
     // viewer should not flash its loading placeholder in the meantime.
     if (els.img.complete === true && els.img.naturalWidth > 0) showLoaded();
+    upgradeToFullPhoto(item, token);
   }
 
   function finishClose({ restoreFocus: shouldRestore = true } = {}) {
     const wasOpen = opened;
     opened = false;
+    photoLoadToken += 1;
+    photoPreviewSrc = '';
     gallery = [];
     galleryName = '';
     index = 0;
@@ -345,7 +380,17 @@ export function createProfilePhotoViewer({ document: docArg, language } = {}) {
   function onNext() { step(1); }
   function onCloseClick() { close(); }
   function onImgLoad() { if (opened) showLoaded(); }
-  function onImgError() { if (opened) showError(); }
+  function onImgError() {
+    if (!opened) return;
+    const shown = els.img?.getAttribute?.('src') || '';
+    if (photoPreviewSrc && shown && shown !== photoPreviewSrc) {
+      // Full-size upgrade failed: fall back to the variant preview instead of
+      // replacing the visible photo with the error state.
+      els.img.setAttribute?.('src', photoPreviewSrc);
+      return;
+    }
+    showError();
+  }
 
   function onViewerClick(event) {
     const target = event.target;

@@ -4,6 +4,10 @@ const CANONICAL_IMAGE_RE = new RegExp(`^/api/social/v1/images/(${UUID_PATH})$`);
 const CANONICAL_VIDEO_RE = new RegExp(`^/api/social/v1/videos/(${UUID_PATH})$`);
 const LEGACY_VIDEO_RE = new RegExp(`^/api/v1/feed/videos/(${UUID_PATH})$`);
 const AVATAR_FILE_RE = /^\/api\/v1\/files\/[A-Za-z0-9._/-]+$/;
+const AVATAR_VARIANT_FILE_RE = new RegExp(`^/api/v1/files/avatars/${UUID_PATH}\\.(?:jpg|jpeg|png)$`);
+
+export const AVATAR_VARIANT_WIDTH = 160;
+const AVATAR_VARIANT_WIDTHS = new Set([96, 160, 320]);
 
 const MEDIA_UUID_RE = new RegExp(`^${UUID_PATH}$`);
 
@@ -39,6 +43,26 @@ export function safeAvatarFilePath(url) {
     return null;
   }
   return AVATAR_FILE_RE.test(trimmed) ? trimmed : null;
+}
+
+/**
+ * Request path for small avatar rendering: server-generated avatar keys
+ * (`/api/v1/files/avatars/<uuid>.<ext>`) get the allowlisted thumbnail width
+ * appended; other safe file URLs (covers, attachments, legacy avatar names)
+ * are returned unchanged and unsafe URLs return null.
+ */
+export function avatarVariantPath(url, width = AVATAR_VARIANT_WIDTH) {
+  const safe = safeAvatarFilePath(url);
+  if (!safe) {
+    return null;
+  }
+  if (!AVATAR_VARIANT_FILE_RE.test(safe)) {
+    return safe;
+  }
+  const resolvedWidth = Number.isInteger(width) && AVATAR_VARIANT_WIDTHS.has(width)
+    ? width
+    : AVATAR_VARIANT_WIDTH;
+  return `${safe}?w=${resolvedWidth}`;
 }
 
 export function imageUuid(url) {

@@ -834,7 +834,105 @@ test('async avatar and cover image arrivals reveal triggers without manual sync'
   assert.equal(fx.avatarTrigger.hidden, true);
 });
 
-function createAuthorDialogFixture({ viewerId = 'me', profile, avatarAsync = true } = {}) {
+test('profile photo viewer upgrades an avatar variant preview to the full-size original and keeps the preview on failure', async () => {
+  const avatarUuid = '11111111-1111-1111-1111-111111111111';
+  const avatarPath = `/api/v1/files/avatars/${avatarUuid}.png`;
+  const coverPath = '/api/v1/files/avatars/22222222-2222-4222-8222-222222222222.jpg';
+  const profile = {
+    userId: 'u-nhat',
+    displayName: 'Nhật Nam',
+    postCount: 0,
+    friendshipStatus: 'NONE',
+    coverUrl: coverPath,
+    avatarUrl: avatarPath,
+  };
+  const calls = [];
+  const resolvers = [];
+  const fx = createAuthorDialogFixture({
+    profile,
+    loadFullPhoto: (path) => {
+      calls.push(path);
+      return new Promise((resolve, reject) => resolvers.push({ resolve, reject }));
+    },
+  });
+  const { doc, authors } = fx;
+  const avatarTrigger = $(doc, 'author-avatar-trigger');
+  const viewerEl = $(doc, 'profile-photo-viewer');
+  const img = $(doc, 'profile-photo-viewer-img');
+
+  authors.open('u-nhat', 'Nhật Nam', fx.opener);
+  await flush();
+  await flush();
+  assert.equal(avatarTrigger.hidden, false);
+  avatarTrigger.click();
+  await flush();
+  assert.equal(viewerEl.open, true);
+  // The 160w preview renders immediately while the original loads.
+  assert.equal(img.getAttribute('src'), `blob:${avatarPath}`);
+  assert.deepEqual(calls, [avatarPath], 'viewer requests the raw full-size path without ?w=160');
+  assert.equal(resolvers.length, 1);
+  resolvers[0].resolve('blob:full-avatar');
+  await flush();
+  await flush();
+  assert.equal(img.getAttribute('src'), 'blob:full-avatar');
+  img.dispatchEvent({ type: 'load' });
+  assert.equal($(doc, 'profile-photo-viewer-loading').hidden, true);
+  assert.equal(img.hidden, false);
+  assert.equal($(doc, 'profile-photo-viewer-caption').textContent, 'Nhật Nam · Ảnh đại diện');
+
+  // A failed full-size load falls back to the variant preview instead of error UI.
+  $(doc, 'profile-photo-viewer-prev').click();
+  await flush();
+  assert.equal(img.getAttribute('src'), `blob:${coverPath}`);
+  assert.equal(calls.length, 1, 'covers are already full-size and never trigger an upgrade');
+  $(doc, 'profile-photo-viewer-next').click();
+  await flush();
+  assert.equal(resolvers.length, 2);
+  resolvers[1].reject(new Error('offline'));
+  await flush();
+  assert.equal(img.getAttribute('src'), `blob:${avatarPath}`);
+  img.dispatchEvent({ type: 'load' });
+  assert.equal($(doc, 'profile-photo-viewer-fallback').hidden, true);
+  assert.equal($(doc, 'profile-photo-viewer-loading').hidden, true);
+
+  $(doc, 'profile-photo-viewer-close').click();
+  await flush();
+  assert.equal(viewerEl.open, false);
+});
+
+test('profile photo viewer ignores a stale full-size avatar completion after switching photos', async () => {
+  const avatarPath = '/api/v1/files/avatars/11111111-1111-1111-1111-111111111111.png';
+  const coverPath = '/api/v1/files/avatars/22222222-2222-4222-8222-222222222222.jpg';
+  let resolveFull;
+  const fx = createAuthorDialogFixture({
+    profile: {
+      userId: 'u-nhat',
+      displayName: 'Nhật Nam',
+      postCount: 0,
+      friendshipStatus: 'NONE',
+      coverUrl: coverPath,
+      avatarUrl: avatarPath,
+    },
+    loadFullPhoto: () => new Promise((resolve) => { resolveFull = resolve; }),
+  });
+  const { doc, authors } = fx;
+  const img = $(doc, 'profile-photo-viewer-img');
+  authors.open('u-nhat', 'Nhật Nam', fx.opener);
+  await flush();
+  await flush();
+  $(doc, 'author-avatar-trigger').click();
+  await flush();
+  assert.equal(img.getAttribute('src'), `blob:${avatarPath}`);
+  $(doc, 'profile-photo-viewer-prev').click();
+  await flush();
+  assert.equal(img.getAttribute('src'), `blob:${coverPath}`);
+  resolveFull('blob:full-avatar');
+  await flush();
+  await flush();
+  assert.equal(img.getAttribute('src'), `blob:${coverPath}`, 'stale full-size avatar must not replace the cover');
+});
+
+function createAuthorDialogFixture({ viewerId = 'me', profile, avatarAsync = true, loadFullPhoto } = {}) {
   const doc = createDocumentFromIndex();
   const byId = (id) => $(doc, id);
   const els = {
@@ -904,6 +1002,7 @@ function createAuthorDialogFixture({ viewerId = 'me', profile, avatarAsync = tru
     node.setAttribute('class', `avatar-initial ${sizeClass}`.trim());
     node.textContent = profilePhotoInitials(person?.displayName || 'NexaChat');
     if (person?.avatarUrl) {
+      node.dataset.avatarUrl = person.avatarUrl;
       const img = doc.createElement('img');
       img.setAttribute('class', 'avatar-img');
       const paint = () => {
@@ -949,6 +1048,7 @@ function createAuthorDialogFixture({ viewerId = 'me', profile, avatarAsync = tru
     ui,
     viewer: () => ({ id: viewerId }),
     createAvatarNode,
+    ...(typeof loadFullPhoto === 'function' ? { loadFullPhoto } : {}),
     setCover,
     shorts: () => ({ clear() {}, openPost() {}, syncAuthorFollow() {} }),
     shortsEnabled: () => false,

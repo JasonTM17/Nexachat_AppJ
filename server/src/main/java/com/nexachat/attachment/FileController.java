@@ -20,6 +20,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerMapping;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -69,6 +74,18 @@ import java.util.concurrent.TimeUnit;
  * row (or rejected by {@link FeedImageAccess}) answer {@code FILE_NOT_FOUND}, and
  * every other prefix is unrecognized and fails closed too.</p>
  *
+ * <p><b>Avatar thumbnails:</b> {@code GET /api/v1/files/avatars/<uuid>.<ext>?w=96|160|320}
+ * serves an on-demand resized JPEG for server-generated avatar keys after the
+ * same authentication, key validation and authorization checks. The optional
+ * {@code w} query parameter is allowlisted ({@link AvatarVariantService});
+ * absent or blank keeps the full-size response, and any other value fails with
+ * {@code VALIDATION_FAILED}. Variant responses carry a strong variant ETag and
+ * the same {@code private, max-age=86400, immutable} cache policy, so a
+ * matching {@code If-None-Match} is answered {@code 304} before storage is
+ * opened. WebP, corrupt, unsupported, narrow and legacy sources transparently
+ * fall back to the existing full-size response; Range requests, disappearing
+ * attachments and non-avatar keys keep their existing behaviour.</p>
+ *
  * <p><b>Range support:</b> the file is streamed through a {@link Resource},
  * never read whole into heap. A {@code Range: bytes=...} request is answered
  * with {@code 206 Partial Content} and the matching {@code Content-Range};
@@ -94,13 +111,21 @@ public class FileController {
 
     private final StorageService storageService;
     private final AttachmentService attachmentService;
+    private final AvatarVariantService avatarVariantService;
     private FeedImageAccess feedImageAccess;
     private FeedImageService feedImageService;
 
-    @Autowired
+    /** Test-friendly constructor using a private default variant service. */
     public FileController(StorageService storageService, AttachmentService attachmentService) {
+        this(storageService, attachmentService, new AvatarVariantService());
+    }
+
+    @Autowired
+    public FileController(StorageService storageService, AttachmentService attachmentService,
+                          AvatarVariantService avatarVariantService) {
         this.storageService = storageService;
         this.attachmentService = attachmentService;
+        this.avatarVariantService = avatarVariantService;
     }
 
     /**
@@ -158,11 +183,96 @@ public class FileController {
             throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
         }
 
+        // Validate the optional thumbnail width only after the existing
+        // authentication, key, attachment and feed checks have run, and only
+        // for avatar paths so other file routes keep their exact contract.
+        Integer variantWidth = avatarsKey
+                ? AvatarVariantService.parseWidth(request.getParameter("w"))
+                : null;
         String rangeHeader = request.getHeader(HttpHeaders.RANGE);
         if (rangeHeader != null && !rangeHeader.isBlank()) {
             return serveRange(storageKey, attachment, rangeHeader);
         }
+        if (variantWidth != null && attachment == null) {
+            ResponseEntity<?> variant = serveAvatarVariant(
+                    storageKey, variantWidth, request.getHeader(HttpHeaders.IF_NONE_MATCH));
+            if (variant != null) {
+                return variant;
+            }
+        }
         return serveWhole(storageKey, attachment, request.getHeader(HttpHeaders.IF_NONE_MATCH));
+    }
+
+    /**
+     * Resized JPEG avatar response for a server-generated avatar key. A
+     * matching variant validator is answered 304 before any storage access;
+     * unsupported, corrupt, narrow or legacy sources return {@code null} so the
+     * caller falls through to the existing full-size response.
+     */
+    private ResponseEntity<?> serveAvatarVariant(String storageKey, int width, String ifNoneMatch) {
+        if (!AvatarVariantService.supportsVariantKey(storageKey)) {
+            return null;
+        }
+        String etag = AvatarVariantService.variantEtag(storageKey, width);
+        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return notModified(etag);
+        }
+        Optional<byte[]> variant = avatarVariantService.getOrRender(storageKey, width,
+                () -> renderAvatarVariant(storageKey, width));
+        if (variant.isEmpty()) {
+            return null;
+        }
+        byte[] bytes = variant.get();
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_JPEG)
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .eTag(etag)
+                .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS)
+                        .cachePrivate()
+                        .immutable())
+                .contentLength(bytes.length)
+                .body(new SizedInputStreamResource(new ByteArrayInputStream(bytes), bytes.length));
+    }
+
+    /**
+     * Reads one bounded copy of the immutable avatar key and renders the
+     * variant; returns empty so the controller serves the full-size original.
+     */
+    private Optional<byte[]> renderAvatarVariant(String storageKey, int width) {
+        byte[] original;
+        try (StorageService.StreamHandle handle = storageService.open(storageKey)) {
+            if (handle == null || handle.sizeBytes() < 0
+                    || handle.sizeBytes() > StorageService.MAX_FILE_SIZE_BYTES) {
+                return Optional.empty();
+            }
+            original = readBoundedBytes(handle.content());
+            if (original == null) {
+                return Optional.empty();
+            }
+        } catch (IOException failure) {
+            return Optional.empty();
+        }
+        return avatarVariantService.encodeVariant(
+                original, storedContentType(null, storageKey), width);
+    }
+
+    private static byte[] readBoundedBytes(InputStream input) throws IOException {
+        if (input == null) {
+            return null;
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16 * 1024];
+        long total = 0;
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            total += read;
+            if (total > StorageService.MAX_FILE_SIZE_BYTES) {
+                return null;
+            }
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
     }
 
     /**

@@ -7,7 +7,7 @@ import { createProfilePhotoViewer } from './profile-photo-viewer.js';
 // Dialog generations, pending requests and follow state belong to this viewer.
 export function createAuthorDialog({
   document, client, els, session, ui, viewer, createAvatarNode, setCover, shorts, shortsEnabled: isShortsEnabled,
-  openPost, applyAuthorFilter, message, membershipChanged, refreshFollowing,
+  openPost, applyAuthorFilter, message, membershipChanged, refreshFollowing, loadFullPhoto,
 }) {
   const { el, t, actionButton, setStatus } = ui;
   let authorDialogReturnFocus = null;
@@ -37,6 +37,7 @@ export function createAuthorDialog({
   const photoViewer = createProfilePhotoViewer({
     document,
     language: () => (document?.documentElement?.lang === 'en' ? 'en' : 'vi'),
+    loadFullPhoto: typeof loadFullPhoto === 'function' ? loadFullPhoto : undefined,
   });
 
   function setAuthorActionButtonLabel(button, labelText) {
