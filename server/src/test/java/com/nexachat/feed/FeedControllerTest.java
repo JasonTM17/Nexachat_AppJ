@@ -10,6 +10,8 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.social.SocialSettingsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.ResourceHttpMessageConverter;
 import org.springframework.http.server.ServletServerHttpResponse;
@@ -17,6 +19,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,6 +32,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -238,6 +242,243 @@ class FeedControllerTest {
 
         controller.list(new JwtPrincipal(viewerId), 12, null, null, null, FeedController.MediaFilter.SHORT_VIDEO, true);
         verify(feedService).list(viewerId, 12, null, null, null, true, true);
+    }
+
+    private FeedController variantController(FeedImageVariantService variantService) {
+        return new FeedController(feedService, imageService, socialSettings, followService, variantService);
+    }
+
+    private static FeedStore.ImageRow imageRow(UUID imageId, UUID ownerId, String mimeType, int sizeBytes,
+                                               Integer width, Integer height, String audience) {
+        return new FeedStore.ImageRow(imageId, ownerId, "feed/image", mimeType, sizeBytes, width, height,
+                java.time.Instant.EPOCH, audience);
+    }
+
+    @Test
+    void imageVariant640ReturnsResizedJpegWithStrongEtagAndCacheHeaders() throws Exception {
+        UUID imageId = UUID.randomUUID();
+        byte[] original = FeedImageVariantFixtures.jpeg(1080, 1350);
+        FeedStore.ImageRow row = imageRow(imageId, viewerId, "image/jpeg", original.length,
+                1080, 1350, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        when(imageService.openAuthorized(row)).thenAnswer(inv -> FeedImageVariantFixtures.content(row, original));
+        FeedController controller = variantController(new FeedImageVariantService());
+        String variantEtag = "\"" + imageId + "-w640-v1\"";
+
+        // The original validator must not match the variant representation.
+        ResponseEntity<Resource> response = controller.image(
+                new JwtPrincipal(viewerId), imageId, "640", "\"" + imageId + "\"");
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isEqualTo(variantEtag);
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_JPEG);
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION)).isEqualTo("inline");
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=3600").contains("private").contains("immutable");
+        MockHttpServletResponse drained = drain(response);
+        assertThat(drained.getContentType()).isEqualTo("image/jpeg");
+        byte[] body = drained.getContentAsByteArray();
+        assertThat(body.length).isLessThan(original.length);
+        assertThat(drained.getContentLength()).isEqualTo(body.length);
+        assertThat(drained.getHeader("ETag")).isEqualTo(variantEtag);
+        assertThat(drained.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        BufferedImage decoded = FeedImageVariantFixtures.decode(body);
+        assertThat(decoded.getWidth()).isEqualTo(640);
+        assertThat(decoded.getHeight()).isEqualTo(800);
+    }
+
+    @Test
+    void imageVariantIfNoneMatchReturns304BeforeOpeningStorage() {
+        UUID imageId = UUID.randomUUID();
+        FeedStore.ImageRow row = imageRow(imageId, viewerId, "image/jpeg", 1000, 1080, 1350, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        FeedController controller = variantController(new FeedImageVariantService());
+        String variantEtag = "\"" + imageId + "-w640-v1\"";
+
+        ResponseEntity<Resource> response = controller.image(
+                new JwtPrincipal(viewerId), imageId, "640", "W/" + variantEtag);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(304);
+        assertThat(response.getHeaders().getETag()).isEqualTo(variantEtag);
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=3600").contains("private").contains("immutable");
+        assertThat(response.getBody()).isNull();
+        verify(imageService).loadImageMetadata(viewerId, imageId);
+        verify(imageService, never()).openAuthorized(any());
+    }
+
+    @Test
+    void imageVariantRejectsWidthsOutsideAllowlistBeforeMetadataLookup() {
+        UUID imageId = UUID.randomUUID();
+        FeedController controller = variantController(new FeedImageVariantService());
+        for (String bad : List.of("0", "641", "1080", "-640", "640px")) {
+            ApiException error = catchThrowableOfType(ApiException.class,
+                    () -> controller.image(new JwtPrincipal(viewerId), imageId, bad, null));
+            assertThat(error).as("width %s", bad).isNotNull();
+            assertThat(error.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        }
+        verify(imageService, never()).loadImageMetadata(any(), any());
+        verify(imageService, never()).openAuthorized(any());
+    }
+
+    @Test
+    void imageVariantChecksAuthenticationAndVisibilityOnEveryRequestEvenWhenCached() throws Exception {
+        UUID imageId = UUID.randomUUID();
+        UUID otherViewer = UUID.randomUUID();
+        byte[] original = FeedImageVariantFixtures.jpeg(1080, 1350);
+        FeedStore.ImageRow row = imageRow(imageId, viewerId, "image/jpeg", original.length,
+                1080, 1350, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        when(imageService.loadImageMetadata(otherViewer, imageId))
+                .thenThrow(ApiException.of(ApiErrorCode.FILE_NOT_FOUND));
+        when(imageService.openAuthorized(row)).thenAnswer(inv -> FeedImageVariantFixtures.content(row, original));
+        FeedController controller = variantController(new FeedImageVariantService());
+
+        ApiException unauthenticated = catchThrowableOfType(ApiException.class,
+                () -> controller.image(null, imageId, "640", null));
+        assertThat(unauthenticated.getCode()).isEqualTo(ApiErrorCode.UNAUTHORIZED);
+
+        ResponseEntity<Resource> first = controller.image(new JwtPrincipal(viewerId), imageId, "640", null);
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        byte[] firstBody = drain(first).getContentAsByteArray();
+
+        ApiException denied = catchThrowableOfType(ApiException.class,
+                () -> controller.image(new JwtPrincipal(otherViewer), imageId, "640", null));
+        assertThat(denied.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+
+        ResponseEntity<Resource> second = controller.image(new JwtPrincipal(viewerId), imageId, "640", null);
+        assertThat(second.getStatusCode().value()).isEqualTo(200);
+        assertThat(drain(second).getContentAsByteArray()).isEqualTo(firstBody);
+
+        verify(imageService, times(2)).loadImageMetadata(viewerId, imageId);
+        verify(imageService, times(1)).loadImageMetadata(otherViewer, imageId);
+        verify(imageService, times(1)).openAuthorized(row);
+    }
+
+    @Test
+    void imageVariantForRestrictedAudienceKeepsNoStoreCacheControl() throws Exception {
+        UUID imageId = UUID.randomUUID();
+        byte[] original = FeedImageVariantFixtures.jpeg(1080, 1350);
+        FeedStore.ImageRow row = imageRow(imageId, viewerId, "image/jpeg", original.length,
+                1080, 1350, "FRIENDS");
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        when(imageService.openAuthorized(row)).thenAnswer(inv -> FeedImageVariantFixtures.content(row, original));
+        FeedController controller = variantController(new FeedImageVariantService());
+
+        ResponseEntity<Resource> response = controller.image(new JwtPrincipal(viewerId), imageId, "640", null);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("no-store").contains("private").doesNotContain("max-age");
+        assertThat(response.getHeaders().getETag()).isEqualTo("\"" + imageId + "-w640-v1\"");
+        assertThat(drain(response).getContentAsByteArray()).isNotEmpty();
+    }
+
+    @Test
+    void imageVariantFallsBackToOriginalForWebpCorruptNarrowAndLegacySources() throws Exception {
+        FeedController controller = variantController(new FeedImageVariantService());
+
+        UUID webpId = UUID.randomUUID();
+        byte[] webp = FeedImageVariantFixtures.bytes("RIFFxxxxWEBPfake");
+        FeedStore.ImageRow webpRow = imageRow(webpId, viewerId, "image/webp", webp.length,
+                1080, 1350, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, webpId)).thenReturn(webpRow);
+        when(imageService.openAuthorized(webpRow)).thenAnswer(inv -> FeedImageVariantFixtures.content(webpRow, webp));
+        ResponseEntity<Resource> webpResponse = controller.image(new JwtPrincipal(viewerId), webpId, "640", null);
+        assertThat(webpResponse.getHeaders().getETag()).isEqualTo("\"" + webpId + "\"");
+        assertThat(webpResponse.getHeaders().getContentType()).isEqualTo(MediaType.parseMediaType("image/webp"));
+        assertThat(drain(webpResponse).getContentAsByteArray()).isEqualTo(webp);
+        verify(imageService, times(1)).openAuthorized(webpRow);
+
+        UUID corruptId = UUID.randomUUID();
+        byte[] corrupt = new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0x00, 0x01, 0x02};
+        FeedStore.ImageRow corruptRow = imageRow(corruptId, viewerId, "image/jpeg", corrupt.length,
+                1080, 1350, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, corruptId)).thenReturn(corruptRow);
+        when(imageService.openAuthorized(corruptRow))
+                .thenAnswer(inv -> FeedImageVariantFixtures.content(corruptRow, corrupt));
+        ResponseEntity<Resource> corruptResponse = controller.image(
+                new JwtPrincipal(viewerId), corruptId, "640", null);
+        assertThat(corruptResponse.getHeaders().getETag()).isEqualTo("\"" + corruptId + "\"");
+        assertThat(corruptResponse.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_JPEG);
+        assertThat(drain(corruptResponse).getContentAsByteArray()).isEqualTo(corrupt);
+        verify(imageService, times(2)).openAuthorized(corruptRow);
+
+        UUID narrowId = UUID.randomUUID();
+        byte[] narrow = FeedImageVariantFixtures.jpeg(480, 600);
+        FeedStore.ImageRow narrowRow = imageRow(narrowId, viewerId, "image/jpeg", narrow.length,
+                480, 600, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, narrowId)).thenReturn(narrowRow);
+        when(imageService.openAuthorized(narrowRow))
+                .thenAnswer(inv -> FeedImageVariantFixtures.content(narrowRow, narrow));
+        ResponseEntity<Resource> narrowResponse = controller.image(
+                new JwtPrincipal(viewerId), narrowId, "640", null);
+        assertThat(narrowResponse.getHeaders().getETag()).isEqualTo("\"" + narrowId + "\"");
+        assertThat(drain(narrowResponse).getContentAsByteArray()).isEqualTo(narrow);
+        verify(imageService, times(1)).openAuthorized(narrowRow);
+
+        UUID legacyId = UUID.randomUUID();
+        FeedStore.ImageRow legacyRow = imageRow(legacyId, viewerId, "image/jpeg", narrow.length,
+                null, null, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, legacyId)).thenReturn(legacyRow);
+        when(imageService.openAuthorized(legacyRow))
+                .thenAnswer(inv -> FeedImageVariantFixtures.content(legacyRow, narrow));
+        ResponseEntity<Resource> legacyResponse = controller.image(
+                new JwtPrincipal(viewerId), legacyId, "640", null);
+        assertThat(legacyResponse.getHeaders().getETag()).isEqualTo("\"" + legacyId + "\"");
+        assertThat(drain(legacyResponse).getContentAsByteArray()).isEqualTo(narrow);
+        verify(imageService, times(2)).openAuthorized(legacyRow);
+    }
+
+    @Test
+    void imageWithoutWidthOrWithBlankWidthServesOriginalUnchanged() throws Exception {
+        UUID imageId = UUID.randomUUID();
+        byte[] original = FeedImageVariantFixtures.jpeg(1080, 1350);
+        FeedStore.ImageRow row = imageRow(imageId, viewerId, "image/jpeg", original.length,
+                1080, 1350, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        when(imageService.openAuthorized(row)).thenAnswer(inv -> FeedImageVariantFixtures.content(row, original));
+        FeedController controller = variantController(new FeedImageVariantService());
+
+        ResponseEntity<Resource> noWidth = controller.image(new JwtPrincipal(viewerId), imageId, null);
+        assertThat(noWidth.getHeaders().getETag()).isEqualTo("\"" + imageId + "\"");
+        assertThat(noWidth.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_JPEG);
+        assertThat(drain(noWidth).getContentAsByteArray()).isEqualTo(original);
+
+        ResponseEntity<Resource> blank = controller.image(new JwtPrincipal(viewerId), imageId, "   ", null);
+        assertThat(blank.getHeaders().getETag()).isEqualTo("\"" + imageId + "\"");
+        assertThat(drain(blank).getContentAsByteArray()).isEqualTo(original);
+
+        ResponseEntity<Resource> notModified = controller.image(
+                new JwtPrincipal(viewerId), imageId, null, "\"" + imageId + "\"");
+        assertThat(notModified.getStatusCode().value()).isEqualTo(304);
+        assertThat(notModified.getBody()).isNull();
+        verify(imageService, times(2)).openAuthorized(row);
+    }
+
+    @Test
+    void imageVariantForPngServesFlattenedJpeg() throws Exception {
+        UUID imageId = UUID.randomUUID();
+        byte[] original = FeedImageVariantFixtures.pngWithTransparency(800, 600);
+        FeedStore.ImageRow row = imageRow(imageId, viewerId, "image/png", original.length,
+                800, 600, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        when(imageService.openAuthorized(row)).thenAnswer(inv -> FeedImageVariantFixtures.content(row, original));
+        FeedController controller = variantController(new FeedImageVariantService());
+
+        ResponseEntity<Resource> response = controller.image(new JwtPrincipal(viewerId), imageId, "640", null);
+
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_JPEG);
+        assertThat(response.getHeaders().getETag()).isEqualTo("\"" + imageId + "-w640-v1\"");
+        byte[] body = drain(response).getContentAsByteArray();
+        BufferedImage decoded = FeedImageVariantFixtures.decode(body);
+        assertThat(decoded.getWidth()).isEqualTo(640);
+        assertThat(decoded.getHeight()).isEqualTo(480);
+        int pixel = decoded.getRGB(15, 15);
+        assertThat((pixel >> 16) & 0xff).isGreaterThan(225);
+        assertThat((pixel >> 8) & 0xff).isGreaterThan(225);
+        assertThat(pixel & 0xff).isGreaterThan(225);
     }
 
 }

@@ -1519,7 +1519,7 @@ test('avatars recover after transient failure, expire session on 401, update on 
       if (url === avatar2) {
         return new Response(new Blob(['png2'], { type: 'image/png' }), { status: 200 });
       }
-      if (url === `/api/social/v1/images/${imgId}`) {
+      if (url === `/api/social/v1/images/${imgId}` || url === `/api/social/v1/images/${imgId}?w=640`) {
         return new Response(new Blob(['img'], { type: 'image/png' }), { status: 200 });
       }
       if (url.startsWith('/api/social/v1/posts?')) {
@@ -1874,7 +1874,7 @@ test('inline card/comment feedback, sign-in validation/password retention, filte
           nextCursor: null,
         });
       }
-      if (url === `/api/social/v1/images/${imgUuid}`) {
+      if (url === `/api/social/v1/images/${imgUuid}` || url === `/api/social/v1/images/${imgUuid}?w=640`) {
         return jsonRes(500, { error: { code: 'IMAGE_FAIL' } });
       }
       if (url === `/api/social/v1/posts/${postOne}/comments?limit=15`) {
@@ -2728,6 +2728,7 @@ test('UX-02/UX-08/UX-09/UX-10: focusable post-image trigger, overflow confirm fo
         return jsonRes(200, { items: [myImgPost], nextCursor: null });
       }
       if (url === '/api/social/v1/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+          || url === '/api/social/v1/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc?w=640'
           || url === '/api/v1/feed/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc') {
         return new Response('pngbytes', { status: 200, headers: { 'Content-Type': 'image/png' } });
       }
@@ -2941,6 +2942,7 @@ test('W-L1: a pending 150ms image-lightbox timer is cancelled by sign-out', asyn
         return jsonRes(200, { items: [imgPost], nextCursor: null });
       }
       if (url === '/api/social/v1/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+          || url === '/api/social/v1/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc?w=640'
           || url === '/api/v1/feed/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc') {
         return new Response('pngbytes', { status: 200, headers: { 'Content-Type': 'image/png' } });
       }
@@ -3373,9 +3375,9 @@ test('multi-photo feed posts render every post.images photo with accessible cont
       if (url.startsWith('/api/social/v1/posts?')) {
         return jsonRes(200, { items, nextCursor: null });
       }
-      const imageMatch = /^\/api\/social\/v1\/images\/([0-9a-f-]+)$/.exec(url);
+      const imageMatch = /^\/api\/social\/v1\/images\/([0-9a-f-]+)(\?w=640)?$/.exec(url);
       if (imageMatch) {
-        imageFetches.push(imageMatch[1]);
+        imageFetches.push({ id: imageMatch[1], variant: Boolean(imageMatch[2]) });
         if (imageMatch[1] === imageIds.f) {
           return jsonRes(500, { error: { code: 'IMAGE_FAIL' } });
         }
@@ -3411,7 +3413,8 @@ test('multi-photo feed posts render every post.images photo with accessible cont
     assert.match(img.src, /^blob:test-/);
     assert.equal(img.alt, `Post photo ${index + 1} of 3`);
   });
-  assert.equal(imageFetches.filter((id) => [imageIds.a, imageIds.b, imageIds.c].includes(id)).length, 3);
+  assert.equal(imageFetches.filter((fetch) => fetch.variant && [imageIds.a, imageIds.b, imageIds.c].includes(fetch.id)).length, 3);
+  assert.equal(imageFetches.every((fetch) => fetch.variant), true, 'feed cards and gallery tiles request only 640w variants');
 
   // Older single-image payload still uses the original non-gallery path.
   const singleCard = h.doc.getElementById(`post-${ids.single}`);
@@ -3450,13 +3453,18 @@ test('multi-photo feed posts render every post.images photo with accessible cont
   assert.equal(singleTrigger.getAttribute('aria-label'), 'View photo');
   assert.equal(partialTiles[1].getAttribute('aria-label'), 'Post photo 2 of 2, Could not load the image.');
 
-  // Each gallery tile opens the lightbox with its own image and restores focus.
+  // Each gallery tile opens the lightbox with its own full-size original while the card keeps the 640w variant.
   const tileThree = tiles[2];
+  const tileThreeSrc = tileThree.querySelector('img.post-image').src;
   tileThree.click();
   await new Promise((resolve) => setTimeout(resolve, 200));
   const lightbox = h.doc.getElementById('media-lightbox');
   assert.equal(lightbox.open, true);
-  assert.equal(h.doc.getElementById('media-lightbox-img').src, tileThree.querySelector('img.post-image').src);
+  const lightboxImg = h.doc.getElementById('media-lightbox-img');
+  assert.notEqual(lightboxImg.src, tileThreeSrc, 'lightbox swaps from the 640w preview to the full-size original');
+  assert.match(lightboxImg.src, /^blob:test-/);
+  assert.deepEqual(imageFetches[imageFetches.length - 1], { id: imageIds.c, variant: false });
+  assert.equal(tileThree.querySelector('img.post-image').src, tileThreeSrc, 'gallery tile stays on its 640w variant');
   assert.equal(h.doc.getElementById('media-lightbox-caption').textContent, 'Gallery post');
   h.doc.getElementById('media-lightbox-close').click();
   assert.equal(lightbox.open, false);
@@ -3489,6 +3497,77 @@ test('multi-photo feed posts render every post.images photo with accessible cont
   assert.equal(h.doc.getElementById(`post-${ids.multi}`), null);
   assert.equal(multiBlobUrls.every((url) => h.revokedUrls.includes(url)), true,
     'pruneMedia revokes all gallery photo object URLs');
+});
+
+test('feed cards load 640w image variants while the lightbox loads the full-size original and tolerates failure', async () => {
+  const author = { id: '11111111-1111-4111-8111-111111111111', displayName: 'An' };
+  const postId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const imageId = '99999999-9999-4999-8999-999999999999';
+  const post = {
+    id: postId, author, body: 'Single photo', createdAt: '2026-12-10T10:00:00Z', editedAt: null,
+    commentCount: 0, reactions: [], mine: true,
+    image: { url: `/api/v1/feed/images/${imageId}`, width: 1080, height: 1350, mimeType: 'image/jpeg' },
+  };
+  const imageRequests = [];
+  let failFullSize = true;
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: author, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [post], nextCursor: null });
+      }
+      if (url === `/api/social/v1/images/${imageId}?w=640`) {
+        imageRequests.push({ url, variant: true });
+        return new Response('variant-bytes', { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+      }
+      if (url === `/api/social/v1/images/${imageId}`) {
+        imageRequests.push({ url, variant: false });
+        if (failFullSize) return jsonRes(503, { error: { code: 'UNAVAILABLE' } });
+        return new Response('full-size-bytes', { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes')
+          || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  await signInHarness(h);
+  const card = h.doc.getElementById(`post-${postId}`);
+  const cardImg = card.querySelector('img.post-image');
+  const trigger = card.querySelector('button.post-image-trigger');
+  assert.ok(cardImg && trigger);
+  const variantSrc = cardImg.src;
+  assert.deepEqual(imageRequests, [{ url: `/api/social/v1/images/${imageId}?w=640`, variant: true }]);
+
+  // A failed full-size fetch keeps the 640w preview visible in the lightbox.
+  trigger.click();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const lightbox = h.doc.getElementById('media-lightbox');
+  const lightboxImg = h.doc.getElementById('media-lightbox-img');
+  assert.equal(lightbox.open, true);
+  assert.equal(lightboxImg.src, variantSrc);
+  assert.deepEqual(imageRequests[imageRequests.length - 1], { url: `/api/social/v1/images/${imageId}`, variant: false });
+  h.doc.getElementById('media-lightbox-close').click();
+  assert.equal(lightbox.open, false);
+
+  // A later open retries the original and upgrades the lightbox image.
+  failFullSize = false;
+  const fullSizeRequestsBefore = imageRequests.filter((request) => !request.variant).length;
+  trigger.click();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(lightbox.open, true);
+  assert.notEqual(lightboxImg.src, variantSrc);
+  assert.match(lightboxImg.src, /^blob:test-/);
+  assert.equal(imageRequests.filter((request) => !request.variant).length, fullSizeRequestsBefore + 1);
+  assert.equal(imageRequests.filter((request) => request.variant).length, 1, 'card variant is not refetched');
+  assert.equal(cardImg.src, variantSrc, 'card image keeps the 640w variant after lightbox opens');
+  h.doc.getElementById('media-lightbox-close').click();
+  assert.equal(lightbox.open, false);
 });
 
 test('feed reaction picker uses the aligned Android/chat emoji set, renders removable legacy fire reactions, and switching replaces the previous emoji', async () => {
