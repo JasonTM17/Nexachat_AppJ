@@ -27,12 +27,32 @@ def installed_chrome(pw, path, headed):
         browser = None
         try:
             marker = Path(profile) / "DevToolsActivePort"
-            for _ in range(100):
-                if marker.exists():
+            port = None
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise RuntimeError(f"Chrome exited before publishing DevToolsActivePort (rc={proc.returncode})")
+                try:
+                    lines = marker.read_text().splitlines()
+                except OSError:
+                    lines = []
+                if lines and lines[0].strip().isdigit():
+                    port = int(lines[0].strip())
                     break
                 time.sleep(.1)
-            port = int(marker.read_text().splitlines()[0])
-            browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", no_defaults=True)
+            if port is None:
+                raise RuntimeError("Chrome did not publish a valid DevToolsActivePort within 30s")
+            browser = None
+            last_error = None
+            for _ in range(50):
+                try:
+                    browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", no_defaults=True)
+                    break
+                except Exception as error:
+                    last_error = error
+                    time.sleep(.2)
+            if browser is None:
+                raise RuntimeError(f"Could not connect to Chrome DevTools port {port}: {last_error}")
             print("Chrome", browser.version, "headed" if headed else "headless")
             yield browser.contexts[0]
         finally:
