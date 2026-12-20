@@ -4,7 +4,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.VisibleForTesting;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.core.storage.Tokens;
 import java.io.IOException;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -16,7 +15,9 @@ import okhttp3.Response;
 /**
  * Adds the stored bearer token only to requests on the configured API origin, after skipping
  * public auth paths. Off-origin requests proceed untouched so a future dynamically built URL
- * (media, downloads, remote config) can never receive app credentials.
+ * (media, downloads, remote config) can never receive app credentials. Authenticated requests
+ * read the access token through TokenStore's session-epoch-keyed memory cache so repeated calls
+ * avoid a DataStore read and AndroidKeyStore decrypt while the encrypted store stays authoritative.
  */
 @Singleton
 public final class AuthInterceptor implements Interceptor {
@@ -50,10 +51,10 @@ public final class AuthInterceptor implements Interceptor {
             return chain.proceed(request);
         }
 
-        final Tokens tokens;
+        final String accessToken;
         try {
-            tokens = (bound == null ? tokenStore.readTokens()
-                    : tokenStore.readTokensForSession(bound.epoch())).blockingGet();
+            accessToken = (bound == null ? tokenStore.readAccessToken()
+                    : tokenStore.readAccessTokenForSession(bound.epoch())).blockingGet();
         } catch (RuntimeException ex) {
             if (ex.getCause() instanceof InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
@@ -61,10 +62,9 @@ public final class AuthInterceptor implements Interceptor {
             }
             throw ex;
         }
-        if (bound != null && tokens == null) {
+        if (bound != null && accessToken == null) {
             throw new IOException("The originating session is no longer active");
         }
-        String accessToken = tokens == null ? null : tokens.getAccessToken();
         Request authenticated = accessToken == null
                 ? request
                 : request.newBuilder()

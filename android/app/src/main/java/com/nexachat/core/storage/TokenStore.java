@@ -18,6 +18,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import kotlinx.coroutines.ExperimentalCoroutinesApi;
@@ -81,6 +83,10 @@ public final class TokenStore {
 
     private final RxDataStore<Preferences> dataStore;
     private final TokenCipher cipher;
+    private final Object accessCacheLock = new Object();
+    @Nullable private CachedAccessToken cachedAccessToken;
+    @Nullable private AccessTokenLoad inFlightAccessLoad;
+    private long accessCacheGeneration;
 
     @Inject
     public TokenStore(
@@ -121,22 +127,27 @@ public final class TokenStore {
      */
     @NonNull
     public Single<Long> bootstrapLegacySessionIfNeeded() {
-        return dataStore.updateDataAsync(preferences ->
-                        Single.fromCallable(() -> {
-                            MutablePreferences updated = preferences.toMutablePreferences();
-                            if (updated.get(SESSION_EPOCH) != null) {
-                                return preferences;
-                            }
-                            if (toTokens(preferences) == null) {
-                                updated.set(SESSION_EPOCH, 0L);
-                                updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSED);
+        return Single.defer(() -> {
+            final long cacheGeneration = invalidateAccessTokenCache();
+            return dataStore.updateDataAsync(preferences ->
+                            Single.fromCallable(() -> {
+                                MutablePreferences updated = preferences.toMutablePreferences();
+                                if (updated.get(SESSION_EPOCH) != null) {
+                                    return preferences;
+                                }
+                                if (toTokens(preferences) == null) {
+                                    updated.set(SESSION_EPOCH, 0L);
+                                    updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSED);
+                                    return (Preferences) updated;
+                                }
+                                updated.set(SESSION_EPOCH, 1L);
+                                updated.set(SESSION_LIFECYCLE, LIFECYCLE_ACTIVE);
                                 return (Preferences) updated;
-                            }
-                            updated.set(SESSION_EPOCH, 1L);
-                            updated.set(SESSION_LIFECYCLE, LIFECYCLE_ACTIVE);
-                            return (Preferences) updated;
-                        }))
-                .map(prefs -> Objects.requireNonNullElse(prefs.get(SESSION_EPOCH), 0L));
+                            }))
+                    .doOnSuccess(prefs -> completeAccessCacheMutation(
+                            cacheGeneration, null, null, null))
+                    .map(prefs -> Objects.requireNonNullElse(prefs.get(SESSION_EPOCH), 0L));
+        });
     }
 
     /**
@@ -149,23 +160,39 @@ public final class TokenStore {
             long accessExpiresAtEpochMs,
             @NonNull String refresh,
             @NonNull RecallWindowConfig recallWindowConfig) {
-        return dataStore.updateDataAsync(preferences ->
-                        Single.fromCallable(() -> {
-                            MutablePreferences updated = preferences.toMutablePreferences();
-                            long nextEpoch = Objects.requireNonNullElse(
-                                    updated.get(SESSION_EPOCH), 0L) + 1L;
-                            writeTokens(
-                                    updated,
-                                    access,
-                                    accessExpiresAtEpochMs,
-                                    refresh,
-                                    recallWindowConfig);
-                            updated.set(SESSION_EPOCH, nextEpoch);
-                            updated.set(SESSION_LIFECYCLE, LIFECYCLE_ACTIVE);
-                            clearPendingRefresh(updated);
-                            return (Preferences) updated;
-                        }))
-                .map(prefs -> Objects.requireNonNull(prefs.get(SESSION_EPOCH)));
+        return Single.defer(() -> {
+            final long cacheGeneration = invalidateAccessTokenCache();
+            AtomicBoolean applied = new AtomicBoolean(false);
+            return dataStore.updateDataAsync(preferences ->
+                            Single.fromCallable(() -> {
+                                MutablePreferences updated = preferences.toMutablePreferences();
+                                long nextEpoch = Objects.requireNonNullElse(
+                                        updated.get(SESSION_EPOCH), 0L) + 1L;
+                                writeTokens(
+                                        updated,
+                                        access,
+                                        accessExpiresAtEpochMs,
+                                        refresh,
+                                        recallWindowConfig);
+                                updated.set(SESSION_EPOCH, nextEpoch);
+                                updated.set(SESSION_LIFECYCLE, LIFECYCLE_ACTIVE);
+                                clearPendingRefresh(updated);
+                                applied.set(true);
+                                return (Preferences) updated;
+                            }))
+                    .doOnSuccess(prefs -> {
+                        if (applied.get()) {
+                            completeAccessCacheMutation(
+                                    cacheGeneration,
+                                    Objects.requireNonNull(prefs.get(SESSION_EPOCH)),
+                                    SessionSnapshot.Lifecycle.ACTIVE,
+                                    access);
+                        } else {
+                            completeAccessCacheMutation(cacheGeneration, null, null, null);
+                        }
+                    })
+                    .map(prefs -> Objects.requireNonNull(prefs.get(SESSION_EPOCH)));
+        });
     }
 
     /**
@@ -174,20 +201,25 @@ public final class TokenStore {
      */
     @NonNull
     public Single<Long> reserveSessionClosing(long expectedEpoch) {
-        return dataStore.updateDataAsync(preferences ->
-                        Single.fromCallable(() -> {
-                            MutablePreferences updated = preferences.toMutablePreferences();
-                            long current = Objects.requireNonNullElse(
-                                    updated.get(SESSION_EPOCH), 0L);
-                            if (current != expectedEpoch) {
-                                return preferences;
-                            }
-                            long closingEpoch = expectedEpoch + 1L;
-                            updated.set(SESSION_EPOCH, closingEpoch);
-                            updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSING);
-                            return (Preferences) updated;
-                        }))
-                .map(prefs -> Objects.requireNonNullElse(prefs.get(SESSION_EPOCH), 0L));
+        return Single.defer(() -> {
+            final long cacheGeneration = invalidateAccessTokenCache();
+            return dataStore.updateDataAsync(preferences ->
+                            Single.fromCallable(() -> {
+                                MutablePreferences updated = preferences.toMutablePreferences();
+                                long current = Objects.requireNonNullElse(
+                                        updated.get(SESSION_EPOCH), 0L);
+                                if (current != expectedEpoch) {
+                                    return preferences;
+                                }
+                                long closingEpoch = expectedEpoch + 1L;
+                                updated.set(SESSION_EPOCH, closingEpoch);
+                                updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSING);
+                                return (Preferences) updated;
+                            }))
+                    .doOnSuccess(prefs -> completeAccessCacheMutation(
+                            cacheGeneration, null, null, null))
+                    .map(prefs -> Objects.requireNonNullElse(prefs.get(SESSION_EPOCH), 0L));
+        });
     }
 
     /**
@@ -196,19 +228,24 @@ public final class TokenStore {
      */
     @NonNull
     public Completable markSessionReauthRequired(long expectedEpoch) {
-        return dataStore.updateDataAsync(preferences ->
-                        Single.fromCallable(() -> {
-                            MutablePreferences updated = preferences.toMutablePreferences();
-                            long current = Objects.requireNonNullElse(
-                                    updated.get(SESSION_EPOCH), 0L);
-                            if (current != expectedEpoch) {
-                                return preferences;
-                            }
-                            updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSED);
-                            clearPendingRefresh(updated);
-                            return (Preferences) updated;
-                        }))
-                .ignoreElement();
+        return Completable.defer(() -> {
+            final long cacheGeneration = invalidateAccessTokenCache();
+            return dataStore.updateDataAsync(preferences ->
+                            Single.fromCallable(() -> {
+                                MutablePreferences updated = preferences.toMutablePreferences();
+                                long current = Objects.requireNonNullElse(
+                                        updated.get(SESSION_EPOCH), 0L);
+                                if (current != expectedEpoch) {
+                                    return preferences;
+                                }
+                                updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSED);
+                                clearPendingRefresh(updated);
+                                return (Preferences) updated;
+                            }))
+                    .doOnSuccess(prefs -> completeAccessCacheMutation(
+                            cacheGeneration, null, null, null))
+                    .ignoreElement();
+        });
     }
 
     /** True when encrypted refresh credentials exist regardless of session lifecycle. */
@@ -223,19 +260,24 @@ public final class TokenStore {
     /** Finalizes durable closed state after local cleanup completes. */
     @NonNull
     public Completable markSessionClosed(long expectedEpoch) {
-        return dataStore.updateDataAsync(preferences ->
-                        Single.fromCallable(() -> {
-                            MutablePreferences updated = preferences.toMutablePreferences();
-                            long current = Objects.requireNonNullElse(
-                                    updated.get(SESSION_EPOCH), 0L);
-                            if (current != expectedEpoch) {
-                                return preferences;
-                            }
-                            updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSED);
-                            clearPendingRefresh(updated);
-                            return (Preferences) updated;
-                        }))
-                .ignoreElement();
+        return Completable.defer(() -> {
+            final long cacheGeneration = invalidateAccessTokenCache();
+            return dataStore.updateDataAsync(preferences ->
+                            Single.fromCallable(() -> {
+                                MutablePreferences updated = preferences.toMutablePreferences();
+                                long current = Objects.requireNonNullElse(
+                                        updated.get(SESSION_EPOCH), 0L);
+                                if (current != expectedEpoch) {
+                                    return preferences;
+                                }
+                                updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSED);
+                                clearPendingRefresh(updated);
+                                return (Preferences) updated;
+                            }))
+                    .doOnSuccess(prefs -> completeAccessCacheMutation(
+                            cacheGeneration, null, null, null))
+                    .ignoreElement();
+        });
     }
 
     /** Empty unless a quarantined rotation marker exists for the active revision. */
@@ -292,32 +334,48 @@ public final class TokenStore {
             @NonNull String refresh,
             @NonNull RecallWindowConfig recallWindowConfig) {
         Objects.requireNonNull(expectedRequestKey, "expectedRequestKey");
-        return dataStore.updateDataAsync(preferences ->
-                        Single.fromCallable(() -> {
-                            MutablePreferences updated = preferences.toMutablePreferences();
-                            PendingRefresh pending = pendingFrom(updated);
-                            if (pending == null
-                                    || pending.getSessionEpoch() != expectedEpoch
-                                    || !pending.getRequestKey().equals(expectedRequestKey)) {
-                                return preferences;
-                            }
-                            if (!Objects.requireNonNullElse(
-                                            updated.get(SESSION_EPOCH), 0L)
-                                    .equals(expectedEpoch)
-                                    || !LIFECYCLE_ACTIVE.equals(
-                                            updated.get(SESSION_LIFECYCLE))) {
-                                return preferences;
-                            }
-                            writeTokens(
-                                    updated,
-                                    access,
-                                    accessExpiresAtEpochMs,
-                                    refresh,
-                                    recallWindowConfig);
-                            clearPendingRefresh(updated);
-                            return (Preferences) updated;
-                        }))
-                .ignoreElement();
+        return Completable.defer(() -> {
+            final long cacheGeneration = invalidateAccessTokenCache();
+            AtomicBoolean applied = new AtomicBoolean(false);
+            return dataStore.updateDataAsync(preferences ->
+                            Single.fromCallable(() -> {
+                                MutablePreferences updated = preferences.toMutablePreferences();
+                                PendingRefresh pending = pendingFrom(updated);
+                                if (pending == null
+                                        || pending.getSessionEpoch() != expectedEpoch
+                                        || !pending.getRequestKey().equals(expectedRequestKey)) {
+                                    return preferences;
+                                }
+                                if (!Objects.requireNonNullElse(
+                                                updated.get(SESSION_EPOCH), 0L)
+                                        .equals(expectedEpoch)
+                                        || !LIFECYCLE_ACTIVE.equals(
+                                                updated.get(SESSION_LIFECYCLE))) {
+                                    return preferences;
+                                }
+                                writeTokens(
+                                        updated,
+                                        access,
+                                        accessExpiresAtEpochMs,
+                                        refresh,
+                                        recallWindowConfig);
+                                clearPendingRefresh(updated);
+                                applied.set(true);
+                                return (Preferences) updated;
+                            }))
+                    .doOnSuccess(prefs -> {
+                        if (applied.get()) {
+                            completeAccessCacheMutation(
+                                    cacheGeneration,
+                                    expectedEpoch,
+                                    SessionSnapshot.Lifecycle.ACTIVE,
+                                    access);
+                        } else {
+                            completeAccessCacheMutation(cacheGeneration, null, null, null);
+                        }
+                    })
+                    .ignoreElement();
+        });
     }
 
     private Completable persistSession(
@@ -325,14 +383,19 @@ public final class TokenStore {
             long accessExpiresAtEpochMs,
             @NonNull String refresh,
             @Nullable RecallWindowConfig recallWindowConfig) {
-        return dataStore.updateDataAsync(preferences ->
-                        Single.fromCallable(() -> {
-                            MutablePreferences updated = preferences.toMutablePreferences();
-                            writeTokens(updated, access, accessExpiresAtEpochMs, refresh,
-                                    recallWindowConfig);
-                            return (Preferences) updated;
-                        }))
-                .ignoreElement();
+        return Completable.defer(() -> {
+            final long cacheGeneration = invalidateAccessTokenCache();
+            return dataStore.updateDataAsync(preferences ->
+                            Single.fromCallable(() -> {
+                                MutablePreferences updated = preferences.toMutablePreferences();
+                                writeTokens(updated, access, accessExpiresAtEpochMs, refresh,
+                                        recallWindowConfig);
+                                return (Preferences) updated;
+                            }))
+                    .doOnSuccess(prefs -> completeAccessCacheMutation(
+                            cacheGeneration, null, null, null))
+                    .ignoreElement();
+        });
     }
 
     private void writeTokens(
@@ -478,6 +541,125 @@ public final class TokenStore {
                     return session.admitsRefresh() && session.getEpoch() == expectedEpoch
                             ? toTokens(preferences) : null;
                 }));
+    }
+
+    /**
+     * Returns the cached access token for a regular authenticated API request.
+     * The durable encrypted store stays authoritative: every session mutation
+     * invalidates or replaces this entry, a cold process loads once (including
+     * the existing decrypt validation), concurrent callers share one load, and
+     * only the access token is retained in memory — never the refresh token.
+     */
+    @NonNull
+    public Maybe<String> readAccessToken() {
+        return Maybe.fromCallable(() -> loadAccessToken(null));
+    }
+
+    /**
+     * Returns the cached access token only while {@code expectedEpoch} is the
+     * active durable session revision; refresh rotations replace the cached
+     * access token for the same epoch.
+     */
+    @NonNull
+    public Maybe<String> readAccessTokenForSession(long expectedEpoch) {
+        return Maybe.fromCallable(() -> loadAccessToken(expectedEpoch));
+    }
+
+    @Nullable
+    private String loadAccessToken(@Nullable Long expectedEpoch) {
+        while (true) {
+            final AccessTokenLoad load;
+            final boolean owner;
+            synchronized (accessCacheLock) {
+                CachedAccessToken cached = cachedAccessToken;
+                if (cached != null && cached.generation == accessCacheGeneration) {
+                    return cached.accessTokenFor(expectedEpoch);
+                }
+                if (inFlightAccessLoad != null
+                        && inFlightAccessLoad.generation == accessCacheGeneration) {
+                    load = inFlightAccessLoad;
+                    owner = false;
+                } else {
+                    load = new AccessTokenLoad(accessCacheGeneration);
+                    inFlightAccessLoad = load;
+                    owner = true;
+                }
+            }
+            if (owner) {
+                CachedAccessToken loaded = null;
+                try {
+                    loaded = readAccessTokenFromStore(load.generation);
+                } finally {
+                    synchronized (accessCacheLock) {
+                        if (loaded != null && loaded.generation == accessCacheGeneration) {
+                            cachedAccessToken = loaded;
+                        }
+                        if (inFlightAccessLoad == load) {
+                            inFlightAccessLoad = null;
+                        }
+                        load.result = loaded;
+                        load.done.countDown();
+                    }
+                }
+                // Re-read the cache; if a session mutation invalidated this
+                // generation while loading, retry against the newer state.
+            } else {
+                try {
+                    load.done.await();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException("token read interrupted",
+                            new InterruptedException("token read interrupted"));
+                }
+            }
+        }
+    }
+
+    @NonNull
+    private CachedAccessToken readAccessTokenFromStore(long generation) {
+        Preferences preferences = dataStore.data().firstElement().blockingGet();
+        if (preferences == null) {
+            return new CachedAccessToken(
+                    generation, 0L, SessionSnapshot.Lifecycle.CLOSED, null);
+        }
+        SessionSnapshot session = snapshotFrom(preferences);
+        Tokens tokens = toTokens(preferences);
+        return new CachedAccessToken(
+                generation,
+                session.getEpoch(),
+                session.getLifecycle(),
+                tokens == null ? null : tokens.getAccessToken());
+    }
+
+    private long invalidateAccessTokenCache() {
+        synchronized (accessCacheLock) {
+            accessCacheGeneration++;
+            cachedAccessToken = null;
+            inFlightAccessLoad = null;
+            return accessCacheGeneration;
+        }
+    }
+
+    private void completeAccessCacheMutation(
+            long baseGeneration,
+            @Nullable Long publishedEpoch,
+            @Nullable SessionSnapshot.Lifecycle publishedLifecycle,
+            @Nullable String publishedAccessToken) {
+        synchronized (accessCacheLock) {
+            if (accessCacheGeneration != baseGeneration) {
+                // A newer session mutation already invalidated or replaced the cache.
+                return;
+            }
+            accessCacheGeneration++;
+            cachedAccessToken = publishedAccessToken == null
+                    ? null
+                    : new CachedAccessToken(
+                            accessCacheGeneration,
+                            Objects.requireNonNull(publishedEpoch),
+                            Objects.requireNonNull(publishedLifecycle),
+                            publishedAccessToken);
+            inFlightAccessLoad = null;
+        }
     }
 
     /**
@@ -634,40 +816,45 @@ public final class TokenStore {
     /** Removes the entire session atomically without blocking. */
     @NonNull
     public Completable clear() {
-        return dataStore.updateDataAsync(
-                        preferences ->
-                                Single.fromCallable(
-                                        () -> {
-                                            MutablePreferences updated =
-                                                    preferences.toMutablePreferences();
-                                            updated.remove(ACCESS_TOKEN);
-                                            updated.remove(ACCESS_EXPIRES_AT);
-                                            updated.remove(REFRESH_TOKEN);
-                                            updated.remove(RECALL_WINDOW_SECONDS);
-                                            updated.remove(GROUP_ADMIN_RECALL_AFTER_WINDOW);
-                                            updated.remove(LOCALLY_HIDDEN_MESSAGE_IDS);
-                                            Set<String> userIds = updated.get(SYNC_CURSOR_USER_IDS);
-                                            if (userIds != null) {
-                                                for (String userId : userIds) {
-                                                    updated.remove(syncCursorKey(userId));
+        return Completable.defer(() -> {
+            final long cacheGeneration = invalidateAccessTokenCache();
+            return dataStore.updateDataAsync(
+                            preferences ->
+                                    Single.fromCallable(
+                                            () -> {
+                                                MutablePreferences updated =
+                                                        preferences.toMutablePreferences();
+                                                updated.remove(ACCESS_TOKEN);
+                                                updated.remove(ACCESS_EXPIRES_AT);
+                                                updated.remove(REFRESH_TOKEN);
+                                                updated.remove(RECALL_WINDOW_SECONDS);
+                                                updated.remove(GROUP_ADMIN_RECALL_AFTER_WINDOW);
+                                                updated.remove(LOCALLY_HIDDEN_MESSAGE_IDS);
+                                                Set<String> userIds = updated.get(SYNC_CURSOR_USER_IDS);
+                                                if (userIds != null) {
+                                                    for (String userId : userIds) {
+                                                        updated.remove(syncCursorKey(userId));
+                                                    }
                                                 }
-                                            }
-                                            updated.remove(SYNC_CURSOR_USER_IDS);
-                                            Set<String> jumpFloorIds = updated.get(JUMP_FLOOR_CONVERSATION_IDS);
-                                            if (jumpFloorIds != null) {
-                                                for (String cid : jumpFloorIds) {
-                                                    updated.remove(jumpFloorKey(cid));
+                                                updated.remove(SYNC_CURSOR_USER_IDS);
+                                                Set<String> jumpFloorIds = updated.get(JUMP_FLOOR_CONVERSATION_IDS);
+                                                if (jumpFloorIds != null) {
+                                                    for (String cid : jumpFloorIds) {
+                                                        updated.remove(jumpFloorKey(cid));
+                                                    }
                                                 }
-                                            }
-                                            updated.remove(JUMP_FLOOR_CONVERSATION_IDS);
-                                            clearPendingRefresh(updated);
-                                            Long epoch = updated.get(SESSION_EPOCH);
-                                            if (epoch != null) {
-                                                updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSED);
-                                            }
-                                            return (Preferences) updated;
-                                        }))
-                .ignoreElement();
+                                                updated.remove(JUMP_FLOOR_CONVERSATION_IDS);
+                                                clearPendingRefresh(updated);
+                                                Long epoch = updated.get(SESSION_EPOCH);
+                                                if (epoch != null) {
+                                                    updated.set(SESSION_LIFECYCLE, LIFECYCLE_CLOSED);
+                                                }
+                                                return (Preferences) updated;
+                                            }))
+                    .doOnSuccess(prefs -> completeAccessCacheMutation(
+                            cacheGeneration, null, null, null))
+                    .ignoreElement();
+        });
     }
 
     private static long valueOrDefault(@Nullable Long seconds) {
@@ -794,6 +981,45 @@ public final class TokenStore {
 
         @Nullable public String getOwnerUserId() {
             return ownerUserId;
+        }
+    }
+
+    /** In-memory access-token snapshot; refresh tokens are never retained here. */
+    private static final class CachedAccessToken {
+        final long generation;
+        final long epoch;
+        @NonNull final SessionSnapshot.Lifecycle lifecycle;
+        @Nullable final String accessToken;
+
+        CachedAccessToken(
+                long generation,
+                long epoch,
+                @NonNull SessionSnapshot.Lifecycle lifecycle,
+                @Nullable String accessToken) {
+            this.generation = generation;
+            this.epoch = epoch;
+            this.lifecycle = lifecycle;
+            this.accessToken = accessToken;
+        }
+
+        @Nullable
+        String accessTokenFor(@Nullable Long expectedEpoch) {
+            if (accessToken == null) return null;
+            if (expectedEpoch == null) return accessToken;
+            return lifecycle == SessionSnapshot.Lifecycle.ACTIVE && epoch == expectedEpoch
+                    ? accessToken
+                    : null;
+        }
+    }
+
+    /** One shared cold load so concurrent OkHttp callers decrypt only once. */
+    private static final class AccessTokenLoad {
+        final long generation;
+        final CountDownLatch done = new CountDownLatch(1);
+        @Nullable CachedAccessToken result;
+
+        AccessTokenLoad(long generation) {
+            this.generation = generation;
         }
     }
 }

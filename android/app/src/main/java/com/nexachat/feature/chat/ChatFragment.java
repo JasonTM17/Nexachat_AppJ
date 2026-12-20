@@ -64,6 +64,7 @@ import com.nexachat.feature.group.GroupPhotoViewModel;
 import com.nexachat.feature.groupcall.GroupCallActiveDto;
 import com.nexachat.feature.groupcall.GroupCallActivity;
 import com.nexachat.feature.groupcall.GroupCallDiscoveryPolicy;
+import com.nexachat.feature.groupcall.GroupCallRealtimeCadence;
 import com.nexachat.feature.inbox.ConversationPreferenceMenu;
 import com.nexachat.feature.inbox.InboxUiState;
 import com.nexachat.feature.inbox.InboxViewModel;
@@ -133,6 +134,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Nullable private Runnable streakRefresh;
     private final Handler avatarRefreshHandler = new Handler(Looper.getMainLooper());
     private final Handler groupCallHandler = new Handler(Looper.getMainLooper());
+    private final GroupCallRealtimeCadence groupCallRealtimeCadence =
+            new GroupCallRealtimeCadence();
+    private boolean realtimeConnected;
     private boolean groupCallPolling;
     private boolean groupCallPollInFlight;
     @Nullable private GroupCallActiveDto groupCallStatus;
@@ -155,12 +159,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                         if (!groupCallPolling || binding == null) return;
                         applyGroupCallStatus(status);
                         groupCallHandler.postDelayed(groupCallPoll,
-                                GroupCallDiscoveryPolicy.POLL_INTERVAL_MS);
+                                groupCallRealtimeCadence.currentIntervalMs());
                     }, error -> {
                         groupCallPollInFlight = false;
                         if (groupCallPolling && binding != null) {
                             groupCallHandler.postDelayed(groupCallPoll,
-                                    GroupCallDiscoveryPolicy.POLL_INTERVAL_MS);
+                                    groupCallRealtimeCadence.currentIntervalMs());
                         }
                     });
         }
@@ -553,13 +557,42 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                         }
                     }, ignored -> { });
         }
+        groupCallRealtimeCadence.reset();
+        // Prime the cadence from the ViewModel's current STOMP state without an extra request;
+        // the immediate poll below already reconciles /active on resume.
+        groupCallRealtimeCadence.onConnectionState(realtimeConnected);
         groupCallHandler.removeCallbacks(groupCallPoll);
         groupCallPoll.run();
+    }
+
+    /**
+     * STOMP connected -> reconcile /active every 30 s and rely on GROUP_CALL_UPDATED for live
+     * updates; disconnected/absent -> keep the 3 s fallback. Reconnect reconciles once
+     * immediately; disconnect swaps a pending 30 s reconciliation for the 3 s fallback.
+     */
+    private void onGroupCallRealtimeChanged(boolean connected) {
+        if (!groupCallPolling || binding == null) return;
+        GroupCallRealtimeCadence.Step step = groupCallRealtimeCadence.onConnectionState(connected);
+        if (!step.changed()) return;
+        if (step.reconcileNow()) {
+            groupCallHandler.removeCallbacks(groupCallPoll);
+            if (!groupCallPollInFlight) {
+                groupCallPoll.run();
+            }
+            return;
+        }
+        boolean active = GroupCallDiscoveryPolicy.shouldPoll(isResumed(),
+                state != null && state.isGroup(), conversationId != null && !conversationId.isBlank());
+        if (!groupCallPollInFlight && active) {
+            groupCallHandler.removeCallbacks(groupCallPoll);
+            groupCallHandler.postDelayed(groupCallPoll, step.intervalMs());
+        }
     }
 
     private void stopGroupCallPolling() {
         groupCallPolling = false;
         groupCallPollInFlight = false;
+        groupCallRealtimeCadence.reset();
         groupCallHandler.removeCallbacks(groupCallPoll);
         if (groupCallStoreSub != null) {
             groupCallStoreSub.dispose();
@@ -689,6 +722,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         viewModel.getServerStarting().observe(getViewLifecycleOwner(), starting -> {
             serverStarting = Boolean.TRUE.equals(starting);
             renderSubtitle();
+        });
+        viewModel.getRealtimeConnected().observe(getViewLifecycleOwner(), connected -> {
+            realtimeConnected = Boolean.TRUE.equals(connected);
+            onGroupCallRealtimeChanged(realtimeConnected);
         });
         viewModel.getGroupMembers().observe(getViewLifecycleOwner(), next -> {
             groupMembers = next == null ? List.of() : next;
