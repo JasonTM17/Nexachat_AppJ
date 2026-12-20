@@ -6,6 +6,23 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.91] - 2026-12-20
+
+- Web Shorts keeps the previous/next navigation rail in its original vertical
+  placement and 44px size beside the comments panel when comments are open.
+- Android Shorts is redesigned as a TikTok-style immersive feed: edge-to-edge
+  video with the app dock hidden while viewing (restored on leave), glass back,
+  title and mute controls, white-ring avatar, TikTok-style heart/like with
+  reaction picker and counts, comments, labeled Share/Original actions, author
+  and caption with Show more, a thin draggable progress line, and double-tap
+  heart burst. Compact, landscape and large-font fallbacks remain usable and
+  localized; a landscape layout crash was fixed.
+- Android Shorts swiping is smoother: pooled ExoPlayer instances are recycled
+  and reused instead of rebuilt during swipes, preload settle time is shortened,
+  and pager caching/overscroll are tuned.
+
+See [the release notes](docs/release-notes/v1.2.91.md).
+
 ## [1.2.90] - 2026-12-20
 
 - Web `/social` now lazy-loads heavy features (Chat, Shorts, Notes, Account,
