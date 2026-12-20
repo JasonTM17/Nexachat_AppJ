@@ -42,6 +42,7 @@ public final class CallManagerTest {
                 50L,
                 false,
                 peerNames);
+        manager.startSignaling();
         manager.attachMediaEngine(media);
         scheduler.runCurrent();
     }
@@ -50,6 +51,66 @@ public final class CallManagerTest {
     public void tearDown() {
         manager.close();
         scheduler.runCurrent();
+    }
+
+    @Test
+    public void constructorDefersSignalingUntilExplicitStartAndStartIsIdempotent() {
+        FakeSignaling freshSignaling = new FakeSignaling();
+        CallManager lazy = new CallManager(
+                freshSignaling,
+                () -> CallRepository.Result.success(new IceConfig(Collections.emptyList(), 60)),
+                scheduler,
+                Runnable::run,
+                () -> nowMs,
+                () -> "call-lazy",
+                50L,
+                false,
+                peerNames);
+        try {
+            assertEquals("constructor must not start signaling", 0, freshSignaling.startCount);
+            assertNull(freshSignaling.listener);
+
+            lazy.startSignaling();
+            assertEquals("start stays serialized on the call scheduler",
+                    0, freshSignaling.startCount);
+            scheduler.runCurrent();
+            assertEquals(1, freshSignaling.startCount);
+
+            lazy.startSignaling();
+            lazy.startSignaling();
+            scheduler.runCurrent();
+            assertEquals("repeated foreground/start calls must not restart signaling",
+                    1, freshSignaling.startCount);
+        } finally {
+            lazy.close();
+            scheduler.runCurrent();
+        }
+    }
+
+    @Test
+    public void callUseStartsSignalingWithoutPriorForegroundStart() {
+        FakeSignaling freshSignaling = new FakeSignaling();
+        CallManager lazy = new CallManager(
+                freshSignaling,
+                () -> CallRepository.Result.success(new IceConfig(Collections.emptyList(), 60)),
+                scheduler,
+                Runnable::run,
+                () -> nowMs,
+                () -> "call-lazy-use",
+                50L,
+                false,
+                peerNames);
+        try {
+            lazy.startOutgoing("conversation-1", "peer-1", "Peer");
+            scheduler.runCurrent();
+
+            assertEquals(1, freshSignaling.startCount);
+            assertEquals(CallState.OUTGOING_RINGING, lazy.currentSessionForTest().getState());
+            assertEquals(CallSignal.Type.INVITE, freshSignaling.lastSignal().getType());
+        } finally {
+            lazy.close();
+            scheduler.runCurrent();
+        }
     }
 
     @Test
@@ -1256,16 +1317,21 @@ public final class CallManagerTest {
         /** Unlike {@link #sent}, only frames the transport actually accepted. */
         final List<CallSignal> delivered = new ArrayList<>();
         Listener listener;
+        int startCount;
+        int stopCount;
         boolean connected = true;
         boolean throwOnSend;
 
         @Override
         public void start(Listener listener) {
             this.listener = listener;
+            startCount++;
         }
 
         @Override
-        public void stop() { }
+        public void stop() {
+            stopCount++;
+        }
 
         @Override
         public boolean send(String conversationId, CallSignal signal) {

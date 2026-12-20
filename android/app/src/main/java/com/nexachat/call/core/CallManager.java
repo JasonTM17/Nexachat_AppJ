@@ -87,6 +87,22 @@ public final class CallManager implements AutoCloseable {
     private final Map<String, Long> terminalCallIds = new LinkedHashMap<>();
     private final Handler mainHandler;
     private final CompositeDisposable pendingSubscriptions = new CompositeDisposable();
+    private final CallSignalingClient.Listener signalingListener = new CallSignalingClient.Listener() {
+        @Override
+        public void onEvent(CallEvent event) {
+            scheduler.execute(() -> handleEvent(event));
+        }
+
+        @Override
+        public void onDisconnected() {
+            scheduler.execute(CallManager.this::handleSignalingDisconnected);
+        }
+
+        @Override
+        public void onConnected() {
+            scheduler.execute(CallManager.this::handleSignalingConnected);
+        }
+    };
 
     private volatile CallSession currentSession = CallSession.idle();
     @Nullable private volatile PushAdmission pushAdmission;
@@ -101,6 +117,7 @@ public final class CallManager implements AutoCloseable {
     private boolean mediaConnected;
     private boolean mediaStartedAsCaller;
     private CallState reconnectResumeState;
+    private boolean signalingStarted;
     private boolean closed;
 
     /** Creates a manager backed by the app's authenticated call transport and REST API. */
@@ -159,26 +176,24 @@ public final class CallManager implements AutoCloseable {
         this.ringTimeoutMs = Math.max(1L, ringTimeoutMs);
         this.publishToAndroid = publishToAndroid;
         this.mainHandler = publishToAndroid ? new Handler(Looper.getMainLooper()) : null;
+    }
 
+    /**
+     * Starts the signaling transport on demand. The application calls this when the
+     * process enters the foreground; call use also ensures it has started. Idempotent
+     * and serialized with call-state mutations on the scheduler.
+     */
+    public void startSignaling() {
+        scheduler.execute(this::ensureSignalingStarted);
+    }
+
+    private void ensureSignalingStarted() {
+        if (signalingStarted || closed) return;
+        signalingStarted = true;
         try {
-            signaling.start(new CallSignalingClient.Listener() {
-                @Override
-                public void onEvent(CallEvent event) {
-                    scheduler.execute(() -> handleEvent(event));
-                }
-
-                @Override
-                public void onDisconnected() {
-                    scheduler.execute(CallManager.this::handleSignalingDisconnected);
-                }
-
-                @Override
-                public void onConnected() {
-                    scheduler.execute(CallManager.this::handleSignalingConnected);
-                }
-            });
+            signaling.start(signalingListener);
         } catch (RuntimeException exception) {
-            scheduler.execute(() -> notifyError(new CallError(CallError.Code.NETWORK)));
+            notifyError(new CallError(CallError.Code.NETWORK));
         }
     }
 
@@ -196,6 +211,7 @@ public final class CallManager implements AutoCloseable {
         CallMediaType resolvedMediaType = CallMediaType.orAudio(mediaType);
         scheduler.execute(() -> {
             if (closed || isCallInProgress(currentSession.getState())) return;
+            ensureSignalingStarted();
             if (blank(conversationId) || blank(peerUserId)) {
                 notifyError(new CallError(CallError.Code.VALIDATION_FAILED));
                 return;
@@ -311,6 +327,7 @@ public final class CallManager implements AutoCloseable {
                 emitter.onComplete();
                 return;
             }
+            ensureSignalingStarted();
 
             CallState state = currentSession.getState();
             boolean sameCall = callId.equals(currentSession.getCallId());
@@ -1158,6 +1175,7 @@ public final class CallManager implements AutoCloseable {
     }
 
     private boolean send(String conversationId, CallSignal.Type type, String callId) {
+        ensureSignalingStarted();
         return signaling.send(conversationId, CallSignal.control(type, callId));
     }
 

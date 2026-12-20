@@ -142,6 +142,7 @@ public final class LocationThumbnailLoader {
 
     @Nullable
     private static Bitmap loadAndComposite(@NonNull Context context, double lat, double lon) {
+        MapTileConfiguration.ensureConfigured(context);
         LocationThumbnailMath.TileCoord coord = LocationThumbnailMath.tileFor(
                 lat, lon, LocationThumbnailMath.DEFAULT_ZOOM);
         Bitmap tile = loadFromOsmdroidCache(coord);

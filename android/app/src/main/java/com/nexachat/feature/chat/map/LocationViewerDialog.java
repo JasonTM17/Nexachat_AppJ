@@ -122,6 +122,8 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
             @NonNull LayoutInflater inflater,
             @Nullable ViewGroup container,
             @Nullable Bundle savedInstanceState) {
+        // MapView reads osmdroid Configuration while inflating, so configure it here lazily.
+        MapTileConfiguration.ensureConfigured(requireContext().getApplicationContext());
         binding = DialogLocationViewerBinding.inflate(inflater, container, false);
         return binding.getRoot();
     }

@@ -37,6 +37,7 @@ public final class CallManagerRoamingTest {
                 50L,
                 false,
                 peerNames);
+        manager.startSignaling();
         manager.attachMediaEngine(media);
         scheduler.runCurrent();
     }
@@ -202,6 +203,7 @@ public final class CallManagerRoamingTest {
                 50L,
                 false,
                 peerNames);
+        manager.startSignaling();
         manager.attachMediaEngine(media);
 
         manager.startOutgoing("conversation-1", "peer-1", "Peer");

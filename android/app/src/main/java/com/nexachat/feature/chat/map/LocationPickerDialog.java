@@ -91,6 +91,8 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
             @NonNull LayoutInflater inflater,
             @Nullable ViewGroup container,
             @Nullable Bundle savedInstanceState) {
+        // MapView reads osmdroid Configuration while inflating, so configure it here lazily.
+        MapTileConfiguration.ensureConfigured(requireContext().getApplicationContext());
         binding = DialogLocationPickerBinding.inflate(inflater, container, false);
         return binding.getRoot();
     }

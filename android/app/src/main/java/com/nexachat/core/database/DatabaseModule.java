@@ -27,9 +27,10 @@ public final class DatabaseModule {
     @Singleton
     public static AppDatabase provideAppDatabase(
             @ApplicationContext Context context, TokenCipher cipher) {
-        byte[] passphrase = new DatabasePassphraseStore(context, cipher).passphrase();
+        DatabasePassphraseStore passphraseStore = new DatabasePassphraseStore(context, cipher);
         return Room.databaseBuilder(context, AppDatabase.class, DatabaseEncryption.DB_NAME)
-                .openHelperFactory(DatabaseEncryption.encryptedFactory(context, passphrase))
+                .openHelperFactory(DatabaseEncryption.lazyEncryptedFactory(
+                        context, passphraseStore::passphrase))
                 .addMigrations(AppDatabase.ALL_MIGRATIONS)
                 .addCallback(AppDatabase.SYNC_CACHE_CALLBACK)
                 .build();
