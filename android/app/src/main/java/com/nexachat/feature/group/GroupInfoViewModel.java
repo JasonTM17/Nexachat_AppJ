@@ -1,21 +1,27 @@
 package com.nexachat.feature.group;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModel;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.network.stomp.ChatEvent;
+import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.MessageRepository;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.feature.groupcall.GroupCallActiveDto;
 import com.nexachat.feature.groupcall.GroupCallDiscoveryPolicy;
+import com.nexachat.feature.groupcall.GroupCallEvents;
+import com.nexachat.feature.groupcall.GroupCallRealtimeCadence;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -37,6 +43,10 @@ public final class GroupInfoViewModel extends ViewModel {
     LiveData<List<ChatMessage>> pins() { return pins; }
     private final GroupInfoRepository groups;
     private final ConversationRepository conversations;
+    @Nullable private final GroupCallEvents groupCallEvents;
+    @Nullable private final Flowable<Boolean> realtimeOpen;
+    @Nullable private final Flowable<ChatEvent> realtimeEvents;
+    private final GroupCallRealtimeCadence realtimeCadence = new GroupCallRealtimeCadence();
     private final CompositeDisposable work = new CompositeDisposable();
     private final CompositeDisposable polling = new CompositeDisposable();
     private final MutableLiveData<GroupInfoDto> info = new MutableLiveData<>();
@@ -47,16 +57,45 @@ public final class GroupInfoViewModel extends ViewModel {
     private final MutableLiveData<Boolean> saveFailed = new MutableLiveData<>(false);
     private boolean pollingCalls;
     private boolean pollInFlight;
+    private long tickerIntervalMs = GroupCallDiscoveryPolicy.POLL_INTERVAL_MS;
     @Nullable private Disposable pollTicker;
 
     @Inject
     public GroupInfoViewModel(SavedStateHandle state, GroupInfoRepository groups,
-                              ConversationRepository conversations, MessageRepository messages) {
+                              ConversationRepository conversations, MessageRepository messages,
+                              GroupCallEvents groupCallEvents, RealtimeSession realtimeSession) {
+        this(state, groups, conversations, messages, groupCallEvents,
+                realtimeSession.getIsOpen(), realtimeSession.getEvents());
+    }
+
+    /** Fallback-only constructor for tests and callers without a STOMP connection. */
+    GroupInfoViewModel(SavedStateHandle state, GroupInfoRepository groups,
+                       ConversationRepository conversations, MessageRepository messages) {
+        this(state, groups, conversations, messages, null, null, null);
+    }
+
+    @VisibleForTesting
+    GroupInfoViewModel(SavedStateHandle state, GroupInfoRepository groups,
+                       ConversationRepository conversations, MessageRepository messages,
+                       @Nullable GroupCallEvents groupCallEvents,
+                       @Nullable Flowable<Boolean> realtimeOpen) {
+        this(state, groups, conversations, messages, groupCallEvents, realtimeOpen, null);
+    }
+
+    @VisibleForTesting
+    GroupInfoViewModel(SavedStateHandle state, GroupInfoRepository groups,
+                       ConversationRepository conversations, MessageRepository messages,
+                       @Nullable GroupCallEvents groupCallEvents,
+                       @Nullable Flowable<Boolean> realtimeOpen,
+                       @Nullable Flowable<ChatEvent> realtimeEvents) {
         this.state = state;
         this.messages = messages;
         id = state.get("conversationId");
         this.groups = groups;
         this.conversations = conversations;
+        this.groupCallEvents = groupCallEvents;
+        this.realtimeOpen = realtimeOpen;
+        this.realtimeEvents = realtimeEvents;
         if (id == null || id.isBlank()) return;
         work.add(messages.pinsFlow(id).distinctUntilChanged().observeOn(AndroidSchedulers.mainThread())
                 .subscribe(pins::setValue, error -> pins.setValue(List.of())));
@@ -81,30 +120,93 @@ public final class GroupInfoViewModel extends ViewModel {
         run(groups.load(id), true);
         work.add(messages.refreshPins(id).subscribeOn(Schedulers.io())
                 .subscribe(ignored -> {}, error -> pins.postValue(List.of())));
+        if (pollingCalls) pollActiveCall();
     }
 
     /**
-     * Refreshes the active room immediately and every
-     * {@link GroupCallDiscoveryPolicy#POLL_INTERVAL_MS} while the screen is visible.
+     * Refreshes the active room immediately, reconciles every
+     * {@link GroupCallDiscoveryPolicy#POLL_INTERVAL_MS} while STOMP is
+     * disconnected or absent and every
+     * {@link GroupCallDiscoveryPolicy#RECONCILE_INTERVAL_MS} while STOMP is
+     * connected, and applies live GROUP_CALL_UPDATED store changes immediately
+     * while the screen is visible.
      */
     void startActiveCallPolling() {
         if (id == null || id.isBlank() || pollingCalls) return;
         pollingCalls = true;
+        pollInFlight = false;
+        realtimeCadence.reset();
+        tickerIntervalMs = realtimeCadence.currentIntervalMs();
+        scheduleTicker(tickerIntervalMs);
+        subscribeRealtimeConnection();
+        subscribeRealtimeCallEvents();
         pollActiveCall();
-        pollTicker = Observable.interval(
-                        GroupCallDiscoveryPolicy.POLL_INTERVAL_MS,
-                        GroupCallDiscoveryPolicy.POLL_INTERVAL_MS,
-                        TimeUnit.MILLISECONDS, Schedulers.computation())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(ignored -> pollActiveCall(), error -> { });
-        polling.add(pollTicker);
     }
 
     void stopActiveCallPolling() {
         pollingCalls = false;
         pollInFlight = false;
-        pollTicker = null;
+        tickerIntervalMs = 0L;
+        realtimeCadence.reset();
+        if (pollTicker != null) {
+            pollTicker.dispose();
+            pollTicker = null;
+        }
         polling.clear();
+    }
+
+    private void scheduleTicker(long intervalMs) {
+        if (pollTicker != null) {
+            pollTicker.dispose();
+        }
+        pollTicker = Observable.interval(
+                        intervalMs, intervalMs, TimeUnit.MILLISECONDS, Schedulers.computation())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(ignored -> pollActiveCall(), error -> { });
+    }
+
+    private void subscribeRealtimeConnection() {
+        if (realtimeOpen == null) return;
+        polling.add(realtimeOpen
+                .distinctUntilChanged()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(this::onRealtimeConnectionChanged,
+                        error -> onRealtimeConnectionChanged(false)));
+    }
+
+    private void onRealtimeConnectionChanged(boolean connected) {
+        if (!pollingCalls) return;
+        GroupCallRealtimeCadence.Step step = realtimeCadence.onConnectionState(connected);
+        if (!step.changed()) return;
+        if (step.intervalMs() != tickerIntervalMs) {
+            tickerIntervalMs = step.intervalMs();
+            scheduleTicker(tickerIntervalMs);
+        }
+        if (step.reconcileNow()) {
+            pollActiveCall();
+        }
+    }
+
+    private void subscribeRealtimeCallEvents() {
+        if (groupCallEvents != null) {
+            GroupCallActiveDto known = groupCallEvents.get(id);
+            if (known != null && known.isActive()) {
+                activeCall.setValue(known);
+            }
+        }
+        if (realtimeEvents == null) return;
+        polling.add(realtimeEvents
+                .filter(event -> event instanceof ChatEvent.GroupCallUpdated updated
+                        && id.equals(updated.conversationId()))
+                .cast(ChatEvent.GroupCallUpdated.class)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(event -> {
+                    if (!pollingCalls) return;
+                    boolean live = event.active() && event.participants() > 0 && !event.ended();
+                    activeCall.setValue(live
+                            ? new GroupCallActiveDto(true, event.participants(), event.video())
+                            : GroupCallActiveDto.inactive());
+                }, ignored -> { }));
     }
 
     private void pollActiveCall() {
@@ -181,6 +283,13 @@ public final class GroupInfoViewModel extends ViewModel {
 
     @Override protected void onCleared() {
         pollingCalls = false;
+        pollInFlight = false;
+        tickerIntervalMs = 0L;
+        realtimeCadence.reset();
+        if (pollTicker != null) {
+            pollTicker.dispose();
+            pollTicker = null;
+        }
         work.dispose();
         polling.dispose();
     }

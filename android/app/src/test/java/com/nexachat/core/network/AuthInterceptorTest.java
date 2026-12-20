@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.core.storage.Tokens;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Maybe;
 import java.io.IOException;
@@ -37,8 +36,8 @@ public final class AuthInterceptorTest {
         Request oldUpload = new Request.Builder().url(apiUrl("/api/v1/attachments"))
                 .tag(SessionBoundRequest.class, new SessionBoundRequest(1L)).build();
         when(chain.request()).thenReturn(oldUpload);
-        when(store.readTokens()).thenReturn(Maybe.just(new Tokens("replacement-access", 100, "refresh")));
-        when(store.readTokensForSession(1L)).thenReturn(Maybe.empty());
+        when(store.readAccessToken()).thenReturn(Maybe.just("replacement-access"));
+        when(store.readAccessTokenForSession(1L)).thenReturn(Maybe.empty());
 
         assertThrows(IOException.class, () -> new AuthInterceptor(store).intercept(chain));
 
@@ -52,8 +51,8 @@ public final class AuthInterceptorTest {
         Request request = new Request.Builder().url(apiUrl("/api/v1/attachments"))
                 .tag(SessionBoundRequest.class, new SessionBoundRequest(4L)).build();
         when(chain.request()).thenReturn(request);
-        when(store.readTokensForSession(4L))
-                .thenReturn(Maybe.just(new Tokens("matching-access", 100, "refresh")));
+        when(store.readAccessTokenForSession(4L))
+                .thenReturn(Maybe.just("matching-access"));
 
         new AuthInterceptor(store).intercept(chain);
 
@@ -61,6 +60,7 @@ public final class AuthInterceptorTest {
         verify(chain).proceed(authenticated.capture());
         assertEquals("Bearer matching-access",
                 authenticated.getValue().header(AuthInterceptor.HEADER_AUTHORIZATION));
+        verify(store, never()).readAccessToken();
         verify(store, never()).readTokens();
     }
 
@@ -87,6 +87,8 @@ public final class AuthInterceptorTest {
         verify(chain).proceed(requestCaptor.capture());
         assertEquals("Bearer explicit-fixture",
                 requestCaptor.getValue().header(AuthInterceptor.HEADER_AUTHORIZATION));
+        verify(tokenStore, never()).readAccessToken();
+        verify(tokenStore, never()).readAccessTokenForSession(anyLong());
         verify(tokenStore, never()).readTokens();
     }
 
@@ -113,8 +115,9 @@ public final class AuthInterceptorTest {
             verify(chain).proceed(passed.capture());
             assertNull("off-origin request must stay unauthenticated: " + url,
                     passed.getValue().header(AuthInterceptor.HEADER_AUTHORIZATION));
+            verify(store, never()).readAccessToken();
+            verify(store, never()).readAccessTokenForSession(anyLong());
             verify(store, never()).readTokens();
-            verify(store, never()).readTokensForSession(anyLong());
         }
     }
 
@@ -127,8 +130,8 @@ public final class AuthInterceptorTest {
         };
         for (String path : sameOriginPaths) {
             TokenStore store = mock(TokenStore.class);
-            when(store.readTokens())
-                    .thenReturn(Maybe.just(new Tokens("access-token", 100, "refresh")));
+            when(store.readAccessToken())
+                    .thenReturn(Maybe.just("access-token"));
             okhttp3.Interceptor.Chain chain = mock(okhttp3.Interceptor.Chain.class);
             Request request = new Request.Builder().url(apiUrl(path)).build();
             when(chain.request()).thenReturn(request);
@@ -155,13 +158,14 @@ public final class AuthInterceptorTest {
         ArgumentCaptor<Request> passed = ArgumentCaptor.forClass(Request.class);
         verify(chain).proceed(passed.capture());
         assertNull(passed.getValue().header(AuthInterceptor.HEADER_AUTHORIZATION));
+        verify(store, never()).readAccessToken();
         verify(store, never()).readTokens();
     }
 
     @Test
     public void retrofitRelativeApiCallsCarryBearerOnlyForAuthenticatedPaths() throws Exception {
         TokenStore store = mock(TokenStore.class);
-        when(store.readTokens()).thenReturn(Maybe.just(new Tokens("api-access", 100, "refresh")));
+        when(store.readAccessToken()).thenReturn(Maybe.just("api-access"));
         try (MockWebServer server = new MockWebServer()) {
             server.start();
             HttpUrl base = server.url("/");

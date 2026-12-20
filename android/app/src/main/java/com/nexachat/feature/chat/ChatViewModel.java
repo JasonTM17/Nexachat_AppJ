@@ -89,6 +89,7 @@ public final class ChatViewModel extends ViewModel {
     private final MutableLiveData<RecallWindowConfig> recallWindowConfig =
             new MutableLiveData<>(RecallWindowConfig.DEFAULT);
     private final MutableLiveData<Boolean> serverStarting = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> realtimeConnected = new MutableLiveData<>(false);
     @Nullable private final SettingsRepository settingsRepository;
     @Nullable private final KeysetTrustStore keysetTrustStore;
     @Nullable private final SafetyRepository safetyRepository;
@@ -341,6 +342,11 @@ public final class ChatViewModel extends ViewModel {
         return serverStarting;
     }
 
+    /** True while the shared STOMP session is open; drives active-call reconciliation cadence. */
+    public LiveData<Boolean> getRealtimeConnected() {
+        return realtimeConnected;
+    }
+
     /** Caller-starred message ids for this conversation (empty without a repository). */
     public LiveData<Set<String>> getStarredIds() {
         return starredIds;
@@ -504,6 +510,7 @@ public final class ChatViewModel extends ViewModel {
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(connected -> {
                     webSocketOpen = Boolean.TRUE.equals(connected);
+                    realtimeConnected.setValue(webSocketOpen);
                     updateConnectivityState();
                 },
                         ui::surfaceStreamFailure));

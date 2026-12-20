@@ -4,8 +4,10 @@ import androidx.annotation.Nullable;
 
 /** Pure visibility and polling rules for the in-chat active group-call banner. */
 public final class GroupCallDiscoveryPolicy {
-    /** Lightweight active-call refresh cadence while the group screen is resumed. */
+    /** Lightweight active-call refresh cadence while STOMP is disconnected/absent. */
     public static final long POLL_INTERVAL_MS = 3000L;
+    /** Reconciliation cadence while STOMP is connected; GROUP_CALL_UPDATED drives live changes. */
+    public static final long RECONCILE_INTERVAL_MS = 30000L;
 
     private GroupCallDiscoveryPolicy() {
     }
@@ -22,7 +24,7 @@ public final class GroupCallDiscoveryPolicy {
 
     /**
      * Live-region copy is only reassigned when the rendered text changes, so a
-     * 3s poll with the same participant count does not re-announce to TalkBack.
+     * background poll with the same participant count does not re-announce to TalkBack.
      */
     public static boolean shouldUpdateBannerText(@Nullable String previous, @Nullable String next) {
         return next != null && !next.equals(previous);
@@ -30,5 +32,10 @@ public final class GroupCallDiscoveryPolicy {
 
     public static long pollIntervalMs() {
         return POLL_INTERVAL_MS;
+    }
+
+    /** Connected STOMP reconciles every 30 s; disconnected/absent keeps the 3 s fallback. */
+    public static long pollIntervalMs(boolean realtimeConnected) {
+        return realtimeConnected ? RECONCILE_INTERVAL_MS : POLL_INTERVAL_MS;
     }
 }

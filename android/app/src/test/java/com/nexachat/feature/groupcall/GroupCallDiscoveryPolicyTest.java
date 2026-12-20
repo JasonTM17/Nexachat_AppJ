@@ -17,6 +17,14 @@ public final class GroupCallDiscoveryPolicyTest {
     }
 
     @Test
+    public void stompConnectedReconcilesEveryThirtySecondsOtherwiseThreeSecondFallback() {
+        assertEquals(30_000L, GroupCallDiscoveryPolicy.RECONCILE_INTERVAL_MS);
+        assertEquals(3000L, GroupCallDiscoveryPolicy.POLL_INTERVAL_MS);
+        assertEquals(30_000L, GroupCallDiscoveryPolicy.pollIntervalMs(true));
+        assertEquals(3000L, GroupCallDiscoveryPolicy.pollIntervalMs(false));
+    }
+
+    @Test
     public void bannerRequiresGroupChatAndActiveRoomWithParticipants() {
         GroupCallActiveDto active = new GroupCallActiveDto(true, 2, true);
         assertTrue(GroupCallDiscoveryPolicy.shouldShowBanner(true, active));

@@ -467,6 +467,15 @@ public final class ChatViewModelTest {
         assertTrue(state().isConnected());
     }
 
+    @Test
+    public void realtimeConnectedTracksStompOpenStateForCallReconciliation() {
+        assertEquals(Boolean.TRUE, viewModel.getRealtimeConnected().getValue());
+        isOpenFlow.onNext(false);
+        assertEquals(Boolean.FALSE, viewModel.getRealtimeConnected().getValue());
+        isOpenFlow.onNext(true);
+        assertEquals(Boolean.TRUE, viewModel.getRealtimeConnected().getValue());
+    }
+
     private static ChatMessage message(
             String id, Long seq, boolean mine, DeliveryStatus status, String clientMessageId) {
         return new ChatMessage(

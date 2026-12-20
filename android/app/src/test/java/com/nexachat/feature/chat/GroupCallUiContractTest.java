@@ -148,6 +148,50 @@ public final class GroupCallUiContractTest {
         assertEquals("@dimen/min_touch_target", join.getAttributeNS(ANDROID, "minHeight"));
     }
 
+    @Test
+    public void activeCallPollingAdaptsToStompConnectionAndRealtimeEvents() throws Exception {
+        String chat = readSource("com/nexachat/feature/chat/ChatFragment.java");
+        assertFalse("UI layering guard forbids injecting RealtimeSession into ChatFragment",
+                chat.contains("@Inject com.nexachat.core.network.stomp.RealtimeSession"));
+        assertTrue("chat must observe STOMP connection state from its ViewModel",
+                chat.contains("viewModel.getRealtimeConnected().observe("));
+        assertTrue(chat.contains("onGroupCallRealtimeChanged"));
+        assertTrue(chat.contains("GroupCallRealtimeCadence"));
+        assertTrue("chat poll reschedule must use the cadence-aware interval",
+                chat.contains("groupCallRealtimeCadence.currentIntervalMs()"));
+        assertTrue("chat must prime the cadence from the current STOMP state",
+                chat.contains("groupCallRealtimeCadence.onConnectionState(realtimeConnected)"));
+        assertTrue("chat must keep applying GROUP_CALL_UPDATED store changes immediately",
+                chat.contains("groupCallEvents.observe(conversationId)"));
+        int stop = chat.indexOf("private void stopGroupCallPolling()");
+        int stopEnd = chat.indexOf("\n    }", stop);
+        assertTrue(stop >= 0 && stopEnd > stop);
+        String stopBody = chat.substring(stop, stopEnd);
+        assertTrue("stop must reset the cadence state",
+                stopBody.contains("groupCallRealtimeCadence.reset()"));
+        assertTrue("stop must remove pending poll callbacks",
+                stopBody.contains("groupCallHandler.removeCallbacks(groupCallPoll)"));
+        assertTrue("stop must dispose the group-call store subscription",
+                stopBody.contains("groupCallStoreSub.dispose()"));
+
+        String chatViewModel = readSource("com/nexachat/feature/chat/ChatViewModel.java");
+        assertTrue("ChatViewModel owns the STOMP state observation",
+                chatViewModel.contains("session.getIsOpen()"));
+        assertTrue(chatViewModel.contains("getRealtimeConnected()"));
+        assertTrue(chatViewModel.contains("realtimeConnected.setValue(webSocketOpen)"));
+
+        String viewModel = readSource("com/nexachat/feature/group/GroupInfoViewModel.java");
+        assertTrue("group info must inject STOMP state and the group-call store",
+                viewModel.contains("RealtimeSession realtimeSession")
+                        && viewModel.contains("GroupCallEvents groupCallEvents"));
+        assertTrue(viewModel.contains("realtimeSession.getIsOpen()"));
+        assertTrue(viewModel.contains("realtimeSession.getEvents()"));
+        assertTrue(viewModel.contains("realtimeCadence.onConnectionState(connected)"));
+        assertTrue(viewModel.contains("ChatEvent.GroupCallUpdated"));
+        assertTrue("group info must stop the ticker explicitly",
+                viewModel.contains("pollTicker.dispose()"));
+    }
+
     private static Path resDir() {
         for (Path candidate : new Path[]{
                 Path.of("src/main/res"), Path.of("app/src/main/res"),
