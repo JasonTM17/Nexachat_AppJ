@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { initSocialApp } from '../../site/social/social-app.js';
+import { initSocialApp, whenSocialAppIdle } from '../../site/social/social-app.js';
 import { acquireGoogleOidcToken, extractAuthApiError, initSocialAuth } from '../../site/social/social-auth.js';
 import { SocialApiError } from '../../site/social/social-client.js';
 import { buildQrSvg } from '../../site/social/social-qr.js';
@@ -290,7 +290,10 @@ function buildDocumentFromHtml(html) {
   return doc;
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+const flush = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await whenSocialAppIdle();
+};
 
 async function confirmSignOut(doc) {
   doc.getElementById('logout-button').click();
@@ -784,9 +787,19 @@ test('Self-contained SVG QR builder generates deterministic matrix without exter
 });
 
 test('Android downloads and their QR live inside the Account dialog and follow the selected language', async () => {
-  const h = makeHarness();
+  const h = makeHarness({
+    handler: (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh' },
+          accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref',
+        });
+      }
+      return null;
+    },
+  });
   await h.ready;
-
+  // The Account dialog is a lazy feature; signing in warms it on idle.
   const settings = h.doc.getElementById('settings-panel');
   const dialog = h.doc.getElementById('account-dialog');
   const link = h.doc.getElementById('companion-download-btn');
@@ -807,6 +820,11 @@ test('Android downloads and their QR live inside the Account dialog and follow t
     el.getAttribute('href')?.startsWith('/download.html')
   ).length, 1);
   assert.equal(h.doc.getElementById('companion-manage-btn').hidden, true);
+  h.doc.getElementById('login-identifier').value = 'one@example.com';
+  h.doc.getElementById('login-password').value = 'pass-one';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(h.doc.getElementById('companion-manage-btn').hidden, false);
   assert.equal(link.href, '/download.html#lang-vi');
   const viMatrix = qr.querySelector('svg.qr-svg path').getAttribute('d');
 

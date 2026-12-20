@@ -451,7 +451,8 @@ test('friends dialog markup, nav wiring and compact mobile CSS stay in place', (
     assert.match(HTML, new RegExp(`id="${id}"`), `index.html must keep #${id}`);
   }
   assert.match(HTML, /id="chat-friends-filters"[^>]*role="group"[^>]*aria-labelledby="chat-friends-title"/);
-  assert.match(APP_JS, /\$\('nav-tab-friends'\)\?\.addEventListener\('click', \(\) => socialChat\?\.openFriends\('friends'\)\);/);
+  assert.match(APP_JS, /\$\('nav-tab-friends'\)\?\.addEventListener\('click', \(\) => openChatFriends\('friends'\)\);/);
+  assert.match(APP_JS, /function openChatFriends\(tab, actorId\) \{[\s\S]*?socialChat\.openFriends\(tab, actorId\);/);
 
   const css = GROUPS_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
   const mobileStart = css.indexOf('@media (max-width: 480px)');

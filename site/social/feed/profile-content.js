@@ -1,5 +1,5 @@
 import { displayName, postImageList } from './media.js';
-import { shortVideo } from '../social-short-videos.js';
+import { shortVideo } from '../short-video-meta.js';
 import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 
 export function renderProfileContent({

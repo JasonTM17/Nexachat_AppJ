@@ -30,7 +30,11 @@ test('index.html exposes the location entry, dialog, and modulepreload', () => {
   assert.match(HTML, /id="chat-attach-menu-location"/);
   assert.match(HTML, /id="chat-location-dialog"/);
   assert.match(HTML, /id="chat-location-send"/);
-  assert.match(HTML, /rel="modulepreload" href="\/social\/social-location\.js"/);
+  assert.doesNotMatch(HTML, /rel="modulepreload" href="\/social\/social-location\.js"/);
+  const chat = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
+  assert.match(chat, /from '\.\/chat\/compose\/location\.js'/);
+  const locationShare = readFileSync(new URL('../../site/social/chat/compose/location.js', import.meta.url), 'utf8');
+  assert.match(locationShare, /from '\.\.\/\.\.\/social-location\.js'/);
 });
 
 test('social-app.js defines location i18n keys for vi and en', () => {

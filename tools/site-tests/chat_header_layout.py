@@ -79,12 +79,34 @@ def find_browser_executable() -> str | None:
     return None
 
 
+LAZY_CHAT_STYLES = (
+    ('/social/styles/compact.css', ('/social/styles/thread.css',)),
+    ('/social/styles/media.css', ('/social/styles/emoji-picker.css', '/social/styles/emoji-shortcuts.css')),
+    ('/social/home.css', ('/social/styles/groups.css',)),
+    ('/assets/app-color.css', ('/social/group-info.css', '/social/group-call.css')),
+)
+
+
+def with_chat_styles(html: str) -> str:
+    """These fixtures disable social-app.js, so restore the CSS it injects lazily."""
+    for anchor, paths in LAZY_CHAT_STYLES:
+        missing = [path for path in paths if f'href="{path}"' not in html]
+        marker = f'<link rel="stylesheet" href="{anchor}">'
+        if missing and marker in html:
+            links = ''.join(f'<link rel="stylesheet" href="{path}">\n  ' for path in missing)
+            html = html.replace(marker, links + marker, 1)
+    if '/social/chat-settings.css' not in html:
+        html = html.replace('</head>', '<link rel="stylesheet" href="/social/chat-settings.css">\n</head>', 1)
+    return html
+
+
 def route_static(route, site_dir: Path):
     request = route.request
     path = urlsplit(request.url).path
     if path in ("/social/", "/social/index.html"):
+        page = (site_dir / "social/index.html").read_text(encoding="utf-8")
         route.fulfill(
-            path=str(site_dir / "social/index.html"),
+            body=with_chat_styles(page),
             content_type="text/html",
         )
         return
