@@ -6,6 +6,27 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.90] - 2026-12-20
+
+- Web `/social` now lazy-loads heavy features (Chat, Shorts, Notes, Account,
+  author and report dialogs) and their feature CSS on demand or after sign-in
+  idle, cutting the signed-out initial module graph from 86 to 22 modules and
+  roughly two-thirds of JS transfer.
+- Small avatars load resized 160w JPEG thumbnails from the new allowlisted
+  avatar variant endpoint while profile photo viewers and covers keep the full
+  original.
+- Sign-in uses BCrypt cost 10 (~4× faster verification) with transparent
+  rehash-on-login for existing cost-12 password hashes.
+- Android cold start defers non-critical channel labels, map config, call
+  signaling, ephemeral subscriptions and Room/SQLCipher opening off the main
+  path; Feed/Chat adapters cache bindings/views/theme colors and apply partial
+  payload updates with exact expiry timers instead of periodic whole-list remaps.
+- Server inbox hydration collapsed from 12 serial queries to at most 5; group
+  call poll runs as one SQL statement with conditional lease renewal and
+  `/active` as one read-only statement.
+
+See [the release notes](docs/release-notes/v1.2.90.md).
+
 ## [1.2.89] - 2026-12-20
 
 - Web reloads are smoother: signed-in reloads paint a private-data-free workspace
