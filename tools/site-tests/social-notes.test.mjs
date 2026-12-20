@@ -86,7 +86,7 @@ test('Notes requests require the current Social session and omit browser credent
   });
 });
 
-test('Social proxy includes exactly scoped Notes routes and private no-store headers', () => {
+test('Social proxy includes exactly scoped Notes routes and keeps origin cache headers with edge no-store', () => {
   const config = JSON.parse(readFileSync(new URL('../../site/vercel.json', import.meta.url), 'utf8'));
   const notes = config.rewrites.filter((row) => row.source.startsWith('/api/social/v1/notes'));
   assert.deepEqual(notes, ['/api/social/v1/notes', '/api/social/v1/notes/:path*'].map((source) => ({
@@ -94,7 +94,9 @@ test('Social proxy includes exactly scoped Notes routes and private no-store hea
   })));
   const policy = config.headers.find((row) => row.source === '/api/social/v1/(.*)');
   const headers = Object.fromEntries(policy.headers.map(({ key, value }) => [key, value]));
-  assert.equal(headers['Cache-Control'], 'private, no-store');
+  assert.equal(Object.hasOwn(headers, 'Cache-Control'), false,
+    'the API decides no-store for JSON and private max-age for media');
+  assert.equal(headers['X-Robots-Tag'], 'noindex, nofollow, noai, noimageai');
   assert.equal(headers['CDN-Cache-Control'], 'no-store');
   assert.equal(headers['Vercel-CDN-Cache-Control'], 'no-store');
 });

@@ -46,12 +46,40 @@ function clearLandingFragment() {
   history.replaceState(history.state, '', url.href);
 }
 
+// The inactive landing pane keeps its hero image in data-src so it does not
+// download until that language is actually shown. Vietnamese stays a static
+// src in the HTML for the no-JS and no-lang.js fallback.
+function hydrateHeroImage(language) {
+  const pane = paneFor(language);
+  if (!pane || typeof pane.querySelectorAll !== 'function') return;
+  const images = pane.querySelectorAll('img[data-src]');
+  if (!images.length) return;
+  // Match the theme source before setting src so a dark-mode visitor fetches
+  // only the dark variant, not the light one first.
+  const dark = document.documentElement.dataset?.theme === 'dark';
+  for (const source of pane.querySelectorAll('.hero__social-preview source')) {
+    const srcset = source.getAttribute?.('data-srcset');
+    if (srcset) {
+      source.setAttribute('srcset', srcset);
+      source.removeAttribute('data-srcset');
+    }
+    source.media = dark ? 'all' : 'not all';
+  }
+  for (const img of images) {
+    const src = img.getAttribute('data-src');
+    if (!src) continue;
+    img.setAttribute('src', src);
+    img.removeAttribute('data-src');
+  }
+}
+
 function applyDocumentLanguage(language) {
   if (typeof document === 'undefined' || !document.documentElement) return;
   const resolved = language === 'en' ? 'en' : 'vi';
   document.documentElement.dataset.lang = resolved;
   document.documentElement.lang = resolved;
   if (isLandingPage()) {
+    hydrateHeroImage(resolved);
     const toggle = document.getElementById('home-theme');
     if (toggle) {
       toggle.title = resolved === 'en' ? 'Dark mode' : 'Giao diện tối';

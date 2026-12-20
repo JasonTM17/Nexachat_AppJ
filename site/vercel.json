@@ -415,10 +415,6 @@
           "value": "noindex, nofollow, noai, noimageai"
         },
         {
-          "key": "Cache-Control",
-          "value": "private, no-store"
-        },
-        {
           "key": "CDN-Cache-Control",
           "value": "no-store"
         },
@@ -434,10 +430,6 @@
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow, noai, noimageai"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "private, no-store"
         },
         {
           "key": "CDN-Cache-Control",

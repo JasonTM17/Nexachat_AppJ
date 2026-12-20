@@ -580,6 +580,43 @@ test('safeAvatarFilePath and requestFile allow only safe relative /api/v1/files/
   await assert.rejects(() => client.requestFile('/api/v1/users/me'), TypeError);
 });
 
+test('authenticated blob GETs allow browser HTTP caching while JSON requests stay no-store', async () => {
+  const calls = [];
+  const client = await signedInClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, authPayload('access-cache', 'refresh-cache'));
+    }
+    if (init.method === 'GET' && init.cache === 'default') {
+      return new Response(new Blob(['media'], { type: 'image/png' }), { status: 200 });
+    }
+    return jsonResponse(200, { items: [] });
+  });
+
+  await client.requestFile('/api/v1/files/avatars/cache-test.png');
+  await client.request('/images/77777777-7777-4777-8777-777777777777', { asBlob: true });
+  await client.request('/videos/88888888-8888-4888-8888-888888888888', { asBlob: true });
+  await client.fetchChatAttachmentBlob('/api/v1/attachments/44444444-4444-4444-4444-444444444444');
+  await client.request('/posts?limit=20');
+  await client.request('/chat/conversations', { method: 'POST', body: { title: 'x' } });
+  assert.equal((await client.request('/chat/attachments', { method: 'POST', body: new FormData(), asBlob: true })) instanceof Blob, true);
+
+  const [login, file, image, video, attachment, posts, post, postBlob] = calls;
+  assert.equal(login.init.cache, 'no-store');
+  for (const call of [file, image, video, attachment]) {
+    assert.equal(call.init.method, 'GET');
+    assert.equal(call.init.cache, 'default', `${call.url} must allow the browser HTTP cache`);
+    assert.notEqual(call.init.cache, 'no-store');
+  }
+  assert.equal(file.url, '/api/v1/files/avatars/cache-test.png');
+  assert.equal(image.url, '/api/social/v1/images/77777777-7777-4777-8777-777777777777');
+  assert.equal(video.url, '/api/social/v1/videos/88888888-8888-4888-8888-888888888888');
+  assert.equal(attachment.url, '/api/social/v1/chat/attachments/44444444-4444-4444-4444-444444444444/content');
+  for (const call of [posts, post, postBlob]) {
+    assert.equal(call.init.cache, 'no-store', `${call.url} must stay out of the HTTP cache`);
+  }
+});
+
 test('parseResponse with asBlob: true parses non-2xx JSON error bodies into SocialApiError.payload', async () => {
   const client = await signedInClient(async (url) => {
     if (url === '/api/social/v1/session/login') {
@@ -1139,9 +1176,15 @@ test('social chat REST helpers call scoped /api/social/v1/chat/* endpoints with 
   for (const call of chatCalls) {
     assert.equal(call.url.startsWith('/api/social/v1/chat/'), true);
     assert.equal(call.init.credentials, 'omit');
-    assert.equal(call.init.cache, 'no-store');
     assert.equal(call.init.headers.Authorization, 'Bearer access-chat');
   }
+  for (const call of chatCalls.slice(0, -1)) {
+    assert.equal(call.init.cache, 'no-store');
+  }
+  const attachmentRead = chatCalls[chatCalls.length - 1];
+  assert.equal(attachmentRead.url, '/api/social/v1/chat/attachments/44444444-4444-4444-4444-444444444444/content');
+  assert.equal(attachmentRead.init.method, 'GET');
+  assert.equal(attachmentRead.init.cache, 'default');
   assert.equal(client.getAccessToken(), 'access-chat');
   assert.deepEqual(JSON.parse(chatCalls[1].init.body), {
     userId: '22222222-2222-2222-2222-222222222222',
