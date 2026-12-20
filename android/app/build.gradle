@@ -223,7 +223,10 @@ android {
         }
 
         ndk {
-            abiFilters += ['arm64-v8a', 'x86_64']
+            // Release ships arm64-v8a only (physical phones). Debug/localSmoke add x86_64
+            // below for emulator runs and instrumented tests; keeping x86_64 here also
+            // packaged ~15 MB of unused native libraries in direct release APKs.
+            abiFilters += ['arm64-v8a']
         }
 
         // Backend base URL — override in local.properties (LAN demo) or via
@@ -267,6 +270,10 @@ android {
         }
         debug {
             applicationIdSuffix '.debug'
+            // Keep x86_64 native libraries for x86_64 emulators and instrumented tests.
+            ndk {
+                abiFilters += ['arm64-v8a', 'x86_64']
+            }
             // Debug may opt experimental E2EE v1 activation in via the property.
             buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', "${e2eeV1ActivationOptIn}"
             // Debug and localSmoke leave INVITE_LINK_HTTPS_HOST empty so developers are not tied to the domain.
@@ -281,6 +288,10 @@ android {
             initWith debug
             applicationIdSuffix '.localsmoke'
             matchingFallbacks = ['debug']
+            // Keep emulator support for local smoke runs, matching debug.
+            ndk {
+                abiFilters += ['arm64-v8a', 'x86_64']
+            }
             // Same opt-in surface as debug for local smoke deployments.
             buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', "${e2eeV1ActivationOptIn}"
             buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', '""'
