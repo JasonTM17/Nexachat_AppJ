@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -79,6 +80,27 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") UUID id);
+
+    /**
+     * Best-effort login rehash: swaps the stored password hash only while the row
+     * still holds the exact hash that was verified and the account is active.
+     * A concurrent password change, password reset, account deletion or
+     * suspension makes this a no-op (0 rows), so an upgrade can never overwrite a
+     * newer credential. Callers run this in a short transaction outside the
+     * main sign-in transaction so a failure cannot block a valid login.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE User u
+            SET u.passwordHash = :upgradedHash
+            WHERE u.id = :userId
+              AND u.passwordHash = :expectedHash
+              AND u.deletedAt IS NULL
+              AND u.suspendedAt IS NULL
+            """)
+    int upgradePasswordHashIfUnchanged(@Param("userId") UUID userId,
+                                       @Param("expectedHash") String expectedHash,
+                                       @Param("upgradedHash") String upgradedHash);
 
     /** Bounded UUID keyset page used by opt-in Firebase projection backfill. */
     @Query("SELECT u.id FROM User u WHERE (:afterId IS NULL OR u.id > :afterId) ORDER BY u.id")

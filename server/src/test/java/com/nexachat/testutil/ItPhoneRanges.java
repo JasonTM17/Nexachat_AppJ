@@ -85,6 +85,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.auth.AuthorizationRouteMatrixIT", "+84872"),
             Map.entry("com.nexachat.auth.AuthorizationFieldAllowlistIT", "+84873"),
             Map.entry("com.nexachat.auth.ChangePasswordBcryptBoundIT", "+84874"),
+            Map.entry("com.nexachat.auth.LoginPasswordRehashIT", "+84795"),
             Map.entry("com.nexachat.auth.CorsAndHeadersIT", "+84875"),
             Map.entry("com.nexachat.auth.GoogleSignInDisabledIT", "+84876"),
             Map.entry("com.nexachat.auth.GoogleSignInIT", "+84877"),

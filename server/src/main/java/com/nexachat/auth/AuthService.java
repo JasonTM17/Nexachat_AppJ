@@ -10,6 +10,7 @@ import com.nexachat.admin.AdminRoleBootstrap;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.ConstraintNames;
+import com.nexachat.config.SecurityConfig;
 import com.nexachat.recovery.EmailOtpService;
 import com.nexachat.recovery.SignupEmailOtpService;
 import com.nexachat.user.PhoneService;
@@ -224,7 +225,8 @@ public class AuthService {
         return template.execute(status -> work.get());
     }
 
-    private record LoginCandidate(UUID userId, String passwordHash, String accountBudgetKey) {
+    private record LoginCandidate(UUID userId, String passwordHash, String accountBudgetKey,
+                                  boolean suspended) {
     }
 
     public AuthResponse login(LoginRequest request, String deviceLabel) {
@@ -264,7 +266,8 @@ public class AuthService {
                 return null;
             }
             return new LoginCandidate(
-                    foundUser.getId(), foundUser.getPasswordHash(), accountBudgetKey(foundUser));
+                    foundUser.getId(), foundUser.getPasswordHash(), accountBudgetKey(foundUser),
+                    foundUser.isSuspended());
         }, true);
 
         if (candidate == null) {
@@ -287,8 +290,16 @@ public class AuthService {
             throw invalidCredentials();
         }
 
+        // Re-encode a successfully verified legacy/weaker hash at the configured
+        // work factor. BCrypt stays outside any DB transaction or row lock. A
+        // suspended candidate skips the encode entirely; phase 2 re-checks the
+        // suspension under the row lock before any upgraded hash is persisted.
+        final String upgradedHash = candidate.suspended()
+                ? null
+                : upgradedHashForLogin(request.password(), hash);
+
         // Phase 2: lock row, refresh, re-verify identifier ownership & hash unchanged, issue session.
-        return executeInTx(() -> {
+        AuthResponse response = executeInTx(() -> {
             User user = userRepository.findByIdForUpdate(candidate.userId()).orElse(null);
             if (user == null) {
                 throw invalidCredentials();
@@ -312,6 +323,46 @@ public class AuthService {
             return issueSession(user, deviceLabel,
                     claimedEmail == null ? LoginIssued.Method.PHONE : LoginIssued.Method.EMAIL, false);
         });
+
+        // Phase 3 (best effort): persist the upgraded hash only if the row still
+        // carries the verified hash and the account is still active. A failure or
+        // a lost race leaves the old hash valid and never blocks this sign-in.
+        if (upgradedHash != null) {
+            persistUpgradedPasswordHash(candidate.userId(), hash, upgradedHash);
+        }
+        return response;
+    }
+
+    /**
+     * Returns the raw password encoded at the configured work factor when the
+     * stored hash should be upgraded, or {@code null} when it is already current.
+     * Spring's {@code upgradeEncoding} only flags hashes weaker than the configured
+     * cost, so legacy hashes stronger than it (cost 12 after the owner-approved
+     * move to cost 10) are detected from their embedded cost too. Any failure is
+     * swallowed (only the exception type is logged, never secrets or hashes) so
+     * rehashing can never block a valid sign-in.
+     */
+    private String upgradedHashForLogin(String rawPassword, String currentHash) {
+        try {
+            boolean needsUpgrade = passwordEncoder.upgradeEncoding(currentHash)
+                    || BcryptBoundedPasswordEncoder.bcryptCost(currentHash) > SecurityConfig.PASSWORD_ENCODER_COST;
+            if (!needsUpgrade) {
+                return null;
+            }
+            return passwordEncoder.encode(rawPassword);
+        } catch (RuntimeException e) {
+            log.warn("Password hash upgrade skipped before sign-in: {}", e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** Runs the conditional hash upgrade in its own short transaction; failures never block login. */
+    private void persistUpgradedPasswordHash(UUID userId, String expectedHash, String upgradedHash) {
+        try {
+            executeInTx(() -> userRepository.upgradePasswordHashIfUnchanged(userId, expectedHash, upgradedHash));
+        } catch (RuntimeException e) {
+            log.warn("Password hash upgrade was not persisted: {}", e.getClass().getSimpleName());
+        }
     }
 
     /**
