@@ -83,5 +83,7 @@
     <dimen name="short_video_count_min_height">28dp</dimen>
     <dimen name="short_video_scrubber_clearance">48dp</dimen>
     <dimen name="short_video_top_bar_min_height">60dp</dimen>
+    <dimen name="short_video_tab_horizontal_padding">10dp</dimen>
+    <dimen name="short_video_tab_track_inset">4dp</dimen>
     <dimen name="corner_2xl">24dp</dimen>
 </resources>

@@ -6,66 +6,117 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <FrameLayout
+    <!--
+      Header: fallback layouts stack the toolbar above a scrollable tab row; the immersive
+      overlay moves clipFeedTabsScroll into clipHeaderBar so back sits on the left, the
+      For You / Following segmented tabs stay centered and mute stays on the right.
+    -->
+    <LinearLayout
         android:id="@+id/clipHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/nexa_short_video_overlay"
         android:minHeight="@dimen/short_video_top_bar_min_height"
+        android:orientation="vertical"
         android:paddingVertical="@dimen/space_xs">
 
-        <com.google.android.material.appbar.MaterialToolbar
-            android:id="@+id/clipToolbar"
+        <FrameLayout
+            android:id="@+id/clipHeaderBar"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="@dimen/app_bar_min_height"
-            app:navigationContentDescription="@string/cd_back"
-            app:navigationIcon="@drawable/ic_arrow_back"
-            app:navigationIconTint="@color/nexa_on_media_meta"
-            app:title="@string/short_video_title"
-            app:titleTextAppearance="?attr/textAppearanceTitleMedium"
-            app:titleTextColor="@color/nexa_on_media_meta" />
+            android:layout_height="wrap_content">
 
-        <ImageButton
-            android:id="@+id/clipOverlayBack"
-            android:layout_width="@dimen/min_touch_target"
-            android:layout_height="@dimen/min_touch_target"
-            android:layout_gravity="start|center_vertical"
-            android:layout_marginStart="@dimen/space_sm"
-            android:background="@drawable/bg_short_video_glass_button"
-            android:contentDescription="@string/cd_back"
-            android:src="@drawable/ic_arrow_back"
-            android:visibility="gone"
-            app:tint="@color/nexa_on_media_meta" />
+            <com.google.android.material.appbar.MaterialToolbar
+                android:id="@+id/clipToolbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/app_bar_min_height"
+                app:navigationContentDescription="@string/cd_back"
+                app:navigationIcon="@drawable/ic_arrow_back"
+                app:navigationIconTint="@color/nexa_on_media_meta"
+                app:title="@string/short_video_title"
+                app:titleTextAppearance="?attr/textAppearanceTitleMedium"
+                app:titleTextColor="@color/nexa_on_media_meta" />
 
-        <TextView
-            android:id="@+id/clipOverlayTitle"
+            <ImageButton
+                android:id="@+id/clipOverlayBack"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginStart="@dimen/space_sm"
+                android:background="@drawable/bg_short_video_glass_button"
+                android:contentDescription="@string/cd_back"
+                android:src="@drawable/ic_arrow_back"
+                android:visibility="gone"
+                app:tint="@color/nexa_on_media_meta" />
+
+            <ImageButton
+                android:id="@+id/clipMute"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="@dimen/space_sm"
+                android:background="@drawable/bg_short_video_glass_button"
+                android:contentDescription="@string/feed_video_mute"
+                android:src="@drawable/ic_volume_up"
+                android:visibility="gone"
+                app:tint="@color/nexa_on_media_meta" />
+        </FrameLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/clipFeedTabsScroll"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:layout_marginHorizontal="64dp"
-            android:background="@drawable/bg_short_video_glass_pill"
-            android:gravity="center"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="6dp"
-            android:text="@string/short_video_title"
-            android:textAppearance="?attr/textAppearanceTitleSmall"
-            android:textColor="@color/nexa_on_media_meta"
-            android:textStyle="bold"
-            android:visibility="gone" />
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="@dimen/space_xs"
+            android:clipToPadding="false"
+            android:overScrollMode="never"
+            android:scrollbars="none">
 
-        <ImageButton
-            android:id="@+id/clipMute"
-            android:layout_width="@dimen/min_touch_target"
-            android:layout_height="@dimen/min_touch_target"
-            android:layout_gravity="end|center_vertical"
-            android:layout_marginEnd="@dimen/space_sm"
-            android:background="@drawable/bg_short_video_glass_button"
-            android:contentDescription="@string/feed_video_mute"
-            android:src="@drawable/ic_volume_up"
-            android:visibility="gone"
-            app:tint="@color/nexa_on_media_meta" />
-    </FrameLayout>
+            <LinearLayout
+                android:id="@+id/clipFeedTabs"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_short_video_feed_tabs_track"
+                android:baselineAligned="false"
+                android:contentDescription="@string/short_video_feed_tabs"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="@dimen/short_video_tab_track_inset">
+
+                <TextView
+                    android:id="@+id/clipTabFollowing"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_short_video_feed_tab"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="@dimen/min_touch_target"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:paddingStart="@dimen/short_video_tab_horizontal_padding"
+                    android:paddingEnd="@dimen/short_video_tab_horizontal_padding"
+                    android:text="@string/short_video_tab_following"
+                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                    android:textColor="@color/short_video_feed_tab_text" />
+
+                <TextView
+                    android:id="@+id/clipTabForYou"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_short_video_feed_tab"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="@dimen/min_touch_target"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:paddingStart="@dimen/short_video_tab_horizontal_padding"
+                    android:paddingEnd="@dimen/short_video_tab_horizontal_padding"
+                    android:text="@string/short_video_tab_for_you"
+                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                    android:textColor="@color/short_video_feed_tab_text" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/clipBody"
