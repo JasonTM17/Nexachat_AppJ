@@ -410,7 +410,9 @@ out of shared answer caches and inherit earlier expirations. The legacy
 | Control | Default |
 |---|---|
 | Exact question cache | 24 h TTL. Case and whitespace are normalized, while accents and punctuation are preserved. |
-| Semantic cache | Aggregation requests without prior turns, cached LLM result, cosine ≥ 0.92, same model, cited messages unchanged |
+| Negative cache | 10 min TTL (1–60 min configurable), capped by context expiry; only non-retryable `NO_EVIDENCE`/`LOW_SCORE`/provider-abstain outcomes; same consent epoch, language and context revision/sequence; replay as `NOT_FOUND` with `provenance.cacheType=negative`; invalidated by new/edit/recall/opt-out/E2EE/consent changes |
+| Semantic cache | Aggregation requests without prior turns, cached LLM result, cosine ≥ 0.92, same model, cited messages unchanged; under the local `lexical` provider a conservative normalized token skeleton (preserving entities, numbers, time words and negation) can also match summary paraphrases |
+| Cache-hit fast path | Rate-limit day/minute upserts share one CTE statement; response scope locks conversation + membership once; cached hits avoid repeated context-snapshot scans |
 | Answerability gate | lookup-like questions require raw lexical or vector evidence, then fused score < 0.18 → `NOT_FOUND` |
 | Extractive gate | lookup-like question and fused score ≥ 0.62 |
 | Context budget | 3,000 characters (broad aggregation: up to 12,000 characters) |
@@ -482,6 +484,7 @@ same question cache as a primary call; a cache hit never calls either provider.
 | `nexachat.rag.ask.rate-limit-per-minute` | `NEXACHAT_RAG_ASK_RATE_LIMIT_PER_MINUTE` | `20` |
 | `nexachat.rag.ask.rate-limit-per-day` | `NEXACHAT_RAG_ASK_RATE_LIMIT_PER_DAY` | `200` |
 | `nexachat.rag.ask.cache-ttl-hours` | `NEXACHAT_RAG_ASK_CACHE_TTL_HOURS` | `24` |
+| `nexachat.rag.ask.negative-cache-ttl-minutes` | `NEXACHAT_RAG_ASK_NEGATIVE_CACHE_TTL_MINUTES` | `10` |
 | `nexachat.rag.llm.max-concurrent` | `NEXACHAT_RAG_LLM_MAX_CONCURRENT` | `8` |
 | `nexachat.rag.llm.bulkhead-wait-ms` | `NEXACHAT_RAG_LLM_BULKHEAD_WAIT_MS` | `500` |
 | `nexachat.security.admin-phones` | `NEXACHAT_ADMIN_PHONES` | — (empty ⇒ stats endpoint denied to all) |
