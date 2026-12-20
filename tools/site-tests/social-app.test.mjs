@@ -823,7 +823,7 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
           refreshToken: 'ref-1',
         });
       }
-      if (url === `/api/v1/files/avatars/${authorId}.png`) {
+      if (url === `/api/v1/files/avatars/${authorId}.png` || url === `/api/v1/files/avatars/${authorId}.png?w=160`) {
         return new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 });
       }
       if (url === `/api/social/v1/videos/${videoId}`) {
