@@ -404,13 +404,10 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   function flushCandidates(peer) {
     const list = peer.outCandidates.splice(0);
     if (!list.length || !activePeer(peer)) return;
-    if (peer.batch === true) {
-      enqueue(peer, { kind: 'candidates', payload: { candidates: list, batch: true } });
-    } else {
-      for (const candidate of list) {
-        enqueue(peer, { kind: 'candidates', payload: { candidate, batch: true } });
-      }
-    }
+    // Always send one batched payload, even before the peer's first signal:
+    // receivers accept {candidates:[...]} unconditionally, and individual
+    // candidates otherwise cost one signal POST and DB write each.
+    enqueue(peer, { kind: 'candidates', payload: { candidates: list, batch: true } });
   }
 
   function createPeer(member) {
@@ -422,7 +419,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     const peer = {
       id, pc, tile, stream, pending: [], muted: false,
       queue: [], sending: false, attempt: 0, cooldownTimer: null, current: null,
-      candidateTimer: null, outCandidates: [], batch: null, lastFlags: '',
+      candidateTimer: null, outCandidates: [], lastFlags: '',
     };
     peers.set(id, peer);
     const active = () => activePeer(peer);
@@ -472,13 +469,11 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     const message = JSON.parse(payload);
     if (!message || typeof message !== 'object') return;
     const { pc } = peer;
-    const noteBatch = () => { peer.batch = message.batch === true; };
     const addCandidate = async candidate => {
       if (pc.remoteDescription) await pc.addIceCandidate(candidate);
       else if (peer.pending.length < CANDIDATE_LIMIT) peer.pending.push(candidate);
     };
     if (message.description) {
-      noteBatch();
       const expected = sessionId < from ? 'answer' : 'offer';
       if (message.description.type !== expected) return;
       await pc.setRemoteDescription(message.description);
@@ -493,7 +488,6 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     } else if (message.candidate) {
       await addCandidate(message.candidate);
     } else if (typeof message.muted === 'boolean') {
-      noteBatch();
       peer.muted = message.muted;
       peer.tile.showCamera(Boolean(message.camera));
       updatePeer(peer);

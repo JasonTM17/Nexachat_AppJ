@@ -331,6 +331,7 @@ export function initSocialChat({
   });
   groupCallBanner = createGroupCallBanner({
     state, doc, win, els, client, tr, isThreadVisible, onError: handleChatError,
+    isRealtimeConnected: connection.connected,
     setTimer, clearTimer,
     onJoin: (conversationId, video) => {
       groupCallAlert?.dismissForConversation(conversationId);
@@ -408,6 +409,7 @@ export function initSocialChat({
   }
 
   function updateSyncBadge(syncStatus = connection.status()) {
+    groupCallBanner?.realtimeChanged?.();
     if (!els.syncStatus) return;
     const key = syncStatus === 'live' ? 'syncLive'
       : syncStatus === 'fallback' ? 'syncFallback'

@@ -427,63 +427,96 @@ test('exhausted signal retries drop only the signal and never fail the room', as
   assert.equal(f.audio.stopped, true);
 });
 
-test('candidates batch into one signal for batch-capable peers and stay single for legacy peers', async () => {
+test('offerer always batches ICE candidates into one signal, including before the peer sends any signal', async () => {
   const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
-  let pollMode = 'batch-capable';
   const f = fixture({
     handler: ({ op }) => {
       if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
-      if (op === 'poll') {
-        if (pollMode === 'batch-capable' && !f.remoteFlagsSent) {
-          f.remoteFlagsSent = true;
-          return { peers: [peer], signals: [{ seq: 1, from: 'z-peer', payload: JSON.stringify({ muted: false, camera: false, batch: true }) }] };
-        }
-        return { peers: [peer], signals: [] };
-      }
+      if (op === 'poll') return { peers: [peer], signals: [] };
       return undefined;
     },
   });
   await flush();
   const pc = f.instances[0];
   assert.ok(pc);
-  // Description + flags were delivered before any candidate batch.
+  const payloads = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  // Setup before any peer capability signal: offerer sends flags + offer.
   assert.equal(f.opCount('signal'), 2);
+  assert.deepEqual(payloads()[0], { muted: false, camera: false, batch: true });
+  assert.equal(payloads()[1].description.type, 'offer');
+
+  // Multiple candidates collected in the 150ms window become one batched signal.
   const candidates = Array.from({ length: 6 }, (_, i) => ({ candidate: 'cand-' + i, sdpMid: '0' }));
   for (const candidate of candidates) pc.emitCandidate(candidate);
   await f.clock.advance(149);
   assert.equal(f.opCount('signal'), 2, 'candidates wait for the 150ms batch window');
   await f.clock.advance(1);
   assert.equal(f.opCount('signal'), 3, 'six candidates become one batched signal');
-  const batch = JSON.parse(f.requests.filter(r => r.op === 'signal')[2].body.payload);
-  assert.deepEqual(batch.candidates, candidates);
-  assert.equal(batch.batch, true);
+  assert.deepEqual(payloads()[2], { candidates, batch: true });
+  assert.equal(f.opCount('signal'), 3, 'offerer setup is flags + offer + one candidate batch');
+  await flush();
 
-  // Legacy peer: flags without batch capability -> candidates stay individual {candidate} messages.
+  // A single candidate also uses the batched shape instead of the legacy single-candidate payload.
+  pc.emitCandidate({ candidate: 'only-one', sdpMid: '0' });
+  await f.clock.advance(149);
+  assert.equal(f.opCount('signal'), 3, 'single candidate still waits for the batch window');
+  await f.clock.advance(1);
+  assert.equal(f.opCount('signal'), 4);
+  assert.deepEqual(payloads()[3], { candidates: [{ candidate: 'only-one', sdpMid: '0' }], batch: true });
+
+  // Later candidate windows batch separately and keep their order.
+  const second = Array.from({ length: 3 }, (_, i) => ({ candidate: 'second-' + i, sdpMid: '0' }));
+  for (const candidate of second) pc.emitCandidate(candidate);
+  await f.clock.advance(150);
+  await flush();
+  assert.equal(f.opCount('signal'), 5);
+  assert.deepEqual(payloads()[4], { candidates: second, batch: true });
+  assert.ok(payloads().every(p => Array.isArray(p.candidates) || p.description || typeof p.muted === 'boolean'));
+  assert.equal(payloads().some(p => p.candidate !== undefined), false, 'no individual {candidate} payloads are emitted');
   f.close();
   await flush();
-  let legacyPolls = 0;
-  const legacy = fixture({
-    handler: ({ op }) => {
+});
+
+test('batched candidate signals retry intact on transient errors without falling back to individual candidates', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  let candidateAttempts = 0;
+  const f = fixture({
+    handler: ({ op, body }) => {
       if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
-      if (op === 'poll') {
-        legacyPolls += 1;
-        if (legacyPolls === 1) {
-          return { peers: [peer], signals: [{ seq: 1, from: 'z-peer', payload: JSON.stringify({ muted: false, camera: false }) }] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      if (op === 'signal') {
+        const payload = JSON.parse(body.payload);
+        if (Array.isArray(payload.candidates)) {
+          candidateAttempts += 1;
+          if (candidateAttempts === 1) throw { status: 429, retryAfterSeconds: 1 };
         }
-        return { peers: [peer], signals: [] };
       }
       return undefined;
     },
   });
   await flush();
-  const legacyPc = legacy.instances[0];
-  for (const candidate of candidates.slice(0, 3)) legacyPc.emitCandidate(candidate);
-  await legacy.clock.advance(150);
-  assert.equal(legacy.opCount('signal'), 5, 'initial description + flags + 3 individual candidates');
-  const legacyPayloads = legacy.requests.filter(r => r.op === 'signal').slice(2).map(r => JSON.parse(r.body.payload));
-  assert.deepEqual(legacyPayloads.map(p => p.candidate), candidates.slice(0, 3));
-  assert.ok(legacyPayloads.every(p => p.candidate && !Array.isArray(p.candidates)));
-  legacy.close();
+  const pc = f.instances[0];
+  const candidates = [{ candidate: 'c1', sdpMid: '0' }, { candidate: 'c2', sdpMid: '0' }];
+  for (const candidate of candidates) pc.emitCandidate(candidate);
+  await f.clock.advance(150);
+  await flush();
+  const batches = () => f.requests.filter(r => r.op === 'signal')
+    .map(r => JSON.parse(r.body.payload)).filter(p => Array.isArray(p.candidates));
+  assert.equal(candidateAttempts, 1);
+  assert.equal(batches().length, 1);
+  assert.deepEqual(batches()[0], { candidates, batch: true });
+  await f.clock.advance(999);
+  assert.equal(candidateAttempts, 1, '429 retry waits for Retry-After');
+  await f.clock.advance(1);
+  await flush();
+  assert.equal(candidateAttempts, 2);
+  assert.equal(batches().length, 2);
+  assert.deepEqual(batches()[1], { candidates, batch: true }, 'retried payload keeps both candidates in one batch');
+  const signals = f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  assert.equal(signals.some(p => p.candidate !== undefined), false, 'retry never degenerates into per-candidate signals');
+  assert.equal(f.opCount('signal'), 4, 'flags + offer + failed batch + retried batch');
+  assert.equal(f.audio.stopped, false);
+  f.close();
   await flush();
 });
 

@@ -2,6 +2,9 @@
 // `{active, participants, video}`; older servers may 404 or return another
 // shape, in which case callers fall back to `/group-info`'s callParticipants.
 export const GROUP_CALL_POLL_MS = 3000;
+// While realtime (STOMP) is connected, GROUP_CALL_UPDATED events carry the
+// authoritative state; the HTTP poll only reconciles missed events.
+export const GROUP_CALL_RECONCILE_MS = 30000;
 
 export const EMPTY_GROUP_CALL = Object.freeze({ active: false, participants: 0, video: false });
 

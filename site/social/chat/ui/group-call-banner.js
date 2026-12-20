@@ -1,10 +1,16 @@
-import { GROUP_CALL_POLL_MS, parseActiveInfo, parseGroupInfo } from './group-call-active.js';
+import {
+  GROUP_CALL_POLL_MS, GROUP_CALL_RECONCILE_MS, parseActiveInfo, parseGroupInfo,
+} from './group-call-active.js';
 
 // Compact "group call in progress" banner for the open group thread. Polls the
 // member-only active endpoint while the thread is visible and falls back to
-// /group-info when the server has not shipped /group-call/active yet.
+// /group-info when the server has not shipped /group-call/active yet. While
+// realtime (STOMP) is connected, GROUP_CALL_UPDATED events update the banner
+// immediately and polling slows to a reconciliation interval; the fast poll
+// is the fallback whenever realtime is unavailable.
 export function createGroupCallBanner({
   state, doc, win, els, client, tr, onJoin, isInRoom, isThreadVisible, onError, setTimer, clearTimer,
+  isRealtimeConnected,
 }) {
   const timerSet = setTimer || ((fn, ms) => setTimeout(fn, ms));
   const timerClear = clearTimer || (id => clearTimeout(id));
@@ -21,6 +27,14 @@ export function createGroupCallBanner({
   let source = 'active';
   let call = { active: false, participants: 0, video: false };
   let liveText = null;
+
+  function realtimeConnected() {
+    try { return Boolean(isRealtimeConnected?.()); } catch { return false; }
+  }
+  function pollDelay() {
+    return realtimeConnected() ? GROUP_CALL_RECONCILE_MS : GROUP_CALL_POLL_MS;
+  }
+  let realtimeState = realtimeConnected();
 
   function group() {
     if (!state.enabled || !state.account || state.activeView !== 'chat') return null;
@@ -97,10 +111,10 @@ export function createGroupCallBanner({
     render();
   }
 
-  function schedule() {
+  function schedule(delay = pollDelay()) {
     if (timer !== null || inFlight || !canPoll()) return;
     if (inRoom(state.activeConversationId)) return;
-    timer = timerSet(() => { timer = null; void poll(); }, GROUP_CALL_POLL_MS);
+    timer = timerSet(() => { timer = null; void poll(); }, delay);
   }
 
   async function poll() {
@@ -263,6 +277,21 @@ export function createGroupCallBanner({
     });
   }
 
+  // Called when STOMP connects or disconnects. Reconnecting refreshes once so
+  // updates missed during the outage are caught, then reconciles slowly; losing
+  // realtime replaces a pending reconciliation timer with the 3s fallback poll.
+  function realtimeChanged() {
+    const connected = realtimeConnected();
+    if (connected === realtimeState) return;
+    realtimeState = connected;
+    if (!canPoll() || inRoom(state.activeConversationId)) return;
+    if (connected) refresh();
+    else if (timer !== null) {
+      stopTimer();
+      schedule();
+    }
+  }
+
   function onAudio() {
     const conv = group();
     if (conv && onJoin) onJoin(conv.id, false);
@@ -280,5 +309,5 @@ export function createGroupCallBanner({
   audioBtn?.addEventListener?.('click', onAudio);
   videoBtn?.addEventListener?.('click', onVideo);
   hideBanner();
-  return { sync, refresh, clear, applyRealtime };
+  return { sync, refresh, clear, applyRealtime, realtimeChanged };
 }
