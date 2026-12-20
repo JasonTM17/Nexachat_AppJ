@@ -1,5 +1,8 @@
 package com.nexachat.conversation;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.call.CallIceConfig;
 import com.nexachat.call.CallRegistry;
 import com.nexachat.call.TurnCredentialsProvider;
@@ -23,6 +26,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +54,7 @@ public class GroupCallController {
     private static final int PAIR_MAILBOX_MAX_MESSAGES = 32;
     private static final int PAIR_MAILBOX_MAX_BYTES = 262_144;
     private static final int POLL_SIGNAL_LIMIT = 64;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final JdbcTemplate db;
     private final TurnCredentialsProvider turn;
@@ -98,9 +104,8 @@ public class GroupCallController {
                                          @PathVariable UUID conversationId) {
         UUID user = principal.userId();
         rateLimiter.checkActive(user);
-        requireMember(conversationId, user);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
-                .body(activeCall(conversationId, user));
+                .body(activeSnapshot(conversationId, user));
     }
 
     @Transactional
@@ -176,35 +181,146 @@ public class GroupCallController {
                         @Valid @RequestBody Poll body) {
         UUID user = principal.userId();
         rateLimiter.checkPoll(user);
-        requireMember(conversationId, user);
-        if (db.update("""
-                UPDATE group_call_sessions s SET expires_at=now()+interval '25 seconds'
-                WHERE s.conversation_id=? AND s.user_id=? AND s.id=? AND s.expires_at>now()
-                  AND EXISTS (SELECT 1 FROM users u WHERE u.id=s.user_id
-                      AND u.deleted_at IS NULL AND u.suspended_at IS NULL)
-                """, conversationId, user, body.sessionId()) != 1) throw missing();
-        db.update("DELETE FROM group_call_signals WHERE recipient=? AND seq<=?", body.sessionId(), body.after());
-        List<Peer> peers = peers(conversationId, user);
-        // Liveness and block checks run in SQL, before LIMIT: signals from senders who
-        // expired, were removed, deleted or suspended their account, or were blocked
-        // must not fill the 64-row window and hide live signals from other participants.
-        List<Signal> signals = db.query("""
-                SELECT g.seq, g.sender, g.payload
-                FROM group_call_signals g
-                JOIN group_call_sessions s ON s.id=g.sender
-                JOIN users u ON u.id=s.user_id
-                WHERE g.recipient=? AND g.seq>? AND g.expires_at>now()
-                  AND s.conversation_id=? AND s.expires_at>now()
-                  AND u.deleted_at IS NULL AND u.suspended_at IS NULL
-                  AND NOT EXISTS (SELECT 1 FROM user_blocks b
-                      WHERE (b.blocker_id=s.user_id AND b.blocked_id=?)
-                         OR (b.blocker_id=? AND b.blocked_id=s.user_id))
-                ORDER BY g.seq LIMIT 64
-                """, (rs, i) -> new Signal(rs.getLong(1), rs.getObject(2, UUID.class), rs.getString(3)),
-                body.sessionId(), body.after(), conversationId, user, user);
-        // Same-transaction guard for the narrow window between the two statements.
-        return new Updates(peers, signals.stream()
-                .filter(s -> peers.stream().anyMatch(p -> p.sessionId().equals(s.from()))).toList());
+        // One statement for the whole poll: membership guard (locked FOR KEY
+        // SHARE like before), session/account liveness, conditional lease
+        // renewal (only when the 25s lease is within 15s of expiry, so a 2s
+        // polling cadence writes about once per 10s instead of every poll),
+        // acknowledgement delete and the peer+signal read all share one
+        // snapshot. The consumed delete and reads use disjoint seq ranges
+        // (<= after vs > after), and data-modifying CTEs run even though the
+        // delete output is not selected.
+        List<PollRow> results = db.query("""
+                WITH membership AS (
+                    SELECT 1 AS ok
+                    FROM conversation_members m
+                    JOIN conversations c ON c.id = m.conversation_id
+                    WHERE m.user_id = ? AND c.id = ? AND c.type = 'GROUP'
+                    FOR KEY SHARE OF m
+                ),
+                session_ok AS (
+                    SELECT s.id
+                    FROM group_call_sessions s
+                    JOIN users u ON u.id = s.user_id
+                    WHERE s.conversation_id = ? AND s.user_id = ? AND s.id = ?
+                      AND s.expires_at > now()
+                      AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+                      AND EXISTS (SELECT 1 FROM membership)
+                ),
+                renewed AS (
+                    UPDATE group_call_sessions s
+                    SET expires_at = now() + interval '25 seconds'
+                    WHERE s.id = (SELECT id FROM session_ok)
+                      AND s.expires_at < now() + interval '15 seconds'
+                    RETURNING s.id
+                ),
+                consumed AS (
+                    DELETE FROM group_call_signals g
+                    WHERE g.recipient = ? AND g.seq <= ?
+                      AND EXISTS (SELECT 1 FROM session_ok)
+                    RETURNING 1
+                ),
+                peers AS (
+                    SELECT s.id, u.display_name, s.video
+                    FROM group_call_sessions s JOIN users u ON u.id = s.user_id
+                    WHERE s.conversation_id = ? AND s.user_id <> ? AND s.expires_at > now()
+                      AND EXISTS (SELECT 1 FROM session_ok)
+                      AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+                        (b.blocker_id = s.user_id AND b.blocked_id = ?)
+                        OR (b.blocker_id = ? AND b.blocked_id = s.user_id))
+                    ORDER BY s.id
+                ),
+                signals AS (
+                    SELECT g.seq, g.sender, g.payload
+                    FROM group_call_signals g
+                    JOIN group_call_sessions s ON s.id = g.sender
+                    JOIN users u ON u.id = s.user_id
+                    WHERE g.recipient = ? AND g.seq > ? AND g.expires_at > now()
+                      AND s.conversation_id = ? AND s.expires_at > now()
+                      AND EXISTS (SELECT 1 FROM session_ok)
+                      AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM user_blocks b
+                        WHERE (b.blocker_id = s.user_id AND b.blocked_id = ?)
+                           OR (b.blocker_id = ? AND b.blocked_id = s.user_id))
+                    ORDER BY g.seq LIMIT 64
+                )
+                SELECT
+                    EXISTS (SELECT 1 FROM membership) AS member,
+                    EXISTS (SELECT 1 FROM session_ok) AS session_valid,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                                    'sessionId', p.id, 'displayName', p.display_name, 'video', p.video)
+                                ORDER BY p.id) FROM peers p), '[]'::jsonb) AS peers,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                                    'seq', s.seq, 'from', s.sender, 'payload', s.payload)
+                                ORDER BY s.seq) FROM signals s), '[]'::jsonb) AS signals
+                """, ps -> {
+            ps.setObject(1, user);
+            ps.setObject(2, conversationId);
+            ps.setObject(3, conversationId);
+            ps.setObject(4, user);
+            ps.setObject(5, body.sessionId());
+            ps.setObject(6, body.sessionId());
+            ps.setLong(7, body.after());
+            ps.setObject(8, conversationId);
+            ps.setObject(9, user);
+            ps.setObject(10, user);
+            ps.setObject(11, user);
+            ps.setObject(12, body.sessionId());
+            ps.setLong(13, body.after());
+            ps.setObject(14, conversationId);
+            ps.setObject(15, user);
+            ps.setObject(16, user);
+        }, (rs, rowNum) -> new PollRow(rs.getBoolean("member"), rs.getBoolean("session_valid"),
+                rs.getString("peers"), rs.getString("signals")));
+        PollRow row = results.isEmpty() ? null : results.get(0);
+        if (row == null || !row.member()) throw notMember();
+        if (!row.sessionValid()) throw missing();
+        List<Peer> peers = parsePeers(row.peers());
+        Set<UUID> peerIds = new HashSet<>();
+        for (Peer peer : peers) {
+            peerIds.add(peer.sessionId());
+        }
+        // Same-snapshot guard: only relay signals whose sender is a returned peer.
+        List<Signal> signals = parseSignals(row.signals()).stream()
+                .filter(signal -> peerIds.contains(signal.from()))
+                .toList();
+        return new Updates(peers, signals);
+    }
+
+    private record PollRow(boolean member, boolean sessionValid, String peers, String signals) {
+    }
+
+    private static List<Peer> parsePeers(String json) {
+        JsonNode root = parseJsonArray(json);
+        List<Peer> peers = new ArrayList<>(root.size());
+        for (JsonNode node : root) {
+            peers.add(new Peer(
+                    UUID.fromString(node.path("sessionId").asText()),
+                    node.path("displayName").isNull() ? null : node.path("displayName").asText(),
+                    node.path("video").asBoolean()));
+        }
+        return peers;
+    }
+
+    private static List<Signal> parseSignals(String json) {
+        JsonNode root = parseJsonArray(json);
+        List<Signal> signals = new ArrayList<>(root.size());
+        for (JsonNode node : root) {
+            signals.add(new Signal(
+                    node.path("seq").asLong(),
+                    UUID.fromString(node.path("from").asText()),
+                    node.path("payload").asText()));
+        }
+        return signals;
+    }
+
+    private static JsonNode parseJsonArray(String json) {
+        try {
+            JsonNode root = JSON.readTree(json == null ? "[]" : json);
+            return root != null && root.isArray() ? root : JSON.createArrayNode();
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Unreadable group-call poll payload", ex);
+        }
     }
 
     @Transactional
@@ -324,20 +440,40 @@ public class GroupCallController {
                 """, rs -> { return rs.next(); }, user, group))) throw notMember();
     }
 
-    private Active activeCall(UUID group, UUID user) {
-        return db.query("""
-                SELECT count(*), COALESCE(bool_or(s.video), false)
-                FROM group_call_sessions s JOIN users u ON u.id=s.user_id
-                WHERE s.conversation_id=? AND s.expires_at>now()
-                  AND u.deleted_at IS NULL AND u.suspended_at IS NULL
-                  AND NOT EXISTS (SELECT 1 FROM user_blocks b
-                      WHERE (b.blocker_id=? AND b.blocked_id=s.user_id)
-                         OR (b.blocker_id=s.user_id AND b.blocked_id=?))
+    /**
+     * Membership check and live room snapshot in one read-only statement: a
+     * missing row means NOT_MEMBER. The caller's own unexpired session is
+     * counted, either-direction blocks hide the other member's seat, and
+     * deleted/suspended accounts are excluded. No row lock is needed on this
+     * discovery read.
+     */
+    private Active activeSnapshot(UUID group, UUID user) {
+        Active snapshot = db.query("""
+                SELECT live.participants, live.video
+                FROM conversation_members m
+                JOIN conversations c ON c.id = m.conversation_id
+                CROSS JOIN LATERAL (
+                    SELECT count(*)::int AS participants,
+                           COALESCE(bool_or(s.video), false) AS video
+                    FROM group_call_sessions s JOIN users u ON u.id = s.user_id
+                    WHERE s.conversation_id = m.conversation_id AND s.expires_at > now()
+                      AND u.deleted_at IS NULL AND u.suspended_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM user_blocks b
+                          WHERE (b.blocker_id = ? AND b.blocked_id = s.user_id)
+                             OR (b.blocker_id = s.user_id AND b.blocked_id = ?))
+                ) live
+                WHERE m.conversation_id = ? AND m.user_id = ? AND c.type = 'GROUP'
                 """, rs -> {
-            if (!rs.next()) return new Active(false, 0, false);
+            if (!rs.next()) {
+                return null;
+            }
             int participants = rs.getInt(1);
             return new Active(participants > 0, participants, rs.getBoolean(2));
-        }, group, user, user);
+        }, user, user, group, user);
+        if (snapshot == null) {
+            throw notMember();
+        }
+        return snapshot;
     }
 
     private List<Peer> peers(UUID group, UUID user) {

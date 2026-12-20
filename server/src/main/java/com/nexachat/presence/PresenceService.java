@@ -78,6 +78,20 @@ public class PresenceService {
         List<DirectPeerPresenceRow> rows = memberRepository.findDirectPeerPresence(userId, conversationIds);
         Set<UUID> hidden = blockRelatedAmong(userId,
                 rows.stream().map(DirectPeerPresenceRow::userId).toList());
+        return peerPresenceFromRows(rows, hidden);
+    }
+
+    /**
+     * Applies live presence to peer rows already loaded by the caller (the inbox
+     * hydration query), skipping any member related by a block edge in either
+     * direction. No database access.
+     */
+    public Map<UUID, InboxEntry.PeerPresence> peerPresenceFromRows(
+            Collection<DirectPeerPresenceRow> rows, Collection<UUID> hiddenUserIds) {
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Set<UUID> hidden = hiddenUserIds == null ? Set.of() : new HashSet<>(hiddenUserIds);
         Map<UUID, InboxEntry.PeerPresence> presenceByConversation = new LinkedHashMap<>();
         for (DirectPeerPresenceRow row : rows) {
             // V38: a block edge hides presence/last-seen in BOTH directions —

@@ -143,7 +143,7 @@ class AuthorizationSqlBudgetIT {
         mockMvc.perform(get("/api/v1/users/me").header("Authorization", bearer(owner.token())))
                 .andExpect(status().isOk());
 
-        measure("GET /api/v1/conversations (inbox, 3 conversations)", 16,
+        measure("GET /api/v1/conversations (inbox, 3 conversations)", 5,
                 () -> mockMvc.perform(get("/api/v1/conversations")
                                 .header("Authorization", bearer(owner.token())))
                         .andExpect(status().isOk()).andReturn());

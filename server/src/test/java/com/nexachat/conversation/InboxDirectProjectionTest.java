@@ -2,7 +2,6 @@ package com.nexachat.conversation;
 
 import com.nexachat.conversation.dto.InboxConversationRow;
 import com.nexachat.conversation.dto.InboxEntry;
-import com.nexachat.message.MessageRepository;
 import com.nexachat.presence.PresenceService;
 import com.nexachat.streak.StreakService;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,11 +15,11 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -29,7 +28,7 @@ import static org.mockito.Mockito.when;
 class InboxDirectProjectionTest {
 
     @Mock private ConversationMemberRepository members;
-    @Mock private MessageRepository messages;
+    @Mock private InboxHydrationRepository hydration;
     @Mock private PresenceService presence;
     @Mock private StreakService streaks;
     private InboxService inbox;
@@ -39,7 +38,7 @@ class InboxDirectProjectionTest {
 
     @BeforeEach
     void setUp() {
-        inbox = new InboxService(members, messages, presence,
+        inbox = new InboxService(members, hydration, presence,
                 Clock.fixed(Instant.parse("2026-12-06T00:00:00Z"), ZoneOffset.UTC));
         inbox.setStreakService(streaks);
     }
@@ -52,8 +51,7 @@ class InboxDirectProjectionTest {
     private void page(List<InboxConversationRow> rows) {
         List<UUID> ids = rows.stream().map(InboxConversationRow::id).toList();
         when(members.findInboxConversations(viewer, false)).thenReturn(rows);
-        when(members.findInboxMemberViews(ids)).thenReturn(List.of());
-        when(members.countUnreadByConversation(viewer, ids)).thenReturn(List.of());
+        when(hydration.findMemberHydration(viewer, ids)).thenReturn(List.of());
     }
 
     @Test
@@ -70,7 +68,8 @@ class InboxDirectProjectionTest {
     void mixedPageSendsOnlyDirectIdsAndPreservesOutput() {
         page(List.of(row(group, Conversation.Type.GROUP), row(direct, Conversation.Type.DIRECT)));
         InboxEntry.PeerPresence online = new InboxEntry.PeerPresence(true, null);
-        when(presence.peerPresence(eq(viewer), anyCollection())).thenReturn(Map.of(direct, online));
+        when(presence.peerPresenceFromRows(anyCollection(), anyCollection()))
+                .thenReturn(Map.of(direct, online));
         when(streaks.inboxStreaks(anyCollection()))
                 .thenReturn(Map.of(direct, new StreakService.InboxStreak(4, true)));
 
@@ -82,7 +81,7 @@ class InboxDirectProjectionTest {
         assertThat(entries.get(1).peerPresence()).isEqualTo(online);
         assertThat(entries.get(1).streakCount()).isEqualTo(4);
         assertThat(entries.get(1).streakAtRisk()).isTrue();
-        verify(presence).peerPresence(viewer, List.of(direct));
+        verify(presence).peerPresenceFromRows(List.of(), Set.of());
         verify(streaks).inboxStreaks(List.of(direct));
     }
 }

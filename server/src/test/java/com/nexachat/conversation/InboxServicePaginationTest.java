@@ -3,9 +3,7 @@ package com.nexachat.conversation;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.conversation.dto.InboxConversationRow;
 import com.nexachat.conversation.dto.InboxEntry;
-import com.nexachat.message.MessageRepository;
 import com.nexachat.presence.PresenceService;
-import com.nexachat.user.UserBlockRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +18,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -30,10 +30,10 @@ class InboxServicePaginationTest {
     @Test
     void omittingLimitDefaultsToFiftyWithNextCursorHeader() {
         ConversationMemberRepository members = mock(ConversationMemberRepository.class);
-        MessageRepository messages = mock(MessageRepository.class);
+        InboxHydrationRepository hydration = mock(InboxHydrationRepository.class);
         PresenceService presence = mock(PresenceService.class);
         InboxService service = new InboxService(
-                members, messages, presence, Clock.fixed(Instant.parse("2026-12-09T00:00:00Z"), ZoneOffset.UTC));
+                members, hydration, presence, Clock.fixed(Instant.parse("2026-12-09T00:00:00Z"), ZoneOffset.UTC));
         ConversationInboxController controller = new ConversationInboxController(service);
 
         UUID userId = UUID.randomUUID();
@@ -47,9 +47,9 @@ class InboxServicePaginationTest {
         when(members.findInboxConversationsPage(
                 eq(userId), any(), any(), any(), any(), eq(false), eq(PageRequest.of(0, 51))))
                 .thenReturn(fiftyOneRows);
-        when(members.findInboxMemberViews(any())).thenReturn(List.of());
-        when(members.countUnreadByConversation(eq(userId), any())).thenReturn(List.of());
-        when(presence.peerPresence(eq(userId), any())).thenReturn(Map.of());
+        lenient().when(hydration.findMemberHydration(eq(userId), anyCollection())).thenReturn(List.of());
+        lenient().when(hydration.findLastMessages(anyCollection())).thenReturn(List.of());
+        lenient().when(presence.peerPresenceFromRows(anyCollection(), anyCollection())).thenReturn(Map.of());
 
         ResponseEntity<List<InboxEntry>> response = controller.inbox(
                 new JwtPrincipal(userId), null, null, null, null);
