@@ -1,7 +1,7 @@
 import { SocialSessionError } from '../social-client.js';
 import {
   ALLOWED_IMAGE_MIME_TYPES, ALLOWED_VIDEO_MIME_TYPES,
-  addVideoBackdrop, canonicalImageRequestPath, canonicalVideoRequestPath, safeAvatarFilePath,
+  addVideoBackdrop, avatarVariantPath, canonicalImageRequestPath, canonicalVideoRequestPath, safeAvatarFilePath,
 } from '../social-media.js';
 import { createMediaCache } from './media-cache.js';
 
@@ -72,6 +72,12 @@ export function createFeedMedia({
   const fetchPostBlob = (path, signal) => client.request(path, { asBlob: true, signal });
   const acceptsImage = type => ALLOWED_IMAGE_MIME_TYPES.has(type);
   const avatars = createMediaCache({
+    fetchBlob: path => client.requestFile(path), accepts: acceptsImage, url: env.URL,
+  });
+  // Profile photo viewer upgrades from the small variant preview to the full
+  // original on demand; bounded to the currently viewed path and cleared with
+  // the rest of the session media cache.
+  const fullPhotos = createMediaCache({
     fetchBlob: path => client.requestFile(path), accepts: acceptsImage, url: env.URL,
   });
   const imageCache = createMediaCache({
@@ -202,6 +208,7 @@ export function createFeedMedia({
     lightboxImageCache.clear();
     videos.clear();
     avatars.clear();
+    fullPhotos.clear();
   }
 
   function prune(posts, avatarPaths) {
@@ -216,7 +223,7 @@ export function createFeedMedia({
     }
     imageCache.retain(wantedImages);
     videos.retain(wantedVideos);
-    avatars.retain(new Set(avatarPaths.map(safeAvatarFilePath).filter(Boolean)));
+    avatars.retain(new Set(avatarPaths.map(path => avatarVariantPath(path)).filter(Boolean)));
   }
 
   function isLightboxOpen() {
@@ -307,7 +314,8 @@ export function createFeedMedia({
       if (!nextUrl || existing.querySelector('img.avatar-img')) {
         return;
       }
-      if (avatars.has(nextUrl) && !avatars.peek(nextUrl)) return;
+      const variantPath = avatarVariantPath(nextUrl);
+      if (variantPath && avatars.has(variantPath) && !avatars.peek(variantPath)) return;
       void loadAvatarIntoNode(nextUrl, existing);
       return;
     }
@@ -334,16 +342,41 @@ export function createFeedMedia({
     return node;
   }
 
-  async function loadAvatarIntoNode(filePath, container) {
+  /**
+   * Fetches the full-size original for the profile photo viewer (which opens
+   * from a 160w avatar thumbnail) and bounds the cache to that one path.
+   */
+  function loadFullPhoto(filePath) {
+    const safePath = safeAvatarFilePath(filePath);
+    if (!safePath) {
+      return Promise.reject(new TypeError('Unsupported photo path'));
+    }
+    const epoch = session.epoch();
+    fullPhotos.retain(new Set([safePath]));
+    const cached = fullPhotos.peek(safePath);
+    const pending = cached ? Promise.resolve(cached) : fullPhotos.load(safePath);
+    return pending.catch((error) => {
+      if (error instanceof SocialSessionError && epoch === session.epoch()) {
+        session.expire();
+      }
+      throw error;
+    });
+  }
+
+  async function loadAvatarIntoNode(safePath, container) {
     const epoch = session.epoch();
     if (!client || typeof client.requestFile !== 'function') {
       return;
     }
+    const requestPath = avatarVariantPath(safePath);
+    if (!requestPath) {
+      return;
+    }
     try {
-      const cached = avatars.peek(filePath);
-      const objectUrl = cached || await avatars.load(filePath);
+      const cached = avatars.peek(requestPath);
+      const objectUrl = cached || await avatars.load(requestPath);
       if (epoch !== session.epoch() || (!cached && !container.isConnected)
-          || container.dataset.avatarUrl !== filePath || avatars.peek(filePath) !== objectUrl) {
+          || container.dataset.avatarUrl !== safePath || avatars.peek(requestPath) !== objectUrl) {
         return;
       }
       const existingImg = container.querySelector('img.avatar-img');
@@ -929,7 +962,7 @@ export function createFeedMedia({
   }
 
   return {
-    clear, prune, resetVideos, forgetVideo, suspendPlayback, createAvatarNode, syncAvatarNode, syncPostMedia, cancelPendingImage, resetImageObserver,
+    clear, prune, resetVideos, forgetVideo, suspendPlayback, createAvatarNode, syncAvatarNode, loadFullPhoto, syncPostMedia, cancelPendingImage, resetImageObserver,
     refreshLanguageLabels,
   };
 }
