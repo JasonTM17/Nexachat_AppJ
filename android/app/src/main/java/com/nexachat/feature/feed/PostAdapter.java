@@ -41,6 +41,7 @@ import com.nexachat.core.ui.components.RelativeTimeText;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Public feed rows: author header, edited badge, optional image or Media3 video player,
@@ -122,6 +123,8 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         FeedRepository.Post post = getItem(position);
+        holder.owner = this;
+        holder.boundPost = post;
         Context context = holder.itemView.getContext();
         String author = post.author().displayName() == null ? "" : post.author().displayName();
         holder.author.setText(author);
@@ -140,9 +143,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             holder.body.setText(body);
         }
 
-        ReactionPicker picker = ReactionPicker.bind(holder.itemView,
-                emoji -> FeedRules.hasReaction(post.reactions(), emoji),
-                emoji -> listener.onReactionTap(post, emoji), null);
+        ReactionPicker picker = ensureReactionPicker(holder);
         picker.offerRemoval(FeedRules.removalOnlyEmoji(post.reactions()));
         picker.bindLongPress(holder.authorHeader);
         picker.bindLongPress(holder.like);
@@ -151,7 +152,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         bindVideo(videoController, holder, post);
         if (holder.videoContainer.getVisibility() == View.VISIBLE) {
             picker.bindLongPress(holder.videoPlayPause);
-            picker.bindMedia(holder.videoContainer, () -> triggerHeartReaction(holder.videoHeart, post));
+            picker.bindMedia(holder.videoContainer, holder.videoDoubleTap);
         }
         bindReactions(holder, post);
 
@@ -185,22 +186,49 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
         ReactionPicker.clear(holder.itemView);
+        holder.reactionPicker = null;
         holder.like.setOnClickListener(null);
         // No Glide.clear() here: clearing on recycle cancels nothing that the next
         // bind does not replace, and it dropped the memory-cached bitmap so a scroll
         // back re-decoded the same image. bindImage() rebinds or hides the target on
         // every bind, so a stale row image cannot survive.
-        if (holder.pageChangeCallback != null) {
+        if (holder.pageChangeCallback != null && holder.pageCallbackRegistered) {
             holder.imagePager.unregisterOnPageChangeCallback(holder.pageChangeCallback);
-            holder.pageChangeCallback = null;
+            holder.pageCallbackRegistered = false;
         }
         holder.imagePager.setAdapter(null);
+        holder.mediaBound = false;
+        holder.mediaPostId = null;
+        holder.mediaImages = List.of();
+        holder.mediaImageCount = 0;
+        holder.boundPost = null;
         if (videoController != null) {
             videoController.onRecycled(holder, holder.videoPlayer);
         } else {
             holder.videoPlayer.setPlayer(null);
         }
         super.onViewRecycled(holder);
+    }
+
+    private ReactionPicker ensureReactionPicker(@NonNull Holder holder) {
+        ReactionPicker existing = holder.reactionPicker;
+        if (existing != null) {
+            return existing;
+        }
+        // One picker per holder, with callbacks that resolve the holder's current post,
+        // so rebinding a row does not replace the picker and invalidate child media
+        // touch listeners bound to it.
+        ReactionPicker picker = ReactionPicker.bind(holder.itemView,
+                emoji -> {
+                    FeedRepository.Post current = holder.boundPost;
+                    return current != null && FeedRules.hasReaction(current.reactions(), emoji);
+                },
+                emoji -> {
+                    FeedRepository.Post current = holder.boundPost;
+                    if (current != null) listener.onReactionTap(current, emoji);
+                }, null);
+        holder.reactionPicker = picker;
+        return picker;
     }
 
     private void triggerHeartReaction(@NonNull ImageView heart, @NonNull FeedRepository.Post post) {
@@ -220,9 +248,17 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     private void bindImages(@NonNull Holder holder, @NonNull FeedRepository.Post post,
                             @NonNull ReactionPicker picker) {
         List<FeedRepository.Image> resolved = post.resolvedImages();
-        if (holder.pageChangeCallback != null) {
-            holder.imagePager.unregisterOnPageChangeCallback(holder.pageChangeCallback);
-            holder.pageChangeCallback = null;
+        if (sameMediaBinding(holder.mediaBound, holder.mediaPostId, holder.mediaImages,
+                post.id(), resolved)) {
+            // Same post identity and same media URLs: the pager adapter, page callback,
+            // current page and single-image request are still valid for this holder.
+            return;
+        }
+        if (holder.pageCallbackRegistered) {
+            if (holder.pageChangeCallback != null) {
+                holder.imagePager.unregisterOnPageChangeCallback(holder.pageChangeCallback);
+            }
+            holder.pageCallbackRegistered = false;
         }
         if (resolved.isEmpty()) {
             Glide.with(holder.image).clear(holder.image);
@@ -231,6 +267,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             holder.imageCountBadge.setVisibility(View.GONE);
             holder.image.setVisibility(View.GONE);
             holder.imageFrame.setVisibility(View.GONE);
+            markMediaBound(holder, post, resolved, 0);
             return;
         }
         if (resolved.size() == 1) {
@@ -238,9 +275,9 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             holder.imagePager.setVisibility(View.GONE);
             holder.imageCountBadge.setVisibility(View.GONE);
             holder.image.setVisibility(View.VISIBLE);
-            bindImage(holder.imageFrame, holder.image, resolved.get(0), post.id());
-            holder.image.setOnClickListener(v -> listener.onOpenPhoto(post, 0));
-            picker.bindMedia(holder.image, () -> triggerHeartReaction(holder.imageHeart, post));
+            bindImage(holder, holder.imageFrame, holder.image, resolved.get(0), post.id());
+            picker.bindMedia(holder.image, holder.imageDoubleTap);
+            markMediaBound(holder, post, resolved, 1);
             return;
         }
         Glide.with(holder.image).clear(holder.image);
@@ -254,38 +291,47 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             pagerAdapter = new PostMediaPagerAdapter();
             holder.imagePager.setAdapter(pagerAdapter);
         }
-        pagerAdapter.submitImages(resolved, picker, new PostMediaPagerAdapter.InteractionListener() {
-            @Override
-            public void onPhotoTap(int position) {
-                listener.onOpenPhoto(post, Math.max(0, position));
-            }
-
-            @Override
-            public void onPhotoDoubleTap() {
-                triggerHeartReaction(holder.imageHeart, post);
-            }
-        });
+        pagerAdapter.submitImages(resolved, picker, holder.pagerInteractionListener);
         int restoredIndex = Math.max(0, Math.min(
                 carouselPositions.getOrDefault(post.id(), 0), resolved.size() - 1));
-        holder.imagePager.setCurrentItem(restoredIndex, false);
+        if (holder.imagePager.getCurrentItem() != restoredIndex) {
+            holder.imagePager.setCurrentItem(restoredIndex, false);
+        }
         holder.imagePager.setClipToOutline(true);
         holder.imageCountBadge.setVisibility(View.VISIBLE);
         holder.imageCountBadge.setText(holder.itemView.getContext()
                 .getString(R.string.feed_carousel_counter, restoredIndex + 1, resolved.size()));
-        holder.pageChangeCallback = new ViewPager2.OnPageChangeCallback() {
-            @Override
-            public void onPageSelected(int position) {
-                carouselPositions.put(post.id(), position);
-                if (holder.imageCountBadge != null) {
-                    holder.imageCountBadge.setText(holder.itemView.getContext().getString(
-                            R.string.feed_carousel_counter, position + 1, resolved.size()));
-                }
-            }
-        };
-        holder.imagePager.registerOnPageChangeCallback(holder.pageChangeCallback);
+        if (holder.pageChangeCallback != null && !holder.pageCallbackRegistered) {
+            holder.imagePager.registerOnPageChangeCallback(holder.pageChangeCallback);
+            holder.pageCallbackRegistered = true;
+        }
+        markMediaBound(holder, post, resolved, resolved.size());
+    }
+
+    static boolean sameMediaBinding(
+            boolean mediaBound,
+            @Nullable String mediaPostId,
+            @NonNull List<FeedRepository.Image> mediaImages,
+            @NonNull String postId,
+            @NonNull List<FeedRepository.Image> resolved) {
+        return mediaBound
+                && Objects.equals(mediaPostId, postId)
+                && mediaImages.equals(resolved);
+    }
+
+    private static void markMediaBound(
+            @NonNull Holder holder,
+            @NonNull FeedRepository.Post post,
+            @NonNull List<FeedRepository.Image> resolved,
+            int imageCount) {
+        holder.mediaBound = true;
+        holder.mediaPostId = post.id();
+        holder.mediaImages = List.copyOf(resolved);
+        holder.mediaImageCount = imageCount;
     }
 
     private static void bindImage(
+            @NonNull Holder holder,
             @NonNull View imageFrame,
             @NonNull ImageView image,
             @Nullable FeedRepository.Image model,
@@ -306,29 +352,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                 // per post, and free of any bearer token.
                 .signature(new ObjectKey(postId + "|" + absolute))
                 .centerCrop()
-                .listener(new RequestListener<Drawable>() {
-                    @Override
-                    public boolean onLoadFailed(
-                            @Nullable GlideException error,
-                            Object model,
-                            Target<Drawable> target,
-                            boolean isFirstResource) {
-                        // A failed fetch would otherwise leave a blank coloured block
-                        // the height of the image area; collapse the row instead.
-                        imageFrame.setVisibility(View.GONE);
-                        return false;
-                    }
-
-                    @Override
-                    public boolean onResourceReady(
-                            Drawable resource,
-                            Object model,
-                            Target<Drawable> target,
-                            DataSource dataSource,
-                            boolean isFirstResource) {
-                        return false;
-                    }
-                })
+                .listener(holder.imageLoadListener)
                 .into(image);
     }
 
@@ -471,7 +495,8 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final ImageView image;
         final ViewPager2 imagePager;
         final TextView imageCountBadge;
-        @Nullable ViewPager2.OnPageChangeCallback pageChangeCallback;
+        @Nullable final ViewPager2.OnPageChangeCallback pageChangeCallback;
+        boolean pageCallbackRegistered;
         final ImageView imageHeart;
         final FrameLayout videoContainer;
         final ImageView videoHeart;
@@ -489,6 +514,18 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final ImageButton quickEdit;
         final ImageButton quickDelete;
         final ImageButton menu;
+        @Nullable PostAdapter owner;
+        @Nullable FeedRepository.Post boundPost;
+        @Nullable ReactionPicker reactionPicker;
+        boolean mediaBound;
+        @Nullable String mediaPostId;
+        @NonNull List<FeedRepository.Image> mediaImages = List.of();
+        int mediaImageCount;
+        final RequestListener<Drawable> imageLoadListener;
+        final View.OnClickListener imageClickListener;
+        final Runnable imageDoubleTap;
+        final Runnable videoDoubleTap;
+        final PostMediaPagerAdapter.InteractionListener pagerInteractionListener;
 
         Holder(@NonNull View itemView) {
             super(itemView);
@@ -520,6 +557,86 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             quickEdit = itemView.findViewById(R.id.postQuickEdit);
             quickDelete = itemView.findViewById(R.id.postQuickDelete);
             menu = itemView.findViewById(R.id.postMenu);
+            imageLoadListener = new RequestListener<>() {
+                @Override
+                public boolean onLoadFailed(
+                        @Nullable GlideException error,
+                        Object model,
+                        Target<Drawable> target,
+                        boolean isFirstResource) {
+                    // A failed fetch would otherwise leave a blank coloured block
+                    // the height of the image area; collapse the row instead.
+                    if (imageFrame != null) imageFrame.setVisibility(View.GONE);
+                    return false;
+                }
+
+                @Override
+                public boolean onResourceReady(
+                        Drawable resource,
+                        Object model,
+                        Target<Drawable> target,
+                        DataSource dataSource,
+                        boolean isFirstResource) {
+                    return false;
+                }
+            };
+            imageClickListener = v -> {
+                PostAdapter adapter = owner;
+                FeedRepository.Post post = boundPost;
+                if (adapter != null && post != null) adapter.listener.onOpenPhoto(post, 0);
+            };
+            imageDoubleTap = () -> {
+                PostAdapter adapter = owner;
+                FeedRepository.Post post = boundPost;
+                if (adapter != null && post != null && imageHeart != null) {
+                    adapter.triggerHeartReaction(imageHeart, post);
+                }
+            };
+            videoDoubleTap = () -> {
+                PostAdapter adapter = owner;
+                FeedRepository.Post post = boundPost;
+                if (adapter != null && post != null && videoHeart != null) {
+                    adapter.triggerHeartReaction(videoHeart, post);
+                }
+            };
+            pagerInteractionListener = new PostMediaPagerAdapter.InteractionListener() {
+                @Override
+                public void onPhotoTap(int position) {
+                    PostAdapter adapter = owner;
+                    FeedRepository.Post post = boundPost;
+                    if (adapter != null && post != null) {
+                        adapter.listener.onOpenPhoto(post, Math.max(0, position));
+                    }
+                }
+
+                @Override
+                public void onPhotoDoubleTap() {
+                    PostAdapter adapter = owner;
+                    FeedRepository.Post post = boundPost;
+                    if (adapter != null && post != null && imageHeart != null) {
+                        adapter.triggerHeartReaction(imageHeart, post);
+                    }
+                }
+            };
+            if (image != null) image.setOnClickListener(imageClickListener);
+            if (imagePager != null) {
+                pageChangeCallback = new ViewPager2.OnPageChangeCallback() {
+                    @Override
+                    public void onPageSelected(int position) {
+                        PostAdapter adapter = owner;
+                        FeedRepository.Post post = boundPost;
+                        if (adapter != null && post != null) {
+                            adapter.carouselPositions.put(post.id(), position);
+                        }
+                        if (imageCountBadge != null && mediaImageCount > 0) {
+                            imageCountBadge.setText(imageCountBadge.getContext().getString(
+                                    R.string.feed_carousel_counter, position + 1, mediaImageCount));
+                        }
+                    }
+                };
+            } else {
+                pageChangeCallback = null;
+            }
         }
     }
 }

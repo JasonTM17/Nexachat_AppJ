@@ -459,12 +459,9 @@ public final class MessageRepository {
                                 reactionDao.reactionsForConversation(conversationId),
                                 (messages, pending, reactions) -> new MessageSnapshot(
                                         messages, pending, reactions, ownerUserId)),
-                tokenStore.observeLocallyHiddenMessageIds(),
-                // Re-evaluates message expiry while the conversation is open; the
-                // server sweep is the authority, this only retires stale bubbles.
-                Flowable.interval(30, java.util.concurrent.TimeUnit.SECONDS,
-                        Schedulers.computation()).startWithItem(0L),
-                (snapshot, hiddenIds, expiryTick) -> snapshot.withHiddenIds(hiddenIds)))
+                        tokenStore.observeLocallyHiddenMessageIds(),
+                        MessageSnapshot::withHiddenIds)
+                        .switchMap(this::withExpiryTicks))
                 .concatMapSingle(snapshot -> Single.fromCallable(() -> {
                     Map<String, List<ReactionChip>> chips = new java.util.HashMap<>();
                     for (MessageReactionEntity reaction : snapshot.reactions) {
@@ -496,6 +493,43 @@ public final class MessageRepository {
                 .subscribeOn(Schedulers.io());
     }
 
+    /**
+     * Appends exact expiry wakeups only when this conversation snapshot has
+     * visible, not-yet-deleted rows whose deadline is still in the future.
+     * Conversations without disappearing messages never schedule a timer and
+     * never remap on a periodic tick; each scheduled deadline fires once so
+     * the mapper tombstones the row at its expiry.
+     */
+    private Flowable<MessageSnapshot> withExpiryTicks(MessageSnapshot snapshot) {
+        long now = System.currentTimeMillis();
+        java.util.TreeSet<Long> deadlines = null;
+        for (MessageEntity row : snapshot.messages) {
+            if (snapshot.hiddenIds.contains(row.getId())) continue;
+            Long expiresAt = row.getExpiresAtEpochMs();
+            if (expiresAt == null || row.getDeletedAtEpochMs() != null || expiresAt <= now) {
+                continue;
+            }
+            if (deadlines == null) deadlines = new java.util.TreeSet<>();
+            deadlines.add(expiresAt);
+        }
+        if (deadlines == null) {
+            return Flowable.just(snapshot);
+        }
+        Flowable<MessageSnapshot> stream = Flowable.just(snapshot);
+        for (long deadline : deadlines) {
+            stream = stream.concatWith(Flowable.defer(() -> {
+                long delay = Math.max(0L, deadline - System.currentTimeMillis());
+                return messageExpiryTimer(delay).take(1).map(ignored -> snapshot);
+            }));
+        }
+        return stream;
+    }
+
+    /** Expiry timer for messagesFlow; replaced in tests to control wakeups. */
+    Flowable<Long> messageExpiryTimer(long delayMs) {
+        return Flowable.timer(delayMs, TimeUnit.MILLISECONDS, timerScheduler);
+    }
+
     /** Shared drain probe of the attached sync engine; null when no engine is wired. */
     @Nullable
     SyncDrainProbe drainProbe() {
@@ -524,11 +558,8 @@ public final class MessageRepository {
                 Flowable.combineLatest(pinDao.pinnedFor(conversationId),
                         messageDao.messagesForConversation(conversationId), PinSnapshot::new),
                 tokenStore.observeLocallyHiddenMessageIds(),
-                // Re-evaluate pinned expiry while the banner is open. Without this
-                // tick an expired pinned preview kept its plaintext until an
-                // unrelated pin/history emission arrived.
-                pinExpiryTicks(),
-                (snapshot, hiddenIds, tick) -> snapshot.withHiddenIds(hiddenIds))
+                PinSnapshot::withHiddenIds)
+                .switchMap(this::withPinExpiryTicks)
                 .concatMapSingle(snapshot -> currentUserId().map(Optional::of)
                         .defaultIfEmpty(Optional.empty()).map(myId -> {
                     Map<String, MessageEntity> byId = new java.util.HashMap<>();
@@ -546,8 +577,49 @@ public final class MessageRepository {
 
     /** Expiry re-evaluation source for the pinned banner; replaced in tests. */
     Flowable<Long> pinExpiryTicks() {
-        return Flowable.interval(30, java.util.concurrent.TimeUnit.SECONDS,
+        return Flowable.interval(30, TimeUnit.SECONDS,
                 Schedulers.computation()).startWithItem(0L);
+    }
+
+    /**
+     * Only subscribe to the pin expiry re-evaluation source when a visible
+     * pinned message still has a future deadline, and stop ticking once every
+     * pinned preview has expired; banners without expiring pins do no periodic
+     * mapping work.
+     */
+    private Flowable<PinSnapshot> withPinExpiryTicks(PinSnapshot snapshot) {
+        if (snapshot.pins.isEmpty()) {
+            return Flowable.just(snapshot);
+        }
+        Map<String, MessageEntity> byId = new java.util.HashMap<>();
+        for (MessageEntity message : snapshot.messages) byId.put(message.getId(), message);
+        if (!hasPendingPinExpiry(snapshot, byId, System.currentTimeMillis())) {
+            return Flowable.just(snapshot);
+        }
+        // Emit the current snapshot immediately; only then subscribe to the
+        // expiry source, skipping its priming emission (the initial map just ran).
+        return Flowable.just(snapshot).concatWith(Flowable.defer(() ->
+                pinExpiryTicks()
+                        .skip(1)
+                        .takeUntil(ignored ->
+                                !hasPendingPinExpiry(snapshot, byId, System.currentTimeMillis()))
+                        .map(ignored -> snapshot)));
+    }
+
+    private static boolean hasPendingPinExpiry(
+            PinSnapshot snapshot,
+            Map<String, MessageEntity> messagesById,
+            long now) {
+        for (PinnedMessageEntity pin : snapshot.pins) {
+            if (snapshot.hiddenIds.contains(pin.getMessageId())) continue;
+            MessageEntity stored = messagesById.get(pin.getMessageId());
+            if (stored == null || stored.getDeletedAtEpochMs() != null) continue;
+            Long expiresAt = stored.getExpiresAtEpochMs();
+            if (expiresAt != null && expiresAt > now) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

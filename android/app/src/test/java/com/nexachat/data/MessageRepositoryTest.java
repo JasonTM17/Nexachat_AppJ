@@ -2454,7 +2454,7 @@ public class MessageRepositoryTest {
     }
 
     @Test public void pinnedPreviewExpiresOnTheBannerTick() throws Exception {
-        long expiresAt = System.currentTimeMillis() + 400L;
+        long expiresAt = System.currentTimeMillis() + 1500L;
         await(messageDao.upsert(new MessageEntity("m-exp", CONVERSATION_ID, 12L, "u-other", "Lan",
                 "TEXT", "secret", null, null, null, null, 12L, null, null, null, "[]", false,
                 0L, 0L, false, false, false, expiresAt)));
@@ -2484,6 +2484,97 @@ public class MessageRepositoryTest {
         subscriber.cancel();
         assertTrue("pinned preview must tombstone when the banner tick re-evaluates expiry",
                 expiredSeen);
+    }
+
+    @Test public void messagesFlowWithoutExpiringRowsDoesNotScheduleOrRemapOnExpiryTimer() throws Exception {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        MessageRepository spy = Mockito.spy(repository);
+        io.reactivex.rxjava3.processors.PublishProcessor<Long> phantomTicks =
+                io.reactivex.rxjava3.processors.PublishProcessor.create();
+        Mockito.doReturn(phantomTicks).when(spy).messageExpiryTimer(anyLong());
+        TestSubscriber<List<ChatMessage>> subscriber = spy.messagesFlow(CONVERSATION_ID).test();
+        assertEquals(1, subscriber.values().size());
+        assertEquals("m-1", subscriber.values().get(0).get(0).getId());
+
+        phantomTicks.onNext(0L);
+        Thread.sleep(20L);
+        assertEquals("no periodic tick may remap a conversation without expiring rows",
+                1, subscriber.values().size());
+        verify(spy, never()).messageExpiryTimer(anyLong());
+        subscriber.cancel();
+    }
+
+    @Test public void messagesFlowSchedulesOnlyPendingExpiryDeadlineAndTombstonesAtExpiry() throws Exception {
+        long expiresAt = System.currentTimeMillis() + 800L;
+        await(messageDao.upsert(new MessageEntity("m-exp", CONVERSATION_ID, 12L, "u-other", "Lan",
+                "TEXT", "secret", null, null, null, null, 12L, null, null, null, "[]", false,
+                0L, 0L, false, false, false, expiresAt)));
+        MessageRepository spy = Mockito.spy(repository);
+        io.reactivex.rxjava3.processors.PublishProcessor<Long> ticks =
+                io.reactivex.rxjava3.processors.PublishProcessor.create();
+        org.mockito.ArgumentCaptor<Long> delays = org.mockito.ArgumentCaptor.forClass(Long.class);
+        Mockito.doReturn(ticks).when(spy).messageExpiryTimer(delays.capture());
+        TestSubscriber<List<ChatMessage>> subscriber = spy.messagesFlow(CONVERSATION_ID).test();
+        assertEquals("secret", subscriber.values().get(0).get(0).getContent());
+
+        verify(spy, times(1)).messageExpiryTimer(anyLong());
+        long delay = delays.getValue();
+        assertTrue("deadline delay must be positive and within the expiry horizon",
+                delay > 0L && delay <= 1500L);
+        long waitUntil = System.currentTimeMillis() + 2000L;
+        while (System.currentTimeMillis() < expiresAt + 15L && System.currentTimeMillis() < waitUntil) {
+            Thread.sleep(10L);
+        }
+        ticks.onNext(0L);
+        long deadline = System.currentTimeMillis() + 2000L;
+        boolean tombstoneSeen = false;
+        while (System.currentTimeMillis() < deadline) {
+            List<List<ChatMessage>> values = subscriber.values();
+            List<ChatMessage> last = values.get(values.size() - 1);
+            if (last.size() == 1 && last.get(0).getContent().isEmpty()
+                    && last.get(0).getDeletedAtEpochMs() != null) {
+                tombstoneSeen = true;
+                break;
+            }
+            Thread.sleep(10L);
+        }
+        assertTrue("expiring message must tombstone when its scheduled deadline fires", tombstoneSeen);
+        int countAtTombstone = subscriber.values().size();
+        Thread.sleep(100L);
+        assertEquals("expiry wakeup must not keep remapping after the deadline",
+                countAtTombstone, subscriber.values().size());
+        verify(spy, times(1)).messageExpiryTimer(anyLong());
+        subscriber.cancel();
+    }
+
+    @Test public void messagesFlowAlreadyExpiredRowTombstonesImmediatelyWithoutSchedulingTimer() {
+        long expiresAt = System.currentTimeMillis() - 1_000L;
+        await(messageDao.upsert(new MessageEntity("m-old-exp", CONVERSATION_ID, 13L, "u-other", "Lan",
+                "TEXT", "gone", null, null, null, null, 13L, null, null, null, "[]", false,
+                0L, 0L, false, false, false, expiresAt)));
+        MessageRepository spy = Mockito.spy(repository);
+        Mockito.doReturn(Flowable.error(new AssertionError("no timer expected")))
+                .when(spy).messageExpiryTimer(anyLong());
+        TestSubscriber<List<ChatMessage>> subscriber = spy.messagesFlow(CONVERSATION_ID).test();
+        List<ChatMessage> rows = subscriber.values().get(0);
+        assertEquals(1, rows.size());
+        assertEquals("", rows.get(0).getContent());
+        assertEquals(Long.valueOf(expiresAt), rows.get(0).getDeletedAtEpochMs());
+        verify(spy, never()).messageExpiryTimer(anyLong());
+        subscriber.cancel();
+    }
+
+    @Test public void pinsFlowWithoutExpiringPinsDoesNotSubscribeToPinTicks() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        await(pinDao.upsert(new PinnedMessageEntity(CONVERSATION_ID, "m-1", 1L)));
+        MessageRepository spy = Mockito.spy(repository);
+        Mockito.doReturn(Flowable.error(new AssertionError("no pin tick expected")))
+                .when(spy).pinExpiryTicks();
+        TestSubscriber<List<ChatMessage>> subscriber = spy.pinsFlow(CONVERSATION_ID).test();
+        assertEquals(List.of("m-1"),
+                subscriber.values().get(0).stream().map(ChatMessage::getId).toList());
+        verify(spy, never()).pinExpiryTicks();
+        subscriber.cancel();
     }
 
     @Test public void pinUpdatedPinsThenUnpinsInPinsFlow() {        await(messageDao.upsert(stored("m-9", 9L)));
