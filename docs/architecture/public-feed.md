@@ -179,6 +179,22 @@ flowchart TB
   staff hide/unhide moves it — a comment that is both deleted and hidden is
   never counted twice.
 
+## Image variants
+
+`GET /api/social/v1/images/{id}` accepts an optional `w` query parameter from
+the allowlist `320`, `480`, `640`, `960` (invalid values return validation
+error; absent/blank keeps the original full-size response). JPEG/PNG images
+wider than the target are resized with preserved aspect ratio (PNG alpha is
+flattened onto white) and encoded as JPEG, with a strong variant ETag
+(`"<id>-w<width>-v1"`), `If-None-Match` → `304`, the same audience-based cache
+policy as the full-size image (public images `max-age=3600, private, immutable`;
+restricted audience `no-store, private`), and a bounded in-memory LRU +
+single-flight cache per JVM. Access/visibility checks run before every cache
+lookup. WebP/corrupt/narrow/legacy sources transparently fall back to the
+original bytes and MIME type; no derived files are written to storage. Feed
+cards and gallery tiles request `?w=640`; the lightbox upgrades to the
+full-size original. Full-size Range behavior is unchanged.
+
 ## Rate limits and abuse
 
 Per-user rate limits (`RATE_LIMITED` 429 with `Retry-After`): posts 3 per
