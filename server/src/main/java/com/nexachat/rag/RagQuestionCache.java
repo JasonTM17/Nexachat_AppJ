@@ -34,6 +34,31 @@ public class RagQuestionCache {
     private static final String CONVERSATION_LOCK_PREFIX = "rag-question-cache:";
     private static final String ANSWER_POLICY = "ask-grounding-v20:";
 
+    /**
+     * Served by the V82 partial index idx_messages_conv_expires_active
+     * (conversation_id, expires_at) WHERE expires_at IS NOT NULL AND deleted_at IS NULL.
+     */
+    static final String CONTEXT_SNAPSHOT_SQL = """
+            SELECT c.ai_context_version, c.ai_context_seq, (
+                SELECT MIN(m.expires_at) FROM messages m
+                JOIN users u ON u.id = m.sender_id
+                WHERE m.conversation_id = c.id
+                  AND m.type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                  AND u.deleted_at IS NULL
+                  AND NOT m.peer_suppressed
+                  AND m.deleted_at IS NULL AND m.encryption IS NULL
+                  AND (
+                      (m.content IS NOT NULL AND btrim(m.content) <> '')
+                      OR m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                      OR EXISTS (SELECT 1 FROM message_attachments a WHERE a.message_id = m.id)
+                  )
+                  AND m.expires_at > now()
+                  AND NOT EXISTS (SELECT 1 FROM conversation_ai_opt_outs o
+                      WHERE o.conversation_id = m.conversation_id AND o.user_id = m.sender_id)
+            ) AS context_expiry
+            FROM conversations c WHERE c.id = ?
+            """;
+
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final RagMessageIndex index;
@@ -106,26 +131,7 @@ public class RagQuestionCache {
 
     /** One SQL snapshot binds mutation epoch, append sequence, and time-based expiry before any provider work. */
     public ContextSnapshot contextSnapshot(UUID conversationId) {
-        List<ContextSnapshot> snapshots = jdbcTemplate.query("""
-                SELECT c.ai_context_version, c.ai_context_seq, (
-                    SELECT MIN(m.expires_at) FROM messages m
-                    JOIN users u ON u.id = m.sender_id
-                    WHERE m.conversation_id = c.id
-                      AND m.type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE')
-                      AND u.deleted_at IS NULL
-                      AND NOT m.peer_suppressed
-                      AND m.deleted_at IS NULL AND m.encryption IS NULL
-                      AND (
-                          (m.content IS NOT NULL AND btrim(m.content) <> '')
-                          OR m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
-                          OR EXISTS (SELECT 1 FROM message_attachments a WHERE a.message_id = m.id)
-                      )
-                      AND m.expires_at > now()
-                      AND NOT EXISTS (SELECT 1 FROM conversation_ai_opt_outs o
-                          WHERE o.conversation_id = m.conversation_id AND o.user_id = m.sender_id)
-                ) AS context_expiry
-                FROM conversations c WHERE c.id = ?
-                """, (rs, rowNum) -> {
+        List<ContextSnapshot> snapshots = jdbcTemplate.query(CONTEXT_SNAPSHOT_SQL, (rs, rowNum) -> {
             Timestamp expiry = rs.getTimestamp("context_expiry");
             return new ContextSnapshot(
                     rs.getLong("ai_context_seq"),

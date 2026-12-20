@@ -52,10 +52,9 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
               )
             """;
 
-    private static final String SEARCHABLE_TEXT_SQL = """
+    private static final String SEARCHABLE_MEDIA_SQL = """
             (
-                COALESCE(m.content, '')
-                || CASE
+                CASE
                     WHEN m.type = 'IMAGE' THEN ' anh hinh photo image'
                     WHEN m.type = 'VIDEO' THEN ' video clip'
                     WHEN m.type = 'AUDIO' THEN ' ghi am thoai audio voice'
@@ -70,6 +69,34 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                 END
                 || COALESCE(' ' || NULLIF(att.att_names, ''), '')
             )""";
+
+    private static final String SEARCHABLE_TEXT_SQL =
+            "(COALESCE(m.content, '') || " + SEARCHABLE_MEDIA_SQL + ")";
+
+    private static final String ELIGIBLE_MESSAGE_FILTER = """
+              AND u.deleted_at IS NULL
+              AND m.type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+              AND NOT m.peer_suppressed
+              AND m.deleted_at IS NULL
+              AND (m.expires_at IS NULL OR m.expires_at > now())
+              AND m.encryption IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM conversation_ai_opt_outs o
+                  WHERE o.conversation_id = m.conversation_id
+                    AND o.user_id = m.sender_id
+              )
+            """;
+
+    private static final String RAG_MEDIA_SCOPE_PREDICATE = """
+              AND m.deleted_at IS NULL
+              AND m.encryption IS NULL
+              AND (
+                  m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                  OR m.content LIKE 'nexachat:sticker:v1 %'
+                  OR m.content LIKE 'nexachat:loc:v1 %'
+                  OR m.content LIKE E'nexachat:contact:v1\\n%'
+              )
+            """;
 
     private static final String MESSAGE_WHERE = """
             FROM messages m
@@ -157,25 +184,185 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         if (terms == null || terms.isEmpty()) {
             return List.of();
         }
-        StringBuilder sql = new StringBuilder("SELECT " + MESSAGE_COLUMNS + MESSAGE_WHERE);
-        List<Object> parameters = scopedMessageParameters(sql, conversationId, admittedFrom, senderId);
-        sql.append(" AND (");
-        for (int index = 0; index < terms.size(); index++) {
-            if (index > 0) {
-                sql.append(" OR ");
-            }
-            String rawTerm = terms.get(index) == null ? "" : terms.get(index).strip();
-            if (!rawTerm.isEmpty() && rawTerm.length() <= 2) {
-                sql.append("public.f_unaccent(").append(SEARCHABLE_TEXT_SQL).append(") ~* ('\\y' || public.f_unaccent(?) || '\\y')");
-                parameters.add(escapeRegex(rawTerm));
+        SqlQuery query = buildLexicalCandidatesQuery(conversationId, senderId, terms, limit, admittedFrom);
+        return List.copyOf(jdbcTemplate.query(
+                query.sql(), MESSAGE_MAPPER, query.params().toArray()));
+    }
+
+    /**
+     * Builds the lexical candidate query. Terms longer than two characters are matched
+     * against {@code public.f_unaccent(m.content)} in an index-aligned branch served by
+     * the V8 composite trigram GIN index {@code idx_msg_conv_content_trgm}, and against
+     * the media/attachment metadata in separate branches. Short (<= 2 chars) and blank
+     * terms keep the word-boundary/substring fallback over the combined searchable text
+     * because pg_trgm cannot extract trigrams for them.
+     */
+    static SqlQuery buildLexicalCandidatesQuery(
+            UUID conversationId, UUID senderId, List<String> terms, int limit, Instant admittedFrom) {
+        List<String> longTerms = new ArrayList<>();
+        List<String> shortTerms = new ArrayList<>();
+        List<String> blankTerms = new ArrayList<>();
+        for (String term : terms) {
+            String rawTerm = term == null ? "" : term.strip();
+            if (rawTerm.isEmpty()) {
+                blankTerms.add(term == null ? "" : term);
+            } else if (rawTerm.length() <= 2) {
+                shortTerms.add(rawTerm);
             } else {
-                sql.append("public.f_unaccent(").append(SEARCHABLE_TEXT_SQL).append(") ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
-                parameters.add(escapeLike(terms.get(index)));
+                longTerms.add(term);
             }
         }
-        sql.append(") ORDER BY m.seq DESC LIMIT ?");
+
+        List<Object> parameters = new ArrayList<>();
+        StringBuilder sql = new StringBuilder("WITH candidates AS (\n");
+        boolean hasBranch = false;
+        if (!longTerms.isEmpty()) {
+            // Content branch: expression matches idx_msg_conv_content_trgm exactly.
+            sql.append("""
+                    SELECT m.id, m.seq
+                    FROM messages m
+                    JOIN users u ON u.id = m.sender_id
+                    """);
+            appendScopeFilters(sql, parameters, conversationId, admittedFrom, senderId);
+            sql.append(ELIGIBLE_MESSAGE_FILTER);
+            sql.append("""
+                      AND m.content IS NOT NULL
+                      AND btrim(m.content) <> ''
+                    """);
+            appendLongTermPredicates(sql, parameters, "public.f_unaccent(m.content)", longTerms);
+            hasBranch = true;
+
+            // Media/structured branch: same predicate shape as idx_messages_rag_media_scope.
+            sql.append("""
+                    UNION
+                    SELECT m.id, m.seq
+                    FROM messages m
+                    JOIN users u ON u.id = m.sender_id
+                    """).append(ATTACHMENT_LATERAL);
+            appendScopeFilters(sql, parameters, conversationId, admittedFrom, senderId);
+            sql.append(RAG_MEDIA_SCOPE_PREDICATE);
+            sql.append(ELIGIBLE_MESSAGE_FILTER);
+            sql.append("""
+                      AND (
+                          (m.content IS NOT NULL AND btrim(m.content) <> '')
+                          OR m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                          OR att.att_names IS NOT NULL
+                      )
+                    """);
+            appendLongTermPredicates(sql, parameters, "public.f_unaccent(" + SEARCHABLE_MEDIA_SQL + ")", longTerms);
+
+            // Attachment-bearing TEXT rows: driven from distinct attachment message ids.
+            sql.append("""
+                    UNION
+                    SELECT m.id, m.seq
+                    FROM (
+                        SELECT DISTINCT a.message_id
+                        FROM message_attachments a
+                        WHERE a.message_id IS NOT NULL
+                    ) linked
+                    JOIN messages m ON m.id = linked.message_id
+                    JOIN users u ON u.id = m.sender_id
+                    """).append(ATTACHMENT_LATERAL);
+            appendScopeFilters(sql, parameters, conversationId, admittedFrom, senderId);
+            sql.append("""
+                      AND m.type = 'TEXT'
+                    """).append(ELIGIBLE_MESSAGE_FILTER);
+            appendLongTermPredicates(sql, parameters, "public.f_unaccent(" + SEARCHABLE_MEDIA_SQL + ")", longTerms);
+        }
+
+        if (!shortTerms.isEmpty() || !blankTerms.isEmpty()) {
+            if (hasBranch) {
+                sql.append("UNION\n");
+            }
+            sql.append("""
+                    SELECT m.id, m.seq
+                    FROM messages m
+                    JOIN users u ON u.id = m.sender_id
+                    """).append(ATTACHMENT_LATERAL);
+            appendScopeFilters(sql, parameters, conversationId, admittedFrom, senderId);
+            sql.append(ELIGIBLE_MESSAGE_FILTER);
+            sql.append("""
+                      AND (
+                          (m.content IS NOT NULL AND btrim(m.content) <> '')
+                          OR m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                          OR att.att_names IS NOT NULL
+                      )
+                      AND (
+                    """);
+            boolean firstCondition = true;
+            for (String shortTerm : shortTerms) {
+                if (!firstCondition) {
+                    sql.append("      OR ");
+                } else {
+                    sql.append("      ");
+                    firstCondition = false;
+                }
+                sql.append("public.f_unaccent(").append(SEARCHABLE_TEXT_SQL)
+                        .append(") ~* ('\\y' || public.f_unaccent(?) || '\\y')\n");
+                parameters.add(escapeRegex(shortTerm));
+            }
+            for (String blankTerm : blankTerms) {
+                if (!firstCondition) {
+                    sql.append("      OR ");
+                } else {
+                    sql.append("      ");
+                    firstCondition = false;
+                }
+                sql.append("public.f_unaccent(").append(SEARCHABLE_TEXT_SQL)
+                        .append(") ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)\n");
+                parameters.add(escapeLike(blankTerm));
+            }
+            sql.append("  )\n");
+            hasBranch = true;
+        }
+
+        if (!hasBranch) {
+            // Defensive: terms was non-empty, so this is unreachable, but keep the SQL valid.
+            sql.append("SELECT NULL::uuid AS id, NULL::bigint AS seq WHERE FALSE\n");
+        }
+        sql.append("""
+                )
+                SELECT m.id, m.conversation_id, m.seq, m.sender_id, u.display_name AS sender_name, m.type, m.content,
+                       m.created_at, m.edited_at, m.reply_to_id, att.att_names
+                FROM (
+                    SELECT id, seq FROM candidates ORDER BY seq DESC LIMIT ?
+                ) picked
+                JOIN messages m ON m.id = picked.id
+                JOIN users u ON u.id = m.sender_id
+                """).append(ATTACHMENT_LATERAL).append("""
+                ORDER BY picked.seq DESC
+                """);
         parameters.add(Math.max(1, limit));
-        return List.copyOf(jdbcTemplate.query(sql.toString(), MESSAGE_MAPPER, parameters.toArray()));
+        return new SqlQuery(sql.toString(), List.copyOf(parameters));
+    }
+
+    private static void appendScopeFilters(
+            StringBuilder sql, List<Object> parameters, UUID conversationId, Instant admittedFrom, UUID senderId) {
+        sql.append("WHERE m.conversation_id = ?\n");
+        parameters.add(conversationId);
+        if (admittedFrom != null) {
+            sql.append("  AND m.created_at >= ?\n");
+            parameters.add(OffsetDateTime.ofInstant(admittedFrom, ZoneOffset.UTC));
+        }
+        if (senderId != null) {
+            sql.append("  AND m.sender_id = ?\n");
+            parameters.add(senderId);
+        }
+    }
+
+    private static void appendLongTermPredicates(
+            StringBuilder sql, List<Object> parameters, String expression, List<String> terms) {
+        sql.append("  AND (\n");
+        for (int index = 0; index < terms.size(); index++) {
+            sql.append(index == 0 ? "      " : "      OR ");
+            sql.append(expression)
+                    .append(" ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)\n");
+            parameters.add(escapeLike(terms.get(index)));
+        }
+        sql.append("  )\n");
+    }
+
+    record SqlQuery(String sql, List<Object> params) {
     }
 
     @Override

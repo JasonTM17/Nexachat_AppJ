@@ -73,6 +73,55 @@ class JdbcRagMessageIndexTest {
     }
 
     @Test
+    void lexicalCandidatesQueryAlignsLongTermsWithTrigramAndKeepsShortTermFallback() {
+        UUID conversationId = UUID.randomUUID();
+        UUID senderId = UUID.randomUUID();
+        Instant admittedFrom = Instant.parse("2026-12-01T00:00:00Z");
+
+        JdbcRagMessageIndex.SqlQuery mixed = JdbcRagMessageIndex.buildLexicalCandidatesQuery(
+                conversationId, senderId, List.of("kiem", "ke", "xlsx"), 50, admittedFrom);
+        String sql = mixed.sql();
+        assertThat(sql)
+                .contains("WITH candidates AS")
+                .contains("public.f_unaccent(m.content) ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)")
+                .contains("public.f_unaccent(")
+                .contains("m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')")
+                .contains("m.content LIKE E'nexachat:contact:v1\\n%'")
+                .contains("SELECT DISTINCT a.message_id")
+                .contains("~* ('\\y' || public.f_unaccent(?) || '\\y')")
+                .contains("ORDER BY picked.seq DESC");
+        assertThat(countPlaceholders(sql)).isEqualTo(mixed.params().size());
+        assertThat(mixed.params())
+                .contains(conversationId, senderId,
+                        java.time.OffsetDateTime.ofInstant(admittedFrom, java.time.ZoneOffset.UTC),
+                        "kiem", "ke", "xlsx");
+        assertThat(mixed.params().getLast()).isEqualTo(50);
+
+        JdbcRagMessageIndex.SqlQuery longOnly = JdbcRagMessageIndex.buildLexicalCandidatesQuery(
+                conversationId, null, List.of("kiem", "hopdong"), 300, null);
+        assertThat(longOnly.sql())
+                .contains("public.f_unaccent(m.content) ILIKE")
+                .contains("SELECT DISTINCT a.message_id")
+                .doesNotContain("~*");
+        // Each UNION branch binds the conversation scope plus its own term predicates.
+        assertThat(longOnly.params()).hasSize(3 * 3 + 1);
+        assertThat(longOnly.params().getFirst()).isEqualTo(conversationId);
+        assertThat(longOnly.params().getLast()).isEqualTo(300);
+        assertThat(longOnly.params().stream().filter("kiem"::equals).count()).isEqualTo(3);
+        assertThat(countPlaceholders(longOnly.sql())).isEqualTo(longOnly.params().size());
+    }
+
+    private static int countPlaceholders(String sql) {
+        int count = 0;
+        for (int index = 0; index < sql.length(); index++) {
+            if (sql.charAt(index) == '?') {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void excludedEmbeddingMessageIdsChecksDeletedExpiredEncryptedE2eeAndOptOut() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
