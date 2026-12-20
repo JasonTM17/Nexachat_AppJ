@@ -6,6 +6,35 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.92] - 2026-12-21
+
+- Android Shorts comments open in an in-place TikTok-style dark bottom sheet
+  over the playing video: paginated comments, add/reply/react, edit/delete own
+  comments, report, author profiles, live count synced to the Shorts rail,
+  keyboard-aware composer, draft/edit restore across rotation, and back closes
+  the sheet before leaving Shorts. Compact, landscape and large-font fallbacks
+  are supported and localized.
+- Android Shorts adds a centered TikTok-style Following | For you segmented
+  control. Following loads short videos from followed authors with pagination,
+  stale-response guards, localized empty/error/rate-limit states and a Watch
+  For You action, and remembers the selected tab across rotation.
+- Android bounds Glide's memory cache and bitmap pool from the process heap
+  class instead of screen-derived defaults, lowering retained decoded-image
+  memory on low-RAM, FHD+ and QHD+ devices while keeping disk caching,
+  authenticated loading and no-store rules unchanged.
+- Notes images support authenticated resized variants (`?w=320|640|960`) with
+  strong ETags, conditional 304 responses, bounded in-memory caching and
+  best-effort full-size fallback. Web Notes cards and quotes load the 320px
+  variant and dialog previews upgrade to 640px, cutting note photo bytes by
+  roughly 60-90% on typical uploads.
+- Web post-login feature prefetch is now polite: it waits for the first feed
+  page to settle and an idle window, scales the warmed feature set by
+  connection/device tier (skipping on save-data, reduced-data, offline, 2g or
+  1 GB devices and omitting the heavy Chat graph on 3g/2 GB devices), defers
+  while hidden, and warms a feature on hover/focus/touch intent.
+
+See [the release notes](docs/release-notes/v1.2.92.md).
+
 ## [1.2.91] - 2026-12-20
 
 - Web Shorts keeps the previous/next navigation rail in its original vertical
