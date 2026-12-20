@@ -234,6 +234,10 @@ class DomNode {
     if (!this._listeners.has(key)) this._listeners.set(key, new Set());
     this._listeners.get(key).add(fn);
   }
+  removeEventListener(type, fn) {
+    const key = String(type);
+    this._listeners.get(key)?.delete(fn);
+  }
   dispatchEvent(event) {
     const ev = { ...event, target: this, currentTarget: this };
     ev.type = String(event.type);
@@ -380,12 +384,14 @@ function createStorage() {
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit, deferIdle = false } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, reducedData = false, navigator: navigatorOverride = null, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit, deferIdle = false, deferTimers = false } = {}) {
   const doc = buildDocumentFromHtml(HTML);
   const requests = [];
   const copied = [];
   const revokedUrls = [];
   const idleCallbacks = [];
+  const timers = new Map();
+  let timerSeq = 0;
   let urlCounter = 0;
 
   const fetchImpl = async (url, init = {}) => {
@@ -406,22 +412,44 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
   const windowEvents = new EventTarget();
   const windowStub = {
     location: { origin: 'https://nexachat.io.vn', pathname: '/social/', hash, search },
-    matchMedia: (q) => ({ matches: darkSystem && q.includes('dark') }),
+    matchMedia: (q) => ({
+      matches: q.includes('reduced-data') ? reducedData : (darkSystem && q.includes('dark')),
+    }),
     confirm: () => true,
     addEventListener: windowEvents.addEventListener.bind(windowEvents),
     dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
     opener,
     close: () => {},
     ...(desktop ? { nexachatDesktop: desktop } : {}),
-    ...(deferIdle ? {
-      requestIdleCallback: (callback) => {
+  };
+  const prefetchScheduler = {
+    setTimeout: (fn) => {
+      const id = ++timerSeq;
+      timers.set(id, fn);
+      if (!deferTimers) {
+        globalThis.setTimeout(() => {
+          const pending = timers.get(id);
+          if (!pending) return;
+          timers.delete(id);
+          pending();
+        }, 0);
+      }
+      return id;
+    },
+    clearTimeout: (id) => {
+      timers.delete(id);
+    },
+    requestIdleCallback: deferIdle
+      ? (callback) => {
         idleCallbacks.push(callback);
         return idleCallbacks.length;
-      },
-      cancelIdleCallback: (handle) => {
+      }
+      : null,
+    cancelIdleCallback: deferIdle
+      ? (handle) => {
         if (handle > 0) idleCallbacks[handle - 1] = null;
-      },
-    } : {}),
+      }
+      : null,
   };
 
   const historyStub = {
@@ -441,6 +469,7 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     clipboard: {
       writeText: async (txt) => { copied.push(txt); },
     },
+    ...(navigatorOverride || {}),
   };
 
   if (typeof preInit === 'function') preInit(doc, storage);
@@ -455,17 +484,33 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     URL: urlStub,
     crypto: globalThis.crypto,
     FormData: globalThis.FormData,
+    prefetchScheduler,
     ...(prepareImage ? { prepareImage } : {}),
   });
 
-  const runIdle = () => {
-    for (let index = 0; index < idleCallbacks.length; index += 1) {
-      const callback = idleCallbacks[index];
-      idleCallbacks[index] = null;
-      if (typeof callback === 'function') callback();
+  const drainTimers = () => {
+    let guard = 0;
+    while (timers.size > 0 && guard < 20) {
+      guard += 1;
+      const [id, callback] = timers.entries().next().value;
+      timers.delete(id);
+      callback();
     }
   };
-  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub, idleCallbacks, runIdle };
+  const runIdle = () => {
+    let guard = 0;
+    do {
+      guard += 1;
+      drainTimers();
+      for (let index = 0; index < idleCallbacks.length; index += 1) {
+        const callback = idleCallbacks[index];
+        idleCallbacks[index] = null;
+        if (typeof callback === 'function') callback();
+      }
+      if (timers.size === 0 && !idleCallbacks.some((callback) => typeof callback === 'function')) break;
+    } while (guard < 20);
+  };
+  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub, idleCallbacks, timers, runIdle };
 }
 
 test('Social has a white canvas and layered surfaces, shared brand colors and a hidden rule', () => {
@@ -5375,4 +5420,251 @@ test('lazy chat resets its view across account switches and canceled idle work d
   await flush();
   h.doc.getElementById('confirm-dialog-ok').click();
   await flush();
+});
+
+function lazyPrefetchHandler(requests) {
+  return async (url, init = {}) => {
+    requests.push({ url, method: init.method || 'GET' });
+    if (url === '/api/social/v1/session/login') {
+      return jsonRes(200, {
+        user: { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh', avatarUrl: null },
+        accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref',
+      });
+    }
+    if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+    if (url === '/api/social/v1/notes') return jsonRes(200, { serverNow: '2026-12-20T08:00:00Z', own: null, notes: [] });
+    if (url === '/api/social/v1/chat/friends/active') return jsonRes(200, { online: [], offline: [], incomingCount: 0 });
+    if (url === '/api/social/v1/chat/conversations') return jsonRes(200, []);
+    if (url === '/api/social/v1/chat/sync') return jsonRes(200, { deltas: [], serverTime: '2026-12-20T08:00:00Z' });
+    if (url === '/api/social/v1/activity/unread-count') return jsonRes(200, { count: 0 });
+    if (url.startsWith('/api/social/v1/activity')) return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+    if (url === '/api/social/v1/account/me') {
+      return jsonRes(200, {
+        id: '11111111-1111-4111-8111-111111111111', phone: null, displayName: 'Minh Anh', avatarUrl: null,
+        email: 'a@example.test', emailVerified: true, passwordSet: true, bio: '',
+      });
+    }
+    if (url === '/api/social/v1/session/logout') return new Response(null, { status: 204 });
+    if (url === '/api/social/v1/account/identities') return jsonRes(200, { identities: [] });
+    if (url.startsWith('/api/social/v1/account/wallpaper')) return jsonRes(200, { preset: 'plum', dim: 0, imageUrl: null });
+    if (url.startsWith('/api/social/v1/reports')) return jsonRes(200, { items: [], nextCursor: null });
+    return null;
+  };
+}
+
+function lazyStylesOf(doc) {
+  return Array.from(doc.querySelectorAll('link'))
+    .filter((link) => link.hasAttribute('data-lazy-style'))
+    .map((link) => link.getAttribute('data-lazy-style'));
+}
+
+test('idle prefetch waits for the feed settle delay and an idle callback before warming every lazy feature', async () => {
+  const requests = [];
+  const h = makeHarness({ deferIdle: true, deferTimers: true, handler: lazyPrefetchHandler(requests) });
+  await signInHarness(h);
+  assert.ok(h.doc.getElementById('feed-panel'));
+  assert.equal(h.timers.size, 1, 'sign-in arms exactly one settle timer after the first feed page');
+  assert.equal(h.idleCallbacks.filter(Boolean).length, 0, 'no idle callback is requested while the feed is still settling');
+  assert.deepEqual(lazyStylesOf(h.doc), [], 'no feature CSS loads before the settle + idle windows');
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/notes'), 'notes stay lazy until idle');
+  assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'), 'chat stays lazy until idle');
+
+  h.runIdle();
+  await flush();
+  assert.equal(h.timers.size, 0);
+  assert.ok(requests.some((r) => r.url === '/api/social/v1/notes'), 'notes warm in the idle window');
+  assert.ok(requests.some((r) => r.url === '/api/social/v1/chat/conversations'), 'chat warms in the idle window');
+  assert.equal(lazyStylesOf(h.doc).length, 8, 'a capable connection warms every lazy stylesheet once');
+  assert.equal(new Set(lazyStylesOf(h.doc)).size, 8);
+  assert.equal(h.doc.getElementById('notes-panel').hidden, false);
+  await confirmSignOut(h);
+});
+
+test('save-data, reduced-data and offline environments skip idle prefetch while explicit opens stay instant', async () => {
+  const variants = [
+    ['save-data', { navigator: { connection: { saveData: true } } }],
+    ['reduced-data', { reducedData: true }],
+    ['offline', { navigator: { onLine: false } }],
+  ];
+  for (const [label, options] of variants) {
+    const requests = [];
+    const h = makeHarness({ deferIdle: true, deferTimers: true, ...options, handler: lazyPrefetchHandler(requests) });
+    await signInHarness(h);
+    assert.equal(h.timers.size, 0, `${label}: no idle prefetch timer is armed`);
+    h.runIdle();
+    await flush();
+    assert.ok(!requests.some((r) => r.url === '/api/social/v1/notes'), `${label}: notes are not prefetched`);
+    assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'), `${label}: chat is not prefetched`);
+    assert.deepEqual(lazyStylesOf(h.doc), [], `${label}: feature CSS stays lazy`);
+    assert.equal(h.doc.getElementById('notes-panel').hidden, true);
+    if (label === 'offline') {
+      h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'pointerenter' });
+      await flush();
+      assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'), 'offline intent prefetch is skipped');
+    } else {
+      h.doc.getElementById('nav-tab-shorts').click();
+      await flush();
+      assert.equal(h.doc.getElementById('shorts-dialog').open, true, `${label}: explicit click still opens Shorts`);
+      assert.deepEqual(lazyStylesOf(h.doc), ['/social/styles/shorts.css']);
+      h.doc.getElementById('shorts-close').click();
+      await flush();
+    }
+    await confirmSignOut(h);
+  }
+});
+
+test('constrained 3g or low-memory devices prefetch the lightweight set and leave Chat for intent', async () => {
+  for (const [label, navigatorOverride] of [
+    ['3g', { connection: { effectiveType: '3g' } }],
+    ['2 GB memory', { deviceMemory: 2 }],
+  ]) {
+    const requests = [];
+    const h = makeHarness({
+      deferIdle: true, deferTimers: true, navigator: navigatorOverride, handler: lazyPrefetchHandler(requests),
+    });
+    await signInHarness(h);
+    assert.equal(h.timers.size, 1, `${label}: idle wave is scheduled`);
+    h.runIdle();
+    await flush();
+    assert.ok(requests.some((r) => r.url === '/api/social/v1/notes'), `${label}: notes belong to the priority set`);
+    assert.deepEqual(lazyStylesOf(h.doc), ['/social/styles/shorts.css'], `${label}: only lightweight Shorts CSS warms`);
+    assert.ok(!requests.some((r) => r.url === '/api/social/v1/chat/conversations'), `${label}: Chat is not eagerly prefetched`);
+    assert.equal(h.doc.getElementById('messenger-workspace').hidden, true);
+
+    h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'pointerenter' });
+    await flush();
+    assert.ok(requests.some((r) => r.url === '/api/social/v1/chat/conversations'), `${label}: intent warms Chat`);
+    const styles = lazyStylesOf(h.doc);
+    assert.equal(styles.length, 8, `${label}: Shorts CSS + 7 Chat stylesheets load without duplicates`);
+    assert.equal(styles.filter((href) => href === '/social/styles/shorts.css').length, 1);
+    await confirmSignOut(h);
+  }
+});
+
+test('hidden documents cancel pending idle prefetch, skip stale callbacks and reschedule once visible', async () => {
+  // Scenario A: hidden while the settle timer is still pending.
+  const requestsA = [];
+  const hA = makeHarness({ deferIdle: true, deferTimers: true, handler: lazyPrefetchHandler(requestsA) });
+  await signInHarness(hA);
+  assert.equal(hA.timers.size, 1);
+  hA.doc.hidden = true;
+  hA.doc.dispatchEvent({ type: 'visibilitychange' });
+  assert.equal(hA.timers.size, 0, 'hiding cancels the pending settle timer');
+  hA.runIdle();
+  await flush();
+  assert.ok(!requestsA.some((r) => r.url === '/api/social/v1/notes'), 'nothing prefetches while hidden');
+  hA.doc.hidden = false;
+  hA.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  assert.equal(hA.timers.size, 1, 'returning visible reschedules the settle timer');
+  hA.runIdle();
+  await flush();
+  assert.ok(requestsA.some((r) => r.url === '/api/social/v1/notes'), 'prefetch completes after returning visible');
+  assert.equal(lazyStylesOf(hA.doc).length, 8);
+  await confirmSignOut(hA);
+
+  // Scenario B: hidden after the settle timer queued the idle callback.
+  const requestsB = [];
+  const hB = makeHarness({ deferIdle: true, handler: lazyPrefetchHandler(requestsB) });
+  await signInHarness(hB);
+  assert.equal(hB.idleCallbacks.filter(Boolean).length, 1, 'settle completed and one idle callback is queued');
+  hB.doc.hidden = true;
+  hB.doc.dispatchEvent({ type: 'visibilitychange' });
+  assert.equal(hB.idleCallbacks.filter(Boolean).length, 0, 'hiding cancels the queued idle callback');
+  hB.runIdle();
+  await flush();
+  assert.ok(!requestsB.some((r) => r.url === '/api/social/v1/notes'));
+  hB.doc.hidden = false;
+  hB.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  assert.equal(hB.idleCallbacks.filter(Boolean).length, 1, 'visible again queues a fresh idle callback');
+  hB.runIdle();
+  await flush();
+  assert.ok(requestsB.some((r) => r.url === '/api/social/v1/notes'));
+  await confirmSignOut(hB);
+
+  // Scenario C: a stale idle callback fires while hidden and defers instead of prefetching.
+  const requestsC = [];
+  const hC = makeHarness({ deferIdle: true, handler: lazyPrefetchHandler(requestsC) });
+  await signInHarness(hC);
+  assert.equal(hC.idleCallbacks.filter(Boolean).length, 1);
+  hC.doc.hidden = true;
+  hC.runIdle();
+  await flush();
+  assert.ok(!requestsC.some((r) => r.url === '/api/social/v1/notes'), 'stale callback must not prefetch while hidden');
+  hC.doc.hidden = false;
+  hC.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  assert.equal(hC.idleCallbacks.filter(Boolean).length, 1, 'deferred prefetch reschedules after becoming visible');
+  hC.runIdle();
+  await flush();
+  assert.ok(requestsC.some((r) => r.url === '/api/social/v1/notes'));
+  await confirmSignOut(hC);
+});
+
+test('intent prefetch warms hovered, focused or touched features, binds listeners once and detaches on logout', async () => {
+  const requests = [];
+  const h = makeHarness({
+    navigator: { connection: { saveData: true } },
+    handler: lazyPrefetchHandler(requests),
+  });
+  const listenerCount = (id, type) => h.doc.getElementById(id)._listeners.get(type)?.size || 0;
+  await signInHarness(h);
+  assert.equal(h.timers.size, 0, 'save-data keeps the idle wave off');
+  assert.equal(listenerCount('nav-tab-chat', 'pointerenter'), 1);
+  assert.equal(listenerCount('nav-tab-chat', 'focus'), 1);
+  assert.equal(listenerCount('nav-tab-chat', 'touchstart'), 1);
+  assert.equal(listenerCount('nav-tab-shorts', 'focus'), 1);
+  assert.equal(listenerCount('notes-panel', 'touchstart'), 1);
+  assert.equal(listenerCount('session-user-pill', 'pointerenter'), 1);
+  assert.equal(listenerCount('notes-compose', 'focus'), 1);
+
+  // Hover warms Chat even though idle prefetch is disabled by save-data.
+  h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'pointerenter' });
+  await flush();
+  const chatRequests = requests.filter((r) => r.url === '/api/social/v1/chat/conversations').length;
+  assert.ok(chatRequests >= 1, 'hover intent loads Chat');
+  h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'pointerenter' });
+  h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'focus' });
+  h.doc.getElementById('nav-tab-chat').dispatchEvent({ type: 'touchstart' });
+  await flush();
+  assert.equal(requests.filter((r) => r.url === '/api/social/v1/chat/conversations').length, chatRequests,
+    'repeated intent events reuse the single-flight Chat import');
+  assert.equal(lazyStylesOf(h.doc).filter((href) => href === '/social/styles/thread.css').length, 1);
+
+  // Focus warms Shorts; touchstart warms Notes.
+  h.doc.getElementById('nav-tab-shorts').dispatchEvent({ type: 'focus' });
+  await flush();
+  assert.equal(lazyStylesOf(h.doc).filter((href) => href === '/social/styles/shorts.css').length, 1);
+  h.doc.getElementById('notes-panel').dispatchEvent({ type: 'touchstart' });
+  await flush();
+  assert.ok(requests.some((r) => r.url === '/api/social/v1/notes'), 'touch intent loads Notes');
+  assert.equal(h.doc.getElementById('notes-panel').hidden, false);
+
+  // Explicit opens remain single-flight after intent warms the bundle.
+  h.doc.getElementById('nav-tab-shorts').click();
+  await flush();
+  assert.equal(h.doc.getElementById('shorts-dialog').open, true);
+  assert.deepEqual(lazyStylesOf(h.doc).sort(), [
+    '/social/styles/shorts.css', '/social/styles/thread.css',
+    '/social/styles/emoji-picker.css', '/social/styles/emoji-shortcuts.css',
+    '/social/styles/groups.css', '/social/group-info.css',
+    '/social/group-call.css', '/social/chat-settings.css',
+  ].sort());
+  assert.equal(lazyStylesOf(h.doc).length, 8);
+  h.doc.getElementById('shorts-close').click();
+  await flush();
+
+  // Logout detaches every intent listener.
+  await confirmSignOut(h);
+  for (const id of ['nav-tab-chat', 'nav-tab-shorts', 'notes-panel', 'session-user-pill', 'notes-compose']) {
+    for (const type of ['pointerenter', 'focus', 'touchstart']) {
+      assert.equal(listenerCount(id, type), 0, `${id} ${type} listener removed on logout`);
+    }
+  }
+  // Signing back in binds each listener exactly once.
+  await signInHarness(h);
+  assert.equal(listenerCount('nav-tab-chat', 'pointerenter'), 1);
+  assert.equal(listenerCount('notes-panel', 'touchstart'), 1);
+  await confirmSignOut(h);
 });

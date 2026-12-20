@@ -336,9 +336,27 @@ function makeHarness({ hash = '', handler, acquireGoogleIdToken } = {}) {
   };
   const windowStub = {
     location: { origin: 'https://nexachat.io.vn', pathname: '/social/', hash, search: '' },
-    matchMedia: () => ({ matches: true }),
+    matchMedia: (q) => ({ matches: String(q).includes('dark') }),
     confirm: () => true,
     addEventListener: () => {},
+  };
+  const prefetchTimers = new Map();
+  let prefetchTimerSeq = 0;
+  const prefetchScheduler = {
+    setTimeout: (fn) => {
+      const id = ++prefetchTimerSeq;
+      prefetchTimers.set(id, fn);
+      globalThis.setTimeout(() => {
+        const pending = prefetchTimers.get(id);
+        if (!pending) return;
+        prefetchTimers.delete(id);
+        pending();
+      }, 0);
+      return id;
+    },
+    clearTimeout: (id) => { prefetchTimers.delete(id); },
+    requestIdleCallback: null,
+    cancelIdleCallback: null,
   };
   const ready = initSocialApp({
     document: doc,
@@ -351,6 +369,7 @@ function makeHarness({ hash = '', handler, acquireGoogleIdToken } = {}) {
     URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} },
     crypto: globalThis.crypto,
     FormData: globalThis.FormData,
+    prefetchScheduler,
   });
   return { doc, requests, ready };
 }
