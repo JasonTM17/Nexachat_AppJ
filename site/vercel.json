@@ -486,6 +486,33 @@
       ]
     },
     {
+      "source": "/(lang\\.js|download\\.js|delete-account\\.js|style\\.css|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|og-image\\.png|og-image\\.svg)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
       "source": "/admin(.*)",
       "headers": [
         {

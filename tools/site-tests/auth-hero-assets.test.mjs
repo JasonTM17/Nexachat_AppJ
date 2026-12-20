@@ -42,3 +42,18 @@ test('auth hero previews are distinct 1600x1080 WebP captures for every language
   }
   assert.equal(hashes.size, VARIANTS.length, 'each locale/theme variant must be a distinct capture');
 });
+
+test('responsive auth preview variants keep the 40:27 aspect at 640w and 960w and stay smaller than the 1600w originals', () => {
+  for (const variant of VARIANTS) {
+    const original = readFileSync(new URL(`social-preview-${variant}.webp`, ASSET_DIR));
+    for (const [width, height] of [[640, 432], [960, 648]]) {
+      const bytes = readFileSync(new URL(`social-preview-${variant}-${width}.webp`, ASSET_DIR));
+      assert.deepEqual(webpSize(bytes), { width, height }, `${variant}-${width} must be ${width}x${height}`);
+      assert.ok(
+        bytes.length < original.length * 0.8,
+        `${variant}-${width} (${bytes.length} B) must be meaningfully smaller than ${original.length} B`,
+      );
+      assert.ok(bytes.length > 8_000, `${variant}-${width} (${bytes.length} B) must keep enough visual detail`);
+    }
+  }
+});

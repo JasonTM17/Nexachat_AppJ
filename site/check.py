@@ -543,6 +543,125 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
     return passes, failures
 
 
+# Unversioned static assets keep max-age=0 so deploys stay fresh, while
+# stale-while-revalidate lets repeat visits paint instantly and revalidate in
+# the background. HTML, documents, manifests and API routes must stay on the
+# platform default or origin-managed Cache-Control.
+STATIC_ASSET_SWR_CACHE_CONTROL = "public, max-age=0, stale-while-revalidate=604800"
+ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+STATIC_ASSET_SAMPLE_PATHS = (
+    "/style.css",
+    "/lang.js",
+    "/download.js",
+    "/delete-account.js",
+    "/favicon.svg",
+    "/favicon-32x32.png",
+    "/apple-touch-icon.png",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/og-image.png",
+    "/og-image.svg",
+    "/assets/app-color.js",
+    "/assets/app-color.css",
+    "/assets/fonts/nexa-fonts.css",
+    "/assets/fonts/manrope-latin.woff2",
+    "/assets/social-preview-vi-light.webp",
+    "/assets/social-preview-vi-light-640.webp",
+    "/assets/social-preview-vi-light-960.webp",
+    "/social/social-app.js",
+    "/social/social.css",
+    "/social/home.css",
+    "/social/styles/feed.css",
+    "/social/assets/chat-empty-icon.svg",
+    "/social/chat/stickers/gc-capybara/hi.webp",
+)
+STATIC_ASSET_NON_TARGET_PATHS = (
+    "/",
+    "/index.html",
+    "/404.html",
+    "/privacy.html",
+    "/terms.html",
+    "/download.html",
+    "/delete-account.html",
+    "/social/",
+    "/social/index.html",
+    "/social/clip/11111111-1111-4111-8111-111111111111",
+    "/manifest.webmanifest",
+    "/sitemap.xml",
+    "/structured-data.json",
+    "/admin/index.html",
+    "/api/social/v1/posts",
+    "/api/social/v1/images/11111111-1111-4111-8111-111111111111",
+    "/api/v1/files/avatars/11111111-1111-4111-8111-111111111111.jpg",
+)
+STATIC_ASSET_EXPLICIT_CACHE_PATHS = (
+    ("/join/1111111111111111111111111111111111111111111", "no-store"),
+    ("/join/index.html", "no-store"),
+    ("/robots.txt", "public, max-age=3600"),
+)
+
+
+def validate_static_asset_cache_headers(headers_by_source):
+    passes = []
+    failures = []
+    compiled = []
+    for source, hdrs in headers_by_source.items():
+        try:
+            compiled.append((source, re.compile(f"^{source}$"), hdrs))
+        except re.error as exc:
+            failures.append(f"Invalid header source regex {source}: {exc}")
+            continue
+
+    def cache_for(path):
+        value = None
+        for _source, pattern, hdrs in compiled:
+            if pattern.match(path):
+                cc = hdrs.get("cache-control")
+                if cc is not None:
+                    value = cc
+        return value
+
+    asset_failures = []
+    for path in STATIC_ASSET_SAMPLE_PATHS:
+        value = cache_for(path)
+        if value != STATIC_ASSET_SWR_CACHE_CONTROL:
+            asset_failures.append(
+                f"{path} must use Cache-Control '{STATIC_ASSET_SWR_CACHE_CONTROL}' (got {value!r})"
+            )
+    if asset_failures:
+        failures.extend(asset_failures)
+    else:
+        passes.append(f"Static JS/CSS/font/image assets use Cache-Control: {STATIC_ASSET_SWR_CACHE_CONTROL}")
+
+    non_target_failures = []
+    for path in STATIC_ASSET_NON_TARGET_PATHS:
+        value = cache_for(path)
+        if value is not None:
+            non_target_failures.append(
+                f"{path} must stay on the platform default or origin-managed Cache-Control (got {value!r})"
+            )
+    for path, expected in STATIC_ASSET_EXPLICIT_CACHE_PATHS:
+        value = cache_for(path)
+        if value != expected:
+            non_target_failures.append(
+                f"{path} must keep its explicit Cache-Control '{expected}' (got {value!r})"
+            )
+    if non_target_failures:
+        failures.extend(non_target_failures)
+    else:
+        passes.append("HTML, documents, manifest, /join, /admin index and API routes stay on default/explicit/origin Cache-Control")
+
+    admin_asset = "/admin/assets/index-Bwnh6PxJ.js"
+    if cache_for(admin_asset) == ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL:
+        passes.append(f"/admin/assets/(.*) keeps Cache-Control: {ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL}")
+    else:
+        failures.append(
+            f"{admin_asset} must keep Cache-Control '{ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL}' "
+            f"(got {cache_for(admin_asset)!r})"
+        )
+    return passes, failures
+
+
 def test_vercel_headers(vercel_data):
     failures = []
     if not vercel_data:
@@ -665,6 +784,11 @@ def test_vercel_headers(vercel_data):
     for msg in proxy_passes:
         log_pass(msg)
     failures.extend(proxy_failures)
+
+    static_passes, static_failures = validate_static_asset_cache_headers(headers_by_source)
+    for msg in static_passes:
+        log_pass(msg)
+    failures.extend(static_failures)
 
     social_hdrs = headers_by_source.get("/social(.*)", {})
     social_csp = social_hdrs.get("content-security-policy", "")
@@ -1805,6 +1929,44 @@ def run_gate_self_tests():
     )
     if not any("/api/v1/:path*" in err for err in catchall_v1_failures):
         failures.append("self-test: catch-all /api/v1/:path* rewrite must fail")
+
+    swr_headers = {"cache-control": STATIC_ASSET_SWR_CACHE_CONTROL}
+    valid_static_headers = {
+        "/(lang\\.js|download\\.js|delete-account\\.js|style\\.css|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|og-image\\.png|og-image\\.svg)": swr_headers,
+        "/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": swr_headers,
+        "/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": swr_headers,
+        "/admin/assets/(.*)": {"cache-control": ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL},
+        "/join/(.*)": {"cache-control": "no-store"},
+        "/join": {"cache-control": "no-store"},
+        "/robots.txt": {"cache-control": "public, max-age=3600"},
+    }
+    _, valid_static_failures = validate_static_asset_cache_headers(valid_static_headers)
+    if valid_static_failures:
+        failures.append(f"self-test: valid static asset cache headers failed: {valid_static_failures}")
+    must_revalidate_headers = dict(valid_static_headers)
+    must_revalidate_headers["/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = {
+        "cache-control": "public, max-age=0, must-revalidate"
+    }
+    _, must_revalidate_failures = validate_static_asset_cache_headers(must_revalidate_headers)
+    if not must_revalidate_failures:
+        failures.append("self-test: static assets with must-revalidate instead of SWR must fail")
+    long_lived_headers = dict(valid_static_headers)
+    long_lived_headers["/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = {
+        "cache-control": "public, max-age=31536000, immutable"
+    }
+    _, long_lived_failures = validate_static_asset_cache_headers(long_lived_headers)
+    if not long_lived_failures:
+        failures.append("self-test: unversioned static assets with long immutable max-age must fail")
+    html_leak_headers = dict(valid_static_headers)
+    html_leak_headers["/(.*)"] = swr_headers
+    _, html_leak_failures = validate_static_asset_cache_headers(html_leak_headers)
+    if not any("/social/" in err or "/index.html" in err for err in html_leak_failures):
+        failures.append("self-test: catch-all static Cache-Control leaking to HTML must fail")
+    admin_override_headers = dict(valid_static_headers)
+    admin_override_headers["/admin/assets/(.*)"] = swr_headers
+    _, admin_override_failures = validate_static_asset_cache_headers(admin_override_headers)
+    if not admin_override_failures:
+        failures.append("self-test: /admin/assets immutable override must fail when replaced by SWR")
 
     fixed_invite_join = (
         '<a class="skip-link" id="join-skip" href="#main"><span lang="vi">Bỏ qua</span>'

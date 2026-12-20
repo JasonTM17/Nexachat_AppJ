@@ -373,10 +373,11 @@ function createStorage() {
     getItem: (k) => (map.has(k) ? map.get(k) : null),
     setItem: (k, v) => map.set(String(k), String(v)),
     removeItem: (k) => map.delete(k),
+    entries: () => [...map.entries()],
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit } = {}) {
   const doc = buildDocumentFromHtml(HTML);
   const requests = [];
   const copied = [];
@@ -428,6 +429,8 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
       writeText: async (txt) => { copied.push(txt); },
     },
   };
+
+  if (typeof preInit === 'function') preInit(doc, storage);
 
   const ready = initSocialApp({
     document: doc,
@@ -4711,4 +4714,268 @@ test('sign-out from the header and the Account dialog asks for confirmation, kee
   assert.equal(logoutCalls, 2);
   assert.equal(session.hidden, true);
   assert.equal(signedOut.hidden, false);
+});
+
+test('signing in stores only a boolean signed-in hint, signing out clears it, and signed-out login still works', async () => {
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh', avatarUrl: null };
+  const h = makeHarness({
+    handler: (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accessTokenExpiresIn: 900 });
+      }
+      if (url === '/api/social/v1/session/logout') return jsonRes(204, null);
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+      if (url === '/api/social/v1/notes') return jsonRes(200, { notesEnabled: false, selfNote: null, notes: [] });
+      return null;
+    },
+  });
+  await h.ready;
+  assert.equal(h.storage.length, 0, 'signed-out boot writes no storage');
+  await signInHarness(h);
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+  assert.deepEqual(h.storage.entries(), [['social.signedInHint', '1']], 'only the boolean hint is persisted');
+  const serialized = JSON.stringify(h.storage.entries());
+  for (const secret of [user.id, user.displayName, 'fixture-access', 'fixture-refresh', 'one@example.com', 'pass-one']) {
+    assert.ok(!serialized.includes(secret), `signed-in hint storage must not contain ${secret}`);
+  }
+
+  await confirmSignOut(h);
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
+  assert.equal(h.doc.getElementById('workspace-skeleton').hidden, true);
+  assert.equal(h.doc.getElementById('signed-out-panel').hidden, false);
+  assert.equal(h.storage.getItem('social.signedInHint'), null, 'logout clears the signed-in hint');
+  assert.equal(h.storage.length, 0);
+
+  await signInHarness(h);
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+  assert.equal(h.storage.getItem('social.signedInHint'), '1', 'a later signed-out login sets the hint again');
+});
+
+test('signed-in hint paints the workspace skeleton before restore and never the welcome shell', async () => {
+  const pending = Promise.withResolvers();
+  const storage = createStorage();
+  storage.setItem('social.signedInHint', '1');
+  const h = makeHarness({
+    storage,
+    preInit: (doc) => doc.documentElement.setAttribute('data-signed-in-hint', ''),
+    handler: (url) => {
+      if (url === '/api/social/v1/session/restore') return pending.promise;
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+      if (url === '/api/social/v1/notes') return jsonRes(200, { notesEnabled: false, selfNote: null, notes: [] });
+      return null;
+    },
+  });
+  const el = (id) => h.doc.getElementById(id);
+  await flush();
+  assert.equal(el('welcome').hidden, true);
+  assert.equal(el('social-loading').hidden, true);
+  assert.equal(el('workspace').hidden, false);
+  assert.equal(el('workspace-skeleton').hidden, false);
+  assert.equal(el('signed-out-panel').hidden, true);
+  assert.equal(el('session-panel').hidden, true);
+  assert.equal(el('composer-panel').hidden, true);
+  assert.equal(el('feed-panel').hidden, true);
+  assert.equal(el('session-user').textContent, '');
+  assert.equal(el('workspace-skeleton').textContent.trim(), '', 'skeleton carries no user or private data');
+  assert.equal(h.doc.documentElement.hasAttribute('data-signed-in-hint'), false, 'JS takes over visibility from the pre-paint guard');
+
+  pending.resolve(jsonRes(200, {
+    user: { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh', avatarUrl: null },
+    accessToken: 'restored-access', refreshToken: 'restored-refresh', accessTokenExpiresIn: 900,
+  }));
+  await h.ready;
+  await flush();
+  assert.equal(el('welcome').hidden, true);
+  assert.equal(el('workspace').hidden, false);
+  assert.equal(el('workspace-skeleton').hidden, true);
+  assert.equal(el('session-panel').hidden, false);
+  assert.equal(el('session-user').textContent, 'Minh Anh');
+  assert.deepEqual(storage.entries(), [['social.signedInHint', '1']], 'restore keeps the hint boolean-only');
+});
+
+for (const [label, makeResponse] of [
+  ['204 no content', () => new Response(null, { status: 204 })],
+  ['401 unauthorized', () => jsonRes(401, { error: { code: 'UNAUTHORIZED' } })],
+  ['404 not found', () => jsonRes(404, { error: { code: 'NOT_FOUND' } })],
+]) {
+  test(`stale signed-in hint clears on ${label} restore and paints the signed-out shell`, async () => {
+    const storage = createStorage();
+    storage.setItem('social.signedInHint', '1');
+    const h = makeHarness({ storage, handler: (url) => (url.endsWith('/session/restore') ? makeResponse() : null) });
+    await h.ready;
+    await flush();
+    const el = (id) => h.doc.getElementById(id);
+    assert.equal(storage.getItem('social.signedInHint'), null);
+    assert.equal(el('welcome').hidden, false);
+    assert.equal(el('signed-out-panel').hidden, false);
+    assert.equal(el('social-loading').hidden, true);
+    assert.equal(el('workspace').hidden, true);
+    assert.equal(el('workspace-skeleton').hidden, true);
+    assert.equal(
+      el('welcome-social-preview').getAttribute('srcset'),
+      '/assets/social-preview-vi-light-640.webp 640w, /assets/social-preview-vi-light-960.webp 960w, /assets/social-preview-vi-light.webp 1600w',
+    );
+  });
+}
+
+test('signed-in hint clears and the unavailable panel shows when config is disabled', async () => {
+  const storage = createStorage();
+  storage.setItem('social.signedInHint', '1');
+  const h = makeHarness({ storage, config: { webEnabled: false, videoUploadsEnabled: false, announcement: null } });
+  await h.ready;
+  await flush();
+  const el = (id) => h.doc.getElementById(id);
+  assert.equal(storage.getItem('social.signedInHint'), null);
+  assert.equal(el('welcome').hidden, false);
+  assert.equal(el('unavailable-panel').hidden, false);
+  assert.equal(el('unavailable-body').dataset.statusKey, 'socialDisabled');
+  assert.equal(el('signed-out-panel').hidden, true);
+  assert.equal(el('workspace').hidden, true);
+  assert.equal(el('workspace-skeleton').hidden, true);
+  assert.equal(h.requests.filter((r) => r.url.endsWith('/session/restore')).length, 0);
+});
+
+test('signed-in hint clears and the unavailable panel shows when config is unavailable', async () => {
+  const storage = createStorage();
+  storage.setItem('social.signedInHint', '1');
+  const h = makeHarness({
+    storage,
+    handler: (url) => (url === '/api/social/v1/config' ? jsonRes(500, { error: { code: 'INTERNAL_ERROR' } }) : null),
+  });
+  await h.ready;
+  await flush();
+  const el = (id) => h.doc.getElementById(id);
+  assert.equal(storage.getItem('social.signedInHint'), null);
+  assert.equal(el('welcome').hidden, false);
+  assert.equal(el('unavailable-panel').hidden, false);
+  assert.equal(el('unavailable-body').dataset.statusKey, 'configUnavailable');
+  assert.equal(el('signed-out-panel').hidden, true);
+  assert.equal(el('workspace').hidden, true);
+  assert.equal(el('workspace-skeleton').hidden, true);
+  assert.equal(h.requests.filter((r) => r.url.endsWith('/session/restore')).length, 0);
+});
+
+test('signed-in hint clears when a feature request reports SOCIAL_FEATURE_DISABLED', async () => {
+  const storage = createStorage();
+  storage.setItem('social.signedInHint', '1');
+  let disabled = false;
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh', avatarUrl: null };
+  const h = makeHarness({
+    storage,
+    handler: (url) => {
+      if (url === '/api/social/v1/config') {
+        return jsonRes(200, { webEnabled: !disabled, videoUploadsEnabled: !disabled, announcement: null });
+      }
+      if (url === '/api/social/v1/session/restore') {
+        return jsonRes(200, { user, accessToken: 'access', refreshToken: 'refresh', accessTokenExpiresIn: 900 });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        if (disabled) return jsonRes(403, { error: { code: 'SOCIAL_FEATURE_DISABLED' } });
+        return jsonRes(200, { items: [], nextCursor: null });
+      }
+      if (url === '/api/social/v1/notes') {
+        if (disabled) return jsonRes(403, { error: { code: 'SOCIAL_FEATURE_DISABLED' } });
+        return jsonRes(200, { notesEnabled: false, selfNote: null, notes: [] });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  await flush();
+  assert.equal(storage.getItem('social.signedInHint'), '1');
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+  disabled = true;
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  await flush();
+  assert.equal(storage.getItem('social.signedInHint'), null);
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
+  assert.equal(h.doc.getElementById('workspace-skeleton').hidden, true);
+  assert.equal(h.doc.getElementById('welcome').hidden, false);
+  assert.equal(h.doc.getElementById('unavailable-panel').hidden, false);
+});
+
+test('signed-in hint keeps the workspace skeleton past the restore display budget until restore settles', async () => {
+  const pending = Promise.withResolvers();
+  const storage = createStorage();
+  storage.setItem('social.signedInHint', '1');
+  const h = makeHarness({ storage, handler: (url) => (url.endsWith('/session/restore') ? pending.promise : null) });
+  const el = (id) => h.doc.getElementById(id);
+  try {
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 1350));
+    assert.equal(el('welcome').hidden, true);
+    assert.equal(el('signed-out-panel').hidden, true);
+    assert.equal(el('workspace').hidden, false);
+    assert.equal(el('workspace-skeleton').hidden, false);
+    assert.notEqual(el('login-status').dataset.statusKey, 'restoringSession');
+  } finally {
+    pending.resolve(new Response(null, { status: 204 }));
+    await h.ready;
+  }
+  await flush();
+  assert.equal(storage.getItem('social.signedInHint'), null);
+  assert.equal(el('welcome').hidden, false);
+  assert.equal(el('signed-out-panel').hidden, false);
+  assert.equal(el('workspace').hidden, true);
+  assert.equal(el('workspace-skeleton').hidden, true);
+});
+
+test('session expiry after a hinted reload clears the signed-in hint', async () => {
+  const storage = createStorage();
+  storage.setItem('social.signedInHint', '1');
+  let expire = false;
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh', avatarUrl: null };
+  const h = makeHarness({
+    storage,
+    handler: (url) => {
+      if (url === '/api/social/v1/session/restore') {
+        return jsonRes(200, { user, accessToken: 'access', refreshToken: 'refresh', accessTokenExpiresIn: 900 });
+      }
+      if (url === '/api/social/v1/session/refresh') return jsonRes(401, { error: { code: 'UNAUTHORIZED' } });
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return expire ? jsonRes(401, { error: { code: 'UNAUTHORIZED' } }) : jsonRes(200, { items: [], nextCursor: null });
+      }
+      if (url === '/api/social/v1/notes') {
+        return expire ? jsonRes(401, { error: { code: 'UNAUTHORIZED' } }) : jsonRes(200, { notesEnabled: false, selfNote: null, notes: [] });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  await flush();
+  assert.equal(storage.getItem('social.signedInHint'), '1');
+  expire = true;
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  await flush();
+  assert.equal(storage.getItem('social.signedInHint'), null);
+  assert.equal(h.doc.getElementById('welcome').hidden, false);
+  assert.equal(h.doc.getElementById('signed-out-panel').hidden, false);
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
+  assert.equal(h.doc.getElementById('login-status').dataset.statusKey, 'sessionExpired');
+});
+
+test('signed-in hint keeps the hidden welcome preview inert until the signed-out shell can show', async () => {
+  const pending = Promise.withResolvers();
+  const storage = createStorage();
+  storage.setItem('social.signedInHint', '1');
+  const h = makeHarness({ storage, handler: (url) => (url.endsWith('/session/restore') ? pending.promise : null) });
+  const preview = () => h.doc.getElementById('welcome-social-preview');
+  await flush();
+  const initialSrcset = '/assets/social-preview-vi-light-640.webp 640w, /assets/social-preview-vi-light-960.webp 960w, /assets/social-preview-vi-light.webp 1600w';
+  assert.equal(preview().getAttribute('srcset'), initialSrcset);
+  h.doc.getElementById('lang-en-button').click();
+  h.doc.getElementById('theme-toggle').click();
+  assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'dark');
+  assert.equal(preview().getAttribute('srcset'), initialSrcset, 'hidden preview stays on the inert initial source while the hint is pending');
+  pending.resolve(new Response(null, { status: 204 }));
+  await h.ready;
+  await flush();
+  assert.equal(storage.getItem('social.signedInHint'), null);
+  assert.equal(preview().getAttribute('src'), '/assets/social-preview-en-dark.webp');
+  assert.equal(
+    preview().getAttribute('srcset'),
+    '/assets/social-preview-en-dark-640.webp 640w, /assets/social-preview-en-dark-960.webp 960w, /assets/social-preview-en-dark.webp 1600w',
+  );
 });
