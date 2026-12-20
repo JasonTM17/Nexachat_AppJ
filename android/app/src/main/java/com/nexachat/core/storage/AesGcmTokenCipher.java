@@ -50,14 +50,7 @@ public final class AesGcmTokenCipher implements TokenCipher {
 
     @Inject
     public AesGcmTokenCipher() {
-        KeyStore ks;
-        try {
-            ks = KeyStore.getInstance(ANDROID_KEYSTORE);
-            ks.load(null);
-        } catch (GeneralSecurityException | IOException e) {
-            throw new IllegalStateException(e);
-        }
-        this.keyStoreOperations = new AndroidKeyStoreOperations(ks);
+        this.keyStoreOperations = new AndroidKeyStoreOperations();
     }
 
     AesGcmTokenCipher(@NonNull KeyStoreOperations keyStoreOperations) {
@@ -86,16 +79,24 @@ public final class AesGcmTokenCipher implements TokenCipher {
     }
 
     private static final class AndroidKeyStoreOperations implements KeyStoreOperations {
-        private final KeyStore keyStore;
+        @Nullable private KeyStore keyStore;
 
-        AndroidKeyStoreOperations(KeyStore keyStore) {
-            this.keyStore = keyStore;
+        @NonNull
+        private synchronized KeyStore keyStore() throws GeneralSecurityException, IOException {
+            KeyStore current = keyStore;
+            if (current == null) {
+                KeyStore loaded = KeyStore.getInstance(ANDROID_KEYSTORE);
+                loaded.load(null);
+                keyStore = loaded;
+                current = loaded;
+            }
+            return current;
         }
 
         @Override
         @Nullable
-        public SecretKey loadExistingKey() throws GeneralSecurityException {
-            KeyStore.Entry entry = keyStore.getEntry(KEY_ALIAS, null);
+        public SecretKey loadExistingKey() throws GeneralSecurityException, IOException {
+            KeyStore.Entry entry = keyStore().getEntry(KEY_ALIAS, null);
             if (entry instanceof KeyStore.SecretKeyEntry) {
                 return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
             }

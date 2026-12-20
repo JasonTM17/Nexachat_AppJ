@@ -18,6 +18,7 @@ import dagger.hilt.InstallIn;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
 import io.reactivex.rxjava3.disposables.Disposable;
+import javax.inject.Provider;
 import javax.inject.Singleton;
 import retrofit2.Retrofit;
 
@@ -43,7 +44,7 @@ public final class CallModule {
     @Singleton
     public static CallPeerNameResolver provideCallPeerNameResolver(
             @ApplicationContext Context context,
-            ConversationDao conversationDao) {
+            Provider<ConversationDao> conversationDao) {
         return new RoomCallPeerNameResolver(context, conversationDao);
     }
 
@@ -73,7 +74,12 @@ public final class CallModule {
                 .filter(event -> event instanceof SessionEvents.Event.LoggedOut
                         || event instanceof SessionEvents.Event.ReauthenticationRequired
                         || event instanceof SessionEvents.Event.SessionAvailable)
-                .subscribe(event -> manager.onSessionBoundary(), error -> { });
+                .subscribe(event -> {
+                    manager.onSessionBoundary();
+                    if (event instanceof SessionEvents.Event.SessionAvailable) {
+                        manager.startSignaling();
+                    }
+                }, error -> { });
         return manager;
     }
 }

@@ -27,7 +27,7 @@ import javax.inject.Singleton;
 @Singleton
 public final class AccountDataCleaner {
     private final Object lock = new Object();
-    private final AppDatabase database;
+    private final Provider<AppDatabase> database;
     private final Supplier<Completable> cancelOutbox;
     private final Runnable scheduleOutbox;
     @Nullable private final Provider<AttachmentRepository> attachments;
@@ -86,7 +86,6 @@ public final class AccountDataCleaner {
                 null);
     }
 
-    @Inject
     public AccountDataCleaner(
             @NonNull AppDatabase database,
             @NonNull OfflineOutboxScheduler outboxScheduler,
@@ -100,7 +99,40 @@ public final class AccountDataCleaner {
             @Nullable @ApplicationContext Context applicationContext,
             @Nullable Provider<LiveLocationSender> liveLocationSender,
             @Nullable Provider<LiveLocationTracker> liveLocationTracker) {
-        this.database = Objects.requireNonNull(database, "database");
+        this(
+                () -> database,
+                outboxScheduler,
+                operationTracker,
+                attachments,
+                e2eeSession,
+                watermarkCache,
+                mediaCacheCleaner,
+                contactsRepository,
+                conversationRepository,
+                applicationContext,
+                liveLocationSender,
+                liveLocationTracker);
+    }
+
+    /**
+     * Hilt entry point: resolves Room only when a session transition or cleanup actually
+     * touches the database, keeping database injection out of Application start-up.
+     */
+    @Inject
+    public AccountDataCleaner(
+            @NonNull Provider<AppDatabase> databaseProvider,
+            @NonNull OfflineOutboxScheduler outboxScheduler,
+            @NonNull SessionOperationTracker operationTracker,
+            @NonNull Provider<AttachmentRepository> attachments,
+            @NonNull Provider<E2eeSession> e2eeSession,
+            @NonNull Provider<InboxReadWatermarkCache> watermarkCache,
+            @Nullable Provider<MediaCacheCleaner> mediaCacheCleaner,
+            @Nullable Provider<ContactsRepository> contactsRepository,
+            @Nullable Provider<ConversationRepository> conversationRepository,
+            @Nullable @ApplicationContext Context applicationContext,
+            @Nullable Provider<LiveLocationSender> liveLocationSender,
+            @Nullable Provider<LiveLocationTracker> liveLocationTracker) {
+        this.database = Objects.requireNonNull(databaseProvider, "databaseProvider");
         OfflineOutboxScheduler scheduler = Objects.requireNonNull(outboxScheduler, "outboxScheduler");
         this.cancelOutbox = scheduler::cancelPending;
         this.scheduleOutbox = scheduler::schedule;
@@ -120,7 +152,7 @@ public final class AccountDataCleaner {
             @NonNull AppDatabase database,
             @NonNull SessionOperationTracker operationTracker,
             @NonNull Supplier<Completable> cancelOutbox) {
-        this.database = Objects.requireNonNull(database, "database");
+        this.database = () -> Objects.requireNonNull(database, "database");
         this.operationTracker = Objects.requireNonNull(operationTracker, "operationTracker");
         this.cancelOutbox = Objects.requireNonNull(cancelOutbox, "cancelOutbox");
         this.scheduleOutbox = () -> {};
@@ -139,13 +171,13 @@ public final class AccountDataCleaner {
     @NonNull
     public Completable assignLegacyOutboxOwner(@NonNull String ownerUserId) {
         if (ownerUserId.isBlank()) return Completable.complete();
-        return database.outboxDao().assignLegacyOwner(ownerUserId);
+        return database.get().outboxDao().assignLegacyOwner(ownerUserId);
     }
 
     /** Closes the upgrade claim window when no stored session can prove ownership. */
     @NonNull
     public Completable sealUnassignedLegacyOutboxOwners() {
-        return database.outboxDao().sealUnassignedLegacyOwners();
+        return database.get().outboxDao().sealUnassignedLegacyOwners();
     }
 
     /** Schedules retained messages after startup restore confirms a session remains usable. */
@@ -239,12 +271,13 @@ public final class AccountDataCleaner {
             }
             Disposable disposable = prior.andThen(cancelOutbox.get())
                     .andThen(Completable.fromAction(() -> {
-                        if (clearOutbox) database.clearAllTables();
-                        else database.clearAccountDataPreservingOutbox();
+                        AppDatabase db = database.get();
+                        if (clearOutbox) db.clearAllTables();
+                        else db.clearAccountDataPreservingOutbox();
                         if (attachments != null) {
                             AttachmentRepository repository = attachments.get();
                             repository.clearWorkingCopies();
-                            repository.pruneStagedUploads(database.outboxDao());
+                            repository.pruneStagedUploads(db.outboxDao());
                         }
                         if (watermarkCache != null) watermarkCache.get().clear();
                         if (contactsRepository != null) contactsRepository.get().clearCache();

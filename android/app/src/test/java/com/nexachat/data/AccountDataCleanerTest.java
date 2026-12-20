@@ -24,6 +24,35 @@ import org.junit.Test;
 
 public final class AccountDataCleanerTest {
     @Test
+    public void hiltProviderConstructorDefersDatabaseResolutionUntilUsed() {
+        AppDatabase database = mock(AppDatabase.class);
+        OutboxDao outboxDao = mock(OutboxDao.class);
+        when(database.outboxDao()).thenReturn(outboxDao);
+        when(outboxDao.assignLegacyOwner("user-1")).thenReturn(Completable.complete());
+        AtomicInteger resolutions = new AtomicInteger();
+        AccountDataCleaner cleaner = new AccountDataCleaner(
+                () -> {
+                    resolutions.incrementAndGet();
+                    return database;
+                },
+                mock(OfflineOutboxScheduler.class),
+                new SessionOperationTracker(),
+                () -> null,
+                () -> null,
+                () -> null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+
+        assertEquals(0, resolutions.get());
+        cleaner.assignLegacyOutboxOwner("user-1").test().assertComplete();
+        assertEquals(1, resolutions.get());
+    }
+
+    @Test
     public void cleanupWaitsForWorkerCancellationThenPreservesMessageOutbox() {
         AppDatabase database = mock(AppDatabase.class);
         SessionOperationTracker tracker = new SessionOperationTracker();

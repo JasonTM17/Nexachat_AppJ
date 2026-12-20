@@ -2,6 +2,7 @@ package com.nexachat.core.storage;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertNotNull;
 
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
@@ -20,6 +21,15 @@ import org.junit.Test;
 
 /** Verifies AN-1: concurrent cold starts generate the keystore AES key at most once. */
 public final class AesGcmTokenCipherConcurrencyTest {
+
+    @Test
+    public void productionConstructorDoesNotTouchAndroidKeyStoreUntilFirstUse() {
+        // The @Inject constructor used to load AndroidKeyStore synchronously during
+        // Application injection. Construction is now cheap and key loading is deferred.
+        AesGcmTokenCipher cipher = new AesGcmTokenCipher();
+
+        assertNotNull(cipher);
+    }
 
     @Test
     public void concurrentSecretKeyInitializationGeneratesKeyExactlyOnce() throws Exception {

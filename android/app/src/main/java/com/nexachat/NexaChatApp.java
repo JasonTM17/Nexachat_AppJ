@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatDelegate;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.ProcessLifecycleOwner;
+import androidx.work.Configuration;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.service.CallNotificationObserver;
 import com.nexachat.core.media.MediaCacheCleaner;
@@ -21,22 +22,27 @@ import com.nexachat.notification.NotificationChannelLabels;
 import dagger.hilt.android.HiltAndroidApp;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
-import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.inject.Inject;
-import org.osmdroid.config.Configuration;
+import javax.inject.Provider;
 
 /**
  * Application entry point; Hilt-generated component attaches here; modules under {@code core/} and {@code data/} supply bindings.
  */
 @HiltAndroidApp
-public final class NexaChatApp extends Application {
+public final class NexaChatApp extends Application implements Configuration.Provider {
 
     private static final Logger LOGGER = Logger.getLogger("NexaChatApp");
     private final CompositeDisposable startupTasks = new CompositeDisposable();
+    /** Single daemon lane for deferrable startup work such as channel-label binder calls. */
+    private final ExecutorService startupExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "nexachat-startup");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     @Inject
     SettingsRepository settings;
@@ -53,8 +59,9 @@ public final class NexaChatApp extends Application {
     @Inject
     CallManager callManager;
 
+    /** Resolved on the lifecycle/background lanes so InboxFragment/DB chains stay lazy. */
     @Inject
-    StreakCheckInCoordinator streakCheckIn;
+    Provider<StreakCheckInCoordinator> streakCheckIn;
 
     @Inject
     MediaCacheCleaner mediaCacheCleaner;
@@ -68,9 +75,11 @@ public final class NexaChatApp extends Application {
         // Resolve before the first activity attaches, including notification and bubble launches.
         AppCompatDelegate.setDefaultNightMode(ThemeMapper.nightMode(settings.currentThemeMode()));
         registerActivityLifecycleCallbacks(notificationVisibility);
-        NotificationChannelLabels.refreshAll(this);
+        // Channel labels inspect PackageManager/NotificationManager binder state; channels
+        // themselves are still created lazily before any notification is posted.
+        startupExecutor.execute(() -> NotificationChannelLabels.refreshAll(this));
+        // Cheap handler swap that must stay early so startup crashes are captured.
         CrashReporter.install(this);
-        configureMapTiles();
         Schedulers.io().scheduleDirect(() -> {
             try {
                 tokenRefresher.warmSessionAdmission();
@@ -95,10 +104,11 @@ public final class NexaChatApp extends Application {
         ProcessLifecycleOwner.get().getLifecycle().addObserver(new DefaultLifecycleObserver() {
             @Override
             public void onStart(@NonNull LifecycleOwner owner) {
+                callManager.startSignaling();
                 lifecycleExecutor.execute(() -> {
                     realtimeSession.onAppForeground();
                     ephemeralStateRouter.onAppForeground();
-                    streakCheckIn.onAppForeground();
+                    streakCheckIn.get().onAppForeground();
                 });
             }
 
@@ -114,24 +124,14 @@ public final class NexaChatApp extends Application {
         super.onConfigurationChanged(newConfig);
         // API 33+ applies the app language through the platform; refresh the
         // names/descriptions of channels that were created in an older locale.
-        NotificationChannelLabels.refreshAll(this);
+        startupExecutor.execute(() -> NotificationChannelLabels.refreshAll(this));
     }
 
-    /**
-     * osmdroid reads this before any {@code MapView} is inflated. Android draws
-     * tiles straight from OpenStreetMap instead of through the web proxy, so the
-     * identifying user-agent is the abuse signal OSM's usage policy asks for, and
-     * the tile cache stays bounded inside the app's own cache directory.
-     */
-    private void configureMapTiles() {
-        var config = Configuration.getInstance();
-        config.load(getApplicationContext(), getSharedPreferences("osmdroid", MODE_PRIVATE));
-        config.setOsmdroidBasePath(getCacheDir());
-        config.setOsmdroidTileCache(new File(getCacheDir(),
-                com.nexachat.core.media.MediaCacheConfig.OSM_TILE_DIRECTORY_NAME));
-        config.setTileFileSystemCacheMaxBytes(48L * 1024 * 1024);
-        config.setTileFileSystemCacheTrimBytes(40L * 1024 * 1024);
-        config.setUserAgentValue(BuildConfig.APPLICATION_ID + "/" + BuildConfig.VERSION_NAME
-                + " (https://nexachat.io.vn)");
+    @NonNull
+    @Override
+    public Configuration getWorkManagerConfiguration() {
+        // WorkManager initializes on first use instead of during process start (manifest
+        // strips WorkManagerInitializer); workers resolve Hilt lazily via EntryPoints.
+        return new Configuration.Builder().build();
     }
 }
