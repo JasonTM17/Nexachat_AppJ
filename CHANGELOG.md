@@ -6,6 +6,22 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.88] - 2026-12-20
+
+- Restore browser caching for authenticated media and avatars so repeated
+  feed views reuse cached bytes instead of re-downloading them, and load only
+  the active language hero on the landing page.
+- Faster API health checks and RAG retrieval: cache the Flyway readiness
+  result briefly, add immutable avatar ETags/cache headers, and align full-text,
+  lexical and context-snapshot queries with PostgreSQL partial/GIN indexes.
+- Group calls send batched ICE candidates from the start and reconcile the
+  active-call banner over STOMP while connected, cutting signaling requests and
+  idle polling.
+- Android release artifacts ship arm64-v8a only, shrinking the direct release
+  APK by about 15 MB while debug builds keep x86_64 for emulators and tests.
+
+See [the release notes](docs/release-notes/v1.2.88.md).
+
 ## [1.2.87] - 2026-12-20
 
 - Ask AI handles natural Vietnamese questions (including unaccented, mistyped,
