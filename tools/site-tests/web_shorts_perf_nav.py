@@ -281,13 +281,17 @@ def perf_case(browser, output):
     }""")
     initial_open_ms = (time.perf_counter() - t_open) * 1000
 
-    # Let the adjacent prefetch settle (media delay is 550 ms).
-    page.wait_for_timeout(850)
-    after_open = page.evaluate("() => ({ perf: window.__shortsPerf, counter: document.getElementById('shorts-counter').textContent })")
-    issued_paths = [entry["path"] for entry in after_open["perf"]["issued"]]
     clip1_media = clips[0]["video"]["url"].rsplit("/", 1)[-1]
     clip2_media = clips[1]["video"]["url"].rsplit("/", 1)[-1]
     clip3_media = clips[2]["video"]["url"].rsplit("/", 1)[-1]
+    # The adjacent clip warms only after active playback starts plus the short idle delay.
+    page.wait_for_function("""(suffixes) => {
+      const completed = window.__shortsPerf.completed.map(entry => entry.path);
+      return suffixes.every(suffix => completed.filter(path => path.endsWith(suffix)).length === 1);
+    }""", arg=[clips[0]["id"], clip1_media, clips[1]["id"], clip2_media])
+    page.wait_for_timeout(300)
+    after_open = page.evaluate("() => ({ perf: window.__shortsPerf, counter: document.getElementById('shorts-counter').textContent })")
+    issued_paths = [entry["path"] for entry in after_open["perf"]["issued"]]
     assert sum(path.endswith(clips[0]["id"]) for path in issued_paths) == 1, issued_paths
     assert sum(path.endswith(clip1_media) for path in issued_paths) == 1, issued_paths
     assert sum(path.endswith(clips[1]["id"]) for path in issued_paths) == 1, issued_paths
@@ -318,7 +322,11 @@ def perf_case(browser, output):
     assert cached["caption"].startswith("Clip 2"), cached
     assert cached["busy"] == "false" and cached["status"] == "", cached
     assert cached["srcChanged"], cached
-    page.wait_for_timeout(120)
+    # Clip 3 prefetch starts after the idle delay and stays in flight (media delay 550 ms).
+    page.wait_for_function("""(suffixes) => {
+      const issued = window.__shortsPerf.issued.map(entry => entry.path);
+      return suffixes.every(suffix => issued.filter(path => path.endsWith(suffix)).length === 1);
+    }""", arg=[clips[2]["id"], clip3_media])
     after_cached = page.evaluate("() => window.__shortsPerf")
     assert sum(entry["path"].endswith(clips[1]["id"]) for entry in after_cached["issued"]) == 1
     assert sum(entry["path"].endswith(clip2_media) for entry in after_cached["issued"]) == 1
@@ -350,7 +358,18 @@ def perf_case(browser, output):
         && document.getElementById('shorts-stage').getAttribute('aria-busy') === 'false';
     }""")
     rapid_settle_ms = (time.perf_counter() - t_rapid) * 1000
-    page.wait_for_timeout(120)
+    clip6 = clips[5]
+    clip6_media = clip6["video"]["url"].rsplit("/", 1)[-1]
+    clip8 = clips[7]
+    clip8_media = clip8["video"]["url"].rsplit("/", 1)[-1]
+    # After settling, the idle delay warms clip 6 again (now previous) and clip 8 (next).
+    page.wait_for_function("""(suffixes) => {
+      const issued = window.__shortsPerf.issued.map(entry => entry.path);
+      return issued.filter(path => path.endsWith(suffixes[0])).length === 2
+        && issued.filter(path => path.endsWith(suffixes[1])).length === 2
+        && issued.filter(path => path.endsWith(suffixes[2])).length === 1
+        && issued.filter(path => path.endsWith(suffixes[3])).length === 1;
+    }""", arg=[clip6["id"], clip6_media, clip8["id"], clip8_media])
     after_rapid = page.evaluate("""() => ({
       perf: window.__shortsPerf,
       counter: document.getElementById('shorts-counter').textContent,
@@ -374,8 +393,6 @@ def perf_case(browser, output):
             assert any(path.endswith(clip["id"]) for path in aborted_paths), (index, aborted_paths)
             assert not any(path.endswith(clip["id"]) for path in completed_paths), (index, completed_paths)
     # Clip 6 was cancelled mid-flight, then prefetched once more as the previous neighbour of clip 7.
-    clip6 = clips[5]
-    clip6_media = clip6["video"]["url"].rsplit("/", 1)[-1]
     assert sum(path.endswith(clip6["id"]) for path in issued_all) == 2, issued_all
     assert sum(path.endswith(clip6_media) for path in issued_all) == 2, issued_all
     assert sum(path.endswith(clip6["id"]) for path in aborted_paths) == 1, aborted_paths
@@ -388,7 +405,6 @@ def perf_case(browser, output):
     assert sum(path.endswith(clip7["id"]) for path in completed_paths) == 1, completed_paths
     assert sum(path.endswith(clip7_media) for path in completed_paths) == 1, completed_paths
     # Clip 8 is prefetched once as the new next neighbour; clip 6 once as the previous neighbour.
-    clip8_media = clips[7]["video"]["url"].rsplit("/", 1)[-1]
     assert sum(path.endswith(clips[7]["id"]) for path in issued_all) == 1, issued_all
     assert sum(path.endswith(clip8_media) for path in issued_all) == 1, issued_all
 
