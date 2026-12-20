@@ -36,6 +36,16 @@ public final class BottomNavPolicy {
     }
 
     /**
+     * The five-tab dock stays visible on top-level tabs except while immersive Shorts (the
+     * tall portrait overlay) owns the full screen. Shorts supplies its own back control and
+     * the dock returns as soon as the viewer leaves the destination.
+     */
+    public static boolean shouldShowBottomNav(int destinationId, boolean shortVideoImmersive) {
+        return isTopLevelDestination(destinationId)
+                && !(destinationId == R.id.shortVideoFragment && shortVideoImmersive);
+    }
+
+    /**
      * Multi-backstack switching anchored at {@code inboxFragment} (rather than {@code splashFragment}),
      * preserving scroll and view state for each tab cleanly.
      */

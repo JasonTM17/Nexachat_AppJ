@@ -29,6 +29,7 @@ import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
@@ -74,6 +75,7 @@ public final class ShortVideoFragment extends Fragment {
     private static final int COMPACT_WIDTH_DP = 360;
     private static final int COMPACT_HEIGHT_DP = 440;
     private static final float LARGE_FONT_SCALE = 1.5f;
+    private static final long SCRUBBER_TICK_MS = 100L;
 
     @Inject FeedRepository repository;
     @Inject TokenStore tokenStore;
@@ -89,6 +91,9 @@ public final class ShortVideoFragment extends Fragment {
     private ShortVideoPagerAdapter pagerAdapter;
     private final Set<String> reactionsInFlight = new HashSet<>();
     private final List<FeedRepository.Post> loadedPosts = new ArrayList<>();
+    private final List<String> windowIds = new ArrayList<>();
+    private final Map<String, String> windowUrls = new HashMap<>();
+    @Nullable private LinearLayout overlayRailColumn;
     @Nullable private ShareToChatBottomSheet shareSheet;
     private boolean loadingShareChats;
     private boolean scrubbing;
@@ -123,7 +128,7 @@ public final class ShortVideoFragment extends Fragment {
                     }
                 }
             }
-            scrubberHandler.postDelayed(this, 250L);
+            scrubberHandler.postDelayed(this, SCRUBBER_TICK_MS);
         }
     };
     private final Runnable avatarPrefetch = new Runnable() {
@@ -196,13 +201,12 @@ public final class ShortVideoFragment extends Fragment {
         setupReelsPager();
         binding.clipStage.setPagerNavigation(this::stepClip);
         setupRightRailAndScrubber();
+        binding.clipOverlayBack.setOnClickListener(ignored -> leaveShorts());
         if (!BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.shortVideoFragment, openedViaDeepLink)) {
             binding.clipToolbar.setNavigationIcon(null);
             binding.clipToolbar.setNavigationContentDescription(null);
         } else {
-            binding.clipToolbar.setNavigationOnClickListener(ignored -> {
-                if (!nav().navigateUp()) nav().navigate(R.id.inboxFragment);
-            });
+            binding.clipToolbar.setNavigationOnClickListener(ignored -> leaveShorts());
         }
         binding.clipShare.setOnClickListener(ignored -> share());
         binding.clipOriginal.setOnClickListener(ignored -> {
@@ -211,6 +215,15 @@ public final class ShortVideoFragment extends Fragment {
             openPostDetail(post.id());
         });
         clearClip(R.string.short_video_loading);
+    }
+
+    /** Leaves the immersive Shorts tab back to the previous destination (never a dead end). */
+    private void leaveShorts() {
+        if (!isAdded()) return;
+        NavController controller = nav();
+        if (!controller.navigateUp()) {
+            controller.navigate(R.id.inboxFragment);
+        }
     }
 
     private void resetViewCaches() {
@@ -271,29 +284,27 @@ public final class ShortVideoFragment extends Fragment {
         if (child instanceof RecyclerView recycler) {
             recycler.setHasFixedSize(true);
             recycler.setItemAnimator(null);
-            recycler.setItemViewCacheSize(ShortsPlayerPoolPolicy.MAX_PLAYERS);
+            recycler.setItemViewCacheSize(ShortsPlayerPoolPolicy.PAGE_VIEW_CACHE_SIZE);
+            recycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
         }
     }
 
     private void setupRightRailAndScrubber() {
-        binding.clipReactionCount.setOnClickListener(anchor -> {
-            if (visible == null || visible.reactions().isEmpty()) return;
-            FeedRepository.Post post = visible;
-            if (post.reactions().size() == 1) {
-                ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), post.reactions().get(0).emoji());
-                return;
-            }
-            PopupMenu menu = new PopupMenu(requireContext(), anchor);
-            for (FeedRepository.Reaction reaction : post.reactions()) {
-                menu.getMenu().add(getString(R.string.feed_reaction_pill, reaction.emoji(), reaction.count()))
-                        .setOnMenuItemClickListener(item -> {
-                            ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), reaction.emoji());
-                            return true;
-                        });
-            }
-            menu.show();
+        binding.clipReactionCount.setOnClickListener(this::openReactionPeople);
+        binding.clipLikeButton.setOnClickListener(ignored -> toggleLike());
+        binding.clipLikeButton.setOnLongClickListener(ignored -> {
+            if (pagerAdapter == null) return false;
+            return pagerAdapter.openReactionPicker();
         });
+        ViewCompat.replaceAccessibilityAction(binding.clipLikeButton,
+                AccessibilityActionCompat.ACTION_LONG_CLICK, getString(R.string.feed_react_cd),
+                (view, arguments) -> view.performLongClick());
         binding.clipCommentButton.setOnClickListener(ignored -> {
+            if (visible != null) {
+                openPostDetail(visible.id());
+            }
+        });
+        binding.clipCommentCount.setOnClickListener(ignored -> {
             if (visible != null) {
                 openPostDetail(visible.id());
             }
@@ -331,6 +342,37 @@ public final class ShortVideoFragment extends Fragment {
                 lastScrubberProgress = -1;
             }
         });
+    }
+
+    /** Opens the reaction people list; multiple reaction kinds offer a small chooser first. */
+    private void openReactionPeople(View anchor) {
+        FeedRepository.Post post = visible;
+        if (post == null || post.reactions().isEmpty()) return;
+        if (post.reactions().size() == 1) {
+            ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), post.reactions().get(0).emoji());
+            return;
+        }
+        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        for (FeedRepository.Reaction reaction : post.reactions()) {
+            menu.getMenu().add(getString(R.string.feed_reaction_pill, reaction.emoji(), reaction.count()))
+                    .setOnMenuItemClickListener(item -> {
+                        ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), reaction.emoji());
+                        return true;
+                    });
+        }
+        menu.show();
+    }
+
+    /** Tap on the heart toggles the ❤️ reaction; the pulse mirrors the optimistic press feedback. */
+    private void toggleLike() {
+        FeedRepository.Post post = visible;
+        if (post == null || binding == null) return;
+        toggleReelReaction(post, "❤️");
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            binding.clipLikeButton.setScaleX(0.82f);
+            binding.clipLikeButton.setScaleY(0.82f);
+            binding.clipLikeButton.animate().scaleX(1f).scaleY(1f).setDuration(160L).start();
+        }
     }
 
     private void openPostDetail(@NonNull String postId) {
@@ -423,10 +465,13 @@ public final class ShortVideoFragment extends Fragment {
         if (ShortVideoLayoutPolicy.useOverlay(config.screenWidthDp, config.screenHeightDp,
                 config.fontScale, landscape)) {
             arrangeImmersiveBody();
-        } else if (landscape && !largeText && !(shortWindow && narrow)) {
-            arrangeLandscapeSplitBody();
         } else {
-            arrangeScrollableBody(config.screenHeightDp, largeText);
+            arrangeCompactRail();
+            if (landscape && !largeText && !(shortWindow && narrow)) {
+                arrangeLandscapeSplitBody();
+            } else {
+                arrangeScrollableBody(config.screenHeightDp, largeText);
+            }
         }
     }
 
@@ -442,76 +487,97 @@ public final class ShortVideoFragment extends Fragment {
 
     private void arrangeImmersiveBody() {
         immersiveMode = true;
+        int match = ViewGroup.LayoutParams.MATCH_PARENT;
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
         LinearLayout root = (LinearLayout) binding.getRoot();
         binding.clipBody.removeView(binding.clipStage);
         binding.clipBody.removeView(binding.clipSide);
         root.removeView(binding.clipBody);
         root.removeView(binding.clipHeader);
 
-        int match = ViewGroup.LayoutParams.MATCH_PARENT;
-        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
         FrameLayout canvas = new FrameLayout(requireContext());
+        canvas.setBackgroundColor(requireContext().getColor(R.color.nexa_short_video_surface));
         root.addView(canvas, new LinearLayout.LayoutParams(match, match));
         canvas.addView(binding.clipStage, new FrameLayout.LayoutParams(match, match));
         canvas.addView(binding.clipSide, new FrameLayout.LayoutParams(match, wrap, Gravity.BOTTOM));
+        ViewParent scrubberParent = binding.clipScrubber.getParent();
+        if (scrubberParent instanceof ViewGroup scrubberGroup) {
+            scrubberGroup.removeView(binding.clipScrubber);
+        }
+        canvas.addView(binding.clipScrubber, new FrameLayout.LayoutParams(match,
+                getResources().getDimensionPixelSize(R.dimen.min_touch_target), Gravity.BOTTOM));
         canvas.addView(binding.clipHeader, new FrameLayout.LayoutParams(match, wrap, Gravity.TOP));
 
         binding.clipStage.setBackgroundColor(requireContext().getColor(R.color.nexa_short_video_surface));
         binding.clipHeader.setBackgroundResource(R.drawable.bg_short_video_top_fade);
+        binding.clipToolbar.setVisibility(View.GONE);
+        binding.clipOverlayBack.setVisibility(View.VISIBLE);
+        binding.clipOverlayTitle.setVisibility(View.VISIBLE);
         arrangeOverlayActions();
         arrangeCompactRow(binding.clipDetails, wrap);
         binding.clipDetails.setHeightLimit(
                 getResources().getDimensionPixelSize(R.dimen.short_video_overlay_caption_max_height));
         binding.clipDetails.setNestedScrollingEnabled(true);
-        applyOverlayInsets(canvas, binding.clipHeader, binding.clipSide);
+        applyOverlayInsets(canvas, binding.clipHeader, binding.clipSide, binding.clipScrubber);
     }
 
     private void arrangeOverlayActions() {
         int target = getResources().getDimensionPixelSize(R.dimen.min_touch_target);
-        int gap = getResources().getDimensionPixelSize(R.dimen.space_sm);
         int edge = getResources().getDimensionPixelSize(R.dimen.space_md);
+        int match = ViewGroup.LayoutParams.MATCH_PARENT;
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
         binding.clipChrome.removeView(binding.clipActions);
         binding.clipSide.removeView(binding.clipChrome);
-
         LinearLayout row = new LinearLayout(requireContext());
         row.setGravity(Gravity.BOTTOM);
         row.setBaselineAligned(false);
-        binding.clipSide.addView(row, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(binding.clipChrome, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        // Stack engagement buttons above Share/Original in one vertical rail so compact viewports never overlap.
+        binding.clipSide.addView(row, new LinearLayout.LayoutParams(match, wrap));
+        row.addView(binding.clipChrome, new LinearLayout.LayoutParams(0, wrap, 1f));
         LinearLayout rightColumn = new LinearLayout(requireContext());
         rightColumn.setOrientation(LinearLayout.VERTICAL);
         rightColumn.setGravity(Gravity.CENTER_HORIZONTAL);
-        LinearLayout.LayoutParams railColumn = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams railColumn = new LinearLayout.LayoutParams(wrap, wrap);
         railColumn.setMarginEnd(edge);
-        railColumn.bottomMargin = gap;
         row.addView(rightColumn, railColumn);
-
         ViewParent railParent = binding.clipRightRail.getParent();
-        if (railParent instanceof ViewGroup parentGroup) {
-            parentGroup.removeView(binding.clipRightRail);
-        }
-        LinearLayout.LayoutParams engagementLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        engagementLp.bottomMargin = gap;
-        rightColumn.addView(binding.clipRightRail, engagementLp);
-
-        binding.clipActions.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams actionRail = new LinearLayout.LayoutParams(
-                target, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rightColumn.addView(binding.clipActions, actionRail);
-        styleOverlayAction(binding.clipShare, target, gap, R.drawable.ic_send, R.color.nexa_short_video_share);
-        styleOverlayAction(binding.clipOriginal, target, 0, R.drawable.ic_description, R.color.nexa_short_video_overlay);
+        if (railParent instanceof ViewGroup parentGroup) parentGroup.removeView(binding.clipRightRail);
+        rightColumn.addView(binding.clipRightRail, new LinearLayout.LayoutParams(wrap, wrap));
+        rightColumn.addView(binding.clipActions, new LinearLayout.LayoutParams(wrap, wrap));
+        overlayRailColumn = rightColumn;
+        styleOverlayRail(target);
     }
 
-    private void styleOverlayAction(MaterialButton action, int target, int gap, int icon, int tint) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(target, target);
-        params.bottomMargin = gap;
-        action.setLayoutParams(params);
+    private void styleOverlayRail(int target) {
+        boolean compact = ShortVideoLayoutPolicy.useCompactRail(
+                getResources().getConfiguration().screenHeightDp);
+        int gap = getResources().getDimensionPixelSize(R.dimen.space_sm);
+        int tight = getResources().getDimensionPixelSize(R.dimen.space_xs);
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
+        binding.clipRightRail.setOrientation(LinearLayout.VERTICAL);
+        binding.clipRightRail.setGravity(Gravity.CENTER_HORIZONTAL);
+        int avatarSize = getResources().getDimensionPixelSize(compact
+                ? R.dimen.short_video_avatar_compact_size : R.dimen.short_video_avatar_size);
+        LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(avatarSize, avatarSize);
+        avatarLp.bottomMargin = compact ? tight : gap;
+        binding.clipAvatarFrame.setLayoutParams(avatarLp);
+        binding.clipLikeGroup.setLayoutParams(new LinearLayout.LayoutParams(wrap, wrap));
+        LinearLayout.LayoutParams commentLp = new LinearLayout.LayoutParams(wrap, wrap);
+        commentLp.bottomMargin = compact ? tight : gap;
+        binding.clipCommentGroup.setLayoutParams(commentLp);
+        binding.clipShareLabel.setVisibility(compact ? View.GONE : View.VISIBLE);
+        binding.clipOriginalLabel.setVisibility(compact ? View.GONE : View.VISIBLE);
+        binding.clipActions.setOrientation(LinearLayout.VERTICAL);
+        binding.clipActions.setGravity(Gravity.CENTER_HORIZONTAL);
+        styleOverlayAction(binding.clipShare, target, R.drawable.ic_short_video_share, R.color.nexa_short_video_glass);
+        styleOverlayAction(binding.clipOriginal, target, R.drawable.ic_description, R.color.nexa_short_video_glass);
+        LinearLayout.LayoutParams shareGroupLp = new LinearLayout.LayoutParams(wrap, wrap);
+        shareGroupLp.bottomMargin = compact ? tight : gap;
+        binding.clipShareGroup.setLayoutParams(shareGroupLp);
+        binding.clipOriginalGroup.setLayoutParams(new LinearLayout.LayoutParams(wrap, wrap));
+    }
+
+    private void styleOverlayAction(MaterialButton action, int target, int icon, int tint) {
+        action.setLayoutParams(new LinearLayout.LayoutParams(target, target));
         CharSequence label = action.getText();
         action.setContentDescription(label);
         TooltipCompat.setTooltipText(action, label);
@@ -526,7 +592,38 @@ public final class ShortVideoFragment extends Fragment {
         action.setPadding(0, 0, 0, 0);
         action.setCornerRadius(target / 2);
         action.setBackgroundTintList(ColorStateList.valueOf(requireContext().getColor(tint)));
-        action.setRippleColor(ColorStateList.valueOf(requireContext().getColor(R.color.nexa_short_video_control_ripple)));
+        action.setStrokeColor(ColorStateList.valueOf(
+                requireContext().getColor(R.color.nexa_short_video_action_stroke)));
+        action.setStrokeWidth(getResources().getDimensionPixelSize(R.dimen.control_stroke_width));
+        action.setRippleColor(ColorStateList.valueOf(
+                requireContext().getColor(R.color.nexa_short_video_control_ripple)));
+    }
+
+    /** Non-overlay layouts show the engagement controls as a compact row under the video. */
+    private void arrangeCompactRail() {
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
+        int gap = getResources().getDimensionPixelSize(R.dimen.space_md);
+        ViewParent parent = binding.clipRightRail.getParent();
+        if (parent instanceof ViewGroup group) {
+            group.removeView(binding.clipRightRail);
+        }
+        binding.clipRightRail.setOrientation(LinearLayout.HORIZONTAL);
+        binding.clipRightRail.setGravity(Gravity.CENTER_VERTICAL);
+        int avatarSize = getResources().getDimensionPixelSize(R.dimen.short_video_avatar_compact_size);
+        LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(avatarSize, avatarSize);
+        avatarLp.setMarginEnd(gap);
+        binding.clipAvatarFrame.setLayoutParams(avatarLp);
+        LinearLayout.LayoutParams likeLp = new LinearLayout.LayoutParams(wrap, wrap);
+        likeLp.setMarginEnd(gap);
+        binding.clipLikeGroup.setLayoutParams(likeLp);
+        binding.clipCommentGroup.setLayoutParams(new LinearLayout.LayoutParams(wrap, wrap));
+        binding.clipShareLabel.setVisibility(View.GONE);
+        binding.clipOriginalLabel.setVisibility(View.GONE);
+        LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(wrap, wrap);
+        railLp.setMarginStart(getResources().getDimensionPixelSize(R.dimen.space_md));
+        railLp.topMargin = getResources().getDimensionPixelSize(R.dimen.space_sm);
+        railLp.bottomMargin = getResources().getDimensionPixelSize(R.dimen.space_xs);
+        binding.clipChrome.addView(binding.clipRightRail, 0, railLp);
     }
 
     private void arrangeScrollableBody(int heightDp, boolean largeText) {
@@ -562,7 +659,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     /** Keeps controls inside the safe area while media extends behind the system bars. */
-    private static void applyOverlayInsets(View host, View topOverlay, View bottomOverlay) {
+    private static void applyOverlayInsets(View host, View topOverlay, View bottomOverlay, View scrubber) {
         final int topBaseLeft = topOverlay.getPaddingLeft();
         final int topBaseTop = topOverlay.getPaddingTop();
         final int topBaseRight = topOverlay.getPaddingRight();
@@ -571,6 +668,8 @@ public final class ShortVideoFragment extends Fragment {
         final int bottomBaseTop = bottomOverlay.getPaddingTop();
         final int bottomBaseRight = bottomOverlay.getPaddingRight();
         final int bottomBaseBottom = bottomOverlay.getPaddingBottom();
+        final int clearance = host.getResources().getDimensionPixelSize(R.dimen.short_video_scrubber_clearance);
+        final int scrubberEdge = host.getResources().getDimensionPixelSize(R.dimen.space_xs);
         ViewCompat.setOnApplyWindowInsetsListener(host, (view, windowInsets) -> {
             Insets safe = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout()
                     | WindowInsetsCompat.Type.systemBars());
@@ -583,27 +682,46 @@ public final class ShortVideoFragment extends Fragment {
                     bottomBaseLeft + safe.left,
                     bottomBaseTop,
                     bottomBaseRight + safe.right,
-                    bottomBaseBottom + safe.bottom);
+                    bottomBaseBottom + safe.bottom + clearance);
+            ViewGroup.LayoutParams raw = scrubber.getLayoutParams();
+            if (raw instanceof FrameLayout.LayoutParams scrubberLp) {
+                scrubberLp.leftMargin = safe.left + scrubberEdge;
+                scrubberLp.rightMargin = safe.right + scrubberEdge;
+                scrubberLp.bottomMargin = safe.bottom;
+                scrubberLp.gravity = Gravity.BOTTOM;
+                scrubber.setLayoutParams(scrubberLp);
+            }
             return windowInsets;
         });
         ViewCompat.requestApplyInsets(host);
     }
 
     private static void arrangeCompactRow(View view, int height) {
-        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) view.getLayoutParams();
-        params.height = height;
-        params.weight = 0f;
-        view.setLayoutParams(params);
+        ViewGroup.LayoutParams raw = view.getLayoutParams();
+        if (raw instanceof LinearLayout.LayoutParams params) {
+            params.height = height;
+            params.weight = 0f;
+            view.setLayoutParams(params);
+        } else if (raw instanceof ViewGroup.MarginLayoutParams params) {
+            // A landscape split wraps clipSide in a ScrollView (ScrollView.LayoutParams).
+            params.height = height;
+            view.setLayoutParams(params);
+        } else if (raw != null) {
+            raw.height = height;
+            view.setLayoutParams(raw);
+        }
     }
 
     private void stackClipActions() {
+        int match = ViewGroup.LayoutParams.MATCH_PARENT;
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
         binding.clipActions.setOrientation(LinearLayout.VERTICAL);
-        binding.clipShare.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams originalLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        originalLp.topMargin = getResources().getDimensionPixelSize(R.dimen.space_sm);
-        binding.clipOriginal.setLayoutParams(originalLp);
+        binding.clipShareGroup.setLayoutParams(new LinearLayout.LayoutParams(match, wrap));
+        LinearLayout.LayoutParams originalGroupLp = new LinearLayout.LayoutParams(match, wrap);
+        originalGroupLp.topMargin = getResources().getDimensionPixelSize(R.dimen.space_sm);
+        binding.clipOriginalGroup.setLayoutParams(originalGroupLp);
+        binding.clipShare.setLayoutParams(new LinearLayout.LayoutParams(match, wrap));
+        binding.clipOriginal.setLayoutParams(new LinearLayout.LayoutParams(match, wrap));
     }
 
     private static void arrangeLandscapeColumn(View view, float weight) {
@@ -658,10 +776,14 @@ public final class ShortVideoFragment extends Fragment {
 
     @Override public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
-        if (hidden && pool != null) {
+        if (pool == null) return;
+        if (hidden) {
             pool.pauseBackground();
             scrubberHandler.removeCallbacks(scrubberTick);
             cancelAvatarPrefetch();
+        } else if (isResumed() && visible != null) {
+            scrubberHandler.removeCallbacks(scrubberTick);
+            scrubberHandler.post(scrubberTick);
         }
     }
 
@@ -699,6 +821,7 @@ public final class ShortVideoFragment extends Fragment {
         visible = null;
         renderedChrome = null;
         waitingForMedia = null;
+        overlayRailColumn = null;
         immersiveMode = false;
         binding = null;
         super.onDestroyView();
@@ -969,8 +1092,8 @@ public final class ShortVideoFragment extends Fragment {
     private void applyActiveSelection(
             @NonNull FeedRepository.Post post, int position, @NonNull String absoluteUrl) {
         if (binding == null || pool == null) return;
-        List<String> orderedIds = new ArrayList<>(loadedPosts.size());
-        Map<String, String> urls = new HashMap<>();
+        List<String> orderedIds = windowIds;
+        Map<String, String> urls = windowUrls;
         collectWindow(orderedIds, urls);
         List<String> keepIds = ShortsPlayerPoolPolicy.retentionIds(position, orderedIds);
         // Pool first (attaches the active player to its page slot), then adapter listener/resize.
@@ -987,14 +1110,16 @@ public final class ShortVideoFragment extends Fragment {
         if (!post.id().equals(selected) || post.video() == null) return;
         String url = AppConfig.absoluteMediaUrl(post.video().url());
         if (url == null) return;
-        List<String> orderedIds = new ArrayList<>(loadedPosts.size());
-        Map<String, String> urls = new HashMap<>();
+        List<String> orderedIds = windowIds;
+        Map<String, String> urls = windowUrls;
         collectWindow(orderedIds, urls);
         List<String> keepIds = ShortsPlayerPoolPolicy.retentionIds(index, orderedIds);
         pool.onActiveChanged(post.id(), url, keepIds, urls);
     }
 
     private void collectWindow(List<String> orderedIds, Map<String, String> urls) {
+        orderedIds.clear();
+        urls.clear();
         for (FeedRepository.Post item : loadedPosts) {
             String media = item.video() == null ? null : AppConfig.absoluteMediaUrl(item.video().url());
             orderedIds.add(media == null ? null : item.id());
@@ -1028,19 +1153,25 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipAuthorAvatar.setAvatarUrl(post.author().avatarUrl());
         binding.clipAuthorAvatar.setOnlineStatus(null);
         int total = 0;
-        FeedRepository.Reaction featured = null;
         for (FeedRepository.Reaction reaction : post.reactions()) {
             total += reaction.count();
-            if (featured == null || reaction.mine() || (!featured.mine() && reaction.count() > featured.count())) {
-                featured = reaction;
-            }
         }
-        binding.clipReactionCount.setVisibility(total > 0 ? View.VISIBLE : View.GONE);
-        if (featured != null) {
-            binding.clipReactionCount.setText(getString(R.string.feed_reaction_pill, featured.emoji(), total));
-            binding.clipReactionCount.setContentDescription(getString(R.string.video_reactions_cd, total));
-        }
-        binding.clipCommentCount.setText(getString(R.string.display_count, post.commentCount()));
+        boolean liked = FeedRules.hasReaction(post.reactions(), "❤️");
+        binding.clipLikeButton.setSelected(liked);
+        binding.clipLikeButton.setImageResource(liked ? R.drawable.ic_heart_filled : R.drawable.ic_heart_outline);
+        binding.clipLikeButton.setImageTintList(ColorStateList.valueOf(requireContext().getColor(
+                liked ? R.color.nexa_short_video_like : R.color.nexa_on_media_meta)));
+        binding.clipLikeButton.setContentDescription(getString(
+                liked ? R.string.short_video_unlike_cd : R.string.short_video_like_cd));
+        binding.clipReactionCount.setVisibility(View.VISIBLE);
+        binding.clipReactionCount.setText(ShortVideoFormat.compactCount(total));
+        binding.clipReactionCount.setClickable(total > 0);
+        binding.clipReactionCount.setFocusable(total > 0);
+        binding.clipReactionCount.setContentDescription(total > 0
+                ? getString(R.string.video_reactions_cd, total) : null);
+        binding.clipCommentCount.setText(ShortVideoFormat.compactCount(post.commentCount()));
+        binding.clipCommentCount.setContentDescription(getResources().getQuantityString(
+                R.plurals.feed_comment_count, post.commentCount(), post.commentCount()));
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipActions.setVisibility(View.VISIBLE);
         binding.clipShare.setEnabled(true);
@@ -1107,6 +1238,10 @@ public final class ShortVideoFragment extends Fragment {
                 binding.clipSide.setLayoutParams(params);
             }
             binding.clipSide.setBackgroundResource(empty ? 0 : R.drawable.bg_short_video_caption_scrim);
+            if (overlayRailColumn != null) {
+                overlayRailColumn.setVisibility(empty ? View.GONE : View.VISIBLE);
+            }
+            binding.clipChrome.setGravity(empty ? Gravity.CENTER_HORIZONTAL : Gravity.NO_GRAVITY);
         } else {
             binding.clipChrome.setGravity(empty ? Gravity.CENTER : Gravity.TOP);
         }
@@ -1126,7 +1261,8 @@ public final class ShortVideoFragment extends Fragment {
             pagingHint = hint;
             if (hint != 0) binding.clipSwipeHint.setText(hint);
         }
-        boolean showHint = hint != 0 && (!immersiveMode || visible == null);
+        boolean showHint = hint != 0 && (!immersiveMode
+                || (visible == null && binding.clipStage.getVisibility() == View.VISIBLE));
         if (showHint != pagingHintVisible) {
             pagingHintVisible = showHint;
             binding.clipSwipeHint.setVisibility(showHint ? View.VISIBLE : View.GONE);

@@ -83,6 +83,7 @@ final class ShortVideoPlayerPool {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ShortsPlayerPoolPolicy.Generation preloadGeneration = new ShortsPlayerPoolPolicy.Generation();
     private final LinkedHashMap<String, PooledClip> clips = new LinkedHashMap<>();
+    private final List<FeedVideoController> spareControllers = new ArrayList<>();
     private final Map<String, ClipSlot> slots = new HashMap<>();
     private final List<String> pendingPreloadIds = new ArrayList<>();
     private final Map<String, String> knownUrls = new HashMap<>();
@@ -190,7 +191,7 @@ final class ShortVideoPlayerPool {
             current = null;
         }
         for (String stale : ShortsPlayerPoolPolicy.evictionIds(new ArrayList<>(clips.keySet()), keepIds)) {
-            releaseClip(stale);
+            evictClip(stale);
         }
         if (current != null && clips.get(postId) != current) {
             current = null;
@@ -423,6 +424,10 @@ final class ShortVideoPlayerPool {
             releaseClip(postId);
         }
         clips.clear();
+        for (FeedVideoController spare : spareControllers) {
+            spare.release();
+        }
+        spareControllers.clear();
         for (ClipSlot slot : slots.values()) {
             if (slot.playerView.getPlayer() != null) {
                 slot.playerView.setPlayer(null);
@@ -439,7 +444,9 @@ final class ShortVideoPlayerPool {
     }
 
     private PooledClip createClip(@NonNull String postId, @NonNull String url) {
-        FeedVideoController controller = new FeedVideoController(appContext, client);
+        FeedVideoController controller = spareControllers.isEmpty()
+                ? new FeedVideoController(appContext, client)
+                : spareControllers.remove(spareControllers.size() - 1);
         PooledClip clip = new PooledClip(postId, url, controller);
         controller.setMuted(muted);
         controller.setLooping(looping);
@@ -473,6 +480,32 @@ final class ShortVideoPlayerPool {
         listener.onMuteChanged(value);
     }
 
+    /**
+     * Releases a clip that fell outside the retention window. Its player instance is recycled
+     * for the next clip when possible so a swipe does not rebuild an ExoPlayer on the main thread.
+     */
+    private void evictClip(@NonNull String postId) {
+        PooledClip clip = clips.remove(postId);
+        if (clip == null) {
+            return;
+        }
+        clip.controller.setMediaAccessListener(null);
+        clip.controller.setMuteListener(null);
+        ClipSlot slot = slots.get(postId);
+        if (slot != null) {
+            if (slot.playerView.getPlayer() != null) {
+                slot.playerView.setPlayer(null);
+            }
+            renderPreviewUi(slot.playPause, slot.buffering, slot.errorOverlay);
+        }
+        if (spareControllers.size() < ShortsPlayerPoolPolicy.MAX_SPARE_PLAYERS
+                && clip.controller.recycleForReuse()) {
+            spareControllers.add(clip.controller);
+        } else {
+            clip.controller.release();
+        }
+    }
+
     private void releaseClip(@NonNull String postId) {
         PooledClip clip = clips.remove(postId);
         if (clip == null) {
@@ -496,7 +529,7 @@ final class ShortVideoPlayerPool {
         }
         for (String pooledId : new ArrayList<>(clips.keySet())) {
             if (!pooledId.equals(activePostId) && !pooledId.equals(keepPostId)) {
-                releaseClip(pooledId);
+                evictClip(pooledId);
                 return;
             }
         }

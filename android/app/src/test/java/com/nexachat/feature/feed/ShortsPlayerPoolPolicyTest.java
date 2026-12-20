@@ -15,6 +15,9 @@ public final class ShortsPlayerPoolPolicyTest {
     @Test
     public void windowKeepsActiveNextThenPreviousWithinCapacity() {
         assertEquals(3, ShortsPlayerPoolPolicy.MAX_PLAYERS);
+        assertEquals(80L, ShortsPlayerPoolPolicy.PRELOAD_SETTLE_DELAY_MS);
+        assertEquals(1, ShortsPlayerPoolPolicy.MAX_SPARE_PLAYERS);
+        assertEquals(2, ShortsPlayerPoolPolicy.PAGE_VIEW_CACHE_SIZE);
         assertTrue(ShortsPlayerPoolPolicy.PRELOAD_SETTLE_DELAY_MS > 0L);
         assertEquals(List.of(2, 3, 1), ShortsPlayerPoolPolicy.retentionWindow(2, 5));
         assertEquals(List.of(0, 1), ShortsPlayerPoolPolicy.retentionWindow(0, 5));

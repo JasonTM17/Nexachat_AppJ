@@ -33,9 +33,16 @@ public final class ContextualReactionContractTest {
 
     @Test public void videoPostsHaveOnlyAConditionalSummary() throws IOException {
         String layout = read(Path.of("src/main/res/layout/fragment_short_video.xml"));
-        assertFalse(layout.contains("clipLikeButton"));
+        // TikTok-style reels have one heart control plus a conditional people-list summary,
+        // never a strip of per-emoji reaction choices.
+        assertTrue(layout.contains("clipLikeButton"));
+        assertFalse(layout.contains("clipReactionStrip"));
+        assertFalse(layout.contains("clipReactionChoice"));
         assertTrue(source("feed/ShortVideoPagerAdapter").contains("ReactionPicker.bind(holder.itemView"));
-        assertTrue(source("feed/ShortVideoFragment").contains("clipReactionCount.setVisibility("));
+        String fragment = source("feed/ShortVideoFragment");
+        assertTrue(fragment.contains("clipReactionCount.setClickable(total > 0)"));
+        assertTrue(fragment.contains("clipReactionCount.setContentDescription(total > 0"));
+        assertTrue(fragment.contains("clipLikeButton.setImageResource(liked ? R.drawable.ic_heart_filled"));
     }
 
     @Test public void messagesKeepTheirActionsAndOnlyOfferThePickerForSentReadableRows() throws IOException {

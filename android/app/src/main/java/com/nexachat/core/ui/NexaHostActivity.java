@@ -246,8 +246,8 @@ public class NexaHostActivity extends AppCompatActivity {
         if (insetTarget != null) {
             ViewCompat.setOnApplyWindowInsetsListener(insetTarget, (view, windowInsets) -> {
                 if (shortVideoEdgeToEdge) {
-                    Insets navInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
-                    view.setPadding(navInsets.left, 0, navInsets.right, navInsets.bottom);
+                    // The Shorts overlay draws edge to edge and insets its own controls.
+                    view.setPadding(0, 0, 0, 0);
                     return windowInsets;
                 }
                 Insets insets = windowInsets.getInsets(
@@ -261,8 +261,9 @@ public class NexaHostActivity extends AppCompatActivity {
                 wireBottomNavigation(navController);
                 navController.addOnDestinationChangedListener((controller, destination, args) -> {
                     currentDestinationId = destination.getId();
-                    boolean topLevel = BottomNavPolicy.isTopLevelDestination(currentDestinationId);
-                    updateBottomNavDestination(currentDestinationId, topLevel);
+                    boolean shortVideoImmersive = isShortVideoImmersive(currentDestinationId);
+                    updateBottomNavDestination(currentDestinationId,
+                            BottomNavPolicy.shouldShowBottomNav(currentDestinationId, shortVideoImmersive));
                     updateShortVideoBars(insetTarget, currentDestinationId == R.id.shortVideoFragment);
                     renderConnectivityBanner();
                     if (appUpdateDialogHost != null) {
@@ -906,6 +907,18 @@ public class NexaHostActivity extends AppCompatActivity {
         currentThemeMode = mode;
         AppCompatDelegate.setDefaultNightMode(ThemeMapper.nightMode(mode));
         updateSystemBarAppearance();
+    }
+
+    private boolean isShortVideoImmersive(int destinationId) {
+        if (destinationId != R.id.shortVideoFragment) {
+            return false;
+        }
+        Configuration config = getResources().getConfiguration();
+        return com.nexachat.feature.feed.ShortVideoLayoutPolicy.useOverlay(
+                config.screenWidthDp,
+                config.screenHeightDp,
+                config.fontScale,
+                config.orientation == Configuration.ORIENTATION_LANDSCAPE);
     }
 
     @SuppressWarnings("deprecation") // Android 14 and earlier use the window's explicit bar colors.

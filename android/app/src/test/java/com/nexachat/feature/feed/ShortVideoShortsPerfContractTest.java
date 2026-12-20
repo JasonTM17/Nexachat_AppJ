@@ -125,6 +125,39 @@ public final class ShortVideoShortsPerfContractTest {
         assertFalse(fragment.contains("prefetchAdjacentReels"));
     }
 
+    @Test
+    public void poolRecyclesEvictedPlayersAndReleasesSparesOnReset() throws Exception {
+        String pool = read("src/main/java/com/nexachat/feature/feed/ShortVideoPlayerPool.java");
+        assertTrue(pool.contains("evictClip(stale);"));
+        assertTrue(pool.contains("spareControllers"));
+        assertTrue(pool.contains("ShortsPlayerPoolPolicy.MAX_SPARE_PLAYERS"));
+        assertTrue(pool.contains("clip.controller.recycleForReuse()"));
+        assertTrue(pool.contains("spare.release();"));
+        String controller = read("src/main/java/com/nexachat/feature/feed/FeedVideoController.java");
+        int recycleAt = controller.indexOf("boolean recycleForReuse()");
+        assertTrue(recycleAt >= 0);
+        String recycleBody = controller.substring(recycleAt, controller.indexOf("void activate(", recycleAt));
+        assertTrue(recycleBody.contains("player.stop();"));
+        assertTrue(recycleBody.contains("player.clearMediaItems();"));
+        assertFalse("recycling must keep the ExoPlayer instance", recycleBody.contains("player.release();"));
+    }
+
+    @Test
+    public void pagerTuningDropsOverscrollAndCapsCachedPages() throws Exception {
+        String fragment = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        assertTrue(fragment.contains("recycler.setOverScrollMode(View.OVER_SCROLL_NEVER);"));
+        assertTrue(fragment.contains("recycler.setItemViewCacheSize(ShortsPlayerPoolPolicy.PAGE_VIEW_CACHE_SIZE);"));
+        assertTrue(fragment.contains("private static final long SCRUBBER_TICK_MS = 100L;"));
+        assertTrue(fragment.contains("scrubberHandler.postDelayed(this, SCRUBBER_TICK_MS);"));
+        String adapter = read("src/main/java/com/nexachat/feature/feed/ShortVideoPagerAdapter.java");
+        assertTrue(adapter.contains("boolean openReactionPicker()"));
+        assertTrue(adapter.contains("ValueAnimator.areAnimatorsEnabled()"));
+        assertTrue("double tap only likes when not already liked",
+                adapter.contains("if (!FeedRules.hasReaction(post.reactions(), \"❤️\")) {"));
+        assertTrue("unchanged resize modes must not trigger relayout",
+                adapter.contains("if (holder.resizeMode != mode) {"));
+    }
+
     private static String read(String relative) throws IOException {
         File[] candidates = {
                 new File(relative),

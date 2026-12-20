@@ -28,4 +28,12 @@ public final class ShortVideoLayoutPolicyTest {
     public void keepsLandscapeInAlternateLayouts() {
         assertFalse(ShortVideoLayoutPolicy.useOverlay(840, 560, 1.0f, true));
     }
+
+    @Test
+    public void compactRailAppliesOnlyToShortOverlayWindows() {
+        assertTrue(ShortVideoLayoutPolicy.useCompactRail(440));
+        assertTrue(ShortVideoLayoutPolicy.useCompactRail(599));
+        assertFalse(ShortVideoLayoutPolicy.useCompactRail(600));
+        assertFalse(ShortVideoLayoutPolicy.useCompactRail(750));
+    }
 }

@@ -48,4 +48,16 @@ public final class BottomNavPolicyTest {
         assertEquals(R.id.inboxFragment, options.getPopUpToId());
         assertFalse(options.isPopUpToInclusive());
     }
+
+    @Test
+    public void immersiveShortsHidesTheDockUntilTheViewerLeaves() {
+        assertFalse(BottomNavPolicy.shouldShowBottomNav(R.id.shortVideoFragment, true));
+        assertTrue(BottomNavPolicy.shouldShowBottomNav(R.id.shortVideoFragment, false));
+        assertTrue(BottomNavPolicy.shouldShowBottomNav(R.id.inboxFragment, true));
+        assertTrue(BottomNavPolicy.shouldShowBottomNav(R.id.publicFeedFragment, true));
+        assertTrue(BottomNavPolicy.shouldShowBottomNav(R.id.contactsFragment, true));
+        assertTrue(BottomNavPolicy.shouldShowBottomNav(R.id.profileFragment, true));
+        assertFalse(BottomNavPolicy.shouldShowBottomNav(R.id.postDetailFragment, false));
+        assertFalse(BottomNavPolicy.shouldShowBottomNav(R.id.chatFragment, false));
+    }
 }

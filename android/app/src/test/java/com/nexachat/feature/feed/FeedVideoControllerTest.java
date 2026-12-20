@@ -461,6 +461,49 @@ public final class FeedVideoControllerTest {
     }
 
     @Test
+    public void recycleForReuseKeepsPlayerDetachesViewsAndStopsMedia() {
+        AtomicInteger builds = new AtomicInteger();
+        controller = new FeedVideoController(context, listener -> {
+            playerListener = listener;
+            builds.incrementAndGet();
+            return fakePlayer;
+        });
+        SlotViews slot = new SlotViews();
+        controller.setMuted(true);
+        String url = "https://api.example.test/short-1.mp4";
+        controller.prime("post-1", url);
+        controller.activate("holder-1", "post-1", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        fakePlayer.playing = true;
+        clearInvocations(slot.playerView);
+
+        assertTrue(controller.recycleForReuse());
+        verify(slot.playerView).setPlayer(null);
+        assertEquals(1, fakePlayer.stopCount);
+        assertEquals(1, fakePlayer.clearMediaItemsCount);
+        assertFalse(fakePlayer.playWhenReady);
+        assertEquals(0, fakePlayer.releaseCount);
+        assertNull(controller.getActivePostId());
+        assertFalse(controller.isPreparedFor("post-1", url));
+
+        controller.prime("post-2", url);
+        controller.activate("holder-2", "post-2", url, slot.container, slot.playerView,
+                slot.playPause, slot.mute, slot.buffering, slot.errorOverlay, slot.retry);
+        assertEquals("next clip must reuse the retained player", 1, builds.get());
+        assertEquals(2, fakePlayer.setMediaUrlCount);
+        assertTrue(fakePlayer.playWhenReady);
+
+        controller.release();
+        assertEquals(1, fakePlayer.releaseCount);
+    }
+
+    @Test
+    public void recycleForReuseReportsWhenNoPlayerWasCreated() {
+        assertFalse(controller.recycleForReuse());
+        assertEquals(0, fakePlayer.stopCount);
+    }
+
+    @Test
     public void bufferDurationsAreTunedForFastShortClipStartWithinBoundedMemory() {
         assertEquals(1_500, FeedVideoController.MIN_BUFFER_MS);
         assertEquals(5_000, FeedVideoController.MAX_BUFFER_MS);
