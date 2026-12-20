@@ -13,6 +13,15 @@ import { createActivity } from './feed/activity.js';
 import { createActivityBanner } from './feed/activity-banner.js';
 import { formatAbsoluteTime, formatRelativeTime } from './relative-time.js';
 import { shortVideo } from './short-video-meta.js';
+import {
+  IDLE_PREFETCH_FALLBACK_MS,
+  IDLE_PREFETCH_SETTLE_MS,
+  IDLE_PREFETCH_TIMEOUT_MS,
+  PREFETCH_FEATURES,
+  allowIntentPrefetch,
+  readPrefetchSignals,
+  resolvePrefetchPolicy,
+} from './prefetch-policy.js';
 
 export { avatarPaletteIndex };
 
@@ -589,6 +598,7 @@ let pendingHashChat = null;
 let posts = [];
 let nextCursor = null;
 let feedLoading = false;
+let feedRendered = false;
 let feedRequestSeq = 0;
 let searchQuery = '';
 let searchDebounceTimer = null;
@@ -642,6 +652,8 @@ const lazyPending = new Set();
 let idlePrefetchHandle = null;
 let idlePrefetchUsesIdle = false;
 let lazyPrefetched = false;
+let idlePrefetchPolicy = null;
+let intentPrefetchBindings = [];
 let chatViewSeq = 0;
 let chatAppliedViewSeq = 0;
 let chatViewRequest = null;
@@ -1510,6 +1522,8 @@ function setSignedIn(user, options = {}) {
   }
   uiEpoch += 1;
   account = user;
+  if (account) bindIntentPrefetch();
+  else unbindIntentPrefetch();
   signedInOptions = options || {};
   startupHintPending = false;
   if (account) rememberSignedInHint();
@@ -1540,8 +1554,10 @@ function setSignedIn(user, options = {}) {
 
 function clearSocialState() {
   home?.setViewer(null);
+  unbindIntentPrefetch();
   cancelIdlePrefetch();
   lazyPrefetched = false;
+  idlePrefetchPolicy = null;
   signedInOptions = {};
   chatViewRequest = null;
   chatAppliedViewSeq = chatViewSeq;
@@ -1562,6 +1578,7 @@ function clearSocialState() {
   posts = [];
   nextCursor = null;
   feedLoading = false;
+  feedRendered = false;
   feedRequestSeq += 1;
   if (els.workspace) els.workspace.removeAttribute('data-feed-loading');
   searchQuery = '';
@@ -1767,6 +1784,7 @@ async function loadFeed(reset) {
   els.refreshButton.disabled = true;
   els.loadMoreButton.disabled = true;
   setStatus(els.feedStatus, 'loading', true);
+  let settledOk = false;
   try {
     const cursor = reset ? null : nextCursor;
     const selected = focusedPostId;
@@ -1792,7 +1810,9 @@ async function loadFeed(reset) {
     pruneMedia();
     reconcileFeed();
     setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
+    settledOk = true;
     if (reset) {
+      feedRendered = true;
       void resolvePendingHashPost();
     }
   } catch (error) {
@@ -1810,7 +1830,7 @@ async function loadFeed(reset) {
       els.loadMoreButton.disabled = false;
       els.loadMoreButton.hidden = !nextCursor;
       if (els.workspace) els.workspace.removeAttribute('data-feed-loading');
-      if (reset) scheduleIdlePrefetch();
+      if (reset && settledOk) scheduleIdlePrefetch();
     }
   }
 }
@@ -2966,47 +2986,161 @@ function ensureLazy(key, loader) {
   return promise;
 }
 
-function cancelIdlePrefetch() {
-  if (idlePrefetchHandle == null) return;
-  if (idlePrefetchUsesIdle && typeof env.window?.cancelIdleCallback === 'function') {
-    env.window.cancelIdleCallback(idlePrefetchHandle);
-  } else {
-    clearTimeout(idlePrefetchHandle);
-  }
-  idlePrefetchHandle = null;
+function isDocumentHidden() {
+  const doc = env.document;
+  if (!doc) return false;
+  if (typeof doc.visibilityState === 'string') return doc.visibilityState === 'hidden';
+  return doc.hidden === true;
 }
 
-// Returning members get the feed first; chat, notes and the dialog modules
-// warm in idle time after the first page settles so the first open is instant.
-function scheduleIdlePrefetch() {
-  if (idlePrefetchHandle != null || lazyPrefetched || !isMember()) return;
-  const epoch = lazyEpoch;
+function currentPrefetchSignals() {
+  const win = env.window;
+  return readPrefetchSignals({
+    navigator: env.navigator || win?.navigator,
+    document: env.document,
+    matchMedia: typeof win?.matchMedia === 'function' ? (query) => win.matchMedia(query) : null,
+  });
+}
+
+function currentPrefetchPolicy() {
+  return resolvePrefetchPolicy(currentPrefetchSignals());
+}
+
+function activePrefetchScheduler() {
+  const override = appOverrides.prefetchScheduler;
+  if (override) return override;
+  const win = env.window;
+  return {
+    setTimeout: (callback, delay) => (typeof win?.setTimeout === 'function'
+      ? win.setTimeout(callback, delay) : setTimeout(callback, delay)),
+    clearTimeout: (handle) => (typeof win?.clearTimeout === 'function'
+      ? win.clearTimeout(handle) : clearTimeout(handle)),
+    requestIdleCallback: typeof win?.requestIdleCallback === 'function'
+      ? (callback, options) => win.requestIdleCallback(callback, options) : null,
+    cancelIdleCallback: typeof win?.cancelIdleCallback === 'function'
+      ? (handle) => win.cancelIdleCallback(handle) : null,
+  };
+}
+
+function cancelIdlePrefetch() {
+  if (idlePrefetchHandle == null) return;
+  const handle = idlePrefetchHandle;
+  const usesIdle = idlePrefetchUsesIdle;
+  idlePrefetchHandle = null;
+  idlePrefetchUsesIdle = false;
+  const scheduler = activePrefetchScheduler();
+  if (usesIdle && typeof scheduler.cancelIdleCallback === 'function') {
+    scheduler.cancelIdleCallback(handle);
+  } else {
+    scheduler.clearTimeout(handle);
+  }
+}
+
+function armIdlePrefetchWindow(epoch) {
+  const scheduler = activePrefetchScheduler();
   const run = () => {
     idlePrefetchHandle = null;
-    if (epoch !== lazyEpoch || !isMember()) return;
+    idlePrefetchUsesIdle = false;
+    if (epoch !== lazyEpoch || !isMember() || isDocumentHidden()) return;
+    const policy = currentPrefetchPolicy();
+    idlePrefetchPolicy = policy;
+    if (!policy.allowIdle) return;
     lazyPrefetched = true;
     prefetchLazyFeatures();
   };
-  if (typeof env.window?.requestIdleCallback === 'function') {
+  if (typeof scheduler.requestIdleCallback === 'function') {
     idlePrefetchUsesIdle = true;
-    idlePrefetchHandle = env.window.requestIdleCallback(run, { timeout: 1500 });
+    idlePrefetchHandle = scheduler.requestIdleCallback(run, { timeout: IDLE_PREFETCH_TIMEOUT_MS });
   } else {
     idlePrefetchUsesIdle = false;
-    idlePrefetchHandle = setTimeout(run, 0);
+    idlePrefetchHandle = scheduler.setTimeout(run, IDLE_PREFETCH_FALLBACK_MS);
+  }
+}
+
+// Returning members get the feed first. The feature wave waits for the first
+// feed page to settle, then for a genuine idle window, and its size follows
+// the connection/device policy (see prefetch-policy.js). Hidden documents
+// defer the wave until they become visible again.
+function scheduleIdlePrefetch() {
+  if (!feedRendered || idlePrefetchHandle != null || lazyPrefetched || !isMember()) return;
+  const policy = currentPrefetchPolicy();
+  idlePrefetchPolicy = policy;
+  if (!policy.allowIdle) return;
+  const epoch = lazyEpoch;
+  const scheduler = activePrefetchScheduler();
+  const arm = () => {
+    idlePrefetchHandle = null;
+    if (epoch !== lazyEpoch || !isMember() || isDocumentHidden()) return;
+    armIdlePrefetchWindow(epoch);
+  };
+  idlePrefetchUsesIdle = false;
+  idlePrefetchHandle = scheduler.setTimeout(arm, IDLE_PREFETCH_SETTLE_MS);
+}
+
+function prefetchFeature(feature) {
+  if (!isMember()) return;
+  switch (feature) {
+    case 'notes': void ensureNotes().catch(() => {}); break;
+    case 'chat': void ensureChat().catch(() => {}); break;
+    case 'shorts': void ensureShorts().catch(() => {}); break;
+    case 'account': void ensureAccount().catch(() => {}); break;
+    case 'authors': void ensureAuthorDialog().catch(() => {}); break;
+    case 'reports': void ensureReports().catch(() => {}); break;
+    default: break;
   }
 }
 
 function prefetchLazyFeatures() {
   if (!isMember()) return;
-  void ensureNotes().catch(() => {});
-  void ensureChat().catch(() => {});
-  void ensureShorts().catch(() => {});
-  void ensureAccount().catch(() => {});
-  void ensureAuthorDialog().catch(() => {});
-  void ensureReports().catch(() => {});
+  const features = idlePrefetchPolicy?.features || PREFETCH_FEATURES;
+  for (const feature of features) prefetchFeature(feature);
+}
+
+const INTENT_PREFETCH_EVENTS = ['pointerenter', 'focus', 'touchstart'];
+
+function intentPrefetchTargets() {
+  return [
+    [els.navTabChat, 'chat'],
+    [els.navTabFriends, 'chat'],
+    [$('activity-find-friends'), 'chat'],
+    [els.navTabShorts, 'shorts'],
+    [els.shortsButton, 'shorts'],
+    [els.sessionUserPill, 'account'],
+    [$('nav-tab-profile'), 'account'],
+    [$('notes-panel'), 'notes'],
+    [$('notes-compose'), 'notes'],
+  ];
+}
+
+function prefetchOnIntent(feature) {
+  if (!isMember()) return;
+  if (!allowIntentPrefetch(currentPrefetchSignals())) return;
+  prefetchFeature(feature);
+}
+
+function bindIntentPrefetch() {
+  if (intentPrefetchBindings.length > 0) return;
+  for (const [element, feature] of intentPrefetchTargets()) {
+    if (!element || typeof element.addEventListener !== 'function') continue;
+    for (const type of INTENT_PREFETCH_EVENTS) {
+      const handler = () => prefetchOnIntent(feature);
+      element.addEventListener(type, handler);
+      intentPrefetchBindings.push({ element, type, handler });
+    }
+  }
+}
+
+function unbindIntentPrefetch() {
+  if (intentPrefetchBindings.length === 0) return;
+  const bindings = intentPrefetchBindings;
+  intentPrefetchBindings = [];
+  for (const { element, type, handler } of bindings) {
+    element.removeEventListener?.(type, handler);
+  }
 }
 
 // Resolves once queued idle prefetches and in-flight feature imports settle.
+// While a settle/idle window is still pending it waits only the bounded turns.
 // Browsers never need to call this; tests and diagnostics use it.
 export async function whenSocialAppIdle() {
   for (let turn = 0; turn < 6; turn += 1) {
@@ -3315,6 +3449,7 @@ function openChatDirectWithUser(userId) {
 export function initSocialApp(overrides = {}) {
   home?.setViewer(null);
   home = null;
+  unbindIntentPrefetch();
   cancelIdlePrefetch();
   notesPanel?.setEnabled(false);
   shortVideos?.setEnabled(false);
@@ -3348,6 +3483,7 @@ export function initSocialApp(overrides = {}) {
   lazyCache = Object.create(null);
   lazyPending.clear();
   lazyPrefetched = false;
+  idlePrefetchPolicy = null;
   stylePromises = Object.create(null);
   chatViewSeq = 0;
   chatAppliedViewSeq = 0;
@@ -3400,6 +3536,7 @@ export function initSocialApp(overrides = {}) {
   posts = [];
   nextCursor = null;
   feedLoading = false;
+  feedRendered = false;
   feedRequestSeq = 0;
   searchQuery = '';
   searchDebounceTimer = null;
@@ -3685,6 +3822,7 @@ export function initSocialApp(overrides = {}) {
   env.document.addEventListener('visibilitychange', () => {
     if (env.document.hidden) {
       resumeInFlight = null;
+      cancelIdlePrefetch();
       home?.pause();
       notesPanel?.setForeground(false);
       shortVideos?.pause();

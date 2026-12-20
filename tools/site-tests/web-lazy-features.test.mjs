@@ -125,6 +125,47 @@ test('the /social CSP allows same-origin dynamic imports and stylesheet injectio
   assert.match(csp, /img-src 'self' blob:/);
 });
 
+test('idle prefetch is wired through the pure network-aware policy with settle, visibility and intent hooks', () => {
+  const POLICY = read('social/prefetch-policy.js');
+  assert.doesNotMatch(POLICY, /^\s*import\s/m, 'prefetch-policy.js must stay dependency-free');
+  assert.doesNotMatch(POLICY, /\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage)\b/, 'policy stays pure and side-effect free');
+  for (const exported of [
+    'PREFETCH_FEATURES', 'PREFETCH_PRIORITY_FEATURES', 'readPrefetchSignals', 'resolvePrefetchPolicy',
+    'allowIntentPrefetch', 'IDLE_PREFETCH_SETTLE_MS', 'IDLE_PREFETCH_TIMEOUT_MS', 'IDLE_PREFETCH_FALLBACK_MS',
+  ]) {
+    assert.match(POLICY, new RegExp(`export (?:const|function) ${exported}\\b`), `policy must export ${exported}`);
+  }
+  assert.match(POLICY, /navigator\.connection|nav\.connection/);
+  assert.match(POLICY, /deviceMemory/);
+  assert.match(POLICY, /prefers-reduced-data:\s*reduce/);
+  assert.match(POLICY, /visibilityState/);
+  assert.match(APP, /from '\.\/prefetch-policy\.js';/, 'social-app.js statically imports the small policy module');
+  for (const symbol of [
+    'IDLE_PREFETCH_FALLBACK_MS', 'IDLE_PREFETCH_SETTLE_MS', 'IDLE_PREFETCH_TIMEOUT_MS',
+    'PREFETCH_FEATURES', 'allowIntentPrefetch', 'readPrefetchSignals', 'resolvePrefetchPolicy',
+  ]) {
+    assert.ok(APP.includes(symbol), `social-app.js must use ${symbol}`);
+  }
+  assert.match(APP, /function currentPrefetchPolicy\(\) \{\s*return resolvePrefetchPolicy\(currentPrefetchSignals\(\)\);/);
+  assert.match(APP, /scheduler\.setTimeout\(arm, IDLE_PREFETCH_SETTLE_MS\);/);
+  assert.match(APP, /requestIdleCallback\(run, \{ timeout: IDLE_PREFETCH_TIMEOUT_MS \}\);/);
+  assert.match(APP, /scheduler\.setTimeout\(run, IDLE_PREFETCH_FALLBACK_MS\);/);
+  assert.match(APP, /if \(reset && settledOk\) scheduleIdlePrefetch\(\);/);
+  assert.match(APP, /if \(env\.document\.hidden\) \{\s*resumeInFlight = null;\s*cancelIdlePrefetch\(\);/);
+  assert.match(APP, /unbindIntentPrefetch\(\);\s*cancelIdlePrefetch\(\);\s*lazyPrefetched = false;/);
+  assert.match(APP, /if \(account\) bindIntentPrefetch\(\);/);
+  assert.match(APP, /unbindIntentPrefetch\(\);\s*cancelIdlePrefetch\(\);\s*notesPanel\?\.setEnabled\(false\);/);
+  assert.match(APP, /const INTENT_PREFETCH_EVENTS = \['pointerenter', 'focus', 'touchstart'\];/);
+  assert.match(APP, /function prefetchOnIntent\(feature\) \{/);
+  assert.match(APP, /function bindIntentPrefetch\(\) \{/);
+  assert.match(APP, /function unbindIntentPrefetch\(\) \{/);
+  assert.match(APP, /const features = idlePrefetchPolicy\?\.features \|\| PREFETCH_FEATURES;/);
+  const head = HTML.slice(0, HTML.indexOf('</head>'));
+  assert.ok(head.includes('<link rel="modulepreload" href="/social/prefetch-policy.js">'),
+    'prefetch-policy.js is modulepreloaded with the eager closure');
+  assert.ok(!LAZY_ENTRIES.includes('prefetch-policy.js'));
+});
+
 test('short-video metadata is shared from an eager tiny module while the Shorts controller stays lazy', () => {
   const meta = read('social/short-video-meta.js');
   assert.match(meta, /import \{ canonicalVideoRequestPath \} from '\.\/social-media\.js';/);
