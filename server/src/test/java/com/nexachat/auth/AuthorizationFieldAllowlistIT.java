@@ -68,7 +68,8 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
                 "unreadCount", "lastReadSeq", "peerReadSeq", "peerDeliveredSeq", "peerPresence",
                 "muted", "mutedUntil", "archived", "aiOptOut", "pinned", "pinnedAt", "labels",
                 "e2eeEnabled", "lastMessageEncrypted", "disappearingSeconds", "streakCount",
-                "streakAtRisk", "wallpaperKey", "wallpaperDim"));
+                "streakAtRisk", "wallpaperKey", "wallpaperDim",
+                "activeCallParticipants", "activeCallVideo"));
         for (JsonNode inboxMember : inboxGroup.path("members")) {
             assertKeys(inboxMember, Set.of("userId", "displayName", "avatarUrl", "role"));
             assertThat(inboxMember.has("phone")).as("inbox members never expose phone").isFalse();
