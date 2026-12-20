@@ -455,10 +455,13 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         ("/api/v1/files/(.*)", "Files API proxy"),
     ):
         api_hdrs = headers_by_source.get(route_prefix, {})
-        if api_hdrs.get("cache-control") == "private, no-store":
-            passes.append(f"{label} responses require private no-store caching")
+        # The origin sets no-store on JSON and private/immutable on media; the
+        # proxy must not overwrite browser Cache-Control, while edge caches
+        # stay disabled below.
+        if "cache-control" not in api_hdrs:
+            passes.append(f"{label} preserves origin Cache-Control")
         else:
-            failures.append(f"Missing Cache-Control: private, no-store for {route_prefix}")
+            failures.append(f"Unexpected Cache-Control override for {route_prefix}")
         for cache_key in ("cdn-cache-control", "vercel-cdn-cache-control"):
             if api_hdrs.get(cache_key) == "no-store":
                 passes.append(f"{label} sets {cache_key}: no-store")
