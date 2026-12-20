@@ -61,6 +61,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.presence.PresenceFlowIT", "+84857"),
             Map.entry("com.nexachat.auth.AuthRateLimitIT", "+84858"),
             Map.entry("com.nexachat.rag.AskOptOutUncitedCacheIT", "+84859"),
+            Map.entry("com.nexachat.rag.AskNegativeSemanticCacheIT", "+84801"),
             Map.entry("com.nexachat.summary.ConversationAiOptOutIT", "+84860"),
             Map.entry("com.nexachat.summary.SummaryOptOutIT", "+84861"),
             Map.entry("com.nexachat.summary.SummaryApiIT", "+84862"),

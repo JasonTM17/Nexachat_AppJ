@@ -3,6 +3,7 @@ package com.nexachat.feed;
 import com.nexachat.attachment.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.IIOImage;
@@ -73,6 +74,7 @@ public class FeedImageVariantService {
             new ConcurrentHashMap<>();
     private long cachedBytes;
 
+    @Autowired
     public FeedImageVariantService() {
         this(DEFAULT_MAX_CACHE_BYTES, DEFAULT_MAX_CACHE_ENTRIES);
     }

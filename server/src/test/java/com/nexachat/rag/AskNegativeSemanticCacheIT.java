@@ -6,6 +6,7 @@ import com.nexachat.auth.JwtService;
 import com.nexachat.common.FakeOpenAiServer;
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import com.nexachat.user.UserSettingsService;
@@ -54,7 +55,6 @@ class AskNegativeSemanticCacheIT {
 
     private static final FakeOpenAiServer LLM = startServer();
     private static final AtomicInteger LLM_CALLS = new AtomicInteger();
-    private static final AtomicInteger PHONE_COUNTER = new AtomicInteger();
     private static final AtomicReference<String> RESPONSE_KIND = new AtomicReference<>("abstain");
     private static final Pattern PROMPT_ITEM = Pattern.compile("\"i\":(\\d+),\"sender\"");
 
@@ -331,7 +331,7 @@ class AskNegativeSemanticCacheIT {
     }
 
     private User createUser(String displayName) {
-        String phone = "+849" + String.format("%09d", 700_000_000 + PHONE_COUNTER.incrementAndGet());
+        String phone = ItPhoneRanges.nextPhone(AskNegativeSemanticCacheIT.class);
         return userRepository.save(User.create(phone, "x".repeat(60), displayName));
     }
 
