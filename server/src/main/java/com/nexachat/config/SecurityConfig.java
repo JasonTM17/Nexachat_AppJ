@@ -40,7 +40,8 @@ import java.util.List;
  *   <li>{@link JwtAuthFilter} runs before {@link UsernamePasswordAuthenticationFilter};
  *       failures are rendered by {@link AuthSecurityErrorHandler} as the standard
  *       error envelope (401 UNAUTHORIZED / TOKEN_EXPIRED / TOKEN_INVALID, 403 FORBIDDEN).</li>
- *   <li>bcrypt cost 12 (FR/NFR-3: ≥10, spec requires 12).</li>
+ *   <li>bcrypt cost 10 ({@link #PASSWORD_ENCODER_COST}); owner-approved reduction
+ *       from the original cost 12 to cut login latency, with rehash-on-login.</li>
  *   <li>CORS is an explicit per-environment allow-list; credentials are never
  *       enabled, so no origin can ride a logged-in browser session.</li>
  *   <li>Operator telemetry and non-health Actuator endpoints are restricted
@@ -83,9 +84,23 @@ public class SecurityConfig {
         return Boolean.parseBoolean(environment.getProperty("nexachat.swagger.enabled", "false"));
     }
 
+    /**
+     * Work factor for newly encoded passwords. Owner-approved on 2026-12-20:
+     * lowered from 12 to 10 after the production performance audit measured
+     * login p50 352 ms on Azure and 2.63 s on Render, dominated by bcrypt cost 12.
+     * Cost 10 is about 4x faster and still meets OWASP guidance (work factor >= 10).
+     *
+     * <p>Rehash strategy: existing cost-10/cost-12 hashes keep verifying unchanged.
+     * {@code AuthService.login} detects hashes whose embedded cost differs from
+     * this value (Spring's {@code upgradeEncoding} only flags weaker hashes) and
+     * re-encodes them at this cost on the next successful login, using a
+     * conditional update so a concurrent password change is never overwritten.
+     */
+    public static final int PASSWORD_ENCODER_COST = 10;
+
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BcryptBoundedPasswordEncoder(new BCryptPasswordEncoder(12));
+        return new BcryptBoundedPasswordEncoder(new BCryptPasswordEncoder(PASSWORD_ENCODER_COST));
     }
 
     @Bean

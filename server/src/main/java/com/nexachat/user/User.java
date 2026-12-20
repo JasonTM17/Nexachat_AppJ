@@ -18,7 +18,8 @@ import java.util.UUID;
 
 /**
  * Maps {@code users} (V1__init.sql). {@code phone} is the unique identity in
- * E.164 form (+84912345678); {@code password_hash} holds a bcrypt(12) digest.
+ * E.164 form (+84912345678); {@code password_hash} holds a bcrypt digest at the
+ * configured cost (10; legacy cost-12 digests are re-encoded on next login).
  *
  * <p>Never returned to clients — controllers must map to
  * {@link com.nexachat.user.dto.UserResponse} (NFR-5).

@@ -549,7 +549,193 @@ class AuthServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INVALID_CREDENTIALS);
         verify(passwordEncoder, org.mockito.Mockito.times(1)).matches("anypass9", "hashed:nexachat-timing-equalization");
+        verify(passwordEncoder, never()).upgradeEncoding(anyString());
+        verify(passwordEncoder, never()).encode("anypass9");
+        verify(userRepository, never()).upgradePasswordHashIfUnchanged(any(), anyString(), anyString());
         verify(tokenService, never()).issue(any(), any());
+    }
+
+    // ------------------------------------------------- login password rehash
+
+    private static final String LEGACY_COST12_HASH = "$2a$12$" + "a".repeat(53);
+    private static final String CURRENT_COST10_HASH = "$2a$10$" + "a".repeat(53);
+
+    @Test
+    void login_legacyCost12Hash_rehashesAtCurrentCostAndPersistsConditionalUpdate() {
+        User user = userWithId("+84912345678", LEGACY_COST12_HASH, "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("secret123", LEGACY_COST12_HASH)).thenReturn(true);
+        when(passwordEncoder.upgradeEncoding(LEGACY_COST12_HASH)).thenReturn(false);
+        when(userRepository.upgradePasswordHashIfUnchanged(user.getId(), LEGACY_COST12_HASH, "hashed:secret123"))
+                .thenReturn(1);
+
+        AuthResponse response = authService.login(new LoginRequest("0912345678", "secret123"), "JUnit");
+
+        assertThat(response.user().id()).isEqualTo(user.getId());
+        assertThat(response.accessToken()).isEqualTo("access-jwt");
+        verify(passwordEncoder).upgradeEncoding(LEGACY_COST12_HASH);
+        verify(passwordEncoder).encode("secret123");
+        verify(userRepository).upgradePasswordHashIfUnchanged(
+                user.getId(), LEGACY_COST12_HASH, "hashed:secret123");
+        verify(tokenService).issue(user, "JUnit");
+        // Persistence is the conditional UPDATE; the managed entity is never saved over newer state.
+        verify(userRepository, never()).save(any());
+        assertThat(user.getPasswordHash()).isEqualTo(LEGACY_COST12_HASH);
+    }
+
+    @Test
+    void login_currentCost10Hash_doesNotReencodeOrRewrite() {
+        User user = userWithId("+84912345678", CURRENT_COST10_HASH, "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("secret123", CURRENT_COST10_HASH)).thenReturn(true);
+        when(passwordEncoder.upgradeEncoding(CURRENT_COST10_HASH)).thenReturn(false);
+
+        AuthResponse response = authService.login(new LoginRequest("0912345678", "secret123"), "JUnit");
+
+        assertThat(response.user().id()).isEqualTo(user.getId());
+        verify(passwordEncoder, never()).encode("secret123");
+        verify(userRepository, never()).upgradePasswordHashIfUnchanged(any(), anyString(), anyString());
+    }
+
+    @Test
+    void login_weakerHashFlaggedByUpgradeEncoding_rehashes() {
+        User user = userWithId("+84912345678", "stored-hash", "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("secret123", "stored-hash")).thenReturn(true);
+        when(passwordEncoder.upgradeEncoding("stored-hash")).thenReturn(true);
+
+        authService.login(new LoginRequest("0912345678", "secret123"), "JUnit");
+
+        verify(passwordEncoder).encode("secret123");
+        verify(userRepository).upgradePasswordHashIfUnchanged(
+                user.getId(), "stored-hash", "hashed:secret123");
+    }
+
+    @Test
+    void login_wrongPasswordOnLegacyCost12Hash_neverRehashes() {
+        User user = userWithId("+84912345678", LEGACY_COST12_HASH, "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("nope", LEGACY_COST12_HASH)).thenReturn(false);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> authService.login(new LoginRequest("0912345678", "nope"), null));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INVALID_CREDENTIALS);
+        verify(passwordEncoder, never()).upgradeEncoding(anyString());
+        verify(passwordEncoder, never()).encode("nope");
+        verify(userRepository, never()).upgradePasswordHashIfUnchanged(any(), anyString(), anyString());
+        verify(tokenService, never()).issue(any(), any());
+    }
+
+    @Test
+    void login_unknownAccountAndDummyHash_neverAttemptsRehash() {
+        when(phoneService.toE164(anyString())).thenReturn("+84999999999");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84999999999")).thenReturn(Optional.empty());
+
+        catchThrowableOfType(ApiException.class,
+                () -> authService.login(new LoginRequest("0999999999", "whatever123"), null));
+
+        verify(passwordEncoder).matches("whatever123", "hashed:nexachat-timing-equalization");
+        verify(passwordEncoder, never()).upgradeEncoding(anyString());
+        verify(userRepository, never()).upgradePasswordHashIfUnchanged(any(), anyString(), anyString());
+    }
+
+    @Test
+    void login_suspendedAccountWithLegacyCost12Hash_neverRehashes() {
+        User user = userWithId("+84912345678", LEGACY_COST12_HASH, "Minh");
+        user.suspend(java.time.Instant.parse("2026-11-17T00:00:00Z"), "moderation", UUID.randomUUID());
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("secret123", LEGACY_COST12_HASH)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> authService.login(new LoginRequest("0912345678", "secret123"), null));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ACCOUNT_SUSPENDED);
+        verify(passwordEncoder, never()).upgradeEncoding(anyString());
+        verify(passwordEncoder, never()).encode("secret123");
+        verify(userRepository, never()).upgradePasswordHashIfUnchanged(any(), anyString(), anyString());
+    }
+
+    @Test
+    void login_suspendedAfterPasswordCheck_persistsNoUpgradedHash() {
+        User user = userWithId("+84912345678", LEGACY_COST12_HASH, "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("secret123", LEGACY_COST12_HASH)).thenReturn(true);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            user.suspend(java.time.Instant.parse("2026-11-17T00:00:00Z"), "moderation", UUID.randomUUID());
+            return null;
+        }).when(entityManager).refresh(any(), any(jakarta.persistence.LockModeType.class));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> authService.login(new LoginRequest("0912345678", "secret123"), null));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ACCOUNT_SUSPENDED);
+        verify(userRepository, never()).upgradePasswordHashIfUnchanged(any(), anyString(), anyString());
+        verify(tokenService, never()).issue(any(), any());
+    }
+
+    @Test
+    void login_rehashEncodeFailure_doesNotBlockValidLogin() {
+        User user = userWithId("+84912345678", LEGACY_COST12_HASH, "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("secret123", LEGACY_COST12_HASH)).thenReturn(true);
+        when(passwordEncoder.encode("secret123")).thenThrow(new IllegalStateException("encoder unavailable"));
+
+        AuthResponse response = authService.login(new LoginRequest("0912345678", "secret123"), "JUnit");
+
+        assertThat(response.accessToken()).isEqualTo("access-jwt");
+        verify(userRepository, never()).upgradePasswordHashIfUnchanged(any(), anyString(), anyString());
+        verify(tokenService).issue(user, "JUnit");
+    }
+
+    @Test
+    void login_rehashPersistenceFailure_doesNotBlockValidLogin() {
+        User user = userWithId("+84912345678", LEGACY_COST12_HASH, "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("secret123", LEGACY_COST12_HASH)).thenReturn(true);
+        when(userRepository.upgradePasswordHashIfUnchanged(user.getId(), LEGACY_COST12_HASH, "hashed:secret123"))
+                .thenThrow(new org.springframework.dao.QueryTimeoutException("transient"));
+
+        AuthResponse response = authService.login(new LoginRequest("0912345678", "secret123"), "JUnit");
+
+        assertThat(response.user().id()).isEqualTo(user.getId());
+        assertThat(response.accessToken()).isEqualTo("access-jwt");
+        assertThat(response.refreshToken()).isEqualTo("refresh-opaque");
+        verify(tokenService).issue(user, "JUnit");
+    }
+
+    @Test
+    void login_rehashEncodeRunsOutsideDatabaseTransactions() {
+        User user = userWithId("+84912345678", LEGACY_COST12_HASH, "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("secret123", LEGACY_COST12_HASH)).thenReturn(true);
+        when(passwordEncoder.encode("secret123")).thenAnswer(inv -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager
+                    .isActualTransactionActive()).isFalse();
+            return "hashed:secret123";
+        });
+
+        authService.login(new LoginRequest("0912345678", "secret123"), "JUnit");
+
+        verify(userRepository).upgradePasswordHashIfUnchanged(
+                user.getId(), LEGACY_COST12_HASH, "hashed:secret123");
     }
 
     private static void ownVerifiedEmail(User user, String email) {

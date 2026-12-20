@@ -6,9 +6,14 @@ the implementing source file.
 
 ## 1. Credential security
 
-- Passwords use BCrypt cost 12 (`new BCryptPasswordEncoder(12)`,
-  SecurityConfig.java). Register and change-password reject a secret that bcrypt
-  cannot hash in full — more than 72 UTF-8 bytes, or containing NUL — and login
+- Passwords use BCrypt cost 10 (`SecurityConfig.PASSWORD_ENCODER_COST`,
+  owner-approved reduction from cost 12 for login latency; still within OWASP
+  guidance). Hashes written at cost 12 keep verifying and are re-encoded at cost
+  10 on the next successful login through a conditional update that never
+  overwrites a concurrent password change, reset, deletion, or suspension
+  (SecurityConfig.java, AuthService.java, UserRepository.java). Register and
+  change-password reject a secret that bcrypt cannot hash in full — more than
+  72 UTF-8 bytes, or containing NUL — and login
   of such a secret is `INVALID_CREDENTIALS` without comparing it to the account
   hash; it still pays one dummy bcrypt compare for timing
   (PasswordPolicy.java, AuthService.java).
