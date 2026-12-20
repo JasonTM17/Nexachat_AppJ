@@ -41,7 +41,12 @@ answers pending the receipt handling described below.
    attachment) plus a pg_trgm lexical pre-filter (top 300) built from the
    folded question terms. Media rows are formatted from their placeholder,
    caption and attachment names. The trigram predicate uses the `f_unaccent`
-   IMMUTABLE wrapper so it is served by `idx_msg_conv_content_trgm` (Flyway V8).
+   IMMUTABLE wrapper so it is served by `idx_msg_conv_content_trgm` (Flyway V8);
+   long terms query that indexed expression directly while short terms keep the
+   bounded fallback. Plain-text full-text candidates use the partial GIN index
+   from V61, media/attached branches use the media-scope partial index from V82,
+   and the context snapshot expiry lookup uses the matching partial index from
+   V82 (`idx_messages_conv_expires_active`).
 2. **Embeddings.** The question and the candidate messages are embedded with
    the selected provider. Missing vectors are indexed lazily at query time
    (bounded per request) and by a background backfill (bounded per minute).
