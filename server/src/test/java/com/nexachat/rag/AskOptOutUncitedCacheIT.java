@@ -198,8 +198,8 @@ class AskOptOutUncitedCacheIT {
     }
 
     private void addMember(UUID userId) {
-        jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id, last_read_seq)"
-                + " VALUES (?, ?, 0)", conversationId, userId);
+        jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id, joined_at, last_read_seq)"
+                + " VALUES (?, ?, now() - interval '5 minutes', 0)", conversationId, userId);
     }
 
     private void addMessage(UUID senderId, String content) {

@@ -4,8 +4,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
  * Additive answer lineage. {@code cacheType} is {@code exact} or
- * {@code semantic} only on the replaying request; {@code originMode} and the
- * generation fields describe the request that originally produced the answer.
+ * {@code semantic} on a positive replay and {@code negative} when an unanswerable
+ * NOT_FOUND outcome is replayed from the short-TTL negative cache; {@code originMode}
+ * and the generation fields describe the request that originally produced the answer.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AskProvenance(

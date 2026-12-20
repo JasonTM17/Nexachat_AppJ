@@ -29,19 +29,29 @@ public class AskRateLimiter {
         this.clock = clock;
     }
 
+    /**
+     * Keeps one transaction around the single combined DAY+MINUTE statement so a
+     * rejected minute window rolls the daily increment back exactly like the old
+     * two-statement transaction did.
+     */
     @Transactional
     public void consume(UUID userId) {
         Instant now = clock.instant();
         Instant dayStart = LocalDate.ofInstant(now, ZoneOffset.UTC)
                 .atStartOfDay(ZoneOffset.UTC)
                 .toInstant();
-        if (!repository.tryConsume(userId, "DAY", dayStart, properties.getAsk().getRateLimitPerDay())) {
+        Instant minuteStart = now.truncatedTo(ChronoUnit.MINUTES);
+        RagRequestLimitRepository.LimitDecision decision = repository.consume(
+                userId,
+                dayStart,
+                properties.getAsk().getRateLimitPerDay(),
+                minuteStart,
+                properties.getAsk().getRateLimitPerMinute());
+        if (!decision.dayAllowed()) {
             long retryAfter = Math.max(1, dayStart.plus(1, ChronoUnit.DAYS).getEpochSecond() - now.getEpochSecond());
             throw rateLimited("DAY", properties.getAsk().getRateLimitPerDay(), retryAfter);
         }
-
-        Instant minuteStart = now.truncatedTo(ChronoUnit.MINUTES);
-        if (!repository.tryConsume(userId, "MINUTE", minuteStart, properties.getAsk().getRateLimitPerMinute())) {
+        if (!decision.minuteAllowed()) {
             long retryAfter = Math.max(1, minuteStart.plus(1, ChronoUnit.MINUTES).getEpochSecond() - now.getEpochSecond());
             throw rateLimited("MINUTE", properties.getAsk().getRateLimitPerMinute(), retryAfter);
         }

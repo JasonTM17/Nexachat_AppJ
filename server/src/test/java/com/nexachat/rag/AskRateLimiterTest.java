@@ -18,7 +18,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -28,27 +27,42 @@ import static org.mockito.Mockito.when;
  * These tests pin the clock and prove both halves: 20 requests are admitted and
  * the 21st is rejected, while crossing the minute boundary starts a fresh
  * window (the exact condition that made {@code AskApiIT} intermittently see 200).
+ * The repository mock mirrors the single-statement DAY+MINUTE SQL: the minute
+ * bucket is only touched when the daily bucket admitted the request.
  */
 class AskRateLimiterTest {
 
     private final MutableClock clock = new MutableClock(Instant.parse("2026-11-11T10:30:15Z"));
     private final Map<String, Integer> counters = new HashMap<>();
+    private RagProperties properties;
     private AskRateLimiter rateLimiter;
 
     @BeforeEach
     void setUp() {
+        properties = new RagProperties();
         RagRequestLimitRepository repository = mock(RagRequestLimitRepository.class);
-        when(repository.tryConsume(any(UUID.class), anyString(), any(Instant.class), anyInt()))
+        when(repository.consume(any(UUID.class), any(Instant.class), anyInt(), any(Instant.class), anyInt()))
                 .thenAnswer(invocation -> {
                     UUID userId = invocation.getArgument(0);
-                    String windowType = invocation.getArgument(1);
-                    Instant windowStart = invocation.getArgument(2);
-                    int limit = invocation.getArgument(3);
-                    String key = userId + "|" + windowType + "|" + windowStart;
-                    int consumed = counters.merge(key, 1, Integer::sum);
-                    return consumed <= limit;
+                    Instant dayStart = invocation.getArgument(1);
+                    int dayLimit = invocation.getArgument(2);
+                    Instant minuteStart = invocation.getArgument(3);
+                    int minuteLimit = invocation.getArgument(4);
+                    String dayKey = userId + "|DAY|" + dayStart;
+                    int dayCount = counters.getOrDefault(dayKey, 0);
+                    if (dayCount >= dayLimit) {
+                        return new RagRequestLimitRepository.LimitDecision(false, false);
+                    }
+                    counters.put(dayKey, dayCount + 1);
+                    String minuteKey = userId + "|MINUTE|" + minuteStart;
+                    int minuteCount = counters.getOrDefault(minuteKey, 0);
+                    if (minuteCount >= minuteLimit) {
+                        return new RagRequestLimitRepository.LimitDecision(true, false);
+                    }
+                    counters.put(minuteKey, minuteCount + 1);
+                    return new RagRequestLimitRepository.LimitDecision(true, true);
                 });
-        rateLimiter = new AskRateLimiter(repository, new RagProperties(), clock);
+        rateLimiter = new AskRateLimiter(repository, properties, clock);
     }
 
     @Test
@@ -85,6 +99,28 @@ class AskRateLimiterTest {
         // Same user, next minute: a new window and therefore a new budget. This is
         // why the 21st HTTP request in AskApiIT must pin the clock.
         assertThatCode(() -> rateLimiter.consume(user)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void dailyLimitIsCheckedBeforeTheMinuteBucketAndReportsDayRetryAfter() {
+        properties.getAsk().setRateLimitPerDay(3);
+        properties.getAsk().setRateLimitPerMinute(20);
+        UUID user = UUID.randomUUID();
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            rateLimiter.consume(user);
+        }
+
+        // 10:30:15Z -> 13h 29m 45s until the next UTC day.
+        assertThatThrownBy(() -> rateLimiter.consume(user))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+                    assertThat(exception.getDetails())
+                            .containsEntry("retryAfterSeconds", 48_585L)
+                            .containsEntry("window", "DAY")
+                            .containsEntry("limit", 3);
+                });
+        // The rejected request did not touch the minute bucket either.
+        assertThat(counters.get(user + "|MINUTE|2026-11-11T10:30:00Z")).isEqualTo(3);
     }
 
     private static final class MutableClock extends Clock {

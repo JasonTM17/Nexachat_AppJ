@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -2561,6 +2562,228 @@ class AskServiceTest {
         assertThat(response.answer()).doesNotContain("U2");
         verify(llmAnswerService).answerDetailed(
                 eq(userId), eq(conversationId), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void cachedNegativeReplaysWithoutRetrievalOrLlm() {
+        setConsent(true);
+        RagQuestionCache.CachedAsk cached = negativeAsk(
+                AskReason.NO_EVIDENCE, false, 1, SummaryLanguage.EN, 1, null, true);
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(cached));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("What is the budget?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.answer()).isNull();
+        assertThat(response.citations()).isEmpty();
+        assertThat(response.usage().cached()).isTrue();
+        assertThat(response.usage().llmCalls()).isZero();
+        assertThat(response.retryable()).isFalse();
+        assertThat(response.provenance().originMode()).isEqualTo("NOT_FOUND");
+        assertThat(response.provenance().cacheType()).isEqualTo("negative");
+        assertThat(response.provenance().llmAttempted()).isTrue();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(questionCache, never()).findCandidates(any(), any(), any());
+    }
+
+    @Test
+    void cachedNegativeIsNotReplayedAfterContextConsentLanguageOrExpiryChange() {
+        setConsent(true);
+        // Context revision mismatch.
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(
+                negativeAsk(AskReason.NO_EVIDENCE, false, 1, SummaryLanguage.EN, 2, null, true)));
+        assertNegativeMiss(service.ask(conversationId, userId, new AskRequest("What is the budget?", SummaryLanguage.EN)));
+
+        // Consent epoch mismatch (revoked then re-enabled).
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(
+                negativeAsk(AskReason.NO_EVIDENCE, false, 0, SummaryLanguage.EN, 1, null, true)));
+        assertNegativeMiss(service.ask(conversationId, userId, new AskRequest("What is the budget?", SummaryLanguage.EN)));
+
+        // Language mismatch.
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(
+                negativeAsk(AskReason.NO_EVIDENCE, false, 1, SummaryLanguage.VI, 1, null, true)));
+        assertNegativeMiss(service.ask(conversationId, userId, new AskRequest("What is the budget?", SummaryLanguage.EN)));
+
+        // Expired context snapshot.
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(
+                negativeAsk(AskReason.NO_EVIDENCE, false, 1, SummaryLanguage.EN, 1, null, true)));
+        when(questionCache.contextSnapshot(any())).thenReturn(
+                new RagQuestionCache.ContextSnapshot(1, Instant.now().minusSeconds(5), 1));
+        assertNegativeMiss(service.ask(conversationId, userId, new AskRequest("What is the budget?", SummaryLanguage.EN)));
+    }
+
+    @Test
+    void abstainedUnanswerableAskIsSavedAsShortLivedNegative() {
+        properties.getRetrieval().setExtractiveThreshold(1.01);
+        addMessage(conversationId, senderId, 1, "The server migration is scheduled for March 14 at 02:00.");
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.abstain());
+        AtomicReference<RagQuestionCache.CachedAsk> saved = new AtomicReference<>();
+        when(questionCache.saveIfConsentSnapshotMatches(any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(invocation -> {
+                    saved.set(invocation.getArgument(6));
+                    return true;
+                });
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Summarize the marketing budget for next year.", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.provenance().llmAttempted()).isTrue();
+        assertThat(response.usage().cached()).isFalse();
+        assertThat(saved.get()).isNotNull();
+        assertThat(saved.get().mode()).isEqualTo(AskMode.NOT_FOUND.name());
+        assertThat(saved.get().answer()).isNull();
+        assertThat(saved.get().citations()).isEmpty();
+        assertThat(saved.get().citedIds()).isEmpty();
+        assertThat(saved.get().provenance().llmAttempted()).isTrue();
+        assertThat(saved.get().negative()).isNotNull();
+        assertThat(saved.get().negative().reason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(saved.get().negative().expectedConsentEpoch()).isEqualTo(1);
+    }
+
+    @Test
+    void transientProviderFailureIsNotSavedAsNegative() {
+        properties.getRetrieval().setExtractiveThreshold(1.01);
+        addMessage(conversationId, senderId, 1, "The server migration is scheduled for March 14 at 02:00.");
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.providerError(true));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Summarize the marketing budget for next year.", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.PROVIDER_ERROR);
+        assertThat(response.retryable()).isTrue();
+        verify(questionCache, never()).saveIfConsentSnapshotMatches(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void semanticSkeletonParaphraseHitsLocalLexicalCacheDespiteLowCosine() {
+        String question = "Tóm tắt nội dung chính của cuộc trò chuyện";
+        RagMessage fact = addMessage(conversationId, senderId, 1, "The budget was approved at 1,200 dollars.");
+        RagQuestionCache.CachedAsk cached = new RagQuestionCache.CachedAsk(
+                "The budget was approved.",
+                List.of(new RagCitation(fact.id(), 1, fact.content())),
+                AskMode.LLM.name(), List.of(fact.id()), "hash", SummaryLanguage.VI, 1, null,
+                null, false, null, null, "summarize");
+        setConsent(true);
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        float[] opposite = oppositeOf(embeddings.embedQuestion(question, false).vector());
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
+                new RagQuestionCache.CachedQuestion(cached, opposite, "other-question", "summarize")));
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.CACHE);
+        assertThat(response.answer()).isEqualTo("The budget was approved.");
+        assertThat(response.provenance().cacheType()).isEqualTo("semantic");
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void semanticSkeletonDistinctOrContradictoryQuestionsDoNotReplay() {
+        String question = "Tóm tắt nội dung chính của cuộc trò chuyện";
+        RagMessage fact = addMessage(conversationId, senderId, 1, "The budget was approved at 1,200 dollars.");
+        RagQuestionCache.CachedAsk cached = new RagQuestionCache.CachedAsk(
+                "The budget was approved.",
+                List.of(new RagCitation(fact.id(), 1, fact.content())),
+                AskMode.LLM.name(), List.of(fact.id()), "hash", SummaryLanguage.VI, 1, null,
+                null, false, null, null, "summarize ngan sach");
+        setConsent(true);
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        float[] opposite = oppositeOf(embeddings.embedQuestion(question, false).vector());
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
+                new RagQuestionCache.CachedQuestion(cached, opposite, "budget-question", "summarize ngan sach")));
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.providerError(false));
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.VI));
+
+        assertThat(response.mode()).isNotEqualTo(AskMode.CACHE);
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void semanticSkeletonFallbackIsOnlyUsedForTheLocalLexicalEmbedding() {
+        String question = "Summarize the conversation";
+        RagMessage fact = addMessage(conversationId, senderId, 1, "The budget was approved at 1,200 dollars.");
+        RagQuestionCache.CachedAsk cached = new RagQuestionCache.CachedAsk(
+                "The budget was approved.",
+                List.of(new RagCitation(fact.id(), 1, fact.content())),
+                AskMode.LLM.name(), List.of(fact.id()), "hash", SummaryLanguage.EN, 1, null,
+                null, false, null, null, "summarize");
+        setConsent(true);
+        RagEmbeddingService embeddingService = mock(RagEmbeddingService.class);
+        when(embeddingService.embedQuestion(any(), any(), anyBoolean(), any()))
+                .thenReturn(new RagEmbeddingService.EmbeddingOutcome(
+                        new float[256], "openai-compatible:gemini-embedding-001"));
+        AskService modelAwareService = new AskService(
+                rateLimiter, conversationRepository, memberRepository, consentRepository,
+                embeddingService, retrieval, questionCache, llmAnswerService, properties, stats,
+                Clock.systemUTC());
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
+                new RagQuestionCache.CachedQuestion(cached, new float[256], "other", "summarize")));
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.providerError(false));
+
+        AskResponse response = modelAwareService.ask(conversationId, userId,
+                new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(response.mode()).isNotEqualTo(AskMode.CACHE);
+        verify(questionCache).findCandidates(eq(conversationId),
+                eq("openai-compatible:gemini-embedding-001"), eq(userId));
+    }
+
+    @Test
+    void e2eeConversationRejectsBeforeAnyNegativeCacheRead() {
+        setConsent(true);
+        Conversation encrypted = mock(Conversation.class);
+        when(encrypted.isE2eeEnabled()).thenReturn(true);
+        when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(encrypted));
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(
+                negativeAsk(AskReason.NO_EVIDENCE, false, 1, SummaryLanguage.EN, 1, null, true)));
+
+        assertThatThrownBy(() -> service.ask(conversationId, userId,
+                new AskRequest("What is the budget?", SummaryLanguage.EN)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(throwable -> assertThat(((ApiException) throwable).getCode())
+                        .isEqualTo(ApiErrorCode.E2EE_AI_UNAVAILABLE));
+        verify(questionCache, never()).findExact(any(), any(), any(), any());
+    }
+
+    private RagQuestionCache.CachedAsk negativeAsk(
+            AskReason reason,
+            boolean evidenceOmitted,
+            long expectedConsentEpoch,
+            SummaryLanguage language,
+            long expectedContentVersion,
+            Instant contextExpiry,
+            boolean llmAttempted) {
+        return new RagQuestionCache.CachedAsk(
+                null, List.of(), AskMode.NOT_FOUND.name(), List.of(), null, language,
+                expectedContentVersion, contextExpiry,
+                AskProvenance.attemptOnly(llmAttempted), false, null,
+                new RagQuestionCache.CachedNegative(reason, evidenceOmitted, expectedConsentEpoch), null);
+    }
+
+    private static void assertNegativeMiss(AskResponse response) {
+        assertThat(response.usage().cached()).isFalse();
+        assertThat(response.provenance() == null ? null : response.provenance().cacheType()).isNull();
+    }
+
+    private static float[] oppositeOf(float[] vector) {
+        float[] opposite = new float[vector.length];
+        for (int index = 0; index < vector.length; index++) {
+            opposite[index] = -vector[index];
+        }
+        return opposite;
     }
 
     private RagMessage addMessage(UUID conversationId, UUID senderId, long seq, String content) {

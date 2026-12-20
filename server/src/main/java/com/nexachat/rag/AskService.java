@@ -609,7 +609,15 @@ public class AskService {
         if (canReplay) {
             Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
                     conversationId, questionEmbedding.model(), questionHash, userId);
+            Optional<AskResponse> negative = cachedNegative(
+                    exact, context, language, consentSnapshot, contextOmitted);
+            if (negative.isPresent()) {
+                stats.recordCacheHit();
+                stats.recordNotFound();
+                return negative.get();
+            }
             if (exact.isPresent()
+                    && exact.get().negative() == null
                     && AskMode.LLM.name().equals(exact.get().mode())
                     && exact.get().expectedContentVersion() == context.revision()
                     && exact.get().language() == language
@@ -631,8 +639,10 @@ public class AskService {
             stats.recordProviderFirstRejected();
             stats.recordNotFound();
             log.info("rag_ask_branch route=provider_first outcome=prefilter_rejected");
-            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
-                    false, null, evidenceOmitted, false);
+            return maybeSaveNegative(AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
+                            false, null, evidenceOmitted, false),
+                    cacheEmbedding, consentSnapshot, conversationId, userId, questionHash, language,
+                    context, true);
         }
 
         check(deadline);
@@ -678,8 +688,10 @@ public class AskService {
             stats.recordNotFound();
             log.info("rag_ask_branch route=provider_first outcome=abstained llmAttempted={}",
                     outcome.llmAttempted());
-            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
-                    false, null, evidenceOmitted, outcome.llmAttempted());
+            return maybeSaveNegative(AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
+                            false, null, evidenceOmitted, outcome.llmAttempted()),
+                    cacheEmbedding, consentSnapshot, conversationId, userId, questionHash, language,
+                    context, true);
         }
 
         stats.recordProviderFirstDegraded();
@@ -725,7 +737,15 @@ public class AskService {
         if (consented && canReplay) {
             Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
                     conversationId, questionEmbedding.model(), questionHash, userId);
+            Optional<AskResponse> negative = cachedNegative(
+                    exact, context, language, consentSnapshot, contextOmitted);
+            if (negative.isPresent()) {
+                stats.recordCacheHit();
+                stats.recordNotFound();
+                return negative.get();
+            }
             if (exact.isPresent()
+                    && exact.get().negative() == null
                     && exact.get().expectedContentVersion() == context.revision()
                     && exact.get().language() == language
                     && questionCache.citationsValid(exact.get().citedIds(), exact.get().citedHash())) {
@@ -735,10 +755,18 @@ public class AskService {
 
             double semanticThreshold = properties.getRetrieval().getSemanticCacheThreshold();
             if (!requiresAnswerEvidence) {
+                String questionSkeleton = RagQuestionNormalizer.semanticSkeleton(question);
+                boolean localLexicalModel = LocalLexicalEmbedding.ID.equals(questionEmbedding.model());
                 for (RagQuestionCache.CachedQuestion candidate : questionCache.findCandidates(
                         conversationId, questionEmbedding.model(), userId)) {
-                    if (AskMode.LLM.name().equals(candidate.ask().mode())
-                            && VectorCodec.cosine(questionEmbedding.vector(), candidate.vector()) >= semanticThreshold
+                    if (!AskMode.LLM.name().equals(candidate.ask().mode())) {
+                        continue;
+                    }
+                    boolean embeddingEquivalent = VectorCodec.cosine(
+                            questionEmbedding.vector(), candidate.vector()) >= semanticThreshold;
+                    boolean skeletonEquivalent = localLexicalModel && questionSkeleton != null
+                            && questionSkeleton.equals(candidate.questionSkeleton());
+                    if ((embeddingEquivalent || skeletonEquivalent)
                             && candidate.ask().expectedContentVersion() == context.revision()
                             && candidate.ask().language() == language
                             && questionCache.citationsValid(candidate.ask().citedIds(), candidate.ask().citedHash())) {
@@ -761,11 +789,17 @@ public class AskService {
         boolean evidenceOmitted = contextOmitted && retrieval.optedOutEvidenceOverlap();
         if (retrieval.isEmpty()) {
             stats.recordNotFound();
-            return degradedNotFound(contextOmitted, AskReason.NO_EVIDENCE, evidenceOmitted, degradedOutcome);
+            return maybeSaveNegative(degradedNotFound(contextOmitted, AskReason.NO_EVIDENCE,
+                            evidenceOmitted, degradedOutcome),
+                    cacheEmbedding, consentSnapshot, conversationId, userId, questionHash, language,
+                    context, degradedOutcome == null);
         }
         if (retrieval.bestScore() < properties.getRetrieval().getNotFoundThreshold()) {
             stats.recordNotFound();
-            return degradedNotFound(contextOmitted, AskReason.LOW_SCORE, evidenceOmitted, degradedOutcome);
+            return maybeSaveNegative(degradedNotFound(contextOmitted, AskReason.LOW_SCORE,
+                            evidenceOmitted, degradedOutcome),
+                    cacheEmbedding, consentSnapshot, conversationId, userId, questionHash, language,
+                    context, degradedOutcome == null);
         }
 
         if (requiresAnswerEvidence && RagExtractiveAnswerer.hasConflictingClaims(
@@ -794,7 +828,10 @@ public class AskService {
                 || RagVietnamesePlaceLookup.parse(question, language, speaker != null) != null
                 || requiresAnswerEvidence && !RagNumberedSubject.in(question, language).isEmpty()) {
             stats.recordNotFound();
-            return degradedNotFound(contextOmitted, AskReason.NO_EVIDENCE, evidenceOmitted, degradedOutcome);
+            return maybeSaveNegative(degradedNotFound(contextOmitted, AskReason.NO_EVIDENCE,
+                            evidenceOmitted, degradedOutcome),
+                    cacheEmbedding, consentSnapshot, conversationId, userId, questionHash, language,
+                    context, degradedOutcome == null);
         }
 
         RagLlmOutcome outcome = null;
@@ -845,8 +882,10 @@ public class AskService {
         boolean llmAttempted = outcome != null && outcome.llmAttempted();
         if (outcome != null && outcome.status() == RagLlmOutcome.Status.ABSTAIN) {
             stats.recordNotFound();
-            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
-                    false, null, evidenceOmitted, true);
+            return maybeSaveNegative(AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
+                            false, null, evidenceOmitted, true),
+                    cacheEmbedding, consentSnapshot, conversationId, userId, questionHash, language,
+                    context, true);
         }
         if (outcome != null && outcome.deadlineExceeded()) {
             stats.recordNotFound();
@@ -1081,7 +1120,9 @@ public class AskService {
                 contextSnapshot.revision(), contextSnapshot.expiresAt(),
                 provenance,
                 sensitiveContentRedacted,
-                null);
+                null,
+                null,
+                RagQuestionNormalizer.semanticSkeleton(question));
     }
 
     /**
@@ -1190,6 +1231,80 @@ public class AskService {
 
     private static String memberFallback(SummaryLanguage language) {
         return language == SummaryLanguage.VI ? "Thành viên" : "Member";
+    }
+
+    private Optional<AskResponse> cachedNegative(
+            Optional<RagQuestionCache.CachedAsk> exact,
+            RagQuestionCache.ContextSnapshot context,
+            SummaryLanguage language,
+            SummaryConsentRepository.ConsentSnapshot consentSnapshot,
+            boolean contextOmitted) {
+        if (exact.isEmpty() || exact.get().negative() == null) {
+            return Optional.empty();
+        }
+        RagQuestionCache.CachedAsk entry = exact.get();
+        RagQuestionCache.CachedNegative negative = entry.negative();
+        if (entry.expectedContentVersion() != context.revision()
+                || entry.language() != language
+                || negative.expectedConsentEpoch() != consentSnapshot.epoch()
+                || !RagQuestionCache.expiryCurrent(context, clock)) {
+            return Optional.empty();
+        }
+        boolean llmAttempted = entry.provenance() != null && entry.provenance().llmAttempted();
+        AskProvenance provenance = new AskProvenance(
+                AskMode.NOT_FOUND.name(), null, "negative", null, llmAttempted);
+        return Optional.of(new AskResponse(
+                null,
+                List.of(),
+                AskMode.NOT_FOUND,
+                contextOmitted,
+                new AskResponse.Usage(0, 0, true),
+                negative.reason(),
+                null,
+                false,
+                null,
+                provenance,
+                negative.evidenceOmitted(),
+                negative.evidenceOmitted(),
+                false,
+                null));
+    }
+
+    private AskResponse maybeSaveNegative(
+            AskResponse response,
+            RagEmbeddingService.EmbeddingOutcome cacheEmbedding,
+            SummaryConsentRepository.ConsentSnapshot consentSnapshot,
+            UUID conversationId,
+            UUID userId,
+            String questionHash,
+            SummaryLanguage language,
+            RagQuestionCache.ContextSnapshot context,
+            boolean cacheable) {
+        if (!cacheable || cacheEmbedding == null || !consentSnapshot.consented()
+                || response.mode() != AskMode.NOT_FOUND || response.retryable()
+                || properties.getAsk().getNegativeCacheTtlMinutes() <= 0
+                || (response.notFoundReason() != AskReason.NO_EVIDENCE
+                    && response.notFoundReason() != AskReason.LOW_SCORE)) {
+            return response;
+        }
+        RagQuestionCache.CachedNegative negative = new RagQuestionCache.CachedNegative(
+                response.notFoundReason(), response.evidenceOmitted(), consentSnapshot.epoch());
+        RagQuestionCache.CachedAsk cached = new RagQuestionCache.CachedAsk(
+                null,
+                List.of(),
+                AskMode.NOT_FOUND.name(),
+                List.of(),
+                null,
+                language,
+                context.revision(),
+                context.expiresAt(),
+                AskProvenance.attemptOnly(llmAttempted(response)),
+                false,
+                null,
+                negative,
+                null);
+        saveAnswer(userId, consentSnapshot, conversationId, cacheEmbedding, questionHash, cached);
+        return response;
     }
 
     private AskResponse cachedResponse(

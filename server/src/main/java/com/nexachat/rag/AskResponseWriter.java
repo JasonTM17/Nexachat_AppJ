@@ -5,6 +5,7 @@ import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.SummaryLanguage;
 import com.nexachat.summary.ConversationAiOptOuts;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.UUID;
 
 /** Serializes under consent and source locks, then writes after releasing the database transaction. */
@@ -29,6 +31,7 @@ public class AskResponseWriter {
     private final AskHistoryService history;
     private final ConversationAiOptOuts aiOptOuts;
     private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     public AskResponseWriter(
             ObjectMapper objectMapper,
@@ -39,6 +42,21 @@ public class AskResponseWriter {
             RagRetrievalService retrievalService,
             AskHistoryService history,
             ConversationAiOptOuts aiOptOuts) {
+        this(objectMapper, consentRepository, stats, transactionManager, questionCache,
+                retrievalService, history, aiOptOuts, Clock.systemUTC());
+    }
+
+    @Autowired
+    public AskResponseWriter(
+            ObjectMapper objectMapper,
+            SummaryConsentRepository consentRepository,
+            RagStats stats,
+            PlatformTransactionManager transactionManager,
+            RagQuestionCache questionCache,
+            RagRetrievalService retrievalService,
+            AskHistoryService history,
+            ConversationAiOptOuts aiOptOuts,
+            Clock clock) {
         this.objectMapper = objectMapper;
         this.consentRepository = consentRepository;
         this.stats = stats;
@@ -47,6 +65,7 @@ public class AskResponseWriter {
         this.history = history;
         this.aiOptOuts = aiOptOuts;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.clock = clock;
     }
 
     public void write(UUID userId, AskExecution execution, HttpServletResponse response) throws IOException {
@@ -55,9 +74,30 @@ public class AskResponseWriter {
             body = transactionTemplate.execute(status -> {
                 SummaryConsentRepository.ConsentSnapshot current = consentRepository.lockForResponse(userId);
                 boolean consentUnchanged = execution.consentSnapshot().equals(current);
-                boolean contextUnchanged = execution.conversationId() == null
-                        || questionCache.lockContextForResponse(execution.conversationId(), execution.contextSnapshot());
-                boolean allowed = consentUnchanged && contextUnchanged && publicationCurrent(execution);
+                boolean admissionLocked = false;
+                boolean contextUnchanged;
+                if (execution.conversationId() == null) {
+                    contextUnchanged = true;
+                } else {
+                    AskExecution.Publication publication = execution.publication();
+                    if (publication != null && execution.speaker() == null
+                            && publication.history().isEmpty()) {
+                        // One FOR SHARE query locks the conversation and the requester's
+                        // membership row and validates both the context snapshot and the
+                        // admission time. Shared locks block source and membership mutations
+                        // until this transaction commits, so the post-serialization guard
+                        // only has to recheck the time-based expiry boundary.
+                        contextUnchanged = questionCache.lockResponseScope(
+                                execution.conversationId(), publication.scope().userId(),
+                                execution.contextSnapshot(), publication.scope().admittedFrom());
+                        admissionLocked = contextUnchanged;
+                    } else {
+                        contextUnchanged = questionCache.lockContextForResponse(
+                                execution.conversationId(), execution.contextSnapshot());
+                    }
+                }
+                boolean allowed = consentUnchanged && contextUnchanged
+                        && publicationCurrent(execution, admissionLocked);
                 if (!allowed) {
                     stats.recordNotFound();
                 }
@@ -68,10 +108,10 @@ public class AskResponseWriter {
                             : AskReason.CONSENT_REQUIRED);
                 try {
                     byte[] bytes = objectMapper.writeValueAsBytes(responseBody);
-                    // Expiry and profile renames are not covered by the locked context revision.
+                    // Expiry and profile/history changes are not covered by the locked context revision.
                     if (allowed && execution.conversationId() != null
-                            && (!questionCache.contextUnchanged(execution.conversationId(), execution.contextSnapshot())
-                            || !publicationCurrent(execution))) {
+                            && (!RagQuestionCache.expiryCurrent(execution.contextSnapshot(), clock)
+                            || !publicationCurrent(execution, admissionLocked))) {
                         stats.recordNotFound();
                         return objectMapper.writeValueAsBytes(
                                 suppressed(execution, AskReason.CONTEXT_CHANGED));
@@ -94,13 +134,13 @@ public class AskResponseWriter {
         response.flushBuffer();
     }
 
-    private boolean publicationCurrent(AskExecution execution) {
+    private boolean publicationCurrent(AskExecution execution, boolean admissionLocked) {
         AskExecution.Publication publication = execution.publication();
         if (publication == null) {
             return execution.response().answer() == null;
         }
         AskSpeakerLookup.Binding speaker = execution.speaker();
-        return history.admittedFromUnchanged(publication.scope())
+        return (admissionLocked || history.admittedFromUnchanged(publication.scope()))
                 && (speaker == null || retrievalService.speakerUnchanged(execution.conversationId(), speaker))
                 && history.dependenciesCurrent(publication.scope(), publication.history());
     }
