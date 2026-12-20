@@ -786,9 +786,9 @@
   }
 
   .shorts-dialog[data-comments-open="true"] .shorts-viewer {
-    grid-template-areas: "toolbar toolbar" "stage side";
-    grid-template-columns: minmax(0, 1.05fr) minmax(20rem, 1fr);
-    column-gap: 18px;
+    grid-template-areas: "toolbar toolbar toolbar" "stage nav side";
+    grid-template-columns: minmax(0, 1.05fr) 2.75rem minmax(20rem, 1fr);
+    column-gap: 12px;
   }
 
   .shorts-side {
@@ -941,6 +941,7 @@
   }
 
   .shorts-dialog[data-comments-open="true"] .shorts-side {
+    position: relative;
     grid-area: side;
     display: flex;
     flex-direction: column;
@@ -952,6 +953,10 @@
     min-inline-size: 0;
     min-block-size: 0;
     max-block-size: var(--viewer-stage);
+    overflow: visible;
+  }
+
+  .shorts-dialog[data-comments-open="true"] .shorts-comments-drawer {
     overflow: hidden;
   }
 
@@ -973,23 +978,29 @@
     width: 100%;
     flex-direction: row;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 8px;
     padding: 0 0 10px;
     border-block-end: 1px solid rgb(255 255 255 / 10%);
   }
 
+  /* Keep the previous/next rail in its original nav column and 44px size
+     beside the open comments panel, identical to the closed viewer. */
   .shorts-dialog[data-comments-open="true"] .shorts-navigation {
-    flex-direction: row;
-    gap: 6px;
-    padding-block-end: 0;
-    border-block-end: 0;
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: calc(100% + 12px);
+    transform: translateY(-50%);
+    flex-direction: column;
+    gap: 10px;
+    padding: 0;
+    border: 0;
     flex-shrink: 0;
   }
 
   .shorts-dialog[data-comments-open="true"] .shorts-navigation .shorts-step {
-    inline-size: 38px;
-    min-block-size: 38px;
+    inline-size: 44px;
+    min-block-size: 44px;
   }
 
   .shorts-dialog[data-comments-open="true"] .shorts-post-actions {
@@ -1007,13 +1018,13 @@
     block-size: 38px;
   }
 
-  /* 38px circles in the compact comments header keep their footprint but take a
-     44px+ hit area; neighbours in the 6px gaps split the small overlap. */
-  .shorts-dialog[data-comments-open="true"] .shorts-actions :is(.shorts-step, .shorts-rail-btn) {
+  /* 38px action circles in the compact comments header keep their footprint but
+     take a 44px+ hit area; neighbours in the 6px gaps split the small overlap. */
+  .shorts-dialog[data-comments-open="true"] .shorts-actions .shorts-rail-btn {
     position: relative;
   }
 
-  .shorts-dialog[data-comments-open="true"] .shorts-actions :is(.shorts-step, .shorts-rail-btn)::after {
+  .shorts-dialog[data-comments-open="true"] .shorts-actions .shorts-rail-btn::after {
     content: "";
     position: absolute;
     inset: -4px;

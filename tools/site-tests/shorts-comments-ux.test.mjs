@@ -329,8 +329,19 @@ test('Shorts follow, caption toggle and toolbar controls expose 44px hit targets
   // Compact controls keep their visual size while pseudo-elements widen the effective hit box to 44px.
   assert.match(SHORTS_CSS, /\.shorts-feed-tabs \.shorts-feed-tab\s*\{[^}]*position:\s*relative;[^}]*min-height:\s*32px;/);
   assert.match(rule(SHORTS_CSS, '.shorts-feed-tabs .shorts-feed-tab::after'), /inset-block:\s*-6px;[^}]*inset-inline:\s*-2px;/);
-  assert.match(SHORTS_CSS, /\.shorts-dialog\[data-comments-open="true"\] \.shorts-actions :is\(\.shorts-step, \.shorts-rail-btn\)\s*\{\s*position:\s*relative;\s*\}/);
-  assert.match(rule(SHORTS_CSS, '.shorts-dialog[data-comments-open="true"] .shorts-actions :is(.shorts-step, .shorts-rail-btn)::after'), /inset:\s*-4px;/);
+  assert.match(SHORTS_CSS, /\.shorts-dialog\[data-comments-open="true"\] \.shorts-actions \.shorts-rail-btn\s*\{\s*position:\s*relative;\s*\}/);
+  assert.match(rule(SHORTS_CSS, '.shorts-dialog[data-comments-open="true"] .shorts-actions .shorts-rail-btn::after'), /inset:\s*-4px;/);
+  // Opening comments keeps the previous/next rail in its original nav column
+  // and 44px size instead of turning it into a 38px row inside the panel.
+  const openNav = rule(SHORTS_CSS, '.shorts-dialog[data-comments-open="true"] .shorts-navigation');
+  assert.match(openNav, /position:\s*absolute;/);
+  assert.match(openNav, /inset-block-start:\s*50%;/);
+  assert.match(openNav, /inset-inline-end:\s*calc\(100% \+ 12px\);/);
+  assert.match(openNav, /transform:\s*translateY\(-50%\);/);
+  assert.match(openNav, /flex-direction:\s*column;/);
+  const openNavStep = rule(SHORTS_CSS, '.shorts-dialog[data-comments-open="true"] .shorts-navigation .shorts-step');
+  assert.match(openNavStep, /inline-size:\s*44px;/);
+  assert.match(openNavStep, /min-block-size:\s*44px;/);
   assert.match(SHORTS_CSS, /@media \(max-height: 440px\) \{[\s\S]*?\.shorts-actions \.button,\s*\.shorts-toolbar \.button \{ min-height: 44px;/);
   assert.match(SHORTS_CSS, /\.shorts-toolbar \.shorts-step,\s*\.shorts-toolbar \.shorts-close-btn \{ inline-size: 44px; min-block-size: 44px; padding: 0; \}/);
 

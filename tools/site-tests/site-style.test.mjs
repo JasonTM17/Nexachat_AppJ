@@ -95,7 +95,8 @@ test('Social uses system fonts on welcome and the shared families when signed in
 });
 
 test('Shorts keep the split viewer out of compact landscape and let long captions scroll', () => {
-  assert.match(SOCIAL_CSS, /@media \(min-width: 48rem\) and \(min-height: 30rem\) and \(orientation: landscape\)\s*\{[^@]*grid-template-areas:\s*"toolbar toolbar" "stage side";/);
+  assert.match(SOCIAL_CSS, /@media \(min-width: 48rem\) and \(min-height: 30rem\) and \(orientation: landscape\)\s*\{[^@]*grid-template-areas:\s*"toolbar toolbar toolbar"\s*"stage nav side";/);
+  assert.match(SOCIAL_CSS, /\.shorts-dialog\[data-comments-open="true"\] \.shorts-viewer\s*\{[^}]*grid-template-areas:\s*"toolbar toolbar toolbar"\s*"stage nav side";[^}]*grid-template-columns:\s*minmax\(0,\s*1\.05fr\)\s*2\.75rem\s*minmax\(20rem,\s*1fr\);/);
   assert.match(SOCIAL_CSS, /\.shorts-details\s*\{[^}]*overflow:\s*auto;/);
 });
 
