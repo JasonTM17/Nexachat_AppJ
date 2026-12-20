@@ -30,6 +30,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
+import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
@@ -78,11 +79,13 @@ public final class ShortVideoFragment extends Fragment {
     private static final long SCRUBBER_TICK_MS = 100L;
 
     @Inject FeedRepository repository;
+    @Inject FeedSyncBus syncBus;
     @Inject TokenStore tokenStore;
     @Inject OkHttpClient client;
     @Inject ConversationRepository conversationRepository;
 
     private final CompositeDisposable requests = new CompositeDisposable();
+    private final CompositeDisposable syncRequests = new CompositeDisposable();
     private final SerialDisposable selectionRequest = new SerialDisposable();
     private final Handler scrubberHandler = new Handler(Looper.getMainLooper());
     private ClipHistory history;
@@ -214,15 +217,72 @@ public final class ShortVideoFragment extends Fragment {
             if (post == null) return;
             openPostDetail(post.id());
         });
+        syncRequests.add(syncBus.observe()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(this::applyFeedSync, ignored -> { }));
         clearClip(R.string.short_video_loading);
     }
 
     /** Leaves the immersive Shorts tab back to the previous destination (never a dead end). */
     private void leaveShorts() {
         if (!isAdded()) return;
+        // An open comments sheet closes first; only a closed sheet lets Shorts leave.
+        if (ShortVideoCommentsPolicy.backAction(commentsShowing())
+                == ShortVideoCommentsPolicy.BackAction.CLOSE_SHEET) {
+            dismissComments();
+            return;
+        }
         NavController controller = nav();
         if (!controller.navigateUp()) {
             controller.navigate(R.id.inboxFragment);
+        }
+    }
+
+    /** Opens the in-place comments sheet over the playing clip instead of leaving Shorts. */
+    private void openComments() {
+        FeedRepository.Post post = visible;
+        if (post == null || !isAdded() || getChildFragmentManager().isStateSaved()
+                || getChildFragmentManager().findFragmentByTag(ShortVideoCommentsSheet.TAG) != null) {
+            return;
+        }
+        ShortVideoCommentsSheet.newInstance(post.id(), post.commentCount())
+                .show(getChildFragmentManager(), ShortVideoCommentsSheet.TAG);
+    }
+
+    private boolean commentsShowing() {
+        return isAdded()
+                && getChildFragmentManager().findFragmentByTag(ShortVideoCommentsSheet.TAG) != null;
+    }
+
+    private void dismissComments() {
+        if (!isAdded()) return;
+        Fragment sheet = getChildFragmentManager().findFragmentByTag(ShortVideoCommentsSheet.TAG);
+        if (sheet instanceof DialogFragment dialog) {
+            dialog.dismiss();
+        }
+    }
+
+    /** Keeps the playing clip and its pager page in sync with comment/reaction mutations. */
+    private void applyFeedSync(@NonNull FeedSyncBus.Event event) {
+        if (binding == null || !(event instanceof FeedSyncBus.PostUpdated updated)) return;
+        FeedRepository.Post post = updated.post();
+        int idx = findLoadedPostIndex(post.id());
+        if (idx < 0) return;
+        FeedRepository.Post current = loadedPosts.get(idx);
+        FeedRepository.Post merged = post.video() == null && current.video() != null
+                ? new FeedRepository.Post(
+                        post.id(), post.author(), post.body(), post.image(), post.images(),
+                        current.video(), post.createdAt(), post.editedAt(), post.commentCount(),
+                        post.reactions(), post.mine(), post.audience())
+                : post;
+        if (merged.equals(current)) return;
+        loadedPosts.set(idx, merged);
+        rememberLoadedPosts();
+        if (pagerAdapter != null) {
+            pagerAdapter.submitList(new ArrayList<>(loadedPosts));
+        }
+        if (visible != null && visible.id().equals(merged.id())) {
+            revealClip(merged);
         }
     }
 
@@ -299,16 +359,8 @@ public final class ShortVideoFragment extends Fragment {
         ViewCompat.replaceAccessibilityAction(binding.clipLikeButton,
                 AccessibilityActionCompat.ACTION_LONG_CLICK, getString(R.string.feed_react_cd),
                 (view, arguments) -> view.performLongClick());
-        binding.clipCommentButton.setOnClickListener(ignored -> {
-            if (visible != null) {
-                openPostDetail(visible.id());
-            }
-        });
-        binding.clipCommentCount.setOnClickListener(ignored -> {
-            if (visible != null) {
-                openPostDetail(visible.id());
-            }
-        });
+        binding.clipCommentButton.setOnClickListener(ignored -> openComments());
+        binding.clipCommentCount.setOnClickListener(ignored -> openComments());
         binding.clipAuthorAvatar.setOnClickListener(ignored -> {
             if (visible != null && visible.author() != null
                     && visible.author().id() != null && !visible.author().id().isBlank()
@@ -809,6 +861,7 @@ public final class ShortVideoFragment extends Fragment {
         avatarPrefetchUrl = null;
         cancelSelectionValidation();
         requests.clear();
+        syncRequests.clear();
         if (binding != null && binding.clipPager != null) {
             binding.clipPager.setAdapter(null);
         }
