@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createGroupCallBanner } from '../../site/social/chat/ui/group-call-banner.js';
-import { parseActiveInfo, parseGroupInfo, sameGroupCall } from '../../site/social/chat/ui/group-call-active.js';
+import {
+  GROUP_CALL_POLL_MS, GROUP_CALL_RECONCILE_MS, parseActiveInfo, parseGroupInfo, sameGroupCall,
+} from '../../site/social/chat/ui/group-call-active.js';
 import { translate } from '../../site/social/chat/ui/labels.js';
 
 const flush = async () => {
@@ -69,8 +72,12 @@ function makeNode(tag = 'div') {
   return node;
 }
 
-function makeEnv({ lang = 'vi', active = { active: true, participants: 3, video: true }, handler } = {}) {
+function makeEnv({
+  lang = 'vi', active = { active: true, participants: 3, video: true }, handler,
+  realtime = false, realtimeCallback = true,
+} = {}) {
   const clock = createClock();
+  let realtimeConnected = Boolean(realtime);
   const state = {
     lang, enabled: true, account: { id: 'me' }, activeView: 'chat', activeConversationId: 'g',
     sessionEpoch: 1, pageForeground: true,
@@ -125,6 +132,7 @@ function makeEnv({ lang = 'vi', active = { active: true, participants: 3, video:
     isInRoom: convId => inRoom && convId === state.activeConversationId,
     isThreadVisible: () => threadVisible,
     onError: () => false,
+    ...(realtimeCallback ? { isRealtimeConnected: () => realtimeConnected } : {}),
     setTimer: (fn, ms) => clock.setTimeout(fn, ms),
     clearTimer: id => clock.clearTimeout(id),
   });
@@ -132,6 +140,7 @@ function makeEnv({ lang = 'vi', active = { active: true, participants: 3, video:
     clock, state, doc, win, els, requests, joined, banner, textWrites,
     setInRoom(value) { inRoom = value; },
     setThreadVisible(value) { threadVisible = value; },
+    setRealtime(value) { realtimeConnected = Boolean(value); },
   };
 }
 
@@ -493,4 +502,131 @@ test('applyRealtime updates banner immediately and hides on ended without pollin
 
   env.banner.applyRealtime('g', { active: false, participants: 0, video: false, ended: true });
   assert.equal(env.els.groupCallBanner.hidden, true);
+});
+
+test('reconcile interval is 30s while the fallback poll stays 3s', () => {
+  assert.equal(GROUP_CALL_POLL_MS, 3000);
+  assert.equal(GROUP_CALL_RECONCILE_MS, 30000);
+});
+
+test('banner reconciles every 30s while realtime is connected and still applies events immediately', async () => {
+  const env = makeEnv({ realtime: true });
+  env.banner.sync();
+  await flush();
+  assert.equal(env.requests.length, 1);
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  await env.clock.advance(29999);
+  assert.equal(env.requests.length, 1, 'the 3s poll is suspended while STOMP is live');
+  await env.clock.advance(1);
+  assert.equal(env.requests.length, 2, 'a missed event is reconciled within 30s');
+  assert.equal(env.clock.nextDelay, 30000);
+
+  // GROUP_CALL_UPDATED payloads update the banner immediately without waiting for the timer.
+  env.banner.applyRealtime('g', { active: true, participants: 2, video: false, ended: false });
+  assert.equal(env.els.groupCallBanner.hidden, false);
+  assert.equal(env.els.groupCallBannerText.textContent, 'Cuộc gọi nhóm đang diễn ra · 2 người');
+  assert.equal(env.els.groupCallJoinAudio.classList.contains('is-primary'), true);
+  assert.equal(env.requests.length, 2, 'applyRealtime does not call the server');
+  env.banner.applyRealtime('g', { active: false, participants: 0, video: false, ended: true });
+  assert.equal(env.els.groupCallBanner.hidden, true);
+  assert.equal(env.clock.nextDelay, 30000, 'the reconciliation timer keeps running after an ended event');
+
+  // Focus still refreshes immediately while connected, then reconciles slowly.
+  env.win.fire('focus');
+  await flush();
+  assert.equal(env.requests.length, 3);
+  assert.equal(env.clock.nextDelay, 30000);
+  env.banner.clear();
+  assert.equal(env.clock.pending, 0);
+});
+
+test('banner keeps the 3s fallback poll when realtime is disconnected or the callback is absent', async () => {
+  const offline = makeEnv({ realtime: false });
+  offline.banner.sync();
+  await flush();
+  assert.equal(offline.clock.nextDelay, GROUP_CALL_POLL_MS);
+  await offline.clock.advance(2999);
+  assert.equal(offline.requests.length, 1);
+  await offline.clock.advance(1);
+  assert.equal(offline.requests.length, 2);
+  assert.equal(offline.clock.nextDelay, 3000);
+  offline.banner.clear();
+
+  const noCallback = makeEnv({ realtimeCallback: false });
+  noCallback.banner.sync();
+  await flush();
+  assert.equal(noCallback.clock.nextDelay, 3000);
+  await noCallback.clock.advance(3000);
+  assert.equal(noCallback.requests.length, 2);
+  assert.equal(noCallback.clock.nextDelay, 3000);
+  noCallback.banner.clear();
+});
+
+test('banner adapts when realtime disconnects or reconnects', async () => {
+  const env = makeEnv({ realtime: false, active: { active: true, participants: 2, video: false } });
+  env.banner.sync();
+  await flush();
+  assert.equal(env.requests.length, 1);
+  assert.equal(env.clock.nextDelay, 3000);
+
+  // Reconnect: refresh immediately once, then reconcile every 30s.
+  env.setRealtime(true);
+  env.banner.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 2);
+  assert.equal(env.clock.nextDelay, 30000);
+
+  // Disconnect: the pending 30s reconciliation is replaced by the 3s fallback.
+  env.setRealtime(false);
+  env.banner.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 2, 'disconnect waits for the next poll instead of calling immediately');
+  assert.equal(env.clock.nextDelay, 3000);
+  await env.clock.advance(2999);
+  assert.equal(env.requests.length, 2);
+  await env.clock.advance(1);
+  assert.equal(env.requests.length, 3);
+
+  // Reconnect while a 3s poll is scheduled: immediate refresh then 30s cadence.
+  env.setRealtime(true);
+  env.banner.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 4);
+  assert.equal(env.clock.nextDelay, 30000);
+
+  // A repeated notification without a state change does not add requests.
+  env.banner.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 4);
+  assert.equal(env.clock.nextDelay, 30000);
+
+  // Transition while the thread is hidden updates state without polling; showing it uses 30s.
+  env.setRealtime(false);
+  env.banner.realtimeChanged();
+  assert.equal(env.clock.nextDelay, 3000);
+  env.setThreadVisible(false);
+  env.banner.sync();
+  assert.equal(env.clock.pending, 0);
+  env.setRealtime(true);
+  env.banner.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 4, 'hidden thread does not refresh on reconnect');
+  env.setThreadVisible(true);
+  env.banner.sync();
+  await flush();
+  assert.equal(env.requests.length, 5);
+  assert.equal(env.clock.nextDelay, 30000);
+  env.banner.clear();
+  assert.equal(env.clock.pending, 0);
+});
+
+test('social-chat wires the banner to STOMP connection state and reconnect transitions', () => {
+  const source = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
+  const bannerCall = source.slice(source.indexOf('createGroupCallBanner({'), source.indexOf('createGroupCallAlert({'));
+  assert.ok(bannerCall.includes('isRealtimeConnected: connection.connected'), 'banner receives connection.connected');
+  const syncBadge = source.slice(source.indexOf('function updateSyncBadge('), source.indexOf('const repository = createChatRepository'));
+  assert.ok(syncBadge.includes('groupCallBanner?.realtimeChanged?.()'), 'STOMP state changes notify the banner');
+  assert.ok(syncBadge.indexOf('groupCallBanner?.realtimeChanged?.()') < syncBadge.indexOf('if (!els.syncStatus) return;'),
+    'banner notification runs even when the sync badge element is absent');
 });
