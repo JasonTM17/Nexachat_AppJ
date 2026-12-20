@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Always-dark content theme for the in-place Shorts comments sheet. The dialog window
+      keeps the app's Material bottom-sheet chrome (scrim, dim, animation, touch-outside
+      dismissal); the sheet content is inflated with this overlay so CommentAdapter and the
+      shared comment rows resolve every color role to the Shorts night palette.
+    -->
+    <style name="ThemeOverlay.NexaChat.ShortVideoComments" parent="Theme.NexaChat.Views">
+        <item name="colorPrimary">@color/nexa_short_video_sheet_accent</item>
+        <item name="colorOnPrimary">@color/nexa_short_video_sheet_on_accent</item>
+        <item name="colorPrimaryContainer">@color/nexa_short_video_sheet_accent_container</item>
+        <item name="colorOnPrimaryContainer">@color/nexa_short_video_sheet_on_accent_container</item>
+        <item name="colorPrimaryInverse">@color/nexa_short_video_sheet_accent_container</item>
+        <item name="colorSecondary">@color/nexa_short_video_sheet_accent</item>
+        <item name="colorOnSecondary">@color/nexa_short_video_sheet_on_accent</item>
+        <item name="colorSecondaryContainer">@color/nexa_short_video_sheet_accent_container</item>
+        <item name="colorOnSecondaryContainer">@color/nexa_short_video_sheet_on_accent_container</item>
+        <item name="colorTertiary">@color/nexa_short_video_sheet_accent</item>
+        <item name="colorOnTertiary">@color/nexa_short_video_sheet_on_accent</item>
+        <item name="colorTertiaryContainer">@color/nexa_short_video_sheet_accent_container</item>
+        <item name="colorOnTertiaryContainer">@color/nexa_short_video_sheet_on_accent_container</item>
+        <item name="colorError">@color/nexa_short_video_sheet_error</item>
+        <item name="colorOnError">@color/nexa_short_video_sheet_on_error</item>
+        <item name="colorErrorContainer">@color/nexa_short_video_sheet_error_container</item>
+        <item name="colorOnErrorContainer">@color/nexa_short_video_sheet_on_error_container</item>
+        <item name="android:colorBackground">@color/nexa_short_video_sheet_surface</item>
+        <item name="colorOnBackground">@color/nexa_short_video_sheet_on_surface</item>
+        <item name="colorSurface">@color/nexa_short_video_sheet_surface</item>
+        <item name="colorOnSurface">@color/nexa_short_video_sheet_on_surface</item>
+        <item name="colorSurfaceVariant">@color/nexa_short_video_sheet_field</item>
+        <item name="colorOnSurfaceVariant">@color/nexa_short_video_sheet_muted</item>
+        <item name="colorSurfaceContainerLowest">@color/nexa_short_video_sheet_surface</item>
+        <item name="colorSurfaceContainerLow">@color/nexa_short_video_sheet_row</item>
+        <item name="colorSurfaceContainer">@color/nexa_short_video_sheet_row</item>
+        <item name="colorSurfaceContainerHigh">@color/nexa_short_video_sheet_field</item>
+        <item name="colorSurfaceContainerHighest">@color/nexa_short_video_sheet_divider</item>
+        <item name="colorSurfaceDim">@color/nexa_short_video_sheet_surface</item>
+        <item name="colorSurfaceInverse">@color/nexa_short_video_sheet_on_surface</item>
+        <item name="colorOnSurfaceInverse">@color/nexa_short_video_sheet_surface</item>
+        <item name="colorOutline">@color/nexa_short_video_sheet_divider</item>
+        <item name="colorOutlineVariant">@color/nexa_short_video_sheet_divider</item>
+        <item name="android:textColorPrimary">@color/nexa_short_video_sheet_on_surface</item>
+        <item name="android:textColorSecondary">@color/nexa_short_video_sheet_muted</item>
+        <item name="android:textColorTertiary">@color/nexa_short_video_sheet_muted</item>
+        <item name="android:textColorHint">@color/nexa_short_video_sheet_muted</item>
+        <item name="android:textColorLink">@color/nexa_short_video_sheet_accent</item>
+    </style>
+</resources>

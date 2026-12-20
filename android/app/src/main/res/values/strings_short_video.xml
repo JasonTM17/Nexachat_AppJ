@@ -28,4 +28,9 @@
     <string name="short_video_original_label">Original</string>
     <string name="short_video_like_cd">Like video</string>
     <string name="short_video_unlike_cd">Remove your like</string>
+    <string name="short_video_comments_title">Comments</string>
+    <string name="short_video_comments_close_cd">Close comments</string>
+    <string name="short_video_comments_load_more">Load more comments</string>
+    <string name="short_video_comments_loading_more">Loading more comments…</string>
+    <string name="short_video_comments_load_failed">Couldn\'t load comments</string>
 </resources>

@@ -27,4 +27,9 @@
     <string name="short_video_original_label">Bài gốc</string>
     <string name="short_video_like_cd">Thích video</string>
     <string name="short_video_unlike_cd">Bỏ thích video</string>
+    <string name="short_video_comments_title">Bình luận</string>
+    <string name="short_video_comments_close_cd">Đóng bình luận</string>
+    <string name="short_video_comments_load_more">Tải thêm bình luận</string>
+    <string name="short_video_comments_loading_more">Đang tải thêm bình luận…</string>
+    <string name="short_video_comments_load_failed">Không tải được bình luận</string>
 </resources>

@@ -100,6 +100,22 @@
     <color name="nexa_short_video_glass_stroke">#40FFFFFF</color>
     <color name="nexa_short_video_progress_track">#59FFFFFF</color>
     <color name="nexa_short_video_caption_text">#FFF2ECF2</color>
+    <!-- Always-dark Shorts comments sheet palette (independent of the app day/night mode). -->
+    <color name="nexa_short_video_sheet_surface">#FF1B1720</color>
+    <color name="nexa_short_video_sheet_stroke">#33FFFFFF</color>
+    <color name="nexa_short_video_sheet_row">#FF26212A</color>
+    <color name="nexa_short_video_sheet_field">#FF2B2530</color>
+    <color name="nexa_short_video_sheet_divider">#FF4F434B</color>
+    <color name="nexa_short_video_sheet_on_surface">#FFF2ECF2</color>
+    <color name="nexa_short_video_sheet_muted">#FFD2C2CB</color>
+    <color name="nexa_short_video_sheet_accent">#FFF4B2E2</color>
+    <color name="nexa_short_video_sheet_on_accent">#FF4D1F45</color>
+    <color name="nexa_short_video_sheet_accent_container">#FF67355D</color>
+    <color name="nexa_short_video_sheet_on_accent_container">#FFFFD7F1</color>
+    <color name="nexa_short_video_sheet_error">#FFFFB4AB</color>
+    <color name="nexa_short_video_sheet_on_error">#FF690005</color>
+    <color name="nexa_short_video_sheet_error_container">#FF93000A</color>
+    <color name="nexa_short_video_sheet_on_error_container">#FFFFDAD6</color>
     <color name="nexa_call_surface">#FF1D1920</color>
     <color name="nexa_call_surface_end">#FF302333</color>
     <!-- Preserve the launcher artwork independently of the interface accent. -->
