@@ -32,4 +32,10 @@
     <string name="short_video_comments_load_more">Tải thêm bình luận</string>
     <string name="short_video_comments_loading_more">Đang tải thêm bình luận…</string>
     <string name="short_video_comments_load_failed">Không tải được bình luận</string>
+    <string name="short_video_feed_tabs">Nguồn video ngắn</string>
+    <string name="short_video_tab_following">Đang theo dõi</string>
+    <string name="short_video_tab_for_you">Dành cho bạn</string>
+    <string name="short_video_empty_following">Chưa có video ngắn từ người bạn đang theo dõi.</string>
+    <string name="short_video_empty_following_action">Xem Dành cho bạn</string>
+    <string name="short_video_rate_limited">Quá nhiều yêu cầu. Hãy thử lại sau.</string>
 </resources>

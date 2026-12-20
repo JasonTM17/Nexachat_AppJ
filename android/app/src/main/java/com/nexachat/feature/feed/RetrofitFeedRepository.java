@@ -110,7 +110,15 @@ public final class RetrofitFeedRepository implements FeedRepository {
 
     @Override
     public Single<PostPage> listShortVideos(int limit, @Nullable String cursor) {
-        return operationTracker.track(requiredBody(api.listShortVideos(limit, cursor))
+        return listShortVideos(limit, cursor, false);
+    }
+
+    @Override
+    public Single<PostPage> listShortVideos(int limit, @Nullable String cursor, boolean followingOnly) {
+        // The server treats a missing `following` param as false; omitting it keeps the For You
+        // request byte-identical to the pre-tabs contract while Following sends `following=true`.
+        return operationTracker.track(requiredBody(
+                        api.listShortVideos(limit, cursor, followingOnly ? Boolean.TRUE : null))
                 .map(RetrofitFeedRepository::toPostPage));
     }
 

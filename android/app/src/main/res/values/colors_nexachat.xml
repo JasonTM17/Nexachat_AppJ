@@ -98,6 +98,8 @@
     <color name="nexa_short_video_like">#FFFF2C55</color>
     <color name="nexa_short_video_glass">#66000000</color>
     <color name="nexa_short_video_glass_stroke">#40FFFFFF</color>
+    <color name="nexa_short_video_tab_selected">#40FFFFFF</color>
+    <color name="nexa_short_video_tab_focus">#FFF4B2E2</color>
     <color name="nexa_short_video_progress_track">#59FFFFFF</color>
     <color name="nexa_short_video_caption_text">#FFF2ECF2</color>
     <!-- Always-dark Shorts comments sheet palette (independent of the app day/night mode). -->

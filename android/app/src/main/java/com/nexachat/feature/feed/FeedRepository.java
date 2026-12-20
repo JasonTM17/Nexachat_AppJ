@@ -195,6 +195,18 @@ public interface FeedRepository {
 
     Single<PostPage> listShortVideos(int limit, @Nullable String cursor);
 
+    /**
+     * Lists short videos; {@code followingOnly} restricts the feed to authors the caller
+     * follows ({@code following=true} on the wire). The default keeps legacy implementations
+     * compiling and refuses Following rather than silently returning the For You feed.
+     */
+    default Single<PostPage> listShortVideos(int limit, @Nullable String cursor, boolean followingOnly) {
+        if (followingOnly) {
+            return Single.error(new UnsupportedOperationException("Following short videos unsupported"));
+        }
+        return listShortVideos(limit, cursor);
+    }
+
     Single<AuthorProfile> getAuthorProfile(@NonNull String authorId);
 
     /**

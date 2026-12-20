@@ -3,6 +3,7 @@ package com.nexachat.feature.feed;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -44,7 +45,8 @@ public final class ShortVideoTikTokUiContractTest {
     public void overlayLayoutProvidesGlassTopBarLikeRailAndHeartBurst() throws Exception {
         Document doc = parse("layout/fragment_short_video.xml");
         for (String id : List.of(
-                "clipOverlayBack", "clipOverlayTitle", "clipLikeButton", "clipReactionCount",
+                "clipOverlayBack", "clipHeaderBar", "clipFeedTabsScroll", "clipFeedTabs",
+                "clipTabFollowing", "clipTabForYou", "clipLikeButton", "clipReactionCount",
                 "clipCommentButton", "clipCommentCount", "clipAvatarFrame", "clipLikeGroup",
                 "clipCommentGroup", "clipShareGroup", "clipOriginalGroup", "clipShareLabel",
                 "clipOriginalLabel")) {
@@ -55,9 +57,41 @@ public final class ShortVideoTikTokUiContractTest {
         assertEquals("@dimen/min_touch_target", back.getAttributeNS(NS_ANDROID, "layout_width"));
         assertEquals("@dimen/min_touch_target", back.getAttributeNS(NS_ANDROID, "layout_height"));
         assertEquals("@string/cd_back", back.getAttributeNS(NS_ANDROID, "contentDescription"));
-        Element title = findById(doc, "clipOverlayTitle");
-        assertEquals("@drawable/bg_short_video_glass_pill", title.getAttributeNS(NS_ANDROID, "background"));
-        assertEquals("@string/short_video_title", title.getAttributeNS(NS_ANDROID, "text"));
+        assertNull("clipOverlayTitle is intentionally replaced by the feed tabs",
+                findById(doc, "clipOverlayTitle"));
+        Element tabsScroll = findById(doc, "clipFeedTabsScroll");
+        assertEquals("HorizontalScrollView", tabsScroll.getTagName());
+        assertEquals("wrap_content", tabsScroll.getAttributeNS(NS_ANDROID, "layout_width"));
+        assertEquals("center_horizontal", tabsScroll.getAttributeNS(NS_ANDROID, "layout_gravity"));
+        Element feedTabs = findById(doc, "clipFeedTabs");
+        assertEquals("@drawable/bg_short_video_feed_tabs_track",
+                feedTabs.getAttributeNS(NS_ANDROID, "background"));
+        assertEquals("@string/short_video_feed_tabs",
+                feedTabs.getAttributeNS(NS_ANDROID, "contentDescription"));
+        Element followingTab = findById(doc, "clipTabFollowing");
+        Element forYouTab = findById(doc, "clipTabForYou");
+        assertEquals("@string/short_video_tab_following",
+                followingTab.getAttributeNS(NS_ANDROID, "text"));
+        assertEquals("@string/short_video_tab_for_you",
+                forYouTab.getAttributeNS(NS_ANDROID, "text"));
+        NodeList tabViews = feedTabs.getElementsByTagName("TextView");
+        assertEquals(2, tabViews.getLength());
+        assertEquals("@+id/clipTabFollowing",
+                ((Element) tabViews.item(0)).getAttributeNS(NS_ANDROID, "id"));
+        assertEquals("@+id/clipTabForYou",
+                ((Element) tabViews.item(1)).getAttributeNS(NS_ANDROID, "id"));
+        for (Element tab : List.of(followingTab, forYouTab)) {
+            assertEquals("@drawable/bg_short_video_feed_tab",
+                    tab.getAttributeNS(NS_ANDROID, "background"));
+            assertEquals("@dimen/min_touch_target",
+                    tab.getAttributeNS(NS_ANDROID, "minWidth"));
+            assertEquals("@dimen/min_touch_target",
+                    tab.getAttributeNS(NS_ANDROID, "minHeight"));
+            assertEquals("true", tab.getAttributeNS(NS_ANDROID, "clickable"));
+            assertEquals("true", tab.getAttributeNS(NS_ANDROID, "focusable"));
+            assertEquals("@color/short_video_feed_tab_text",
+                    tab.getAttributeNS(NS_ANDROID, "textColor"));
+        }
         Element mute = findById(doc, "clipMute");
         assertEquals("@drawable/bg_short_video_glass_button", mute.getAttributeNS(NS_ANDROID, "background"));
         Element ring = findById(doc, "clipAvatarFrame");
@@ -117,7 +151,9 @@ public final class ShortVideoTikTokUiContractTest {
         assertTrue(fragment.contains("ShortVideoFormat.compactCount(post.commentCount())"));
         assertTrue(fragment.contains("binding.clipCommentCount.setOnClickListener"));
         assertTrue(fragment.contains("applyOverlayInsets(canvas, binding.clipHeader, binding.clipSide, binding.clipScrubber);"));
-        assertTrue(fragment.contains("binding.clipOverlayTitle.setVisibility(View.VISIBLE);"));
+        assertTrue(fragment.contains("arrangeOverlayHeaderTabs();"));
+        assertTrue(fragment.contains("ViewCompat.setAccessibilityHeading(binding.clipFeedTabs, true);"));
+        assertTrue(fragment.contains("ShortVideoFeedPolicy.applyTabSelection("));
         assertTrue(fragment.contains("binding.clipToolbar.setVisibility(View.GONE);"));
         assertTrue(fragment.contains("arrangeCompactRail();"));
         assertTrue(fragment.contains("ShortVideoLayoutPolicy.useCompactRail("));
@@ -144,7 +180,10 @@ public final class ShortVideoTikTokUiContractTest {
     public void newShortsStringsHaveVietnameseParity() throws Exception {
         for (String key : List.of(
                 "short_video_share_label", "short_video_original_label",
-                "short_video_like_cd", "short_video_unlike_cd")) {
+                "short_video_like_cd", "short_video_unlike_cd",
+                "short_video_feed_tabs", "short_video_tab_following", "short_video_tab_for_you",
+                "short_video_empty_following", "short_video_empty_following_action",
+                "short_video_rate_limited")) {
             String en = stringValue("values/strings_short_video.xml", key);
             String vi = stringValue("values-vi/strings_short_video.xml", key);
             assertFalse(key + " must be translated", en.isBlank() || vi.isBlank() || en.equals(vi));

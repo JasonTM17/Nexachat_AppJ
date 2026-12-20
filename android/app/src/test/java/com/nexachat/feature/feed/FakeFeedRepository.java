@@ -62,8 +62,18 @@ final class FakeFeedRepository implements FeedRepository {
         return call;
     }
 
+    final List<String> listShortVideoCursors = new ArrayList<>();
+    final List<Boolean> listShortVideoFollowing = new ArrayList<>();
+
     @Override
     public Single<PostPage> listShortVideos(int limit, @Nullable String cursor) {
+        return listShortVideos(limit, cursor, false);
+    }
+
+    @Override
+    public Single<PostPage> listShortVideos(int limit, @Nullable String cursor, boolean followingOnly) {
+        listShortVideoCursors.add(cursor);
+        listShortVideoFollowing.add(followingOnly);
         return listPosts(limit, cursor, null, null);
     }
 

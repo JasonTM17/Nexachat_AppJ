@@ -33,4 +33,10 @@
     <string name="short_video_comments_load_more">Load more comments</string>
     <string name="short_video_comments_loading_more">Loading more comments…</string>
     <string name="short_video_comments_load_failed">Couldn\'t load comments</string>
+    <string name="short_video_feed_tabs">Short video feed</string>
+    <string name="short_video_tab_following">Following</string>
+    <string name="short_video_tab_for_you">For you</string>
+    <string name="short_video_empty_following">No short videos from people you follow yet.</string>
+    <string name="short_video_empty_following_action">Watch For You</string>
+    <string name="short_video_rate_limited">Too many requests. Try again later.</string>
 </resources>

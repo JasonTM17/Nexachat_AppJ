@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -21,14 +22,17 @@ import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.annotation.StringRes;
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.Insets;
+import androidx.core.view.AccessibilityDelegateCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
@@ -49,9 +53,11 @@ import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.ui.BottomNavPolicy;
+import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentShortVideoBinding;
+import com.nexachat.feature.feed.ShortVideoFeedPolicy.FeedMode;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -73,6 +79,7 @@ public final class ShortVideoFragment extends Fragment {
     private static final int PAGE_SIZE = 12;
     private static final int PAGE_LOAD_AHEAD = 3;
     private static final String ARG_MUTED = "clipMuted";
+    private static final String ARG_FEED_MODE = "clipFeedMode";
     private static final int COMPACT_WIDTH_DP = 360;
     private static final int COMPACT_HEIGHT_DP = 440;
     private static final float LARGE_FONT_SCALE = 1.5f;
@@ -87,7 +94,9 @@ public final class ShortVideoFragment extends Fragment {
     private final CompositeDisposable requests = new CompositeDisposable();
     private final CompositeDisposable syncRequests = new CompositeDisposable();
     private final SerialDisposable selectionRequest = new SerialDisposable();
+    private final ShortVideoFeedPolicy.Epoch feedEpoch = new ShortVideoFeedPolicy.Epoch();
     private final Handler scrubberHandler = new Handler(Looper.getMainLooper());
+    private int emptyPagesSkipped;
     private ClipHistory history;
     private FragmentShortVideoBinding binding;
     @Nullable private ShortVideoPlayerPool pool;
@@ -154,6 +163,7 @@ public final class ShortVideoFragment extends Fragment {
     private long selectionGeneration;
     private boolean signedIn;
     private boolean immersiveMode;
+    @Nullable private String confirmedLastId;
 
     public ShortVideoFragment() {
         super(R.layout.fragment_short_video);
@@ -166,9 +176,15 @@ public final class ShortVideoFragment extends Fragment {
         resetViewCaches();
         ViewModelProvider models = new ViewModelProvider(this);
         history = models.get(ClipHistory.class);
+        boolean freshOpen = state == null;
         if (state != null) {
             history.muted = state.getBoolean(ARG_MUTED, history.muted);
         }
+        String argPostId = getArguments() == null ? null : getArguments().getString(ARG_POST_ID);
+        boolean hasArgDeepLink = ShortVideoLinks.normalizePostId(argPostId) != null;
+        history.mode = ShortVideoFeedPolicy.resolveLaunchMode(freshOpen, hasArgDeepLink,
+                state == null ? null : state.getString(ARG_FEED_MODE), history.mode);
+        setupFeedTabs();
         pool = new ShortVideoPlayerPool(requireContext(), client, binding.clipMute,
                 new ShortVideoPlayerPool.Listener() {
                     @Override public void onMediaReady(@NonNull String postId) {
@@ -189,7 +205,9 @@ public final class ShortVideoFragment extends Fragment {
         loadedPosts.clear();
         loadedPosts.addAll(history.posts);
         String initial = state == null ? selected : state.getString(ARG_POST_ID);
-        if (initial == null && getArguments() != null) initial = getArguments().getString(ARG_POST_ID);
+        if (initial == null && ShortVideoFeedPolicy.resolvesDeepLink(argPostId, history.mode)) {
+            initial = argPostId;
+        }
         openedViaDeepLink = initial != null && !initial.isBlank();
         selected = ShortVideoLinks.normalizePostId(initial);
         if (initial != null && selected == null) {
@@ -221,6 +239,101 @@ public final class ShortVideoFragment extends Fragment {
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(this::applyFeedSync, ignored -> { }));
         clearClip(R.string.short_video_loading);
+    }
+
+    /** Wires the centered For You / Following tabs with selected state and D-pad switching. */
+    private void setupFeedTabs() {
+        A11yContainerRules.suppressFocusTarget(binding.clipFeedTabsScroll);
+        ViewCompat.setAccessibilityHeading(binding.clipFeedTabs, true);
+        ViewCompat.setAccessibilityDelegate(binding.clipFeedTabs, new AccessibilityDelegateCompat() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(
+                    @NonNull View host, @NonNull AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setCollectionInfo(AccessibilityNodeInfoCompat.CollectionInfoCompat.obtain(
+                        1, ShortVideoFeedPolicy.TAB_COUNT, false,
+                        AccessibilityNodeInfoCompat.CollectionInfoCompat.SELECTION_MODE_SINGLE));
+            }
+        });
+        bindFeedTab(binding.clipTabFollowing, ShortVideoFeedPolicy.TAB_FOLLOWING);
+        bindFeedTab(binding.clipTabForYou, ShortVideoFeedPolicy.TAB_FOR_YOU);
+        syncFeedTabs();
+    }
+
+    private void bindFeedTab(TextView tab, int tabIndex) {
+        tab.setOnClickListener(ignored -> switchFeedMode(ShortVideoFeedPolicy.modeForTab(tabIndex)));
+        ViewCompat.setAccessibilityDelegate(tab, new AccessibilityDelegateCompat() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(
+                    @NonNull View host, @NonNull AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setSelected(host.isSelected());
+                info.setCollectionItemInfo(AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(
+                        0, 1, tabIndex, 1, false, host.isSelected()));
+            }
+        });
+        tab.setOnKeyListener((view, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN || event.getRepeatCount() > 0) return false;
+            int direction = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1
+                    : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : 0;
+            if (direction == 0) return false;
+            int target = ShortVideoFeedPolicy.moveTab(tabIndex, direction);
+            if (target < 0) return false;
+            TextView sibling = target == ShortVideoFeedPolicy.TAB_FOLLOWING
+                    ? binding.clipTabFollowing : binding.clipTabForYou;
+            sibling.requestFocus();
+            switchFeedMode(ShortVideoFeedPolicy.modeForTab(target));
+            return true;
+        });
+    }
+
+    private void syncFeedTabs() {
+        if (binding == null || history == null) return;
+        ShortVideoFeedPolicy.applyTabSelection(
+                binding.clipTabFollowing, binding.clipTabForYou, history.mode);
+    }
+
+    /** Switches between For You and Following, discarding the previous feed and stale responses. */
+    private void switchFeedMode(@NonNull FeedMode next) {
+        if (binding == null || history == null) return;
+        if (next == history.mode) {
+            syncFeedTabs();
+            return;
+        }
+        if (commentsShowing()) dismissComments();
+        feedEpoch.next();
+        loading = false;
+        loadingShareChats = false;
+        cancelSelectionValidation();
+        requests.clear();
+        scrubberHandler.removeCallbacks(scrubberTick);
+        cancelAvatarPrefetch();
+        reactionsInFlight.clear();
+        emptyPagesSkipped = 0;
+        history.resetForMode(next);
+        loadedPosts.clear();
+        windowIds.clear();
+        windowUrls.clear();
+        index = -1;
+        selected = null;
+        openedViaDeepLink = false;
+        resetViewCaches();
+        if (pagerAdapter != null) {
+            pagerAdapter.setActivePostId(null);
+            pagerAdapter.submitList(new ArrayList<>());
+        }
+        confirmedLastId = null;
+        if (binding.clipPager.getCurrentItem() != 0) {
+            binding.clipPager.setCurrentItem(0, false);
+        }
+        clearClip(R.string.short_video_loading);
+        syncFeedTabs();
+        if (!isResumed()) return;
+        if (signedIn) {
+            loadPage();
+        } else {
+            load();
+        }
     }
 
     /** Leaves the immersive Shorts tab back to the previous destination (never a dead end). */
@@ -323,7 +436,10 @@ public final class ShortVideoFragment extends Fragment {
                 }
                 cancelAvatarPrefetch();
                 applyActiveSelection(post, position, url);
-                if (position >= loadedPosts.size() - PAGE_LOAD_AHEAD && history.canLoadMore && !loading) {
+                if (position == loadedPosts.size() - 1 && !history.canLoadMore && !loading
+                        && !post.id().equals(confirmedLastId)) {
+                    confirmLastClip();
+                } else if (position >= loadedPosts.size() - PAGE_LOAD_AHEAD && history.canLoadMore && !loading) {
                     loadPage();
                 }
             }
@@ -564,13 +680,34 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipHeader.setBackgroundResource(R.drawable.bg_short_video_top_fade);
         binding.clipToolbar.setVisibility(View.GONE);
         binding.clipOverlayBack.setVisibility(View.VISIBLE);
-        binding.clipOverlayTitle.setVisibility(View.VISIBLE);
+        arrangeOverlayHeaderTabs();
         arrangeOverlayActions();
         arrangeCompactRow(binding.clipDetails, wrap);
         binding.clipDetails.setHeightLimit(
                 getResources().getDimensionPixelSize(R.dimen.short_video_overlay_caption_max_height));
         binding.clipDetails.setNestedScrollingEnabled(true);
         applyOverlayInsets(canvas, binding.clipHeader, binding.clipSide, binding.clipScrubber);
+    }
+
+    /**
+     * Moves the scrollable tab strip into the overlay top bar between the back and mute
+     * controls. Margins equal the circular buttons plus their edge gap so the tabs stay
+     * centered without overlapping either button; long labels/locales scroll horizontally.
+     */
+    private void arrangeOverlayHeaderTabs() {
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
+        int target = getResources().getDimensionPixelSize(R.dimen.min_touch_target);
+        int edge = getResources().getDimensionPixelSize(R.dimen.space_sm);
+        int gap = getResources().getDimensionPixelSize(R.dimen.space_xs);
+        ViewParent tabsParent = binding.clipFeedTabsScroll.getParent();
+        if (tabsParent instanceof ViewGroup parentGroup) {
+            parentGroup.removeView(binding.clipFeedTabsScroll);
+        }
+        FrameLayout.LayoutParams tabsParams = new FrameLayout.LayoutParams(
+                wrap, wrap, Gravity.CENTER);
+        tabsParams.setMarginStart(target + edge + gap);
+        tabsParams.setMarginEnd(target + edge + gap);
+        binding.clipHeaderBar.addView(binding.clipFeedTabsScroll, tabsParams);
     }
 
     private void arrangeOverlayActions() {
@@ -859,6 +996,7 @@ public final class ShortVideoFragment extends Fragment {
         scrubberHandler.removeCallbacks(scrubberTick);
         scrubberHandler.removeCallbacks(avatarPrefetch);
         avatarPrefetchUrl = null;
+        feedEpoch.next();
         cancelSelectionValidation();
         requests.clear();
         syncRequests.clear();
@@ -884,6 +1022,7 @@ public final class ShortVideoFragment extends Fragment {
         state.putString(ARG_POST_ID, selected);
         if (history != null) {
             state.putBoolean(ARG_MUTED, history.muted);
+            state.putString(ARG_FEED_MODE, history.mode.wire());
         }
         super.onSaveInstanceState(state);
     }
@@ -892,9 +1031,12 @@ public final class ShortVideoFragment extends Fragment {
         loading = true;
         signedIn = false;
         clearClip(R.string.short_video_loading);
+        final int epoch = feedEpoch.current();
+        final FeedMode mode = history.mode;
         requests.add(tokenStore.readTokens().map(tokens -> true).defaultIfEmpty(false)
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(hasSession -> {
+                    if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;
                     loading = false;
                     signedIn = hasSession;
                     if (!signedIn) {
@@ -904,9 +1046,23 @@ public final class ShortVideoFragment extends Fragment {
                     } else if (history.canLoadMore) {
                         loadPage();
                     } else {
-                        clearClip(history.exhaustedStatus());
+                        showExhausted();
                     }
-                }, this::requestFailed));
+                }, error -> {
+                    if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;
+                    requestFailed(error);
+                }));
+    }
+
+    /** Shows the exhausted feed state and, for an empty Following feed, a way back to For You. */
+    private void showExhausted() {
+        if (binding == null) return;
+        clearClip(history.exhaustedStatus());
+        if (ShortVideoFeedPolicy.showsFollowingEmptyAction(
+                history.mode, history.hasLoadedPage(), !history.ids.isEmpty())) {
+            showAction(R.string.short_video_empty_following_action,
+                    () -> switchFeedMode(FeedMode.FOR_YOU));
+        }
     }
 
     private boolean canMove(int direction) {
@@ -934,13 +1090,16 @@ public final class ShortVideoFragment extends Fragment {
 
     private void loadPage() {
         if (binding == null || loading || !history.canLoadMore) return;
+        final int epoch = feedEpoch.current();
+        final FeedMode mode = history.mode;
         loading = true;
         String cursor = history.nextCursor;
         if (binding.clipStage.getVisibility() != View.VISIBLE) clearClip(R.string.short_video_loading);
         else showPagingStatus(R.string.short_video_loading);
-        requests.add(repository.listShortVideos(PAGE_SIZE, cursor)
+        requests.add(repository.listShortVideos(PAGE_SIZE, cursor, ShortVideoFeedPolicy.followingOnly(mode))
                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
                 .subscribe(page -> {
+                    if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;
                     loading = false;
                     history.recordPage(cursor, page.nextCursor());
                     int firstNew = loadedPosts.size();
@@ -953,49 +1112,75 @@ public final class ShortVideoFragment extends Fragment {
                             loadedPosts.add(post);
                         }
                     }
+                    boolean appended = loadedPosts.size() > firstNew;
+                    // A Following page can be empty while still carrying a cursor; skip a bounded
+                    // number of those instead of flashing the empty state before the feed ends.
+                    if (!appended && index < 0 && history.canLoadMore
+                            && emptyPagesSkipped < ShortVideoFeedPolicy.MAX_EMPTY_PAGES) {
+                        emptyPagesSkipped++;
+                        loadPage();
+                        return;
+                    }
+                    emptyPagesSkipped = 0;
+                    if (appended) confirmedLastId = null;
                     rememberLoadedPosts();
                     if (!loadedPosts.isEmpty() && pagerAdapter != null) {
                         pagerAdapter.submitList(new ArrayList<>(loadedPosts));
                     }
                     boolean selectedNew = false;
-                    if (firstNew < loadedPosts.size() && index < 0) {
+                    if (appended && index < 0) {
                         index = firstNew;
                         selected = loadedPosts.get(index).id();
                         showClip(loadedPosts.get(index));
                         selectedNew = true;
                     } else if (!history.canLoadMore && selected != null) {
-                        if (visible != null) confirmLastClip();
-                        else if (binding.clipStage.getVisibility() != View.VISIBLE) validateSelected();
-                        else showPagingStatus(R.string.short_video_end);
+                        if (binding.clipStage.getVisibility() != View.VISIBLE) {
+                            validateSelected();
+                        } else if (visible != null && index >= loadedPosts.size() - 1) {
+                            // Only validate/show the end status when the viewer is actually on the
+                            // final clip; mid-list final pages must not flash "end of list".
+                            if (!visible.id().equals(confirmedLastId)) confirmLastClip();
+                            else showPagingStatus(R.string.short_video_end);
+                        } else {
+                            showPagingStatus(0);
+                        }
                     } else if (binding.clipStage.getVisibility() != View.VISIBLE) {
-                        clearClip(R.string.short_video_empty);
+                        showExhausted();
                     } else {
                         showPagingStatus(0);
                     }
                     // New pages may extend the preload window one clip further; refresh it.
                     if (!selectedNew && index >= 0) refreshPlaybackWindow();
-                }, error -> requestFailed(error, this::loadPage, true)));
+                }, error -> {
+                    if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;
+                    requestFailed(error, this::loadPage, true);
+                }));
     }
 
     private void confirmLastClip() {
         FeedRepository.Post playing = visible;
         if (playing == null) return;
+        final int epoch = feedEpoch.current();
+        final FeedMode mode = history.mode;
         loading = true;
         showPagingStatus(R.string.short_video_loading);
         requests.add(repository.getPost(playing.id()).subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(post -> {
+                    if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;
                     loading = false;
                     if (!ShortVideoLinks.eligible(post) || !playing.id().equalsIgnoreCase(post.id())
                             || !playing.video().url().equals(post.video().url())) {
                         showUnavailableSelection();
                     } else if (visible != null) {
+                        confirmedLastId = playing.id();
                         revealClip(post);
                         showPagingStatus(R.string.short_video_end);
                     } else {
                         renderPaging();
                     }
                 }, error -> {
+                    if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;
                     loading = false;
                     if (isSelectionUnavailable(error)) showUnavailableSelection();
                     else requestFailed(error, this::confirmLastClip, true);
@@ -1007,6 +1192,8 @@ public final class ShortVideoFragment extends Fragment {
         if (id == null || loading || !signedIn) return;
         cancelSelectionValidation();
         long generation = selectionGeneration;
+        final int epoch = feedEpoch.current();
+        final FeedMode mode = history.mode;
         validatingSelection = true;
         boolean keepStage = binding.clipStage.getVisibility() == View.VISIBLE;
         if (keepStage) {
@@ -1017,7 +1204,8 @@ public final class ShortVideoFragment extends Fragment {
         selectionRequest.set(repository.getPost(id).subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(post -> {
-                    if (!isCurrentSelection(generation, id)) return;
+                    if (!isCurrentSelection(generation, id) || !feedEpoch.isCurrent(epoch)
+                            || mode != history.mode) return;
                     validatingSelection = false;
                     if (!id.equalsIgnoreCase(post.id()) || !ShortVideoLinks.eligible(post)) {
                         showUnavailableSelection();
@@ -1031,7 +1219,8 @@ public final class ShortVideoFragment extends Fragment {
                         loadPage();
                     }
                 }, error -> {
-                    if (!isCurrentSelection(generation, id)) return;
+                    if (!isCurrentSelection(generation, id) || !feedEpoch.isCurrent(epoch)
+                            || mode != history.mode) return;
                     validatingSelection = false;
                     if (isSelectionUnavailable(error)) {
                         showUnavailableSelection();
@@ -1375,6 +1564,16 @@ public final class ShortVideoFragment extends Fragment {
                 clearClip(R.string.short_video_unavailable);
                 return;
             }
+            if (failure.isRateLimited()) {
+                if (paging && binding.clipStage.getVisibility() == View.VISIBLE) {
+                    showPagingStatus(R.string.short_video_rate_limited);
+                    if (binding.clipPlaybackError.getVisibility() == View.VISIBLE) return;
+                } else {
+                    clearClip(R.string.short_video_rate_limited);
+                }
+                showAction(R.string.action_retry, retry);
+                return;
+            }
         }
         if (paging && binding.clipStage.getVisibility() == View.VISIBLE) {
             showPagingStatus(R.string.short_video_paging_failed);
@@ -1477,6 +1676,7 @@ public final class ShortVideoFragment extends Fragment {
         String nextCursor;
         boolean canLoadMore = true;
         boolean muted = true;
+        FeedMode mode = FeedMode.FOR_YOU;
         private boolean loadedPage;
 
         void recordPage(@Nullable String cursor, @Nullable String returnedCursor) {
@@ -1490,9 +1690,32 @@ public final class ShortVideoFragment extends Fragment {
             loadedPage = false;
         }
 
+        /** Clears every cursor, clip and page marker when the viewer switches feed tabs. */
+        void resetForMode(@NonNull FeedMode next) {
+            ids.clear();
+            posts.clear();
+            nextCursor = null;
+            canLoadMore = true;
+            loadedPage = false;
+            mode = next;
+        }
+
+        boolean hasLoadedPage() {
+            return loadedPage;
+        }
+
+        boolean isEmptyFeed() {
+            return loadedPage && ids.isEmpty();
+        }
+
+        @StringRes
+        int emptyStatus() {
+            return ShortVideoFeedPolicy.emptyMessage(mode);
+        }
+
         @StringRes
         int exhaustedStatus() {
-            return loadedPage && ids.isEmpty() ? R.string.short_video_empty : R.string.short_video_unavailable;
+            return loadedPage && ids.isEmpty() ? emptyStatus() : R.string.short_video_unavailable;
         }
     }
 }
