@@ -3,6 +3,7 @@ package com.nexachat.attachment;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.message.Message;
 import com.nexachat.message.MessageAttachment;
 import com.nexachat.message.MessageAttachmentRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,7 +34,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -62,6 +65,9 @@ class FileControllerTest {
 
     private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A0000000D49484452");
     private static final int SNIFF_WINDOW = 64 * 1024;
+    private static final String SERVER_AVATAR_KEY =
+            "avatars/123e4567-e89b-12d3-a456-426614174000.png";
+    private static final String SERVER_AVATAR_ETAG = "\"" + SERVER_AVATAR_KEY + "\"";
 
     @Mock
     private StorageService storageService;
@@ -253,8 +259,9 @@ class FileControllerTest {
         verify(attachmentService).assertStorageKeyReadable("avatars/x.png", userId);
         verify(storageService).open("avatars/x.png");
         assertThat(response.getStatusCode().value()).isEqualTo(200);
-        // No attachment row: the Content-Type comes from the key extension,
-        // and the profile-public file keeps the non-cached policy.
+        // No attachment row and not a server-generated avatar key: the
+        // Content-Type comes from the key extension, and the file keeps the
+        // non-cached policy.
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/png");
         assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(response.getHeaders().getFirst("Content-Disposition")).isEqualTo("inline");
@@ -350,6 +357,119 @@ class FileControllerTest {
         assertThat(response.getHeaders().getCacheControl())
                 .contains("max-age=86400").contains("private").contains("immutable");
         drain(response);
+    }
+
+    @Test
+    void serve_serverGeneratedAvatarKey_emitsStrongEtagAndImmutablePrivateCache() throws Exception {
+        when(storageService.open(SERVER_AVATAR_KEY)).thenReturn(handle(PNG_BYTES));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/" + SERVER_AVATAR_KEY), new JwtPrincipal(userId));
+
+        verify(attachmentService).assertStorageKeyReadable(SERVER_AVATAR_KEY, userId);
+        verify(storageService).open(SERVER_AVATAR_KEY);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/png");
+        assertThat(response.getHeaders().getETag()).isEqualTo(SERVER_AVATAR_ETAG);
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=86400")
+                .contains("private")
+                .contains("immutable");
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getFirst("Content-Disposition")).isEqualTo("inline");
+        assertThat(response.getHeaders().getFirst("Accept-Ranges")).isEqualTo("bytes");
+        assertThat(response.getHeaders().getContentLength()).isEqualTo(PNG_BYTES.length);
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+    }
+
+    @Test
+    void serve_serverGeneratedAvatarKeyMatchingIfNoneMatch_returns304WithoutOpeningStorage() {
+        for (String headerValue : new String[] {
+                SERVER_AVATAR_ETAG, "W/" + SERVER_AVATAR_ETAG, "\"other\", " + SERVER_AVATAR_ETAG, "*"}) {
+            MockHttpServletRequest request = mappedTo("/api/v1/files/" + SERVER_AVATAR_KEY);
+            request.addHeader("If-None-Match", headerValue);
+
+            ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+            assertThat(response.getStatusCode().value())
+                    .as("If-None-Match %s", headerValue).isEqualTo(304);
+            assertThat(response.getHeaders().getETag())
+                    .as("If-None-Match %s", headerValue).isEqualTo(SERVER_AVATAR_ETAG);
+            assertThat(response.getHeaders().getCacheControl())
+                    .as("If-None-Match %s", headerValue)
+                    .contains("max-age=86400").contains("private").contains("immutable");
+            assertThat(response.getBody()).as("If-None-Match %s", headerValue).isNull();
+        }
+        // Revalidation is answered from the key-derived ETag alone, after the
+        // normal access check ran on every request.
+        verify(attachmentService, times(4)).assertStorageKeyReadable(SERVER_AVATAR_KEY, userId);
+        verify(storageService, never()).open(anyString());
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+    }
+
+    @Test
+    void serve_serverGeneratedAvatarKeyNonMatchingIfNoneMatch_returnsFullBody() throws Exception {
+        when(storageService.open(SERVER_AVATAR_KEY)).thenReturn(handle(PNG_BYTES));
+        MockHttpServletRequest request = mappedTo("/api/v1/files/" + SERVER_AVATAR_KEY);
+        request.addHeader("If-None-Match", "\"different-avatar\"");
+
+        ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isEqualTo(SERVER_AVATAR_ETAG);
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=86400").contains("private").contains("immutable");
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+        verify(storageService).open(SERVER_AVATAR_KEY);
+    }
+
+    @Test
+    void serve_avatarKeysOutsideServerGeneratedPattern_stayNoStoreWithoutEtag() throws Exception {
+        for (String key : new String[] {
+                "avatars/legacy.png",
+                "avatars/123e4567-e89b-12d3-a456-426614174000",
+                "avatars/123e4567-e89b-12d3-a456-426614174000.PNG",
+                "avatars/123e4567-e89b-12d3-a456-426614174000.tar.gz"}) {
+            when(storageService.open(key)).thenReturn(handle(PNG_BYTES));
+            MockHttpServletRequest request = mappedTo("/api/v1/files/" + key);
+            request.addHeader("If-None-Match", "*");
+
+            ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+            assertThat(response.getStatusCode().value()).as("key %s", key).isEqualTo(200);
+            assertThat(response.getHeaders().getETag()).as("key %s", key).isNull();
+            assertThat(response.getHeaders().getCacheControl()).as("key %s", key)
+                    .contains("no-store").contains("private").doesNotContain("immutable");
+            assertThat(drain(response).getContentAsByteArray())
+                    .as("key %s", key).containsExactly(PNG_BYTES);
+        }
+    }
+
+    @Test
+    void serve_disappearingAttachment_keepsNoStoreNoEtagAndBypasses304() throws Exception {
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");
+        MessageAttachment metadata = mock(MessageAttachment.class);
+        Message bound = mock(Message.class);
+        when(bound.getExpiresAt()).thenReturn(createdAt.plusSeconds(3600));
+        when(metadata.getMessage()).thenReturn(bound);
+        when(attachmentRepository.findByStorageKey("attachments/ephemeral.png"))
+                .thenReturn(Optional.of(metadata));
+        when(storageService.open("attachments/ephemeral.png")).thenReturn(handle(PNG_BYTES));
+        MockHttpServletRequest request = mappedTo("/api/v1/files/attachments/ephemeral.png");
+        request.addHeader("If-None-Match", etagOf(id, createdAt));
+
+        ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isNull();
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("no-store")
+                .contains("private")
+                .doesNotContain("immutable");
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+        verify(storageService).open("attachments/ephemeral.png");
     }
 
     @Test
@@ -469,6 +589,9 @@ class FileControllerTest {
 
         verify(access).assertStorageKeyReadable("feed/x.png", userId);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isNull();
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("no-store").contains("private");
         assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
     }
 

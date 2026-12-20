@@ -85,6 +85,19 @@ public final class MediaResponseHelper {
         return "\"" + id + "-" + createdAt.toEpochMilli() + "\"";
     }
 
+    /**
+     * Strong entity tag for an immutable storage key whose bytes never change
+     * (for example a server-generated {@code avatars/<uuid>.<ext>} key, where a
+     * replacement upload writes a new key). The key already contains only
+     * ETag-safe characters.
+     */
+    public static String strongEtagForStorageKey(String storageKey) {
+        if (storageKey == null || storageKey.isBlank()) {
+            throw new IllegalArgumentException("storageKey is required");
+        }
+        return "\"" + storageKey + "\"";
+    }
+
     /** RFC 9110 If-None-Match weak/strong tag matcher. */
     public static boolean ifNoneMatchMatches(String ifNoneMatch, String strongEtag) {
         if (ifNoneMatch == null || ifNoneMatch.isBlank() || strongEtag == null) {
