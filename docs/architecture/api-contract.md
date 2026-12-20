@@ -1645,6 +1645,17 @@ Blocking is directed and invisible to the blocked side: nothing notifies them, a
 
 The serving sniff reads a bounded 64 KiB leading window and, only when it holds an ISO-BMFF `ftyp` whose kind is still undecided, a bounded 64 KiB trailing window, so a `moov`-at-end voice note is served as `audio/mp4`. Both windows are capped and the body is streamed; a large file is never buffered whole.
 
+For server-generated avatar keys (`avatars/<uuid>.<ext>`), the GET route accepts
+an optional allowlisted `w` query parameter (`96`, `160`, `320`; other values
+return `VALIDATION_FAILED` 400). JPEG/PNG sources wider than the target are
+resized to JPEG (PNG alpha flattened onto white) with strong variant ETag,
+`If-None-Match` → `304`, `Cache-Control: private, max-age=86400, immutable`,
+a bounded per-JVM LRU/single-flight cache and transparent fallback to the
+full-size response for WebP, corrupt, narrow or legacy keys. Authorization and
+path checks run before any variant cache/storage access; Range requests still
+serve the full-size object and non-avatar keys ignore `w`. Small web avatar
+surfaces request `?w=160`; profile photo viewers and covers keep the original.
+
 Generic uploads go through `POST /api/v1/attachments` above (upload-first,
 bound to a message on send); this endpoint serves every stored object —
 attachment keys are checked against the caller's conversation membership.

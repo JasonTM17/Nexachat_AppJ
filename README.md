@@ -83,7 +83,7 @@ integrations (both off by default).
 
 **Security & privacy**
 
-- JWT access tokens + rotating refresh tokens with replay detection; BCrypt (cost 12)
+- JWT access tokens + rotating refresh tokens with replay detection; BCrypt (cost 10; legacy cost-12 hashes rehash on successful sign-in)
 - Email-OTP recovery and self-service account deletion, in-app and on the web
 - Optional per-conversation E2EE for direct chats (X25519 + AES-256-GCM; v1 preview, rollout-gated)
 
@@ -158,7 +158,7 @@ Versions below are verified from `server/pom.xml`, `android/gradle/libs.versions
 
 | Layer | Technology |
 |---|---|
-| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V80`, V21/V23 reserved), jjwt 0.13.0, BCrypt 12, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
+| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V80`, V21/V23 reserved), jjwt 0.13.0, BCrypt 10, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
 | **Android (`android/`)** | Java 21, Material 3 1.14.0, XML Views + ViewBinding, Hilt 2.61, Room 2.8.5 (schema v24), Retrofit 3.0.0 + OkHttp 5.5.1 + Moshi 1.15.2, RxJava 3.1.12, WorkManager 2.12.0, Tink 1.24.0, stream-webrtc 1.3.10, Glide 5.0.10, Media3 1.11.1, Gradle 9.9.4 / AGP 9.5.3 |
 | **Web & Social (`site/`)** | Zero-dependency static HTML/CSS/JS + vanilla ES module SPA (`site/social/`) with STOMP 1.2 + polling fallback, deployed on Vercel (`nexachat.io.vn`) |
 | **Desktop (`desktop/`)** | Electron 45.7.0, `electron-builder` 26.0.12, context-isolated preload, strict origin/permission allowlists, loopback Google OAuth (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |

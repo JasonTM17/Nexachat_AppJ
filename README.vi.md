@@ -83,7 +83,7 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 
 **Bảo mật & riêng tư**
 
-- Access token JWT + refresh token xoay vòng có phát hiện dùng lại; BCrypt (cost 12)
+- Access token JWT + refresh token xoay vòng có phát hiện dùng lại; BCrypt (cost 10; hash cost 12 cũ tự nâng cấp khi đăng nhập thành công)
 - Khôi phục bằng OTP qua email và tự xóa tài khoản, trong ứng dụng lẫn trên web
 - E2EE tùy chọn theo hội thoại cho chat 1-1 (X25519 + AES-256-GCM; bản xem trước v1, có cổng rollout)
 
@@ -159,7 +159,7 @@ Các phiên bản dưới đây được đối chiếu từ `server/pom.xml`,
 
 | Tầng | Công nghệ |
 |---|---|
-| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V80`, V21/V23 dự phòng), jjwt 0.13.0, BCrypt 12, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
+| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V80`, V21/V23 dự phòng), jjwt 0.13.0, BCrypt 10, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
 | **Android (`android/`)** | Java 21, Material 3 1.14.0, XML Views + ViewBinding, Hilt 2.61, Room 2.8.5 (schema v24), Retrofit 3.0.0 + OkHttp 5.5.1 + Moshi 1.15.2, RxJava 3.1.12, WorkManager 2.12.0, Tink 1.24.0, stream-webrtc 1.3.10, Glide 5.0.10, Media3 1.11.1, Gradle 9.9.4 / AGP 9.5.3 |
 | **Web & Social (`site/`)** | HTML/CSS/JS tĩnh không phụ thuộc bên ngoài + SPA ES module (`site/social/`) dùng STOMP 1.2 + polling fallback, triển khai trên Vercel (`nexachat.io.vn`) |
 | **Desktop (`desktop/`)** | Electron 45.7.0, `electron-builder` 26.0.12, preload cô lập ngữ cảnh, allowlist origin/quyền nghiêm ngặt, Google OAuth loopback (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |

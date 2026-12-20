@@ -64,7 +64,7 @@ Phần này tóm tắt các biện pháp kiểm soát được ghi nhận trong 
 
 #### Máy chủ, xác thực và phiên
 
-- Mật khẩu được băm bằng BCrypt cost 12. Đăng nhập dùng access token ngắn hạn 15 phút và refresh token dạng opaque được luân chuyển một lần; máy chủ lưu hash SHA-256 của refresh token, phát hiện tái sử dụng và thu hồi phiên khi đăng xuất, đổi mật khẩu hoặc đăng xuất khỏi mọi thiết bị.
+- Mật khẩu được băm bằng BCrypt cost 10; hash cost 12 cũ vẫn xác thực bình thường và được tự động băm lại cost 10 sau lần đăng nhập thành công kế tiếp. Đăng nhập dùng access token ngắn hạn 15 phút và refresh token dạng opaque được luân chuyển một lần; máy chủ lưu hash SHA-256 của refresh token, phát hiện tái sử dụng và thu hồi phiên khi đăng xuất, đổi mật khẩu hoặc đăng xuất khỏi mọi thiết bị.
 - Máy chủ kiểm tra quyền thành viên cuộc trò chuyện cho REST và STOMP, kiểm tra quyền sở hữu đối với tệp đính kèm và thao tác tài khoản, đồng thời giới hạn tần suất theo IP, số điện thoại và người dùng cho đăng nhập, đăng ký, làm mới token, khôi phục tài khoản và các thao tác nhạy cảm.
 - Báo cáo lỗ hổng được thực hiện riêng tư qua GitHub Security Advisories thay vì issue công khai.
 
@@ -140,7 +140,7 @@ This section summarizes controls recorded in the project documentation. It is no
 
 #### Server, authentication, and sessions
 
-- Passwords are hashed with BCrypt cost 12. Sign-in uses 15-minute access tokens and opaque, single-use rotating refresh tokens; the server stores SHA-256 hashes of refresh tokens, detects reuse, and revokes sessions on sign-out, password change, or sign-out from all devices.
+- Passwords are hashed with BCrypt cost 10; legacy cost-12 hashes still verify and are transparently rehashed to cost 10 on the next successful sign-in. Sign-in uses 15-minute access tokens and opaque, single-use rotating refresh tokens; the server stores SHA-256 hashes of refresh tokens, detects reuse, and revokes sessions on sign-out, password change, or sign-out from all devices.
 - The server checks conversation membership for REST and STOMP actions, checks ownership of attachments and account operations, and applies rate limits keyed by IP, phone number, and user to sign-in, registration, token refresh, account recovery, and sensitive actions.
 - Vulnerability reports are handled privately through GitHub Security Advisories rather than public issues.
 
