@@ -175,6 +175,13 @@ class RagIndexAlignmentPostgresTest {
         String plan = explain("EXPLAIN (ANALYZE, BUFFERS) " + query.sql(), query.params().toArray());
         assertThat(plan)
                 .contains("idx_msg_conv_content_trgm")
+                .contains("idx_messages_rag_media_scope");
+        // On a small synthetic table PostgreSQL may seq-scan the final projection
+        // join even though every candidate branch is indexed. Disable seq scans
+        // for the plan probe to prove every message access has a usable index.
+        String indexOnlyPlan = explainIndexOnly(query.sql(), query.params().toArray());
+        assertThat(indexOnlyPlan)
+                .contains("idx_msg_conv_content_trgm")
                 .contains("idx_messages_rag_media_scope")
                 .doesNotContain("Seq Scan on messages");
 
@@ -236,6 +243,30 @@ class RagIndexAlignmentPostgresTest {
 
     private String explain(String sql, Object... params) {
         return String.join("\n", jdbc.queryForList(sql, String.class, params));
+    }
+
+    private String explainIndexOnly(String sql, Object... params) {
+        try (java.sql.Connection connection = database.dataSource().getConnection();
+             java.sql.Statement session = connection.createStatement()) {
+            session.execute("SET enable_seqscan = off");
+            try (java.sql.PreparedStatement statement =
+                         connection.prepareStatement("EXPLAIN (ANALYZE, BUFFERS) " + sql)) {
+                for (int i = 0; i < params.length; i++) {
+                    statement.setObject(i + 1, params[i]);
+                }
+                List<String> lines = new ArrayList<>();
+                try (java.sql.ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        lines.add(rows.getString(1));
+                    }
+                }
+                return String.join("\n", lines);
+            } finally {
+                session.execute("RESET enable_seqscan");
+            }
+        } catch (java.sql.SQLException exception) {
+            throw new IllegalStateException("index-only EXPLAIN failed", exception);
+        }
     }
 
     private record LegacyFtsRow(UUID id, long seq, double rank) {
