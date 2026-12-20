@@ -126,6 +126,7 @@ function fixture({
     constructor(config) {
       this.config = config;
       this.connectionState = 'new';
+      this.iceGatheringState = 'new';
       this.remoteDescription = null;
       this.localDescription = null;
       this.senders = [];
@@ -146,6 +147,10 @@ function fixture({
     getSenders() { return this.senders; }
     close() { this.closed = true; this.connectionState = 'closed'; }
     emitCandidate(candidate) { this.onicecandidate?.({ candidate }); }
+    completeGathering() {
+      this.iceGatheringState = 'complete';
+      this.onicegatheringstatechange?.();
+    }
     setState(state) { this.connectionState = state; this.onconnectionstatechange?.(); }
   }
   const win = {
@@ -445,11 +450,11 @@ test('offerer always batches ICE candidates into one signal, including before th
   assert.deepEqual(payloads()[0], { muted: false, camera: false, batch: true });
   assert.equal(payloads()[1].description.type, 'offer');
 
-  // Multiple candidates collected in the 150ms window become one batched signal.
+  // Multiple candidates collected in the 400ms window become one batched signal.
   const candidates = Array.from({ length: 6 }, (_, i) => ({ candidate: 'cand-' + i, sdpMid: '0' }));
   for (const candidate of candidates) pc.emitCandidate(candidate);
-  await f.clock.advance(149);
-  assert.equal(f.opCount('signal'), 2, 'candidates wait for the 150ms batch window');
+  await f.clock.advance(399);
+  assert.equal(f.opCount('signal'), 2, 'candidates wait for the 400ms batch window');
   await f.clock.advance(1);
   assert.equal(f.opCount('signal'), 3, 'six candidates become one batched signal');
   assert.deepEqual(payloads()[2], { candidates, batch: true });
@@ -458,7 +463,7 @@ test('offerer always batches ICE candidates into one signal, including before th
 
   // A single candidate also uses the batched shape instead of the legacy single-candidate payload.
   pc.emitCandidate({ candidate: 'only-one', sdpMid: '0' });
-  await f.clock.advance(149);
+  await f.clock.advance(399);
   assert.equal(f.opCount('signal'), 3, 'single candidate still waits for the batch window');
   await f.clock.advance(1);
   assert.equal(f.opCount('signal'), 4);
@@ -467,12 +472,117 @@ test('offerer always batches ICE candidates into one signal, including before th
   // Later candidate windows batch separately and keep their order.
   const second = Array.from({ length: 3 }, (_, i) => ({ candidate: 'second-' + i, sdpMid: '0' }));
   for (const candidate of second) pc.emitCandidate(candidate);
-  await f.clock.advance(150);
+  await f.clock.advance(400);
   await flush();
   assert.equal(f.opCount('signal'), 5);
   assert.deepEqual(payloads()[4], { candidates: second, batch: true });
   assert.ok(payloads().every(p => Array.isArray(p.candidates) || p.description || typeof p.muted === 'boolean'));
   assert.equal(payloads().some(p => p.candidate !== undefined), false, 'no individual {candidate} payloads are emitted');
+  f.close();
+  await flush();
+});
+
+test('ICE gathering completion flushes all queued candidates early in one batch and cancels the timer', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  const payloads = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  const candidates = Array.from({ length: 15 }, (_, i) => ({ candidate: 'fast-' + i, sdpMid: '0' }));
+  for (const candidate of candidates) pc.emitCandidate(candidate);
+  await f.clock.advance(100);
+  assert.equal(f.opCount('signal'), 2, 'nothing sent while gathering is still in progress');
+  assert.equal(f.clock.nextDelay, 300, 'candidate batch timer is pending for the remaining 300ms');
+
+  // The browser finishes gathering within the window: flush immediately so the
+  // whole setup is flags + offer + one candidate batch without waiting 400ms.
+  pc.completeGathering();
+  await flush();
+  assert.equal(f.opCount('signal'), 3, 'gathering completion flushes one candidates batch');
+  assert.deepEqual(payloads()[2], { candidates, batch: true });
+  assert.equal(f.clock.nextDelay, 900, 'candidate timer was cancelled; only the poll timer remains');
+  await f.clock.advance(2000);
+  assert.equal(f.opCount('signal'), 3, 'no duplicate or empty candidate batch after early flush');
+  assert.equal(f.audio.stopped, false);
+  f.close();
+  await flush();
+});
+
+test('gathering complete before candidates sends no empty batch and later candidates flush immediately', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  const payloads = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  pc.completeGathering();
+  await flush();
+  assert.equal(f.opCount('signal'), 2, 'completion without queued candidates emits nothing');
+
+  // A candidate reported after the complete state flushes synchronously.
+  pc.emitCandidate({ candidate: 'after-complete', sdpMid: '0' });
+  await flush();
+  assert.equal(f.opCount('signal'), 3);
+  assert.deepEqual(payloads()[2], { candidates: [{ candidate: 'after-complete', sdpMid: '0' }], batch: true });
+
+  // The null end-of-candidates event also flushes when state is already complete.
+  const late = [{ candidate: 'null-flush-1', sdpMid: '0' }, { candidate: 'null-flush-2', sdpMid: '0' }];
+  pc.iceGatheringState = 'gathering';
+  for (const candidate of late) pc.emitCandidate(candidate);
+  await f.clock.advance(50);
+  assert.equal(f.opCount('signal'), 3, 'still gathering: queued candidates wait');
+  pc.iceGatheringState = 'complete';
+  pc.emitCandidate(null);
+  await flush();
+  assert.equal(f.opCount('signal'), 4);
+  assert.deepEqual(payloads()[3], { candidates: late, batch: true });
+  f.close();
+  await flush();
+});
+
+test('slow ICE gathering flushes at the bounded window and sends late candidates in a second batch', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  const payloads = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  const first = Array.from({ length: 15 }, (_, i) => ({ candidate: 'slow-' + i, sdpMid: '0' }));
+  for (const candidate of first) pc.emitCandidate(candidate);
+  await f.clock.advance(399);
+  assert.equal(f.opCount('signal'), 2, 'first candidates are held no longer than 400ms');
+  await f.clock.advance(1);
+  assert.equal(f.opCount('signal'), 3);
+  assert.deepEqual(payloads()[2], { candidates: first, batch: true });
+
+  // A late candidate after the window opens a new bounded batch; completion
+  // then flushes it without waiting for that second timer.
+  const late = [{ candidate: 'slow-late', sdpMid: '0' }];
+  for (const candidate of late) pc.emitCandidate(candidate);
+  await f.clock.advance(100);
+  assert.equal(f.opCount('signal'), 3);
+  pc.completeGathering();
+  await flush();
+  assert.equal(f.opCount('signal'), 4);
+  assert.deepEqual(payloads()[3], { candidates: late, batch: true });
+  assert.equal(f.opCount('signal'), 4, 'late candidate never becomes an individual signal');
+  assert.equal(payloads().some(p => p.candidate !== undefined), false);
   f.close();
   await flush();
 });
@@ -498,7 +608,7 @@ test('batched candidate signals retry intact on transient errors without falling
   const pc = f.instances[0];
   const candidates = [{ candidate: 'c1', sdpMid: '0' }, { candidate: 'c2', sdpMid: '0' }];
   for (const candidate of candidates) pc.emitCandidate(candidate);
-  await f.clock.advance(150);
+  await f.clock.advance(400);
   await flush();
   const batches = () => f.requests.filter(r => r.op === 'signal')
     .map(r => JSON.parse(r.body.payload)).filter(p => Array.isArray(p.candidates));

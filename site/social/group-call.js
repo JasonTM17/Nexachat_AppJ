@@ -47,7 +47,7 @@ const SIGNAL_RETRY_BASE_MS = 250;
 const SIGNAL_RETRY_MAX_MS = 5000;
 const SIGNAL_MAX_ATTEMPTS = 6;
 const SIGNAL_MAX_QUEUE = 64;
-const CANDIDATE_BATCH_MS = 150;
+const CANDIDATE_BATCH_MS = 400;
 const CANDIDATE_LIMIT = 64;
 
 function makeRoom(doc, text, video, groupName) {
@@ -394,6 +394,13 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   function queueCandidate(peer, candidate) {
     if (!activePeer(peer) || peer.outCandidates.length >= CANDIDATE_LIMIT) return;
     peer.outCandidates.push(candidate);
+    // A fast gather flushes as soon as the browser reports completion so the
+    // final candidate joins the same batch; slow gathers flush at the bounded
+    // window instead of delaying the first candidates further.
+    if (peer.pc.iceGatheringState === 'complete') {
+      flushCandidates(peer);
+      return;
+    }
     if (peer.candidateTimer === null) {
       peer.candidateTimer = schedule(() => {
         peer.candidateTimer = null;
@@ -402,6 +409,10 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     }
   }
   function flushCandidates(peer) {
+    if (peer.candidateTimer !== null) {
+      cancelTimer(peer.candidateTimer);
+      peer.candidateTimer = null;
+    }
     const list = peer.outCandidates.splice(0);
     if (!list.length || !activePeer(peer)) return;
     // Always send one batched payload, even before the peer's first signal:
@@ -430,7 +441,18 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       if (!active()) return;
       sendDescription(peer, pc.localDescription);
     }
-    pc.onicecandidate = event => { if (event.candidate) queueCandidate(peer, event.candidate); };
+    pc.onicecandidate = event => {
+      if (!event.candidate) {
+        // Some engines report the end of gathering through the null candidate
+        // before/without a separate state-change notification.
+        if (pc.iceGatheringState === 'complete') flushCandidates(peer);
+        return;
+      }
+      queueCandidate(peer, event.candidate);
+    };
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState === 'complete') flushCandidates(peer);
+    };
     pc.ontrack = event => {
       if (!active()) return;
       stream.addTrack(event.track);

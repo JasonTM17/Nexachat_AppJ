@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createGroupInfo } from '../../site/social/chat/people/group-info.js';
+import { GROUP_CALL_POLL_MS, GROUP_CALL_RECONCILE_MS, parseRealtimeCall } from '../../site/social/chat/ui/group-call-active.js';
 
 const flush = async () => {
   for (let i = 0; i < 6; i += 1) await new Promise(done => setImmediate(done));
@@ -95,7 +97,9 @@ function byClass(root, cls) {
 
 function makeEnv({
   lang = 'vi', active, info = {}, activeError, callActive = false, callThrows, deferEnded = false,
+  realtime = false, realtimeCallback = true,
 } = {}) {
+  let realtimeConnected = realtime;
   const clock = createClock();
   const dialog = makeNode('dialog');
   const identity = makeNode('div');
@@ -199,12 +203,14 @@ function makeEnv({
     makeId: () => 'id-1',
     onLeave() {},
     onCallChange: () => { calls.changes += 1; },
+    ...(realtimeCallback ? { isRealtimeConnected: () => realtimeConnected } : {}),
   });
   return {
     clock, dialog, identity, doc, win, state, client, requests, calls, groupInfo,
     setActive: value => { activeResponse = value; },
     setInfo: value => { infoResponse = { mediaCount: 2, starredCount: 1, scheduledCount: 0, savePhotos: 'DEFAULT', ...value }; },
     setCallActive: value => { callActive = value; },
+    setRealtime: value => { realtimeConnected = value; },
   };
 }
 
@@ -462,4 +468,281 @@ test('a superseded call ending late cannot clear a newer call for the same conve
   assert.equal(env.calls.changes, changesAfterClear + 1, 'newer call end still notifies once');
   env.calls.releaseEnded[1]();
   assert.equal(env.calls.changes, changesAfterClear + 1);
+});
+
+test('realtime payload parser clamps participants and hides ended or empty calls', () => {
+  assert.deepEqual(parseRealtimeCall({ active: true, participants: 3, video: true }), { active: true, participants: 3, video: true });
+  assert.deepEqual(parseRealtimeCall({ active: true, participants: '2.9', video: 1 }), { active: true, participants: 2, video: true });
+  assert.deepEqual(parseRealtimeCall({ active: true, participants: 2, video: true, ended: true }), { active: false, participants: 0, video: false });
+  assert.deepEqual(parseRealtimeCall({ active: true, participants: 0, video: true }), { active: false, participants: 0, video: false });
+  assert.deepEqual(parseRealtimeCall({ active: false, participants: 4, video: true }), { active: false, participants: 0, video: false });
+  assert.deepEqual(parseRealtimeCall(null), { active: false, participants: 0, video: false });
+  assert.equal(GROUP_CALL_POLL_MS, 3000);
+  assert.equal(GROUP_CALL_RECONCILE_MS, 30000);
+});
+
+test('group info reconciles /active every 30s while STOMP is connected and applies GROUP_CALL_UPDATED immediately', async () => {
+  const env = makeEnv({ lang: 'vi', realtime: true, active: { active: true, participants: 2, video: true } });
+  await openInfo(env);
+  assert.equal(env.requests.length, 2, 'initial /group-info + /active');
+  assert.equal(env.clock.pending, 1, 'a single reconciliation timer');
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+
+  const initial = env.requests.length;
+  await env.clock.advance(29999);
+  assert.equal(env.requests.length, initial, 'the 3s poll is suspended while STOMP is live');
+  await env.clock.advance(1);
+  assert.equal(env.requests.length, initial + 1);
+  assert.equal(env.requests.at(-1).path, '/chat/conversations/g/group-call/active');
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  assert.equal(env.clock.pending, 1);
+
+  // A GROUP_CALL_UPDATED event updates participants, media and join buttons
+  // immediately without any server request or timer churn.
+  const beforeEvent = env.requests.length;
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 4, video: false, ended: false }), true);
+  assert.equal(env.requests.length, beforeEvent, 'realtime update does not call the server');
+  let card = byClass(env.dialog, 'gi-call')[0];
+  assert.ok(card);
+  assert.match(card.children[1].textContent, /4 người đang tham gia · Chỉ thoại/);
+  assert.equal(byClass(card, 'gi-primary')[0].textContent, 'Tham gia thoại');
+  assert.equal(byClass(card, 'gi-primary')[0].dataset.callJoin, 'audio');
+  assert.equal(byClass(card, 'gi-secondary')[0].dataset.callJoin, 'video');
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  assert.equal(env.clock.pending, 1);
+
+  // Events for another conversation are ignored.
+  assert.equal(env.groupInfo.applyRealtime('other', { active: false, participants: 0, video: false, ended: true }), false);
+  assert.equal(byClass(env.dialog, 'gi-call').length, 1);
+
+  // Video update switches the primary join action to video.
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 3, video: true }), true);
+  card = byClass(env.dialog, 'gi-call')[0];
+  assert.match(card.children[1].textContent, /3 người đang tham gia · Có video/);
+  assert.equal(byClass(card, 'gi-primary')[0].textContent, 'Tham gia video');
+  assert.equal(byClass(card, 'gi-primary')[0].dataset.callJoin, 'video');
+
+  // Ended or empty events hide the call block without waiting for the poll.
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 2, video: true, ended: true }), true);
+  assert.equal(byClass(env.dialog, 'gi-call').length, 0);
+  assert.equal(byClass(env.dialog, 'gi-call-slot')[0].hidden, true);
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 0, video: true }), true);
+  assert.equal(byClass(env.dialog, 'gi-call').length, 0);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS, 'reconciliation continues after ended events');
+  assert.equal(env.requests.length, beforeEvent, 'all realtime updates were server-free');
+
+  // Joining from a realtime-updated card still honors the explicit media choice.
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 1, video: true }), true);
+  card = byClass(env.dialog, 'gi-call')[0];
+  byClass(card, 'gi-secondary')[0].click();
+  assert.equal(env.calls.started.length, 1);
+  assert.equal(env.calls.started[0].video, false);
+  assert.equal(env.dialog.open, false);
+  assert.equal(env.clock.pending, 0);
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 1, video: true }), false,
+    'closed dialog ignores later realtime events');
+});
+
+test('group info keeps the 3s poll fallback when realtime is disconnected or the callback is absent', async () => {
+  const offline = makeEnv({ realtime: false, active: { active: true, participants: 2, video: false } });
+  await openInfo(offline);
+  assert.equal(offline.requests.length, 2);
+  assert.equal(offline.clock.nextDelay, GROUP_CALL_POLL_MS);
+  await offline.clock.advance(2999);
+  assert.equal(offline.requests.length, 2);
+  await offline.clock.advance(1);
+  assert.equal(offline.requests.length, 3);
+  assert.equal(offline.clock.nextDelay, GROUP_CALL_POLL_MS);
+  offline.groupInfo.close();
+  assert.equal(offline.clock.pending, 0);
+
+  const noCallback = makeEnv({ realtimeCallback: false, active: { active: true, participants: 1, video: false } });
+  await openInfo(noCallback);
+  assert.equal(noCallback.clock.nextDelay, GROUP_CALL_POLL_MS);
+  await noCallback.clock.advance(3000);
+  assert.equal(noCallback.requests.length, 3);
+  assert.equal(noCallback.clock.nextDelay, GROUP_CALL_POLL_MS);
+  noCallback.groupInfo.close();
+  assert.equal(noCallback.clock.pending, 0);
+});
+
+test('group info adapts polling when realtime connects, disconnects, hides and closes', async () => {
+  const env = makeEnv({ realtime: false, active: { active: true, participants: 2, video: false } });
+  await openInfo(env);
+  assert.equal(env.requests.length, 2);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_POLL_MS);
+
+  // Reconnect: refresh once immediately to catch missed events, then reconcile every 30s.
+  env.setRealtime(true);
+  env.groupInfo.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 3);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  assert.equal(env.clock.pending, 1);
+  env.groupInfo.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 3, 'repeated notifications without a state change are no-ops');
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+
+  // Disconnect: the pending 30s reconciliation becomes the 3s fallback without an extra request.
+  env.setRealtime(false);
+  env.groupInfo.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 3);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_POLL_MS);
+  await env.clock.advance(3000);
+  assert.equal(env.requests.length, 4);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_POLL_MS);
+
+  // Reconnect while a 3s poll is scheduled: immediate refresh then 30s cadence.
+  env.setRealtime(true);
+  env.groupInfo.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 5);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+
+  // Background hidden pauses timers; realtime transitions while hidden neither poll nor schedule.
+  env.doc.hidden = true;
+  env.doc.fire('visibilitychange');
+  assert.equal(env.clock.pending, 0);
+  env.setRealtime(false);
+  env.groupInfo.realtimeChanged();
+  assert.equal(env.clock.pending, 0);
+  env.setRealtime(true);
+  env.groupInfo.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, 5, 'hidden dialog does not refresh on realtime transitions');
+  assert.equal(env.clock.pending, 0);
+  await env.clock.advance(60000);
+  assert.equal(env.requests.length, 5);
+
+  // Visible again: focus refreshes once and resumes the current cadence.
+  env.doc.hidden = false;
+  env.win.fire('focus');
+  await flush();
+  assert.equal(env.requests.length, 6);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  assert.equal(env.clock.pending, 1);
+
+  // Close stops timers/listeners and makes realtime hooks inert.
+  env.groupInfo.close();
+  assert.equal(env.clock.pending, 0);
+  assert.equal((env.doc.listeners.get('visibilitychange') || []).length, 0);
+  assert.equal((env.win.listeners.get('focus') || []).length, 0);
+  const closedAt = env.requests.length;
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 3, video: true }), false);
+  env.setRealtime(false);
+  env.groupInfo.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, closedAt);
+  assert.equal(env.clock.pending, 0);
+});
+
+test('logout clear stops the realtime-aware guard and ignores later events', async () => {
+  const env = makeEnv({ realtime: true, active: { active: true, participants: 2, video: true } });
+  await openInfo(env);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  env.groupInfo.clear();
+  assert.equal(env.clock.pending, 0);
+  assert.equal((env.doc.listeners.get('visibilitychange') || []).length, 0);
+  assert.equal((env.win.listeners.get('focus') || []).length, 0);
+  const clearedAt = env.requests.length;
+  assert.equal(env.groupInfo.applyRealtime('g', { active: false, participants: 0, video: false, ended: true }), false);
+  env.setRealtime(false);
+  env.groupInfo.realtimeChanged();
+  await flush();
+  assert.equal(env.requests.length, clearedAt);
+  await env.clock.advance(60000);
+  assert.equal(env.requests.length, clearedAt);
+  assert.equal(env.clock.pending, 0);
+});
+
+test('subpages pause the realtime guard and returning home resumes 30s reconciliation', async () => {
+  const env = makeEnv({ realtime: true, active: { active: true, participants: 1, video: false } });
+  await openInfo(env);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  clickFirst(env.dialog, node => String(node.className).split(/\s+/).includes('gi-desc'));
+  await flush();
+  assert.equal(env.clock.pending, 0);
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 4, video: true }), false);
+  const before = env.requests.length;
+  await env.clock.advance(60000);
+  assert.equal(env.requests.length, before);
+  // Back from the description page re-renders home and resumes slow reconciliation.
+  clickFirst(env.dialog, node => String(node.className).split(/\s+/).includes('gi-round'));
+  await flush();
+  assert.ok(env.requests.length > before);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  assert.equal(env.clock.pending, 1);
+  env.groupInfo.close();
+  assert.equal(env.clock.pending, 0);
+});
+
+test('old server fallback still polls /group-info every 30s while realtime is connected and applies realtime updates', async () => {
+  let info = { callParticipants: 2, callVideo: false };
+  const env = makeEnv({ lang: 'en', realtime: true, activeError: { status: 404 } });
+  env.client.request = async path => {
+    env.requests.push({ path, method: 'GET' });
+    if (path.endsWith('/group-call/active')) throw { status: 404 };
+    return info;
+  };
+  await openInfo(env);
+  assert.equal(env.requests.filter(r => r.path.endsWith('/group-call/active')).length, 1);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  assert.match(byClass(env.dialog, 'gi-call')[0].children[1].textContent, /2 in the call · Voice only/);
+  await env.clock.advance(29999);
+  assert.equal(env.requests.length, 2);
+  await env.clock.advance(1);
+  assert.equal(env.requests.length, 3);
+  assert.equal(env.requests.at(-1).path, '/chat/conversations/g/group-info');
+  assert.equal(env.requests.filter(r => r.path.endsWith('/group-call/active')).length, 1, 'does not retry /active');
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+
+  // Realtime events still update the card immediately between slow fallback polls.
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 4, video: true }), true);
+  assert.match(byClass(env.dialog, 'gi-call')[0].children[1].textContent, /4 in the call · Video/);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+
+  // The next /group-info reconciliation reflects the old server's call fields.
+  info = { callParticipants: 3, callVideo: false };
+  await env.clock.advance(30000);
+  assert.equal(env.requests.at(-1).path, '/chat/conversations/g/group-info');
+  assert.match(byClass(env.dialog, 'gi-call')[0].children[1].textContent, /3 in the call · Voice only/);
+  env.groupInfo.close();
+  assert.equal(env.clock.pending, 0);
+});
+
+test('a stale /active response cannot overwrite a newer realtime GROUP_CALL_UPDATED state', async () => {
+  const env = makeEnv({ realtime: true, active: { active: true, participants: 2, video: true } });
+  await openInfo(env);
+  let resolvePoll;
+  env.setActive(() => new Promise(resolve => { resolvePoll = resolve; }));
+  env.win.fire('focus');
+  await flush();
+  assert.ok(resolvePoll, 'focus refresh is in flight');
+  assert.equal(env.groupInfo.applyRealtime('g', { active: true, participants: 5, video: false }), true);
+  assert.match(byClass(env.dialog, 'gi-call')[0].children[1].textContent, /5 người đang tham gia · Chỉ thoại/);
+  // The older poll resolves after the realtime event with stale 2-person video state.
+  resolvePoll({ active: true, participants: 2, video: true });
+  await flush();
+  const card = byClass(env.dialog, 'gi-call')[0];
+  assert.match(card.children[1].textContent, /5 người đang tham gia · Chỉ thoại/);
+  assert.equal(card.children[1].textContent.includes('Có video'), false);
+  assert.equal(env.clock.nextDelay, GROUP_CALL_RECONCILE_MS);
+  assert.equal(env.clock.pending, 1, 'stale response does not create a duplicate timer');
+  env.groupInfo.close();
+  assert.equal(env.clock.pending, 0);
+});
+
+test('social-chat wires group info to STOMP state and GROUP_CALL_UPDATED events', () => {
+  const source = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
+  const groupInfoCall = source.slice(source.indexOf('createGroupInfo({'), source.indexOf('groupCallBanner = createGroupCallBanner({'));
+  assert.ok(groupInfoCall.includes('isRealtimeConnected: connection.connected'), 'group info receives connection.connected');
+  const syncBadge = source.slice(source.indexOf('function updateSyncBadge('), source.indexOf('const repository = createChatRepository'));
+  assert.ok(syncBadge.includes('groupInfo?.realtimeChanged?.()'), 'STOMP state changes notify group info');
+  assert.ok(syncBadge.indexOf('groupInfo?.realtimeChanged?.()') < syncBadge.indexOf('if (!els.syncStatus) return;'),
+    'group info notification runs even when the sync badge element is absent');
+  const onCallUpdated = source.slice(source.indexOf('onGroupCallUpdated:'), source.indexOf('const pages = createPageController'));
+  assert.ok(onCallUpdated.includes('groupInfo?.applyRealtime?.(convId, payload)'),
+    'GROUP_CALL_UPDATED is forwarded to the open group-info dialog');
 });

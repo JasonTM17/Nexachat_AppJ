@@ -328,6 +328,7 @@ export function initSocialChat({
     startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
     onLeave: onRemoveFromInbox,
     onCallChange: () => groupCallBanner?.refresh(),
+    isRealtimeConnected: connection.connected,
   });
   groupCallBanner = createGroupCallBanner({
     state, doc, win, els, client, tr, isThreadVisible, onError: handleChatError,
@@ -410,6 +411,7 @@ export function initSocialChat({
 
   function updateSyncBadge(syncStatus = connection.status()) {
     groupCallBanner?.realtimeChanged?.();
+    groupInfo?.realtimeChanged?.();
     if (!els.syncStatus) return;
     const key = syncStatus === 'live' ? 'syncLive'
       : syncStatus === 'fallback' ? 'syncFallback'
@@ -438,6 +440,7 @@ export function initSocialChat({
     onGroupCallUpdated: (convId, payload) => {
       groupCallBanner?.applyRealtime(convId, payload);
       groupCallAlert?.handleUpdate(convId, payload);
+      groupInfo?.applyRealtime?.(convId, payload);
     },
   });
 

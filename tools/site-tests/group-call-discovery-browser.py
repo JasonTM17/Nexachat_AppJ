@@ -62,7 +62,19 @@ BOOT = """async () => {
     },
   };
   const chat = window.chat = initSocialChat({
-    document, window, client, stompFactory: null,
+    document, window, client,
+    stompFactory: (hooks) => {
+      window.stompHooks = hooks;
+      return {
+        connect: () => true,
+        disconnect: () => {},
+        isConnected: () => window.stompLive === true,
+        subscribeConversation: () => {},
+        unsubscribeConversation: () => {},
+        sendCallSignal: () => true,
+        sendTyping: () => {}, sendRead: () => {}, sendDelivered: () => {},
+      };
+    },
     makeAvatar: ({ displayName }, cls) => {
       const el = document.createElement('span');
       el.className = 'avatar-initial avatar-tone-4 ' + cls;
@@ -274,6 +286,55 @@ def check(page, output):
     # Call ends: banner hides.
     page.evaluate("() => { window.activeState = { active: false, participants: 0, video: false } }")
     page.wait_for_function("() => document.getElementById('chat-group-call-banner').hidden")
+
+    # Realtime phase: with STOMP live, /active polling slows to a 30s reconcile
+    # and GROUP_CALL_UPDATED updates the open group-info card immediately.
+    page.evaluate("""() => {
+      window.activeState = { active: true, participants: 3, video: true };
+      window.stompLive = true;
+      window.stompHooks.onConnected();
+    }""")
+    banner.wait_for(state="visible")
+    open_info()
+    page.wait_for_timeout(300)
+    active_requests = lambda: page.evaluate(
+        "() => window.requests.filter(r => r.path.endsWith('/group-call/active')).length")
+    active_before = active_requests()
+    page.wait_for_timeout(3500)
+    assert active_requests() == active_before, "connected group info must not poll /active every 3s"
+    requests_before_event = page.evaluate("() => window.requests.length")
+    page.evaluate("""() => window.stompHooks.onInboxEvent({
+      eventType: 'GROUP_CALL_UPDATED', conversationId: 'room',
+      payload: { active: true, participants: 5, video: false, ended: false },
+    })""")
+    page.wait_for_function("""() => {
+      const card = document.querySelector('#chat-group-info .gi-call');
+      return card && card.textContent.includes('5 người đang tham gia') &&
+        card.textContent.includes('Chỉ thoại') &&
+        card.querySelector('.gi-primary')?.dataset.callJoin === 'audio';
+    }""")
+    assert page.evaluate("() => window.requests.length") == requests_before_event, \
+        "GROUP_CALL_UPDATED must not trigger a server request"
+    assert page.locator("#chat-group-info .gi-call .gi-primary").inner_text() == "Tham gia thoại"
+    assert page.locator("#chat-group-info .gi-call .gi-secondary").inner_text() == "Tham gia video"
+    # Audio-only realtime event hides the group-info call card immediately.
+    page.evaluate("""() => window.stompHooks.onInboxEvent({
+      eventType: 'GROUP_CALL_UPDATED', conversationId: 'room',
+      payload: { active: false, participants: 0, video: false, ended: true },
+    })""")
+    page.wait_for_function("() => !document.querySelector('#chat-group-info .gi-call')")
+    assert page.locator("#chat-group-call-banner").is_hidden()
+    # Losing STOMP restores the 3s fallback poll for both banner and group info.
+    page.evaluate("""() => {
+      window.stompLive = false;
+      window.stompHooks.onDisconnected();
+      window.activeState = { active: true, participants: 2, video: false };
+    }""")
+    page.wait_for_function("() => document.querySelector('#chat-group-info .gi-call')?.textContent.includes('2 người đang tham gia')",
+                            timeout=6000)
+    page.locator("#chat-group-info .gi-head > button").click()
+    page.evaluate("() => { window.activeState = { active: false, participants: 0, video: false }; window.stompLive = true; window.stompHooks.onConnected(); }")
+    page.wait_for_function("() => document.getElementById('chat-group-call-banner').hidden", timeout=6000)
 
     if output:
         output.mkdir(parents=True, exist_ok=True)
