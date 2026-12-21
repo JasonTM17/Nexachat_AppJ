@@ -32,13 +32,23 @@ public final class BottomNavPolicy {
      * (for example opening a shared reel permalink from chat or external URL).
      */
     public static boolean shouldShowToolbarUpNavigation(int destinationId, boolean hasDeepLinkArg) {
-        return !isTopLevelDestination(destinationId) || hasDeepLinkArg;
+        return shouldShowToolbarUpNavigation(destinationId, hasDeepLinkArg, false);
     }
 
     /**
-     * The five-tab dock stays visible on top-level tabs except while immersive Shorts (the
-     * tall portrait overlay) owns the full screen. Shorts supplies its own back control and
-     * the dock returns as soon as the viewer leaves the destination.
+     * When the host dock is hidden the visible toolbar must own the way out, even on a
+     * top-level destination (for example Shorts in landscape, where the dock is hidden and
+     * the overlay back button is not shown). Deep-linked launches keep the back arrow too.
+     */
+    public static boolean shouldShowToolbarUpNavigation(
+            int destinationId, boolean hasDeepLinkArg, boolean bottomNavHidden) {
+        return bottomNavHidden || !isTopLevelDestination(destinationId) || hasDeepLinkArg;
+    }
+
+    /**
+     * The five-tab dock stays visible on top-level tabs except while Shorts owns the full
+     * screen (the tall portrait overlay or the landscape player). Shorts supplies its own
+     * back control and the dock returns as soon as the viewer leaves the destination.
      */
     public static boolean shouldShowBottomNav(int destinationId, boolean shortVideoImmersive) {
         return isTopLevelDestination(destinationId)

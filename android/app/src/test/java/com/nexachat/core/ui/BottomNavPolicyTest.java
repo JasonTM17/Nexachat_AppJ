@@ -60,4 +60,17 @@ public final class BottomNavPolicyTest {
         assertFalse(BottomNavPolicy.shouldShowBottomNav(R.id.postDetailFragment, false));
         assertFalse(BottomNavPolicy.shouldShowBottomNav(R.id.chatFragment, false));
     }
+
+    @Test
+    public void hiddenDockAlwaysLeavesVisibleToolbarUpNavigationOnTopLevelTabs() {
+        // Default: top-level tabs without a deep link keep the bare title bar when the dock is there.
+        assertFalse(BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.shortVideoFragment, false, false));
+        // Shorts landscape hides the dock, so the toolbar owns the visible way out.
+        assertTrue(BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.shortVideoFragment, false, true));
+        assertTrue(BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.shortVideoFragment, true, true));
+        assertTrue(BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.inboxFragment, false, true));
+        // Deep links and detail routes keep their existing behavior.
+        assertTrue(BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.shortVideoFragment, true, false));
+        assertTrue(BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.chatFragment, false, false));
+    }
 }

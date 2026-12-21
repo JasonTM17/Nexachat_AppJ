@@ -914,7 +914,9 @@ public class NexaHostActivity extends AppCompatActivity {
             return false;
         }
         Configuration config = getResources().getConfiguration();
-        return com.nexachat.feature.feed.ShortVideoLayoutPolicy.useOverlay(
+        // Shorts hides the dock both for the tall portrait overlay and for the landscape
+        // player; the overlay-vs-fallback layout decision remains in ShortVideoFragment.
+        return com.nexachat.feature.feed.ShortVideoLayoutPolicy.hidesDock(
                 config.screenWidthDp,
                 config.screenHeightDp,
                 config.fontScale,
