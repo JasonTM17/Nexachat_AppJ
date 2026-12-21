@@ -386,7 +386,7 @@ next checkout):
 | `media` | driver landed (#257) | media fixture push driver + upload byte-hash oracle merged; board pass not yet recorded |
 | `auth-session-lifecycle` | `BLOCKED_CAPABILITY` | REST token lifecycle and the barrier-tunnel paused-frame A→B isolation run; the register-UI scenario needs the mail sink applied to the shared server and the password-change dialog has no wired UI driver. Its executor still runs: it proves the REST session ops on disposable accounts (register/login, invalid credentials, refresh rotation with the rotated-away token rejected, logout, logout-all killing a concurrent session, password change with the old password rejected) and returns partial coverage naming the exact undriven scenarios instead of a silent pass |
 | `calls-signaling` | `BLOCKED_CAPABILITY` | needs a maintained call UI driver; `call_e2e.py` proves signaling only |
-| `room-13-14-upgrade` | `BLOCKED_CAPABILITY` | needs the RC build; `AppDatabase` is version 21 now, so the verified v1.1.0/v1.1.1 fixtures are not a 13→14 migration pair |
+| `room-13-14-upgrade` | `BLOCKED_CAPABILITY` | needs the RC build; `AppDatabase` is version 24 now, so the verified v1.1.0/v1.1.1 fixtures are not a 13→14 migration pair |
 | `v111-rc-upgrade` | `BLOCKED_CAPABILITY` | needs the v1.2 RC build (`com.nexachat.debug` cannot replace the release package in place) |
 
 `--list` prints the static disposition per row — `Runnable with existing
