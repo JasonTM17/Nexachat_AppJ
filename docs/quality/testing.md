@@ -160,12 +160,15 @@ Android JVM tests for the same features are under
 citation chips also in `feature/summary/`):
 
 ```bash
-cd android && ./gradlew :app:testDebugUnitTest \
+cd android && ./gradlew :app:testDirectDebugUnitTest \
   --tests 'com.nexachat.feature.feed.*' \
   --tests 'com.nexachat.feature.streak.*' \
   --tests 'com.nexachat.summary.*' \
   --tests 'com.nexachat.feature.summary.*'
 ```
+
+Use `:app:testPlayDebugUnitTest` for the Play flavor; both flavors compile the
+same shared unit tests.
 
 The admin console `/feed` moderation page is covered by
 `admin-web/tests/unit/feed.test.tsx` (Vitest):
@@ -360,11 +363,11 @@ the verification and confirmation flows.
 ## Android testing & Release R8 verification
 
 ```bash
-# JVM unit tests (JUnit 4, Mockito, XML parsing)
-cd android && ./gradlew testDebugUnitTest
+# JVM unit tests (JUnit 4, Mockito, XML parsing) for both distribution flavors
+cd android && ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest
 
-# Lint check
-cd android && ./gradlew lintDebug
+# Lint check for both debug flavors
+cd android && ./gradlew lintDirectDebug lintPlayDebug
 
 # Build unsigned release APK to produce ProGuard/R8 mapping files
 cd android && ./gradlew :app:assembleRelease -PskipSigning
@@ -389,7 +392,7 @@ The JVM suite, including `ContrastUnitTest`, checks resource XML and computed
 contrast. It does not pass a device, TalkBack, 200% font, or light/dark
 capture matrix. Saved HTML screenshots are references, not a native pass.
 Release R8 mapping stays a separate command and is not implied by
-`testDebugUnitTest`.
+`testDirectDebugUnitTest` or `testPlayDebugUnitTest`.
 
 ## Static site validation & JavaScript unit tests
 

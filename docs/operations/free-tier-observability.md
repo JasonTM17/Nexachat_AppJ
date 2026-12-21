@@ -9,7 +9,8 @@ numbers that can change without a code change.
 ## What the server records
 
 Storage work is recorded by `StorageMetricsAspect` around every
-`StorageService` bean, so the same meters cover the `local` and `s3` providers:
+`StorageService` bean, so the same meters cover the `local`, `s3` and `azure`
+providers:
 
 | Name | Type | Tags |
 |---|---|---|
@@ -22,7 +23,7 @@ Storage work is recorded by `StorageMetricsAspect` around every
 Bounded label values:
 
 - `operation`: `STORE`, `OPEN`, `OPEN_RANGE`, `DELETE`.
-- `provider`: `local`, `s3`.
+- `provider`: `local`, `s3`, `azure`.
 - `outcome` for operations: `SUCCESS`, `FAILURE`.
 - `outcome` for streams: `COMPLETE`, `CLOSED`, `FAILURE`.
 
@@ -106,7 +107,8 @@ quota number out of an old document; read the current limit from the console.
 | Render memory | Render dashboard → the `nexachat-api` service → Metrics → Memory | The service's memory curve against the ceiling shown for the current plan; restarts or `ExitOnOutOfMemoryError` in logs | After each deploy, after a large media/group exercise, and weekly |
 | Neon compute hours | Neon console → project → Usage / Billing | Compute hours used against the allowance shown for the current plan; whether the compute is suspending when idle | Weekly, and after a period of unusual traffic |
 | Neon storage | Neon console → project → Storage / Branches | Database size, WAL and branch growth; unexpected growth after retention or backup work | Weekly and after a retention run |
-| Supabase storage | Supabase dashboard → Storage → Usage | Object bytes, object count and egress against the allowance shown for the current plan | Weekly and after a media-heavy test |
+| Azure Blob Storage (production primary) | Azure portal → shared storage account → Metrics / Capacity | Container bytes, egress and operations against the plan shared with the primary Azure API | Weekly and after a media-heavy test |
+| Legacy Supabase storage (historical files only) | Supabase dashboard → Storage → Usage | Object bytes, object count and egress against the allowance shown for the current plan; new uploads go to Azure Blob Storage | Weekly while historical data remains on Supabase |
 | Other S3-compatible storage | The bucket console (for example Cloudflare R2) | Bucket bytes, object count and operations against the current plan | Weekly if that provider is the configured `s3` backend |
 
 The manual check is a trend review, not a substitute for the server alerts. If a

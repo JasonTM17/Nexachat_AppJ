@@ -63,7 +63,7 @@ retention job or an explicit delete action removes it.
 | Phone discovery | The user types a phone number or display-name prefix. An exact phone lookup returns the matching profile with the phone. A display-name prefix search returns profiles but omits the `phone` field unless the caller already has that user as a contact. | `data/ContactsRepository.java:120-127`; `user/UserController.java:51-56`; `user/UserService.java:76-107`; `user/dto/UserResponse.java:12-23` | Supported by code (main) |
 | Contacts | A user can add another user by phone; the server stores the contact edge and the owner's private alias | `db/migration/V1__init.sql:41-48`; `contact/ContactService.java` | Supported by code (main) |
 | Messages | Text, message type, client message id, reply target, mentions, edit/delete state, timestamps | `db/migration/V1__init.sql:88-101`; `db/migration/V17__message_mentions.sql`; `message/MessageService.java:406-449` | Supported by code (main) |
-| Attachments | File bytes and metadata: original name, MIME, size, width/height, duration, BlurHash; stored on the file volume | `db/migration/V1__init.sql:108-120`; `attachment/AttachmentService.java`; `application.yml:99-100` | Supported by code (main) |
+| Attachments | File bytes and metadata: original name, MIME, size, width/height, duration, BlurHash; stored through the configured storage provider (local volume, S3-compatible bucket, or Azure Blob Storage; production new uploads use Azure Blob) | `db/migration/V1__init.sql:108-120`; `attachment/AttachmentService.java`; `application.yml:99-100`, `:310-323` | Supported by code (main) |
 | Read / delivered watermarks | Read and delivered sequence watermarks | `db/migration/V7__p0_receipts_sync_fcm.sql`; `docs/architecture/websocket-protocol.md` | Supported by code (main) |
 | Reactions, pins | Emoji reactions, reaction events, pinned message ids | `db/migration/V3__interactions.sql`, `V10__reaction_events_idempotency_device_tokens.sql` | Supported by code (main) |
 | Groups and invites | Group title, members, roles, invite-token hashes, join requests, bans | `db/migration/V20__group_invite_links.sql`; `docs/architecture/api-contract.md:714-720` | Supported by code (main) |
@@ -432,7 +432,7 @@ Deletion actions that do **not** exist:
 | Google identity verification | The server fetches Google's rotating public keys over HTTPS and verifies the ID token signature, issuer, audience and expiry; no client secret is stored in the app. | `auth/google/GoogleIdTokenVerifier.java`; `application.yml:69` |
 | Firebase bridge and ephemeral transport | HTTPS Realtime Database REST calls and Firebase Admin SDK calls from server; TLS (HTTPS and WSS) from Android client to Firebase Auth and Realtime Database; service-account key stays server-side. | `server/src/main/java/com/nexachat/firebase/client/FirebaseRtdbRestClient.java`; `android/app/src/main/java/com/nexachat/core/realtime/ephemeral/FirebaseEphemeralStateSource.java:172-196`; `docs/architecture/firebase-realtime.md:42-45` |
 | At rest on device | Room and SharedPreferences are not encrypted; session and FCM tokens are Keystore-encrypted | `core/database/DatabaseModule.java:24-38`; `core/storage/TokenStore.java:23-31` |
-| At rest on server | PostgreSQL and the attachment volume are not encrypted by the app; recovery email, OTP hashes and Google identity rows are plain database columns protected by database access controls. No end-to-end encryption. | `docs/quality/known-limitations.md:58`; `db/migration/V1__init.sql`; `db/migration/V27__account_recovery_email_otp.sql`; `db/migration/V28__google_signin.sql` |
+| At rest on server | PostgreSQL and the active object store (Azure Blob Storage in production) are not encrypted by the app; recovery email, OTP hashes and Google identity rows are plain database columns protected by database access controls. No end-to-end encryption. | `docs/quality/known-limitations.md:58`; `db/migration/V1__init.sql`; `db/migration/V27__account_recovery_email_otp.sql`; `db/migration/V28__google_signin.sql` |
 
 The release policy proves the app cannot silently use cleartext. It does not
 prove that a particular production deployment has a valid TLS certificate or
@@ -440,34 +440,50 @@ that the server is reachable; that remains an operator check.
 
 ## Manifest permissions and user-facing reasons
 
-The [app manifest](../../android/app/src/main/AndroidManifest.xml) declares the
-permissions below. Google sign-in uses the Credential Manager API.
+Generated 2026-12-21 from the merged `directRelease` and `playRelease` manifests
+(`android/app/build/intermediates/merged_manifest/*/AndroidManifest.xml`,
+manifest-merger blame reports) and cross-checked with `aapt dump permissions`
+on the shipped `v1.2.95` release APK. Both flavors declare the same permissions
+except `REQUEST_INSTALL_PACKAGES`, which is direct-only; neither declares
+`FOREGROUND_SERVICE_PHONE_CALL`. `android/app/src/main/AndroidManifest.xml` line
+numbers below refer to the current `main` source. Google sign-in uses the
+Credential Manager API.
 
-| Permission | Type | Why the app requests it | Where used | Status |
-|---|---|---|---|---|
-| `INTERNET` | Normal | Connect to the NexaChat REST/STOMP server and to Google Credential Manager | `android/app/src/main/AndroidManifest.xml:6`; all network features | Supported by code (main) |
-| `ACCESS_NETWORK_STATE` | Normal | Detect connectivity loss for the offline banner and outbox retry | `android/app/src/main/AndroidManifest.xml:5-7`; outbox sync | Supported by code (main) |
-| `RECORD_AUDIO` | Dangerous (runtime) | Record voice messages and provide microphone audio during a call | `feature/chat/ChatFragment.java:471-473`; `call/ui/CallActivity.java:415-437`; `call/ui/IncomingCallActivity.java:297-320`; rationale `android/app/src/main/res/values/strings_call.xml:25` | Supported by code (main) |
-| `CAMERA` | Runtime | Capture the user's video when using a video call | `call/ui/CallActivity.java`, `call/ui/IncomingCallActivity.java` | Supported by code (main) |
-| `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` | Runtime | Get the current position when the user chooses to share it in chat | `feature/chat/ChatFragment.java` | Supported by code (main) |
-| `FOREGROUND_SERVICE` | Normal | Keep an active call's foreground service alive | `call/service/CallForegroundService`; `android/app/src/main/AndroidManifest.xml:76-80` | Supported by code (main) |
-| `FOREGROUND_SERVICE_MICROPHONE` | Normal | Declare microphone use by the ongoing call service | `call/service/CallForegroundService.java` | Supported by code (main) |
-| `FOREGROUND_SERVICE_CAMERA` | Normal | Declare camera use by the ongoing video call service when camera access is granted | `call/service/CallForegroundService.java` | Supported by code (main) |
-| `FOREGROUND_SERVICE_PHONE_CALL` | Normal | Declare the call foreground-service type | `android/app/src/main/AndroidManifest.xml:76-80` | Supported by code (main) |
-| `POST_NOTIFICATIONS` | Runtime (Android 13+) | Show incoming-call and missed-call notifications | `call/ui/CallActivity.java:443-458`; `call/ui/IncomingCallActivity.java:326-341`; `call/service/CallNotifications.java`; rationale `android/app/src/main/res/values/strings_call.xml:28` | Supported by code (main) |
-| `USE_FULL_SCREEN_INTENT` | Normal / special access | Show the incoming-call screen over the lock screen | `call/service/CallNotifications.java:85`; `android/app/src/main/AndroidManifest.xml:13` | Supported by code (main); Play declaration needed |
-| `MODIFY_AUDIO_SETTINGS` | Normal | Route call audio to earpiece/speaker and request audio focus | `call/media/WebRtcMediaEngine.java:362-377`; `feature/chat/voice/AndroidVoiceAudioFocus.java` | Supported by code (main) |
-| `VIBRATE` | Normal | Vibrate for an incoming call | `call/media/CallRingtonePlayer.java:15`, `:46-53` | Supported by code (main) |
-| `WAKE_LOCK` | Normal | Keep the CPU awake briefly while handling an FCM push and while a call uses the proximity lock | `notification/NexaFirebaseMessagingService.java:20-38`; `call/ui/CallActivity.java:551` | Supported by code (main) |
+| Permission | Distribution | Type | Why the app requests it | Where used / source | Status |
+|---|---|---|---|---|---|
+| `INTERNET` | Direct + Play | Normal | Connect to the NexaChat REST/STOMP server and to Google Credential Manager | `android/app/src/main/AndroidManifest.xml:6`; all network features | Supported by code (main) |
+| `ACCESS_NETWORK_STATE` | Direct + Play | Normal | Detect connectivity loss for the offline banner and outbox retry | `android/app/src/main/AndroidManifest.xml:7`; outbox sync | Supported by code (main) |
+| `RECORD_AUDIO` | Direct + Play | Dangerous (runtime) | Record voice messages and provide microphone audio during direct and group calls | `android/app/src/main/AndroidManifest.xml:8`; `call/ui/CallActivity.java`, `call/ui/IncomingCallActivity.java`, `feature/chat/ChatFragment.java`, group-call screen; rationales `android/app/src/main/res/values/strings_call.xml:28`, `values/strings.xml:465` | Supported by code (main) |
+| `CAMERA` | Direct + Play | Dangerous (runtime) | Capture video in video calls and group video calls (optional; voice fallback when unavailable) | `android/app/src/main/AndroidManifest.xml:9`; `call/ui/CallActivity.java`, `call/ui/IncomingCallActivity.java`, `call/service/CallForegroundService.java`, `feature/groupcall/GroupCallForegroundService.java`; rationale `values/strings_call.xml:68` | Supported by code (main) |
+| `FOREGROUND_SERVICE` | Direct + Play | Normal | Keep active call, group-call, live-location and push-sync foreground services alive | `android/app/src/main/AndroidManifest.xml:10`; service declarations `:149-153`, `:165-169`, `:171-174`, `:184-189` | Supported by code (main) |
+| `FOREGROUND_SERVICE_DATA_SYNC` | Direct + Play | Normal | Let expedited WorkManager push-sync workers run as a data-sync foreground service on API 29+ | `android/app/src/main/AndroidManifest.xml:11`; `notification/MessageNotificationWorker.java:107-112`; service declaration `:184-189` | Supported by code (main) |
+| `FOREGROUND_SERVICE_MICROPHONE` | Direct + Play | Normal | Declare microphone use by the ongoing direct-call and group-call foreground services | `android/app/src/main/AndroidManifest.xml:12`; `call/service/CallForegroundService.java:177,194-200`; `feature/groupcall/GroupCallForegroundService.java:91-92,181-195` | Supported by code (main) |
+| `FOREGROUND_SERVICE_CAMERA` | Direct + Play | Normal | Declare camera use when a video call or group video call grants camera access | `android/app/src/main/AndroidManifest.xml:13`; `call/service/CallForegroundService.java:177`; `feature/groupcall/GroupCallForegroundService.java:91-92` | Supported by code (main) |
+| `FOREGROUND_SERVICE_LOCATION` | Direct + Play | Normal | Keep live-location sharing publishing fixes while the app is backgrounded | `android/app/src/main/AndroidManifest.xml:15`; `feature/chat/live/LiveLocationShareService.java:166-170`; service declaration `:171-174` | Supported by code (main) |
+| `POST_NOTIFICATIONS` | Direct + Play | Runtime (Android 13+) | Show incoming-call, missed-call, message and ongoing group-call notifications | `android/app/src/main/AndroidManifest.xml:16`; `call/ui/CallActivity.java:1024-1040`, `call/ui/IncomingCallActivity.java`, `call/service/CallNotifications.java`, `feature/groupcall/GroupCallNotifications.java`; rationale `values/strings_call.xml:31` | Supported by code (main) |
+| `POST_PROMOTED_NOTIFICATIONS` | Direct + Play | Normal | Request Android 16+ Live Updates promotion of the ongoing group-call notification (short "Call"/"Gọi" critical text) | `android/app/src/main/AndroidManifest.xml:18`; `feature/groupcall/GroupCallNotifications.java:45-46,67-72` | Supported by code (main); added in v1.2.95 |
+| `USE_FULL_SCREEN_INTENT` | Direct + Play | Normal / special access | Show the incoming-call screen over the lock screen | `android/app/src/main/AndroidManifest.xml:19`; `call/service/CallNotifications.java:128` | Supported by code (main); Play declaration needed |
+| `MODIFY_AUDIO_SETTINGS` | Direct + Play | Normal | Route call audio to earpiece/speaker and request audio focus | `android/app/src/main/AndroidManifest.xml:20`; `call/media/WebRtcMediaEngine.java:715-729,807`; `feature/chat/voice/AndroidVoiceAudioFocus.java` | Supported by code (main) |
+| `VIBRATE` | Direct + Play | Normal | Vibrate for an incoming call | `android/app/src/main/AndroidManifest.xml:21`; `call/media/CallRingtonePlayer.java:46-53` | Supported by code (main) |
+| `WAKE_LOCK` | Direct + Play | Normal | Keep the CPU awake briefly while handling an FCM push and while a call uses the proximity wake lock | `android/app/src/main/AndroidManifest.xml:22`; `notification/NexaFirebaseMessagingService.java:69-72`; `call/ui/CallActivity.java:1155-1161` | Supported by code (main) |
+| `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` | Direct + Play | Dangerous (runtime) | Get the current position when the user shares it in chat or starts live-location sharing | `android/app/src/main/AndroidManifest.xml:25-26`; `feature/chat/ChatFragment.java`, `feature/chat/ChatLocationController.java`, `feature/chat/live/LiveLocationShareService.java`; rationale `values/strings.xml:287` | Supported by code (main) |
+| `REQUEST_INSTALL_PACKAGES` | Direct only | Normal (special app access: install unknown apps) | Direct self-update downloads the release APK and hands it to the system package installer; Play builds omit it | `android/app/src/direct/AndroidManifest.xml:4`; `feature/update/ApkDownloader.java:149-156`; `feature/update/AppUpdateDialogHost.java:128,321-328`; absent from `playRelease` merged manifest; gated by `checkPlayFlavorOmitsInstallPackages` | Supported by code (direct flavor only; not in Play build) |
+| `USE_BIOMETRIC` | Direct + Play | Normal | Merged from transitive `androidx.biometric:biometric:1.1.0` (Credential Manager/biometric stack); no direct `BiometricPrompt` call in app code | Manifest-merger blame (`androidx.biometric:biometric:1.1.0`); present in v1.2.95 APK | Merged library permission |
+| `USE_FINGERPRINT` | Direct + Play | Normal (deprecated) | Merged from the same `androidx.biometric:biometric:1.1.0` manifest; no direct app usage | Manifest-merger blame (`androidx.biometric:biometric:1.1.0`); present in v1.2.95 APK | Merged library permission |
+| `com.google.android.c2dm.permission.RECEIVE` | Direct + Play | Normal | Receive Firebase Cloud Messaging pushes | Manifest-merger blame (`com.google.firebase:firebase-messaging:26.0.3`); `notification/NexaFirebaseMessagingService.java`; present in v1.2.95 APK | Merged library permission |
+| `com.google.android.providers.gsf.permission.READ_GSERVICES` | Direct + Play | Normal | Merged from transitive `com.google.android.recaptcha:recaptcha:18.6.1` (Google Play services auth/credentials stack); no direct app usage | Manifest-merger blame (`com.google.android.recaptcha:recaptcha:18.6.1`); present in v1.2.95 APK | Merged library permission |
+| `RECEIVE_BOOT_COMPLETED` | Direct + Play | Normal | Let WorkManager reschedule queued jobs (outbox sync, notification workers) after device reboot | Manifest-merger blame (`androidx.work:work-runtime:2.12.0`); present in v1.2.95 APK | Merged library permission |
+| `com.nexachat.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Direct + Play | Signature (app-defined) | Internal permission added by AndroidX Core to protect non-exported dynamically registered broadcast receivers | Manifest-merger blame (`androidx.core:core:1.18.0`); declared and used in both release merged manifests; present in v1.2.95 APK | Library-generated app permission |
 
 The microphone permission has explicit in-app strings:
 `voice_permission_required` for voice messages
-(`android/app/src/main/res/values/strings.xml:282` and the Vietnamese
+(`android/app/src/main/res/values/strings.xml:465` and the Vietnamese
 counterpart) and `call_mic_rationale` for calls
-(`android/app/src/main/res/values/strings_call.xml:25`). The call screens also
+(`android/app/src/main/res/values/strings_call.xml:28`). The call screens also
 show `call_notifications_rationale` before requesting notification permission
-(`android/app/src/main/res/values/strings_call.xml:28`). Camera and location use
-the `call_camera_rationale` and `location_permission_rationale` strings.
+(`android/app/src/main/res/values/strings_call.xml:31`). Camera and location use
+the `call_camera_rationale` (`values/strings_call.xml:68`) and
+`location_permission_rationale` (`values/strings.xml:287`) strings.
 
 ## Listing and policy items the repository cannot answer
 
@@ -506,8 +522,11 @@ These are owner decisions; do not infer them from code:
    per-conversation opt-out), so enabling an external embedding provider is a
    separate legal/privacy decision.
 9. **Full-screen intent / foreground-service declarations** — the app declares
-   `USE_FULL_SCREEN_INTENT` and phone-call, microphone, and camera foreground-service types;
-   the owner must confirm the Play Console declarations and policy eligibility.
+   `USE_FULL_SCREEN_INTENT`, the microphone, camera, location, and data-sync
+   foreground-service types, and `POST_PROMOTED_NOTIFICATIONS` for Android 16+
+   promoted ongoing group-call notifications; it does not declare
+   `FOREGROUND_SERVICE_PHONE_CALL`. The owner must confirm the Play Console
+   declarations and policy eligibility.
 10. **Manual contact list** — decide whether a user-typed contact edge counts as
     "Contacts" on the form or as ordinary app content.
 11. **Embedded media metadata** — chat images are normally scrubbed of location
@@ -520,7 +539,7 @@ These are owner decisions; do not infer them from code:
     logout. Account deletion clears both caches.
 13. **App Links / Play signing** — the release App Links fingerprint must match
     the Play App Signing certificate; this is tracked in
-    `docs/quality/known-limitations.md:53` and is outside the Data safety form.
+    `docs/quality/known-limitations.md:76` and is outside the Data safety form.
 14. **Display-name search** — the API now omits the `phone` field from
     display-name prefix results unless the caller already has that user as a
     contact (`user/UserService.java:96-107`). Confirm the contact exception is
