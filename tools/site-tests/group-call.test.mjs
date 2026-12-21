@@ -137,6 +137,7 @@ function fixture({
       this.remoteDescription = null;
       this.localDescription = null;
       this.senders = [];
+      this.transceivers = [];
       this.addedCandidates = [];
       this.offerOptions = [];
       this.closed = false;
@@ -147,7 +148,7 @@ function fixture({
       const sender = { track, replaceTrack: async next => { sender.track = next; } };
       this.senders.push(sender);
     }
-    addTransceiver() {}
+    addTransceiver(kind, options) { this.transceivers.push({ kind, options }); }
     async createOffer(options) {
       this.offerOptions.push(options || {});
       return { type: 'offer', sdp: 'offer-sdp' };
@@ -159,6 +160,7 @@ function fixture({
     getSenders() { return this.senders; }
     close() { this.closed = true; this.connectionState = 'closed'; }
     emitCandidate(candidate) { this.onicecandidate?.({ candidate }); }
+    emitTrack(track) { this.ontrack?.({ track }); }
     completeGathering() {
       this.iceGatheringState = 'complete';
       this.onicegatheringstatechange?.();
@@ -178,7 +180,7 @@ function fixture({
     navigator: {
       mediaDevices: {
         getUserMedia: getMedia
-          ? () => getMedia({ audio, cameraTrack, stream: defaultStream })
+          ? constraints => getMedia({ audio, cameraTrack, stream: defaultStream, constraints })
           : async () => defaultStream,
       },
     },
@@ -217,6 +219,10 @@ function fixture({
     mic: () => dialog.children[3].children[0],
     camera: () => dialog.children[3].children[1],
     leaveButton: () => dialog.children[3].children[2],
+    grid: () => dialog.children[2],
+    fallback: () => dialog.children[4],
+    tile: index => dialog.children[2]?.children?.[index],
+    player: index => dialog.children[2]?.children?.[index]?.children?.[1],
     remoteNotice: () => dialog.children[2]?.children[1]?.children?.[3]?.textContent ?? '',
     dispatchWin(type) {
       for (const fn of [...(winListeners.get(type) || [])]) fn({ type });
@@ -1639,4 +1645,474 @@ test('initial join retries at most twice and cancels cleanly during the retry wa
   assert.equal(cancelled.audio.stopped, true);
   assert.equal(cancelled.dialog.removed, true);
   assert.equal(cancelled.clock.pending, 0);
+});
+
+test('video join falls back to voice when camera capture fails for non-permission reasons', async () => {
+  for (const errorName of ['NotFoundError', 'NotReadableError', 'OverconstrainedError', 'AbortError', 'SecurityError', 'Error']) {
+    const calls = [];
+    const f = fixture({
+      video: true,
+      getMedia: async ({ audio, constraints }) => {
+        calls.push(constraints);
+        if (calls.length === 1) throw errorName === 'Error' ? new Error('camera failed') : { name: errorName };
+        return makeStream([audio]);
+      },
+    });
+    await flush();
+    assert.equal(calls.length, 2, `${errorName}: audio-only fallback capture attempted`);
+    assert.notEqual(calls[0].video, false, `${errorName}: first request asked for video`);
+    assert.deepEqual(calls[1], { audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+    assert.deepEqual(f.requests.find(r => r.op === 'join').body, { video: false }, `${errorName}: joins as voice`);
+    assert.equal(f.audio.stopped, false);
+    assert.equal(f.dialog.open, true);
+    assert.equal(f.camera().hidden, true, 'camera control is hidden after fallback');
+    assert.equal(f.camera().disabled, true, 'camera control stays disabled');
+    assert.equal(f.camera().onclick, undefined, 'camera retry handler is not attached');
+    assert.equal(f.mic().disabled, false);
+    assert.equal(f.mic().attributes['aria-pressed'], 'false');
+    const notice = f.fallback();
+    assert.equal(notice.hidden, false);
+    assert.equal(notice.attributes.role, 'status');
+    assert.equal(notice.textContent, 'Camera unavailable. Joined with voice.');
+    assert.equal(f.dialog.children[0].textContent, 'Group audio call');
+    assert.equal(f.dialog.attributes['aria-label'], 'Group audio call');
+    assert.equal(f.status(), 'Waiting for others to join');
+    assert.equal(f.opCount('leave'), 0);
+    f.close();
+    await flush();
+    assert.equal(f.audio.stopped, true);
+  }
+
+  const vi = fixture({
+    video: true,
+    lang: 'vi',
+    groupName: 'Nhóm',
+    getMedia: async ({ audio, constraints }) => {
+      if (constraints.video) throw { name: 'NotFoundError' };
+      return makeStream([audio]);
+    },
+  });
+  await flush();
+  assert.equal(vi.dialog.children[0].textContent, 'Gọi thoại nhóm · Nhóm');
+  assert.equal(vi.dialog.attributes['aria-label'], 'Gọi thoại nhóm · Nhóm');
+  assert.equal(vi.fallback().textContent, 'Không mở được camera. Đã tham gia bằng giọng nói.');
+  assert.equal(vi.fallback().hidden, false);
+  assert.deepEqual(vi.requests.find(r => r.op === 'join').body, { video: false });
+  vi.close();
+  await flush();
+});
+
+test('video join permission denial stays terminal and never retries as voice', async () => {
+  const calls = [];
+  const f = fixture({
+    video: true,
+    getMedia: async ({ constraints }) => {
+      calls.push(constraints);
+      throw { name: 'NotAllowedError' };
+    },
+  });
+  await flush();
+  assert.equal(calls.length, 1, 'no second audio-only getUserMedia after permission denial');
+  assert.match(f.status(), /Allow microphone access/);
+  assert.deepEqual(f.requests, []);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.dialog.open, true);
+  assert.equal(f.leaveButton().lastElementChild.textContent, 'Close');
+  assert.equal(f.grid().hidden, true);
+  assert.equal(f.mic().hidden, true);
+  assert.equal(f.camera().hidden, true);
+  assert.equal(f.fallback().hidden, true);
+  assert.equal(f.dialog.children[0].textContent, 'Group video call');
+  f.close();
+});
+
+test('failed audio-only fallback shows the existing media error without joining', async () => {
+  let calls = 0;
+  const f = fixture({
+    video: true,
+    getMedia: async () => {
+      calls += 1;
+      throw { name: calls === 1 ? 'NotFoundError' : 'NotReadableError' };
+    },
+  });
+  await flush();
+  assert.equal(calls, 2);
+  assert.match(f.status(), /Could not open the microphone or camera/);
+  assert.deepEqual(f.requests, []);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.leaveButton().lastElementChild.textContent, 'Close');
+  assert.equal(f.fallback().hidden, true, 'terminal error replaces the fallback notice');
+  assert.equal(f.grid().hidden, true);
+  f.close();
+});
+
+test('closing during audio fallback stops the late stream without joining', async () => {
+  const late = deferred();
+  const calls = [];
+  const f = fixture({
+    video: true,
+    getMedia: ({ constraints }) => {
+      calls.push(constraints);
+      if (constraints.video) return Promise.reject({ name: 'NotFoundError' });
+      return late.promise;
+    },
+  });
+  await flush();
+  assert.equal(calls.length, 2, 'audio-only fallback started');
+  f.close();
+  const track = makeTrack('audio');
+  late.resolve(makeStream([track]));
+  await flush();
+  assert.equal(track.stopped, true, 'late fallback capture is released on close');
+  assert.deepEqual(f.requests, []);
+  assert.equal(f.dialog.removed, true);
+  assert.equal(f.clock.pending, 0);
+
+  const first = deferred();
+  let requestCount = 0;
+  const before = fixture({
+    video: true,
+    getMedia: () => {
+      requestCount += 1;
+      return first.promise;
+    },
+  });
+  await flush();
+  before.close();
+  first.reject({ name: 'NotFoundError' });
+  await flush();
+  assert.equal(requestCount, 1, 'no fallback capture starts after the room already closed');
+  assert.deepEqual(before.requests, []);
+  assert.equal(before.dialog.removed, true);
+  assert.equal(before.clock.pending, 0);
+});
+
+test('voice fallback offerer negotiates recvonly video and receives the remote answer and camera', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: true };
+  const remoteVideo = makeTrack('video');
+  const f = fixture({
+    video: true,
+    getMedia: async ({ audio, constraints }) => {
+      if (constraints.video) throw { name: 'NotFoundError' };
+      return makeStream([audio]);
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') {
+        return {
+          peers: [peer],
+          signals: [{
+            seq: 1, from: 'z-peer',
+            payload: JSON.stringify({ description: { type: 'answer', sdp: 'remote-answer' }, batch: true }),
+          }],
+        };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.deepEqual(f.requests.find(r => r.op === 'join').body, { video: false });
+  const pc = f.instances[0];
+  assert.equal(pc.senders.length, 1, 'only the microphone track is sent locally');
+  assert.deepEqual(pc.transceivers, [{ kind: 'video', options: { direction: 'recvonly' } }],
+    'offerer adds a video m-line so it can receive the remote camera');
+  const payloads = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  const flags = () => payloads().filter(p => typeof p.muted === 'boolean');
+  assert.ok(payloads().some(p => p.description?.type === 'offer'));
+  assert.deepEqual(flags(), [{ muted: false, camera: false, batch: true }]);
+  assert.equal(pc.remoteDescription?.sdp, 'remote-answer');
+  assert.equal(f.player(1).classList.contains('gc-visible'), false);
+  pc.emitTrack(remoteVideo);
+  await flush();
+  assert.equal(f.player(1).classList.contains('gc-visible'), true, 'remote camera becomes visible');
+  assert.equal(f.player(0).classList.contains('gc-visible'), false, 'local tile has no camera preview');
+  f.mic().onclick();
+  await flush();
+  assert.deepEqual(flags().at(-1), { muted: true, camera: false, batch: true });
+  assert.equal(f.player(1).classList.contains('gc-visible'), true, 'muting local voice keeps the remote camera visible');
+  f.close();
+  await flush();
+});
+
+test('voice fallback answerer answers a remote video offer and shows the remote camera', async () => {
+  const peer = { sessionId: 'aaa', displayName: 'Peer', video: true };
+  const remoteVideo = makeTrack('video');
+  const f = fixture({
+    video: true,
+    getMedia: async ({ audio, constraints }) => {
+      if (constraints.video) throw { name: 'NotReadableError' };
+      return makeStream([audio]);
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'zzz', peers: [peer], iceServers: [] };
+      if (op === 'poll') {
+        return {
+          peers: [peer],
+          signals: [{
+            seq: 1, from: 'aaa',
+            payload: JSON.stringify({ description: { type: 'offer', sdp: 'remote-offer' }, batch: true }),
+          }],
+        };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.deepEqual(f.requests.find(r => r.op === 'join').body, { video: false });
+  const pc = f.instances[0];
+  assert.equal(pc.offerOptions.length, 0, 'answerer never creates an offer');
+  assert.equal(pc.transceivers.length, 0, 'answerer relies on the remote offer m-lines');
+  assert.equal(pc.remoteDescription?.sdp, 'remote-offer');
+  const answer = f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload))
+    .find(p => p.description?.type === 'answer');
+  assert.equal(answer?.description.sdp, 'answer-sdp');
+  assert.equal(answer?.batch, true);
+  pc.emitTrack(remoteVideo);
+  await flush();
+  assert.equal(f.player(1).classList.contains('gc-visible'), true, 'remote camera becomes visible');
+  assert.equal(f.player(0).classList.contains('gc-visible'), false, 'local tile has no camera preview');
+  f.close();
+  await flush();
+});
+
+test('camera off, camera on then mute keeps camera true locally and in flags', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: true };
+  const f = fixture({
+    video: true,
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const flags = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload))
+    .filter(p => typeof p.muted === 'boolean');
+  assert.deepEqual(flags(), [{ muted: false, camera: true, batch: true }]);
+  assert.equal(f.player(0).classList.contains('gc-visible'), true, 'initial local preview is live');
+
+  f.camera().onclick();
+  await flush();
+  assert.equal(f.cameraTrack.enabled, false);
+  assert.equal(f.camera().lastElementChild.textContent, 'Camera on');
+  assert.equal(f.player(0).classList.contains('gc-visible'), false);
+  assert.deepEqual(flags().at(-1), { muted: false, camera: false, batch: true });
+
+  f.camera().onclick();
+  await flush();
+  assert.equal(f.cameraTrack.enabled, true);
+  assert.equal(f.camera().lastElementChild.textContent, 'Camera off');
+  assert.equal(f.player(0).classList.contains('gc-visible'), true, 'local preview returns after camera on');
+  assert.deepEqual(flags().at(-1), { muted: false, camera: true, batch: true });
+
+  f.mic().onclick();
+  await flush();
+  assert.equal(f.audio.enabled, false);
+  assert.equal(f.cameraTrack.enabled, true, 'muting the microphone never disables the camera track');
+  assert.equal(f.camera().lastElementChild.textContent, 'Camera off');
+  assert.equal(f.camera().attributes['aria-pressed'], 'false');
+  assert.equal(f.mic().lastElementChild.textContent, 'Unmute');
+  assert.equal(f.mic().attributes['aria-pressed'], 'true');
+  assert.equal(f.player(0).classList.contains('gc-visible'), true, 'local preview stays live while muted');
+  assert.equal(f.tile(0).children[3].textContent, 'Muted');
+  assert.deepEqual(flags(), [
+    { muted: false, camera: true, batch: true },
+    { muted: false, camera: false, batch: true },
+    { muted: false, camera: true, batch: true },
+    { muted: true, camera: true, batch: true },
+  ]);
+  f.close();
+  await flush();
+});
+
+test('sendFlags dedupes identical muted+camera state and resends when either flag changes', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: true };
+  const f = fixture({
+    video: true,
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const flags = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload))
+    .filter(p => typeof p.muted === 'boolean');
+  assert.deepEqual(flags(), [{ muted: false, camera: true, batch: true }]);
+  f.camera().onclick();
+  await flush();
+  assert.deepEqual(flags().at(-1), { muted: false, camera: false, batch: true });
+  const count = flags().length;
+  // The already-disabled camera ending changes no advertised state: same key, no resend.
+  f.cameraTrack.readyState = 'ended';
+  f.cameraTrack.listeners.ended?.();
+  await flush();
+  assert.equal(flags().length, count, 'identical muted:camera key is deduped');
+  assert.equal(f.camera().lastElementChild.textContent, 'Camera on');
+  // Muting changes the key; the camera flag stays present and accurate.
+  f.mic().onclick();
+  await flush();
+  assert.equal(flags().length, count + 1);
+  assert.deepEqual(flags().at(-1), { muted: true, camera: false, batch: true });
+  f.close();
+  await flush();
+});
+
+test('remote camera tile stays visible when a muted+camera flags update arrives', async () => {
+  const peer = { sessionId: 'aaa', displayName: 'Ana', video: true };
+  const remoteVideo = makeTrack('video');
+  const inbox = [];
+  const deliver = (seq, payload) => {
+    inbox.push({ seq, from: 'aaa', payload: JSON.stringify(payload) });
+  };
+  const f = fixture({
+    video: false,
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'zzz', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  pc.setState('connected');
+  pc.emitTrack(remoteVideo);
+  await flush();
+  assert.equal(f.player(1).classList.contains('gc-visible'), true, 'remote camera starts visible');
+  assert.equal(f.remoteNotice(), '');
+
+  deliver(1, { muted: true, camera: true, batch: true });
+  await f.clock.advance(1000);
+  assert.equal(f.remoteNotice(), 'Muted');
+  assert.equal(f.player(1).classList.contains('gc-visible'), true, 'audio mute must not hide remote video');
+  assert.equal(remoteVideo.readyState, 'live');
+  assert.equal(remoteVideo.enabled, true);
+
+  deliver(2, { muted: false, camera: true, batch: true });
+  await f.clock.advance(2000);
+  assert.equal(f.remoteNotice(), '');
+  assert.equal(f.player(1).classList.contains('gc-visible'), true);
+
+  deliver(3, { muted: true, camera: false, batch: true });
+  await f.clock.advance(2000);
+  assert.equal(f.remoteNotice(), 'Muted');
+  assert.equal(f.player(1).classList.contains('gc-visible'), false, 'camera off hides remote video');
+
+  deliver(4, { muted: false, camera: true, batch: true });
+  await f.clock.advance(2000);
+  assert.equal(f.remoteNotice(), '');
+  assert.equal(f.player(1).classList.contains('gc-visible'), true, 'camera on shows remote video again');
+  f.close();
+  await flush();
+});
+
+test('transient remote track mute keeps an active camera visible; camera off and ended still hide', async () => {
+  const peer = { sessionId: 'aaa', displayName: 'Ana', video: true };
+  const remoteVideo = makeTrack('video');
+  const inbox = [];
+  const deliver = (seq, payload) => {
+    inbox.push({ seq, from: 'aaa', payload: JSON.stringify(payload) });
+  };
+  const f = fixture({
+    video: false,
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'zzz', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  pc.setState('connected');
+  pc.emitTrack(remoteVideo);
+  await flush();
+  const visible = () => f.player(1).classList.contains('gc-visible');
+  assert.equal(visible(), true);
+
+  // Software-emulator/network stall: the receiver track reports muted while the
+  // peer camera flag is still on. The video must stay visible instead of flashing initials.
+  remoteVideo.muted = true;
+  remoteVideo.onmute?.();
+  await flush();
+  assert.equal(visible(), true, 'muted track with camera flag on stays visible');
+  deliver(1, { muted: true, camera: true, batch: true });
+  await f.clock.advance(1000);
+  assert.equal(f.remoteNotice(), 'Muted');
+  assert.equal(visible(), true);
+
+  // Camera off still hides the tile through the flag while the receiver track is live.
+  deliver(2, { muted: false, camera: false, batch: true });
+  await f.clock.advance(2000);
+  assert.equal(visible(), false, 'camera false hides remote video');
+
+  // Camera back on shows it again; a later unmute refresh keeps it visible.
+  deliver(3, { muted: false, camera: true, batch: true });
+  await f.clock.advance(2000);
+  assert.equal(visible(), true, 'camera on shows remote video again');
+  remoteVideo.muted = false;
+  remoteVideo.onunmute?.();
+  await flush();
+  assert.equal(visible(), true, 'unmute refresh keeps remote video visible');
+
+  // An ended track always hides the player, even with the camera flag still on.
+  remoteVideo.readyState = 'ended';
+  remoteVideo.onended?.();
+  await flush();
+  assert.equal(visible(), false, 'ended remote track hides video');
+  f.close();
+  await flush();
+});
+
+test('flags update dropped by a full signal queue is delivered after the backlog drains', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: true };
+  const gate = deferred();
+  let held = false;
+  const f = fixture({
+    video: true,
+    handler: async ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      if (op === 'signal') {
+        if (!held) {
+          held = true;
+          await gate.promise;
+        }
+        return null;
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('signal'), 1, 'initial flags signal is held in flight');
+  const pc = f.instances[0];
+  // Complete gathering so each candidate flushes immediately as its own batch.
+  pc.completeGathering();
+  await flush();
+  // Queue now holds the initial offer description plus 63 candidate batches = 64 items.
+  for (let i = 0; i < 63; i += 1) pc.emitCandidate({ candidate: 'queued-' + i, sdpMid: '0' });
+  await flush();
+  assert.equal(f.opCount('signal'), 1, 'nothing drains while the first signal is in flight');
+
+  // Both media toggles happen while the queue is full and has no flags entry.
+  f.mic().onclick();
+  f.camera().onclick();
+  await flush();
+  assert.equal(f.opCount('signal'), 1, 'no parallel drain starts while the first signal is held');
+
+  gate.resolve();
+  await flush();
+  const payloads = f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  const flags = payloads.filter(p => typeof p.muted === 'boolean');
+  assert.equal(payloads.filter(p => p.description?.type === 'offer').length, 1,
+    'queued offer description was not dropped for the flags update');
+  assert.equal(payloads.filter(p => Array.isArray(p.candidates)).length, 63,
+    'all queued candidate batches were delivered');
+  assert.deepEqual(flags, [
+    { muted: false, camera: true, batch: true },
+    { muted: true, camera: false, batch: true },
+  ], 'latest mute+camera state is delivered after the backlog');
+  assert.deepEqual(payloads.at(-1), { muted: true, camera: false, batch: true });
+  assert.equal(payloads.length, 66);
+  f.close();
+  await flush();
 });

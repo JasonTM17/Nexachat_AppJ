@@ -21,7 +21,9 @@
 .gc-room::backdrop { background: #08090ddb; }
 .gc-room .gc-heading { margin: 0; color: inherit; font: 700 1.25em/1.25 system-ui, sans-serif; }
 .gc-room .gc-status { margin: 6px 0 16px; color: #d0cedd; }
+.gc-room .gc-fallback { order: 1; margin: -8px 0 12px; color: #f3d19c; }
 .gc-grid {
+  order: 2;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(120px, 1fr);
@@ -69,7 +71,7 @@
 .gc-name { bottom: 8px; left: 8px; }
 .gc-notice { top: 8px; right: 8px; }
 .gc-notice:empty { display: none; }
-.gc-controls { display: flex; justify-content: center; gap: 8px; margin-top: auto; padding-top: 16px; }
+.gc-controls { order: 3; display: flex; justify-content: center; gap: 8px; margin-top: auto; padding-top: 16px; }
 .gc-room button {
   box-sizing: border-box;
   border: 0;
@@ -103,6 +105,7 @@
 @media (max-height: 480px) {
   .gc-room .gc-heading { font-size: 1em; }
   .gc-room .gc-status { margin: 2px 0 6px; }
+  .gc-room .gc-fallback { margin: 0 0 6px; }
   .gc-controls { padding-top: 8px; }
   .gc-room .gc-control { display: flex; align-items: center; justify-content: center; }
 }

@@ -10,6 +10,7 @@ const labels = {
     unsupported: 'Thiết bị này chưa hỗ trợ gọi nhóm.',
     denied: 'Cần quyền dùng micro để gọi thoại và quyền camera để gọi video.',
     media: 'Không thể mở micro hoặc camera. Hãy kiểm tra thiết bị và thử lại.',
+    cameraFallback: 'Không mở được camera. Đã tham gia bằng giọng nói.',
     access: 'Bạn không còn quyền vào cuộc gọi này.',
     ended: 'Cuộc gọi đã kết thúc.',
     busy: 'Phòng đã đủ 6 người hoặc tài khoản đang trong cuộc gọi.',
@@ -25,6 +26,7 @@ const labels = {
     unsupported: 'This device does not support group calls.',
     denied: 'Allow microphone access for calls and camera access for video.',
     media: 'Could not open the microphone or camera. Check your device and try again.',
+    cameraFallback: 'Camera unavailable. Joined with voice.',
     access: 'You no longer have access to this call.',
     ended: 'This call has ended.',
     busy: 'The room is full (6 people) or your account is already in a call.',
@@ -66,8 +68,8 @@ function makeRoom(doc, text, video, groupName) {
     return node;
   }
   const dialog = element('dialog', 'room');
-  const heading = (video ? text.video : text.audio) + (groupName ? ' · ' + groupName : '');
-  const title = element('h2', 'heading', heading);
+  const headingText = mode => (mode ? text.video : text.audio) + (groupName ? ' · ' + groupName : '');
+  const title = element('h2', 'heading', headingText(video));
   const status = element('p', 'status', text.connecting);
   status.setAttribute('role', 'status');
   dialog.setAttribute('aria-label', title.textContent);
@@ -92,7 +94,12 @@ function makeRoom(doc, text, video, groupName) {
   const leave = button('leave', text.end);
   camera.hidden = !video;
   mic.disabled = camera.disabled = true;
-  dialog.append(title, status, grid, controls);
+  // Kept last in the DOM so existing dialog children keep their positions;
+  // stylesheet order places it directly under the status line when shown.
+  const fallback = element('p', 'fallback', text.cameraFallback);
+  fallback.setAttribute('role', 'status');
+  fallback.hidden = true;
+  dialog.append(title, status, grid, controls, fallback);
   doc.body.append(dialog);
   dialog.showModal();
   leave.focus();
@@ -124,8 +131,11 @@ function makeRoom(doc, text, video, groupName) {
     grid.append(panel);
     let cameraActive = false;
     function refresh() {
+      // A transient receiver-side track mute (network decode stall) must not
+      // flash initials while the peer's camera flag is still on; camera off is
+      // driven by the camera flag and an ended track always hides the player.
       const showing = cameraActive && player.srcObject?.getVideoTracks()
-        .some(track => track.readyState === 'live' && !track.muted);
+        .some(track => track.readyState !== 'ended');
       player.classList.toggle('gc-visible', Boolean(showing));
     }
     return {
@@ -146,7 +156,17 @@ function makeRoom(doc, text, video, groupName) {
       },
     };
   }
-  return { dialog, grid, status, mic, camera, leave, tile };
+  return {
+    dialog, grid, status, mic, camera, leave, tile, fallback,
+    setAudioOnly() {
+      const heading = headingText(false);
+      title.textContent = heading;
+      dialog.setAttribute('aria-label', heading);
+      camera.hidden = true;
+      camera.disabled = true;
+      fallback.hidden = false;
+    },
+  };
 }
 
 function readActiveInfo(data) {
@@ -187,6 +207,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   const self = ui.tile(t.me, true);
   const timers = new Map();
   let local, sessionId, iceServers, ended = false, closed = false, recovering = false;
+  let effectiveVideo = Boolean(video);
   let cursor = 0, failures = 0, stablePolls = 0, autoRejoinUsed = false;
   let pollTimer = null, leaseTimer = null, pollSeq = 0;
   let polling = false, pollRequestPending = false, pollKick = false;
@@ -290,7 +311,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     if (ended) return;
     end();
     ui.status.textContent = reason;
-    ui.grid.hidden = ui.mic.hidden = ui.camera.hidden = true;
+    ui.grid.hidden = ui.mic.hidden = ui.camera.hidden = ui.fallback.hidden = true;
     ui.leave.lastElementChild.textContent = t.close;
     ui.leave.focus();
   }
@@ -389,21 +410,25 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     return !ended && !recovering && peers.get(peer.id) === peer;
   }
   function enqueue(peer, item) {
-    if (!activePeer(peer)) return;
+    if (!activePeer(peer)) return false;
     if (item.kind === 'flags') {
       const index = peer.queue.findIndex(entry => entry.kind === 'flags');
       if (index >= 0) peer.queue[index] = item;
       else if (peer.queue.length < SIGNAL_MAX_QUEUE) peer.queue.push(item);
+      else return false;
     } else {
       if (peer.queue.length >= SIGNAL_MAX_QUEUE) {
-        if (item.kind === 'candidates') return;
-        const drop = peer.queue.findIndex(entry => entry.kind === 'candidates' || entry.kind === 'flags');
-        if (drop >= 0) peer.queue.splice(drop, 1);
-        else return;
+        if (item.kind === 'candidates') return false;
+        let drop = peer.queue.findIndex(entry => entry.kind === 'candidates');
+        if (drop < 0) drop = peer.queue.findIndex(entry => entry.kind === 'flags');
+        if (drop < 0) return false;
+        const [dropped] = peer.queue.splice(drop, 1);
+        if (dropped.kind === 'flags') peer.lastFlags = '';
       }
       peer.queue.push(item);
     }
     void drain(peer);
+    return true;
   }
   async function drain(peer) {
     if (peer.sending || !activePeer(peer)) return;
@@ -453,6 +478,12 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       }
     } finally {
       peer.sending = false;
+      // A flags update that found the queue full was not recorded as sent;
+      // deliver the latest media state once the backlog drains.
+      if (activePeer(peer) && !peer.cooldownTimer && peer.queue.length < SIGNAL_MAX_QUEUE) {
+        const flags = localFlags();
+        if (peer.lastFlags !== flags.muted + ':' + flags.camera) sendFlags(peer);
+      }
     }
   }
   function sendDescription(peer, description) {
@@ -463,8 +494,11 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     const flags = localFlags();
     const key = flags.muted + ':' + flags.camera;
     if (!force && peer.lastFlags === key) return;
+    const previous = peer.lastFlags;
     peer.lastFlags = key;
-    enqueue(peer, { kind: 'flags', payload: { muted: flags.muted, camera: flags.camera, batch: true } });
+    if (!enqueue(peer, { kind: 'flags', payload: { muted: flags.muted, camera: flags.camera, batch: true } })) {
+      peer.lastFlags = previous;
+    }
   }
   function queueCandidate(peer, candidate) {
     if (!activePeer(peer) || peer.outCandidates.length >= CANDIDATE_LIMIT) return;
@@ -661,7 +695,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     };
     for (const track of local.getTracks()) pc.addTrack(track, local);
     // An audio-only initiator still needs a video m-line for a video answer.
-    if (!video && member.video && offerer) pc.addTransceiver('video', { direction: 'recvonly' });
+    if (!effectiveVideo && member.video && offerer) pc.addTransceiver('video', { direction: 'recvonly' });
     if (offerer) void offer(false).catch(() => { if (active()) tile.notice.textContent = t.failed; });
     sendFlags(peer, true);
     return peer;
@@ -741,7 +775,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   function updateMediaState() {
     const flags = localFlags();
     self.showCamera(flags.camera);
-    self.notice.textContent = video && local.getVideoTracks()[0]?.readyState === 'ended'
+    self.notice.textContent = effectiveVideo && local.getVideoTracks()[0]?.readyState === 'ended'
       ? t.lostCamera : flags.muted ? t.muted : '';
     for (const peer of peers.values()) sendFlags(peer);
   }
@@ -806,7 +840,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     for (;;) {
       attempt += 1;
       try {
-        return await post('join', { video });
+        return await post('join', { video: effectiveVideo });
       } catch (error) {
         const status = error?.status;
         const transient = status === 429 || status === 408 || (status >= 500 && status <= 599) || !status;
@@ -977,13 +1011,29 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
 
   async function join() {
     if (!win.navigator?.mediaDevices?.getUserMedia || !win.RTCPeerConnection) return fail(t.unsupported);
+    const audioOnly = { audio: { echoCancellation: true, noiseSuppression: true }, video: false };
     try {
       local = await win.navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
         video: video ? cameraOptions : false,
       });
     } catch (error) {
-      return fail(error.name === 'NotAllowedError' ? t.denied : t.media);
+      if (error?.name === 'NotAllowedError') return fail(t.denied);
+      if (!video) return fail(t.media);
+      // A requested video join whose camera is missing, busy or otherwise
+      // unusable continues with the microphone instead of ending in a dead screen.
+      if (ended) return;
+      try {
+        local = await win.navigator.mediaDevices.getUserMedia(audioOnly);
+      } catch {
+        return fail(t.media);
+      }
+      if (ended) {
+        for (const track of local.getTracks()) track.stop();
+        return;
+      }
+      effectiveVideo = false;
+      ui.setAudioOnly();
     }
     if (ended) {
       for (const track of local.getTracks()) track.stop();
@@ -991,7 +1041,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     }
     try {
       self.stream(local);
-      self.showCamera(video);
+      self.showCamera(effectiveVideo);
       renewLease();
       const data = await requestJoin(false);
       sessionId = data.sessionId;
