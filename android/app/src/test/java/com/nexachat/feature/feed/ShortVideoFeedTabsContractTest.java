@@ -280,6 +280,30 @@ public final class ShortVideoFeedTabsContractTest {
         assertTrue(fragment.contains("pool.release();"));
     }
 
+    @Test
+    public void deepLinkArgumentIsResolvedOnceAndRecreatedViewsDropDeepLinkChrome() throws Exception {
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        assertTrue(fragment.contains("private static final String ARG_LAUNCH_RESOLVED = \"clipLaunchResolved\";"));
+        assertTrue(fragment.contains("boolean restored = state != null;"));
+        assertTrue(fragment.contains("history.launchResolved = state.getBoolean(ARG_LAUNCH_RESOLVED, true);"));
+        assertTrue(fragment.contains(
+                "boolean freshOpen = ShortVideoFeedPolicy.isFreshLaunch(restored, history.launchResolved);"));
+        int modeResolveAt = fragment.indexOf(
+                "ShortVideoFeedPolicy.resolveLaunchMode(freshOpen, hasArgDeepLink,");
+        int consumedAt = fragment.indexOf("history.launchResolved = true;", modeResolveAt);
+        assertTrue("launch mode must resolve before the deep-link marker is consumed",
+                modeResolveAt > 0 && consumedAt > modeResolveAt);
+        assertTrue(fragment.contains("state.putBoolean(ARG_LAUNCH_RESOLVED, history.launchResolved);"));
+        assertTrue("deep-link selection only applies on a truly fresh launch",
+                fragment.contains("if (initial == null && freshOpen"));
+        assertTrue(fragment.contains(
+                "openedViaDeepLink = ShortVideoFeedPolicy.openedViaDeepLink(freshOpen, initial);"));
+        assertFalse("restored selected id alone must not mark the view as deep-link opened",
+                fragment.contains("openedViaDeepLink = initial != null && !initial.isBlank();"));
+        String switchBody = methodBody(fragment, "private void switchFeedMode(");
+        assertFalse("switching feed tabs keeps the launch consumed", switchBody.contains("launchResolved"));
+    }
+
     private Document parse(String relative) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

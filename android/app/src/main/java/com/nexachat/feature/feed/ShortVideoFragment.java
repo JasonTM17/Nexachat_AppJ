@@ -80,6 +80,7 @@ public final class ShortVideoFragment extends Fragment {
     private static final int PAGE_LOAD_AHEAD = 3;
     private static final String ARG_MUTED = "clipMuted";
     private static final String ARG_FEED_MODE = "clipFeedMode";
+    private static final String ARG_LAUNCH_RESOLVED = "clipLaunchResolved";
     private static final int COMPACT_WIDTH_DP = 360;
     private static final int COMPACT_HEIGHT_DP = 440;
     private static final float LARGE_FONT_SCALE = 1.5f;
@@ -176,14 +177,19 @@ public final class ShortVideoFragment extends Fragment {
         resetViewCaches();
         ViewModelProvider models = new ViewModelProvider(this);
         history = models.get(ClipHistory.class);
-        boolean freshOpen = state == null;
+        boolean restored = state != null;
         if (state != null) {
             history.muted = state.getBoolean(ARG_MUTED, history.muted);
+            history.launchResolved = state.getBoolean(ARG_LAUNCH_RESOLVED, true);
         }
         String argPostId = getArguments() == null ? null : getArguments().getString(ARG_POST_ID);
         boolean hasArgDeepLink = ShortVideoLinks.normalizePostId(argPostId) != null;
+        boolean freshOpen = ShortVideoFeedPolicy.isFreshLaunch(restored, history.launchResolved);
         history.mode = ShortVideoFeedPolicy.resolveLaunchMode(freshOpen, hasArgDeepLink,
                 state == null ? null : state.getString(ARG_FEED_MODE), history.mode);
+        // The deep-link argument is one-shot: once this launch has been resolved, a
+        // back-stack view re-creation must reuse the retained mode instead of forcing For You.
+        history.launchResolved = true;
         setupFeedTabs();
         pool = new ShortVideoPlayerPool(requireContext(), client, binding.clipMute,
                 new ShortVideoPlayerPool.Listener() {
@@ -205,10 +211,11 @@ public final class ShortVideoFragment extends Fragment {
         loadedPosts.clear();
         loadedPosts.addAll(history.posts);
         String initial = state == null ? selected : state.getString(ARG_POST_ID);
-        if (initial == null && ShortVideoFeedPolicy.resolvesDeepLink(argPostId, history.mode)) {
+        if (initial == null && freshOpen
+                && ShortVideoFeedPolicy.resolvesDeepLink(argPostId, history.mode)) {
             initial = argPostId;
         }
-        openedViaDeepLink = initial != null && !initial.isBlank();
+        openedViaDeepLink = ShortVideoFeedPolicy.openedViaDeepLink(freshOpen, initial);
         selected = ShortVideoLinks.normalizePostId(initial);
         if (initial != null && selected == null) {
             history.rejectInvalidLink();
@@ -1023,6 +1030,7 @@ public final class ShortVideoFragment extends Fragment {
         if (history != null) {
             state.putBoolean(ARG_MUTED, history.muted);
             state.putString(ARG_FEED_MODE, history.mode.wire());
+            state.putBoolean(ARG_LAUNCH_RESOLVED, history.launchResolved);
         }
         super.onSaveInstanceState(state);
     }
@@ -1677,6 +1685,8 @@ public final class ShortVideoFragment extends Fragment {
         boolean canLoadMore = true;
         boolean muted = true;
         FeedMode mode = FeedMode.FOR_YOU;
+        /** One-shot deep-link launch marker; retained across view re-creation and tab switches. */
+        boolean launchResolved;
         private boolean loadedPage;
 
         void recordPage(@Nullable String cursor, @Nullable String returnedCursor) {

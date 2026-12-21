@@ -2,13 +2,22 @@ package com.nexachat.notification;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.os.Build;
 import com.nexachat.R;
 import com.nexachat.call.service.CallNotifications;
+import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.feature.chat.live.LiveLocationNotifications;
+import com.nexachat.feature.groupcall.GroupCallNotifications;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 
 public final class NotificationChannelLabelsTest {
 
@@ -24,6 +33,8 @@ public final class NotificationChannelLabelsTest {
                 CallNotifications.CHANNEL_ID,
                 CallNotifications.ONGOING_CHANNEL_ID,
                 CallNotifications.MISSED_CHANNEL_ID,
+                GroupCallNotifications.CHANNEL_ID,
+                GroupCallNotifications.INCOMING_CHANNEL_ID,
                 LiveLocationNotifications.CHANNEL_ID
         };
         for (String id : ids) {
@@ -46,8 +57,50 @@ public final class NotificationChannelLabelsTest {
                 NotificationChannelLabels.nameResFor("push_sync"));
         assertEquals(R.string.call_notification_channel,
                 NotificationChannelLabels.nameResFor(CallNotifications.CHANNEL_ID));
+        assertEquals(R.string.group_call_notification_channel,
+                NotificationChannelLabels.nameResFor(GroupCallNotifications.CHANNEL_ID));
+        assertEquals(R.string.group_call_notification_channel_description,
+                NotificationChannelLabels.descriptionResFor(GroupCallNotifications.CHANNEL_ID));
+        assertEquals(R.string.group_call_incoming_channel,
+                NotificationChannelLabels.nameResFor(GroupCallNotifications.INCOMING_CHANNEL_ID));
+        assertEquals(R.string.group_call_incoming_channel_description,
+                NotificationChannelLabels.descriptionResFor(GroupCallNotifications.INCOMING_CHANNEL_ID));
         assertEquals(R.string.live_location_channel,
                 NotificationChannelLabels.nameResFor(LiveLocationNotifications.CHANNEL_ID));
+    }
+
+    @Test
+    public void refreshAllRelabelsExistingGroupCallChannelsAfterLanguageSwitch() {
+        Context base = mock(Context.class);
+        Context localized = mock(Context.class);
+        NotificationManager manager = mock(NotificationManager.class);
+        NotificationChannel ongoing = mock(NotificationChannel.class);
+        NotificationChannel incoming = mock(NotificationChannel.class);
+        when(base.getApplicationContext()).thenReturn(base);
+        when(base.getSystemService(NotificationManager.class)).thenReturn(manager);
+        when(manager.getNotificationChannel(GroupCallNotifications.CHANNEL_ID)).thenReturn(ongoing);
+        when(manager.getNotificationChannel(GroupCallNotifications.INCOMING_CHANNEL_ID))
+                .thenReturn(incoming);
+        when(ongoing.getName()).thenReturn("Cuộc gọi nhóm");
+        when(incoming.getName()).thenReturn("Cuộc gọi nhóm đến");
+        when(localized.getString(R.string.group_call_notification_channel)).thenReturn("Group calls");
+        when(localized.getString(R.string.group_call_notification_channel_description))
+                .thenReturn("Ongoing group calls");
+        when(localized.getString(R.string.group_call_incoming_channel)).thenReturn("Incoming group calls");
+        when(localized.getString(R.string.group_call_incoming_channel_description))
+                .thenReturn("Alerts when a group call starts");
+
+        try (MockedStatic<AppLocaleManager> locale = mockStatic(AppLocaleManager.class)) {
+            locale.when(() -> AppLocaleManager.wrapContext(base)).thenReturn(localized);
+            NotificationChannelLabels.refreshAll(base);
+        }
+
+        verify(ongoing).setName("Group calls");
+        verify(ongoing).setDescription("Ongoing group calls");
+        verify(manager).createNotificationChannel(ongoing);
+        verify(incoming).setName("Incoming group calls");
+        verify(incoming).setDescription("Alerts when a group call starts");
+        verify(manager).createNotificationChannel(incoming);
     }
 
     @Test

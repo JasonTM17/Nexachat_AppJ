@@ -12,6 +12,9 @@ import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
+import com.nexachat.data.ChatMessage;
+import com.nexachat.data.ReactionChip;
+import java.util.List;
 
 /**
  * Per-row cache of bubble child view references. A RecyclerView holder keeps
@@ -87,6 +90,7 @@ final class MessageRowViews {
     @Nullable private Typeface italicBase;
     @Nullable private Typeface italicTypeface;
     private boolean italicCached;
+    @Nullable private ChatMessage reactionMessage;
 
     private MessageRowViews(@NonNull View root) {
         this.root = root;
@@ -215,6 +219,26 @@ final class MessageRowViews {
             bubbleShape = new GradientDrawable();
         }
         return bubbleShape;
+    }
+
+    /** Keeps the row's reaction picker predicate in sync with every bind/partial rebind. */
+    void updateReactionMessage(@Nullable ChatMessage message) {
+        reactionMessage = message;
+    }
+
+    /** True when the latest bound message carries the viewer's own reaction for {@code emoji}. */
+    boolean isMyReaction(@NonNull String emoji) {
+        ChatMessage message = reactionMessage;
+        List<ReactionChip> reactions = message == null ? null : message.getReactions();
+        if (reactions == null) {
+            return false;
+        }
+        for (ReactionChip reaction : reactions) {
+            if (reaction.getReactedByMe() && emoji.equals(reaction.getEmoji())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Per-row italic typeface cache keyed by the TextView's current base typeface. */

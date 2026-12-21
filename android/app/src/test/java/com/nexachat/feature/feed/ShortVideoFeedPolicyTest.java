@@ -44,6 +44,60 @@ public final class ShortVideoFeedPolicyTest {
     }
 
     @Test
+    public void onlyAnUnrestoredUnresolvedLaunchCountsAsFresh() {
+        assertTrue(ShortVideoFeedPolicy.isFreshLaunch(false, false));
+        assertFalse("saved view state (rotation/process death) is a restore",
+                ShortVideoFeedPolicy.isFreshLaunch(true, false));
+        assertFalse("retained history means the launch was already resolved",
+                ShortVideoFeedPolicy.isFreshLaunch(false, true));
+        assertFalse(ShortVideoFeedPolicy.isFreshLaunch(true, true));
+    }
+
+    @Test
+    public void launchModeMatrixKeepsFollowingAcrossBackStackRecreationAndRestore() {
+        // Fresh cold-start deep link still opens For You.
+        boolean freshDeepLink = ShortVideoFeedPolicy.isFreshLaunch(false, false);
+        assertTrue(freshDeepLink);
+        assertEquals(FeedMode.FOR_YOU, ShortVideoFeedPolicy.resolveLaunchMode(
+                freshDeepLink, true, null, null));
+        assertEquals(FeedMode.FOR_YOU, ShortVideoFeedPolicy.resolveLaunchMode(
+                freshDeepLink, true, "FOLLOWING", FeedMode.FOLLOWING));
+
+        // Back-stack view re-creation: savedInstanceState == null, ViewModel retained
+        // (launch resolved), and the fragment arguments still carry clipPostId.
+        boolean backStackRecreate = ShortVideoFeedPolicy.isFreshLaunch(false, true);
+        assertFalse(backStackRecreate);
+        assertEquals("Following survives returning from Original/PostDetail/Share",
+                FeedMode.FOLLOWING, ShortVideoFeedPolicy.resolveLaunchMode(
+                        backStackRecreate, true, null, FeedMode.FOLLOWING));
+        assertTrue(ShortVideoFeedPolicy.followingOnly(FeedMode.FOLLOWING));
+
+        // Rotation restore: saved state + retained ViewModel, deep-link arg ignored.
+        boolean rotation = ShortVideoFeedPolicy.isFreshLaunch(true, true);
+        assertFalse(rotation);
+        assertEquals(FeedMode.FOLLOWING, ShortVideoFeedPolicy.resolveLaunchMode(
+                rotation, true, "FOLLOWING", FeedMode.FOLLOWING));
+
+        // Process-death restore: saved state present, fresh ViewModel (unresolved marker).
+        boolean processRestore = ShortVideoFeedPolicy.isFreshLaunch(true, false);
+        assertFalse(processRestore);
+        assertEquals(FeedMode.FOLLOWING, ShortVideoFeedPolicy.resolveLaunchMode(
+                processRestore, true, "FOLLOWING", null));
+    }
+
+    @Test
+    public void openedViaDeepLinkIsOnlyTrueForFreshLaunchView() {
+        String clip = "940c06e9-3d31-42c9-90d6-a2565912d3e9";
+        assertTrue(ShortVideoFeedPolicy.openedViaDeepLink(true, clip));
+        assertFalse("rotation/process-death recreated views drop deep-link chrome",
+                ShortVideoFeedPolicy.openedViaDeepLink(false, clip));
+        assertFalse("back-stack view re-creation drops deep-link chrome",
+                ShortVideoFeedPolicy.openedViaDeepLink(false, clip));
+        assertFalse(ShortVideoFeedPolicy.openedViaDeepLink(true, null));
+        assertFalse(ShortVideoFeedPolicy.openedViaDeepLink(true, " "));
+    }
+
+    @Test
     public void restoredModeSurvivesRotationAndProcessDeathButDeepLinkDoesNotOverrideIt() {
         assertEquals(FeedMode.FOLLOWING, ShortVideoFeedPolicy.resolveLaunchMode(
                 false, true, "FOLLOWING", FeedMode.FOR_YOU));

@@ -73,6 +73,17 @@ public final class ShortVideoHistoryTest {
     }
 
     @Test
+    public void launchResolutionMarkerStartsUnresolvedAndSurvivesModeReset() {
+        ShortVideoFragment.ClipHistory history = new ShortVideoFragment.ClipHistory();
+        assertFalse(history.launchResolved);
+        history.launchResolved = true;
+        history.resetForMode(FeedMode.FOLLOWING);
+        assertTrue("switching tabs must not make the one-shot deep link fresh again",
+                history.launchResolved);
+        assertEquals(FeedMode.FOLLOWING, history.mode);
+    }
+
+    @Test
     public void switchingModesClearsClipsCursorAndLoadedPageMarkers() {
         ShortVideoFragment.ClipHistory history = new ShortVideoFragment.ClipHistory();
         history.ids.add("940c06e9-3d31-42c9-90d6-a2565912d3e9");

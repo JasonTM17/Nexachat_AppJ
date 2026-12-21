@@ -62,8 +62,8 @@ public final class ShortVideoFeedPolicy {
      * Resolves the mode for a view creation pass.
      *
      * <ul>
-     *   <li>A fresh deep-link open always starts in For You so the shared clip resolves in the
-     *       public feed.</li>
+     *   <li>A fresh deep-link open ({@link #isFreshLaunch} plus a deep-link argument) always
+     *       starts in For You so the shared clip resolves in the public feed.</li>
      *   <li>A restored state bundle (rotation or process death) wins over the retained
      *       ViewModel so Following survives configuration changes.</li>
      *   <li>Otherwise the retained ViewModel mode, or For You, is used.</li>
@@ -79,6 +79,23 @@ public final class ShortVideoFeedPolicy {
         FeedMode saved = FeedMode.fromWire(savedMode);
         if (saved != null) return saved;
         return retainedMode == null ? FeedMode.FOR_YOU : retainedMode;
+    }
+
+    /**
+     * True only for the first view creation of a brand-new launch. Rotation and process-death
+     * restores carry saved view state; back-stack view re-creation reuses a retained ViewModel
+     * whose launch was already resolved. Neither is a fresh deep-link launch.
+     */
+    public static boolean isFreshLaunch(boolean hasSavedState, boolean launchResolved) {
+        return !hasSavedState && !launchResolved;
+    }
+
+    /**
+     * The toolbar up affordance belongs only to the view created by a fresh launch, never to a
+     * restored/recreated view that merely restored a selected clip id.
+     */
+    public static boolean openedViaDeepLink(boolean freshLaunch, @Nullable String initialSelection) {
+        return freshLaunch && initialSelection != null && !initialSelection.isBlank();
     }
 
     /** Deep-link arguments only ever resolve against the For You (all clips) feed. */
