@@ -195,6 +195,24 @@ public final class GroupCallForegroundServiceTest {
     }
 
     @Test
+    public void leaveWithoutKnownRoomStopsServiceWithoutBroadcast() throws Exception {
+        setField("foregroundStarted", true);
+        Intent intent = mock(Intent.class);
+        when(intent.getAction()).thenReturn(GroupCallForegroundService.ACTION_LEAVE);
+        when(intent.getStringExtra(GroupCallForegroundService.EXTRA_CONVERSATION_ID))
+                .thenReturn("conv-9");
+        try (MockedStatic<GroupCallNotifications> notifications =
+                     mockStatic(GroupCallNotifications.class)) {
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 6));
+
+            verify(service, never()).sendBroadcast(any(Intent.class));
+            verify(service).stopForeground(Service.STOP_FOREGROUND_REMOVE);
+            notifications.verify(() -> GroupCallNotifications.clear(service));
+            verify(service).stopSelf();
+        }
+    }
+
+    @Test
     public void staleLeaveActionForAnotherRoomIsIgnored() throws Exception {
         setField("conversationId", "conv-9");
         setField("foregroundStarted", true);

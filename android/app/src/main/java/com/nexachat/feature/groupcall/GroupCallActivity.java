@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
@@ -35,6 +36,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.nexachat.BuildConfig;
 import com.nexachat.R;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallSession;
@@ -85,12 +87,14 @@ public final class GroupCallActivity extends AppCompatActivity {
     @Inject GroupCallEvents groupCallEvents;
 
     private final CompositeDisposable subscriptions = new CompositeDisposable();
+    private final GroupCallDiagnostics diagnostics = new GroupCallDiagnostics(BuildConfig.DEBUG);
     private UUID conversation;
     private boolean video;
     private long epoch;
     private WebView screen;
     private GroupCallChannel channel;
     private boolean ready;
+    private boolean roomOpened;
     @Nullable private BroadcastReceiver leaveReceiver;
     private final ActivityResultLauncher<String[]> permissions = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(),
@@ -274,6 +278,7 @@ public final class GroupCallActivity extends AppCompatActivity {
             fail(R.string.group_call_failed);
             return;
         }
+        diagnostics.enableWebViewDebugging();
         screen = new WebView(this);
         frame.addView(screen, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         WebSettings settings = screen.getSettings();
@@ -303,8 +308,20 @@ public final class GroupCallActivity extends AppCompatActivity {
                 }
                 request.grant(resources);
             }
+
+            @Override public boolean onConsoleMessage(ConsoleMessage message) {
+                if (message != null) {
+                    String line = diagnostics.consoleLine(
+                            message.messageLevel() == null ? "" : message.messageLevel().name(),
+                            message.message(), message.sourceId(), message.lineNumber());
+                    if (line != null) GroupCallLog.d(line);
+                }
+                // Suppress WebView's own console logging; debug builds log the bounded line above.
+                return true;
+            }
         });
         GroupCallLog.d("room open video=" + video);
+        roomOpened = true;
         if (groupCallEvents != null && conversation != null) {
             groupCallEvents.enterRoom(conversation.toString());
         }
@@ -376,8 +393,11 @@ public final class GroupCallActivity extends AppCompatActivity {
     }
 
     private void disposeRoom() {
+        if (!roomOpened && channel == null && screen == null) return;
         GroupCallLog.d("room dispose");
-        if (groupCallEvents != null && conversation != null) {
+        boolean wasOpened = roomOpened;
+        roomOpened = false;
+        if (wasOpened && groupCallEvents != null && conversation != null) {
             groupCallEvents.leaveRoom(conversation.toString());
         }
         if (channel != null) channel.close();
@@ -390,7 +410,7 @@ public final class GroupCallActivity extends AppCompatActivity {
             if (current.getParent() instanceof ViewGroup parent) parent.removeView(current);
             current.destroy();
         }
-        GroupCallForegroundService.stop(this);
+        if (wasOpened) GroupCallForegroundService.stop(this);
     }
 
     @Override protected void onDestroy() {

@@ -23,6 +23,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 /**
  * Per-activity, session-bound channel. Only forwards room messages to the
@@ -33,6 +34,15 @@ import okhttp3.Response;
  * carries a non-empty {@code sessionId}. Failed or malformed joins stay
  * retryable instead of poisoning the channel; {@code leave} is sent only while
  * a valid room session is held.
+ *
+ * <p>Lease recovery: a session-bound {@code active} probe (bodyless
+ * {@code GET {room}/active}) is allowed only while a joined room session is
+ * held and never sends leave. Duplicate joins are rejected with 409 only while
+ * a join is in flight ({@code JOINING}) or while {@code JOINED} without a
+ * preceding active probe. A valid probe arms exactly one recovery {@code join}
+ * that replaces the stale local session without sending leave; the join reply
+ * overwrites {@code roomSession}. A failed recovery join clears the session and
+ * returns to {@code FAILED} (retryable, no stale leave sent).
  */
 final class GroupCallChannel {
     interface Port {
@@ -49,6 +59,7 @@ final class GroupCallChannel {
 
     static final int STATUS_INVALID_RESPONSE = 502;
     private static final int MAX_MESSAGE_CHARS = 150_000;
+    private static final int MAX_ACTIVE_RESPONSE_CHARS = 16_384;
     private static final MediaType JSON = MediaType.get("application/json");
     private static final Moshi MOSHI = new Moshi.Builder().build();
     private static final JsonAdapter<Map<String, Object>> MAP =
@@ -63,6 +74,7 @@ final class GroupCallChannel {
     private Port port;
     @Nullable private String roomSession;
     private JoinState joinState = JoinState.IDLE;
+    private boolean rejoinArmed;
     private boolean closed;
 
     GroupCallChannel(OkHttpClient http, UUID conversationId, long epoch, boolean video) {
@@ -131,17 +143,44 @@ final class GroupCallChannel {
     private void receive(Map<String, Object> message) {
         int id = requireInt(message.get("id"), "id");
         String op = requireString(message.get("operation"), "operation");
+        if ("active".equals(op)) {
+            String session = roomSession;
+            if (joinState != JoinState.JOINED || session == null) {
+                throw new IllegalArgumentException("invalid room");
+            }
+            Object rawActiveBody = message.get("body");
+            if (rawActiveBody != null) {
+                if (!(rawActiveBody instanceof Map<?, ?> claimed)) {
+                    throw new IllegalArgumentException("body");
+                }
+                Object claimedSession = claimed.get("sessionId");
+                if (claimedSession != null && !session.equals(claimedSession)) {
+                    throw new IllegalArgumentException("invalid room");
+                }
+            }
+            rejoinArmed = true;
+            GroupCallLog.d("active request");
+            sendActive(id);
+            return;
+        }
         Object rawBody = message.get("body");
         if (!(rawBody instanceof Map<?, ?> incoming)) {
             throw new IllegalArgumentException("body");
         }
         switch (op) {
             case "join" -> {
-                if (joinState == JoinState.JOINING || joinState == JoinState.JOINED) {
+                if (joinState == JoinState.JOINING
+                        || (joinState == JoinState.JOINED && !rejoinArmed)) {
                     GroupCallLog.d("join duplicate op rejected state=" + joinState);
                     postReply(id, 409, null);
                     return;
                 }
+                if (joinState == JoinState.JOINED) {
+                    // Recovery after an active probe: replace the stale local session
+                    // without sending leave; a server join is idempotent per room.
+                    roomSession = null;
+                }
+                rejoinArmed = false;
                 joinState = JoinState.JOINING;
                 GroupCallLog.d("join request video=" + video);
                 Map<String, Object> body = new LinkedHashMap<>();
@@ -173,6 +212,7 @@ final class GroupCallChannel {
                     // Clear locally before dispatch so close() cannot send a second leave.
                     roomSession = null;
                     joinState = JoinState.IDLE;
+                    rejoinArmed = false;
                     GroupCallLog.d("leave request");
                 }
                 send(id, op, body);
@@ -224,6 +264,85 @@ final class GroupCallChannel {
         });
     }
 
+    private void sendActive(int id) {
+        Request request = new Request.Builder()
+                .url(room.newBuilder().addPathSegment("active").build())
+                .tag(SessionBoundRequest.class, session)
+                .get()
+                .build();
+        http.newCall(request).enqueue(new Callback() {
+            @Override public void onFailure(Call call, IOException error) {
+                GroupCallLog.d("network failure op=active");
+                main.execute(() -> reply(id, "active", 0, null));
+            }
+
+            @Override public void onResponse(Call call, Response response) {
+                int code = response.code();
+                boolean ok = response.isSuccessful();
+                String raw = "";
+                boolean oversized = false;
+                try (response) {
+                    ResponseBody body = response.body();
+                    if (body != null) {
+                        long declared = body.contentLength();
+                        if (ok && declared > MAX_ACTIVE_RESPONSE_CHARS) {
+                            oversized = true;
+                        } else {
+                            raw = body.string();
+                            if (ok && raw.length() > MAX_ACTIVE_RESPONSE_CHARS) oversized = true;
+                        }
+                    }
+                } catch (IOException error) {
+                    raw = "";
+                }
+                int status = code;
+                Object result = null;
+                if (ok) {
+                    Map<String, Object> active = oversized ? null : activeResult(raw);
+                    if (active == null) {
+                        status = STATUS_INVALID_RESPONSE;
+                    } else {
+                        result = active;
+                    }
+                } else if (!raw.isEmpty()) {
+                    try {
+                        result = ANY.fromJson(raw);
+                    } catch (IOException | RuntimeException failure) {
+                        result = null;
+                    }
+                }
+                final int replyStatus = status;
+                final Object replyResult = result;
+                main.execute(() -> reply(id, "active", replyStatus, replyResult));
+            }
+        });
+    }
+
+    /** Validates and normalizes the active snapshot to {@code {active, participants, video}}. */
+    @Nullable
+    private static Map<String, Object> activeResult(@Nullable String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        Object parsed;
+        try {
+            parsed = ANY.fromJson(raw);
+        } catch (IOException | RuntimeException failure) {
+            return null;
+        }
+        if (!(parsed instanceof Map<?, ?> map)) return null;
+        Object active = map.get("active");
+        Object participants = map.get("participants");
+        Object video = map.get("video");
+        if (!(active instanceof Boolean) || !(video instanceof Boolean)) return null;
+        if (!(participants instanceof Number number)) return null;
+        double count = number.doubleValue();
+        if (count != Math.rint(count) || count < 0 || count > Integer.MAX_VALUE) return null;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("active", active);
+        result.put("participants", number.intValue());
+        result.put("video", video);
+        return result;
+    }
+
     private void reply(int id, String op, int status, @Nullable Object result) {
         if ("join".equals(op)) {
             String session = status >= 200 && status < 300 ? sessionId(result) : null;
@@ -265,6 +384,7 @@ final class GroupCallChannel {
 
     private void leave() {
         String session = roomSession;
+        rejoinArmed = false;
         if (joinState != JoinState.JOINED || session == null) return;
         roomSession = null;
         joinState = JoinState.IDLE;
