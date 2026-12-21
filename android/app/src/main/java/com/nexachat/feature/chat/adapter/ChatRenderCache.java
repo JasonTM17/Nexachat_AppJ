@@ -15,6 +15,7 @@ import com.nexachat.R;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.data.ChatColor;
 import com.nexachat.feature.chat.ChatBubbleColors;
+import com.nexachat.feature.chat.ChatBubbleRules;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -211,21 +212,17 @@ final class ChatRenderCache {
             @NonNull Context context,
             @NonNull MessageGroupPosition position,
             boolean tailOnRight,
-            @NonNull boolean[] merged,
-            float radius,
-            float joinRadius) {
+            float outerRadius,
+            float joinRadius,
+            float tailRadius) {
         ensureBucket(context);
         int key = position.ordinal() * 2 + (tailOnRight ? 1 : 0);
         float[] cached = bubbleRadii.get(key);
         if (cached != null) {
             return cached;
         }
-        float[] radii = new float[8];
-        for (int corner = 0; corner < merged.length; corner++) {
-            float cornerRadius = merged[corner] ? joinRadius : radius;
-            radii[corner * 2] = cornerRadius;
-            radii[corner * 2 + 1] = cornerRadius;
-        }
+        float[] radii = ChatBubbleRules.bubbleCornerRadii(
+                position, tailOnRight, outerRadius, joinRadius, tailRadius);
         bubbleRadii.put(key, radii);
         return radii;
     }

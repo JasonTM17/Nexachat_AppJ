@@ -49,14 +49,135 @@ public final class ChatBubbleRulesTest {
 
     @Test
     public void bubbleRowPaddingKeepsRunsTightAndGroupsSeparated() {
-        assertEquals(4, ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.SINGLE));
-        assertEquals(4, ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.SINGLE));
-        assertEquals(4, ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.FIRST));
-        assertEquals(2, ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.FIRST));
-        assertEquals(2, ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.MIDDLE));
-        assertEquals(2, ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.MIDDLE));
-        assertEquals(2, ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.LAST));
-        assertEquals(4, ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.LAST));
+        // 1dp + 1dp inside a same-sender run, 5dp + 5dp between sender groups.
+        assertEquals(5, ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.SINGLE));
+        assertEquals(5, ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.SINGLE));
+        assertEquals(5, ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.FIRST));
+        assertEquals(1, ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.FIRST));
+        assertEquals(1, ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.MIDDLE));
+        assertEquals(1, ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.MIDDLE));
+        assertEquals(1, ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.LAST));
+        assertEquals(5, ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.LAST));
+
+        int insideRun = ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.FIRST)
+                + ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.MIDDLE);
+        int betweenGroups = ChatBubbleRules.bubbleRowPaddingBottomDp(MessageGroupPosition.LAST)
+                + ChatBubbleRules.bubbleRowPaddingTopDp(MessageGroupPosition.FIRST);
+        assertEquals("adjacent same-sender bubbles stay 2dp apart", 2, insideRun);
+        assertEquals("sender groups breathe 10dp apart", 10, betweenGroups);
+        assertTrue(betweenGroups >= 4 * insideRun);
+    }
+
+    @Test
+    public void tailCornerOnlyTucksTheLastOrSingleBubbleOnTheSenderSide() {
+        for (boolean tailOnRight : new boolean[] {true, false}) {
+            int bottomSenderCorner = tailOnRight ? 2 : 3;
+            for (MessageGroupPosition position : MessageGroupPosition.values()) {
+                boolean[] tail = ChatBubbleRules.bubbleTailCorners(position, tailOnRight);
+                boolean expected = position == MessageGroupPosition.SINGLE
+                        || position == MessageGroupPosition.LAST;
+                for (int corner = 0; corner < 4; corner++) {
+                    assertEquals(position + " right=" + tailOnRight + " corner=" + corner,
+                            expected && corner == bottomSenderCorner, tail[corner]);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void tailCornerMirrorsForRtlAndNeverCollidesWithMergedJoins() {
+        for (MessageGroupPosition position : MessageGroupPosition.values()) {
+            for (boolean tailOnRight : new boolean[] {true, false}) {
+                boolean[] merged = ChatBubbleRules.bubbleMergedCorners(position, tailOnRight);
+                boolean[] tail = ChatBubbleRules.bubbleTailCorners(position, tailOnRight);
+                for (int corner = 0; corner < 4; corner++) {
+                    assertFalse(position + " cannot be both joined and tail",
+                            merged[corner] && tail[corner]);
+                }
+            }
+        }
+        assertArrayEquals(new boolean[] {false, false, true, false},
+                ChatBubbleRules.bubbleTailCorners(MessageGroupPosition.SINGLE, true));
+        assertArrayEquals(new boolean[] {false, false, false, true},
+                ChatBubbleRules.bubbleTailCorners(MessageGroupPosition.SINGLE, false));
+        assertArrayEquals(new boolean[] {false, false, false, true},
+                ChatBubbleRules.bubbleTailCorners(MessageGroupPosition.LAST, false));
+        assertArrayEquals(new boolean[] {false, false, true, false},
+                ChatBubbleRules.bubbleTailCorners(MessageGroupPosition.LAST, true));
+        assertArrayEquals(new boolean[] {false, false, false, false},
+                ChatBubbleRules.bubbleTailCorners(MessageGroupPosition.FIRST, true));
+        assertArrayEquals(new boolean[] {false, false, false, false},
+                ChatBubbleRules.bubbleTailCorners(MessageGroupPosition.MIDDLE, false));
+    }
+
+    @Test
+    public void cornerRadiiApplyOuterJoinAndTailPolicy() {
+        float outer = 22f;
+        float join = 10f;
+        float tail = 8f;
+        // Order: TL, TR, BR, BL (each pair duplicated for GradientDrawable).
+        assertArrayEquals(new float[] {22, 22, 22, 22, 8, 8, 22, 22},
+                ChatBubbleRules.bubbleCornerRadii(MessageGroupPosition.SINGLE, true, outer, join, tail), 0.001f);
+        assertArrayEquals(new float[] {22, 22, 22, 22, 22, 22, 8, 8},
+                ChatBubbleRules.bubbleCornerRadii(MessageGroupPosition.SINGLE, false, outer, join, tail), 0.001f);
+        assertArrayEquals(new float[] {22, 22, 22, 22, 10, 10, 22, 22},
+                ChatBubbleRules.bubbleCornerRadii(MessageGroupPosition.FIRST, true, outer, join, tail), 0.001f);
+        assertArrayEquals(new float[] {22, 22, 10, 10, 10, 10, 22, 22},
+                ChatBubbleRules.bubbleCornerRadii(MessageGroupPosition.MIDDLE, true, outer, join, tail), 0.001f);
+        assertArrayEquals(new float[] {22, 22, 10, 10, 8, 8, 22, 22},
+                ChatBubbleRules.bubbleCornerRadii(MessageGroupPosition.LAST, true, outer, join, tail), 0.001f);
+        // Incoming tail sits on the left; RTL mirrors it to the right.
+        assertArrayEquals(new float[] {22, 22, 22, 22, 22, 22, 10, 10},
+                ChatBubbleRules.bubbleCornerRadii(MessageGroupPosition.FIRST, false, outer, join, tail), 0.001f);
+        assertArrayEquals(new float[] {10, 10, 22, 22, 22, 22, 8, 8},
+                ChatBubbleRules.bubbleCornerRadii(MessageGroupPosition.LAST, false, outer, join, tail), 0.001f);
+        assertArrayEquals(new float[] {22, 22, 22, 22, 22, 22, 8, 8},
+                ChatBubbleRules.bubbleCornerRadii(MessageGroupPosition.SINGLE, false, outer, join, tail), 0.001f);
+        // Every outer corner stays rounded: no square tails.
+        for (MessageGroupPosition position : MessageGroupPosition.values()) {
+            for (boolean tailOnRight : new boolean[] {true, false}) {
+                for (float radius : ChatBubbleRules.bubbleCornerRadii(
+                        position, tailOnRight, outer, join, tail)) {
+                    assertTrue("corners must stay visibly rounded, was " + radius, radius >= 7.9f);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void surfacePolicyKeepsGradientOutlineAndErrorStatesMutuallyExclusive() {
+        assertTrue(ChatBubbleRules.usesOutgoingGradient(true, DeliveryStatus.SENT, false, false));
+        assertTrue(ChatBubbleRules.usesOutgoingGradient(true, DeliveryStatus.READ, false, false));
+        assertFalse("failed bubbles use the error role, not the selected gradient",
+                ChatBubbleRules.usesOutgoingGradient(true, DeliveryStatus.FAILED, false, false));
+        assertFalse("pulsing rows keep the tertiary container",
+                ChatBubbleRules.usesOutgoingGradient(true, DeliveryStatus.SENT, true, false));
+        assertFalse("tombstones keep their own outline treatment",
+                ChatBubbleRules.usesOutgoingGradient(true, DeliveryStatus.SENT, false, true));
+        assertFalse(ChatBubbleRules.usesOutgoingGradient(false, DeliveryStatus.SENT, false, false));
+
+        assertTrue(ChatBubbleRules.usesIncomingOutline(false, DeliveryStatus.SENT, false, false));
+        assertFalse(ChatBubbleRules.usesIncomingOutline(false, DeliveryStatus.FAILED, false, false));
+        assertFalse(ChatBubbleRules.usesIncomingOutline(false, DeliveryStatus.SENT, true, false));
+        assertFalse(ChatBubbleRules.usesIncomingOutline(false, DeliveryStatus.SENT, false, true));
+        assertFalse(ChatBubbleRules.usesIncomingOutline(true, DeliveryStatus.SENT, false, false));
+
+        assertTrue(ChatBubbleRules.usesErrorOutline(DeliveryStatus.FAILED, false, false));
+        assertFalse(ChatBubbleRules.usesErrorOutline(DeliveryStatus.FAILED, true, false));
+        assertFalse(ChatBubbleRules.usesErrorOutline(DeliveryStatus.FAILED, false, true));
+        assertFalse(ChatBubbleRules.usesErrorOutline(DeliveryStatus.SENT, false, false));
+    }
+
+    @Test
+    public void senderAvatarRidesOnTheLastOrSingleBubbleOnly() {
+        assertTrue(ChatBubbleRules.showsSenderAvatar(MessageGroupPosition.LAST));
+        assertTrue(ChatBubbleRules.showsSenderAvatar(MessageGroupPosition.SINGLE));
+        assertFalse(ChatBubbleRules.showsSenderAvatar(MessageGroupPosition.FIRST));
+        assertFalse(ChatBubbleRules.showsSenderAvatar(MessageGroupPosition.MIDDLE));
+        assertEquals(0.80f, ChatBubbleRules.outgoingMetaAlpha(), 0.0001f);
+        assertTrue("translucent white stays in the 78-85% band",
+                ChatBubbleRules.outgoingMetaAlpha() >= 0.78f
+                        && ChatBubbleRules.outgoingMetaAlpha() <= 0.85f);
     }
 
     @Test

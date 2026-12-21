@@ -175,21 +175,26 @@ public final class ChatRenderCacheTest {
         Fixture f = new Fixture();
         try (MockedConstruction<TypedValue> typedValues = mockConstruction(TypedValue.class)) {
             ChatRenderCache cache = new ChatRenderCache();
-            boolean[] merged = ChatBubbleRules.bubbleMergedCorners(MessageGroupPosition.FIRST, true);
             float[] first = cache.bubbleRadii(
-                    f.context, MessageGroupPosition.FIRST, true, merged, 24f, 8f);
+                    f.context, MessageGroupPosition.FIRST, true, 24f, 8f, 5f);
             float[] second = cache.bubbleRadii(
-                    f.context, MessageGroupPosition.FIRST, true, merged, 24f, 8f);
+                    f.context, MessageGroupPosition.FIRST, true, 24f, 8f, 5f);
             assertSame("same position and tail share one immutable radii array", first, second);
             assertArrayEquals(new float[] {24f, 24f, 24f, 24f, 8f, 8f, 24f, 24f}, first, 0.001f);
             float[] otherTail = cache.bubbleRadii(
-                    f.context, MessageGroupPosition.FIRST, false, merged, 24f, 8f);
+                    f.context, MessageGroupPosition.FIRST, false, 24f, 8f, 5f);
             assertNotSame(first, otherTail);
+            assertArrayEquals("incoming tail merges the bottom-left corner",
+                    new float[] {24f, 24f, 24f, 24f, 24f, 24f, 8f, 8f}, otherTail, 0.001f);
+            // LAST carries the subtler tail corner on the sender side (bottom-right for LTR own).
+            assertArrayEquals(new float[] {24f, 24f, 8f, 8f, 5f, 5f, 24f, 24f},
+                    cache.bubbleRadii(f.context, MessageGroupPosition.LAST, true, 24f, 8f, 5f), 0.001f);
+            assertArrayEquals(new float[] {24f, 24f, 24f, 24f, 24f, 24f, 5f, 5f},
+                    cache.bubbleRadii(f.context, MessageGroupPosition.SINGLE, false, 24f, 8f, 5f), 0.001f);
 
             f.configuration.uiMode = Configuration.UI_MODE_NIGHT_YES;
             float[] afterConfig = cache.bubbleRadii(
-                    f.context, MessageGroupPosition.FIRST, true,
-                    ChatBubbleRules.bubbleMergedCorners(MessageGroupPosition.FIRST, true), 24f, 8f);
+                    f.context, MessageGroupPosition.FIRST, true, 24f, 8f, 5f);
             assertNotSame("config change drops cached radii", first, afterConfig);
             assertArrayEquals(first, afterConfig, 0.001f);
             assertArrayEquals("reading the cached array again stays intact",
