@@ -230,7 +230,12 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipStage.setPagerNavigation(this::stepClip);
         setupRightRailAndScrubber();
         binding.clipOverlayBack.setOnClickListener(ignored -> leaveShorts());
-        if (!BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.shortVideoFragment, openedViaDeepLink)) {
+        Configuration config = getResources().getConfiguration();
+        boolean hidesDock = ShortVideoLayoutPolicy.hidesDock(
+                config.screenWidthDp, config.screenHeightDp, config.fontScale,
+                config.orientation == Configuration.ORIENTATION_LANDSCAPE);
+        if (!BottomNavPolicy.shouldShowToolbarUpNavigation(
+                R.id.shortVideoFragment, openedViaDeepLink, hidesDock)) {
             binding.clipToolbar.setNavigationIcon(null);
             binding.clipToolbar.setNavigationContentDescription(null);
         } else {
@@ -641,6 +646,10 @@ public final class ShortVideoFragment extends Fragment {
                 config.fontScale, landscape)) {
             arrangeImmersiveBody();
         } else {
+            if (ShortVideoLayoutPolicy.inlineLandscapeHeader(config.screenWidthDp,
+                    config.screenHeightDp, config.fontScale, landscape)) {
+                arrangeOverlayHeaderTabs();
+            }
             arrangeCompactRail();
             if (landscape && !largeText && !(shortWindow && narrow)) {
                 arrangeLandscapeSplitBody();
