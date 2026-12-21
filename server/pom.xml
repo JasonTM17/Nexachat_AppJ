@@ -22,7 +22,7 @@
         <jjwt.version>0.13.0</jjwt.version>
         <libphonenumber.version>9.0.45</libphonenumber.version>
         <bucket4j.version>8.10.1</bucket4j.version>
-        <springdoc.version>3.0.3</springdoc.version>
+        <springdoc.version>3.3.0</springdoc.version>
         <testcontainers.version>1.21.4</testcontainers.version>
         <aws-sdk-v2.version>2.60.4</aws-sdk-v2.version>
         <opentelemetry.version>1.67.0</opentelemetry.version>
