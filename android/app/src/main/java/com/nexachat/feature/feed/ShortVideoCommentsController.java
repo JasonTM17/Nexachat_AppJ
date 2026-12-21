@@ -25,6 +25,13 @@ final class ShortVideoCommentsController {
         COMMENT_DELETE_FAILED
     }
 
+    /** Last submit failure kept on screen inside the sheet until the next attempt or edit. */
+    enum SubmissionError {
+        NONE,
+        FAILED,
+        RATE_LIMITED
+    }
+
     record OutcomeResult(@NonNull Feedback feedback, @Nullable String composerText) { }
 
     record CancelResult(boolean handled, @Nullable String composerText) { }
@@ -36,7 +43,18 @@ final class ShortVideoCommentsController {
             @Nullable String pendingSubmissionText,
             @Nullable String lastEditingCommentId,
             @Nullable String replyTargetId,
-            @Nullable String editingCommentId) { }
+            @Nullable String editingCommentId,
+            @NonNull SubmissionError submissionError) {
+        Snapshot(
+                @Nullable String draftBeforeEdit,
+                @Nullable String pendingSubmissionText,
+                @Nullable String lastEditingCommentId,
+                @Nullable String replyTargetId,
+                @Nullable String editingCommentId) {
+            this(draftBeforeEdit, pendingSubmissionText, lastEditingCommentId, replyTargetId,
+                    editingCommentId, SubmissionError.NONE);
+        }
+    }
 
     private final PostDetailViewModel viewModel;
     private final String postId;
@@ -46,6 +64,7 @@ final class ShortVideoCommentsController {
     @Nullable private String lastEditingCommentId;
     @Nullable private String pendingRestoreReplyId;
     @Nullable private String pendingRestoreEditId;
+    @NonNull private SubmissionError submissionError = SubmissionError.NONE;
 
     ShortVideoCommentsController(
             @NonNull PostDetailViewModel viewModel,
@@ -70,6 +89,17 @@ final class ShortVideoCommentsController {
 
     @Nullable FeedRepository.Comment replyTarget() {
         return viewModel.replyTarget();
+    }
+
+    /** Inline submit error currently shown above the sheet composer. */
+    @NonNull
+    SubmissionError submissionError() {
+        return submissionError;
+    }
+
+    /** Clears the inline submit error after the user edits the draft or switches context. */
+    void clearSubmissionError() {
+        submissionError = SubmissionError.NONE;
     }
 
     /** Header count: the loaded post's live tally, or the clip's count until it arrives. */
@@ -97,6 +127,7 @@ final class ShortVideoCommentsController {
         PostDetailViewModel.UiState after = viewModel.getUiState().getValue();
         if ((before == null || !before.isSending()) && after != null && after.isSending()) {
             pendingSubmissionText = raw;
+            submissionError = SubmissionError.NONE;
             return true;
         }
         return false;
@@ -109,6 +140,9 @@ final class ShortVideoCommentsController {
         String baseDraft = wasEditing ? draftBeforeEdit : (composerText == null ? "" : composerText);
         viewModel.startEditComment(comment);
         PostDetailViewModel.UiState after = viewModel.getUiState().getValue();
+        if (after != null && after.getEditingComment() != null) {
+            submissionError = SubmissionError.NONE;
+        }
         if (!wasEditing) {
             draftBeforeEdit = after != null && after.getEditingComment() != null ? baseDraft : null;
         }
@@ -125,6 +159,7 @@ final class ShortVideoCommentsController {
         viewModel.replyTo(row);
         if (viewModel.replyTarget() == row) {
             lastEditingCommentId = null;
+            submissionError = SubmissionError.NONE;
             return new ActionState(true, wasEditing ? takeDraftBeforeEdit() : null);
         }
         return new ActionState(false, null);
@@ -136,11 +171,13 @@ final class ShortVideoCommentsController {
         if (state == null) return new CancelResult(false, null);
         if (viewModel.replyTarget() != null) {
             viewModel.replyTo(null);
+            submissionError = SubmissionError.NONE;
             return new CancelResult(true, null);
         }
         if (state.getEditingComment() != null) {
             viewModel.cancelEditComment();
             lastEditingCommentId = null;
+            submissionError = SubmissionError.NONE;
             return new CancelResult(true, takeDraftBeforeEdit());
         }
         return new CancelResult(false, null);
@@ -174,13 +211,16 @@ final class ShortVideoCommentsController {
                     Feedback.COMMENT_EDITED, finishSubmission(true, currentComposerText));
             case COMMENT_FAILED, COMMENT_EDIT_FAILED -> {
                 pendingSubmissionText = null;
+                submissionError = SubmissionError.FAILED;
                 yield new OutcomeResult(Feedback.COMMENT_FAILED, null);
             }
             case COMMENT_RATE_LIMITED, COMMENT_EDIT_RATE_LIMITED -> {
                 pendingSubmissionText = null;
+                submissionError = SubmissionError.RATE_LIMITED;
                 yield new OutcomeResult(Feedback.COMMENT_RATE_LIMITED, null);
             }
             case COMMENT_DELETED -> {
+                submissionError = SubmissionError.NONE;
                 PostDetailViewModel.UiState state = viewModel.getUiState().getValue();
                 String restored = null;
                 if (draftBeforeEdit != null && state != null && state.getEditingComment() == null) {
@@ -203,7 +243,8 @@ final class ShortVideoCommentsController {
                 pendingSubmissionText,
                 lastEditingCommentId,
                 reply == null ? null : reply.id(),
-                editing == null ? null : editing.id());
+                editing == null ? null : editing.id(),
+                submissionError);
     }
 
     /** Restores the composer session saved before a configuration change or process death. */
@@ -212,6 +253,7 @@ final class ShortVideoCommentsController {
         draftBeforeEdit = snapshot.draftBeforeEdit();
         pendingSubmissionText = snapshot.pendingSubmissionText();
         lastEditingCommentId = snapshot.lastEditingCommentId();
+        submissionError = snapshot.submissionError();
         PostDetailViewModel.UiState state = viewModel.getUiState().getValue();
         if (snapshot.editingCommentId() != null
                 && (state == null || state.getEditingComment() == null)) {
@@ -253,6 +295,7 @@ final class ShortVideoCommentsController {
                 edited, pendingSubmissionText, currentComposerText, draftBeforeEdit);
         pendingSubmissionText = null;
         draftBeforeEdit = null;
+        submissionError = SubmissionError.NONE;
         return next;
     }
 

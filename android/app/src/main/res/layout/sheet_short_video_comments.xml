@@ -219,6 +219,21 @@
             app:tint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/commentsSendError"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:background="@drawable/bg_short_video_comments_banner"
+        app:drawableStartCompat="@drawable/ic_error_outline"
+        app:drawableTint="?attr/colorError"
+        android:drawablePadding="@dimen/space_sm"
+        android:paddingHorizontal="@dimen/space_md"
+        android:paddingVertical="@dimen/space_sm"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="?attr/colorError"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/commentsComposer"
         android:layout_width="match_parent"

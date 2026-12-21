@@ -426,11 +426,11 @@ public final class MessageBubbleBinder {
         }
         if (systemMessage) {
             bubble.setBackgroundResource(R.drawable.bg_date_separator);
+            applyBubbleColors(root.getContext(), bubble, message, item.isPulsing());
         } else {
-            applyBubbleShape(views, root.getContext(), bubble, item.getGroupPosition(), message.getMine(),
-                    MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs()));
+            applyBubbleShape(views, root.getContext(), bubble, item.getGroupPosition(), message,
+                    item.isPulsing());
         }
-        applyBubbleColors(root.getContext(), bubble, message, item.isPulsing());
         boolean mentionedMe = isMentionedUser(message, currentUserId);
         if (mentionedMe) {
             int rowHighlight = resolveThemeColor(root.getContext(),
@@ -530,12 +530,11 @@ public final class MessageBubbleBinder {
         android.content.Context context = root.getContext();
         boolean mentionedMe = isMentionedUser(message, currentUserId);
         boolean systemMessage = MessageViewTypeMapper.isSystemMessage(message);
-        boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
         if (systemMessage) {
             applyBubbleColors(context, bubble, message, item.isPulsing());
         } else {
-            applyBubbleShape(views, context, bubble, item.getGroupPosition(), message.getMine(), tombstone);
-            applyBubbleColors(context, bubble, message, item.isPulsing());
+            applyBubbleShape(views, context, bubble, item.getGroupPosition(), message,
+                    item.isPulsing());
             if (mentionedMe) {
                 int rowHighlight = resolveThemeColor(context,
                         com.google.android.material.R.attr.colorSecondaryContainer);
@@ -612,8 +611,8 @@ public final class MessageBubbleBinder {
         SafetyWarningView.bind(views.safetyWarning, null);
         bindReplyQuote(root, message);
         bindPrimaryContent(views, message);
-        applyBubbleShape(views, context, bubble, item.getGroupPosition(), message.getMine(), true);
-        applyBubbleColors(context, bubble, message, item.isPulsing());
+        applyBubbleShape(views, context, bubble, item.getGroupPosition(), message,
+                item.isPulsing());
         boolean mentionedMe = isMentionedUser(message, currentUserId);
         if (mentionedMe) {
             int rowHighlight = resolveThemeColor(context,
@@ -1068,34 +1067,74 @@ public final class MessageBubbleBinder {
         forwardMessageLongPress(root.findViewById(R.id.voiceWaveform), message);
     }
 
+    /**
+     * Resolves the bubble container fill from the message state and the live
+     * theme/chat palette. Never reads a view's previous tint: a fresh row has
+     * none (which painted a transparent fill) and a recycled row still carries
+     * the previous message's colour.
+     */
+    int resolveBubbleFillColor(
+            @NonNull android.content.Context context,
+            @NonNull ChatMessage message,
+            boolean pulsing
+    ) {
+        if (pulsing) {
+            return resolveThemeColor(context, com.google.android.material.R.attr.colorTertiaryContainer);
+        }
+        if (MessageViewTypeMapper.isSystemMessage(message)) {
+            return resolveThemeColor(context, com.google.android.material.R.attr.colorSurfaceVariant);
+        }
+        if (MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs())) {
+            return resolveThemeColor(context, com.google.android.material.R.attr.colorSurfaceContainerLow);
+        }
+        int colorInt;
+        switch (ChatBubbleRules.resolveBubbleContainerRole(message.getStatus(), message.getMine())) {
+            case ERROR:
+                colorInt = renderCache.colorResource(context, R.color.colorErrorContainer);
+                break;
+            case MINE:
+                colorInt = ChatBubbleColors.bubbleArgb(
+                        chatColor, renderCache.isNight(context));
+                break;
+            case PEER:
+            default:
+                colorInt = renderCache.colorResource(context, R.color.bubble_other);
+                break;
+        }
+        return colorInt;
+    }
+
     private void applyBubbleShape(
             @NonNull MessageRowViews views,
             android.content.Context context,
             View bubble,
             MessageGroupPosition position,
-            boolean mine,
-            boolean tombstone
+            @NonNull ChatMessage message,
+            boolean pulsing
     ) {
         float radius = renderCache.dimension(context, R.dimen.corner_bubble_outer);
         float joinRadius = renderCache.dimension(context, R.dimen.corner_lg);
+        boolean mine = message.getMine();
         boolean tailOnRight = mine != (bubble.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
         boolean[] merged = ChatBubbleRules.bubbleMergedCorners(position, tailOnRight);
         float[] radii = renderCache.bubbleRadii(context, position, tailOnRight, merged, radius, joinRadius);
         GradientDrawable drawable = views.bubbleShape();
         drawable.setShape(GradientDrawable.RECTANGLE);
         drawable.setCornerRadii(radii);
+        boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
         if (tombstone) {
-            drawable.setColor(resolveThemeColor(
-                    context, com.google.android.material.R.attr.colorSurfaceContainerLow));
+            drawable.setColor(resolveBubbleFillColor(context, message, false));
             drawable.setStroke(
                     renderCache.dimensionPixelSize(context, R.dimen.control_stroke_width),
                     resolveThemeColor(context, com.google.android.material.R.attr.colorOutlineVariant));
         } else {
-            ColorStateList tint = bubble.getBackgroundTintList();
-            drawable.setColor(tint != null ? tint.getDefaultColor() : 0);
+            // Resolve the colour before painting the shape so fresh, recycled
+            // and partial rows all start from an opaque resolved fill.
+            drawable.setColor(resolveBubbleFillColor(context, message, pulsing));
             drawable.setStroke(0, 0);
         }
         bubble.setBackground(drawable);
+        applyBubbleColors(context, bubble, message, pulsing);
     }
 
     private void applyRowSpacing(View root, MessageGroupPosition position) {
@@ -1111,32 +1150,15 @@ public final class MessageBubbleBinder {
             ChatMessage message,
             boolean pulsing
     ) {
-        int colorInt;
-        if (pulsing) {
-            colorInt = resolveThemeColor(context, com.google.android.material.R.attr.colorTertiaryContainer);
-        } else if (MessageViewTypeMapper.isSystemMessage(message)) {
-            colorInt = resolveThemeColor(context, com.google.android.material.R.attr.colorSurfaceVariant);
-        } else if (MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs())) {
+        if (!pulsing && !MessageViewTypeMapper.isSystemMessage(message)
+                && MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs())) {
             // Tombstone fill and outline are painted on the shape itself; a tint
             // would mask the fill, so drop whatever a recycled row left behind.
             bubble.setBackgroundTintList(null);
             return;
-        } else {
-            switch (ChatBubbleRules.resolveBubbleContainerRole(message.getStatus(), message.getMine())) {
-                case ERROR:
-                    colorInt = renderCache.colorResource(context, R.color.colorErrorContainer);
-                    break;
-                case MINE:
-                    colorInt = ChatBubbleColors.bubbleArgb(
-                            chatColor, renderCache.isNight(context));
-                    break;
-                case PEER:
-                default:
-                    colorInt = renderCache.colorResource(context, R.color.bubble_other);
-                    break;
-            }
         }
-        bubble.setBackgroundTintList(renderCache.colorStateList(colorInt));
+        bubble.setBackgroundTintList(renderCache.colorStateList(
+                resolveBubbleFillColor(context, message, pulsing)));
     }
 
     private static void applyBodyTypeface(@NonNull MessageRowViews views, @NonNull TextView body, int style) {
