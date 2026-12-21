@@ -5,6 +5,7 @@
     </plurals>
     <string name="group_call_join_audio">Tham gia thoại</string>
     <string name="group_call_join_video">Tham gia video</string>
+    <string name="group_call_loading">Đang tham gia cuộc gọi nhóm…</string>
     <string name="group_call_failed">Không thể mở cuộc gọi nhóm. Vui lòng thử lại.</string>
     <string name="group_call_mic_permission_settings">Quyền truy cập micrô đang bị chặn. Hãy cho phép trong Cài đặt để tham gia cuộc gọi.</string>
     <string name="group_call_notification_channel">Cuộc gọi nhóm</string>

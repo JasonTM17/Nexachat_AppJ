@@ -10,8 +10,11 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
@@ -78,6 +81,8 @@ public final class GroupCallActivity extends AppCompatActivity {
             """;
     private static final String MICROPHONE = Manifest.permission.RECORD_AUDIO;
     private static final String CAMERA = Manifest.permission.CAMERA;
+    /** Bounded wait for the window focus event before opening without it (e.g. unfocused multi-window). */
+    static final long ROOM_FOCUS_FALLBACK_MS = 750L;
     static final String CONVERSATION = "conversation";
     static final String VIDEO = "video";
 
@@ -89,6 +94,7 @@ public final class GroupCallActivity extends AppCompatActivity {
 
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private final GroupCallDiagnostics diagnostics = new GroupCallDiagnostics(BuildConfig.DEBUG);
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private UUID conversation;
     private boolean video;
     private long epoch;
@@ -96,7 +102,19 @@ public final class GroupCallActivity extends AppCompatActivity {
     private GroupCallChannel channel;
     private boolean ready;
     private boolean roomOpened;
+    private boolean roomRequested;
+    private boolean openRoomPosted;
+    private boolean firstFrameDrawn;
+    private boolean windowFocused;
+    private boolean roomFocusFallbackScheduled;
+    private boolean roomFocusFallbackElapsed;
     @Nullable private BroadcastReceiver leaveReceiver;
+    private final Runnable roomFocusFallback = () -> {
+        roomFocusFallbackScheduled = false;
+        roomFocusFallbackElapsed = true;
+        maybeOpenRoom();
+    };
+    private final Runnable openRoomRunnable = this::openRoomNow;
     private final ActivityResultLauncher<String[]> permissions = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(),
             ignored -> onPermissionResult());
@@ -135,6 +153,9 @@ public final class GroupCallActivity extends AppCompatActivity {
             fail(R.string.call_state_busy);
             return;
         }
+        showLoading();
+        // Never let a pending idle warmup fire behind the permission dialog or room.
+        GroupCallWebViewWarmup.cancelPendingForActivity();
         registerLeaveReceiver();
         directCalls.session().observe(this, call -> {
             if (busy(call)) finish();
@@ -154,7 +175,7 @@ public final class GroupCallActivity extends AppCompatActivity {
                         return;
                     }
                     epoch = snapshot.getEpoch();
-                    if (allowed(MICROPHONE) && (!video || allowed(CAMERA))) openRoom();
+                    if (allowed(MICROPHONE) && (!video || allowed(CAMERA))) requestOpenRoom();
                     else permissions.launch(video ? new String[]{MICROPHONE, CAMERA} : new String[]{MICROPHONE});
                 }, ignored -> finish()));
     }
@@ -199,7 +220,7 @@ public final class GroupCallActivity extends AppCompatActivity {
                 ActivityCompat.shouldShowRequestPermissionRationale(this, MICROPHONE),
                 ActivityCompat.shouldShowRequestPermissionRationale(this, CAMERA));
         switch (outcome) {
-            case OPEN_ROOM -> openRoom();
+            case OPEN_ROOM -> requestOpenRoom();
             case MIC_DENIED -> fail(R.string.call_mic_permission_needed);
             case MIC_SETTINGS -> showMicSettingsDialog();
             case CAMERA_VOICE_FALLBACK -> showCameraVoiceFallbackDialog(false);
@@ -228,7 +249,7 @@ public final class GroupCallActivity extends AppCompatActivity {
                 .setMessage(R.string.call_camera_permission_needed)
                 .setPositiveButton(R.string.call_start_as_voice, (dialog, which) -> {
                     video = false;
-                    openRoom();
+                    requestOpenRoom();
                 })
                 .setNegativeButton(R.string.call_permission_cancel,
                         (dialog, which) -> finish())
@@ -261,27 +282,107 @@ public final class GroupCallActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Paints a lightweight loading screen synchronously so the activity window
+     * can draw and take focus without constructing a WebView. The room WebView
+     * is created only after the first frame and window focus have settled.
+     */
+    private void showLoading() {
+        setContentView(R.layout.activity_group_call_loading);
+        View root = findViewById(R.id.groupCallLoading);
+        if (root == null) return;
+        int horizontalPadding = getResources().getDimensionPixelSize(R.dimen.space_lg);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            Insets bounds = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bounds.left + horizontalPadding, bounds.top,
+                    bounds.right + horizontalPadding, bounds.bottom);
+            return insets;
+        });
+        root.getViewTreeObserver().addOnDrawListener(new ViewTreeObserver.OnDrawListener() {
+            private boolean handled;
+
+            @Override public void onDraw() {
+                if (handled || firstFrameDrawn) return;
+                handled = true;
+                firstFrameDrawn = true;
+                GroupCallLog.d("loading frame drawn");
+                // API 36 throws when removeOnDrawListener runs inside dispatchOnDraw.
+                root.post(() -> {
+                    ViewTreeObserver observer = root.getViewTreeObserver();
+                    if (observer.isAlive()) observer.removeOnDrawListener(this);
+                });
+                maybeOpenRoom();
+            }
+        });
+    }
+
+    /** Records that the room should open once the loading window has drawn and settled focus. */
+    private void requestOpenRoom() {
+        if (isFinishing() || isDestroyed() || roomRequested) return;
+        roomRequested = true;
+        GroupCallLog.d("room requested");
+        maybeOpenRoom();
+        if (firstFrameDrawn && !windowFocused) scheduleRoomFocusFallback();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        windowFocused = hasFocus;
+        if (hasFocus) maybeOpenRoom();
+        else if (roomRequested && firstFrameDrawn) scheduleRoomFocusFallback();
+    }
+
+    private void scheduleRoomFocusFallback() {
+        if (roomFocusFallbackScheduled || roomFocusFallbackElapsed || openRoomPosted) return;
+        roomFocusFallbackScheduled = true;
+        mainHandler.postDelayed(roomFocusFallback, ROOM_FOCUS_FALLBACK_MS);
+    }
+
+    /**
+     * Opens the room only after the loading frame has been drawn and the window
+     * focus event has been handled. Creating the first WebView in a process can
+     * block the main thread for several seconds while Chromium loads; doing it
+     * before focus settles makes WindowManager time out waiting for the focus
+     * event and show an ANR dialog over the call. The fallback keeps unfocused
+     * windows (for example unfocused multi-window) from waiting forever.
+     */
+    private void maybeOpenRoom() {
+        if (!roomRequested || openRoomPosted || screen != null
+                || isFinishing() || isDestroyed() || !firstFrameDrawn) return;
+        if (!windowFocused && !roomFocusFallbackElapsed) {
+            scheduleRoomFocusFallback();
+            return;
+        }
+        openRoomPosted = true;
+        roomFocusFallbackScheduled = false;
+        mainHandler.removeCallbacks(roomFocusFallback);
+        GroupCallLog.d("room open posted");
+        getWindow().getDecorView().post(openRoomRunnable);
+    }
+
     // Script execution is confined to two signed APK assets. All navigation,
     // subresources, popups and permissions outside this origin are denied.
     @SuppressLint("SetJavaScriptEnabled")
-    private void openRoom() {
-        if (isFinishing() || isDestroyed() || screen != null) return;
+    private void openRoomNow() {
+        if (isFinishing() || isDestroyed() || screen != null || !roomRequested) return;
+        GroupCallLog.d("room open begin video=" + video);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        FrameLayout frame = new FrameLayout(this);
-        ViewCompat.setOnApplyWindowInsetsListener(frame, (view, insets) -> {
-            Insets bounds = insets.getInsets(WindowInsetsCompat.Type.systemBars()
-                    | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(bounds.left, bounds.top, bounds.right, bounds.bottom);
-            return insets;
-        });
-        setContentView(frame);
         if (WebView.getCurrentWebViewPackage() == null) {
             fail(R.string.group_call_failed);
             return;
         }
         diagnostics.enableWebViewDebugging();
-        screen = new WebView(this);
-        frame.addView(screen, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        // The real room WebView supersedes any pending warmup; never let a
+        // warmup timer fire behind the active call.
+        GroupCallWebViewWarmup.cancelPendingForRoom();
+        try {
+            screen = new WebView(this);
+        } catch (RuntimeException failure) {
+            GroupCallLog.w("webview create failed");
+            fail(R.string.group_call_failed);
+            return;
+        }
         WebSettings settings = screen.getSettings();
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -321,6 +422,17 @@ public final class GroupCallActivity extends AppCompatActivity {
                 return true;
             }
         });
+        // Keep the loading screen attached while the WebView is being created so
+        // a cold Chromium start shows progress instead of a blank window.
+        FrameLayout frame = new FrameLayout(this);
+        ViewCompat.setOnApplyWindowInsetsListener(frame, (view, insets) -> {
+            Insets bounds = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bounds.left, bounds.top, bounds.right, bounds.bottom);
+            return insets;
+        });
+        frame.addView(screen, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        setContentView(frame);
         GroupCallLog.d("room open video=" + video);
         roomOpened = true;
         if (groupCallEvents != null && conversation != null) {
@@ -329,7 +441,7 @@ public final class GroupCallActivity extends AppCompatActivity {
         if (conversation != null) {
             GroupCallNotifications.cancelIncoming(this, conversation.toString());
         }
-        // Permissions are verified before openRoom(), so the microphone service can start.
+        // Permissions are verified before the room opens, so the microphone service can start.
         GroupCallForegroundService.start(this, conversation.toString(), video);
         screen.loadUrl(INDEX);
         screen.postDelayed(() -> {
@@ -434,6 +546,8 @@ public final class GroupCallActivity extends AppCompatActivity {
     }
 
     @Override protected void onDestroy() {
+        mainHandler.removeCallbacks(roomFocusFallback);
+        mainHandler.removeCallbacks(openRoomRunnable);
         subscriptions.clear();
         disposeRoom();
         if (leaveReceiver != null) {

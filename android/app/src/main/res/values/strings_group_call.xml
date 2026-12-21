@@ -6,6 +6,7 @@
     </plurals>
     <string name="group_call_join_audio">Join voice</string>
     <string name="group_call_join_video">Join video</string>
+    <string name="group_call_loading">Joining group call…</string>
     <string name="group_call_failed">Could not open the group call. Please try again.</string>
     <string name="group_call_mic_permission_settings">Microphone access is blocked. Allow it in Settings to join the call.</string>
     <string name="group_call_notification_channel">Group calls</string>
