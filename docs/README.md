@@ -36,7 +36,7 @@ quick start remain in [README.md](../README.md).
 | [operations/operations.md](operations/operations.md) | Docker Compose, environment variables, Mailpit, OAuth, and R8 checks. |
 | [operations/production-runbook.md](operations/production-runbook.md) | Render/Neon/Supabase/Vercel production topology and incident playbooks. |
 | [operations/deploy-render.md](operations/deploy-render.md) | First deploy on Render Free + Neon + object storage, and the free-tier performance profile. |
-| [operations/backup-recovery.md](operations/backup-recovery.md) | Local PostgreSQL and attachment backup/restore (`tools/backup/`). |
+| [operations/backup-recovery.md](operations/backup-recovery.md) | Paired PostgreSQL and object-storage backup/local restore (local, S3, Azure Blob; `tools/backup/`). |
 | [operations/free-tier-observability.md](operations/free-tier-observability.md) | Capacity meters, PromQL, and free-tier monitoring checks. |
 | [operations/virtual-threads-evaluation.md](operations/virtual-threads-evaluation.md) | Virtual-thread evaluation for the Render profile: pinning inventory, local benchmark protocol, decision criteria. |
 | [operations/domain-and-app-links.md](operations/domain-and-app-links.md) | DNS, Vercel site, App Links, and signing fingerprints. |

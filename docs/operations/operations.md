@@ -1040,6 +1040,14 @@ docker compose start app
 Keep a second backup before restoring. The restore command was not run during
 this audit because it changes database data.
 
+For paired PostgreSQL and object-storage capture/restore beyond the local Compose
+demo, `tools/backup/backup.py` and `tools/backup/restore.py` support `local`, `s3`
+and `azure` storage (`azure` uses standard-library SharedKey REST GET; for the
+production Azure-new plus legacy-Supabase-S3 split set `BACKUP_LEGACY_S3_FALLBACK=1`
+with the legacy S3 env vars so Azure 404 keys fall back to the legacy bucket).
+See [backup-recovery.md](backup-recovery.md). Capture remains operator-run and
+restore remains local-fixture only.
+
 ## Troubleshooting
 
 If a port is in use, inspect the services first:

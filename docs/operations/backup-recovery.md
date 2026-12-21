@@ -2,10 +2,11 @@
 
 NexaChat stores conversation history in PostgreSQL and media in a filesystem,
 an S3-compatible bucket, or Azure Blob Storage. The tools under `tools/backup/`
-capture **both** together for the `local` and `s3` storage providers so a
-fixture can be rebuilt on an empty local stack with hash verification. Azure
-Blob Storage is a server storage provider but is **not yet supported** by the
-paired backup tool (see below).
+capture **both** together for the `local`, `s3` and `azure` storage providers so
+a fixture can be rebuilt on an empty local stack with hash verification.
+Production's Azure Blob Storage (new uploads) plus legacy Supabase S3
+(historical files) split can be captured against one database snapshot with
+the optional legacy S3 fallback described below.
 
 This is **not** a production backup scheduler. There is no `--production` flag.
 Operators must name a protected destination and maintenance window before any hosted
@@ -15,13 +16,13 @@ run (see release checklist §demo backup scope).
 
 The server supports three storage providers
 (`server/src/main/java/com/nexachat/config/StorageProviderConfiguration.java`);
-the paired backup tool supports only the first two:
+the paired backup tool supports all three:
 
 | Kind | Server config | Tool env | Paired backup support |
 | --- | --- | --- | --- |
 | `local` | `NEXACHAT_STORAGE_PROVIDER=local`, `STORAGE_ROOT` / `nexachat.storage.root` | `NEXACHAT_STORAGE_ROOT` | Supported |
 | `s3` | `NEXACHAT_STORAGE_PROVIDER=s3` plus endpoint, bucket, keys | Same names as `.env.example` | Supported (optional `boto3` required only when capturing from S3) |
-| `azure` | `NEXACHAT_STORAGE_PROVIDER=azure` plus `NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME`, `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY`, `NEXACHAT_STORAGE_AZURE_CONTAINER` (optional `NEXACHAT_STORAGE_AZURE_ENDPOINT`) | — | **Not yet supported**: `tools/backup/backup.py` exits with `NEXACHAT_STORAGE_PROVIDER must be local or s3.` (owner follow-up) |
+| `azure` | `NEXACHAT_STORAGE_PROVIDER=azure` plus `NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME`, `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY`, `NEXACHAT_STORAGE_AZURE_CONTAINER` (optional `NEXACHAT_STORAGE_AZURE_ENDPOINT`) | Same names; `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY_FILE` also accepted | Supported with the Python standard library only (SharedKey REST GET, API `2023-11-03`); optional legacy S3 fallback below (`boto3` required when enabled) |
 
 ## Current production storage split
 
@@ -30,17 +31,46 @@ the paired backup tool supports only the first two:
   [deploy-render.md](deploy-render.md)).
 - The former **Supabase Storage** S3-compatible bucket retains historical
   files only; Azure receives new uploads.
-- `tools/backup/backup.py` supports only `local` and `s3` and rejects `azure`,
-  so paired backup/restore cannot yet capture Azure-hosted media. **Owner
-  follow-up:** add an `azure` path (or a documented Azure-native export and
-  restore procedure) to the paired backup tooling.
-- Until that lands, a hosted production recovery bundle needs two separately
-  captured object exports paired with the same consistent database snapshot:
-  the Azure Blob container (via Azure Storage tooling) for new uploads and the
-  legacy Supabase S3 bucket (`avatars/` and `attachments/`) for historical
-  files, alongside the Neon database dump/branch. Do not run
-  `tools/backup/backup.py` with `NEXACHAT_STORAGE_PROVIDER=azure`; it fails
-  closed before capture.
+- `tools/backup/backup.py` supports `azure` directly. To capture both stores
+  against the same consistent database snapshot, set
+  `BACKUP_LEGACY_S3_FALLBACK=1` together with the legacy S3 settings
+  (`NEXACHAT_STORAGE_S3_ENDPOINT`, `NEXACHAT_STORAGE_S3_BUCKET`,
+  `NEXACHAT_STORAGE_S3_ACCESS_KEY_ID`, `NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY`;
+  optional `NEXACHAT_STORAGE_S3_REGION`, `NEXACHAT_STORAGE_S3_PATH_STYLE_ACCESS`,
+  same semantics as the `s3` provider). The flag is disabled by default; when
+  enabled, the S3 credentials and `boto3` are required up front so the capture
+  fails closed before taking a snapshot.
+- With the flag enabled, each referenced key is fetched from Azure Blob Storage
+  first. Only an Azure HTTP 404 triggers a legacy S3 GET; any other Azure error
+  (403, 5xx, network/read failure) aborts the capture instead of reading another
+  store. If a key is missing from both stores it is reported as a missing
+  reference and nothing is published. Each captured object records
+  `"source": "azure"` or `"source": "s3"` in `manifest.json` (an additive field
+  under format version 1; restore ignores it).
+- Without `BACKUP_LEGACY_S3_FALLBACK=1`, Azure-only capture works whenever no
+  referenced historical keys remain; missing keys fail the capture as usual.
+- Restore remains the local fixture restore described below; it does not write
+  back to Azure or S3. Live hosted capture is operator-run and requires the
+  Azure (and, when enabled, legacy S3) credentials and network access. The unit
+  tests use a local HTTP stub server and synthetic keys, not live credentials.
+
+Example production-split capture (secrets stay in env or `*_FILE` paths, never
+argv):
+
+```bash
+export NEXACHAT_STORAGE_PROVIDER=azure
+export NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME=<storage-account>
+export NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY_FILE=/path/to/azure-account-key.txt
+export NEXACHAT_STORAGE_AZURE_CONTAINER=<private-container>
+# optional: export NEXACHAT_STORAGE_AZURE_ENDPOINT=https://<account>.blob.core.windows.net
+export BACKUP_LEGACY_S3_FALLBACK=1
+export NEXACHAT_STORAGE_S3_ENDPOINT=<legacy-s3-endpoint>
+export NEXACHAT_STORAGE_S3_BUCKET=<legacy-bucket>
+export NEXACHAT_STORAGE_S3_ACCESS_KEY_ID=<legacy-key-id>
+export NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY=<legacy-secret>
+export NEXACHAT_STORAGE_S3_REGION=ap-southeast-1   # optional; defaults to AWS_REGION/auto
+python tools/backup/backup.py --target prod-snapshot --output /protected/empty/dir --quiesced
+```
 
 ## Reference discovery
 
@@ -70,6 +100,8 @@ python tools/backup/backup.py --target fixture --output /tmp/nexachat-backup --q
 Behavior:
 
 - Requires `--quiesced` and zero active DB writers (fails closed on concurrent capture).
+- `NEXACHAT_STORAGE_PROVIDER` accepts `local`, `s3` or `azure`; any other value exits
+  with `NEXACHAT_STORAGE_PROVIDER must be local, s3 or azure.`
 - Uses a lock file (`.capture.lock`) and writes `complete.marker` **after** manifest + objects.
 - `pg_dump` always runs from the Postgres client image `BACKUP_PGDOCKER_IMAGE` (default
   `postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5`),
@@ -77,8 +109,26 @@ Behavior:
   or the configured host. Client major must be ≥ server major; both are recorded in the manifest.
 - Passwords are passed via subprocess/docker environment only (`-e PGPASSWORD` without a value
   on argv).
-- Manifest records format version, dump SHA-256, per-object SHA-256, reference reconciliation,
-  and PostgreSQL client/server majors.
+- `azure` capture uses only the Python standard library: each object is fetched with an
+  HTTP(S) GET signed with SharedKey (`x-ms-date`, `x-ms-version: 2023-11-03`, and
+  `Authorization: SharedKey <account>:<signature>` matching the server's
+  `AzureBlobStorageService`). `NEXACHAT_STORAGE_AZURE_ENDPOINT` defaults to
+  `https://<account>.blob.core.windows.net` and must be an absolute HTTP(S) URL without
+  userinfo, query or fragment; a path prefix such as an emulator's `/devstoreaccount1` is
+  included in the canonicalized resource like the server does. Key segments are
+  percent-encoded in the request path and canonicalized resource. Responses stream to a
+  staging temp file in 64 KiB chunks; HTTP 404 is a missing key, other non-2xx statuses
+  fail with status and Azure error code only (never the account key, signature or error
+  message body), read/incomplete-body failures, and read/network errors fail closed.
+  The Azure account key is included in log redaction.
+- Legacy S3 fallback for the production split: with `BACKUP_LEGACY_S3_FALLBACK=1` and the
+  legacy S3 env vars present (see above), keys that return Azure 404 are fetched from the
+  legacy S3 bucket; the S3 client is built once and closed at the end. A key missing from
+  both stores remains a missing reference and fails closed. When the flag is unset/disabled,
+  no S3 client is built for `azure` capture and missing Azure keys fail normally.
+- Manifest records format version, dump SHA-256, per-object SHA-256, optional per-object
+  `source` (`azure`/`s3` for `azure` captures), reference reconciliation, and PostgreSQL
+  client/server majors.
 
 ## Restore
 
@@ -134,9 +184,12 @@ Record total backup bytes, wall duration, and the recovery point timestamp from 
 ## Tests
 
 ```bash
-python -m unittest discover -s tools/backup -p "test_*.py"
+python -m unittest discover -s tools/backup -p "test_*.py" -v
 ```
 
 Negative coverage includes interrupted capture, corrupt/missing objects, non-empty targets,
-traversal keys, active writers, manifest version mismatch, log redaction of secrets, and
-guards that database passwords never appear on subprocess argv.
+traversal keys, active writers, manifest version mismatch, log redaction of secrets,
+guards that database passwords never appear on subprocess argv, Azure config/SharedKey
+signatures against a local HTTP stub, Azure 404 versus non-404 handling, chunked streaming
+and response closing, and dual-source Azure + legacy S3 fallback behavior (enabled only on
+Azure 404, disabled by default, both-missing fail-closed).

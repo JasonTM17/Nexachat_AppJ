@@ -748,9 +748,13 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   transit (TLS in production). Production disaster recovery requires paired
   backups of Neon database snapshots and production object storage: Azure Blob
   Storage for new uploads plus the legacy Supabase S3 bucket for historical
-  files. `tools/backup/backup.py` currently supports only `local` and `s3` and
-  rejects `azure` (owner follow-up), so Azure-hosted uploads need a separate
-  Azure-native export paired with the database snapshot; scripts like
+  files. `tools/backup/backup.py` supports `local`, `s3` and `azure`; for
+  `azure` it reads Azure Blob Storage over standard-library SharedKey REST and,
+  with `BACKUP_LEGACY_S3_FALLBACK=1` plus legacy S3 credentials, falls back to
+  the legacy Supabase bucket only on Azure 404 so one database snapshot covers
+  both stores. The Azure account key is read from
+  `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY` (or `_FILE`), never argv or logs; capture
+  remains operator-run with local-fixture-only restore, and scripts like
   `demo/backup.sh` are strictly scoped to the local Docker Compose demo.
 - For post-commit REST revocation across instances, set
   `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS=0` on every instance that reads the

@@ -111,6 +111,11 @@ quota number out of an old document; read the current limit from the console.
 | Legacy Supabase storage (historical files only) | Supabase dashboard → Storage → Usage | Object bytes, object count and egress against the allowance shown for the current plan; new uploads go to Azure Blob Storage | Weekly while historical data remains on Supabase |
 | Other S3-compatible storage | The bucket console (for example Cloudflare R2) | Bucket bytes, object count and operations against the current plan | Weekly if that provider is the configured `s3` backend |
 
+Paired backup capture (`tools/backup/backup.py`, `NEXACHAT_STORAGE_PROVIDER=azure`,
+optionally with `BACKUP_LEGACY_S3_FALLBACK=1` for historical Supabase keys) reads
+from these providers over their APIs, so its egress counts against the Azure and
+legacy Supabase allowances above in addition to normal app traffic.
+
 The manual check is a trend review, not a substitute for the server alerts. If a
 provider is near its current allowance, reduce wakeups or clean only data that
 the retention policy already permits; do not enable paid overage, production
