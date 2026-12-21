@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 import androidx.annotation.Nullable;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 
 /**
@@ -19,6 +20,7 @@ import androidx.core.content.ContextCompat;
  */
 public class GroupCallForegroundService extends Service {
     public static final String ACTION_START = "com.nexachat.groupcall.action.START";
+    public static final String ACTION_UPDATE = "com.nexachat.groupcall.action.UPDATE";
     public static final String ACTION_LEAVE = "com.nexachat.groupcall.action.LEAVE";
     public static final String ACTION_LEAVE_REQUEST = "com.nexachat.groupcall.action.LEAVE_REQUEST";
     public static final String EXTRA_CONVERSATION_ID = "com.nexachat.groupcall.extra.CONVERSATION_ID";
@@ -44,6 +46,26 @@ public class GroupCallForegroundService extends Service {
             ContextCompat.startForegroundService(app, intent);
         } catch (RuntimeException failure) {
             GroupCallLog.w("foreground service start rejected");
+        }
+    }
+
+    /**
+     * Rebuilds the ongoing notification for the running room when the effective
+     * media flag changes (for example a camera fallback to voice). Safe no-op
+     * when the service is not running in the foreground: it never starts a new
+     * foreground service and never changes the notification id.
+     */
+    public static void update(Context context, @Nullable String conversationId, boolean video) {
+        if (context == null || conversationId == null || conversationId.isBlank()) return;
+        Context app = application(context);
+        Intent intent = new Intent(app, GroupCallForegroundService.class)
+                .setAction(ACTION_UPDATE)
+                .putExtra(EXTRA_CONVERSATION_ID, conversationId)
+                .putExtra(EXTRA_VIDEO, video);
+        try {
+            app.startService(intent);
+        } catch (RuntimeException failure) {
+            GroupCallLog.w("foreground service update rejected");
         }
     }
 
@@ -93,6 +115,23 @@ public class GroupCallForegroundService extends Service {
                 GroupCallNotifications.clear(this);
                 stopSelf();
             }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_UPDATE.equals(action)) {
+            String requested = intent.getStringExtra(EXTRA_CONVERSATION_ID);
+            String current = conversationId;
+            if (!foregroundStarted || current == null) {
+                // An update intent without a running foreground room must never
+                // post a standalone ongoing notification.
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            if (requested == null || !requested.equals(current)) {
+                // Stale update for another room: leave the running call untouched.
+                return START_NOT_STICKY;
+            }
+            video = intent.getBooleanExtra(EXTRA_VIDEO, false);
+            repostOngoingNotification();
             return START_NOT_STICKY;
         }
         if (!ACTION_START.equals(action)) {
@@ -160,6 +199,23 @@ public class GroupCallForegroundService extends Service {
                 foregroundStarted = false;
                 stopSelf();
             }
+        }
+    }
+
+    private void repostOngoingNotification() {
+        String id = conversationId;
+        if (!foregroundStarted || id == null || id.isBlank()) return;
+        if (!GroupCallNotifications.canPost(this)) return;
+        try {
+            Notification notification = GroupCallNotifications.buildOngoing(this, id, video);
+            // Same id as startForeground(): replaces the existing foreground
+            // notification in place without another startForeground() call.
+            NotificationManagerCompat.from(this)
+                    .notify(GroupCallNotifications.NOTIFICATION_ID, notification);
+        } catch (SecurityException ignored) {
+            // POST_NOTIFICATIONS revoked between check and post; keep the call alive.
+        } catch (RuntimeException failure) {
+            GroupCallLog.w("notification update failed");
         }
     }
 

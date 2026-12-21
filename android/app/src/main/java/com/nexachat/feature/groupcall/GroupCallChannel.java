@@ -43,6 +43,12 @@ import okhttp3.ResponseBody;
  * that replaces the stale local session without sending leave; the join reply
  * overwrites {@code roomSession}. A failed recovery join clears the session and
  * returns to {@code FAILED} (retryable, no stale leave sent).
+ *
+ * <p>Effective video: the channel starts with the native default passed to the
+ * constructor. Each accepted join may carry an explicit boolean {@code video}
+ * (the script's effective media after camera fallback); when that changes the
+ * effective flag, the optional listener is notified so native UI (ongoing
+ * notification) can follow the room.
  */
 final class GroupCallChannel {
     interface Port {
@@ -55,6 +61,11 @@ final class GroupCallChannel {
         void onMessage(@Nullable String data);
     }
 
+    /** Receives the room's effective video flag when an accepted join changes it. */
+    interface VideoListener {
+        void onVideoChanged(boolean video);
+    }
+
     enum JoinState { IDLE, JOINING, JOINED, FAILED }
 
     static final int STATUS_INVALID_RESPONSE = 502;
@@ -65,28 +76,41 @@ final class GroupCallChannel {
     private static final JsonAdapter<Map<String, Object>> MAP =
             MOSHI.adapter(Types.newParameterizedType(Map.class, String.class, Object.class));
     private static final JsonAdapter<Object> ANY = MOSHI.adapter(Object.class);
+    private static final VideoListener NO_OP_VIDEO_LISTENER = video -> { };
 
     private final OkHttpClient http;
     private final HttpUrl room;
     private final SessionBoundRequest session;
-    private final boolean video;
+    private final VideoListener videoListener;
     private final Executor main;
     private Port port;
     @Nullable private String roomSession;
     private JoinState joinState = JoinState.IDLE;
     private boolean rejoinArmed;
     private boolean closed;
+    private boolean effectiveVideo;
 
     GroupCallChannel(OkHttpClient http, UUID conversationId, long epoch, boolean video) {
+        this(http, conversationId, epoch, video, (VideoListener) null);
+    }
+
+    GroupCallChannel(OkHttpClient http, UUID conversationId, long epoch, boolean video,
+                     @Nullable VideoListener listener) {
         this(http, conversationId, epoch, video,
-                HttpUrl.get(AppConfig.API_BASE_URL), mainThreadExecutor());
+                HttpUrl.get(AppConfig.API_BASE_URL), mainThreadExecutor(), listener);
     }
 
     GroupCallChannel(OkHttpClient http, UUID conversationId, long epoch, boolean video,
                      HttpUrl baseUrl, Executor main) {
+        this(http, conversationId, epoch, video, baseUrl, main, null);
+    }
+
+    GroupCallChannel(OkHttpClient http, UUID conversationId, long epoch, boolean video,
+                     HttpUrl baseUrl, Executor main, @Nullable VideoListener listener) {
         this.http = http;
         this.session = new SessionBoundRequest(epoch);
-        this.video = video;
+        this.effectiveVideo = video;
+        this.videoListener = listener == null ? NO_OP_VIDEO_LISTENER : listener;
         this.main = main;
         this.room = baseUrl.newBuilder()
                 .addPathSegments("api/v1/conversations")
@@ -135,9 +159,25 @@ final class GroupCallChannel {
         return joinState;
     }
 
+    /** Current effective video flag: native default until a join overrides it. */
+    boolean effectiveVideo() {
+        return effectiveVideo;
+    }
+
     @Nullable
     String roomSession() {
         return roomSession;
+    }
+
+    private void updateEffectiveVideo(boolean nextVideo) {
+        if (nextVideo == effectiveVideo) return;
+        effectiveVideo = nextVideo;
+        try {
+            videoListener.onVideoChanged(effectiveVideo);
+        } catch (RuntimeException failure) {
+            // A listener failure must never tear down the room channel.
+            GroupCallLog.w("video listener failed");
+        }
     }
 
     private void receive(Map<String, Object> message) {
@@ -173,7 +213,9 @@ final class GroupCallChannel {
                 if (requestedVideo != null && !(requestedVideo instanceof Boolean)) {
                     throw new IllegalArgumentException("video");
                 }
-                boolean joinVideo = requestedVideo instanceof Boolean value ? value : video;
+                // Missing/null keeps the current effective flag (initially the
+                // native constructor default); explicit boolean wins.
+                boolean joinVideo = requestedVideo instanceof Boolean value ? value : effectiveVideo;
                 if (joinState == JoinState.JOINING
                         || (joinState == JoinState.JOINED && !rejoinArmed)) {
                     GroupCallLog.d("join duplicate op rejected state=" + joinState);
@@ -187,6 +229,7 @@ final class GroupCallChannel {
                 }
                 rejoinArmed = false;
                 joinState = JoinState.JOINING;
+                updateEffectiveVideo(joinVideo);
                 GroupCallLog.d("join request video=" + joinVideo);
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("video", joinVideo);

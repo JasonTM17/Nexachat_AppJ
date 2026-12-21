@@ -24,6 +24,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import java.lang.reflect.Field;
 import org.junit.Before;
@@ -244,6 +245,152 @@ public final class GroupCallForegroundServiceTest {
     }
 
     @Test
+    public void updateRequestsServiceStartWithUpdateActionAndExtras() {
+        Context context = mock(Context.class);
+        when(context.getApplicationContext()).thenReturn(context);
+        try (MockedConstruction<Intent> intents = mockConstruction(Intent.class,
+                (mockIntent, mockContext) -> {
+                    when(mockIntent.setAction(anyString())).thenReturn(mockIntent);
+                    when(mockIntent.putExtra(anyString(), anyString())).thenReturn(mockIntent);
+                    when(mockIntent.putExtra(anyString(), anyBoolean())).thenReturn(mockIntent);
+                })) {
+            GroupCallForegroundService.update(context, "conv-1", false);
+
+            assertEquals(1, intents.constructed().size());
+            Intent intent = intents.constructed().get(0);
+            verify(intent).setAction(GroupCallForegroundService.ACTION_UPDATE);
+            verify(intent).putExtra(GroupCallForegroundService.EXTRA_CONVERSATION_ID, "conv-1");
+            verify(intent).putExtra(GroupCallForegroundService.EXTRA_VIDEO, false);
+            verify(context).startService(intent);
+        }
+    }
+
+    @Test
+    public void updateWithoutConversationOrWhenStartRejectedIsSafeNoOp() {
+        Context context = mock(Context.class);
+        when(context.getApplicationContext()).thenReturn(context);
+        try (MockedConstruction<Intent> intents = mockConstruction(Intent.class)) {
+            GroupCallForegroundService.update(context, null, false);
+            GroupCallForegroundService.update(context, "  ", true);
+            assertTrue(intents.constructed().isEmpty());
+            verify(context, never()).startService(any(Intent.class));
+        }
+        try (MockedConstruction<Intent> intents = mockConstruction(Intent.class,
+                (mockIntent, mockContext) -> {
+                    when(mockIntent.setAction(anyString())).thenReturn(mockIntent);
+                    when(mockIntent.putExtra(anyString(), anyString())).thenReturn(mockIntent);
+                    when(mockIntent.putExtra(anyString(), anyBoolean())).thenReturn(mockIntent);
+                })) {
+            when(context.startService(any(Intent.class)))
+                    .thenThrow(new IllegalStateException("background start blocked"));
+            GroupCallForegroundService.update(context, "conv-1", true);
+            assertEquals(1, intents.constructed().size());
+        }
+    }
+
+    @Test
+    public void updateActionRebuildsOngoingNotificationInPlaceWithoutRestartingForeground()
+            throws Exception {
+        setField("conversationId", "conv-1");
+        setField("foregroundStarted", true);
+        setField("video", true);
+        Intent voiceIntent = mock(Intent.class);
+        when(voiceIntent.getAction()).thenReturn(GroupCallForegroundService.ACTION_UPDATE);
+        when(voiceIntent.getStringExtra(GroupCallForegroundService.EXTRA_CONVERSATION_ID))
+                .thenReturn("conv-1");
+        when(voiceIntent.getBooleanExtra(GroupCallForegroundService.EXTRA_VIDEO, false))
+                .thenReturn(false);
+        Notification audioNotification = mock(Notification.class);
+        Notification videoNotification = mock(Notification.class);
+        NotificationManagerCompat compat = mock(NotificationManagerCompat.class);
+        try (MockedStatic<GroupCallNotifications> notifications =
+                     mockStatic(GroupCallNotifications.class);
+             MockedStatic<NotificationManagerCompat> managers =
+                     mockStatic(NotificationManagerCompat.class)) {
+            notifications.when(() -> GroupCallNotifications.canPost(service)).thenReturn(true);
+            notifications.when(() -> GroupCallNotifications.buildOngoing(service, "conv-1", false))
+                    .thenReturn(audioNotification);
+            notifications.when(() -> GroupCallNotifications.buildOngoing(service, "conv-1", true))
+                    .thenReturn(videoNotification);
+            managers.when(() -> NotificationManagerCompat.from(service)).thenReturn(compat);
+
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(voiceIntent, 0, 11));
+
+            notifications.verify(() -> GroupCallNotifications.buildOngoing(service, "conv-1", false));
+            verify(compat).notify(GroupCallNotifications.NOTIFICATION_ID, audioNotification);
+            verify(service, never()).startForeground(anyInt(), any(Notification.class));
+            verify(service, never()).startForeground(anyInt(), any(Notification.class), anyInt());
+            verify(service, never()).stopForeground(anyInt());
+            verify(service, never()).stopSelf();
+            verify(service, never()).stopSelf(anyInt());
+            assertEquals(Boolean.FALSE, getField("video"));
+            assertEquals(Boolean.TRUE, getField("foregroundStarted"));
+
+            Intent videoIntent = mock(Intent.class);
+            when(videoIntent.getAction()).thenReturn(GroupCallForegroundService.ACTION_UPDATE);
+            when(videoIntent.getStringExtra(GroupCallForegroundService.EXTRA_CONVERSATION_ID))
+                    .thenReturn("conv-1");
+            when(videoIntent.getBooleanExtra(GroupCallForegroundService.EXTRA_VIDEO, false))
+                    .thenReturn(true);
+
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(videoIntent, 0, 12));
+
+            notifications.verify(() -> GroupCallNotifications.buildOngoing(service, "conv-1", true));
+            verify(compat).notify(GroupCallNotifications.NOTIFICATION_ID, videoNotification);
+            verify(service, never()).startForeground(anyInt(), any(Notification.class));
+            verify(service, never()).startForeground(anyInt(), any(Notification.class), anyInt());
+            assertEquals(Boolean.TRUE, getField("video"));
+        }
+    }
+
+    @Test
+    public void updateActionForAnotherConversationIsIgnored() throws Exception {
+        setField("conversationId", "conv-1");
+        setField("foregroundStarted", true);
+        setField("video", true);
+        Intent intent = mock(Intent.class);
+        when(intent.getAction()).thenReturn(GroupCallForegroundService.ACTION_UPDATE);
+        when(intent.getStringExtra(GroupCallForegroundService.EXTRA_CONVERSATION_ID))
+                .thenReturn("conv-old");
+        when(intent.getBooleanExtra(GroupCallForegroundService.EXTRA_VIDEO, false)).thenReturn(false);
+        try (MockedStatic<GroupCallNotifications> notifications =
+                     mockStatic(GroupCallNotifications.class);
+             MockedStatic<NotificationManagerCompat> managers =
+                     mockStatic(NotificationManagerCompat.class)) {
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 13));
+
+            notifications.verifyNoInteractions();
+            managers.verifyNoInteractions();
+            verify(service, never()).startForeground(anyInt(), any(Notification.class));
+            verify(service, never()).startForeground(anyInt(), any(Notification.class), anyInt());
+            verify(service, never()).stopForeground(anyInt());
+            verify(service, never()).stopSelf();
+            verify(service, never()).stopSelf(anyInt());
+            assertEquals(Boolean.TRUE, getField("video"));
+        }
+    }
+
+    @Test
+    public void updateActionWithoutRunningForegroundStopsItselfWithoutPosting() throws Exception {
+        Intent intent = mock(Intent.class);
+        when(intent.getAction()).thenReturn(GroupCallForegroundService.ACTION_UPDATE);
+        when(intent.getStringExtra(GroupCallForegroundService.EXTRA_CONVERSATION_ID))
+                .thenReturn("conv-1");
+        try (MockedStatic<GroupCallNotifications> notifications =
+                     mockStatic(GroupCallNotifications.class);
+             MockedStatic<NotificationManagerCompat> managers =
+                     mockStatic(NotificationManagerCompat.class)) {
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 14));
+
+            notifications.verifyNoInteractions();
+            managers.verifyNoInteractions();
+            verify(service, never()).startForeground(anyInt(), any(Notification.class));
+            verify(service, never()).startForeground(anyInt(), any(Notification.class), anyInt());
+            verify(service).stopSelf(14);
+        }
+    }
+
+    @Test
     public void foregroundTypeAddsCameraOnlyForGrantedVideo() {
         int mic = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
         int camera = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
@@ -258,5 +405,11 @@ public final class GroupCallForegroundServiceTest {
         Field field = GroupCallForegroundService.class.getDeclaredField(name);
         field.setAccessible(true);
         field.set(service, value);
+    }
+
+    private Object getField(String name) throws Exception {
+        Field field = GroupCallForegroundService.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(service);
     }
 }

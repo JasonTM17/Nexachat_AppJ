@@ -10,6 +10,7 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Looper;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
@@ -336,6 +337,24 @@ public final class GroupCallActivity extends AppCompatActivity {
         }, 12_000);
     }
 
+    /**
+     * Follows the script's effective media flag (for example camera fallback to
+     * voice): updates native state and rebuilds the ongoing notification so its
+     * copy and return intent match the room. Runs on the main thread.
+     */
+    private void onEffectiveVideoChanged(boolean nextVideo) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUiThread(() -> onEffectiveVideoChanged(nextVideo));
+            return;
+        }
+        if (isFinishing() || isDestroyed() || video == nextVideo) return;
+        video = nextVideo;
+        GroupCallLog.d("room effective video=" + video);
+        if (roomOpened && conversation != null) {
+            GroupCallForegroundService.update(this, conversation.toString(), video);
+        }
+    }
+
     private final class RoomClient extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             return true;
@@ -370,7 +389,8 @@ public final class GroupCallActivity extends AppCompatActivity {
                         .put("video", video)
                         .put("lang", getResources().getConfiguration().getLocales().get(0).getLanguage());
                 WebMessagePort[] ports = view.createWebMessageChannel();
-                channel = new GroupCallChannel(http, conversation, epoch, video);
+                channel = new GroupCallChannel(
+                        http, conversation, epoch, video, GroupCallActivity.this::onEffectiveVideoChanged);
                 channel.connect(ports[0], () -> ready = true, GroupCallActivity.this::finish);
                 view.postWebMessage(new WebMessage(options.toString(), new WebMessagePort[]{ports[1]}),
                         Uri.parse(ORIGIN));
