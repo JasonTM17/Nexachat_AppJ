@@ -49,6 +49,14 @@ const SIGNAL_MAX_ATTEMPTS = 6;
 const SIGNAL_MAX_QUEUE = 64;
 const CANDIDATE_BATCH_MS = 400;
 const CANDIDATE_LIMIT = 64;
+const ICE_DISCONNECT_GRACE_MS = 8000;
+const ICE_RESTART_MAX_ATTEMPTS = 3;
+const ICE_RESTART_BACKOFF_BASE_MS = 2000;
+const ICE_RESTART_BACKOFF_MAX_MS = 8000;
+const RESUME_POLL_COOLDOWN_MS = 1000;
+const JOIN_RETRY_BASE_MS = 400;
+const JOIN_RETRY_MAX_MS = 2000;
+const JOIN_INITIAL_RETRY_MAX_WAIT_MS = 5000;
 
 function makeRoom(doc, text, video, groupName) {
   function element(tag, name, content = '') {
@@ -176,12 +184,13 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   const peers = new Map();
   const base = '/chat/conversations/' + encodeURIComponent(conversationId) + '/group-call/';
   const post = (op, body) => client.request(base + op, { method: 'POST', body });
-  const bridge = Boolean(client?.groupCallBridge);
   const self = ui.tile(t.me, true);
   const timers = new Map();
   let local, sessionId, iceServers, ended = false, closed = false, recovering = false;
   let cursor = 0, failures = 0, stablePolls = 0, autoRejoinUsed = false;
   let pollTimer = null, leaseTimer = null, pollSeq = 0;
+  let polling = false, pollRequestPending = false, pollKick = false;
+  let resumeCooldownTimer = null, resumeListenersAttached = false;
 
   function schedule(fn, ms) {
     const id = win.setTimeout(() => {
@@ -223,7 +232,10 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     peers.delete(id);
     cancelTimer(peer.candidateTimer);
     cancelTimer(peer.cooldownTimer);
+    cancelTimer(peer.disconnectTimer);
+    cancelTimer(peer.restartTimer);
     peer.candidateTimer = peer.cooldownTimer = null;
+    peer.disconnectTimer = peer.restartTimer = null;
     peer.queue.length = 0;
     peer.current = null;
     peer.pc.close();
@@ -237,8 +249,12 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     ended = true;
     recovering = false;
     cancelAllTimers();
-    pollTimer = leaseTimer = null;
+    pollTimer = leaseTimer = resumeCooldownTimer = null;
     pollSeq += 1;
+    polling = false;
+    pollRequestPending = false;
+    pollKick = false;
+    detachResumeListeners();
     for (const id of [...peers.keys()]) removePeer(id);
     for (const track of local?.getTracks() || []) track.stop();
     self.remove();
@@ -282,6 +298,65 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   ui.dialog.oncancel = ui.dialog.onclose = close;
   win.addEventListener('pagehide', close);
 
+  // Returning to the foreground or regaining connectivity should not wait for
+  // a poll timer that the OS/WebView may have throttled.
+  const canListenWin = typeof win.addEventListener === 'function'
+    && typeof win.removeEventListener === 'function';
+  const canListenDoc = typeof doc?.addEventListener === 'function'
+    && typeof doc?.removeEventListener === 'function';
+  function onOnline() {
+    requestResumePoll();
+  }
+  function onVisibility() {
+    if (doc.visibilityState !== 'visible') return;
+    requestResumePoll();
+  }
+  function attachResumeListeners() {
+    if (resumeListenersAttached) return;
+    resumeListenersAttached = true;
+    if (canListenWin) win.addEventListener('online', onOnline);
+    if (canListenDoc) doc.addEventListener('visibilitychange', onVisibility);
+  }
+  function detachResumeListeners() {
+    if (!resumeListenersAttached) return;
+    resumeListenersAttached = false;
+    if (canListenWin) {
+      try { win.removeEventListener('online', onOnline); } catch { /* ignore */ }
+    }
+    if (canListenDoc) {
+      try { doc.removeEventListener('visibilitychange', onVisibility); } catch { /* ignore */ }
+    }
+  }
+  attachResumeListeners();
+
+  function requestResumePoll() {
+    if (ended || closed || recovering || !sessionId) return;
+    if (resumeCooldownTimer !== null) return;
+    if (!polling && pollTimer === null) return;
+    resumeCooldownTimer = schedule(() => {
+      resumeCooldownTimer = null;
+    }, RESUME_POLL_COOLDOWN_MS);
+    if (polling) {
+      if (!pollRequestPending) {
+        // Mid-signal handling: finish this poll, then retry immediately only
+        // if it fails; overlapping polls would race cursor/signal ordering.
+        pollKick = true;
+        return;
+      }
+      // A poll request is stuck waiting on the network: abandon it by moving
+      // the poll generation forward and start a fresh poll now.
+      pollSeq += 1;
+      polling = false;
+      pollRequestPending = false;
+    }
+    if (pollTimer !== null) {
+      cancelTimer(pollTimer);
+      pollTimer = null;
+    }
+    failures = 0;
+    void poll();
+  }
+
   function localFlags() {
     const camera = local.getVideoTracks()[0];
     return { muted: !local.getAudioTracks()[0]?.enabled, camera: !!camera?.enabled && camera.readyState !== 'ended' };
@@ -306,7 +381,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   function updatePeer(peer) {
     const state = peer.pc.connectionState;
     if (state === 'connected') peer.tile.notice.textContent = peer.muted ? t.muted : '';
-    else if (state === 'failed') peer.tile.notice.textContent = t.failed;
+    else if (state === 'failed' || peer.iceTimedOut) peer.tile.notice.textContent = t.failed;
     else peer.tile.notice.textContent = state === 'disconnected' ? t.reconnect : t.connecting;
   }
 
@@ -427,20 +502,107 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     const tile = ui.tile(member.displayName || t.guest);
     const stream = new win.MediaStream();
     tile.showCamera(Boolean(member.video));
+    const offerer = sessionId < id;
     const peer = {
-      id, pc, tile, stream, pending: [], muted: false,
+      id, pc, tile, stream, pending: [], muted: false, offerer,
       queue: [], sending: false, attempt: 0, cooldownTimer: null, current: null,
       candidateTimer: null, outCandidates: [], lastFlags: '',
+      disconnectTimer: null, restartTimer: null, restartAttempts: 0,
+      restartInFlight: false, iceTimedOut: false, offering: false, closed: false,
     };
     peers.set(id, peer);
     const active = () => activePeer(peer);
     async function offer(iceRestart) {
-      const description = await pc.createOffer({ iceRestart });
-      if (!active()) return;
-      await pc.setLocalDescription(description);
-      if (!active()) return;
-      sendDescription(peer, pc.localDescription);
+      if (peer.closed || peer.offering) return;
+      peer.offering = true;
+      try {
+        const description = await pc.createOffer({ iceRestart });
+        if (!active()) return;
+        await pc.setLocalDescription(description);
+        if (!active()) return;
+        sendDescription(peer, pc.localDescription);
+      } finally {
+        peer.offering = false;
+      }
     }
+    function clearDisconnectTimer() {
+      if (peer.disconnectTimer !== null) {
+        cancelTimer(peer.disconnectTimer);
+        peer.disconnectTimer = null;
+      }
+    }
+    function clearRestartTimer() {
+      if (peer.restartTimer !== null) {
+        cancelTimer(peer.restartTimer);
+        peer.restartTimer = null;
+      }
+    }
+    function restartBackoff(attempt) {
+      return Math.min(ICE_RESTART_BACKOFF_MAX_MS,
+        ICE_RESTART_BACKOFF_BASE_MS * 2 ** Math.max(0, attempt - 1));
+    }
+    function scheduleRestartRetry(attempt) {
+      clearRestartTimer();
+      if (!active() || peer.closed) return;
+      if (pc.connectionState === 'closed') return;
+      // Keep the cooldown even while connected: an answerer may request again
+      // after a forced restart without our own state having left connected.
+      peer.restartTimer = schedule(() => {
+        peer.restartTimer = null;
+        if (!active()) return;
+        const current = pc.connectionState;
+        if (current === 'failed' || (current === 'disconnected' && peer.iceTimedOut)) {
+          attemptIceRecovery();
+        }
+      }, restartBackoff(attempt));
+    }
+    // Only the offerer creates offers (including ICE restarts), so both peers
+    // can never restart at once. Answerers ask through a {restart:true} signal.
+    function sendRestartOffer() {
+      if (!active() || !offerer || peer.closed) return;
+      if (peer.restartInFlight || peer.restartTimer !== null || peer.offering) return;
+      if (peer.restartAttempts >= ICE_RESTART_MAX_ATTEMPTS) return;
+      if (pc.connectionState === 'closed') return;
+      peer.restartAttempts += 1;
+      const attempt = peer.restartAttempts;
+      peer.restartInFlight = true;
+      clearRestartTimer();
+      clearDisconnectTimer();
+      void offer(true).then(() => {
+        peer.restartInFlight = false;
+        if (!active()) return;
+        scheduleRestartRetry(attempt);
+      }, () => {
+        peer.restartInFlight = false;
+        if (!active()) return;
+        peer.tile.notice.textContent = t.failed;
+        scheduleRestartRetry(attempt);
+      });
+    }
+    function sendRestartRequest() {
+      if (!active() || offerer || peer.closed) return;
+      if (peer.restartTimer !== null) return;
+      if (peer.restartAttempts >= ICE_RESTART_MAX_ATTEMPTS) return;
+      peer.restartAttempts += 1;
+      const attempt = peer.restartAttempts;
+      enqueue(peer, { kind: 'restart', payload: { restart: true } });
+      scheduleRestartRetry(attempt);
+    }
+    function attemptIceRecovery() {
+      if (!active()) return;
+      const state = pc.connectionState;
+      const failed = state === 'failed' || (state === 'disconnected' && peer.iceTimedOut);
+      if (!failed) return;
+      if (offerer) sendRestartOffer();
+      else sendRestartRequest();
+    }
+    // An answerer can detect a dead path before our own connection state does.
+    // Accept its rate-limited restart request even while we still report connected.
+    function restartFromRequest() {
+      if (!active() || !offerer) return;
+      sendRestartOffer();
+    }
+    peer.restartFromRequest = restartFromRequest;
     pc.onicecandidate = event => {
       if (!event.candidate) {
         // Some engines report the end of gathering through the null candidate
@@ -460,16 +622,47 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     };
     pc.onconnectionstatechange = () => {
       if (!active()) return;
-      updatePeer(peer);
-      if (pc.connectionState === 'failed' && sessionId < id && !peer.restarted) {
-        peer.restarted = true;
-        void offer(true).catch(() => { if (active()) tile.notice.textContent = t.failed; });
+      const state = pc.connectionState;
+      if (state === 'connected') {
+        clearDisconnectTimer();
+        clearRestartTimer();
+        peer.iceTimedOut = false;
+        peer.restartAttempts = 0;
+        updatePeer(peer);
+        return;
       }
+      if (state === 'disconnected') {
+        if (peer.iceTimedOut) {
+          updatePeer(peer);
+          return;
+        }
+        updatePeer(peer);
+        if (peer.disconnectTimer === null) {
+          peer.disconnectTimer = schedule(() => {
+            peer.disconnectTimer = null;
+            if (!active() || pc.connectionState !== 'disconnected') return;
+            peer.iceTimedOut = true;
+            updatePeer(peer);
+            attemptIceRecovery();
+          }, ICE_DISCONNECT_GRACE_MS);
+        }
+        return;
+      }
+      clearDisconnectTimer();
+      peer.iceTimedOut = false;
+      if (state === 'closed') {
+        peer.closed = true;
+        clearRestartTimer();
+        updatePeer(peer);
+        return;
+      }
+      updatePeer(peer);
+      if (state === 'failed') attemptIceRecovery();
     };
     for (const track of local.getTracks()) pc.addTrack(track, local);
     // An audio-only initiator still needs a video m-line for a video answer.
-    if (!video && member.video && sessionId < id) pc.addTransceiver('video', { direction: 'recvonly' });
-    if (sessionId < id) void offer(false).catch(() => { if (active()) tile.notice.textContent = t.failed; });
+    if (!video && member.video && offerer) pc.addTransceiver('video', { direction: 'recvonly' });
+    if (offerer) void offer(false).catch(() => { if (active()) tile.notice.textContent = t.failed; });
     sendFlags(peer, true);
     return peer;
   }
@@ -492,23 +685,52 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     if (!message || typeof message !== 'object') return;
     const { pc } = peer;
     const addCandidate = async candidate => {
-      if (pc.remoteDescription) await pc.addIceCandidate(candidate);
-      else if (peer.pending.length < CANDIDATE_LIMIT) peer.pending.push(candidate);
+      if (!pc.remoteDescription) {
+        if (peer.pending.length < CANDIDATE_LIMIT) peer.pending.push(candidate);
+        return;
+      }
+      try {
+        await pc.addIceCandidate(candidate);
+      } catch {
+        // One invalid or stale candidate must not block the rest of a batch.
+      }
     };
     if (message.description) {
+      if (typeof message.description !== 'object') return;
       const expected = sessionId < from ? 'answer' : 'offer';
       if (message.description.type !== expected) return;
-      await pc.setRemoteDescription(message.description);
+      try {
+        await pc.setRemoteDescription(message.description);
+      } catch {
+        if (activePeer(peer)) peer.tile.notice.textContent = t.failed;
+        return;
+      }
+      if (!activePeer(peer)) return;
       if (expected === 'offer') {
-        await pc.setLocalDescription(await pc.createAnswer());
+        try {
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+        } catch {
+          if (activePeer(peer)) peer.tile.notice.textContent = t.failed;
+          return;
+        }
         if (!activePeer(peer)) return;
         sendDescription(peer, pc.localDescription);
       }
-      for (const candidate of peer.pending.splice(0)) await pc.addIceCandidate(candidate);
+      for (const candidate of peer.pending.splice(0)) {
+        if (!activePeer(peer)) return;
+        try {
+          await pc.addIceCandidate(candidate);
+        } catch {
+          // Ignore a single rejected queued candidate and keep applying the rest in order.
+        }
+      }
     } else if (Array.isArray(message.candidates)) {
       for (const candidate of message.candidates) await addCandidate(candidate);
     } else if (message.candidate) {
       await addCandidate(message.candidate);
+    } else if (message.restart === true) {
+      peer.restartFromRequest?.();
     } else if (typeof message.muted === 'boolean') {
       peer.muted = message.muted;
       peer.tile.showCamera(Boolean(message.camera));
@@ -579,7 +801,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   }
 
   async function requestJoin(retry) {
-    const attempts = retry ? 3 : 1;
+    const attempts = retry ? 3 : 2;
     let attempt = 0;
     for (;;) {
       attempt += 1;
@@ -588,9 +810,13 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       } catch (error) {
         const status = error?.status;
         const transient = status === 429 || status === 408 || (status >= 500 && status <= 599) || !status;
-        if (!retry || ended || !transient || attempt >= attempts) throw error;
-        const ok = await sleep(retryDelay(error, attempt, 400, 2000));
-        if (!ok || ended) throw error;
+        if (ended || closed || !transient || attempt >= attempts) throw error;
+        const wait = retryDelay(error, attempt, JOIN_RETRY_BASE_MS, JOIN_RETRY_MAX_MS);
+        // Do not make the first join wait behind the dialog for a long server
+        // Retry-After; report the error and let the user try again instead.
+        if (!retry && wait > JOIN_INITIAL_RETRY_MAX_WAIT_MS) throw error;
+        const ok = await sleep(wait);
+        if (!ok || ended || closed) throw error;
       }
     }
   }
@@ -598,12 +824,10 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   // A 404 from poll or a stalled poll past the lease means the server lease is
   // gone. Confirm the room still exists, then join once more with the same
   // local capture; if the room ended, close cleanly with the ended message.
+  // The Android bridge uses the same path (operation "active" is a body-less
+  // GET and join replaces the stale room session).
   async function recoverLease() {
     if (ended || closed || recovering) return;
-    if (bridge) {
-      fail(t.ended);
-      return;
-    }
     if (autoRejoinUsed) {
       fail(t.ended);
       return;
@@ -612,6 +836,9 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     autoRejoinUsed = true;
     stablePolls = 0;
     pollSeq += 1;
+    polling = false;
+    pollRequestPending = false;
+    pollKick = false;
     if (pollTimer !== null) {
       cancelTimer(pollTimer);
       pollTimer = null;
@@ -670,13 +897,17 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   }
 
   async function poll() {
-    if (ended || recovering) return;
+    if (ended || recovering || polling) return;
+    polling = true;
+    pollRequestPending = true;
     pollTimer = null;
     const mine = pollSeq;
     const currentSession = sessionId;
+    let outcome = 'exit';
     try {
       const data = await post('poll', { sessionId: currentSession, after: cursor });
       if (ended || recovering || mine !== pollSeq) return;
+      pollRequestPending = false;
       renewLease();
       failures = 0;
       stablePolls += 1;
@@ -687,13 +918,25 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         if (signal.seq <= cursor) continue;
         try { await receive(signal); } catch {
           // A malformed signal from one participant must not stall the room.
-          const p = peers.get(signal.from);
-          if (p && p.pc.connectionState !== 'connected') p.tile.notice.textContent = t.failed;
+          if (mine === pollSeq) {
+            const p = peers.get(signal.from);
+            if (p && p.pc.connectionState !== 'connected') p.tile.notice.textContent = t.failed;
+          }
         }
+        if (ended || recovering || mine !== pollSeq) return;
         cursor = signal.seq;
       }
+      if (ended || recovering || mine !== pollSeq) return;
+      const connecting = Array.from(peers.values()).some(p => p.pc.connectionState === 'connecting'
+        || p.pc.connectionState === 'new');
+      pollTimer = schedule(() => {
+        pollTimer = null;
+        void poll();
+      }, connecting ? POLL_CONNECTING_MS : POLL_STABLE_MS);
+      outcome = 'ok';
     } catch (error) {
       if (ended || recovering || mine !== pollSeq) return;
+      pollRequestPending = false;
       const status = error?.status;
       if (status === 401 || status === 403) return fail(t.access);
       if (status === 404) {
@@ -707,15 +950,26 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         pollTimer = null;
         void poll();
       }, delay);
-      return;
+      outcome = 'retry';
+    } finally {
+      if (mine === pollSeq) {
+        polling = false;
+        pollRequestPending = false;
+        if (pollKick) {
+          pollKick = false;
+          if (outcome === 'retry' && !ended && !recovering) {
+            // Resume arrived while this poll was failing: retry right away
+            // with a fresh backoff budget instead of waiting out the timer.
+            if (pollTimer !== null) {
+              cancelTimer(pollTimer);
+              pollTimer = null;
+            }
+            failures = 0;
+            void poll();
+          }
+        }
+      }
     }
-    if (ended || recovering || mine !== pollSeq) return;
-    const connecting = Array.from(peers.values()).some(p => p.pc.connectionState === 'connecting'
-      || p.pc.connectionState === 'new');
-    pollTimer = schedule(() => {
-      pollTimer = null;
-      void poll();
-    }, connecting ? POLL_CONNECTING_MS : POLL_STABLE_MS);
   }
 
   const cameraOptions = { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 },
@@ -764,7 +1018,8 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
 }
 
 // On Android, the APK supplies this module and stylesheet from a private
-// HTTPS origin. The dedicated port can perform only the four call operations.
+// HTTPS origin. The dedicated port can perform only the call operations
+// (join, poll, signal, leave, active).
 // The browser never receives the app bearer token or a native JS interface.
 if (globalThis.location?.href === 'https://appassets.androidplatform.net/group-call/index.html') {
   window.addEventListener('message', event => {
@@ -783,11 +1038,13 @@ if (globalThis.location?.href === 'https://appassets.androidplatform.net/group-c
     };
     const client = {
       groupCallBridge: true,
-      request(path, { body }) {
+      request(path, options = {}) {
         return new Promise((resolve, reject) => {
           const id = ++nextId;
           pending.set(id, { resolve, reject });
-          port.postMessage(JSON.stringify({ id, operation: path.split('/').pop(), body }));
+          const message = { id, operation: path.split('/').pop() };
+          if (options.body !== undefined) message.body = options.body;
+          port.postMessage(JSON.stringify(message));
         });
       },
     };
