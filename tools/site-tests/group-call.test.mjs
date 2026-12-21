@@ -2005,3 +2005,114 @@ test('remote camera tile stays visible when a muted+camera flags update arrives'
   f.close();
   await flush();
 });
+
+test('transient remote track mute keeps an active camera visible; camera off and ended still hide', async () => {
+  const peer = { sessionId: 'aaa', displayName: 'Ana', video: true };
+  const remoteVideo = makeTrack('video');
+  const inbox = [];
+  const deliver = (seq, payload) => {
+    inbox.push({ seq, from: 'aaa', payload: JSON.stringify(payload) });
+  };
+  const f = fixture({
+    video: false,
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'zzz', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  pc.setState('connected');
+  pc.emitTrack(remoteVideo);
+  await flush();
+  const visible = () => f.player(1).classList.contains('gc-visible');
+  assert.equal(visible(), true);
+
+  // Software-emulator/network stall: the receiver track reports muted while the
+  // peer camera flag is still on. The video must stay visible instead of flashing initials.
+  remoteVideo.muted = true;
+  remoteVideo.onmute?.();
+  await flush();
+  assert.equal(visible(), true, 'muted track with camera flag on stays visible');
+  deliver(1, { muted: true, camera: true, batch: true });
+  await f.clock.advance(1000);
+  assert.equal(f.remoteNotice(), 'Muted');
+  assert.equal(visible(), true);
+
+  // Camera off still hides the tile through the flag while the receiver track is live.
+  deliver(2, { muted: false, camera: false, batch: true });
+  await f.clock.advance(2000);
+  assert.equal(visible(), false, 'camera false hides remote video');
+
+  // Camera back on shows it again; a later unmute refresh keeps it visible.
+  deliver(3, { muted: false, camera: true, batch: true });
+  await f.clock.advance(2000);
+  assert.equal(visible(), true, 'camera on shows remote video again');
+  remoteVideo.muted = false;
+  remoteVideo.onunmute?.();
+  await flush();
+  assert.equal(visible(), true, 'unmute refresh keeps remote video visible');
+
+  // An ended track always hides the player, even with the camera flag still on.
+  remoteVideo.readyState = 'ended';
+  remoteVideo.onended?.();
+  await flush();
+  assert.equal(visible(), false, 'ended remote track hides video');
+  f.close();
+  await flush();
+});
+
+test('flags update dropped by a full signal queue is delivered after the backlog drains', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: true };
+  const gate = deferred();
+  let held = false;
+  const f = fixture({
+    video: true,
+    handler: async ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      if (op === 'signal') {
+        if (!held) {
+          held = true;
+          await gate.promise;
+        }
+        return null;
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('signal'), 1, 'initial flags signal is held in flight');
+  const pc = f.instances[0];
+  // Complete gathering so each candidate flushes immediately as its own batch.
+  pc.completeGathering();
+  await flush();
+  // Queue now holds the initial offer description plus 63 candidate batches = 64 items.
+  for (let i = 0; i < 63; i += 1) pc.emitCandidate({ candidate: 'queued-' + i, sdpMid: '0' });
+  await flush();
+  assert.equal(f.opCount('signal'), 1, 'nothing drains while the first signal is in flight');
+
+  // Both media toggles happen while the queue is full and has no flags entry.
+  f.mic().onclick();
+  f.camera().onclick();
+  await flush();
+  assert.equal(f.opCount('signal'), 1, 'no parallel drain starts while the first signal is held');
+
+  gate.resolve();
+  await flush();
+  const payloads = f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  const flags = payloads.filter(p => typeof p.muted === 'boolean');
+  assert.equal(payloads.filter(p => p.description?.type === 'offer').length, 1,
+    'queued offer description was not dropped for the flags update');
+  assert.equal(payloads.filter(p => Array.isArray(p.candidates)).length, 63,
+    'all queued candidate batches were delivered');
+  assert.deepEqual(flags, [
+    { muted: false, camera: true, batch: true },
+    { muted: true, camera: false, batch: true },
+  ], 'latest mute+camera state is delivered after the backlog');
+  assert.deepEqual(payloads.at(-1), { muted: true, camera: false, batch: true });
+  assert.equal(payloads.length, 66);
+  f.close();
+  await flush();
+});

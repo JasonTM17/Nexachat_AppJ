@@ -131,8 +131,11 @@ function makeRoom(doc, text, video, groupName) {
     grid.append(panel);
     let cameraActive = false;
     function refresh() {
+      // A transient receiver-side track mute (network decode stall) must not
+      // flash initials while the peer's camera flag is still on; camera off is
+      // driven by the camera flag and an ended track always hides the player.
       const showing = cameraActive && player.srcObject?.getVideoTracks()
-        .some(track => track.readyState === 'live' && !track.muted);
+        .some(track => track.readyState !== 'ended');
       player.classList.toggle('gc-visible', Boolean(showing));
     }
     return {
@@ -407,21 +410,25 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     return !ended && !recovering && peers.get(peer.id) === peer;
   }
   function enqueue(peer, item) {
-    if (!activePeer(peer)) return;
+    if (!activePeer(peer)) return false;
     if (item.kind === 'flags') {
       const index = peer.queue.findIndex(entry => entry.kind === 'flags');
       if (index >= 0) peer.queue[index] = item;
       else if (peer.queue.length < SIGNAL_MAX_QUEUE) peer.queue.push(item);
+      else return false;
     } else {
       if (peer.queue.length >= SIGNAL_MAX_QUEUE) {
-        if (item.kind === 'candidates') return;
-        const drop = peer.queue.findIndex(entry => entry.kind === 'candidates' || entry.kind === 'flags');
-        if (drop >= 0) peer.queue.splice(drop, 1);
-        else return;
+        if (item.kind === 'candidates') return false;
+        let drop = peer.queue.findIndex(entry => entry.kind === 'candidates');
+        if (drop < 0) drop = peer.queue.findIndex(entry => entry.kind === 'flags');
+        if (drop < 0) return false;
+        const [dropped] = peer.queue.splice(drop, 1);
+        if (dropped.kind === 'flags') peer.lastFlags = '';
       }
       peer.queue.push(item);
     }
     void drain(peer);
+    return true;
   }
   async function drain(peer) {
     if (peer.sending || !activePeer(peer)) return;
@@ -471,6 +478,12 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       }
     } finally {
       peer.sending = false;
+      // A flags update that found the queue full was not recorded as sent;
+      // deliver the latest media state once the backlog drains.
+      if (activePeer(peer) && !peer.cooldownTimer && peer.queue.length < SIGNAL_MAX_QUEUE) {
+        const flags = localFlags();
+        if (peer.lastFlags !== flags.muted + ':' + flags.camera) sendFlags(peer);
+      }
     }
   }
   function sendDescription(peer, description) {
@@ -481,8 +494,11 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     const flags = localFlags();
     const key = flags.muted + ':' + flags.camera;
     if (!force && peer.lastFlags === key) return;
+    const previous = peer.lastFlags;
     peer.lastFlags = key;
-    enqueue(peer, { kind: 'flags', payload: { muted: flags.muted, camera: flags.camera, batch: true } });
+    if (!enqueue(peer, { kind: 'flags', payload: { muted: flags.muted, camera: flags.camera, batch: true } })) {
+      peer.lastFlags = previous;
+    }
   }
   function queueCandidate(peer, candidate) {
     if (!activePeer(peer) || peer.outCandidates.length >= CANDIDATE_LIMIT) return;
