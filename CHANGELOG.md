@@ -6,6 +6,33 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.93] - 2026-12-21
+
+- Group calls are more resilient on flaky networks and Android: Android rooms
+  now use the same active-room probe and bounded automatic rejoin as web when
+  the 25-second lease is lost (for example after a network stall longer than
+  the lease watchdog) instead of ending the call. Online/visible resume wakes a
+  stalled poll immediately, ICE disconnection/failure triggers bounded ICE
+  restarts (including an answerer restart request for asymmetric failures),
+  invalid single ICE candidates are isolated, and the initial join retries
+  transient failures once.
+- Joining a group video call on a device without a usable camera now falls back
+  to a voice call with a clear localized notice while still receiving remote
+  video, instead of failing with only a Close button. Android forwards the
+  effective join video flag to the server, audio mute no longer lets a
+  transient remote video-track mute hide the video tile, and full signal
+  queues still deliver the latest mute/camera state.
+- Server group-call fixes: idempotent join no longer returns a session deleted
+  by a concurrent leave/cleanup, leave serializes on the same conversation lock
+  used by join/member changes to avoid contradictory room-state events, and
+  removing a seated member now publishes the updated/ended group-call event.
+- Android group-call host hardening: session-bound `active` probe and armed
+  recovery join, idempotent room disposal, safe unknown-room notification
+  leave teardown, and debug-only WebView remote debugging/console forwarding
+  for diagnosis.
+
+See [the release notes](docs/release-notes/v1.2.93.md).
+
 ## [1.2.92] - 2026-12-21
 
 - Android Shorts comments open in an in-place TikTok-style dark bottom sheet
