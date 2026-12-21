@@ -169,7 +169,9 @@ Android client can consume the API but no dedicated screen is merged into
 | V77 | `V77__personal_wallpaper.sql` | One private wallpaper per account. Reset erases content and retains only the account key and a fresh revision to reject stale uploads. |
 | V78 | `V78__comment_replies_and_reactions.sql` | Optional parent reference with deletion setting it to null. At most one reaction per account and comment. |
 | V79 | `V79__rag_media_context_revision.sql` | Extends the RAG context watermark trigger to indexed media (`IMAGE`/`VIDEO`/`AUDIO`/`FILE`) and bumps conversations holding eligible media once so pre-migration cached answers and history receipts cannot replay. |
+| V80 | `V80__post_audience.sql` | Adds `public_posts.audience` (`EVERYONE`/`FRIENDS`/`ONLY_ME`, default `EVERYONE`) for post-audience visibility. |
 | V81 | `V81__content_safety_signals.sql` | Reference-only `content_safety_signals` for public posts/comments (unique `(source_type, source_id)`, 7-day alert window indexes) and widens `public_comment_reactions.emoji` from six fixed emojis to any 1–16 character normalized emoji. |
+| V82 | `V82__rag_index_query_alignment.sql` | Adds `idx_messages_conv_expires_active` for conversation-scoped disappearing-message expiry, drops the superseded `idx_msg_ai_context_expiry`, and adds `idx_messages_rag_media_scope` for media and structured-text payloads in RAG retrieval. |
 
 ## Operational notes
 

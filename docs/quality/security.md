@@ -745,10 +745,13 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   rows from every AI/search/preview surface, refuses encrypted edits and
   encrypted media, and revokes a user's devices on logout-all and account
   deletion. All other content remains plaintext at rest, protected only in
-  transit (TLS in production). Production disaster recovery
-  requires paired backups of Neon database snapshots and Supabase S3 object
-  storage; scripts like `demo/backup.sh` are strictly scoped to the local
-  Docker Compose demo.
+  transit (TLS in production). Production disaster recovery requires paired
+  backups of Neon database snapshots and production object storage: Azure Blob
+  Storage for new uploads plus the legacy Supabase S3 bucket for historical
+  files. `tools/backup/backup.py` currently supports only `local` and `s3` and
+  rejects `azure` (owner follow-up), so Azure-hosted uploads need a separate
+  Azure-native export paired with the database snapshot; scripts like
+  `demo/backup.sh` are strictly scoped to the local Docker Compose demo.
 - For post-commit REST revocation across instances, set
   `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS=0` on every instance that reads the
   shared PostgreSQL primary. Positive TTL leaves expiry of each remote cache

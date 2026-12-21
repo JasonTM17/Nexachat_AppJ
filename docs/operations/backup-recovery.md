@@ -1,8 +1,11 @@
 # Paired backup and local restore
 
-NexaChat stores conversation history in PostgreSQL and media in a filesystem or
-S3-compatible bucket. The tools under `tools/backup/` capture **both** together so
-a fixture can be rebuilt on an empty local stack with hash verification.
+NexaChat stores conversation history in PostgreSQL and media in a filesystem,
+an S3-compatible bucket, or Azure Blob Storage. The tools under `tools/backup/`
+capture **both** together for the `local` and `s3` storage providers so a
+fixture can be rebuilt on an empty local stack with hash verification. Azure
+Blob Storage is a server storage provider but is **not yet supported** by the
+paired backup tool (see below).
 
 This is **not** a production backup scheduler. There is no `--production` flag.
 Operators must name a protected destination and maintenance window before any hosted
@@ -10,14 +13,34 @@ run (see release checklist §demo backup scope).
 
 ## Storage kinds
 
-The server supports:
+The server supports three storage providers
+(`server/src/main/java/com/nexachat/config/StorageProviderConfiguration.java`);
+the paired backup tool supports only the first two:
 
-| Kind | Server config | Tool env |
-| --- | --- | --- |
-| `local` | `NEXACHAT_STORAGE_PROVIDER=local`, `STORAGE_ROOT` / `nexachat.storage.root` | `NEXACHAT_STORAGE_ROOT` |
-| `s3` | `NEXACHAT_STORAGE_PROVIDER=s3` plus endpoint, bucket, keys | Same names as `.env.example` |
+| Kind | Server config | Tool env | Paired backup support |
+| --- | --- | --- | --- |
+| `local` | `NEXACHAT_STORAGE_PROVIDER=local`, `STORAGE_ROOT` / `nexachat.storage.root` | `NEXACHAT_STORAGE_ROOT` | Supported |
+| `s3` | `NEXACHAT_STORAGE_PROVIDER=s3` plus endpoint, bucket, keys | Same names as `.env.example` | Supported (optional `boto3` required only when capturing from S3) |
+| `azure` | `NEXACHAT_STORAGE_PROVIDER=azure` plus `NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME`, `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY`, `NEXACHAT_STORAGE_AZURE_CONTAINER` (optional `NEXACHAT_STORAGE_AZURE_ENDPOINT`) | — | **Not yet supported**: `tools/backup/backup.py` exits with `NEXACHAT_STORAGE_PROVIDER must be local or s3.` (owner follow-up) |
 
-Optional `boto3` is required only when capturing from S3.
+## Current production storage split
+
+- Production new uploads go to the shared private **Azure Blob Storage**
+  container (`NEXACHAT_STORAGE_PROVIDER=azure` in `render.yaml`; see
+  [deploy-render.md](deploy-render.md)).
+- The former **Supabase Storage** S3-compatible bucket retains historical
+  files only; Azure receives new uploads.
+- `tools/backup/backup.py` supports only `local` and `s3` and rejects `azure`,
+  so paired backup/restore cannot yet capture Azure-hosted media. **Owner
+  follow-up:** add an `azure` path (or a documented Azure-native export and
+  restore procedure) to the paired backup tooling.
+- Until that lands, a hosted production recovery bundle needs two separately
+  captured object exports paired with the same consistent database snapshot:
+  the Azure Blob container (via Azure Storage tooling) for new uploads and the
+  legacy Supabase S3 bucket (`avatars/` and `attachments/`) for historical
+  files, alongside the Neon database dump/branch. Do not run
+  `tools/backup/backup.py` with `NEXACHAT_STORAGE_PROVIDER=azure`; it fails
+  closed before capture.
 
 ## Reference discovery
 

@@ -124,8 +124,8 @@ flowchart LR
         SVC --> BRK
     end
 
-    DB[("PostgreSQL 16<br/>Flyway V1-V80 (V21/V23 dự phòng)")]
-    STORE["Lưu trữ tệp<br/>volume nội bộ hoặc tương thích S3"]
+    DB[("PostgreSQL 16<br/>Flyway V1-V82 (V21/V23 dự phòng)")]
+    STORE["Lưu trữ tệp<br/>volume nội bộ, tương thích S3 hoặc Azure Blob"]
     FCM[["Firebase (tùy chọn)<br/>FCM push · cầu RTDB tạm thời"]]
     LLM[["Nhà cung cấp AI (tùy chọn)<br/>tương thích OpenAI hoặc model nội bộ"]]
 
@@ -154,16 +154,17 @@ tiết: [docs/architecture/architecture.md](docs/architecture/architecture.md)
 
 Các phiên bản dưới đây được đối chiếu từ `server/pom.xml`,
 `android/gradle/libs.versions.toml`, `android/app/build.gradle`,
-`desktop/package.json`, `admin-web/package.json` và
+`desktop/package.json` / `desktop/package-lock.json`,
+`admin-web/package.json` / `admin-web/package-lock.json` và
 `server/src/main/resources/db/migration/`.
 
 | Tầng | Công nghệ |
 |---|---|
-| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V80`, V21/V23 dự phòng), jjwt 0.13.0, BCrypt 10, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
+| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V82`, V21/V23 dự phòng), jjwt 0.13.0, BCrypt 10, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
 | **Android (`android/`)** | Java 21, Material 3 1.14.0, XML Views + ViewBinding, Hilt 2.61, Room 2.8.5 (schema v24), Retrofit 3.0.0 + OkHttp 5.5.1 + Moshi 1.15.2, RxJava 3.1.12, WorkManager 2.12.0, Tink 1.24.0, stream-webrtc 1.3.10, Glide 5.0.10, Media3 1.11.1, Gradle 9.9.4 / AGP 9.5.3 |
 | **Web & Social (`site/`)** | HTML/CSS/JS tĩnh không phụ thuộc bên ngoài + SPA ES module (`site/social/`) dùng STOMP 1.2 + polling fallback, triển khai trên Vercel (`nexachat.io.vn`) |
-| **Desktop (`desktop/`)** | Electron 45.7.0, `electron-builder` 26.0.12, preload cô lập ngữ cảnh, allowlist origin/quyền nghiêm ngặt, Google OAuth loopback (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |
-| **Admin Console (`admin-web/`)** | React 18.3, TypeScript 5.6, Vite 5.4, React Router 7.18, ESLint 9, Vitest 2.1, Playwright 1.66 (bundle build sẵn phục vụ tại `nexachat.io.vn/admin/`) |
+| **Desktop (`desktop/`)** | Electron 45.7.0, `electron-builder` 26.18.0, preload cô lập ngữ cảnh, allowlist origin/quyền nghiêm ngặt, Google OAuth loopback (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |
+| **Admin Console (`admin-web/`)** | React 18.3, TypeScript 5.9, Vite 7.3.8, React Router 7.18, ESLint 9, Vitest 5.1.2, Playwright 1.66 (bundle build sẵn phục vụ tại `nexachat.io.vn/admin/`) |
 
 ## Bắt đầu nhanh
 
@@ -233,7 +234,7 @@ hoặc [GitHub Releases](https://github.com/JasonTM17/Nexachat_AppJ/releases).
 
 ```bash
 cd server && mvn verify                          # unit + integration test trên PostgreSQL thật (*IT)
-cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug
+cd android && ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug assembleDebug
 python tools/checks/check-markdown-links.py      # liên kết tương đối trong tài liệu
 python tools/checks/check-api-contract.py        # route controller đối chiếu api-contract.md
 python tools/checks/check-android-strings.py     # tương thích tài nguyên Vi/En
@@ -268,7 +269,7 @@ server/    Spring Boot modular monolith (REST /api/v1 + STOMP /ws)
   src/main/java/com/nexachat/{auth,user,contact,conversation,message,attachment,
     retention,presence,call,summary,notification,rag,reminder,poll,label,invite,
     archive,observability,ops,recovery,google,mail,firebase,e2ee,ws,admin,common,config}/
-  src/main/resources/db/migration/   Flyway V1-V80 (V21/V23 dự phòng)
+  src/main/resources/db/migration/   Flyway V1-V82 (V21/V23 dự phòng)
 android/   ứng dụng Java 21 (XML Views, Fragments, ViewBinding, RxJava 3)
   app/src/main/java/com/nexachat/
     core/      auth · common · crypto · database (Room) · media · network · realtime · storage · ui

@@ -30,13 +30,17 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `DATABASE_USER` | Yes | None; set in `.env` | `nexachat` |
 | `DATABASE_PASSWORD` | Yes | None; set in `.env` | `replace-with-a-local-only-password` |
 | `JWT_SECRET` | Yes; at least 32 UTF-8 bytes, not the repository development value, at least 8 distinct characters | None; set in `.env` | `replace-with-at-least-32-random-characters-before-running` |
-| `STORAGE_ROOT` | Required in production when provider is `local`; optional for `s3` | `/app/data/uploads` | `/app/data/uploads` |
-| `NEXACHAT_STORAGE_PROVIDER` | No (`local` or `s3`) | `local` | `local` |
+| `STORAGE_ROOT` | Required in production when provider is `local`; optional for `s3`/`azure` | `/app/data/uploads` | `/app/data/uploads` |
+| `NEXACHAT_STORAGE_PROVIDER` | No (`local`, `s3`, or `azure`) | `local` | `local` |
 | `NEXACHAT_STORAGE_S3_ENDPOINT` | Yes when provider is `s3` | Empty | Not shown |
 | `NEXACHAT_STORAGE_S3_REGION` | Used when provider is `s3` | `auto` | `auto` |
 | `NEXACHAT_STORAGE_S3_BUCKET` | Yes when provider is `s3` | Empty | Not shown |
 | `NEXACHAT_STORAGE_S3_ACCESS_KEY_ID` | Yes when provider is `s3`; secret store | Empty | Not shown |
 | `NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY` | Yes when provider is `s3`; secret store | Empty | Not shown |
+| `NEXACHAT_STORAGE_AZURE_ENDPOINT` | No (defaults to `https://<account-name>.blob.core.windows.net`) | Empty | Not shown |
+| `NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME` | Yes when provider is `azure` | Empty | Not shown |
+| `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY` | Yes when provider is `azure`; secret store | Empty | Not shown |
+| `NEXACHAT_STORAGE_AZURE_CONTAINER` | Yes when provider is `azure` | Empty | Not shown |
 | `NEXACHAT_STORAGE_S3_API_CALL_TIMEOUT` | No (overall S3 call deadline, including retries) | `60s` | `60s` |
 | `NEXACHAT_STORAGE_S3_API_CALL_ATTEMPT_TIMEOUT` | No (one S3 attempt; must not exceed the call deadline) | `30s` | `30s` |
 | `NEXACHAT_STORAGE_S3_CONNECTION_TIMEOUT` | No (S3 TCP connect deadline) | `5s` | `5s` |
@@ -177,8 +181,9 @@ Compose starts the app with `SPRING_PROFILES_ACTIVE=prod,json-logs`. In
 
 - has no defaults for `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`,
   or `JWT_SECRET` (startup fails if one is unset); provider `local` also
-  requires `STORAGE_ROOT`, while provider `s3` requires its endpoint, bucket,
-  access key ID and secret access key,
+  requires `STORAGE_ROOT`, provider `s3` requires its endpoint, bucket,
+  access key ID and secret access key, and provider `azure` requires the
+  account name, account key and container (the endpoint is optional),
 - validates Flyway checksums (`validate-on-migrate: true`) and turns
   `spring.jpa.open-in-view` off,
 - caps Hikari at 10 connections per instance (two instances stay below the
@@ -217,18 +222,25 @@ production.
 ### File storage
 
 `NEXACHAT_STORAGE_PROVIDER` defaults to `local`, which stores files under
-`STORAGE_ROOT`. For persistent object storage, set it to `s3` and configure
+`STORAGE_ROOT`. Supported providers are `local`, `s3` (S3-compatible) and
+`azure` (Azure Blob Storage). For `s3`, configure
 `NEXACHAT_STORAGE_S3_ENDPOINT`, `NEXACHAT_STORAGE_S3_BUCKET`,
 `NEXACHAT_STORAGE_S3_ACCESS_KEY_ID`, and
-`NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY`. The deployed production topology uses
-**Supabase Storage** (S3-compatible protocol, region `ap-southeast-1`, private
-bucket, path-style) with endpoint
-`https://<project-ref>.storage.supabase.co/storage/v1/s3`. **Cloudflare R2** is a
-supported alternative using region `auto` and endpoint
-`https://<account-id>.r2.cloudflarestorage.com`. Create an S3 access key / R2 API
-token limited to object read/write on this bucket and keep credentials in the runtime
-secret store. The server enforces path-style requests (`forcePathStyle(true)`)
-and keeps the bucket private.
+`NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY`. For `azure`, configure
+`NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME`,
+`NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY`, and
+`NEXACHAT_STORAGE_AZURE_CONTAINER`; `NEXACHAT_STORAGE_AZURE_ENDPOINT` is
+optional and defaults to `https://<account-name>.blob.core.windows.net`.
+
+The deployed production topology uses **Azure Blob Storage**
+(`NEXACHAT_STORAGE_PROVIDER=azure` in `render.yaml`; a private container shared
+with the primary Azure API). New uploads go to Azure. The former **Supabase
+Storage** S3-compatible bucket (region `ap-southeast-1`, private, path-style)
+retains historical files only. **Cloudflare R2** is a supported `s3`
+alternative using region `auto` and endpoint
+`https://<account-id>.r2.cloudflarestorage.com`. Keep S3/Azure credentials in
+the runtime secret store. The server enforces path-style requests
+(`forcePathStyle(true)`) for `s3` and keeps buckets/containers private.
 
 Multipart parts are written to disk before the controller runs
 (`spring.servlet.multipart.file-size-threshold: 0B`). They go to
@@ -246,8 +258,10 @@ the attempt deadline may not exceed the call deadline, and non-positive
 values fail startup.
 
 Downloads continue through `/api/v1/files/{key}` after the server's existing
-authorization checks; responses do not contain an S3/Supabase/R2 bucket URL. The avatar
-orphan sweep lists `avatars/` objects through paginated S3 ListObjectsV2 calls.
+authorization checks; responses do not contain a bucket/storage-provider URL.
+The avatar orphan sweep lists `avatars/` objects through the configured active
+provider (paginated S3 ListObjectsV2 calls for `s3`, paginated container list
+requests for `azure`, local directory listing for `local`).
 The Compose `app-uploads` volume is used only by the `local` provider.
 
 ### Feature configuration and retention
@@ -891,7 +905,7 @@ point the Compose and Dockerfile health checks at it too.
   (details hidden).
 - `diskSpace` — free space at `nexachat.storage.root` with a configurable
   threshold (`MANAGEMENT_DISK_THRESHOLD`, default `1GB`). This checks local
-  runtime disk space; it does not measure S3/Supabase/R2 bucket capacity.
+  runtime disk space; it does not measure S3, Azure Blob or legacy Supabase bucket capacity.
 - `ping` — liveness.
 
 Two groups are exposed and both are public:
@@ -921,7 +935,7 @@ addresses, message text or tokens are used as tag values. The names are:
 | `nexachat.ratelimit.rejections` | counter | `reason` (rule prefix) |
 | `nexachat.auth.failures` | counter | `reason` (`TOKEN_EXPIRED`/`TOKEN_INVALID`/`UNAUTHORIZED`/`FORBIDDEN`) |
 | `nexachat.repository.calls` | timer | `method`, `outcome` |
-| `nexachat.storage.operations` | counter | `operation` (`STORE`/`OPEN`/`OPEN_RANGE`/`DELETE`), `provider` (`local`/`s3`), `outcome` (`SUCCESS`/`FAILURE`) |
+| `nexachat.storage.operations` | counter | `operation` (`STORE`/`OPEN`/`OPEN_RANGE`/`DELETE`), `provider` (`local`/`s3`/`azure`), `outcome` (`SUCCESS`/`FAILURE`) |
 | `nexachat.storage.operation.duration` | timer | `operation`, `provider`, `outcome` |
 | `nexachat.storage.operation.bytes` | summary | `operation`, `provider`, `outcome` |
 | `nexachat.storage.stream.duration` | timer | `operation`, `provider`, `outcome` (`COMPLETE`/`CLOSED`/`FAILURE` for streams) |
@@ -1271,7 +1285,9 @@ server-generated avatar are eligible; hand-placed files are ignored. Runs are
 serialized across instances with a PostgreSQL advisory lock.
 
 With the `s3` provider, the same sweep uses paginated `ListObjectsV2` requests
-for the `avatars/` prefix; age ordering and deletion limits remain unchanged.
+for the `avatars/` prefix; with the `azure` provider it uses paginated Azure
+container list requests for the same prefix. Age ordering and deletion limits
+remain unchanged.
 
 ```sh
 export NEXACHAT_AVATAR_SWEEP_ENABLED=true
@@ -1368,7 +1384,7 @@ and a committed-secret scan. Equivalent local commands are:
 
 ```sh
 (cd server && mvn -B verify)
-(cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon --no-parallel --max-workers=1)
+(cd android && ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug assembleDebug --no-daemon --no-parallel --max-workers=1)
 python tools/checks/check-markdown-links.py
 python site/check.py
 python tools/checks/check-android-strings.py

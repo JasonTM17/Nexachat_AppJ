@@ -8,7 +8,7 @@ Operational runbook for the NexaChat production deployment on free-tier infrastr
 |---|---|---|---|---|
 | **Web Service** | Render Free Tier (512 MB RAM, 0.1 vCPU) | Singapore (`singapore`) | `https://api.nexachat.io.vn` | Linux/amd64 container built from `server/Dockerfile`. TLS terminated by Render reverse proxy. |
 | **Database** | Neon Serverless Postgres (PostgreSQL 18) | Singapore (`ap-southeast-1`) | `ep-....ap-southeast-1.neon.tech:5432` | SSL mode `require`. Must use direct endpoint (not the `-pooler` endpoint; PgBouncer transaction mode conflicts with session advisory locks used by Flyway and ScheduledAdvisoryLock; see `render.yaml:57-59` and `docs/operations/deploy-render.md:30-34`). |
-| **Object Storage** | Supabase Storage (S3-compatible API) | Singapore (`ap-southeast-1`) | Supabase S3 endpoint / bucket | Stores user avatars (`avatars/`) and message attachments (`attachments/`). Max file size 25 MB. |
+| **Object Storage** | Azure Blob Storage (shared private container with the primary Azure API); legacy Supabase Storage S3 bucket | Shared with the primary Azure API | Azure Blob endpoint (`NEXACHAT_STORAGE_PROVIDER=azure`) | New uploads: user avatars (`avatars/`), message attachments (`attachments/`) and feed media; max file size 25 MB. The former Supabase S3 bucket retains historical files only. |
 | **Push Notifications** | Firebase Cloud Messaging (FCM v1) | Global / Google Cloud | `fcm.googleapis.com` | OAuth2 service-account authentication via `FCM_SERVICE_ACCOUNT_JSON`. |
 | **Realtime Bridge (Opt-in)** | Firebase Realtime Database (RTDB) | Singapore / Asia-SE1 | `https://<project>-default-rtdb.asia-southeast1.firebasedatabase.app` | Ephemeral presence, typing, and call-status projection. Security rules in `tools/firebase-rules/database.rules.json`. |
 | **Static Web Site** | Vercel (Hobby Free tier) | Global Edge | `https://nexachat.io.vn` | Serves `site/` static landing page, `/.well-known/assetlinks.json`, `/join/*` fallback, `/delete-account.html`. |
@@ -26,7 +26,7 @@ Operational runbook for the NexaChat production deployment on free-tier infrastr
    - JVM flags configure cgroup memory allocation: the `render.yaml` `JAVA_OPTS` block (`render.yaml:46-56`) is the source of truth for production (`-XX:MaxRAMPercentage=50.0`, `-XX:+UseSerialGC`, `-Xss512k`, `-XX:MaxMetaspaceSize=192m`, `-XX:TieredStopAtLevel=1`, `-XX:+ExitOnOutOfMemoryError`, and AppCDS archive `-XX:SharedArchiveFile=/app/application.jsa`), overriding the container image default at `server/Dockerfile:99`. Readiness is locally measured at 120–185 s with the archive and 167–328 s without, at 0.1 CPU / 512 MB (readiness on Render not yet measured).
    - `ProductionDataSourceConfiguration` validates that required credentials (`spring.datasource.url`, `spring.datasource.username`, `spring.datasource.password`, and `STORAGE_ROOT` when provider is `local`) are present and non-empty (`server/src/main/java/com/nexachat/config/ProductionDataSourceConfiguration.java:18-30`).
    - `ProductionJwtSecretGuard` validates that `JWT_SECRET` is not the development default and has at least 8 distinct characters (`server/src/main/java/com/nexachat/config/ProductionJwtSecretGuard.java:48`).
-   - Flyway executes forward migrations (`V1`–`V20`, `V22`, and `V24`–`V56`; `V21` and `V23` are reserved and have no files) with validation enabled (`validate-on-migrate: true`, `server/src/main/resources/application-prod.yml:47`).
+   - Flyway executes forward migrations (`V1`–`V20`, `V22`, and `V24`–`V82`; `V21` and `V23` are reserved and have no files) with validation enabled (`validate-on-migrate: true`, `server/src/main/resources/application-prod.yml:47`).
 4. **Liveness Probe**: Render checks container liveness via `curl -fsS http://localhost:8080/actuator/health/liveness` (`server/Dockerfile:101-102`).
 5. **Post-Deploy Smoke Check**: Run `tools/ops/prod-smoke.sh` immediately after deployment completes.
 
@@ -43,8 +43,8 @@ Operational runbook for the NexaChat production deployment on free-tier infrastr
      2. Deploy this new commit to Render.
      3. Never manually delete rows from `flyway_schema_history` in production without explicit schema reconciliation.
 3. **Backup Topology and Paired Recovery Scope**:
-   - **Demo Script Limitation**: `demo/backup.sh` is strictly scoped to local Docker Compose (`docker compose ps -q db`). It cannot connect to hosted Neon Postgres and cannot back up Supabase S3 object storage. Running it on production either fails or dumps an unintended local container.
-   - **Paired Database and Object Storage Recovery**: Production chat history and media span two systems: Neon Postgres (relational metadata, messages, users) and Supabase Storage S3 (attachment and avatar binaries). Backups and restores must be coordinated as a consistent pair. Restoring database state without corresponding object storage recovery causes dangling attachment references or unrecoverable media loss.
+   - **Demo Script Limitation**: `demo/backup.sh` is strictly scoped to local Docker Compose (`docker compose ps -q db`). It cannot connect to hosted Neon Postgres and cannot back up production object storage (Azure Blob Storage or the legacy Supabase S3 bucket). Running it on production either fails or dumps an unintended local container.
+   - **Paired Database and Object Storage Recovery**: Production chat history and media span Neon Postgres (relational metadata, messages, users), Azure Blob Storage (new uploads: avatars, attachments, feed media) and the legacy Supabase Storage S3 bucket (historical files). Backups and restores must be coordinated as a consistent pair across the database and both object stores. Restoring database state without corresponding object storage recovery causes dangling attachment references or unrecoverable media loss. **Backup tooling gap:** `tools/backup/backup.py` supports only `local` and `s3` and rejects `azure` (see [backup-recovery.md](backup-recovery.md)); an Azure path is an owner follow-up. Until it lands, export the Azure container and the legacy Supabase objects with Azure/Supabase-native tooling and pair both with the database snapshot.
 
 ---
 
@@ -119,7 +119,7 @@ bash tools/ops/prod-smoke.sh https://api.nexachat.io.vn --write
 7. **Write Verification (when `--write` is specified)**:
    - Registers a temporary user with a reserved test phone number.
    - Authenticates to obtain JWT access and refresh tokens.
-   - Uploads a micro-avatar PNG to test Supabase S3 storage persistence.
+   - Uploads a micro-avatar PNG to test production storage persistence (Azure Blob Storage in the current topology).
    - Fetches back the uploaded avatar bytes and verifies content integrity.
    - Calls `DELETE /api/v1/users/me` to exercise account deletion and cleanup.
    - Verifies that subsequent access with the revoked token returns `401 Unauthorized`.
@@ -177,7 +177,8 @@ If client abuse, leaked credentials, or an RTDB loop occurs:
 |---|---|---|---|
 | **Render API Key** | Operator password manager; CI/CD pipeline secrets (`RENDER_API_KEY`) | CLI/API deploys fail if key is stale; running service is unaffected. | 1. Open Render Dashboard -> Account Settings -> **API Keys**.<br/>2. Click **Create API Key**, label it `nexachat-deploy-<date>`, and copy the value.<br/>3. Update CI/CD secret or local deployment scripts.<br/>4. Test access: `curl -H "Authorization: Bearer $KEY" https://api.render.com/v1/services`.<br/>5. Delete the old API key in Render Dashboard. |
 | **Neon DB Password** | Neon Console; Render environment variable `DATABASE_PASSWORD` / `DATABASE_URL` | Application loses DB connection until updated on Render (temporary 500/503). | 1. Open Neon Console -> Dashboard -> **Roles / Databases**.<br/>2. Select database role `nexachat` -> click **Reset password**.<br/>3. Copy the newly generated password and pooled connection string.<br/>4. Open Render Dashboard -> Web Service -> **Environment**.<br/>5. Update `DATABASE_PASSWORD` and `DATABASE_URL`.<br/>6. Click **Save Changes** (triggers automatic zero-downtime redeploy).<br/>7. Confirm application boots and `/actuator/health` reports status `UP`. |
-| **Supabase Access Token & S3 Keys** | S3 keys: Render environment variables. Access token: operator `.env` only; the server never uses it. | Uploads and downloads fail if credentials are invalid; existing chat rows unaffected. | 1. Open Supabase Dashboard -> Project Settings -> **Storage** -> **S3 Access Keys**.<br/>2. Click **New access key** (Access Key ID and Secret Access Key).<br/>3. In Render Dashboard -> Environment, update the S3 access keys.<br/>4. Open Supabase Dashboard -> Account -> **Access Tokens** -> generate new personal token and update secret store.<br/>5. Save changes on Render and trigger redeploy.<br/>6. Verify avatar upload via `tools/ops/prod-smoke.sh --write`.<br/>7. Revoke previous S3 credentials and access token in Supabase Dashboard. |
+| **Azure Storage Account Key** | Render environment variable `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY` (shared with the primary Azure API) | New uploads and downloads fail until both APIs use the same rotated key; existing database rows are unaffected. | 1. In the Azure portal open the shared storage account -> **Access keys**.<br/>2. Regenerate one key, then update `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY` on Render and on the primary Azure API in a coordinated window (`docs/operations/deploy-render.md` §2) and redeploy the Render service.<br/>3. Verify an avatar upload via `tools/ops/prod-smoke.sh --write`.<br/>4. Regenerate the retired key and swap the other key the same way. |
+| **Legacy Supabase Access Token & S3 Keys** | Supabase dashboard; legacy Supabase S3 bucket only (retains historical files; new uploads use Azure Blob Storage) | Rotating or revoking them affects tooling or services that still read/export the legacy bucket, not new uploads. | 1. Open Supabase Dashboard -> Project Settings -> **Storage** -> **S3 Access Keys**.<br/>2. Click **New access key** (Access Key ID and Secret Access Key) and update every consumer of the legacy bucket.<br/>3. Open Supabase Dashboard -> Account -> **Access Tokens** -> generate a new personal token for operator CLI/API use and update the secret store.<br/>4. Verify historical-file reads/exports still work.<br/>5. Revoke previous S3 credentials and access token in Supabase Dashboard. |
 | **Firebase Service Account Key** | Google Cloud Console / Firebase Console; Render environment variable `FCM_SERVICE_ACCOUNT_JSON` | Push notifications and RTDB bridge pause until service restarts with new key. | 1. Open Firebase Console -> Project Settings -> **Service accounts**.<br/>2. Click **Generate new private key** and download the JSON file.<br/>3. Open Render Dashboard -> Environment -> update `FCM_SERVICE_ACCOUNT_JSON` with the raw JSON string.<br/>4. Save changes and redeploy Render service.<br/>5. Verify logs for successful FCM gateway and RTDB bridge initialization.<br/>6. Open Google Cloud Console -> **IAM & Admin** -> **Service Accounts** -> select service account -> **Keys** tab -> delete the superseded key. |
 | **Vercel Deployment Token** | Local operator environment (`.env`), CI repository secret (`VERCEL_TOKEN`) | Site deployment CLI commands fail; currently live site remains online. | 1. Open [Vercel Account Tokens](https://vercel.com/account/tokens).<br/>2. Click **Create** to generate a new token (e.g. `nexachat-deploy-<date>`).<br/>3. Update `VERCEL_TOKEN` in CI repository secrets and operator environment (`docs/operations/domain-and-app-links.md:154-170`).<br/>4. Validate authentication: `vercel whoami --token=$NEW_TOKEN`.<br/>5. Delete the revoked token in the Vercel Tokens dashboard. |
 | **Google OAuth Client Secret** | Google Cloud Console -> APIs & Services -> Credentials; server environment config | Google sign-in token verification fails if client IDs or credentials drift. | 1. Open Google Cloud Console -> **APIs & Services** -> **Credentials**.<br/>2. Under OAuth 2.0 Client IDs, open the Web Client credential.<br/>3. Click **Reset Secret** to generate a new secret.<br/>4. Update `NEXACHAT_GOOGLE_WEB_CLIENT_ID` / secrets in Render Environment if altered.<br/>5. If Android client IDs changed, update `NEXACHAT_GOOGLE_ANDROID_CLIENT_IDS` and rebuild Android app with `-PgoogleWebClientId=...`.<br/>6. Verify Google token verification via `POST /api/v1/auth/google`.<br/>7. Delete expired OAuth credentials in Google Cloud Console. |
@@ -229,34 +230,52 @@ If client abuse, leaked credentials, or an RTDB loop occurs:
 - **Upgrade Path**:
   - Neon **Launch** plan ($19/month): 10 GiB storage, 300 compute hours, autoscaling up to 4 Compute Units (CU), configurable auto-suspend timer.
 
-### 3. Supabase Storage Free Tier
+### 3. Object Storage (Azure Blob primary + legacy Supabase Storage)
 
-- **Limits**:
-  - Storage: 1 GB total stored objects.
-  - Egress Bandwidth: 5 GB per month.
-  - Max Upload Size: 50 MB per object (application enforces 25 MB ceiling via `server.servlet.multipart.max-file-size=25MB` and `StorageService.MAX_FILE_SIZE_BYTES=25MB`).
+- **Current topology**: new production uploads are stored in the shared private
+  **Azure Blob Storage** container (`NEXACHAT_STORAGE_PROVIDER=azure`); the
+  former Supabase Storage S3 bucket retains historical files only. Track Azure
+  capacity and egress against the shared storage account's plan in the Azure
+  portal; the application does not enforce Azure quotas.
+- **Legacy Supabase Free tier** (historical bucket only): 1 GB total stored
+  objects, 5 GB egress per month, 50 MB max object. The application still
+  enforces its 25 MB upload ceiling via
+  `server.servlet.multipart.max-file-size=25MB` and
+  `StorageService.MAX_FILE_SIZE_BYTES=25MB`.
 - **What to Watch**:
-  - Accumulated attachment bytes approaching 1 GB.
-  - Monthly egress download bandwidth approaching 5 GB.
-  - Attachment file leaks: Soft-deleted messages retain stored bytes unless cleaned up.
-  - **Project auto-pause**: Supabase pauses free-tier projects after roughly a
-    week of inactivity. While paused, every object read/write fails and the
-    API surfaces avatar/attachment upload as HTTP 500
-    `INTERNAL_ERROR "Failed to store file"` — indistinguishable from a code
-    regression from the client side.
-    - Detect: Supabase dashboard shows the project as **Paused**;
-      `bash tools/ops/prod-smoke.sh --write` fails at the avatar-upload step
-      while every read-only check stays green.
+  - Active Azure container size/egress and legacy Supabase reads/exports
+    approaching the Free tier's 1 GB storage or 5 GB monthly egress.
+  - Attachment file leaks: soft-deleted messages retain stored bytes unless
+    cleaned up.
+  - **Legacy project auto-pause**: Supabase pauses free-tier projects after
+    roughly a week of inactivity. While paused, Supabase console/API reads or
+    exports from the legacy bucket fail; new uploads are unaffected because
+    they go to Azure Blob Storage.
+    - Detect: Supabase dashboard shows the project as **Paused**; reads or
+      exports from the legacy bucket fail.
     - Recover: Supabase Dashboard → project → **Restore project** (no code
-      change or redeploy needed), then re-run the write smoke.
-    - Prevent: any periodic authenticated request to the project (e.g. a
-      weekly keep-alive ping or monitoring call) counts as activity and keeps
-      the project from pausing.
+      change or redeploy needed), then retry the legacy read/export.
+    - Prevent: any periodic authenticated request to the legacy project counts
+      as activity and keeps it from pausing.
 - **Operator Actions & Mitigation**:
-  - Enable avatar sweep (`NEXACHAT_AVATAR_SWEEP_ENABLED=true`, `NEXACHAT_AVATAR_SWEEP_DRY_RUN=false`) to delete unreferenced avatar files older than 24 hours (`server/src/main/resources/application.yml:216-219`).
-  - Enable attachment retention cleanup by setting `NEXACHAT_RETENTION_ENABLED=true`, `NEXACHAT_RETENTION_DRY_RUN=false`, and `NEXACHAT_RETENTION_ATTACHMENTS_ENABLED=true` (`server/src/main/resources/application.yml:238-241,273-276`). Both global and per-job flags must be active and dry-run disabled to remove unreferenced and soft-deleted attachment binaries (`RetentionJobRunner.java:66,71,84`).
+  - Enable avatar sweep (`NEXACHAT_AVATAR_SWEEP_ENABLED=true`,
+    `NEXACHAT_AVATAR_SWEEP_DRY_RUN=false`) to delete unreferenced avatar files
+    older than 24 hours through the configured active provider (Azure Blob in
+    production; `server/src/main/resources/application.yml`).
+  - Enable attachment retention cleanup by setting
+    `NEXACHAT_RETENTION_ENABLED=true`, `NEXACHAT_RETENTION_DRY_RUN=false`, and
+    `NEXACHAT_RETENTION_ATTACHMENTS_ENABLED=true`. Both global and per-job
+    flags must be active and dry-run disabled to remove unreferenced and
+    soft-deleted attachment binaries from the active provider
+    (`RetentionJobRunner.java`).
+  - Legacy Supabase objects are not touched by these jobs; plan a separate
+    lifecycle/retention policy or export for historical files.
 - **Upgrade Path**:
-  - Supabase **Pro** plan ($25/month): 100 GB storage included, 250 GB monthly egress bandwidth, $0.021/GB extra storage.
+  - Azure Blob Storage: size the shared storage account plan for current
+    uploads and egress.
+  - Legacy Supabase **Pro** plan ($25/month): 100 GB storage included, 250 GB
+    monthly egress bandwidth, $0.021/GB extra storage, if the historical bucket
+    stays on Supabase beyond the Free tier.
 
 ### 4. Firebase Free Plan (Spark)
 

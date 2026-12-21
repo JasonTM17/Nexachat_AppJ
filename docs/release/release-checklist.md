@@ -50,7 +50,7 @@ env -u FCM_ENABLED -u FCM_PROJECT_ID -u FCM_SERVICE_ACCOUNT_JSON \
 
 Android and repository hygiene checks:
 ```bash
-cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon && cd ..
+cd android && ./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:lintDirectDebug :app:lintPlayDebug --no-daemon && cd ..
 python tools/checks/check-markdown-links.py
 python site/check.py
 python tools/checks/check-android-strings.py --self-test
@@ -123,13 +123,20 @@ applies pending migrations on that boot. There is no separate migration command.
 1. **Backup first** (destructive restore is the only rollback):
    - **Local Compose demo only:** `bash demo/backup.sh`. This script inspects `docker compose ps -q db` and
      dumps only the local container database to `demo/backups/`. It does
-     **not** connect to hosted Neon Postgres and does **not** back up Supabase
-     S3 object storage.
-   - **Hosted production (Neon + Supabase S3):** `demo/backup.sh` must **not**
-     be used for production releases. Production requires an explicit target
+     **not** connect to hosted Neon Postgres and does **not** back up production
+     object storage.
+   - **Hosted production (Neon Postgres + Azure Blob Storage primary, legacy
+     Supabase S3):** `demo/backup.sh` must **not** be used for production
+     releases. New production uploads go to the shared private Azure Blob
+     container (`NEXACHAT_STORAGE_PROVIDER=azure`); the former Supabase S3
+     bucket retains historical files. Production requires an explicit target
      identity verification, a hosted database snapshot/dump (e.g. Neon branch
      or `pg_dump` targeting the Neon endpoint), and paired object storage
-     inventory/backup (Supabase S3 `avatars/` and `attachments/`). Restoring a
+     backup: export the Azure container and the legacy Supabase `avatars/` and
+     `attachments/` objects with Azure/Supabase-native tooling, because
+     `tools/backup/backup.py` currently supports only `local` and `s3` and
+     rejects `azure` (owner follow-up; see
+     [backup-recovery.md](../operations/backup-recovery.md)). Restoring a
      database snapshot without paired object storage recovery causes dangling
      references or unrecoverable attachment loss.
 2. Record the commit SHA of the current live deploy so that SHA can be
@@ -250,7 +257,9 @@ production does not pull it. Render builds from `server/Dockerfile`.
 - **Database**: Migrations are strictly forward-only (`validate-on-migrate: true`).
   Do not attempt a reverse Flyway migration. If a rolled-back commit cannot run
   on the migrated schema, deploy a forward fix commit. Hosted Neon Postgres backups
-  must be paired with Supabase S3 object storage backups to preserve attachment
+  must be paired with object storage backups for both Azure Blob Storage (new
+  uploads; export outside `tools/backup` until Azure support lands) and the
+  legacy Supabase S3 bucket (historical files) to preserve attachment
   consistency.
 - **Android**: Google Play cannot unpublish a version; release a higher
   `versionCode` with the fix. Direct-install users can reinstall the previous APK.
