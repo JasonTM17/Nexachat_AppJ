@@ -2,7 +2,6 @@ package com.nexachat.notes;
 
 import com.nexachat.attachment.MediaResponseHelper;
 import com.nexachat.attachment.SizedInputStreamResource;
-import com.nexachat.attachment.UploadAdmission;
 import com.nexachat.common.MultipartRequests;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -14,7 +13,6 @@ import com.nexachat.notes.NotesModels.Reply;
 import com.nexachat.notes.NotesModels.ReplyRequest;
 import com.nexachat.notes.NotesModels.SaveRequest;
 import jakarta.validation.Valid;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -44,18 +42,15 @@ import java.util.UUID;
 @RequestMapping({"/api/v1/notes", "/api/social/v1/notes"})
 public class NotesController {
     private final NotesService service;
-    private final ObjectProvider<UploadAdmission> uploadAdmission;
     private final NotesImageVariantService variantService;
 
-    public NotesController(NotesService service, ObjectProvider<UploadAdmission> uploadAdmission) {
-        this(service, uploadAdmission, new NotesImageVariantService());
+    public NotesController(NotesService service) {
+        this(service, new NotesImageVariantService());
     }
 
     @Autowired
-    public NotesController(NotesService service, ObjectProvider<UploadAdmission> uploadAdmission,
-                           NotesImageVariantService variantService) {
+    public NotesController(NotesService service, NotesImageVariantService variantService) {
         this.service = service;
-        this.uploadAdmission = uploadAdmission;
         this.variantService = variantService == null ? new NotesImageVariantService() : variantService;
     }
 
@@ -102,10 +97,10 @@ public class NotesController {
     @PostMapping("/me/image")
     public ResponseEntity<Note> attachImage(@AuthenticationPrincipal JwtPrincipal principal,
                                             @RequestParam("file") List<MultipartFile> files) {
-        UploadAdmission admission = uploadAdmission.getIfAvailable();
-        try (UploadAdmission.Permit ignored = admission != null ? admission.acquire() : null) {
-            return privateResponse(service.attachImage(user(principal), MultipartRequests.requireSingleFile(files)));
-        }
+        // NotesService acquires the single UploadAdmission permit around the
+        // bounded read and storage write, the same service-level pattern as
+        // every other upload path.
+        return privateResponse(service.attachImage(user(principal), MultipartRequests.requireSingleFile(files)));
     }
 
     @DeleteMapping("/me/image")
@@ -134,10 +129,13 @@ public class NotesController {
     }
 
     /**
-     * Resized JPEG response for a visible note image. A matching variant
-     * validator is answered 304 before storage is opened; WebP, corrupt,
-     * unsupported, narrow or failed renders return {@code null} so the caller
-     * falls through to the existing full-size stream.
+     * Resized JPEG response for a visible note image. An explicit matching
+     * variant validator (weak or strong) is answered 304 before storage is
+     * opened; a wildcard {@code *} is only honored after the variant was
+     * actually rendered or found in cache, so a non-renderable source (WebP,
+     * corrupt, unsupported, narrow or failed render) falls through to the
+     * existing full-size stream instead of receiving a fabricated variant
+     * ETag.
      */
     private ResponseEntity<Resource> variantResponse(NotesService.NoteImageReference reference, int width,
                                                      String ifNoneMatch) {
@@ -145,7 +143,7 @@ public class NotesController {
             return null;
         }
         String etag = NotesImageVariantService.variantEtag(reference.storageKey(), width);
-        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+        if (MediaResponseHelper.ifNoneMatchExactMatches(ifNoneMatch, etag)) {
             return notModified(etag);
         }
         Optional<byte[]> variant = variantService.getOrRender(reference.storageKey(), width,
@@ -154,6 +152,9 @@ public class NotesController {
                                 original, reference.mimeType(), width)));
         if (variant.isEmpty()) {
             return null;
+        }
+        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return notModified(etag);
         }
         byte[] bytes = variant.get();
         return ResponseEntity.ok()

@@ -80,11 +80,13 @@ import java.util.concurrent.TimeUnit;
  * {@code w} query parameter is allowlisted ({@link AvatarVariantService});
  * absent or blank keeps the full-size response, and any other value fails with
  * {@code VALIDATION_FAILED}. Variant responses carry a strong variant ETag and
- * the same {@code private, max-age=86400, immutable} cache policy, so a
- * matching {@code If-None-Match} is answered {@code 304} before storage is
- * opened. WebP, corrupt, unsupported, narrow and legacy sources transparently
- * fall back to the existing full-size response; Range requests, disappearing
- * attachments and non-avatar keys keep their existing behaviour.</p>
+ * the same {@code private, max-age=86400, immutable} cache policy: an explicit
+ * matching {@code If-None-Match} tag is answered {@code 304} before storage is
+ * opened, while a wildcard {@code *} is only honored after the variant was
+ * rendered or found in cache. WebP, corrupt, unsupported, narrow and legacy
+ * sources transparently fall back to the existing full-size response; Range
+ * requests, disappearing attachments and non-avatar keys keep their existing
+ * behaviour.</p>
  *
  * <p><b>Range support:</b> the file is streamed through a {@link Resource},
  * never read whole into heap. A {@code Range: bytes=...} request is answered
@@ -204,23 +206,28 @@ public class FileController {
     }
 
     /**
-     * Resized JPEG avatar response for a server-generated avatar key. A
-     * matching variant validator is answered 304 before any storage access;
-     * unsupported, corrupt, narrow or legacy sources return {@code null} so the
-     * caller falls through to the existing full-size response.
+     * Resized JPEG avatar response for a server-generated avatar key. An
+     * explicit matching variant validator (weak or strong) is answered 304
+     * before any storage access; a wildcard {@code *} is only honored after
+     * the variant was actually rendered or found in cache. Unsupported,
+     * corrupt, narrow or legacy sources return {@code null} so the caller
+     * falls through to the existing full-size response.
      */
     private ResponseEntity<?> serveAvatarVariant(String storageKey, int width, String ifNoneMatch) {
         if (!AvatarVariantService.supportsVariantKey(storageKey)) {
             return null;
         }
         String etag = AvatarVariantService.variantEtag(storageKey, width);
-        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+        if (MediaResponseHelper.ifNoneMatchExactMatches(ifNoneMatch, etag)) {
             return notModified(etag);
         }
         Optional<byte[]> variant = avatarVariantService.getOrRender(storageKey, width,
                 () -> renderAvatarVariant(storageKey, width));
         if (variant.isEmpty()) {
             return null;
+        }
+        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return notModified(etag);
         }
         byte[] bytes = variant.get();
         return ResponseEntity.ok()

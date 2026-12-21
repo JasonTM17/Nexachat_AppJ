@@ -97,10 +97,21 @@ class NotesImageVariantIT extends FeatureItSupport {
         assertThat(mismatch.getResponse().getHeader("ETag")).isEqualTo(etag320);
         assertThat(mismatch.getResponse().getContentAsByteArray()).isEqualTo(cardBytes);
 
-        // 960 is the largest allowlisted variant.
+        // 960 is the largest allowlisted variant. A cold-cache wildcard `*`
+        // renders first and returns 304 with the real variant ETag, never a
+        // fabricated validator.
+        MvcResult wildcard960 = getWithValidator(friend, NOTES + "/" + noteId + "/image?v=2&w=960", "*")
+                .andExpect(status().isNotModified())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andReturn();
+        String etag960 = wildcard960.getResponse().getHeader("ETag");
+        assertThat(etag960).startsWith("\"notes/").endsWith("-w960-v1\"").isNotEqualTo(etag640);
+        assertThat(wildcard960.getResponse().getContentAsByteArray()).isEmpty();
         BufferedImage large = NotesImageVariantFixtures.decode(getAs(friend,
                 NOTES + "/" + noteId + "/image?v=2&w=960")
                 .andExpect(status().isOk())
+                .andExpect(header().string("ETag", etag960))
                 .andReturn().getResponse().getContentAsByteArray());
         assertThat(large.getWidth()).isEqualTo(960);
         assertThat(large.getHeight()).isEqualTo(1200);
@@ -199,6 +210,45 @@ class NotesImageVariantIT extends FeatureItSupport {
         assertThat(narrowFull.getResponse().getHeader("ETag")).isNull();
         assertThat(narrowFull.getResponse().getContentAsByteArray()).isEqualTo(narrow);
 
+        // B2 regression: wildcard `*` on a non-renderable variant must not 304
+        // with a fabricated variant ETag; it falls through to the original.
+        for (String validator : List.of("*", "\"other\", *")) {
+            MvcResult narrowWildcard = getWithValidator(friend, imagePath + "?v=4&w=320", validator)
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/jpeg"))
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, "inline"))
+                    .andReturn();
+            assertThat(narrowWildcard.getResponse().getHeader("ETag")).as("validator %s", validator).isNull();
+            assertThat(narrowWildcard.getResponse().getContentAsByteArray()).isEqualTo(narrow);
+        }
+
+        // Narrow PNG (200x120, the live repro shape) also falls back for `*`.
+        byte[] narrowPng = NotesImageVariantFixtures.pngWithTransparency(200, 120);
+        attach(author, NOTES, "narrow.png", "image/png", narrowPng);
+        for (String validator : List.of("*", "\"other\", *")) {
+            MvcResult pngWildcard = getWithValidator(friend, imagePath + "?v=8&w=320", validator)
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/png"))
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                    .andReturn();
+            assertThat(pngWildcard.getResponse().getHeader("ETag")).as("validator %s", validator).isNull();
+            assertThat(pngWildcard.getResponse().getContentAsByteArray()).isEqualTo(narrowPng);
+        }
+
+        // A pixel-bomb PNG (100000x100000 IHDR) is not renderable: `*` serves
+        // the original bytes with no ETag instead of 304 + invented validator.
+        byte[] pixelBomb = NotesImageVariantFixtures.pixelBombPng();
+        attach(author, NOTES, "bomb.png", "image/png", pixelBomb);
+        MvcResult bombWildcard = getWithValidator(friend, imagePath + "?v=9&w=960", "*")
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/png"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                .andReturn();
+        assertThat(bombWildcard.getResponse().getHeader("ETag")).isNull();
+        assertThat(bombWildcard.getResponse().getContentAsByteArray()).isEqualTo(pixelBomb);
+
         // A corrupt JPEG with a JPEG extension falls back to the original bytes and is not cached.
         byte[] corrupt = new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0x00, 0x01, 0x02, 0x03};
         attach(author, NOTES, "corrupt.jpg", "image/jpeg", corrupt);
@@ -210,6 +260,13 @@ class NotesImageVariantIT extends FeatureItSupport {
                     .andReturn();
             assertThat(corruptFull.getResponse().getHeader("ETag")).isNull();
             assertThat(corruptFull.getResponse().getContentAsByteArray()).isEqualTo(corrupt);
+            MvcResult corruptWildcard = getWithValidator(friend, imagePath + "?v=5&w=320", "*")
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "image/jpeg"))
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+                    .andReturn();
+            assertThat(corruptWildcard.getResponse().getHeader("ETag")).isNull();
+            assertThat(corruptWildcard.getResponse().getContentAsByteArray()).isEqualTo(corrupt);
         }
 
         // Replacing the image yields a new immutable key and ETag; the old validator no longer matches.

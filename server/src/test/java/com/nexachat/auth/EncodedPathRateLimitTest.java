@@ -85,6 +85,19 @@ class EncodedPathRateLimitTest {
     }
 
     @Test
+    void userBlockRateLimitCannotBeBypassedByEncodingPathLetters() {
+        OperationalRateLimitInterceptor interceptor = new OperationalRateLimitInterceptor(
+                new RateLimitService(100, Duration.ofMinutes(10)));
+        authenticate();
+        consumeThenLimit(
+                () -> interceptor.preHandle(
+                        new MockHttpServletRequest("POST",
+                                "/api/v1/users/123e4567-e89b-12d3-a456-426614174000/%62lock"),
+                        new MockHttpServletResponse(), new Object()),
+                60);
+    }
+
+    @Test
     void directConversationRateLimitCannotBeBypassedByEncodingPathLetters() {
         MessageRateLimitInterceptor interceptor = new MessageRateLimitInterceptor(
                 new RateLimitService(100, Duration.ofMinutes(10)), 1, 10, 1, 1, 60, 60, 30, 120, 10, 10, 30, 10);

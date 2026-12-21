@@ -20,6 +20,23 @@ class MediaResponseHelperTest {
         assertThat(MediaResponseHelper.ifNoneMatchMatches("\"other\", " + etag, etag)).isTrue();
         assertThat(MediaResponseHelper.ifNoneMatchMatches("\"other\"", etag)).isFalse();
         assertThat(MediaResponseHelper.ifNoneMatchMatches(null, etag)).isFalse();
+        assertThat(MediaResponseHelper.ifNoneMatchMatches("*", etag)).isTrue();
+    }
+
+    @Test
+    void exactIfNoneMatchIgnoresWildcardButMatchesExplicitWeakStrongAndListTags() {
+        String etag = MediaResponseHelper.strongEtagForStorageKey("avatars/x.png");
+
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches("*", etag)).isFalse();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches("\"other\", *", etag)).isFalse();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches(etag, etag)).isTrue();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches("W/" + etag, etag)).isTrue();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches("\"other\", " + etag, etag)).isTrue();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches("\"other\", " + etag + ", *", etag)).isTrue();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches("\"other\"", etag)).isFalse();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches(null, etag)).isFalse();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches("  ", etag)).isFalse();
+        assertThat(MediaResponseHelper.ifNoneMatchExactMatches(etag, null)).isFalse();
     }
 
     @Test

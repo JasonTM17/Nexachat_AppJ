@@ -118,6 +118,38 @@ public final class MediaResponseHelper {
         return false;
     }
 
+    /**
+     * RFC 9110 If-None-Match matcher restricted to explicit weak/strong
+     * entity tags; a wildcard {@code *} never matches.
+     *
+     * <p>Use this before a derived representation (such as a resized image
+     * variant) has been produced. An exact tag can only have come from a
+     * prior successful response for that representation, so it may be
+     * answered 304 without rendering; {@code *} only asserts that some
+     * representation exists and must be evaluated against the representation
+     * actually selected. Once the variant was rendered or found in cache,
+     * callers may use {@link #ifNoneMatchMatches(String, String)} so a
+     * renderable variant honors {@code *} with its real ETag.</p>
+     */
+    public static boolean ifNoneMatchExactMatches(String ifNoneMatch, String strongEtag) {
+        if (ifNoneMatch == null || ifNoneMatch.isBlank() || strongEtag == null) {
+            return false;
+        }
+        for (String rawCandidate : ifNoneMatch.split(",")) {
+            String candidate = rawCandidate.trim();
+            if ("*".equals(candidate)) {
+                continue;
+            }
+            if (candidate.startsWith("W/")) {
+                candidate = candidate.substring(2).trim();
+            }
+            if (strongEtag.equals(candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void closeSafely(AutoCloseable handle, Throwable failure) {
         if (handle == null) {
             return;

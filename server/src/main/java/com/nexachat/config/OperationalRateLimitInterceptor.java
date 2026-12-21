@@ -19,8 +19,8 @@ import java.util.Map;
 /**
  * Per-user short-burst limits on write endpoints previously missing throttling:
  * self avatar (10/min), group avatar (10/min), conversation wallpaper photo
- * upload (10/min), presence focus (60/min), and FCM device token
- * register/unregister (20/min).
+ * upload (10/min), presence focus (60/min), FCM device token
+ * register/unregister (20/min), and user block/unblock (60/min).
  */
 @Component
 public class OperationalRateLimitInterceptor implements HandlerInterceptor {
@@ -30,6 +30,7 @@ public class OperationalRateLimitInterceptor implements HandlerInterceptor {
     static final long WALLPAPER_UPLOAD_PER_MINUTE = 10;
     static final long PRESENCE_PER_MINUTE = 60;
     static final long DEVICE_TOKEN_PER_MINUTE = 20;
+    static final long BLOCK_PER_MINUTE = 60;
     private static final Duration ONE_MINUTE = Duration.ofMinutes(1);
 
     private final RateLimitService rateLimitService;
@@ -96,7 +97,26 @@ public class OperationalRateLimitInterceptor implements HandlerInterceptor {
                 return new Rule("device-token", DEVICE_TOKEN_PER_MINUTE);
             }
         }
+        // Block and unblock share one per-user bucket: both run block-edge
+        // writes, publish projection events and flush the STOMP frame auth
+        // cache after commit, so alternating them is the expensive pattern.
+        if ((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
+                && isUserBlockPath(uri)) {
+            return new Rule("user-block", BLOCK_PER_MINUTE);
+        }
         return null;
+    }
+
+    /** Matches exactly {@code /api/v1/users/<single-segment>/block}. */
+    private static boolean isUserBlockPath(String uri) {
+        String prefix = "/api/v1/users/";
+        String suffix = "/block";
+        if (!uri.startsWith(prefix) || !uri.endsWith(suffix)
+                || uri.length() <= prefix.length() + suffix.length()) {
+            return false;
+        }
+        String target = uri.substring(prefix.length(), uri.length() - suffix.length());
+        return !target.isEmpty() && target.indexOf('/') < 0;
     }
 
     record Rule(String prefix, long capacity) {

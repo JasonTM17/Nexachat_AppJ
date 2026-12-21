@@ -320,13 +320,18 @@ public class FeedController {
     private ResponseEntity<Resource> variantResponse(FeedStore.ImageRow metadata, int width,
                                                      String ifNoneMatch) {
         String etag = FeedImageVariantService.variantEtag(metadata.id(), width);
-        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+        // Explicit validators may short-circuit before rendering; a wildcard
+        // `*` must only match a variant that was actually rendered or cached.
+        if (MediaResponseHelper.ifNoneMatchExactMatches(ifNoneMatch, etag)) {
             return mediaNotModified(etag, metadata);
         }
         Optional<byte[]> variant = variantService.getOrRender(metadata.id(), width,
                 () -> renderVariant(metadata, width));
         if (variant.isEmpty()) {
             return null;
+        }
+        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return mediaNotModified(etag, metadata);
         }
         byte[] bytes = variant.get();
         return ResponseEntity.ok()
