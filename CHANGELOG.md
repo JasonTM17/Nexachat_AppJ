@@ -6,6 +6,31 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.95] - 2026-12-21
+
+- Android group-call ongoing notifications now follow the effective media:
+  when a video call falls back to voice on a camera-less device, the
+  ForegroundService notification and Return intent switch to the audio title
+  and `video=false` with the same notification id, without restarting the
+  service. The ongoing notification requests immediate foreground-service
+  display and Android 16+ promoted-ongoing Live Update treatment with a short
+  critical text ("Call"/"Gọi") and `POST_PROMOTED_NOTIFICATIONS`, while keeping
+  the silent low-importance channel.
+- Android post composer previews now decode a bounded, aspect-preserving image:
+  dimensions and EXIF orientation are read header-only off the main thread and
+  Glide loads an `.override()` target capped at the screen width and 320dp tall
+  preview (with a 2× target-area downsample cap). A 12MP 4000×3000 photo no
+  longer decodes near full size (~40MB peak → ~3MB); very tall images are
+  capped around ~10MB. Preview height adapts per photo and keeps the existing
+  rounded clip, carousel, remove and edit behavior.
+- Android release APK/AAB now package a compiled baseline profile and startup
+  profile (99 class + 298 method baseline rules; 288 startup rules verified
+  against the DEX and enforced by a contract test) so ProfileInstaller/ART can
+  optimize startup and first-screen code paths. Cold-start benefit is not
+  claimed from emulator measurements; validates on physical arm64 devices.
+
+See [the release notes](docs/release-notes/v1.2.95.md).
+
 ## [1.2.94] - 2026-12-21
 
 - Group-call lease recovery now retries through longer network outages instead
