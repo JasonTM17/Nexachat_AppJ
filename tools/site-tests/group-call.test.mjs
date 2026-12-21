@@ -861,7 +861,12 @@ test('auto rejoin returns after three stable polls and rejoin failures map to cl
   f.close();
   await flush();
 
-  for (const [status, pattern] of [[409, /room is full/], [403, /no longer have access/], [503, /Could not connect/]]) {
+  for (const [status, pattern] of [
+    [409, /room is full/],
+    [401, /no longer have access/],
+    [403, /no longer have access/],
+    [404, /call has ended/],
+  ]) {
     let first = true;
     const failed = fixture({
       handler: ({ op }) => {
@@ -969,6 +974,710 @@ test('bridge lease recovery tolerates a failed /active and maps 401 to access lo
   assert.equal(denied.audio.stopped, true);
   assert.equal(denied.clock.pending, 0);
   denied.close();
+});
+
+test('bridge offline at lease watchdog retries joins with backoff, skips active after attempt 0, and resumes with fresh peers', async () => {
+  const oldPeer = { sessionId: 'old-peer', displayName: 'Old Peer', video: false };
+  const newPeer = { sessionId: 'new-peer', displayName: 'New Peer', video: false };
+  let online = false;
+  let joins = 0;
+  let recoveryJoins = 0;
+  const f = fixture({
+    bridge: true,
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        if (joins === 1) return { sessionId: 's1', peers: [oldPeer], iceServers: [{ urls: 'stun:old' }] };
+        recoveryJoins += 1;
+        if (recoveryJoins <= 4) throw { status: 0 };
+        online = true;
+        return { sessionId: 's2', peers: [newPeer], iceServers: [{ urls: 'stun:new' }] };
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (!online) throw { status: 0 };
+        return { peers: [newPeer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.instances.length, 1);
+  assert.equal(f.tile(1).children[2].textContent, 'Old Peer');
+  // The network stays down past the 30s lease: polls keep failing transiently.
+  await f.clock.advance(29999);
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.opCount('active'), 0, 'lease recovery has not started before the watchdog');
+  await f.clock.advance(1);
+  assert.equal(f.opCount('active'), 1, 'watchdog attempts recovery at 30s');
+  assert.equal(f.opCount('join'), 2, 'initial join + first recovery join at 30s');
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.audio.stopped, false);
+  await f.clock.advance(1199);
+  assert.equal(f.opCount('join'), 3, 'attempt 0 is still inside its internal join retries');
+  await f.clock.advance(1);
+  assert.equal(f.opCount('join'), 4, 'attempt 0 exhausted 3 recovery joins at 31.2s');
+  assert.match(f.status(), /Reconnecting/);
+  await f.clock.advance(1000);
+  assert.equal(f.opCount('join'), 5, 'outer backoff 1000ms then attempt 1 first join at 32.2s');
+  assert.equal(f.opCount('active'), 1, 'bridge retries never probe active after attempt 0');
+  assert.match(f.status(), /Reconnecting/);
+  await f.clock.advance(400);
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(f.opCount('join'), 6);
+  const recoveryRequests = f.requests.filter(r => r.at >= 30000 && (r.op === 'active' || r.op === 'join'));
+  assert.deepEqual(recoveryRequests.map(r => [r.op, r.at]), [
+    ['active', 30000], ['join', 30000], ['join', 30400], ['join', 31200], ['join', 32200], ['join', 32600],
+  ]);
+  assert.equal(f.audio.stopped, false, 'local capture survives the outage');
+  assert.equal(f.opCount('leave'), 0);
+  assert.equal(f.instances.length, 2, 'fresh peer connection for the fresh roster');
+  assert.equal(f.instances[0].closed, true);
+  assert.equal(f.instances[1].closed, false);
+  assert.deepEqual(
+    f.grid().children.filter(t => !t.removed).map(t => t.children[2].textContent),
+    ['You', 'New Peer'],
+    'old peer tile removed, new peer tile added',
+  );
+  assert.equal(f.status(), '2 people in this call');
+  const lastPoll = f.requests.filter(r => r.op === 'poll').at(-1);
+  assert.deepEqual(lastPoll.body, { sessionId: 's2', after: 0 });
+  assert.equal(lastPoll.at, 32600);
+  assert.ok(f.clock.pending > 0, 'poll cadence and lease watchdog resumed');
+  await f.clock.advance(1000);
+  const nextPoll = f.requests.filter(r => r.op === 'poll').at(-1);
+  assert.equal(nextPoll.at, 33600);
+  assert.deepEqual(nextPoll.body, { sessionId: 's2', after: 0 });
+  f.close();
+  await flush();
+  assert.equal(f.audio.stopped, true);
+  assert.equal(f.requests.filter(r => r.op === 'leave').at(-1).body.sessionId, 's2');
+});
+
+test('bridge active network error on attempt 0 still falls back to join-only retries', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  let joins = 0;
+  let recoveryJoins = 0;
+  let firstPoll = true;
+  const f = fixture({
+    bridge: true,
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        if (joins === 1) return { sessionId: 's1', peers: [], iceServers: [] };
+        recoveryJoins += 1;
+        if (recoveryJoins <= 3) throw { status: 0 };
+        return { sessionId: 's2', peers: [peer], iceServers: [] };
+      }
+      if (op === 'active') throw { status: 0 };
+      if (op === 'poll') {
+        if (firstPoll) {
+          firstPoll = false;
+          throw { status: 404 };
+        }
+        return { peers: [peer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('active'), 1, 'attempt 0 tolerated the failed active probe');
+  assert.equal(f.opCount('join'), 2, 'initial join + first recovery join');
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.audio.stopped, false);
+  await f.clock.advance(1199);
+  assert.equal(f.opCount('join'), 3);
+  await f.clock.advance(1);
+  assert.equal(f.opCount('join'), 4, 'attempt 0 finished 3 transient join calls at 1200ms');
+  assert.match(f.status(), /Reconnecting/);
+  await f.clock.advance(1000);
+  assert.equal(f.opCount('join'), 5, 'attempt 1 joins at 2200ms without probing active again');
+  assert.equal(f.opCount('active'), 1);
+  const recovery = f.requests.filter(r => r.op === 'active' || r.op === 'join');
+  assert.deepEqual(recovery.map(r => [r.op, r.at]), [
+    ['join', 0], ['active', 0], ['join', 0], ['join', 400], ['join', 1200], ['join', 2200],
+  ]);
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.status(), '2 people in this call');
+  assert.deepEqual(f.requests.filter(r => r.op === 'poll').at(-1).body, { sessionId: 's2', after: 0 });
+  assert.equal(f.instances.length, 1, 'rejoined room roster created its peer connection');
+  assert.equal(f.instances[0].closed, false);
+  f.close();
+  await flush();
+});
+
+test('web transient rejoin failures retry with backoff honoring Retry-After and re-probe active', async () => {
+  const oldPeer = { sessionId: 'old-peer', displayName: 'Old Peer', video: false };
+  const newPeer = { sessionId: 'new-peer', displayName: 'New Peer', video: false };
+  let joins = 0;
+  let recoveryJoins = 0;
+  let firstPoll = true;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        if (joins === 1) return { sessionId: 's1', peers: [oldPeer], iceServers: [] };
+        recoveryJoins += 1;
+        if (recoveryJoins === 1 || recoveryJoins === 2) throw { status: 503 };
+        if (recoveryJoins === 3) throw { status: 429, retryAfterSeconds: 2 };
+        return { sessionId: 's2', peers: [newPeer], iceServers: [] };
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (firstPoll) {
+          firstPoll = false;
+          throw { status: 404 };
+        }
+        return { peers: [newPeer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(f.opCount('join'), 2);
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.audio.stopped, false);
+  await f.clock.advance(1199);
+  assert.equal(f.opCount('join'), 3);
+  await f.clock.advance(1);
+  assert.equal(f.opCount('join'), 4);
+  // Last internal join error carried Retry-After: 2s, so the outer retry waits
+  // 2000ms (not the 1000ms base) until t=3200ms.
+  assert.equal(f.clock.nextDelay, 2000);
+  await f.clock.advance(1999);
+  assert.equal(f.opCount('active'), 1, 'no retry before Retry-After elapses');
+  assert.equal(f.opCount('join'), 4);
+  await f.clock.advance(1);
+  assert.equal(f.opCount('active'), 2, 'web re-probes active on the retry');
+  assert.equal(f.opCount('join'), 5);
+  const recovery = f.requests.filter(r => r.op === 'active' || r.op === 'join');
+  assert.deepEqual(recovery.map(r => [r.op, r.at]), [
+    ['join', 0], ['active', 0], ['join', 0], ['join', 400], ['join', 1200],
+    ['active', 3200], ['join', 3200],
+  ]);
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.status(), '2 people in this call');
+  assert.equal(f.instances.length, 2);
+  assert.equal(f.instances[0].closed, true);
+  assert.deepEqual(
+    f.grid().children.filter(t => !t.removed).map(t => t.children[2].textContent),
+    ['You', 'New Peer'],
+  );
+  assert.deepEqual(f.requests.filter(r => r.op === 'poll').at(-1).body, { sessionId: 's2', after: 0 });
+  f.close();
+  await flush();
+});
+
+test('web recovery ends immediately when active reports the room inactive during retries', async () => {
+  const newPeer = { sessionId: 'new-peer', displayName: 'New Peer', video: false };
+  let joins = 0;
+  let recoveryJoins = 0;
+  let activeCalls = 0;
+  let firstPoll = true;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        if (joins === 1) return { sessionId: 's1', peers: [], iceServers: [] };
+        recoveryJoins += 1;
+        if (recoveryJoins <= 3) throw { status: 503 };
+        return { sessionId: 's2', peers: [newPeer], iceServers: [] };
+      }
+      if (op === 'active') {
+        activeCalls += 1;
+        if (activeCalls === 1) return { active: true, participants: 2, video: false };
+        return { active: false, participants: 0, video: false };
+      }
+      if (op === 'poll') {
+        if (firstPoll) {
+          firstPoll = false;
+          throw { status: 404 };
+        }
+        return { peers: [newPeer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(f.opCount('join'), 2);
+  await f.clock.advance(1199);
+  assert.equal(f.opCount('join'), 3);
+  assert.equal(f.audio.stopped, false);
+  await f.clock.advance(1);
+  assert.equal(f.opCount('join'), 4);
+  assert.equal(f.audio.stopped, false, 'still retrying after attempt 0 exhausts');
+  assert.match(f.status(), /Reconnecting/);
+  await f.clock.advance(1000);
+  assert.equal(f.opCount('active'), 2);
+  assert.equal(f.opCount('join'), 4, 'ended room does not trigger another join');
+  assert.match(f.status(), /call has ended/);
+  assert.equal(f.audio.stopped, true);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.opCount('leave'), 1);
+  assert.equal(f.requests.filter(r => r.op === 'leave')[0].body.sessionId, 's1');
+  assert.equal(f.opCount('poll'), 1);
+  f.close();
+});
+
+test('recovery join permanent statuses (409/401/403/404) and denied or inactive active probes stay terminal immediately', async () => {
+  for (const [status, pattern] of [
+    [409, /room is full/],
+    [401, /no longer have access/],
+    [403, /no longer have access/],
+    [404, /call has ended/],
+  ]) {
+    let first = true;
+    let firstPoll = true;
+    const f = fixture({
+      handler: ({ op }) => {
+        if (op === 'join') {
+          if (first) { first = false; return { sessionId: 's1', peers: [], iceServers: [] }; }
+          throw { status };
+        }
+        if (op === 'active') return { active: true, participants: 2, video: false };
+        if (op === 'poll') {
+          if (firstPoll) { firstPoll = false; throw { status: 404 }; }
+          return { peers: [], signals: [] };
+        }
+        return undefined;
+      },
+    });
+    await flush();
+    assert.equal(f.opCount('join'), 2, `status ${status}: recovery join attempted once`);
+    assert.equal(f.opCount('active'), 1, `status ${status}: active probed once`);
+    assert.equal(f.opCount('leave'), 1);
+    assert.equal(f.requests.filter(r => r.op === 'leave')[0].body.sessionId, 's1');
+    assert.match(f.status(), pattern, `status ${status}`);
+    assert.equal(f.audio.stopped, true, `status ${status}: media stopped`);
+    assert.equal(f.clock.pending, 0, `status ${status}: no retry timers left`);
+    assert.equal(f.opCount('poll'), 1, `status ${status}: no poll resumed`);
+    await f.clock.advance(40000);
+    assert.equal(f.opCount('join'), 2, `status ${status}: no retry after terminal failure`);
+    f.close();
+  }
+
+  const inactive = fixture({
+    handler: ({ op }) => {
+      if (op === 'poll') throw { status: 404 };
+      if (op === 'active') return { active: false, participants: 0, video: false };
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(inactive.opCount('active'), 1);
+  assert.equal(inactive.opCount('join'), 1, 'inactive room never rejoins');
+  assert.match(inactive.status(), /call has ended/);
+  assert.equal(inactive.audio.stopped, true);
+  assert.equal(inactive.clock.pending, 0);
+  await inactive.clock.advance(40000);
+  assert.equal(inactive.opCount('join'), 1);
+  inactive.close();
+
+  for (const status of [401, 403]) {
+    let firstPoll = true;
+    const denied = fixture({
+      handler: ({ op }) => {
+        if (op === 'poll' && firstPoll) {
+          firstPoll = false;
+          throw { status: 404 };
+        }
+        if (op === 'active') throw { status };
+        return undefined;
+      },
+    });
+    await flush();
+    assert.equal(denied.opCount('active'), 1);
+    assert.equal(denied.opCount('join'), 1, `active ${status} never rejoins`);
+    assert.match(denied.status(), /no longer have access/);
+    assert.equal(denied.audio.stopped, true);
+    assert.equal(denied.clock.pending, 0);
+    denied.close();
+  }
+});
+
+test('recovery gives up with the connection error after 8 bounded outer attempts (1,2,4,5,5,5,5s backoff)', async () => {
+  let first = true;
+  let firstPoll = true;
+  let recoveryJoins = 0;
+  const f = fixture({
+    bridge: true,
+    handler: ({ op }) => {
+      if (op === 'join') {
+        if (first) { first = false; return { sessionId: 's1', peers: [], iceServers: [] }; }
+        recoveryJoins += 1;
+        throw { status: 503 };
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (firstPoll) { firstPoll = false; throw { status: 404 }; }
+        return { peers: [], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(recoveryJoins, 1);
+  await f.clock.advance(30000);
+  assert.equal(f.audio.stopped, false, 'still recovering within the bounded retry window');
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.opCount('active'), 1, 'bridge probes active only on attempt 0');
+  assert.equal(f.opCount('leave'), 0);
+  assert.equal(recoveryJoins, 20, '6 full attempts plus 2 joins into attempt 7 at t=30000');
+  await f.clock.advance(6599);
+  assert.equal(f.audio.stopped, false);
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(recoveryJoins, 23);
+  await f.clock.advance(1);
+  assert.equal(recoveryJoins, 24);
+  assert.equal(f.opCount('join'), 25, 'initial join + 8 outer attempts x 3 internal joins');
+  assert.match(f.status(), /Could not connect/);
+  assert.equal(f.audio.stopped, true);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.opCount('leave'), 1);
+  assert.equal(f.requests.filter(r => r.op === 'leave')[0].body.sessionId, 's1');
+  assert.deepEqual(
+    f.requests.filter(r => r.op === 'join' && r.body).slice(1).map(r => r.at),
+    [
+      0, 400, 1200,
+      2200, 2600, 3400,
+      5400, 5800, 6600,
+      10600, 11000, 11800,
+      16800, 17200, 18000,
+      23000, 23400, 24200,
+      29200, 29600, 30400,
+      35400, 35800, 36600,
+    ],
+  );
+  f.close();
+});
+
+test('online and visible resume during recovery backoff retries immediately, with cooldown and without overlap', async () => {
+  let first = true;
+  let firstPoll = true;
+  let recoveryJoins = 0;
+  const f = fixture({
+    bridge: true,
+    handler: ({ op }) => {
+      if (op === 'join') {
+        if (first) { first = false; return { sessionId: 's1', peers: [], iceServers: [] }; }
+        recoveryJoins += 1;
+        if (recoveryJoins <= 6) throw { status: 0 };
+        return { sessionId: 's2', peers: [], iceServers: [] };
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (firstPoll) { firstPoll = false; throw { status: 404 }; }
+        return { peers: [], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(f.opCount('join'), 2);
+  assert.equal(f.clock.nextDelay, 400, 'first recovery join is retried internally after 400ms');
+  await f.clock.advance(1200);
+  assert.equal(f.audio.stopped, false);
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.opCount('join'), 4);
+  assert.equal(f.clock.nextDelay, 1000, 'outer retry timer pending at t=1200');
+  // Online wakes the next attempt right away instead of waiting until t=2200.
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(f.opCount('join'), 5);
+  assert.equal(f.requests.filter(r => r.op === 'join').at(-1).at, 1200);
+  assert.equal(f.opCount('active'), 1, 'bridge retry skips active');
+  // A visible event inside the 1s resume cooldown is ignored: attempt 1 must
+  // still finish its 3 internal joins and fall back to the 2000ms outer delay.
+  f.setVisibility('visible');
+  await flush();
+  assert.equal(f.opCount('join'), 5);
+  await f.clock.advance(1200);
+  assert.equal(f.clock.time, 2400);
+  assert.equal(f.opCount('join'), 7, 'attempt 1 exhausted its 3 internal joins');
+  assert.equal(f.clock.nextDelay, 2000, 'cooldown suppressed the duplicate resume kick');
+  assert.equal(f.audio.stopped, false);
+  assert.match(f.status(), /Reconnecting/);
+  // After the cooldown, a visible resume while waiting out the 2s backoff
+  // starts attempt 2 immediately at t=2500, which succeeds.
+  await f.clock.advance(100);
+  f.setVisibility('visible');
+  await flush();
+  assert.equal(f.clock.time, 2500);
+  assert.equal(f.opCount('join'), 8);
+  assert.equal(f.requests.filter(r => r.op === 'join').at(-1).at, 2500);
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.status(), 'Waiting for others to join');
+  assert.deepEqual(f.requests.filter(r => r.op === 'poll').at(-1).body, { sessionId: 's2', after: 0 });
+  assert.equal(f.requests.filter(r => r.op === 'poll').at(-1).at, 2500);
+  assert.equal(f.opCount('leave'), 0);
+  f.close();
+  await flush();
+  assert.equal(f.audio.stopped, true);
+});
+
+test('resume during an in-flight recovery probe never overlaps requests and kicks the next attempt past backoff', async () => {
+  const gate = deferred();
+  const oldPeer = { sessionId: 'old-peer', displayName: 'Old Peer', video: false };
+  const newPeer = { sessionId: 'new-peer', displayName: 'New Peer', video: false };
+  let activeCalls = 0;
+  let joins = 0;
+  let recoveryJoins = 0;
+  let firstPoll = true;
+  let concurrent = 0;
+  let maxConcurrent = 0;
+  const f = fixture({
+    handler: async ({ op }) => {
+      if (op !== 'active' && op !== 'join') {
+        if (op === 'poll') {
+          if (firstPoll) { firstPoll = false; throw { status: 404 }; }
+          return { peers: [newPeer], signals: [] };
+        }
+        return undefined;
+      }
+      concurrent += 1;
+      maxConcurrent = Math.max(maxConcurrent, concurrent);
+      try {
+        if (op === 'active') {
+          activeCalls += 1;
+          if (activeCalls === 1) return await gate.promise;
+          return { active: true, participants: 2, video: false };
+        }
+        joins += 1;
+        if (joins === 1) return { sessionId: 's1', peers: [oldPeer], iceServers: [] };
+        recoveryJoins += 1;
+        if (recoveryJoins <= 3) throw { status: 0 };
+        return { sessionId: 's2', peers: [newPeer], iceServers: [] };
+      } finally {
+        concurrent -= 1;
+      }
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('active'), 1, 'recovery is waiting on the first active probe');
+  assert.equal(f.opCount('join'), 1);
+  assert.match(f.status(), /Reconnecting/);
+  // Resume while active is in flight: cooldown starts, no overlapping request.
+  f.dispatchWin('online');
+  f.setVisibility('visible');
+  await flush();
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(f.opCount('join'), 1);
+  gate.resolve({ active: true, participants: 2, video: false });
+  await flush();
+  assert.equal(f.opCount('join'), 2, 'recovery join started after active resolved');
+  assert.equal(f.opCount('active'), 1);
+  // The in-flight attempt's internal join retries occupy t=0..1200ms.
+  await f.clock.advance(500);
+  assert.equal(f.opCount('join'), 3, 'second internal recovery join at t=400ms');
+  assert.equal(f.opCount('active'), 1, 'online resume did not start an overlapping attempt');
+  await f.clock.advance(500);
+  assert.equal(f.clock.time, 1000, 'resume cooldown expired while join retry sleeps');
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(f.opCount('join'), 3, 'no overlap while the join request chain is in flight');
+  assert.equal(f.opCount('active'), 1);
+  await f.clock.advance(200);
+  assert.equal(f.clock.time, 1200);
+  // Attempt 0 failed at t=1200ms; the pending resume kick skips the 1000ms
+  // outer backoff, re-probes active on attempt 1, and succeeds immediately.
+  assert.equal(f.opCount('active'), 2, 'attempt 1 re-probed active immediately');
+  assert.equal(f.opCount('join'), 5, 'attempt 1 join succeeded');
+  assert.equal(f.requests.filter(r => r.op === 'join').at(-1).at, 1200, 'outer backoff skipped');
+  assert.equal(maxConcurrent, 1, 'active/join requests never overlapped');
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.instances.length, 2);
+  assert.equal(f.instances[0].closed, true);
+  assert.deepEqual(
+    f.grid().children.filter(t => !t.removed).map(t => t.children[2].textContent),
+    ['You', 'New Peer'],
+  );
+  assert.equal(f.status(), '2 people in this call');
+  const lastPoll = f.requests.filter(r => r.op === 'poll').at(-1);
+  assert.equal(lastPoll.at, 1200);
+  assert.deepEqual(lastPoll.body, { sessionId: 's2', after: 0 });
+  assert.equal(f.opCount('leave'), 0);
+  assert.ok(f.clock.pending > 0);
+  f.close();
+  await flush();
+  assert.equal(f.audio.stopped, true);
+});
+
+test('lease watchdog while recovering does not end the call; recovery completes and later lease loss still ends it', async () => {
+  const gate = deferred();
+  const newPeer = { sessionId: 'new-peer', displayName: 'New Peer', video: false };
+  let firstPoll = true;
+  let joins = 0;
+  const f = fixture({
+    handler: async ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        return { sessionId: 's' + joins, peers: joins === 1 ? [] : [newPeer], iceServers: [] };
+      }
+      if (op === 'active') return await gate.promise;
+      if (op === 'poll') {
+        if (firstPoll) { firstPoll = false; throw { status: 404 }; }
+        return new Promise(() => {});
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(f.opCount('join'), 1);
+  assert.match(f.status(), /Reconnecting/);
+  await f.clock.advance(30000);
+  assert.equal(f.audio.stopped, false, 'watchdog at 30s must not fail while recovering');
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.dialog.open, true);
+  assert.equal(f.opCount('active'), 1, 'hung active request is not overlapped by watchdog');
+  assert.equal(f.opCount('join'), 1);
+  assert.equal(f.opCount('leave'), 0);
+  await f.clock.advance(30000);
+  assert.equal(f.audio.stopped, false, 'a second watchdog while still recovering also keeps the call');
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.opCount('active'), 1);
+  assert.equal(f.opCount('join'), 1);
+  gate.resolve({ active: true, participants: 2, video: false });
+  await flush();
+  assert.equal(f.opCount('join'), 2);
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.status(), '2 people in this call');
+  assert.deepEqual(f.requests.filter(r => r.op === 'poll').at(-1).body, { sessionId: 's2', after: 0 });
+  assert.equal(f.requests.filter(r => r.op === 'poll').at(-1).at, 60000);
+  // The renewed lease/watchdog still bounds a second lease loss before three
+  // stable polls (autoRejoinUsed semantics preserved).
+  await f.clock.advance(30000);
+  assert.match(f.status(), /call has ended/);
+  assert.equal(f.audio.stopped, true);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.opCount('join'), 2);
+  f.close();
+});
+
+test('closing during recovery cancels retries and late active/join replies never leak sessions or peers', async () => {
+  // Late active probe resolution after close must not issue a recovery join.
+  const activeGate = deferred();
+  let firstPoll = true;
+  let joins = 0;
+  const lateActive = fixture({
+    handler: async ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        return { sessionId: 's' + joins, peers: [], iceServers: [] };
+      }
+      if (op === 'active') return await activeGate.promise;
+      if (op === 'poll') {
+        if (firstPoll) { firstPoll = false; throw { status: 404 }; }
+        return { peers: [], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(lateActive.opCount('active'), 1);
+  assert.equal(lateActive.opCount('join'), 1);
+  lateActive.close();
+  await flush();
+  assert.equal(lateActive.audio.stopped, true);
+  assert.equal(lateActive.dialog.removed, true);
+  assert.deepEqual(
+    lateActive.requests.filter(r => r.op === 'leave').map(r => r.body.sessionId),
+    ['s1'],
+  );
+  activeGate.resolve({ active: true, participants: 2, video: false });
+  await flush();
+  assert.equal(lateActive.opCount('join'), 1, 'late active reply after close does not join');
+  assert.equal(lateActive.instances.length, 0);
+  assert.deepEqual(
+    lateActive.requests.filter(r => r.op === 'leave').map(r => r.body.sessionId),
+    ['s1'],
+  );
+  assert.equal(lateActive.clock.pending, 0);
+
+  // Late recovery join resolution after close releases the late session once.
+  const joinGate = deferred();
+  let recoverPoll = true;
+  let bridgeJoins = 0;
+  const lateJoin = fixture({
+    bridge: true,
+    handler: async ({ op }) => {
+      if (op === 'join') {
+        bridgeJoins += 1;
+        if (bridgeJoins === 1) return { sessionId: 's1', peers: [], iceServers: [] };
+        return await joinGate.promise;
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (recoverPoll) { recoverPoll = false; throw { status: 404 }; }
+        return { peers: [], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(lateJoin.opCount('active'), 1);
+  assert.equal(lateJoin.opCount('join'), 2);
+  lateJoin.close();
+  await flush();
+  assert.equal(lateJoin.audio.stopped, true);
+  assert.deepEqual(
+    lateJoin.requests.filter(r => r.op === 'leave').map(r => r.body.sessionId),
+    ['s1'],
+  );
+  joinGate.resolve({ sessionId: 'late-session', peers: [{ sessionId: 'late-peer', displayName: 'Late', video: false }], iceServers: [] });
+  await flush();
+  assert.deepEqual(
+    lateJoin.requests.filter(r => r.op === 'leave').map(r => r.body.sessionId),
+    ['s1', 'late-session'],
+    'late join response releases the replacement session exactly once',
+  );
+  assert.equal(lateJoin.opCount('join'), 2);
+  assert.equal(lateJoin.instances.length, 0, 'late join response does not create peer connections');
+  assert.equal(lateJoin.opCount('poll'), 1, 'late join response does not resume polling');
+  assert.equal(lateJoin.dialog.open, false);
+  assert.equal(lateJoin.clock.pending, 0);
+
+  // Closing while waiting out a recovery backoff cancels the retry timer.
+  let retryPoll = true;
+  let retryJoins = 0;
+  const retryClose = fixture({
+    bridge: true,
+    handler: ({ op }) => {
+      if (op === 'join') {
+        retryJoins += 1;
+        if (retryJoins === 1) return { sessionId: 's1', peers: [], iceServers: [] };
+        throw { status: 0 };
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (retryPoll) { retryPoll = false; throw { status: 404 }; }
+        return { peers: [], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  await retryClose.clock.advance(1200);
+  assert.equal(retryClose.opCount('join'), 4);
+  assert.match(retryClose.status(), /Reconnecting/);
+  assert.equal(retryClose.audio.stopped, false);
+  retryClose.close();
+  await flush();
+  assert.equal(retryClose.audio.stopped, true);
+  assert.equal(retryClose.clock.pending, 0, 'retry timer canceled on close');
+  assert.deepEqual(
+    retryClose.requests.filter(r => r.op === 'leave').map(r => r.body.sessionId),
+    ['s1'],
+  );
+  await retryClose.clock.advance(40000);
+  assert.equal(retryClose.opCount('join'), 4, 'no join after close');
+  assert.equal(retryClose.opCount('active'), 1);
+  assert.equal(retryClose.clock.pending, 0);
 });
 
 test('room heading includes the group name and join sends the requested media flag', async () => {
