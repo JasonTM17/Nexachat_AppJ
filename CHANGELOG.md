@@ -6,6 +6,51 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.96] - 2026-12-21
+
+- Android runtime fixes from the full bug-hunt scan:
+  - Chat bubble backgrounds now resolve their opaque fill color from the live
+    message/theme state before shape/tint, restoring readable outgoing and
+    incoming bubbles in light and dark themes (including partial rebinds,
+    tombstones and borderless media rows).
+  - First group call no longer blocks the window on cold WebView/Chromium
+    initialization: `GroupCallActivity` draws a localized loading screen first
+    and creates the WebView after the first frame/focus settles, while a
+    one-shot best-effort WebView warmup runs in idle/background time after the
+    host screen is interactive. Origin lock/CSP/permissions remain unchanged.
+  - Feed landscape uses a dedicated split layout with a pinned toolbar,
+    scrollable controls pane and weighted list so posts never collapse to zero
+    height; `ErrorStateView` scrolls to keep Retry reachable on short windows.
+  - Shorts landscape is usable: the dock stays hidden, feed tabs move inline
+    when space allows, video/side details/actions/scrubber fit the window and a
+    toolbar back button returns to the previous screen.
+  - Post composer media actions wrap onto multiple rows at 1.5×/2× font scale
+    without clipping Add video/Camera; offline Shorts comment sends show an
+    inline error banner above the composer while preserving the draft and
+    retrying with the same client id.
+  - Shorts deep-link state no longer forces For You over retained Following
+    clips after back-stack view recreation/rotation; reaction picker uses the
+    latest reactions after REACTIONS partial rebinds; tombstone rows restore
+    standard padding; group-call notification channels refresh their labels on
+    language changes.
+- Web fixes: chat message and Shorts comment retries reuse their pending
+  client id across ambiguous failures (no duplicate messages/comments); stale
+  Shorts comment resets merge locally confirmed comments; malformed 200 join
+  responses during group-call recovery are validated inside the retry path;
+  added missing `chatGroupInfoBtn` translations and wired the Friends intent
+  prefetch target.
+- Server fixes: Notes uploads hold one `UploadAdmission` permit (service
+  layer only); `If-None-Match: *` no longer returns a fabricated variant ETag
+  before rendering for notes/avatar/feed variants (exact-tag fast 304 stays,
+  wildcard 304 only after a renderable variant is resolved); block/unblock
+  endpoints are rate-limited to 60/minute per user before any state change.
+- Documentation aligned with current migrations (V1–V82 with V80/V82 rows),
+  flavored Gradle test/lint tasks, Admin Console stack versions, Room v24,
+  Android notices, Play Data Safety permissions and Azure-primary storage /
+  backup limitations; e2e README Room version corrected.
+
+See [the release notes](docs/release-notes/v1.2.96.md).
+
 ## [1.2.95] - 2026-12-21
 
 - Android group-call ongoing notifications now follow the effective media:
