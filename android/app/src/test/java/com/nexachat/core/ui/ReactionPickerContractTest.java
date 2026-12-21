@@ -90,6 +90,20 @@ public final class ReactionPickerContractTest {
                 source.contains("Color.WHITE") || source.contains("Color.BLACK"));
     }
 
+    @Test public void pickerTilesDeriveSelectedAndRemovalCopyFromTheMinePredicate() throws Exception {
+        String source = readSource("core/ui/ReactionPicker.java");
+        String base = between(source, "private boolean open(View anchor)", "private void openMore");
+        assertTrue("base tray tiles select from the mine predicate",
+                base.contains("tile.setSelected(mine.test(emoji));"));
+        assertTrue("selected base tiles announce the remove action",
+                base.contains("tile.isSelected()")
+                        && base.contains("R.string.feed_remove_reaction"));
+        String extra = between(source, "private TextView buildExtraTile", "private boolean handleMoreKey");
+        assertTrue(extra.contains("boolean selected = mine.test(emoji);"));
+        assertTrue(extra.contains("tile.setSelected(selected);"));
+        assertTrue(extra.contains("R.string.feed_remove_reaction, emoji) : emoji"));
+    }
+
     @Test public void moreTileStringsExistInBothLocales() throws Exception {
         String en = read("src/main/res/values/strings_reactions.xml");
         String vi = read("src/main/res/values-vi/strings_reactions.xml");

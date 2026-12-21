@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
+import com.nexachat.feature.groupcall.GroupCallNotifications;
 
 /**
  * Refreshes the localized names/descriptions of notification channels that
@@ -34,6 +35,12 @@ public final class NotificationChannelLabels {
                     R.string.call_notification_ongoing),
             new Entry("missed_calls", R.string.call_notification_missed_channel,
                     R.string.call_notification_missed_channel),
+            new Entry(GroupCallNotifications.CHANNEL_ID,
+                    R.string.group_call_notification_channel,
+                    R.string.group_call_notification_channel_description),
+            new Entry(GroupCallNotifications.INCOMING_CHANNEL_ID,
+                    R.string.group_call_incoming_channel,
+                    R.string.group_call_incoming_channel_description),
             new Entry("live_location", R.string.live_location_channel,
                     R.string.live_location_channel_description)
     };

@@ -27,6 +27,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
 import androidx.core.widget.TextViewCompat;
 import androidx.lifecycle.LifecycleOwner;
@@ -419,10 +420,7 @@ public final class MessageBubbleBinder {
                 && !MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
         SafetyWarningView.bind(views.safetyWarning, readable ? message.getContent() : null);
         if (!systemMessage) {
-            root.setMinimumHeight(root.getResources().getDimensionPixelSize(R.dimen.min_touch_target));
-            int horizontal = root.getResources().getDimensionPixelSize(R.dimen.bubble_content_inset);
-            int vertical = root.getResources().getDimensionPixelSize(R.dimen.space_sm);
-            bubble.setPadding(horizontal, vertical, horizontal, vertical);
+            applyBubbleContentFrame(root, bubble);
         } else {
             root.setMinimumHeight(0);
         }
@@ -441,7 +439,7 @@ public final class MessageBubbleBinder {
         }
         root.setBackground(null);
 
-        wireGestures(root, message);
+        wireGestures(views, message);
         bindSenderIdentity(views, item, message);
 
         bindReplyQuote(root, message);
@@ -455,7 +453,7 @@ public final class MessageBubbleBinder {
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
                 item.isStarred(), mediaOnly);
         hideMetaIfSharedTimestamp(views, item);
-        bindReactions(root, message);
+        bindReactions(views, message);
         applyMediaOnlyFrame(bubble, mediaOnly);
         if (!systemMessage) {
             // System notices are plain labels, never focus targets; every other
@@ -481,7 +479,7 @@ public final class MessageBubbleBinder {
         switch (payload) {
             case TRANSLATION -> bindTranslation(views.root, message);
             case REACTIONS -> {
-                bindReactions(views.root, message);
+                bindReactions(views, message);
                 refreshRowDescription(views.root, message);
             }
             case META -> bindMetaOnly(views, item, message);
@@ -554,7 +552,7 @@ public final class MessageBubbleBinder {
                 applyMediaOnlyFrame(bubble, mediaOnly);
             }
         }
-        wireGestures(root, message);
+        wireGestures(views, message);
         bindSenderName(views, item, message);
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
                 item.isStarred(), mediaOnly);
@@ -606,6 +604,11 @@ public final class MessageBubbleBinder {
         View bubble = views.bubble;
         if (bubble == null) return;
         android.content.Context context = root.getContext();
+        if (!MessageViewTypeMapper.isSystemMessage(message)) {
+            // A tombstone partial can follow a borderless sticker/media row, whose
+            // bubble padding was zeroed; restore the standard content frame.
+            applyBubbleContentFrame(root, bubble);
+        }
         SafetyWarningView.bind(views.safetyWarning, null);
         bindReplyQuote(root, message);
         bindPrimaryContent(views, message);
@@ -618,7 +621,7 @@ public final class MessageBubbleBinder {
             bubble.setBackgroundTintList(renderCache.colorStateList(rowHighlight));
         }
         root.setBackground(null);
-        wireGestures(root, message);
+        wireGestures(views, message);
         bindTranslation(root, message);
         linkPreviews.bind(root, message);
         applyMessageTextColors(root, message, item.isPulsing());
@@ -628,7 +631,7 @@ public final class MessageBubbleBinder {
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
                 item.isStarred(), mediaOnly);
         hideMetaIfSharedTimestamp(views, item);
-        bindReactions(root, message);
+        bindReactions(views, message);
         applyMediaOnlyFrame(bubble, mediaOnly);
         refreshRowDescription(root, message);
     }
@@ -924,6 +927,13 @@ public final class MessageBubbleBinder {
                 && !isShown(views.messageBody);
     }
 
+    private static void applyBubbleContentFrame(@NonNull View root, @NonNull View bubble) {
+        root.setMinimumHeight(root.getResources().getDimensionPixelSize(R.dimen.min_touch_target));
+        int horizontal = root.getResources().getDimensionPixelSize(R.dimen.bubble_content_inset);
+        int vertical = root.getResources().getDimensionPixelSize(R.dimen.space_sm);
+        bubble.setPadding(horizontal, vertical, horizontal, vertical);
+    }
+
     private static void applyMediaOnlyFrame(View bubble, boolean mediaOnly) {
         if (!mediaOnly) {
             return;
@@ -957,9 +967,12 @@ public final class MessageBubbleBinder {
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private void wireGestures(View root, ChatMessage message) {
+    @SuppressWarnings("deprecation")
+    private void wireGestures(MessageRowViews views, ChatMessage message) {
+        View root = views.root;
+        views.updateReactionMessage(message);
         ReactionPicker.clear(root);
-        ViewCompat.removeAccessibilityAction(root, AccessibilityActionCompat.ACTION_LONG_CLICK.getId());
+        ViewCompat.removeAccessibilityAction(root, AccessibilityNodeInfoCompat.ACTION_LONG_CLICK);
         if (MessageViewTypeMapper.isSystemMessage(message)) {
             root.setOnLongClickListener(null);
             root.setOnClickListener(null);
@@ -985,9 +998,7 @@ public final class MessageBubbleBinder {
         }
         if (!tombstone && !retry && actionListener != null && !message.isDecryptFailed()
                 && ChatBubbleRules.isMessageReplyable(message.getStatus())) {
-            ReactionPicker picker = ReactionPicker.bind(root,
-                    emoji -> message.getReactions() != null && message.getReactions().stream()
-                            .anyMatch(r -> r.getReactedByMe() && emoji.equals(r.getEmoji())),
+            ReactionPicker picker = ReactionPicker.bind(root, views::isMyReaction,
                     emoji -> actionListener.onReactionTap(message.getId(), emoji),
                     () -> actionListener.onMessageLongPress(message.getId()));
             GestureDetector detector = new GestureDetector(
@@ -2115,8 +2126,9 @@ public final class MessageBubbleBinder {
         }
     }
 
-    private void bindReactions(View root, ChatMessage message) {
-        MessageRowViews views = MessageRowViews.of(root);
+    private void bindReactions(@NonNull MessageRowViews views, @NonNull ChatMessage message) {
+        views.updateReactionMessage(message);
+        View root = views.root;
         View reactionsInclude = views.reactionsRow;
         if (reactionsInclude == null) {
             return;
