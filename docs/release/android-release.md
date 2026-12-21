@@ -104,6 +104,39 @@ base64 -w 0 "$HOME/NexaChat/keystore/nexachat-upload.jks" |
 The workflow decodes the keystore under the runner's temporary directory,
 removes it after the job, and never writes signing inputs into the repository.
 
+## Baseline and startup profiles
+
+Hand-authored ART profile rules live in `android/app/src/main/baselineProfiles/`:
+
+- `baseline-prof.txt` — startup path plus first-screen hot code (Application, Hilt wiring,
+  MainActivity/NexaHostActivity, Splash → Login/Inbox, Inbox adapter/Room DAO, public feed
+  adapters/repositories). AGP merges AAR library profiles into this file and compiles the result
+  into `assets/dexopt/baseline.prof` and `assets/dexopt/baseline.profm` in release APKs, and into
+  `BUNDLE-METADATA/com.android.tools.build.profiles/baseline.prof` / `baseline.profm` in release AABs.
+- `startup-prof.txt` — the startup subset of `baseline-prof.txt`. AGP passes it to R8 for startup
+  dex-layout optimization, but AGP 9.5.3 does **not** merge it into `baseline.prof`; keep the same
+  rules in `baseline-prof.txt` so they are also compiled into the packaged profile.
+
+Rules use unminified class/method descriptors verified against the directDebug DEX; R8 remaps or
+drops rules whose classes were removed. Method rules must carry `H`/`S`/`P` flags (`HSPL...`).
+`BaselineProfileContractTest` enforces syntax, flags, no duplicates, startup ⊆ baseline, key
+coverage, and that the merged debug manifest keeps `ProfileInstallerInitializer` /
+`ProfileInstallReceiver` (`androidx.profileinstaller:profileinstaller` arrives transitively, 1.4.0).
+
+Release builds validate and compile the profile (a malformed rule fails
+`expand*ArtProfileWildcards`/`compile*ArtProfile`). To verify a built artifact:
+
+```bash
+unzip -l android/app/build/outputs/apk/direct/release/app-direct-release-unsigned.apk \
+  | grep assets/dexopt/   # baseline.prof + baseline.profm, non-empty
+unzip -l android/app/build/outputs/bundle/playRelease/app-play-release.aab \
+  | grep com.android.tools.build.profiles/   # baseline.prof + baseline.profm metadata
+```
+
+Debug APKs intentionally do not package `assets/dexopt/` (ART profiles are for non-debuggable
+builds). Validate cold-start impact on a release build/device with `am start -W` or Macrobenchmark
+before making performance claims.
+
 ## Cut and verify a release
 
 After the release commit is on `main` and its required CI checks pass, create

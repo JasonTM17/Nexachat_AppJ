@@ -213,6 +213,10 @@ cd server && mvn spring-boot:run # Flyway migrates on first boot
    adb install app/build/outputs/apk/debug/app-debug.apk
    ```
 
+   Release APKs/AABs also package the hand-authored ART profiles in
+   `android/app/src/main/baselineProfiles/` (`assets/dexopt/baseline.prof` in
+   APKs); see [docs/release/android-release.md](docs/release/android-release.md).
+
 2. **Desktop (Electron):**
 
    ```bash
