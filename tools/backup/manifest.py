@@ -198,6 +198,7 @@ def configure_logging() -> None:
         os.environ.get("DATABASE_PASSWORD") or "",
         os.environ.get("NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY") or "",
         os.environ.get("NEXACHAT_STORAGE_S3_ACCESS_KEY_ID") or "",
+        os.environ.get("NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY") or "",
     ]
     handler = logging.StreamHandler()
     handler.setFormatter(SecretRedactingFormatter(secrets, "%(levelname)s %(message)s"))

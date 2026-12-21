@@ -60,7 +60,11 @@ is no separate migration command.
 
 The former Supabase S3 bucket retains historical files. Azure receives new
 uploads. Keep the legacy data intact and keep both APIs on Azure during
-application rollbacks.
+application rollbacks. For paired backup capture of both stores against one
+database snapshot, use `tools/backup/backup.py` with
+`NEXACHAT_STORAGE_PROVIDER=azure` and `BACKUP_LEGACY_S3_FALLBACK=1` plus the
+legacy S3 credentials (see
+[backup-recovery.md](backup-recovery.md)).
 
 ## 3. Render service topology and deployment
 

@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import http.client
+import http.server
 import io
 import json
 import logging
@@ -14,8 +19,10 @@ import tempfile
 import threading
 import types
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlparse
 
 TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
@@ -941,6 +948,751 @@ class BackupS3Test(unittest.TestCase):
                                 self.assertEqual(set(payload["objects"].keys()), keys)
         self.assertEqual(len(created_clients), 1)
         created_clients[0].close.assert_called_once()
+
+
+_AZURE_TEST_KEY_BYTES = b"synthetic-azure-fixture-key"
+_AZURE_TEST_KEY_B64 = base64.b64encode(_AZURE_TEST_KEY_BYTES).decode("ascii")
+_AZURE_TEST_KEY = "attachments/11111111-1111-1111-1111-111111111111.png"
+_LEGACY_S3_ENV = {
+    "NEXACHAT_STORAGE_S3_ENDPOINT": "https://legacy.storage.example",
+    "NEXACHAT_STORAGE_S3_BUCKET": "legacy-bucket",
+    "NEXACHAT_STORAGE_S3_ACCESS_KEY_ID": "legacy-access-key",
+    "NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY": "legacy-secret-key",
+    "NEXACHAT_STORAGE_S3_REGION": "ap-southeast-1",
+}
+
+
+def _azure_env(**extra: str) -> dict[str, str]:
+    env = {
+        "NEXACHAT_STORAGE_PROVIDER": "azure",
+        "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME": "testacct",
+        "NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY": _AZURE_TEST_KEY_B64,
+        "NEXACHAT_STORAGE_AZURE_CONTAINER": "nexachat-uploads",
+    }
+    env.update(extra)
+    return env
+
+
+def _azure_config(endpoint: str = "https://testacct.blob.core.windows.net") -> backup.AzureStorageConfig:
+    parsed = urlparse(endpoint)
+    path = parsed.path
+    return backup.AzureStorageConfig(
+        account_name="testacct",
+        container="nexachat-uploads",
+        endpoint=endpoint.rstrip("/"),
+        base_path="" if path in {"", "/"} else path,
+        decoded_key=base64.b64decode(_AZURE_TEST_KEY_B64),
+    )
+
+
+class _AzureStubServer:
+    """Minimal local Azure Blob endpoint capturing raw request path and headers."""
+
+    def __init__(self, responder) -> None:
+        self.requests: list[dict[str, object]] = []
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                outer.requests.append(
+                    {
+                        "path": self.path,
+                        "headers": {k.lower(): v for k, v in self.headers.items()},
+                    }
+                )
+                status, headers, body = responder(self.path, self.headers)
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                if body:
+                    self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def endpoint(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}"
+
+    def __enter__(self) -> "_AzureStubServer":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(5)
+
+
+class AzureStorageConfigTest(unittest.TestCase):
+    def test_storage_kind_accepts_local_s3_and_azure(self) -> None:
+        for provider in ("local", "s3", "azure", " Azure "):
+            with self.subTest(provider=provider):
+                with mock.patch.dict(os.environ, {"NEXACHAT_STORAGE_PROVIDER": provider}, clear=True):
+                    self.assertEqual(backup.storage_kind(), provider.strip().lower())
+        with mock.patch.dict(os.environ, {"NEXACHAT_STORAGE_PROVIDER": "gcs"}, clear=True):
+            with self.assertRaises(SystemExit) as ctx:
+                backup.storage_kind()
+        self.assertEqual(str(ctx.exception), "NEXACHAT_STORAGE_PROVIDER must be local, s3 or azure.")
+
+    def test_load_azure_config_requires_account_key_and_container(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(SystemExit) as ctx:
+                backup.load_azure_config()
+        message = str(ctx.exception)
+        for name in (
+            "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME",
+            "NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY",
+            "NEXACHAT_STORAGE_AZURE_CONTAINER",
+        ):
+            self.assertIn(name, message)
+
+    def test_load_azure_config_rejects_non_base64_key_without_echoing_it(self) -> None:
+        bad = "not-base64-secret-value!!"
+        env = _azure_env(NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY=bad)
+        with mock.patch.dict(os.environ, env, clear=True):
+            with self.assertRaises(SystemExit) as ctx:
+                backup.load_azure_config()
+        self.assertIn("valid Base64", str(ctx.exception))
+        self.assertNotIn(bad, str(ctx.exception))
+
+    def test_load_azure_config_defaults_endpoint_and_hides_key_in_repr(self) -> None:
+        with mock.patch.dict(os.environ, _azure_env(), clear=True):
+            config = backup.load_azure_config()
+        self.assertEqual(config.account_name, "testacct")
+        self.assertEqual(config.container, "nexachat-uploads")
+        self.assertEqual(config.endpoint, "https://testacct.blob.core.windows.net")
+        self.assertEqual(config.base_path, "")
+        self.assertEqual(config.decoded_key, _AZURE_TEST_KEY_BYTES)
+        self.assertNotIn(_AZURE_TEST_KEY_B64, repr(config))
+        self.assertNotIn(_AZURE_TEST_KEY_BYTES.decode("ascii"), repr(config))
+
+    def test_load_azure_config_custom_endpoint_base_path(self) -> None:
+        env = _azure_env(NEXACHAT_STORAGE_AZURE_ENDPOINT="http://127.0.0.1:10000/devstoreaccount1///")
+        with mock.patch.dict(os.environ, env, clear=True):
+            config = backup.load_azure_config()
+        self.assertEqual(config.endpoint, "http://127.0.0.1:10000/devstoreaccount1")
+        self.assertEqual(config.base_path, "/devstoreaccount1")
+        url, encoded = backup.build_azure_blob_url(config, "attachments/abc.png")
+        self.assertEqual(
+            url,
+            "http://127.0.0.1:10000/devstoreaccount1/nexachat-uploads/attachments/abc.png",
+        )
+        self.assertEqual(encoded, "attachments/abc.png")
+        self.assertEqual(
+            backup.build_azure_canonical_resource(config, encoded),
+            "/testacct/devstoreaccount1/nexachat-uploads/attachments/abc.png",
+        )
+
+    def test_load_azure_config_rejects_invalid_endpoints(self) -> None:
+        invalid = [
+            "ftp://acct.blob.core.windows.net",
+            "/relative",
+            "https://user:secretpw@acct.example",
+            "https://acct.example/?x=1",
+            "https://acct.example/#frag",
+            "https://acct.example:badport",
+        ]
+        for endpoint in invalid:
+            with self.subTest(endpoint=endpoint):
+                env = _azure_env(NEXACHAT_STORAGE_AZURE_ENDPOINT=endpoint)
+                with mock.patch.dict(os.environ, env, clear=True):
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.load_azure_config()
+                message = str(ctx.exception)
+                self.assertIn("NEXACHAT_STORAGE_AZURE_ENDPOINT", message)
+                self.assertNotIn("secretpw", message)
+
+    def test_load_azure_config_reads_account_key_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            key_file = Path(tmp) / "azure-account-key.txt"
+            key_file.write_text(_AZURE_TEST_KEY_B64 + "\n", encoding="utf-8")
+            env = {
+                "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME": "testacct",
+                "NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY_FILE": str(key_file),
+                "NEXACHAT_STORAGE_AZURE_CONTAINER": "nexachat-uploads",
+            }
+            with mock.patch.dict(os.environ, env, clear=True):
+                config = backup.load_azure_config()
+        self.assertEqual(config.decoded_key, _AZURE_TEST_KEY_BYTES)
+
+    def test_configure_logging_registers_azure_key_for_redaction(self) -> None:
+        root = logging.getLogger()
+        previous_handlers = root.handlers[:]
+        previous_level = root.level
+        try:
+            with mock.patch.dict(
+                os.environ, {"NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY": _AZURE_TEST_KEY_B64}, clear=True
+            ):
+                backup.configure_logging()
+            formatter = root.handlers[0].formatter
+            assert formatter is not None
+            record = logging.LogRecord(
+                "x", logging.INFO, "", 0, f"leaked {_AZURE_TEST_KEY_B64}", (), None
+            )
+            with self.assertRaises(RuntimeError):
+                formatter.format(record)
+        finally:
+            root.handlers[:] = previous_handlers
+            root.setLevel(previous_level)
+
+
+class AzureStorageSigningTest(unittest.TestCase):
+    def test_shared_key_string_to_sign_and_authorization_matches_server_vector(self) -> None:
+        config = _azure_config()
+        url, encoded = backup.build_azure_blob_url(config, _AZURE_TEST_KEY)
+        self.assertEqual(
+            url,
+            "https://testacct.blob.core.windows.net/nexachat-uploads/"
+            "attachments/11111111-1111-1111-1111-111111111111.png",
+        )
+        self.assertEqual(encoded, _AZURE_TEST_KEY)
+        resource = backup.build_azure_canonical_resource(config, encoded)
+        self.assertEqual(
+            resource,
+            "/testacct/nexachat-uploads/attachments/11111111-1111-1111-1111-111111111111.png",
+        )
+        date = "Tue, 22 Dec 2026 12:00:00 GMT"
+        headers = backup.build_azure_request_headers(config, "GET", resource, xms_date=date)
+        self.assertEqual(headers["x-ms-date"], date)
+        self.assertEqual(headers["x-ms-version"], "2023-11-03")
+        # Cross-checked against AzureBlobStorageService.buildSharedKeyAuthorization.
+        expected_signature = (
+            "0EJGNkTVGQ3awdapmxco"
+            "IOF8PnyTWEt64suV8MxAv1Q="
+        )
+        self.assertEqual(
+            headers["Authorization"],
+            "SharedKey testacct:" + expected_signature,
+        )
+        self.assertNotIn(_AZURE_TEST_KEY_B64, str(headers))
+        self.assertNotIn(_AZURE_TEST_KEY_BYTES.decode("ascii"), str(headers))
+        expected_sts = (
+            "GET\n\n\n\n\n\n\n\n\n\n\n\n"
+            f"x-ms-date:{date}\n"
+            "x-ms-version:2023-11-03\n"
+            f"{resource}"
+        )
+        self.assertEqual(
+            backup.build_azure_string_to_sign(
+                "GET", resource, {"x-ms-date": date, "x-ms-version": "2023-11-03"}
+            ),
+            expected_sts,
+        )
+
+    def test_canonical_headers_sort_case_insensitively_and_flatten_newlines(self) -> None:
+        sts = backup.build_azure_string_to_sign(
+            "get",
+            "/acct/container/key",
+            {
+                "X-Ms-Version": "2023-11-03",
+                "x-ms-date": " Tue, 22 Dec 2026 12:00:00 GMT ",
+                "x-ms-meta-note": "a\nb\rc",
+            },
+        )
+        self.assertTrue(sts.startswith("GET\n\n\n\n\n\n\n\n\n\n\n\n"))
+        self.assertIn(
+            "x-ms-date:Tue, 22 Dec 2026 12:00:00 GMT\n"
+            "x-ms-meta-note:a b c\n"
+            "x-ms-version:2023-11-03\n"
+            "/acct/container/key",
+            sts,
+        )
+
+    def test_special_key_segments_are_percent_encoded_like_uri_path(self) -> None:
+        config = _azure_config()
+        url, encoded = backup.build_azure_blob_url(config, "attachments/a b/c#d?.png")
+        self.assertEqual(encoded, "attachments/a%20b/c%23d%3F.png")
+        self.assertEqual(
+            url, f"https://testacct.blob.core.windows.net/nexachat-uploads/{encoded}"
+        )
+        self.assertEqual(
+            backup.build_azure_canonical_resource(config, encoded),
+            f"/testacct/nexachat-uploads/{encoded}",
+        )
+        unicode_url, unicode_encoded = backup.build_azure_blob_url(
+            config, "attachments/файл.png"
+        )
+        self.assertEqual(unicode_encoded, "attachments/%D1%84%D0%B0%D0%B9%D0%BB.png")
+        self.assertTrue(unicode_url.endswith(unicode_encoded))
+
+    def test_non_canonical_key_is_rejected_before_network(self) -> None:
+        config = _azure_config()
+        bad_key = "../escape"
+        with mock.patch("urllib.request.urlopen") as urlopen_mock:
+            with self.assertRaises(ValueError):
+                backup.copy_azure_object(bad_key, Path("unused"), config=config)
+        urlopen_mock.assert_not_called()
+
+
+class AzureCopyTest(unittest.TestCase):
+    def test_copy_azure_object_streams_bytes_and_signs_request(self) -> None:
+        key = _AZURE_TEST_KEY
+        payload = b"A" * (65536 + 123)
+        with _AzureStubServer(lambda _path, _headers: (200, {"Content-Type": "image/png"}, payload)) as server:
+            env = _azure_env(NEXACHAT_STORAGE_AZURE_ENDPOINT=server.endpoint + "/")
+            with mock.patch.dict(os.environ, env, clear=True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    dest = Path(tmp) / "obj.bin"
+                    size = backup.copy_azure_object(key, dest)
+                    self.assertEqual(size, len(payload))
+                    self.assertEqual(dest.read_bytes(), payload)
+                    self.assertEqual(manifest.sha256_file(dest), manifest.sha256_bytes(payload))
+            self.assertEqual(len(server.requests), 1)
+            request = server.requests[0]
+            headers = request["headers"]
+            assert isinstance(headers, dict)
+            self.assertEqual(request["path"], f"/nexachat-uploads/{key}")
+            self.assertEqual(headers["x-ms-version"], "2023-11-03")
+            self.assertTrue(headers["x-ms-date"].endswith(" GMT"))
+            self.assertTrue(headers["authorization"].startswith("SharedKey testacct:"))
+            canonical_resource = f"/testacct/nexachat-uploads/{key}"
+            sts = backup.build_azure_string_to_sign(
+                "GET",
+                canonical_resource,
+                {
+                    "x-ms-date": headers["x-ms-date"],
+                    "x-ms-version": headers["x-ms-version"],
+                },
+            )
+            expected_signature = base64.b64encode(
+                hmac.new(_AZURE_TEST_KEY_BYTES, sts.encode("utf-8"), hashlib.sha256).digest()
+            ).decode("ascii")
+            self.assertEqual(
+                headers["authorization"], f"SharedKey testacct:{expected_signature}"
+            )
+
+    def test_copy_azure_object_custom_endpoint_base_path_and_special_key(self) -> None:
+        key = "attachments/a b#c?.png"
+        with _AzureStubServer(lambda _path, _headers: (200, {}, b"special-key-bytes")) as server:
+            env = _azure_env(NEXACHAT_STORAGE_AZURE_ENDPOINT=server.endpoint + "/devstoreaccount1")
+            with mock.patch.dict(os.environ, env, clear=True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    dest = Path(tmp) / "obj.bin"
+                    size = backup.copy_azure_object(key, dest)
+                    self.assertEqual(size, len(b"special-key-bytes"))
+                    self.assertEqual(dest.read_bytes(), b"special-key-bytes")
+            request = server.requests[0]
+            headers = request["headers"]
+            assert isinstance(headers, dict)
+            self.assertEqual(
+                request["path"],
+                "/devstoreaccount1/nexachat-uploads/attachments/a%20b%23c%3F.png",
+            )
+            canonical_resource = (
+                "/testacct/devstoreaccount1/nexachat-uploads/attachments/a%20b%23c%3F.png"
+            )
+            sts = backup.build_azure_string_to_sign(
+                "GET",
+                canonical_resource,
+                {
+                    "x-ms-date": headers["x-ms-date"],
+                    "x-ms-version": headers["x-ms-version"],
+                },
+            )
+            expected_signature = base64.b64encode(
+                hmac.new(_AZURE_TEST_KEY_BYTES, sts.encode("utf-8"), hashlib.sha256).digest()
+            ).decode("ascii")
+            self.assertEqual(
+                headers["authorization"], f"SharedKey testacct:{expected_signature}"
+            )
+
+    def test_copy_azure_object_404_maps_to_file_not_found(self) -> None:
+        xml = b"<?xml version=\"1.0\"?><Error><Code>BlobNotFound</Code></Error>"
+        with _AzureStubServer(lambda _path, _headers: (404, {"Content-Type": "application/xml"}, xml)) as server:
+            env = _azure_env(NEXACHAT_STORAGE_AZURE_ENDPOINT=server.endpoint)
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = Path(tmp) / "missing.bin"
+                with mock.patch.dict(os.environ, env, clear=True):
+                    with self.assertRaises(FileNotFoundError) as ctx:
+                        backup.copy_azure_object(_AZURE_TEST_KEY, dest)
+                self.assertEqual(ctx.exception.args[0], _AZURE_TEST_KEY)
+                self.assertFalse(dest.exists())
+
+    def test_copy_azure_object_403_reports_status_and_code_without_secrets(self) -> None:
+        secret_marker = _AZURE_TEST_KEY_B64
+        body = (
+            "<Error><Code>AuthenticationFailed</Code>"
+            f"<Message>signature mismatch for {secret_marker}</Message></Error>"
+        ).encode("utf-8")
+        with _AzureStubServer(lambda _path, _headers: (403, {"Content-Type": "application/xml"}, body)) as server:
+            env = _azure_env(NEXACHAT_STORAGE_AZURE_ENDPOINT=server.endpoint)
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = Path(tmp) / "denied.bin"
+                with mock.patch.dict(os.environ, env, clear=True):
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.copy_azure_object(_AZURE_TEST_KEY, dest)
+                message = str(ctx.exception)
+                self.assertIn("403", message)
+                self.assertIn("AuthenticationFailed", message)
+                self.assertNotIn(secret_marker, message)
+                self.assertNotIn("signature mismatch", message)
+                self.assertFalse(dest.exists())
+
+    def test_copy_azure_object_500_without_error_code_reports_status(self) -> None:
+        with _AzureStubServer(lambda _path, _headers: (500, {}, b"upstream failed")) as server:
+            env = _azure_env(NEXACHAT_STORAGE_AZURE_ENDPOINT=server.endpoint)
+            with tempfile.TemporaryDirectory() as tmp:
+                with mock.patch.dict(os.environ, env, clear=True):
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.copy_azure_object(_AZURE_TEST_KEY, Path(tmp) / "obj")
+                self.assertIn("HTTP 500", str(ctx.exception))
+
+    def test_copy_azure_object_streams_in_64k_chunks_and_closes_response(self) -> None:
+        key = _AZURE_TEST_KEY
+        chunks = [b"x" * 65536, b"y" * 17, b""]
+
+        class FakeResponse:
+            status = 200
+
+            def __init__(self) -> None:
+                self.read_sizes: list[int | None] = []
+                self.closed = False
+
+            def read(self, amt: int | None = None) -> bytes:
+                self.read_sizes.append(amt)
+                return chunks.pop(0)
+
+            def close(self) -> None:
+                self.closed = True
+
+        response = FakeResponse()
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "obj.bin"
+            with mock.patch.dict(os.environ, _azure_env(), clear=True):
+                with mock.patch("urllib.request.urlopen", return_value=response) as open_mock:
+                    size = backup.copy_azure_object(key, dest)
+            self.assertEqual(size, 65536 + 17)
+            self.assertEqual(dest.read_bytes(), b"x" * 65536 + b"y" * 17)
+            self.assertTrue(response.closed)
+            self.assertGreaterEqual(len(response.read_sizes), 2)
+            self.assertTrue(all(amount == 65536 for amount in response.read_sizes))
+            request = open_mock.call_args.args[0]
+            self.assertEqual(request.get_method(), "GET")
+            self.assertEqual(open_mock.call_args.kwargs["timeout"], 60.0)
+
+    def test_copy_azure_object_guards_read_errors_and_closes_response(self) -> None:
+        for failure in (OSError("reset"), http.client.IncompleteRead(b"partial")):
+
+            class FailingResponse:
+                status = 200
+
+                def __init__(self) -> None:
+                    self.closed = False
+
+                def read(self, amt: int | None = None) -> bytes:
+                    raise failure
+
+                def close(self) -> None:
+                    self.closed = True
+
+            response = FailingResponse()
+            with self.subTest(failure=type(failure).__name__):
+                with tempfile.TemporaryDirectory() as tmp:
+                    with mock.patch.dict(os.environ, _azure_env(), clear=True):
+                        with mock.patch("urllib.request.urlopen", return_value=response):
+                            with self.assertRaises(SystemExit) as ctx:
+                                backup.copy_azure_object(_AZURE_TEST_KEY, Path(tmp) / "obj")
+                    self.assertIn("read failed", str(ctx.exception))
+                    self.assertNotIn(_AZURE_TEST_KEY_B64, str(ctx.exception))
+                    self.assertTrue(response.closed)
+
+    def test_copy_azure_object_rejects_truncated_body_against_content_length(self) -> None:
+        class TruncatedResponse:
+            status = 200
+
+            def __init__(self) -> None:
+                self.reads = 0
+                self.closed = False
+
+            def getheader(self, name: str, default: object = None) -> object:
+                if name == "Content-Length":
+                    return "100"
+                return default
+
+            def read(self, amt: int | None = None) -> bytes:
+                self.reads += 1
+                return b"short" if self.reads == 1 else b""
+
+            def close(self) -> None:
+                self.closed = True
+
+        response = TruncatedResponse()
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, _azure_env(), clear=True):
+                with mock.patch("urllib.request.urlopen", return_value=response):
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.copy_azure_object(_AZURE_TEST_KEY, Path(tmp) / "obj")
+            self.assertIn("incomplete body", str(ctx.exception))
+            self.assertTrue(response.closed)
+
+    def test_copy_azure_object_maps_network_failure_without_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, _azure_env(), clear=True):
+                with mock.patch(
+                    "urllib.request.urlopen",
+                    side_effect=urllib.error.URLError("offline synthetic"),
+                ):
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.copy_azure_object(_AZURE_TEST_KEY, Path(tmp) / "obj")
+            message = str(ctx.exception)
+            self.assertIn("Azure Blob get failed", message)
+            self.assertIn("offline synthetic", message)
+            self.assertNotIn(_AZURE_TEST_KEY_B64, message)
+
+
+class AzureCaptureFlowTest(unittest.TestCase):
+    def _capture_env(self, storage: Path, **extra: str) -> dict[str, str]:
+        env = _backup_env(storage)
+        env.update(_azure_env())
+        env.update(extra)
+        return env
+
+    def test_capture_azure_uses_legacy_s3_fallback_only_for_missing_keys(self) -> None:
+        azure_objects = {
+            "attachments/11111111-1111-1111-1111-111111111111.png": b"azure-attachment",
+            "avatars/22222222-2222-2222-2222-222222222222.jpg": b"azure-avatar",
+        }
+        legacy_objects = {
+            "attachments/33333333-3333-3333-3333-333333333333.txt": b"legacy-attachment",
+            "avatars/44444444-4444-4444-4444-444444444444.jpg": b"legacy-avatar",
+        }
+        all_objects = {**azure_objects, **legacy_objects}
+        azure_seen: list[str] = []
+        s3_calls: list[tuple[str, str]] = []
+
+        def fake_azure(key: str, dest: Path, config: object | None = None) -> int:
+            azure_seen.append(key)
+            if key not in azure_objects:
+                raise FileNotFoundError(key)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(azure_objects[key])
+            return len(azure_objects[key])
+
+        def fake_s3_get(**kwargs: object) -> dict[str, object]:
+            s3_calls.append((str(kwargs["Bucket"]), str(kwargs["Key"])))
+            key = str(kwargs["Key"])
+            if key not in legacy_objects:
+                raise _FakeClientError(
+                    {
+                        "Error": {"Code": "NoSuchKey"},
+                        "ResponseMetadata": {"HTTPStatusCode": 404},
+                    }
+                )
+            return {"Body": io.BytesIO(legacy_objects[key])}
+
+        recorder: dict = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "backup"
+            storage = root / "uploads"
+            restored = root / "restored"
+            restored.mkdir()
+            env = self._capture_env(
+                storage,
+                BACKUP_LEGACY_S3_FALLBACK="1",
+                **_LEGACY_S3_ENV,
+            )
+            with _install_fake_boto(recorder, get_object_side_effect=fake_s3_get):
+                base_factory = sys.modules["boto3"].client  # type: ignore[attr-defined]
+                created_clients: list = []
+
+                def counting_client(service: str, **kwargs: object) -> object:
+                    client = base_factory(service, **kwargs)
+                    created_clients.append(client)
+                    return client
+
+                sys.modules["boto3"].client = counting_client  # type: ignore[attr-defined]
+                with (
+                    mock.patch.dict(os.environ, env, clear=True),
+                    mock.patch.object(backup, "active_writers", return_value=0),
+                    mock.patch.object(
+                        backup, "query_referenced_keys_psql", return_value=set(all_objects)
+                    ),
+                    mock.patch.object(backup, "run_pg_dump", side_effect=_successful_dump),
+                    mock.patch.object(backup, "copy_azure_object", side_effect=fake_azure),
+                ):
+                    backup.run_backup("fixture", output, quiesced=True)
+                    data = manifest.load_manifest(manifest.manifest_path(output))
+                    self.assertEqual(data["format_version"], manifest.FORMAT_VERSION)
+                    self.assertEqual(data["storage_kind"], "azure")
+                    self.assertEqual(
+                        data["reconciliation"],
+                        {"referenced": 4, "present": 4, "missing": []},
+                    )
+                    self.assertEqual(set(azure_seen), set(all_objects))
+                    self.assertEqual(
+                        s3_calls,
+                        [("legacy-bucket", key) for key in sorted(legacy_objects)],
+                    )
+                    for key, content in all_objects.items():
+                        entry = data["objects"][key]
+                        expected_source = "azure" if key in azure_objects else "s3"
+                        self.assertEqual(entry["source"], expected_source)
+                        self.assertEqual(entry["size_bytes"], len(content))
+                        self.assertEqual(entry["sha256"], manifest.sha256_bytes(content))
+                        obj_path = output / manifest.OBJECTS_DIR / entry["backup_name"]
+                        self.assertEqual(obj_path.read_bytes(), content)
+                    restore.verify_manifest_hashes(output, data)
+                    restore.restore_objects(output, data, restored)
+                    for key, content in all_objects.items():
+                        self.assertEqual((restored / key).read_bytes(), content)
+                self.assertEqual(len(created_clients), 1)
+                created_clients[0].close.assert_called_once()
+        self.assertEqual(recorder["client_kwargs"]["endpoint_url"], "https://legacy.storage.example")
+        self.assertEqual(recorder["client_kwargs"]["region_name"], "ap-southeast-1")
+        self.assertEqual(recorder["config"]["s3"], {"addressing_style": "path"})
+
+    def test_capture_azure_fallback_disabled_by_default_reports_missing(self) -> None:
+        key = "attachments/33333333-3333-3333-3333-333333333333.txt"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "backup"
+            staging = root / "staging"
+            env = self._capture_env(root / "uploads", **_LEGACY_S3_ENV)
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(backup, "active_writers", return_value=0),
+                mock.patch.object(backup, "query_referenced_keys_psql", return_value={key}),
+                mock.patch.object(backup, "run_pg_dump", side_effect=_successful_dump),
+                mock.patch.object(backup, "copy_azure_object", side_effect=FileNotFoundError(key)),
+                mock.patch.object(backup, "_build_s3_client") as build_s3,
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    backup.capture_staged("fixture", staging)
+                build_s3.assert_not_called()
+            self.assertIn("Referenced objects missing from storage", str(ctx.exception))
+            self.assertIn(key, str(ctx.exception))
+            self.assertFalse(manifest.complete_marker_path(staging).exists())
+            self.assertFalse(manifest.manifest_path(staging).exists())
+            self.assertFalse(output.exists())
+
+    def test_capture_azure_fallback_missing_both_fails_closed(self) -> None:
+        key = "attachments/33333333-3333-3333-3333-333333333333.txt"
+
+        def missing_s3(**kwargs: object) -> dict[str, object]:
+            raise _FakeClientError(
+                {"Error": {"Code": "NoSuchKey"}, "ResponseMetadata": {"HTTPStatusCode": 404}}
+            )
+
+        recorder: dict = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            staging = root / "staging"
+            env = self._capture_env(root / "uploads", BACKUP_LEGACY_S3_FALLBACK="1", **_LEGACY_S3_ENV)
+            with _install_fake_boto(recorder, get_object_side_effect=missing_s3):
+                with (
+                    mock.patch.dict(os.environ, env, clear=True),
+                    mock.patch.object(backup, "active_writers", return_value=0),
+                    mock.patch.object(backup, "query_referenced_keys_psql", return_value={key}),
+                    mock.patch.object(backup, "run_pg_dump") as dump_mock,
+                    mock.patch.object(
+                        backup, "copy_azure_object", side_effect=FileNotFoundError(key)
+                    ),
+                ):
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.capture_staged("fixture", staging)
+            self.assertIn("Referenced objects missing from storage", str(ctx.exception))
+            self.assertIn(key, str(ctx.exception))
+            dump_mock.assert_not_called()
+            self.assertFalse(manifest.complete_marker_path(staging).exists())
+            self.assertFalse(manifest.manifest_path(staging).exists())
+
+    def test_capture_azure_non_404_error_does_not_fall_back_and_closes_client(self) -> None:
+        key = "attachments/33333333-3333-3333-3333-333333333333.txt"
+        recorder: dict = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            staging = root / "staging"
+            env = self._capture_env(root / "uploads", BACKUP_LEGACY_S3_FALLBACK="1", **_LEGACY_S3_ENV)
+            with _install_fake_boto(recorder) as _:
+                base_factory = sys.modules["boto3"].client  # type: ignore[attr-defined]
+                created_clients: list = []
+
+                def counting_client(service: str, **kwargs: object) -> object:
+                    client = base_factory(service, **kwargs)
+                    created_clients.append(client)
+                    return client
+
+                sys.modules["boto3"].client = counting_client  # type: ignore[attr-defined]
+                with (
+                    mock.patch.dict(os.environ, env, clear=True),
+                    mock.patch.object(backup, "active_writers", return_value=0),
+                    mock.patch.object(backup, "query_referenced_keys_psql", return_value={key}),
+                    mock.patch.object(backup, "run_pg_dump", side_effect=_successful_dump),
+                    mock.patch.object(
+                        backup,
+                        "copy_azure_object",
+                        side_effect=SystemExit("Azure Blob get failed: HTTP 403"),
+                    ),
+                ):
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.capture_staged("fixture", staging)
+                    self.assertIn("403", str(ctx.exception))
+            self.assertEqual(len(created_clients), 1)
+            # get_object must not be called on non-404 Azure errors.
+            created_clients[0].get_object.assert_not_called()
+            created_clients[0].close.assert_called_once()
+
+    def test_capture_azure_fallback_enabled_without_s3_config_fails_closed(self) -> None:
+        key = "attachments/33333333-3333-3333-3333-333333333333.txt"
+        recorder: dict = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            staging = Path(tmp) / "staging"
+            env = self._capture_env(Path(tmp) / "uploads", BACKUP_LEGACY_S3_FALLBACK="1")
+            with _install_fake_boto(recorder):
+                with (
+                    mock.patch.dict(os.environ, env, clear=True),
+                    mock.patch.object(backup, "active_writers", return_value=0),
+                    mock.patch.object(backup, "query_referenced_keys_psql", return_value={key}),
+                ):
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.capture_staged("fixture", staging)
+            self.assertIn("S3 env vars missing", str(ctx.exception))
+            self.assertNotIn(_AZURE_TEST_KEY_B64, str(ctx.exception))
+
+    def test_capture_staged_azure_without_fallback_records_azure_source(self) -> None:
+        keys = {
+            "attachments/11111111-1111-1111-1111-111111111111.png": b"azure-bytes",
+            "feed/22222222-2222-2222-2222-222222222222.mp4": b"feed-bytes",
+        }
+        copies: list[str] = []
+
+        def fake_azure(key: str, dest: Path, config: object | None = None) -> int:
+            copies.append(key)
+            self.assertIsNotNone(config)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(keys[key])
+            return len(keys[key])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            staging = Path(tmp) / "stage"
+            env = self._capture_env(Path(tmp) / "uploads")
+            with (
+                mock.patch.dict(os.environ, env, clear=True),
+                mock.patch.object(backup, "active_writers", return_value=0),
+                mock.patch.object(backup, "query_referenced_keys_psql", return_value=set(keys)),
+                mock.patch.object(backup, "run_pg_dump", side_effect=_successful_dump),
+                mock.patch.object(backup, "copy_azure_object", side_effect=fake_azure),
+                mock.patch.object(backup, "_build_s3_client") as build_s3,
+            ):
+                payload, total_bytes, count = backup.capture_staged("test", staging)
+            self.assertEqual(copies, sorted(keys))
+            self.assertEqual(count, 2)
+            self.assertEqual(total_bytes, sum(len(v) for v in keys.values()) + len(b"-- synthetic dump\n"))
+            self.assertEqual(payload["storage_kind"], "azure")
+            assert isinstance(payload["objects"], dict)
+            for key, content in keys.items():
+                self.assertEqual(payload["objects"][key]["source"], "azure")
+                self.assertEqual(payload["objects"][key]["size_bytes"], len(content))
+            self.assertTrue(manifest.complete_marker_path(staging).is_file())
+            build_s3.assert_not_called()
 
 
 if __name__ == "__main__":

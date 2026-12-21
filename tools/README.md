@@ -44,7 +44,7 @@ Run commands from the repository root unless a package README says otherwise. Th
 
 | Directory | Contents and entry point | CI | Windows notes |
 | --- | --- | --- | --- |
-| `backup/` | PostgreSQL and attachment backup/restore; see [`backup/`](backup/). | No | Python |
+| `backup/` | Paired PostgreSQL and object-storage (local, S3, Azure Blob) backup/restore; see [`backup/`](backup/). | No | Python |
 | `domain/` | DNS, TLS and App Links checker: `bash tools/domain/check-domain.sh`; self-test with `--self-test`. | No | Git Bash + Python 3 |
 | `e2e/` | Backend and device journeys; see [`e2e/README.md`](e2e/README.md). | Some unit tests; live journeys are operator-run | Mixed; Bash scripts use Git Bash and Python stdlib |
 | `fcm-live-check/` | Optional FCM delivery probe; see [`fcm-live-check/README.md`](fcm-live-check/README.md). | No | Python |

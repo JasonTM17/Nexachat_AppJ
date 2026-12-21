@@ -132,11 +132,14 @@ applies pending migrations on that boot. There is no separate migration command.
      bucket retains historical files. Production requires an explicit target
      identity verification, a hosted database snapshot/dump (e.g. Neon branch
      or `pg_dump` targeting the Neon endpoint), and paired object storage
-     backup: export the Azure container and the legacy Supabase `avatars/` and
-     `attachments/` objects with Azure/Supabase-native tooling, because
-     `tools/backup/backup.py` currently supports only `local` and `s3` and
-     rejects `azure` (owner follow-up; see
-     [backup-recovery.md](../operations/backup-recovery.md)). Restoring a
+     backup. `tools/backup/backup.py` supports `azure` (standard-library
+     SharedKey REST GET) and, with `BACKUP_LEGACY_S3_FALLBACK=1` plus the
+     legacy Supabase S3 settings, captures Azure new uploads and historical
+     Supabase `avatars/`/`attachments/` keys against the same database snapshot
+     (fallback only on Azure 404; see
+     [backup-recovery.md](../operations/backup-recovery.md)); live capture
+     needs those credentials and restore remains local-fixture only.
+     Azure/Supabase-native exports remain a valid backstop. Restoring a
      database snapshot without paired object storage recovery causes dangling
      references or unrecoverable attachment loss.
 2. Record the commit SHA of the current live deploy so that SHA can be
@@ -258,9 +261,11 @@ production does not pull it. Render builds from `server/Dockerfile`.
   Do not attempt a reverse Flyway migration. If a rolled-back commit cannot run
   on the migrated schema, deploy a forward fix commit. Hosted Neon Postgres backups
   must be paired with object storage backups for both Azure Blob Storage (new
-  uploads; export outside `tools/backup` until Azure support lands) and the
-  legacy Supabase S3 bucket (historical files) to preserve attachment
-  consistency.
+  uploads) and the legacy Supabase S3 bucket (historical files) to preserve
+  attachment consistency; `tools/backup/backup.py` with
+  `NEXACHAT_STORAGE_PROVIDER=azure` and `BACKUP_LEGACY_S3_FALLBACK=1` captures
+  both stores against one database snapshot (see
+  [backup-recovery.md](../operations/backup-recovery.md)).
 - **Android**: Google Play cannot unpublish a version; release a higher
   `versionCode` with the fix. Direct-install users can reinstall the previous APK.
 - **Site**: Redeploy the previous Vercel deployment if static web assets changed.
