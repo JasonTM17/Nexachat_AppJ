@@ -169,6 +169,11 @@ final class GroupCallChannel {
         }
         switch (op) {
             case "join" -> {
+                Object requestedVideo = incoming.get("video");
+                if (requestedVideo != null && !(requestedVideo instanceof Boolean)) {
+                    throw new IllegalArgumentException("video");
+                }
+                boolean joinVideo = requestedVideo instanceof Boolean value ? value : video;
                 if (joinState == JoinState.JOINING
                         || (joinState == JoinState.JOINED && !rejoinArmed)) {
                     GroupCallLog.d("join duplicate op rejected state=" + joinState);
@@ -182,9 +187,9 @@ final class GroupCallChannel {
                 }
                 rejoinArmed = false;
                 joinState = JoinState.JOINING;
-                GroupCallLog.d("join request video=" + video);
+                GroupCallLog.d("join request video=" + joinVideo);
                 Map<String, Object> body = new LinkedHashMap<>();
-                body.put("video", video);
+                body.put("video", joinVideo);
                 send(id, op, body);
             }
             case "poll", "signal", "leave" -> {
