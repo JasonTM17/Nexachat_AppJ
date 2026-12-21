@@ -1,10 +1,12 @@
 package com.nexachat.feature.feed;
 
+import android.content.Context;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import android.view.ViewGroup;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -21,6 +23,13 @@ import com.nexachat.R;
 import com.nexachat.databinding.FragmentPostComposeBinding;
 import com.nexachat.feature.ui.FormDialogs;
 import dagger.hilt.android.AndroidEntryPoint;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Writes or edits one public post: text up to the server limit plus one optional photo
@@ -38,6 +47,12 @@ public final class PostComposeFragment extends Fragment {
     private OnBackPressedCallback backCallback;
     @Nullable private AlertDialog discardDialog;
     private int imagePreviewIndex;
+    private final Map<Uri, ComposePreviewSizing.SourceSize> previewSizes = new HashMap<>();
+    @Nullable private Uri previewUri;
+    @Nullable private ComposePreviewSizing.SourceSize previewSource;
+    @Nullable private Disposable previewSizeRead;
+    private int previewGeneration;
+    private int previewWidth;
     private final androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest> imagePicker =
             registerForActivityResult(
                     new ActivityResultContracts.PickMultipleVisualMedia(PostComposeViewModel.MAX_IMAGES_PER_POST),
@@ -137,6 +152,13 @@ public final class PostComposeFragment extends Fragment {
                         }
                     }
                 });
+        binding.composeImageFrame.addOnLayoutChangeListener(
+                (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                    int width = right - left;
+                    if (width > 0 && width != previewWidth) {
+                        applyPreviewTarget();
+                    }
+                });
         binding.composeImage.setOnClickListener(ignored -> advanceImagePreview());
         binding.composeImageRemove.setOnClickListener(ignored -> removePreviewedImage());
         binding.composeVideoRemove.setOnClickListener(ignored -> viewModel.setVideo(null));
@@ -202,18 +224,19 @@ public final class PostComposeFragment extends Fragment {
         binding.composeVideoDisabledNote.setVisibility(
                 state.isVideoUploadsEnabled() ? View.GONE : View.VISIBLE);
 
-        java.util.List<Uri> images = state.getImages();
+        List<Uri> images = state.getImages();
         if (images.isEmpty()) {
             imagePreviewIndex = 0;
             binding.composeImageFrame.setVisibility(View.GONE);
-            Glide.with(binding.composeImage).clear(binding.composeImage);
+            clearPreviewImage();
             binding.composeImageCount.setVisibility(View.GONE);
         } else {
+            previewSizes.keySet().retainAll(images);
             imagePreviewIndex = Math.min(imagePreviewIndex, images.size() - 1);
             Uri image = images.get(imagePreviewIndex);
             binding.composeImageFrame.setVisibility(View.VISIBLE);
             binding.composeImage.setClipToOutline(true);
-            Glide.with(binding.composeImage).load(image).centerCrop().into(binding.composeImage);
+            showPreviewImage(image);
             boolean multiple = images.size() > 1;
             binding.composeImage.setClickable(multiple);
             if (multiple) {
@@ -248,6 +271,125 @@ public final class PostComposeFragment extends Fragment {
             boolean missingCaption = FeedRules.normalize(state.getBody()) == null;
             binding.composeVideoCaptionNote.setVisibility(
                     missingCaption ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /**
+     * Shows one picked photo with a bounded decode: header dimensions are read off the main
+     * thread, the view height follows the upright aspect ratio (capped at 320dp), and Glide is
+     * pinned to the computed pixel bounds so it never falls back to the display-length target
+     * of a {@code wrap_content} ImageView. Re-rendering the same photo (typing, upload
+     * progress) does not restart the load.
+     */
+    private void showPreviewImage(@NonNull Uri image) {
+        if (image.equals(previewUri)) {
+            return;
+        }
+        cancelPreviewWork();
+        previewUri = image;
+        previewSource = previewSizes.get(image);
+        Glide.with(binding.composeImage).clear(binding.composeImage);
+        if (previewSource != null) {
+            applyPreviewTarget();
+            return;
+        }
+        readPreviewSource(image, previewGeneration);
+    }
+
+    private void readPreviewSource(@NonNull Uri image, int generation) {
+        Context appContext = requireContext().getApplicationContext();
+        previewSizeRead = Single.fromCallable(
+                        () -> ComposePreviewImageSource.read(appContext, image))
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(size -> onPreviewSourceRead(image, generation, size),
+                        error -> onPreviewSourceRead(
+                                image, generation, ComposePreviewSizing.SourceSize.UNKNOWN));
+    }
+
+    private void onPreviewSourceRead(
+            @NonNull Uri image,
+            int generation,
+            @NonNull ComposePreviewSizing.SourceSize size) {
+        if (!isCurrentPreview(image, generation)) {
+            return;
+        }
+        previewSizeRead = null;
+        if (size.isValid()) {
+            previewSizes.put(image, size);
+        }
+        previewSource = size;
+        applyPreviewTarget();
+    }
+
+    private boolean isCurrentPreview(@NonNull Uri image, int generation) {
+        return binding != null && generation == previewGeneration && image.equals(previewUri);
+    }
+
+    private void applyPreviewTarget() {
+        if (binding == null || previewUri == null || previewSource == null) {
+            return;
+        }
+        int width = availablePreviewWidthPx();
+        if (width <= 0) {
+            // First layout after a restore: the frame layout listener re-enters once sized.
+            return;
+        }
+        int maxHeight = ComposePreviewSizing.maxPreviewHeightPx(
+                binding.composeImage.getResources().getDisplayMetrics().density);
+        ComposePreviewSizing.Target target =
+                ComposePreviewSizing.forImage(width, maxHeight, previewSource);
+        ViewGroup.LayoutParams params = binding.composeImage.getLayoutParams();
+        params.height = target.viewHeight();
+        binding.composeImage.setLayoutParams(params);
+        previewWidth = width;
+        Glide.with(binding.composeImage)
+                .load(previewUri)
+                .override(target.decodeWidth(), target.decodeHeight())
+                .centerCrop()
+                .downsample(ComposePreviewSizing.downsampleStrategy())
+                .into(binding.composeImage);
+    }
+
+    private int availablePreviewWidthPx() {
+        View image = binding.composeImage;
+        int width = image.getWidth() - image.getPaddingLeft() - image.getPaddingRight();
+        if (width > 0) {
+            return width;
+        }
+        View frame = binding.composeImageFrame;
+        width = frame.getWidth() - frame.getPaddingLeft() - frame.getPaddingRight();
+        if (width > 0) {
+            return width;
+        }
+        if (frame.getParent() instanceof View parent) {
+            width = parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight();
+            if (width > 0) {
+                return width;
+            }
+        }
+        return 0;
+    }
+
+    private void clearPreviewImage() {
+        cancelPreviewWork();
+        previewSizes.clear();
+        Glide.with(binding.composeImage).clear(binding.composeImage);
+        ViewGroup.LayoutParams params = binding.composeImage.getLayoutParams();
+        if (params.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            binding.composeImage.setLayoutParams(params);
+        }
+    }
+
+    private void cancelPreviewWork() {
+        previewGeneration++;
+        previewUri = null;
+        previewSource = null;
+        previewWidth = 0;
+        if (previewSizeRead != null) {
+            previewSizeRead.dispose();
+            previewSizeRead = null;
         }
     }
 
@@ -351,6 +493,7 @@ public final class PostComposeFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        cancelPreviewWork();
         if (discardDialog != null) {
             discardDialog.dismiss();
             discardDialog = null;

@@ -108,14 +108,13 @@
                 android:layout_marginTop="@dimen/space_md"
                 android:visibility="gone">
 
+                <!-- Height is bounded per photo by ComposePreviewSizing in PostComposeFragment. -->
                 <ImageView
                     android:id="@+id/composeImage"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:adjustViewBounds="true"
                     android:background="@drawable/bg_message_image"
                     android:contentDescription="@string/feed_post_image_cd"
-                    android:maxHeight="320dp"
                     android:scaleType="centerCrop" />
 
                 <TextView
