@@ -87,6 +87,8 @@ class GroupServiceTest {
 
     @Mock
     private com.nexachat.user.UserBlockRepository blockRepository;
+    @Mock
+    private GroupCallPresence groupCallPresence;
 
     private GroupService groupService;
 
@@ -103,7 +105,7 @@ class GroupServiceTest {
                 avatarReferenceCoordinator,
                 new UploadAdmission(16, 1000),
                 simpUserRegistry, simpleBrokerMessageHandler, transactionManagerProvider(),
-                blockRepository, 100);
+                blockRepository, groupCallPresence, 100);
         lenient().when(userRepository.findByIdForUpdate(adminId)).thenReturn(Optional.of(admin()));
         lenient().when(storageService.exists(anyString())).thenReturn(true);
         // Group writers now take the conversation row at entry; the unit
@@ -360,7 +362,8 @@ class GroupServiceTest {
                 conversationRepository, memberRepository, userRepository, attachmentRepository,
                 messageService, eventPublisher, storageService, avatarReferenceCoordinator,
                 new UploadAdmission(16, 1000), simpUserRegistry, simpleBrokerMessageHandler,
-                transactionManagerProvider(), mock(com.nexachat.user.UserBlockRepository.class), 4);
+                transactionManagerProvider(), mock(com.nexachat.user.UserBlockRepository.class),
+                groupCallPresence, 4);
 
         List<UUID> memberIds = new ArrayList<>();
         List<User> roster = new ArrayList<>();
@@ -490,7 +493,8 @@ class GroupServiceTest {
                 conversationRepository, memberRepository, userRepository, attachmentRepository,
                 messageService, eventPublisher, storageService, avatarReferenceCoordinator,
                 new UploadAdmission(16, 1000), simpUserRegistry, simpleBrokerMessageHandler,
-                transactionManagerProvider(), mock(com.nexachat.user.UserBlockRepository.class), 3);
+                transactionManagerProvider(), mock(com.nexachat.user.UserBlockRepository.class),
+                groupCallPresence, 3);
         groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
 
         List<UUID> existingIds = new ArrayList<>(List.of(adminId));
@@ -649,6 +653,7 @@ class GroupServiceTest {
         groupService.removeMember(adminId, conversationId, bobId);
 
         verify(memberRepository).delete(bobMember);
+        verify(groupCallPresence).memberRemoving(conversationId, bobId, "Bob", "Old Name");
         verify(messageService).postSystemMessage(
                 eq(adminId), eq(conversationId), eq("Admin Alice removed Bob"), eq(bobId));
         ConversationUpdatedEvent event = updateEvent().getValue();
@@ -745,6 +750,7 @@ class GroupServiceTest {
         groupService.leave(bobId, conversationId);
 
         verify(memberRepository).delete(bobMember);
+        verify(groupCallPresence).memberRemoving(conversationId, bobId, "Bob", "Old Name");
         verify(messageService).postSystemMessage(
                 eq(bobId), eq(conversationId), eq("Bob left the group"), isNull());
         ConversationUpdatedEvent event = updateEvent().getValue();
@@ -1109,7 +1115,7 @@ class GroupServiceTest {
                 conversationRepository, memberRepository, userRepository, attachmentRepository,
                 messageService, eventPublisher, storageService, avatarReferenceCoordinator,
                 admission, simpUserRegistry, simpleBrokerMessageHandler, transactionManagerProvider(),
-                mock(com.nexachat.user.UserBlockRepository.class), 100);
+                mock(com.nexachat.user.UserBlockRepository.class), groupCallPresence, 100);
 
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);

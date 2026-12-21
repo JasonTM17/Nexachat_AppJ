@@ -113,6 +113,7 @@ public class GroupService {
     private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
     private final SimpUserRegistry simpUserRegistry;
     private final AbstractBrokerMessageHandler simpleBrokerMessageHandler;
+    private final GroupCallPresence groupCallPresence;
     private final int maxMembers;
 
     public GroupService(ConversationRepository conversationRepository,
@@ -128,6 +129,7 @@ public class GroupService {
                         AbstractBrokerMessageHandler simpleBrokerMessageHandler,
                         ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
                         UserBlockRepository blockRepository,
+                        GroupCallPresence groupCallPresence,
                         @Value("${nexachat.group.max-members:100}") int maxMembers) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
@@ -142,6 +144,7 @@ public class GroupService {
         this.simpUserRegistry = simpUserRegistry;
         this.simpleBrokerMessageHandler = simpleBrokerMessageHandler;
         this.transactionManagerProvider = transactionManagerProvider;
+        this.groupCallPresence = groupCallPresence;
         this.maxMembers = Math.max(2, maxMembers);
     }
 
@@ -451,6 +454,8 @@ public class GroupService {
                 ? actorName + " left the group"
                 : actorName + " removed " + target.getUser().getDisplayName(),
                 selfRemoval ? null : targetUserId);
+        groupCallPresence.memberRemoving(conversationId, targetUserId,
+                target.getUser().getDisplayName(), conversation.getTitle());
         memberRepository.delete(target);
         eventPublisher.publishEvent(new ConversationMembershipChangedEvent(
                 conversationId, List.of(targetUserId)));

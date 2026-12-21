@@ -116,12 +116,7 @@ public class GroupCallController {
         rateLimiter.checkJoin(user);
         // Lock the group before the membership, matching group mutations. Only members
         // may acquire a seat lock. Recheck membership after waiting for the lock.
-        if (!Boolean.TRUE.equals(db.query("""
-                SELECT c.id FROM conversations c
-                WHERE c.id=? AND c.type='GROUP' AND EXISTS (
-                    SELECT 1 FROM conversation_members m WHERE m.conversation_id=c.id AND m.user_id=?)
-                FOR NO KEY UPDATE OF c
-                """, rs -> { return rs.next(); }, conversationId, user))) throw notMember();
+        lockGroupMembership(conversationId, user);
         requireMember(conversationId, user);
         db.update("DELETE FROM group_call_sessions WHERE user_id=? AND expires_at<=now()", user);
         // A join whose response was lost is retried and must be safe: hand back the
@@ -134,8 +129,12 @@ public class GroupCallController {
                     || calls.activeCallForUser(user).isPresent()) {
                 throw busy();
             }
-            renewSession(existing.id());
-            return joined(existing.id(), conversationId, user);
+            // A concurrent leave or expiry cleanup can delete the row after the lookup
+            // and before renewal; only a renewed session is reusable, otherwise acquire
+            // a fresh seat instead of handing back a dead session id.
+            if (renewSession(existing.id())) {
+                return joined(existing.id(), conversationId, user);
+            }
         }
         if (calls.activeCallForUser(user).isPresent()) throw busy();
         // Only a genuinely full room (all six unexpired seats held, including seats held
@@ -366,6 +365,10 @@ public class GroupCallController {
                                       @PathVariable UUID conversationId, @Valid @RequestBody Leave body) {
         UUID user = principal.userId();
         rateLimiter.checkLeave(user);
+        // Serialize the seat release with join and membership mutations on the same
+        // conversation row lock (group -> membership -> session) so the last-seat
+        // ended / first-seat started transitions stay linearizable.
+        lockGroupMembership(conversationId, user);
         requireMember(conversationId, user);
         int deleted = db.update("DELETE FROM group_call_sessions WHERE id=? AND user_id=? AND conversation_id=?",
                 body.sessionId(), user, conversationId);
@@ -401,8 +404,9 @@ public class GroupCallController {
                 : null, user);
     }
 
-    private void renewSession(UUID session) {
-        db.update("UPDATE group_call_sessions SET expires_at=now()+interval '25 seconds' WHERE id=?", session);
+    private boolean renewSession(UUID session) {
+        return db.update("UPDATE group_call_sessions SET expires_at=now()+interval '25 seconds' WHERE id=?",
+                session) == 1;
     }
 
     /**
@@ -431,6 +435,15 @@ public class GroupCallController {
         long retryAfter = wait == null ? 1L : Math.max(1L, wait);
         return ApiException.of(ApiErrorCode.RATE_LIMITED, "Call mailbox is full",
                 Map.of("retryAfterSeconds", retryAfter));
+    }
+
+    private void lockGroupMembership(UUID group, UUID user) {
+        if (!Boolean.TRUE.equals(db.query("""
+                SELECT c.id FROM conversations c
+                WHERE c.id=? AND c.type='GROUP' AND EXISTS (
+                    SELECT 1 FROM conversation_members m WHERE m.conversation_id=c.id AND m.user_id=?)
+                FOR NO KEY UPDATE OF c
+                """, rs -> { return rs.next(); }, group, user))) throw notMember();
     }
 
     private void requireMember(UUID group, UUID user) {
