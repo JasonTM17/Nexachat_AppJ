@@ -10,6 +10,7 @@ const labels = {
     unsupported: 'Thiết bị này chưa hỗ trợ gọi nhóm.',
     denied: 'Cần quyền dùng micro để gọi thoại và quyền camera để gọi video.',
     media: 'Không thể mở micro hoặc camera. Hãy kiểm tra thiết bị và thử lại.',
+    cameraFallback: 'Không mở được camera. Đã tham gia bằng giọng nói.',
     access: 'Bạn không còn quyền vào cuộc gọi này.',
     ended: 'Cuộc gọi đã kết thúc.',
     busy: 'Phòng đã đủ 6 người hoặc tài khoản đang trong cuộc gọi.',
@@ -25,6 +26,7 @@ const labels = {
     unsupported: 'This device does not support group calls.',
     denied: 'Allow microphone access for calls and camera access for video.',
     media: 'Could not open the microphone or camera. Check your device and try again.',
+    cameraFallback: 'Camera unavailable. Joined with voice.',
     access: 'You no longer have access to this call.',
     ended: 'This call has ended.',
     busy: 'The room is full (6 people) or your account is already in a call.',
@@ -66,8 +68,8 @@ function makeRoom(doc, text, video, groupName) {
     return node;
   }
   const dialog = element('dialog', 'room');
-  const heading = (video ? text.video : text.audio) + (groupName ? ' · ' + groupName : '');
-  const title = element('h2', 'heading', heading);
+  const headingText = mode => (mode ? text.video : text.audio) + (groupName ? ' · ' + groupName : '');
+  const title = element('h2', 'heading', headingText(video));
   const status = element('p', 'status', text.connecting);
   status.setAttribute('role', 'status');
   dialog.setAttribute('aria-label', title.textContent);
@@ -92,7 +94,12 @@ function makeRoom(doc, text, video, groupName) {
   const leave = button('leave', text.end);
   camera.hidden = !video;
   mic.disabled = camera.disabled = true;
-  dialog.append(title, status, grid, controls);
+  // Kept last in the DOM so existing dialog children keep their positions;
+  // stylesheet order places it directly under the status line when shown.
+  const fallback = element('p', 'fallback', text.cameraFallback);
+  fallback.setAttribute('role', 'status');
+  fallback.hidden = true;
+  dialog.append(title, status, grid, controls, fallback);
   doc.body.append(dialog);
   dialog.showModal();
   leave.focus();
@@ -146,7 +153,17 @@ function makeRoom(doc, text, video, groupName) {
       },
     };
   }
-  return { dialog, grid, status, mic, camera, leave, tile };
+  return {
+    dialog, grid, status, mic, camera, leave, tile, fallback,
+    setAudioOnly() {
+      const heading = headingText(false);
+      title.textContent = heading;
+      dialog.setAttribute('aria-label', heading);
+      camera.hidden = true;
+      camera.disabled = true;
+      fallback.hidden = false;
+    },
+  };
 }
 
 function readActiveInfo(data) {
@@ -187,6 +204,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   const self = ui.tile(t.me, true);
   const timers = new Map();
   let local, sessionId, iceServers, ended = false, closed = false, recovering = false;
+  let effectiveVideo = Boolean(video);
   let cursor = 0, failures = 0, stablePolls = 0, autoRejoinUsed = false;
   let pollTimer = null, leaseTimer = null, pollSeq = 0;
   let polling = false, pollRequestPending = false, pollKick = false;
@@ -290,7 +308,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     if (ended) return;
     end();
     ui.status.textContent = reason;
-    ui.grid.hidden = ui.mic.hidden = ui.camera.hidden = true;
+    ui.grid.hidden = ui.mic.hidden = ui.camera.hidden = ui.fallback.hidden = true;
     ui.leave.lastElementChild.textContent = t.close;
     ui.leave.focus();
   }
@@ -661,7 +679,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     };
     for (const track of local.getTracks()) pc.addTrack(track, local);
     // An audio-only initiator still needs a video m-line for a video answer.
-    if (!video && member.video && offerer) pc.addTransceiver('video', { direction: 'recvonly' });
+    if (!effectiveVideo && member.video && offerer) pc.addTransceiver('video', { direction: 'recvonly' });
     if (offerer) void offer(false).catch(() => { if (active()) tile.notice.textContent = t.failed; });
     sendFlags(peer, true);
     return peer;
@@ -741,7 +759,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   function updateMediaState() {
     const flags = localFlags();
     self.showCamera(flags.camera);
-    self.notice.textContent = video && local.getVideoTracks()[0]?.readyState === 'ended'
+    self.notice.textContent = effectiveVideo && local.getVideoTracks()[0]?.readyState === 'ended'
       ? t.lostCamera : flags.muted ? t.muted : '';
     for (const peer of peers.values()) sendFlags(peer);
   }
@@ -806,7 +824,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     for (;;) {
       attempt += 1;
       try {
-        return await post('join', { video });
+        return await post('join', { video: effectiveVideo });
       } catch (error) {
         const status = error?.status;
         const transient = status === 429 || status === 408 || (status >= 500 && status <= 599) || !status;
@@ -977,13 +995,29 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
 
   async function join() {
     if (!win.navigator?.mediaDevices?.getUserMedia || !win.RTCPeerConnection) return fail(t.unsupported);
+    const audioOnly = { audio: { echoCancellation: true, noiseSuppression: true }, video: false };
     try {
       local = await win.navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
         video: video ? cameraOptions : false,
       });
     } catch (error) {
-      return fail(error.name === 'NotAllowedError' ? t.denied : t.media);
+      if (error?.name === 'NotAllowedError') return fail(t.denied);
+      if (!video) return fail(t.media);
+      // A requested video join whose camera is missing, busy or otherwise
+      // unusable continues with the microphone instead of ending in a dead screen.
+      if (ended) return;
+      try {
+        local = await win.navigator.mediaDevices.getUserMedia(audioOnly);
+      } catch {
+        return fail(t.media);
+      }
+      if (ended) {
+        for (const track of local.getTracks()) track.stop();
+        return;
+      }
+      effectiveVideo = false;
+      ui.setAudioOnly();
     }
     if (ended) {
       for (const track of local.getTracks()) track.stop();
@@ -991,7 +1025,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     }
     try {
       self.stream(local);
-      self.showCamera(video);
+      self.showCamera(effectiveVideo);
       renewLease();
       const data = await requestJoin(false);
       sessionId = data.sessionId;
