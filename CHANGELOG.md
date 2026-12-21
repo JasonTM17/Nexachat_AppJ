@@ -6,6 +6,37 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.97] - 2026-12-21
+
+- Android chat bubbles are redesigned with a polished Messenger-style
+  silhouette and grouping: 22dp outer radius, 10dp merged corners between
+  consecutive messages from the same sender and an 8dp tucked tail corner on
+  the last/only bubble, tighter 1+1dp spacing inside a sender run and 5+5dp
+  between groups, mirrored for RTL.
+- Outgoing bubbles render a two-stop gradient derived from the selected
+  ChatColor for day and night (lighter top-start capped so every stop keeps
+  white text at >=4.5:1 contrast, deeper bottom-end) with subtle 2dp elevation;
+  incoming bubbles use the soft surface with a 1dp tonal outline and 1dp
+  elevation. Error, pulsing, mention-highlight and tombstone states remain
+  distinct and contrast-safe.
+- Messenger-style identity: incoming sender avatars now sit at the bottom of
+  the last (or only) bubble in a sender group (sender names remain above the
+  first), direct chats stay clean, and messages inside a group read as one
+  continuous bubble run.
+- Bubble details polished: subtle in-bubble metadata/receipts (14dp icons,
+  80% white tint on outgoing, tonal tint on incoming), floating reaction pills
+  overlapping the bubble edge with 4dp elevation, rounded 14dp translucent
+  reply quote with accent bar, 20dp rounded borderless media/album grids, and
+  coherent voice/file/sticker/tombstone/error styling. All full and partial
+  rebinds, E2EE/decrypt placeholders, reply/edit/recall, a11y descriptions,
+  touch targets, large fonts and dark mode are preserved.
+- Verified with expanded unit/contract/contrast tests (all 8 ChatColors in day
+  and night, gradient stop contrast, corner/tail/RTL policy, avatar grouping,
+  meta tint, partial rebinds, borderless media) and emulator screenshots in
+  light/dark, direct/group, reply/reaction/media and 1.5x font.
+
+See [the release notes](docs/release-notes/v1.2.97.md).
+
 ## [1.2.96] - 2026-12-21
 
 - Android runtime fixes from the full bug-hunt scan:
