@@ -10,7 +10,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Document;
@@ -101,6 +104,44 @@ public final class GroupCallManifestContractTest {
         assertTrue(source.contains("sessionId(result)"));
         assertTrue(source.contains("MAX_MESSAGE_CHARS = 150_000"));
         assertEquals(1, occurrences(source, "joinState = JoinState.JOINED;"));
+        assertTrue("lease recovery probe must exist",
+                source.contains("\"active\"") && source.contains(".addPathSegment(\"active\")"));
+    }
+
+    @Test
+    public void activityDiagnosticsAreDebugGatedAndConsoleForwarded() throws Exception {
+        String activity = readSource("com/nexachat/feature/groupcall/GroupCallActivity.java");
+        assertTrue(activity.contains("import com.nexachat.BuildConfig;"));
+        assertTrue(activity.contains(
+                "new GroupCallDiagnostics(BuildConfig.DEBUG)"));
+        assertTrue(activity.contains("diagnostics.enableWebViewDebugging();"));
+        assertTrue(activity.contains("onConsoleMessage(ConsoleMessage message)"));
+        assertTrue(activity.contains("diagnostics.consoleLine("));
+        assertTrue(activity.contains("if (line != null) GroupCallLog.d(line);"));
+        int enable = activity.indexOf("diagnostics.enableWebViewDebugging();");
+        int create = activity.indexOf("screen = new WebView(this);");
+        assertTrue("remote debugging must be enabled before the WebView is created",
+                enable > 0 && create > enable);
+
+        String diagnostics = readSource("com/nexachat/feature/groupcall/GroupCallDiagnostics.java");
+        int method = diagnostics.indexOf("void enableWebViewDebugging()");
+        int gate = diagnostics.indexOf("if (!debug) return;", method);
+        int call = diagnostics.indexOf("WebView.setWebContentsDebuggingEnabled(true);", method);
+        assertTrue(method >= 0 && gate > method && call > gate);
+        assertTrue("console formatting must be gated by debug",
+                diagnostics.contains("if (!debug || message == null) return null;"));
+
+        List<Path> sources;
+        try (Stream<Path> walk = Files.walk(mainDir().resolve("java"))) {
+            sources = walk.filter(path -> path.toString().endsWith(".java"))
+                    .collect(Collectors.toList());
+        }
+        int callSites = 0;
+        for (Path source : sources) {
+            callSites += occurrences(Files.readString(source, StandardCharsets.UTF_8),
+                    "setWebContentsDebuggingEnabled");
+        }
+        assertEquals("debug WebView inspection must have a single gated call site", 1, callSites);
     }
 
     @Test

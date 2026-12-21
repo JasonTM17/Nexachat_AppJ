@@ -79,13 +79,15 @@ public class GroupCallForegroundService extends Service {
             String current = conversationId;
             if (current == null || requested == null || requested.equals(current)) {
                 GroupCallLog.d("leave action");
-                Intent broadcast = new Intent(ACTION_LEAVE_REQUEST)
-                        .setPackage(getPackageName())
-                        .putExtra(EXTRA_CONVERSATION_ID, current);
-                try {
-                    sendBroadcast(broadcast);
-                } catch (RuntimeException ignored) {
-                    // Receiver unavailable; the service still tears itself down.
+                if (current != null) {
+                    Intent broadcast = new Intent(ACTION_LEAVE_REQUEST)
+                            .setPackage(getPackageName())
+                            .putExtra(EXTRA_CONVERSATION_ID, current);
+                    try {
+                        sendBroadcast(broadcast);
+                    } catch (RuntimeException ignored) {
+                        // Receiver unavailable; the service still tears itself down.
+                    }
                 }
                 stopForegroundCompat();
                 GroupCallNotifications.clear(this);
