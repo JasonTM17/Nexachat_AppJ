@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -42,6 +43,8 @@ import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.data.ChatColor;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.DeliveryStatus;
+import com.nexachat.feature.chat.ChatBubbleColors;
+import com.nexachat.feature.chat.ChatBubbleRules;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -311,7 +314,7 @@ public final class MessageBubbleBinderBubbleColorsTest {
     // --- Binder sequencing: fresh, recycled and partial rows ------------------------------
 
     @Test
-    public void freshRowPaintsResolvedFillBeforeBackgroundAndTint() {
+    public void freshRowPaintsResolvedGradientBeforeBackgroundAndClearsTint() {
         RowFixture f = new RowFixture(false);
         stubThemeColors(f.theme);
         try (StaticEnv env = new StaticEnv(false)) {
@@ -322,24 +325,28 @@ public final class MessageBubbleBinderBubbleColorsTest {
 
             f.binder.bindPartial(f.views, item, MessageRowPayload.STATUS);
 
-            int expectedFill = ChatColor.DEFAULT.getDayArgb();
+            int[] expectedGradient = ChatBubbleColors.bubbleGradientArgb(ChatColor.DEFAULT, false);
             GradientDrawable drawable = f.shape();
-            verify(drawable).setColor(expectedFill);
+            verify(drawable).setColors(aryEq(expectedGradient));
+            verify(drawable).setOrientation(GradientDrawable.Orientation.TL_BR);
             verify(drawable).setStroke(0, 0);
+            verify(drawable, never()).setColor(anyInt());
             verify(f.bubble, never()).getBackgroundTintList();
-            assertTrue("resolved tint must come from the message fill",
-                    env.resolvedTints.contains(expectedFill));
-            assertFalse(env.resolvedTints.contains(0));
-            ColorStateList expectedTint = env.listFor(expectedFill);
+            verify(f.bubble).setBackgroundTintList(isNull());
+            verify(f.bubble, never()).setBackgroundTintList(any(ColorStateList.class));
+            assertFalse("a gradient bubble must never be flattened by a transparent tint",
+                    env.resolvedTints.contains(0));
+            assertFalse(env.resolvedTints.contains(expectedGradient[0]));
+            assertFalse(env.resolvedTints.contains(expectedGradient[1]));
             InOrder order = inOrder(drawable, f.bubble);
-            order.verify(drawable).setColor(expectedFill);
+            order.verify(drawable).setColors(aryEq(expectedGradient));
             order.verify(f.bubble).setBackground(drawable);
-            order.verify(f.bubble).setBackgroundTintList(expectedTint);
+            order.verify(f.bubble).setBackgroundTintList(isNull());
         }
     }
 
     @Test
-    public void recycledRowIgnoresStaleTintAndUsesNewMessageFill() {
+    public void recycledRowIgnoresStaleTintAndUsesNewGradient() {
         RowFixture f = new RowFixture(false);
         stubThemeColors(f.theme);
         ColorStateList staleTint = mock(ColorStateList.class);
@@ -352,16 +359,18 @@ public final class MessageBubbleBinderBubbleColorsTest {
 
             f.binder.bindPartial(f.views, item(own), MessageRowPayload.STATUS);
 
-            int expectedFill = ChatColor.BLUE.getDayArgb();
-            assertNotEquals(STALE_TINT_COLOR, expectedFill);
+            int[] expectedGradient = ChatBubbleColors.bubbleGradientArgb(ChatColor.BLUE, false);
+            assertNotEquals(STALE_TINT_COLOR, expectedGradient[0]);
             GradientDrawable drawable = f.shape();
-            verify(drawable).setColor(expectedFill);
+            verify(drawable).setColors(aryEq(expectedGradient));
+            verify(drawable).setOrientation(GradientDrawable.Orientation.TL_BR);
+            verify(drawable, never()).setColor(anyInt());
             verify(f.bubble, never()).getBackgroundTintList();
-            ColorStateList expectedTint = env.listFor(expectedFill);
+            verify(f.bubble).setBackgroundTintList(isNull());
             InOrder order = inOrder(drawable, f.bubble);
-            order.verify(drawable).setColor(expectedFill);
+            order.verify(drawable).setColors(aryEq(expectedGradient));
             order.verify(f.bubble).setBackground(drawable);
-            order.verify(f.bubble).setBackgroundTintList(expectedTint);
+            order.verify(f.bubble).setBackgroundTintList(isNull());
         }
     }
 
@@ -376,17 +385,22 @@ public final class MessageBubbleBinderBubbleColorsTest {
                 int peerFill = night ? COLOR_BUBBLE_OTHER_NIGHT : COLOR_BUBBLE_OTHER;
                 assertEquals(0xFF, (peerFill >>> 24) & 0xFF);
                 verify(f.shape()).setColor(peerFill);
+                verify(f.shape()).setStroke(8, COLOR_OUTLINE);
                 verify(f.bubble).setBackgroundTintList(env.listFor(peerFill));
+                clearInvocations(f.bubble, f.shape());
 
                 ChatMessage own = message("m-own", "hello", true, DeliveryStatus.SENT);
                 f.binder.bindPartial(f.views, item(own), MessageRowPayload.STATUS);
-                int ownFill = ChatColor.DEFAULT.bubbleArgb(night);
-                verify(f.shape()).setColor(ownFill);
-                verify(f.bubble).setBackgroundTintList(env.listFor(ownFill));
+                int[] ownGradient = ChatBubbleColors.bubbleGradientArgb(ChatColor.DEFAULT, night);
+                verify(f.shape()).setColors(aryEq(ownGradient));
+                verify(f.shape(), never()).setColor(anyInt());
+                verify(f.bubble).setBackgroundTintList(isNull());
+                clearInvocations(f.bubble, f.shape());
 
                 ChatMessage failed = message("m-fail", "oops", true, DeliveryStatus.FAILED);
                 f.binder.bindPartial(f.views, item(failed), MessageRowPayload.STATUS);
                 verify(f.shape()).setColor(COLOR_ERROR_CONTAINER);
+                verify(f.shape()).setStroke(8, 0xFFB3261E);
                 verify(f.bubble).setBackgroundTintList(env.listFor(COLOR_ERROR_CONTAINER));
             }
         }
@@ -404,9 +418,15 @@ public final class MessageBubbleBinderBubbleColorsTest {
 
             f.binder.setChatColor(ChatColor.TEAL);
             f.binder.bindPartial(f.views, item(own), MessageRowPayload.COLORS);
-            int teal = ChatColor.TEAL.getDayArgb();
-            assertEquals(teal, env.lastResolvedColor());
-            verify(f.bubble).setBackgroundTintList(env.listFor(teal));
+            int[] tealGradient = ChatBubbleColors.bubbleGradientArgb(ChatColor.TEAL, false);
+            verify(f.shape()).setColors(aryEq(tealGradient));
+            verify(f.shape(), never()).setColor(anyInt());
+            verify(f.bubble).setBackgroundTintList(isNull());
+            verify(f.bubble, never()).setBackgroundTintList(any(ColorStateList.class));
+            assertFalse("gradient colors partial never builds a tint list from the gradient stops",
+                    env.resolvedTints.contains(tealGradient[0])
+                            || env.resolvedTints.contains(tealGradient[1]));
+            clearInvocations(f.bubble, f.shape());
 
             ChatMessage mentioned = new ChatMessage(
                     "m-mention", "c1", 2L, "peer-1", "Peer", MessageDto.TYPE_TEXT, "@me hi",
@@ -426,11 +446,15 @@ public final class MessageBubbleBinderBubbleColorsTest {
             assertEquals(peerFill, env.lastResolvedColor());
             verify(f.bubble, org.mockito.Mockito.atLeastOnce())
                     .setBackgroundTintList(env.listFor(peerFill));
+            assertTrue("peer fill stays painted on the shape too", org.mockito.Mockito.mockingDetails(f.shape()).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("setColor")
+                            && Integer.valueOf(peerFill).equals(i.getArgument(0)))
+                    .count() >= 1);
         }
     }
 
     @Test
-    public void editedPartialReappliesCurrentFillTint() {
+    public void editedPartialReappliesCurrentGradient() {
         RowFixture f = new RowFixture(false);
         stubThemeColors(f.theme);
         try (StaticEnv env = new StaticEnv(false)) {
@@ -443,7 +467,11 @@ public final class MessageBubbleBinderBubbleColorsTest {
             f.binder.bindPartial(f.views, item(edited), MessageRowPayload.EDITED);
 
             verify(f.body).setText("hello edited");
-            verify(f.bubble).setBackgroundTintList(env.listFor(ChatColor.DEFAULT.getDayArgb()));
+            verify(f.shape()).setColors(aryEq(
+                    ChatBubbleColors.bubbleGradientArgb(ChatColor.DEFAULT, false)));
+            verify(f.bubble).setBackground(f.shape());
+            verify(f.bubble).setBackgroundTintList(isNull());
+            verify(f.shape(), never()).setColor(anyInt());
             assertFalse("editing must not repaint a transparent fill",
                     env.resolvedTints.contains(0));
         }
@@ -487,14 +515,16 @@ public final class MessageBubbleBinderBubbleColorsTest {
                     List.of(), null, null);
             f.binder.bindPartial(f.views, item(photo), MessageRowPayload.STATUS);
 
-            int fill = ChatColor.DEFAULT.getDayArgb();
+            int[] gradient = ChatBubbleColors.bubbleGradientArgb(ChatColor.DEFAULT, false);
             InOrder order = inOrder(f.shape(), f.bubble);
-            order.verify(f.shape()).setColor(fill);
+            order.verify(f.shape()).setColors(aryEq(gradient));
             order.verify(f.bubble).setBackground(f.shape());
-            order.verify(f.bubble).setBackgroundTintList(env.listFor(fill));
-            order.verify(f.bubble).setBackground(isNull());
+            order.verify(f.bubble).setBackgroundTintList(isNull());
+            order.verify(f.bubble).setBackground(null);
             order.verify(f.bubble).setBackgroundTintList(isNull());
             order.verify(f.bubble).setPadding(0, 0, 0, 0);
+            order.verify(f.bubble).setElevation(0f);
+            verify(f.shape(), never()).setColor(anyInt());
 
             // Sticker rows keep the same borderless contract on STATUS partial rebinds.
             when(f.body.getVisibility()).thenReturn(View.VISIBLE);
@@ -505,6 +535,7 @@ public final class MessageBubbleBinderBubbleColorsTest {
             verify(f.bubble, org.mockito.Mockito.atLeastOnce()).setBackground(isNull());
             verify(f.bubble, org.mockito.Mockito.atLeastOnce()).setBackgroundTintList(isNull());
             verify(f.bubble, org.mockito.Mockito.atLeastOnce()).setPadding(0, 0, 0, 0);
+            verify(f.bubble, org.mockito.Mockito.atLeastOnce()).setElevation(0f);
         }
     }
 
@@ -553,10 +584,14 @@ public final class MessageBubbleBinderBubbleColorsTest {
         int background = body.indexOf("bubble.setBackground(drawable)");
         int tint = body.indexOf("applyBubbleColors(");
         assertTrue("shape must paint the fill resolved from message/theme state", paint > 0);
+        assertTrue("outgoing bubbles paint their gradient on the shape",
+                body.contains("drawable.setColors(ChatBubbleColors.bubbleGradientArgb("));
         assertTrue("shape must attach the painted drawable", background > paint);
         assertTrue("shape must apply/tint colors after attaching the drawable", tint > background);
         assertFalse("a transparent fallback fill must never be painted",
                 body.contains(": 0)"));
+        assertTrue("outgoing meta keeps translucency via ChatBubbleRules",
+                source.contains("ChatBubbleRules.outgoingMetaAlpha()"));
     }
 
     // --- Helpers -------------------------------------------------------------------------

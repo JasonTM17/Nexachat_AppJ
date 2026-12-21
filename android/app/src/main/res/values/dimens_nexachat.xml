@@ -17,7 +17,14 @@
     <dimen name="corner_xl">16dp</dimen>
     <dimen name="corner_full">999dp</dimen>
     <dimen name="auth_form_max_width">440dp</dimen>
-    <dimen name="corner_bubble_outer">20dp</dimen>
+    <dimen name="corner_bubble_outer">22dp</dimen>
+    <dimen name="corner_bubble_join">10dp</dimen>
+    <dimen name="corner_bubble_tail">8dp</dimen>
+    <dimen name="corner_bubble_media">20dp</dimen>
+    <dimen name="corner_bubble_quote">14dp</dimen>
+    <dimen name="bubble_elevation_incoming">1dp</dimen>
+    <dimen name="bubble_elevation_outgoing">2dp</dimen>
+    <dimen name="reaction_row_elevation">4dp</dimen>
     <dimen name="bubble_vertical_inset">6dp</dimen>
     <dimen name="bubble_max_width">280dp</dimen>
     <dimen name="bubble_quote_min_width">192dp</dimen>
@@ -47,9 +54,9 @@
     <dimen name="splash_logo_size">128dp</dimen>
     <dimen name="icon_size_sm">20dp</dimen>
     <dimen name="icon_tile_size">40dp</dimen>
-    <dimen name="metadata_icon_size">16dp</dimen>
+    <dimen name="metadata_icon_size">14dp</dimen>
     <dimen name="bubble_content_inset">12dp</dimen>
-    <dimen name="bubble_group_gap">4dp</dimen>
+    <dimen name="bubble_group_gap">2dp</dimen>
     <dimen name="composer_min_height">64dp</dimen>
     <dimen name="sheet_handle_width">32dp</dimen>
     <dimen name="sheet_handle_height">4dp</dimen>

@@ -21,13 +21,15 @@ public final class ChatActionSheetLayoutContractTest {
     private static final String APP = "http://schemas.android.com/apk/res-auto";
 
     @Test
-    public void incomingBubbleHasNoStroke() throws Exception {
+    public void incomingBubbleIsTonalWithASubtleOutline() throws Exception {
         Document bubble = parse("src/main/res/drawable/bg_message_bubble_incoming.xml");
-        assertEquals("incoming bubble must be a tonal fill without an outline",
-                0, bubble.getElementsByTagName("stroke").getLength());
         Element solid = (Element) bubble.getElementsByTagName("solid").item(0);
         assertNotNull(solid);
         assertEquals("@color/bubble_other", solid.getAttributeNS(ANDROID, "color"));
+        Element stroke = (Element) bubble.getElementsByTagName("stroke").item(0);
+        assertNotNull("incoming bubble carries the 1dp outline token", stroke);
+        assertEquals("@dimen/control_stroke_width", stroke.getAttributeNS(ANDROID, "width"));
+        assertEquals("?attr/colorOutlineVariant", stroke.getAttributeNS(ANDROID, "color"));
     }
 
     @Test
@@ -114,23 +116,28 @@ public final class ChatActionSheetLayoutContractTest {
     }
 
     @Test
-    public void bubbleReactionChipsAreTonalFillsWithoutOutlines() throws Exception {
+    public void bubbleReactionChipsArePillsWithSubtleStrokeAndElevation() throws Exception {
         String source = readSource("feature/chat/adapter/MessageBubbleBinder.java");
         int start = source.indexOf("private void bindReactions(");
         int end = source.indexOf("private static void hideAll(", start);
         assertTrue("reaction binder must exist", start >= 0 && end > start);
         String body = source.substring(start, end);
-        assertTrue("resting chips fill with the high surface container",
-                body.contains("R.color.colorSurfaceContainerHigh"));
+        assertTrue("resting chips use the crisp lowest surface container",
+                body.contains("R.color.colorSurfaceContainerLowest"));
         assertTrue("selected chips use the secondary container pair",
                 body.contains("R.color.colorSecondaryContainer")
                         && body.contains("colorOnSecondaryContainer"));
         assertTrue("chips are pills",
                 body.contains("R.dimen.corner_full"));
-        assertTrue("chips draw no hairline outline",
-                body.contains("setChipStrokeWidth(0f)")
-                        && !body.contains("setChipStrokeColor")
-                        && !body.contains("colorOutline"));
+        assertTrue("chips draw a subtle 1dp outline instead of a heavy border",
+                body.contains("setChipStrokeWidth(root.getResources().getDisplayMetrics().density * 1.0f)")
+                        && body.contains("setChipStrokeColor(")
+                        && body.contains("R.attr.colorOutlineVariant"));
+        assertTrue("selected chips accent their outline with primary",
+                body.contains("R.attr.colorPrimary"));
+        assertTrue("chips lift gently off the bubble edge",
+                body.contains("setElevation(root.getResources().getDisplayMetrics().density * 2.0f)"));
+        assertFalse("no hairline-less flat chips remain", body.contains("setChipStrokeWidth(0f)"));
         assertTrue("reaction chips keep the minimum touch target",
                 body.contains("R.dimen.chip_min_height")
                         && body.contains("setEnsureMinTouchTargetSize(true)"));

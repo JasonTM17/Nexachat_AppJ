@@ -112,12 +112,21 @@ public final class ChatBubbleRules {
         return Math.floorMod(hash, SENDER_PALETTE_SIZE);
     }
 
+    /** Outgoing meta row alpha: translucent white over the deep end of the gradient. */
+    public static final float OUTGOING_META_ALPHA = 0.80f;
+
     public static int bubbleRowPaddingTopDp(MessageGroupPosition position) {
-        return position == MessageGroupPosition.MIDDLE || position == MessageGroupPosition.LAST ? 2 : 4;
+        // Tight 1dp + 1dp inside a sender run, generous 5dp + 5dp between groups.
+        return position == MessageGroupPosition.FIRST || position == MessageGroupPosition.SINGLE ? 5 : 1;
     }
 
     public static int bubbleRowPaddingBottomDp(MessageGroupPosition position) {
-        return position == MessageGroupPosition.FIRST || position == MessageGroupPosition.MIDDLE ? 2 : 4;
+        return position == MessageGroupPosition.LAST || position == MessageGroupPosition.SINGLE ? 5 : 1;
+    }
+
+    /** Outgoing meta alpha: subtler than body text yet still contrast-safe at the gradient end. */
+    public static float outgoingMetaAlpha() {
+        return OUTGOING_META_ALPHA;
     }
 
     /**
@@ -132,6 +141,66 @@ public final class ChatBubbleRules {
         merged[tailOnRight ? 1 : 0] =
                 position == MessageGroupPosition.MIDDLE || position == MessageGroupPosition.LAST;
         return merged;
+    }
+
+    /**
+     * The sender-side bottom corner of the last (or only) bubble in a run is
+     * tucked in as the subtle tail corner. Order is top left, top right, bottom
+     * right, bottom left; RTL mirrors the sender side.
+     */
+    public static boolean[] bubbleTailCorners(MessageGroupPosition position, boolean tailOnRight) {
+        boolean[] tail = new boolean[4];
+        tail[tailOnRight ? 2 : 3] =
+                position == MessageGroupPosition.SINGLE || position == MessageGroupPosition.LAST;
+        return tail;
+    }
+
+    /**
+     * Full eight-float corner array for a bubble shape: merged joins (tight),
+     * tail corner (subtler), otherwise the outer radius. RTL mirroring comes
+     * from {@code tailOnRight}.
+     */
+    public static float[] bubbleCornerRadii(
+            MessageGroupPosition position,
+            boolean tailOnRight,
+            float outerRadius,
+            float joinRadius,
+            float tailRadius
+    ) {
+        boolean[] merged = bubbleMergedCorners(position, tailOnRight);
+        boolean[] tail = bubbleTailCorners(position, tailOnRight);
+        float[] radii = new float[8];
+        for (int corner = 0; corner < 4; corner++) {
+            float radius = merged[corner] ? joinRadius : tail[corner] ? tailRadius : outerRadius;
+            radii[corner * 2] = radius;
+            radii[corner * 2 + 1] = radius;
+        }
+        return radii;
+    }
+
+    /** True only for an own, live, non-pulsing bubble that renders the outgoing gradient. */
+    public static boolean usesOutgoingGradient(
+            boolean mine, DeliveryStatus status, boolean pulsing, boolean tombstone) {
+        return mine && status != DeliveryStatus.FAILED && !pulsing && !tombstone;
+    }
+
+    /** True only for a peer, live, non-pulsing bubble that carries the subtle incoming outline. */
+    public static boolean usesIncomingOutline(
+            boolean mine, DeliveryStatus status, boolean pulsing, boolean tombstone) {
+        return !mine && status != DeliveryStatus.FAILED && !pulsing && !tombstone;
+    }
+
+    /** Failed bubbles get an error-tinted ring; pulsing and tombstones keep their own chrome. */
+    public static boolean usesErrorOutline(DeliveryStatus status, boolean pulsing, boolean tombstone) {
+        return status == DeliveryStatus.FAILED && !pulsing && !tombstone;
+    }
+
+    /**
+     * Messenger-style identity: the sender avatar rides at the bottom of the
+     * last (or only) bubble in a sender run; earlier bubbles stay hidden.
+     */
+    public static boolean showsSenderAvatar(MessageGroupPosition position) {
+        return position == MessageGroupPosition.LAST || position == MessageGroupPosition.SINGLE;
     }
 
     public static boolean isSeenReceiptVisible(

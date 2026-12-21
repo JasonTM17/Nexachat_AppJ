@@ -34,7 +34,13 @@
         app:layout_constraintStart_toEndOf="@id/bubbleStartLimit"
         app:layout_constraintTop_toTopOf="parent">
         <TextView android:id="@+id/senderName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="?attr/textAppearanceLabelSmall" android:textColor="@color/chat_bubble_outgoing_text" android:textStyle="bold" android:visibility="gone"/>
-        <include android:id="@+id/replyQuote" layout="@layout/include_message_reply_quote" android:visibility="gone"/>
+        <include
+            android:id="@+id/replyQuote"
+            layout="@layout/include_message_reply_quote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/space_xs"
+            android:visibility="gone" />
         <TextView android:id="@+id/messageBody" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="@dimen/space_xs" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/chat_bubble_outgoing_text" android:visibility="gone"/>
         <FrameLayout
             android:layout_width="@dimen/chat_media_preview_width"
@@ -98,7 +104,7 @@
         layout="@layout/include_message_reactions_row"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="-6dp"
+        android:layout_marginTop="-20dp"
         android:layout_marginEnd="@dimen/space_xs"
         app:layout_constrainedWidth="true"
         app:layout_constraintHorizontal_bias="1"

@@ -424,18 +424,14 @@ public final class MessageBubbleBinder {
         } else {
             root.setMinimumHeight(0);
         }
+        boolean mentionedMe = isMentionedUser(message, currentUserId);
         if (systemMessage) {
             bubble.setBackgroundResource(R.drawable.bg_date_separator);
+            bubble.setElevation(0f);
             applyBubbleColors(root.getContext(), bubble, message, item.isPulsing());
         } else {
-            applyBubbleShape(views, root.getContext(), bubble, item.getGroupPosition(), message,
-                    item.isPulsing());
-        }
-        boolean mentionedMe = isMentionedUser(message, currentUserId);
-        if (mentionedMe) {
-            int rowHighlight = resolveThemeColor(root.getContext(),
-                    com.google.android.material.R.attr.colorSecondaryContainer);
-            bubble.setBackgroundTintList(renderCache.colorStateList(rowHighlight));
+            applyBubbleSurface(views, root.getContext(), bubble, item.getGroupPosition(),
+                    message, item.isPulsing(), mentionedMe);
         }
         root.setBackground(null);
 
@@ -531,22 +527,16 @@ public final class MessageBubbleBinder {
         boolean mentionedMe = isMentionedUser(message, currentUserId);
         boolean systemMessage = MessageViewTypeMapper.isSystemMessage(message);
         if (systemMessage) {
+            bubble.setElevation(0f);
             applyBubbleColors(context, bubble, message, item.isPulsing());
         } else {
-            applyBubbleShape(views, context, bubble, item.getGroupPosition(), message,
-                    item.isPulsing());
-            if (mentionedMe) {
-                int rowHighlight = resolveThemeColor(context,
-                        com.google.android.material.R.attr.colorSecondaryContainer);
-                bubble.setBackgroundTintList(renderCache.colorStateList(rowHighlight));
-            }
+            applyBubbleSurface(views, context, bubble, item.getGroupPosition(), message,
+                    item.isPulsing(), mentionedMe);
         }
         boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
         if (!systemMessage) {
             if (isKnownStickerMessage(message)) {
-                bubble.setBackground(null);
-                bubble.setBackgroundTintList(null);
-                bubble.setPadding(0, 0, 0, 0);
+                clearBorderlessFrame(bubble);
             } else {
                 applyMediaOnlyFrame(bubble, mediaOnly);
             }
@@ -576,12 +566,8 @@ public final class MessageBubbleBinder {
         bindPrimaryContent(views, message);
         boolean mentionedMe = isMentionedUser(message, currentUserId);
         if (!systemMessage) {
-            applyBubbleColors(context, bubble, message, item.isPulsing());
-            if (mentionedMe) {
-                int rowHighlight = resolveThemeColor(context,
-                        com.google.android.material.R.attr.colorSecondaryContainer);
-                bubble.setBackgroundTintList(renderCache.colorStateList(rowHighlight));
-            }
+            applyBubbleSurface(views, context, bubble, item.getGroupPosition(), message,
+                    item.isPulsing(), mentionedMe);
         }
         bindTranslation(root, message);
         linkPreviews.bind(root, message);
@@ -611,14 +597,9 @@ public final class MessageBubbleBinder {
         SafetyWarningView.bind(views.safetyWarning, null);
         bindReplyQuote(root, message);
         bindPrimaryContent(views, message);
-        applyBubbleShape(views, context, bubble, item.getGroupPosition(), message,
-                item.isPulsing());
         boolean mentionedMe = isMentionedUser(message, currentUserId);
-        if (mentionedMe) {
-            int rowHighlight = resolveThemeColor(context,
-                    com.google.android.material.R.attr.colorSecondaryContainer);
-            bubble.setBackgroundTintList(renderCache.colorStateList(rowHighlight));
-        }
+        applyBubbleSurface(views, context, bubble, item.getGroupPosition(), message,
+                item.isPulsing(), mentionedMe);
         root.setBackground(null);
         wireGestures(views, message);
         bindTranslation(root, message);
@@ -639,13 +620,31 @@ public final class MessageBubbleBinder {
             @NonNull MessageRowViews views,
             @NonNull MessageListItem item,
             @NonNull ChatMessage message) {
-        bindSenderIdentity(views, item, message);
+        View root = views.root;
+        View bubble = views.bubble;
+        android.content.Context context = root.getContext();
         boolean mentionedMe = isMentionedUser(message, currentUserId);
+        boolean systemMessage = MessageViewTypeMapper.isSystemMessage(message);
+        // Group position can change on a SENDER payload (FIRST <-> MIDDLE <-> LAST),
+        // so refresh row spacing, corner policy and bottom-aligned avatar together.
+        applyRowSpacing(root, item.getGroupPosition());
+        if (bubble != null && !systemMessage) {
+            applyBubbleSurface(views, context, bubble, item.getGroupPosition(), message,
+                    item.isPulsing(), mentionedMe);
+        }
+        bindSenderIdentity(views, item, message);
         boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
-        bindMetaRow(views.root, message, item.isSeenReceipt(), item.isDeliveredReceipt(),
+        bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(),
                 item.isPulsing(), item.isStarred(), mediaOnly);
+        if (bubble != null && !systemMessage) {
+            if (isKnownStickerMessage(message)) {
+                clearBorderlessFrame(bubble);
+            } else {
+                applyMediaOnlyFrame(bubble, mediaOnly);
+            }
+        }
         hideMetaIfSharedTimestamp(views, item);
-        refreshRowDescription(views.root, message);
+        refreshRowDescription(root, message);
     }
 
     private void bindChatColorOnly(
@@ -656,13 +655,18 @@ public final class MessageBubbleBinder {
         View bubble = views.bubble;
         android.content.Context context = root.getContext();
         boolean mentionedMe = isMentionedUser(message, currentUserId);
-        if (bubble != null && !MessageViewTypeMapper.isSystemMessage(message)
-                && bubble.getBackground() != null) {
-            applyBubbleColors(context, bubble, message, item.isPulsing());
-            if (mentionedMe) {
-                int rowHighlight = resolveThemeColor(context,
-                        com.google.android.material.R.attr.colorSecondaryContainer);
-                bubble.setBackgroundTintList(renderCache.colorStateList(rowHighlight));
+        if (bubble != null) {
+            if (MessageViewTypeMapper.isSystemMessage(message)) {
+                applyBubbleColors(context, bubble, message, item.isPulsing());
+            } else {
+                boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
+                applyBubbleSurface(views, context, bubble, item.getGroupPosition(), message,
+                        item.isPulsing(), mentionedMe);
+                if (isKnownStickerMessage(message)) {
+                    clearBorderlessFrame(bubble);
+                } else {
+                    applyMediaOnlyFrame(bubble, mediaOnly);
+                }
             }
         }
         View replyInclude = views.replyQuote;
@@ -694,13 +698,14 @@ public final class MessageBubbleBinder {
         View bubble = views.bubble;
         android.content.Context context = root.getContext();
         boolean mentionedMe = isMentionedUser(message, currentUserId);
-        if (bubble != null && !MessageViewTypeMapper.isSystemMessage(message)
-                && bubble.getBackground() != null) {
-            applyBubbleColors(context, bubble, message, item.isPulsing());
-            if (mentionedMe) {
-                int rowHighlight = resolveThemeColor(context,
-                        com.google.android.material.R.attr.colorSecondaryContainer);
-                bubble.setBackgroundTintList(renderCache.colorStateList(rowHighlight));
+        if (bubble != null && !MessageViewTypeMapper.isSystemMessage(message)) {
+            boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
+            applyBubbleSurface(views, context, bubble, item.getGroupPosition(), message,
+                    item.isPulsing(), mentionedMe);
+            if (isKnownStickerMessage(message)) {
+                clearBorderlessFrame(bubble);
+            } else {
+                applyMediaOnlyFrame(bubble, mediaOnly);
             }
         }
         applyMessageTextColors(root, message, item.isPulsing());
@@ -745,10 +750,11 @@ public final class MessageBubbleBinder {
                 ? message.getSenderDisplayName() : sender.getDisplayName();
         AvatarView avatar = views.senderAvatar;
         if (avatar != null) {
-            boolean first = item.getGroupPosition() == MessageGroupPosition.FIRST
-                    || item.getGroupPosition() == MessageGroupPosition.SINGLE;
-            avatar.setVisibility(first ? View.VISIBLE : View.INVISIBLE);
-            if (first) {
+            // Messenger-style grouping: the avatar rides at the bottom of the
+            // last (or only) bubble in a sender run and hides on earlier ones.
+            boolean show = ChatBubbleRules.showsSenderAvatar(item.getGroupPosition());
+            avatar.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+            if (show) {
                 avatar.setName(groupChat || TextUtils.isEmpty(peerSeenName) ? displayName : peerSeenName);
                 avatar.setAvatarUrl(groupChat ? (sender == null ? null : sender.getAvatarUrl())
                         : peerSeenAvatarUrl);
@@ -937,9 +943,15 @@ public final class MessageBubbleBinder {
         if (!mediaOnly) {
             return;
         }
+        clearBorderlessFrame(bubble);
+    }
+
+    /** Borderless media-only and sticker frames drop fill, gradient, outline, padding and elevation. */
+    private static void clearBorderlessFrame(View bubble) {
         bubble.setBackground(null);
         bubble.setBackgroundTintList(null);
         bubble.setPadding(0, 0, 0, 0);
+        bubble.setElevation(0f);
     }
 
     private static boolean isShown(@Nullable View view) {
@@ -1104,6 +1116,24 @@ public final class MessageBubbleBinder {
         return colorInt;
     }
 
+    /** Paints the bubble surface (gradient/solid/outline/elevation) and, when mentioned, its highlight tint. */
+    private void applyBubbleSurface(
+            @NonNull MessageRowViews views,
+            android.content.Context context,
+            @NonNull View bubble,
+            @NonNull MessageGroupPosition position,
+            @NonNull ChatMessage message,
+            boolean pulsing,
+            boolean mentionedMe
+    ) {
+        applyBubbleShape(views, context, bubble, position, message, pulsing);
+        if (mentionedMe) {
+            int rowHighlight = resolveThemeColor(context,
+                    com.google.android.material.R.attr.colorSecondaryContainer);
+            bubble.setBackgroundTintList(renderCache.colorStateList(rowHighlight));
+        }
+    }
+
     private void applyBubbleShape(
             @NonNull MessageRowViews views,
             android.content.Context context,
@@ -1112,12 +1142,14 @@ public final class MessageBubbleBinder {
             @NonNull ChatMessage message,
             boolean pulsing
     ) {
-        float radius = renderCache.dimension(context, R.dimen.corner_bubble_outer);
-        float joinRadius = renderCache.dimension(context, R.dimen.corner_lg);
+        int strokeWidth = renderCache.dimensionPixelSize(context, R.dimen.control_stroke_width);
+        float outerRadius = renderCache.dimension(context, R.dimen.corner_bubble_outer);
+        float joinRadius = renderCache.dimension(context, R.dimen.corner_bubble_join);
+        float tailRadius = renderCache.dimension(context, R.dimen.corner_bubble_tail);
         boolean mine = message.getMine();
         boolean tailOnRight = mine != (bubble.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
-        boolean[] merged = ChatBubbleRules.bubbleMergedCorners(position, tailOnRight);
-        float[] radii = renderCache.bubbleRadii(context, position, tailOnRight, merged, radius, joinRadius);
+        float[] radii = renderCache.bubbleRadii(
+                context, position, tailOnRight, outerRadius, joinRadius, tailRadius);
         GradientDrawable drawable = views.bubbleShape();
         drawable.setShape(GradientDrawable.RECTANGLE);
         drawable.setCornerRadii(radii);
@@ -1125,19 +1157,45 @@ public final class MessageBubbleBinder {
         if (tombstone) {
             drawable.setColor(resolveBubbleFillColor(context, message, false));
             drawable.setStroke(
-                    renderCache.dimensionPixelSize(context, R.dimen.control_stroke_width),
+                    strokeWidth,
                     resolveThemeColor(context, com.google.android.material.R.attr.colorOutlineVariant));
+            bubble.setElevation(0f);
+        } else if (ChatBubbleRules.usesOutgoingGradient(mine, message.getStatus(), pulsing, false)) {
+            // Outgoing bubbles carry a two-stop gradient derived from ChatColor.
+            // Never tint the shape here: an opaque tint would flatten the gradient.
+            drawable.setColors(ChatBubbleColors.bubbleGradientArgb(chatColor, renderCache.isNight(context)));
+            drawable.setOrientation(tailOnRight
+                    ? GradientDrawable.Orientation.TL_BR
+                    : GradientDrawable.Orientation.TR_BL);
+            drawable.setStroke(0, 0);
+            bubble.setElevation(renderCache.dimension(context, R.dimen.bubble_elevation_outgoing));
         } else {
             // Resolve the colour before painting the shape so fresh, recycled
             // and partial rows all start from an opaque resolved fill.
             drawable.setColor(resolveBubbleFillColor(context, message, pulsing));
-            drawable.setStroke(0, 0);
+            if (ChatBubbleRules.usesIncomingOutline(mine, message.getStatus(), pulsing, false)) {
+                drawable.setStroke(
+                        strokeWidth,
+                        resolveThemeColor(context, com.google.android.material.R.attr.colorOutlineVariant));
+            } else if (ChatBubbleRules.usesErrorOutline(message.getStatus(), pulsing, false)) {
+                drawable.setStroke(
+                        strokeWidth,
+                        resolveThemeColor(context, androidx.appcompat.R.attr.colorError));
+            } else {
+                drawable.setStroke(0, 0);
+            }
+            bubble.setElevation(renderCache.dimension(context, R.dimen.bubble_elevation_incoming));
         }
         bubble.setBackground(drawable);
         applyBubbleColors(context, bubble, message, pulsing);
     }
 
     private void applyRowSpacing(View root, MessageGroupPosition position) {
+        if (root instanceof ViewGroup group) {
+            // Let the gentle bubble elevation draw its soft shadow outside the row bounds.
+            group.setClipChildren(false);
+            group.setClipToPadding(false);
+        }
         float density = renderCache.density(root.getContext());
         int top = Math.round(ChatBubbleRules.bubbleRowPaddingTopDp(position) * density);
         int bottom = Math.round(ChatBubbleRules.bubbleRowPaddingBottomDp(position) * density);
@@ -1150,10 +1208,15 @@ public final class MessageBubbleBinder {
             ChatMessage message,
             boolean pulsing
     ) {
-        if (!pulsing && !MessageViewTypeMapper.isSystemMessage(message)
-                && MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs())) {
+        boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
+        if (!pulsing && !MessageViewTypeMapper.isSystemMessage(message) && tombstone) {
             // Tombstone fill and outline are painted on the shape itself; a tint
             // would mask the fill, so drop whatever a recycled row left behind.
+            bubble.setBackgroundTintList(null);
+            return;
+        }
+        if (ChatBubbleRules.usesOutgoingGradient(message.getMine(), message.getStatus(), pulsing, tombstone)) {
+            // The shape itself carries the gradient; a solid tint would flatten it.
             bubble.setBackgroundTintList(null);
             return;
         }
@@ -1706,9 +1769,7 @@ public final class MessageBubbleBinder {
         image.setLayoutParams(stickerParams);
         View bubble = views.bubble;
         if (bubble != null) {
-            bubble.setBackground(null);
-            bubble.setBackgroundTintList(null);
-            bubble.setPadding(0, 0, 0, 0);
+            clearBorderlessFrame(bubble);
         }
         android.content.Context context = root.getContext();
         StickerPack pack = StickerCatalog.findPack(sticker.getPackId());
@@ -2001,6 +2062,7 @@ public final class MessageBubbleBinder {
         ImageView star = views.starIcon;
 
         boolean isMine = message.getMine();
+        boolean mentionedMe = isMentionedUser(message, currentUserId);
         int metaColor;
         if (pillMeta) {
             metaColor = renderCache.colorResource(root.getContext(), R.color.nexa_on_media_meta);
@@ -2013,6 +2075,9 @@ public final class MessageBubbleBinder {
             metaColor = resolveThemeColor(root.getContext(), com.google.android.material.R.attr.colorOnSurfaceVariant);
         } else if (message.getStatus() == DeliveryStatus.FAILED) {
             metaColor = resolveThemeColor(root.getContext(), com.google.android.material.R.attr.colorOnErrorContainer);
+        } else if (mentionedMe) {
+            metaColor = resolveThemeColor(root.getContext(),
+                    com.google.android.material.R.attr.colorOnSecondaryContainer);
         } else if (isMine) {
             metaColor = renderCache.colorResource(root.getContext(), R.color.chat_bubble_outgoing_text);
         } else {
@@ -2022,9 +2087,11 @@ public final class MessageBubbleBinder {
         boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
         boolean quietOutgoingMeta = isMine
                 && !borderlessRow
+                && !pulsing
+                && !mentionedMe
                 && message.getStatus() != DeliveryStatus.FAILED
                 && !tombstone;
-        float metaLabelAlpha = quietOutgoingMeta ? 0.75f : 1.0f;
+        float metaLabelAlpha = quietOutgoingMeta ? ChatBubbleRules.outgoingMetaAlpha() : 1.0f;
         if (star != null) {
             star.setVisibility(starred && !tombstone ? View.VISIBLE : View.GONE);
             star.setImageTintList(renderCache.colorStateList(metaColor));
@@ -2066,6 +2133,7 @@ public final class MessageBubbleBinder {
                     : null);
             if (isMine) {
                 sending.setIndicatorColor(metaColor);
+                sending.setAlpha(metaLabelAlpha);
             }
         }
         if (deliveredIcon != null) {
@@ -2121,6 +2189,7 @@ public final class MessageBubbleBinder {
                 deliveredIcon.setImageTintList(renderCache.colorStateList(
                         renderCache.colorResource(root.getContext(), R.color.chat_bubble_read_tick)
                 ));
+                deliveredIcon.setAlpha(1.0f);
                 deliveredIcon.setContentDescription(
                         root.getContext().getString(R.string.cd_read)
                 );
@@ -2131,6 +2200,7 @@ public final class MessageBubbleBinder {
                 deliveredIcon.setVisibility(View.VISIBLE);
                 deliveredIcon.setImageResource(R.drawable.ic_check_double);
                 deliveredIcon.setImageTintList(renderCache.colorStateList(metaColor));
+                deliveredIcon.setAlpha(metaLabelAlpha);
                 deliveredIcon.setContentDescription(
                         root.getContext().getString(R.string.msg_delivered)
                 );
@@ -2141,6 +2211,7 @@ public final class MessageBubbleBinder {
                 deliveredIcon.setVisibility(View.VISIBLE);
                 deliveredIcon.setImageResource(R.drawable.ic_check);
                 deliveredIcon.setImageTintList(renderCache.colorStateList(metaColor));
+                deliveredIcon.setAlpha(metaLabelAlpha);
                 deliveredIcon.setContentDescription(
                         root.getContext().getString(R.string.cd_sent)
                 );
@@ -2196,10 +2267,15 @@ public final class MessageBubbleBinder {
                     mineReaction
                             ? com.google.android.material.R.attr.colorOnSecondaryContainer
                             : com.google.android.material.R.attr.colorOnSurfaceVariant));
-            view.setChipStrokeWidth(0f);
-            view.setElevation(root.getResources().getDisplayMetrics().density * 1.5f);
+            view.setChipStrokeWidth(root.getResources().getDisplayMetrics().density * 1.0f);
+            view.setChipStrokeColor(renderCache.colorStateList(resolveThemeColor(
+                    root.getContext(),
+                    mineReaction
+                            ? androidx.appcompat.R.attr.colorPrimary
+                            : com.google.android.material.R.attr.colorOutlineVariant)));
+            view.setElevation(root.getResources().getDisplayMetrics().density * 2.0f);
             view.setChipBackgroundColorResource(
-                    mineReaction ? R.color.colorSecondaryContainer : R.color.colorSurfaceContainerHigh
+                    mineReaction ? R.color.colorSecondaryContainer : R.color.colorSurfaceContainerLowest
             );
             view.setOnClickListener(v -> {
                 if (actionListener != null) {

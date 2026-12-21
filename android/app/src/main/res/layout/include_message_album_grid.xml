@@ -4,7 +4,7 @@
     android:layout_width="@dimen/chat_media_preview_width"
     android:layout_height="@dimen/chat_media_preview_height"
     app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-    app:cardCornerRadius="@dimen/corner_xl"
+    app:cardCornerRadius="@dimen/corner_bubble_media"
     app:cardElevation="0dp"
     app:strokeWidth="0dp">
 
