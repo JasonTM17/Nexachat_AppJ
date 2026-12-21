@@ -263,32 +263,23 @@ here. Resend uses HTTPS and is the configured provider.
   builds the image, caps the container at 0.1 CPU / 512 MB, starts a throw-away
   Postgres, records time to liveness/readiness, RSS and the native-memory
   summary, then uploads eight 20 MB files).
-- **Supported keep-alive setup:** warmth comes from the Supabase scheduled job
-  `nexachat-keep-warm` (`pg_cron` `*/5 * * * *`, `pg_net` POST-free HTTP GET to
-  `https://api.nexachat.io.vn/actuator/health/liveness`, `--`-style 20 s timeout
-  in the query), which sits inside Render's 15-minute idle window with ten
-  minutes of margin. It was added on 2026-12-11 because GitHub's scheduler ran
-  the `prod-keep-warm` workflow only a few times per day instead of every 10
-  minutes, so the workflow alone let Render idle down. Inspect it with
-  `select jobid, schedule, active, lastrun, lastjobstatus from cron.job j left
-  join cron.job_run_details d on d.jobid = j.jobid order by start_time desc
-  limit 5;` through the Supabase Management API SQL endpoint, and recreate it
-  with `cron.schedule('nexachat-keep-warm', '*/5 * * * *', $$select
-  net.http_get(url := 'https://api.nexachat.io.vn/actuator/health/liveness',
-  timeout_milliseconds := 20000)$$)`. The job calls the public custom domain, so
-  it also proves the Cloudflare/domain path; keep an `onrender.com`-targeted
-  probe if you need to separate a DNS fault from an app fault.
-- **Canary:** the `prod-keep-warm` GitHub workflow
-  (`.github/workflows/keep-warm.yml`) still pings
-  `https://api.nexachat.io.vn/actuator/health/liveness` (`cron: "*/10 * * * *"`,
-  `workflow_dispatch` for a manual ping from `main` only, `--max-time 20`, `200`
-  required) and
-  reports the transport/HTTP split (`curl_exit`, `http`, DNS/connect/TLS/TTFB
-  timings). A failed ping opens one GitHub issue titled
-  `prod liveness failing (keep-warm)` and reuses it while it stays open, so a
-  long outage does not file a new issue every 10 minutes; a recovery closes it.
-  Treat its schedule as best-effort: GitHub can start a scheduled run late or
-  skip it under load, which is why it is no longer the primary warmer.
+- **Current production topology:** the primary API is the always-on Azure VM
+  deployment; Render Free is kept only as a backup/failover target and is not
+  kept warm. The former Supabase `pg_cron` job `nexachat-keep-warm` (which used
+  `pg_net` to call the public liveness URL) is retired; its dashboard showed it
+  inactive/stale on 2026-12-21, so expect Render cold starts after 15 idle
+  minutes when the backup is used.
+- **Readiness canary:** the `prod-keep-warm` GitHub workflow
+  (`.github/workflows/keep-warm.yml`, now named for historical reasons) pings
+  the primary Azure API at
+  `https://api.nexachat.io.vn/actuator/health/readiness`
+  (`cron: "*/10 * * * *"`, `workflow_dispatch` for a manual ping from `main`
+  only, `--max-time 20`, `200` required) and reports the transport/HTTP split
+  (`curl_exit`, `http`, DNS/connect/TLS/TTFB timings). A failed probe opens one
+  GitHub issue titled `prod liveness failing (keep-warm)` and reuses it while
+  it stays open, so a long outage does not file a new issue every 10 minutes; a
+  recovery closes it. Treat GitHub's schedule as best-effort: it can start a
+  scheduled run late or skip it under load.
 - Render's 750 free hours cover one always-on service (~720–744 h/month). The
   liveness check (`server/src/main/resources/application.yml:73-74`) never
   touches the database (database connectivity is checked under
@@ -343,12 +334,12 @@ different fixes, and only the first two are deliberate:
 
 | Symptom | Cause | Deliberate? |
 |---|---|---|
-| First request after ≥ 15 idle minutes takes tens of seconds; the Render dashboard shows a container start | Render Free idle shutdown (`render.yaml:5-6`) | Yes — countered by the keep-warm cron above, which is why the service stays awake 24/7 |
+| First request after ≥ 15 idle minutes takes tens of seconds; the Render dashboard shows a container start | Render Free idle shutdown (`render.yaml:5-6`) | Yes — Render is backup-only and not kept warm; the primary Azure API stays warm |
 | Container warm but the first request is still slow, and `/actuator/health/readiness` is slow while `/actuator/health/liveness` is instant | Neon suspends compute after 5 idle minutes and Hikari holds no idle connection (`minimum-idle: 0`, `application-render.yml:27-30`) | Yes — the price of staying inside 100 CU-hours/month |
 | Container and database warm, requests still slower than a laptop | 0.1 CPU, Tomcat `threads.max: 20`, Hikari pool 5, SerialGC and C1-only JIT | No — a configuration ceiling, quantified by the measurements below |
 
 The distinction matters when reading a report: a "cold instance" figure that
-came from a keep-warm deployment is the second row, not the first, and it is an
+came from a warm backup deployment is the second row, not the first, and it is an
 order of magnitude smaller than a real spin-up. Never average the two.
 
 ### What the render profile pins
@@ -405,10 +396,10 @@ cross-checked with the PromQL in
 **A — full spin-down cold start.** The service is asleep; measure container
 provisioning plus Spring boot end to end.
 
-1. Pause the keep-warm workflow for the window (Actions → `prod-keep-warm` →
-   **Disable workflow**) or measure on a separate Free service, then re-enable
-   it. Never leave it disabled.
-2. Leave the service with no traffic for at least 15 minutes.
+1. Ensure no traffic reaches the Render backup service for the window (the
+   `prod-keep-warm` workflow probes the Azure primary readiness endpoint and
+   does not warm Render).
+2. Leave the Render service with no traffic for at least 15 minutes.
 3. Time the first successful liveness response, then the first authenticated
    request:
 
@@ -440,9 +431,10 @@ provisioning plus Spring boot end to end.
 warm by the cron, only the database asleep. This is the scenario the Android client
 notices as "slow first message after a quiet period".
 
-1. Leave `prod-keep-warm` enabled so the container stays warm.
+1. Prime the Render instance with one request if measuring that backup service;
+   it is not kept warm automatically. The Azure primary API is always warm.
 2. Stop all database traffic for at least 5 minutes. Do not poll
-   `/actuator/health/readiness` during the window — its `db` indicator
+   `/actuator/health/readiness` during the window - its `db` indicator
    (`application.yml:75-76`) would itself wake Neon and reset the timer.
 3. Time the first database-touching request, then a real send:
 
@@ -490,8 +482,8 @@ above (label **measured**) and reports copied from GH#319 (label
 | Container start → healthy check, first live Singapore deploy | 123 s (Spring `Started` 106.6 s) | §7 above | measured |
 | Local cgroup-capped readiness | 168 s / 130 s with AppCDS; 330 s / 216 s on a busier host | §7 above | measured |
 | RSS after boot | 348–358 MiB with AppCDS, 397–400 MiB without | §7 above | measured |
-| First message register on a keep-warm instance | 12–18 s | GH#319 report, 2026-11-23, 3-client realtime test | issue-reported |
-| SEND on a keep-warm instance | up to 22 s | same | issue-reported |
+| First message register on a warm backup instance | 12–18 s | GH#319 report, 2026-11-23, 3-client realtime test | issue-reported |
+| SEND on a warm backup instance | up to 22 s | same | issue-reported |
 | Warm SEND | median ≈1.3 s, ≈1.2 s fan-out delivery | same | issue-reported |
 | Scenario A / B / C | — | tables above | not measured yet |
 
