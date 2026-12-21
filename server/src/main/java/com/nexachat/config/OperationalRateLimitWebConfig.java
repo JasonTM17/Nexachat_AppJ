@@ -23,7 +23,8 @@ public class OperationalRateLimitWebConfig implements WebMvcConfigurer {
                         "/api/v1/conversations/*/wallpaper/photo",
                         "/api/v1/presence/active-conversation",
                         "/api/v1/users/device-token",
-                        "/api/v1/devices/token"
+                        "/api/v1/devices/token",
+                        "/api/v1/users/*/block"
                 );
     }
 }

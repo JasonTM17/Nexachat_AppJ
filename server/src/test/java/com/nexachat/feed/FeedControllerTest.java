@@ -309,6 +309,61 @@ class FeedControllerTest {
     }
 
     @Test
+    void imageVariantWildcardIfNoneMatchRendersBefore304WithRealVariantEtag() throws Exception {
+        UUID imageId = UUID.randomUUID();
+        byte[] original = FeedImageVariantFixtures.jpeg(1080, 1350);
+        FeedStore.ImageRow row = imageRow(imageId, viewerId, "image/jpeg", original.length,
+                1080, 1350, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        when(imageService.openAuthorized(row)).thenAnswer(inv -> FeedImageVariantFixtures.content(row, original));
+        FeedController controller = variantController(new FeedImageVariantService());
+        String variantEtag = "\"" + imageId + "-w640-v1\"";
+
+        ResponseEntity<Resource> first = controller.image(new JwtPrincipal(viewerId), imageId, "640", "*");
+        assertThat(first.getStatusCode().value()).isEqualTo(304);
+        assertThat(first.getHeaders().getETag()).isEqualTo(variantEtag);
+        assertThat(first.getHeaders().getCacheControl())
+                .contains("max-age=3600").contains("private").contains("immutable");
+        assertThat(first.getBody()).isNull();
+        verify(imageService, times(1)).openAuthorized(row);
+
+        ResponseEntity<Resource> second = controller.image(
+                new JwtPrincipal(viewerId), imageId, "640", "\"other\", *");
+        assertThat(second.getStatusCode().value()).isEqualTo(304);
+        assertThat(second.getHeaders().getETag()).isEqualTo(variantEtag);
+        verify(imageService, times(1)).openAuthorized(row);
+    }
+
+    @Test
+    void imageVariantWildcardIfNoneMatchOnNonRenderableSourceUsesOriginalValidator() throws Exception {
+        UUID imageId = UUID.randomUUID();
+        byte[] corrupt = new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0x00, 0x01, 0x02};
+        FeedStore.ImageRow row = imageRow(imageId, viewerId, "image/jpeg", corrupt.length,
+                1080, 1350, "EVERYONE");
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        when(imageService.openAuthorized(row))
+                .thenAnswer(inv -> FeedImageVariantFixtures.content(row, corrupt));
+        FeedController controller = variantController(new FeedImageVariantService());
+        String variantEtag = "\"" + imageId + "-w640-v1\"";
+        String originalEtag = "\"" + imageId + "\"";
+
+        ResponseEntity<Resource> wildcard = controller.image(
+                new JwtPrincipal(viewerId), imageId, "640", "*");
+        assertThat(wildcard.getStatusCode().value()).isEqualTo(304);
+        assertThat(wildcard.getHeaders().getETag()).isEqualTo(originalEtag).isNotEqualTo(variantEtag);
+        assertThat(wildcard.getBody()).isNull();
+        verify(imageService, times(1)).openAuthorized(row);
+
+        ResponseEntity<Resource> full = controller.image(new JwtPrincipal(viewerId), imageId, "640", null);
+        assertThat(full.getStatusCode().value()).isEqualTo(200);
+        assertThat(full.getHeaders().getETag()).isEqualTo(originalEtag);
+        assertThat(drain(full).getContentAsByteArray()).isEqualTo(corrupt);
+        // Failed renders are not cached: the full request retries the bounded
+        // render read once, then streams the original.
+        verify(imageService, times(3)).openAuthorized(row);
+    }
+
+    @Test
     void imageVariantRejectsWidthsOutsideAllowlistBeforeMetadataLookup() {
         UUID imageId = UUID.randomUUID();
         FeedController controller = variantController(new FeedImageVariantService());

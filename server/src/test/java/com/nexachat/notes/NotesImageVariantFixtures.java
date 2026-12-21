@@ -79,6 +79,19 @@ final class NotesImageVariantFixtures {
         return bytes("RIFF\u0024\u0000\u0000\u0000WEBPVP8 fake");
     }
 
+    /** PNG signature + IHDR claiming 100000x100000 pixels (no pixel data). */
+    static byte[] pixelBombPng() {
+        return new byte[] {
+                (byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a,
+                0x00, 0x00, 0x00, 0x0d,
+                'I', 'H', 'D', 'R',
+                0x00, 0x01, (byte) 0x86, (byte) 0xa0,
+                0x00, 0x01, (byte) 0x86, (byte) 0xa0,
+                0x08, 0x06, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00
+        };
+    }
+
     static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.ISO_8859_1);
     }

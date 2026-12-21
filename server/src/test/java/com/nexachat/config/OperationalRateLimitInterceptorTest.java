@@ -47,7 +47,64 @@ class OperationalRateLimitInterceptorTest {
         assertLimitEnforced("POST", "/api/v1/conversations/" + UUID.randomUUID() + "/wallpaper/photo", 10);
         assertLimitEnforced("POST", "/api/v1/presence/active-conversation", 60);
         assertLimitEnforced("POST", "/api/v1/users/device-token", 20);
+        assertLimitEnforced("POST", "/api/v1/users/" + UUID.randomUUID() + "/block", 60);
         assertThat(OperationalRateLimitInterceptor.matchRule("DELETE", "/api/v1/devices/token")).isNotNull();
+    }
+
+    @Test
+    void blockAndUnblockSharePerUserBucketWhileGetStaysUnthrottled() {
+        UUID first = UUID.randomUUID();
+        authenticate(first);
+        String path = "/api/v1/users/" + UUID.randomUUID() + "/block";
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        // 30 block + 30 unblock calls consume the shared 60/min bucket.
+        for (int i = 0; i < 30; i++) {
+            assertThat(interceptor.preHandle(
+                    new MockHttpServletRequest("POST", path), response, new Object())).isTrue();
+            assertThat(interceptor.preHandle(
+                    new MockHttpServletRequest("DELETE", path), response, new Object())).isTrue();
+        }
+        ApiException limited = catchThrowableOfType(ApiException.class,
+                () -> interceptor.preHandle(
+                        new MockHttpServletRequest("POST", path), response, new Object()));
+        assertThat(limited).isNotNull();
+        assertThat(limited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(limited.getHttpStatus()).isEqualTo(429);
+        assertThat(limited.getDetails()).containsKey("retryAfterSeconds");
+        ResponseEntity<ErrorResponse> rendered = new GlobalExceptionHandler().handleApi(limited);
+        assertThat(rendered.getStatusCode().value()).isEqualTo(429);
+        assertThat(rendered.getBody().error().code()).isEqualTo("RATE_LIMITED");
+        assertThat(rendered.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))
+                .isEqualTo(String.valueOf(limited.getDetails().get("retryAfterSeconds")));
+        assertThatThrownBy(() -> interceptor.preHandle(
+                new MockHttpServletRequest("DELETE", path), response, new Object()))
+                .isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo(ApiErrorCode.RATE_LIMITED);
+
+        for (int i = 0; i < 65; i++) {
+            assertThat(interceptor.preHandle(
+                    new MockHttpServletRequest("GET", path), response, new Object())).isTrue();
+        }
+        authenticate(UUID.randomUUID());
+        assertThat(interceptor.preHandle(
+                new MockHttpServletRequest("POST", path), response, new Object())).isTrue();
+    }
+
+    @Test
+    void blockRuleMatchesOnlySingleSegmentUserBlockMutations() {
+        String path = "/api/v1/users/" + UUID.randomUUID() + "/block";
+        OperationalRateLimitInterceptor.Rule post = OperationalRateLimitInterceptor.matchRule("POST", path);
+        assertThat(post).isNotNull();
+        assertThat(post.capacity()).isEqualTo(60L);
+        assertThat(OperationalRateLimitInterceptor.matchRule("DELETE", path)).isNotNull();
+        assertThat(OperationalRateLimitInterceptor.matchRule("GET", path)).isNull();
+        assertThat(OperationalRateLimitInterceptor.matchRule("PUT", path)).isNull();
+        assertThat(OperationalRateLimitInterceptor.matchRule("POST", "/api/v1/users/blocked")).isNull();
+        assertThat(OperationalRateLimitInterceptor.matchRule("POST", "/api/v1/users/a/b/block")).isNull();
+        assertThat(OperationalRateLimitInterceptor.matchRule("POST", "/api/v1/users//block")).isNull();
+        assertThat(OperationalRateLimitInterceptor.matchRule("POST", "/api/v1/users/me/block/extra")).isNull();
+        assertThat(OperationalRateLimitInterceptor.matchRule("POST", "/api/v1/users/me/avatar")).isNotNull();
     }
 
     @Test
@@ -105,6 +162,11 @@ class OperationalRateLimitInterceptorTest {
         assertThat(mapped.matches(routeRequest(
                 "PUT", "/api/v1/conversations/" + UUID.randomUUID() + "/wallpaper"))).isFalse();
         assertThat(mapped.matches(routeRequest("POST", "/api/v1/conversations/direct"))).isFalse();
+        String blockPath = "/api/v1/users/" + UUID.randomUUID() + "/block";
+        assertThat(mapped.matches(routeRequest("POST", blockPath))).isTrue();
+        assertThat(mapped.matches(routeRequest("DELETE", blockPath))).isTrue();
+        assertThat(mapped.matches(routeRequest("POST", "/api/v1/users/blocked"))).isFalse();
+        assertThat(mapped.matches(routeRequest("POST", "/api/v1/users/a/b/block"))).isFalse();
     }
 
     private static MockHttpServletRequest routeRequest(String method, String path) {

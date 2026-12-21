@@ -166,7 +166,7 @@ class FileControllerAvatarVariantTest {
         String variantEtag = "\"" + JPEG_KEY + "-w160-v1\"";
 
         for (String headerValue : new String[] {
-                variantEtag, "W/" + variantEtag, "\"other\", " + variantEtag, "*"}) {
+                variantEtag, "W/" + variantEtag, "\"other\", " + variantEtag}) {
             MockHttpServletRequest request = mappedToWidth("/api/v1/files/" + JPEG_KEY, "160");
             request.addHeader("If-None-Match", headerValue);
 
@@ -184,9 +184,69 @@ class FileControllerAvatarVariantTest {
                     .as("If-None-Match %s", headerValue).isLessThanOrEqualTo(0L);
         }
         // Access check ran on every request even though storage was never opened.
-        verify(attachmentService, times(4)).assertStorageKeyReadable(JPEG_KEY, userId);
+        verify(attachmentService, times(3)).assertStorageKeyReadable(JPEG_KEY, userId);
         verify(storageService, never()).open(anyString());
         verify(storageService, never()).readPrefix(anyString(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    void serveAvatarVariant_wildcardIfNoneMatchRendersBefore304WithRealVariantEtag() throws Exception {
+        byte[] original = AvatarVariantFixtures.jpeg(640, 640);
+        storeOpensWith(JPEG_KEY, original);
+        String variantEtag = "\"" + JPEG_KEY + "-w160-v1\"";
+
+        MockHttpServletRequest firstRequest = mappedToWidth("/api/v1/files/" + JPEG_KEY, "160");
+        firstRequest.addHeader("If-None-Match", "*");
+        ResponseEntity<?> first = controller.serve(firstRequest, new JwtPrincipal(userId));
+
+        assertThat(first.getStatusCode().value()).isEqualTo(304);
+        assertThat(first.getHeaders().getETag()).isEqualTo(variantEtag);
+        assertThat(first.getHeaders().getCacheControl())
+                .contains("max-age=86400").contains("private").contains("immutable");
+        assertThat(first.getBody()).isNull();
+        verify(storageService, times(1)).open(JPEG_KEY);
+        assertThat(variantService.cachedEntryCount()).isEqualTo(1);
+
+        MockHttpServletRequest secondRequest = mappedToWidth("/api/v1/files/" + JPEG_KEY, "160");
+        secondRequest.addHeader("If-None-Match", "\"other\", *");
+        ResponseEntity<?> second = controller.serve(secondRequest, new JwtPrincipal(userId));
+
+        assertThat(second.getStatusCode().value()).isEqualTo(304);
+        assertThat(second.getHeaders().getETag()).isEqualTo(variantEtag);
+        verify(storageService, times(1)).open(JPEG_KEY);
+        verify(attachmentService, times(2)).assertStorageKeyReadable(JPEG_KEY, userId);
+    }
+
+    @Test
+    void serveAvatarVariant_wildcardOnNonRenderableSourceUsesActualFullSizeValidator() throws Exception {
+        byte[] narrow = AvatarVariantFixtures.jpeg(160, 160);
+        storeOpensWith(JPEG_KEY, narrow);
+        String variantEtag = "\"" + JPEG_KEY + "-w160-v1\"";
+        String fullEtag = MediaResponseHelper.strongEtagForStorageKey(JPEG_KEY);
+
+        for (String validator : new String[] {"*", "\"other\", *"}) {
+            MockHttpServletRequest request = mappedToWidth("/api/v1/files/" + JPEG_KEY, "160");
+            request.addHeader("If-None-Match", validator);
+            ResponseEntity<?> response = controller.serve(request, new JwtPrincipal(userId));
+
+            assertThat(response.getStatusCode().value()).as("validator %s", validator).isEqualTo(304);
+            assertThat(response.getHeaders().getETag()).as("validator %s", validator)
+                    .isEqualTo(fullEtag).isNotEqualTo(variantEtag);
+            assertThat(response.getHeaders().getCacheControl())
+                    .contains("max-age=86400").contains("private").contains("immutable");
+            assertThat(response.getBody()).as("validator %s", validator).isNull();
+        }
+        // Each request performs one bounded render read, then the fallback
+        // full-size validator (not the fabricated variant ETag) is returned.
+        verify(storageService, times(2)).open(JPEG_KEY);
+        assertThat(variantService.cachedEntryCount()).isZero();
+
+        ResponseEntity<?> full = controller.serve(
+                mappedToWidth("/api/v1/files/" + JPEG_KEY, "160"), new JwtPrincipal(userId));
+        assertThat(full.getStatusCode().value()).isEqualTo(200);
+        assertThat(full.getHeaders().getETag()).isEqualTo(fullEtag);
+        assertThat(drain(full).getContentAsByteArray()).containsExactly(narrow);
+        verify(storageService, times(4)).open(JPEG_KEY);
     }
 
     @Test

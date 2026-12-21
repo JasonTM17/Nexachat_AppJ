@@ -1,7 +1,6 @@
 package com.nexachat.notes;
 
 import com.nexachat.attachment.StorageService;
-import com.nexachat.attachment.UploadAdmission;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -10,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -51,8 +49,6 @@ class NotesControllerTest {
 
     @Mock
     private NotesService service;
-    @Mock
-    private ObjectProvider<UploadAdmission> uploadAdmission;
 
     private NotesImageVariantService variantService;
     private NotesController controller;
@@ -63,7 +59,7 @@ class NotesControllerTest {
     @BeforeEach
     void setUp() {
         variantService = new NotesImageVariantService();
-        controller = new NotesController(service, uploadAdmission, variantService);
+        controller = new NotesController(service, variantService);
     }
 
     private static MockHttpServletResponse drain(ResponseEntity<?> response) throws IOException {
@@ -181,7 +177,7 @@ class NotesControllerTest {
                 .thenThrow(new AssertionError("storage must not be read for a 304"));
         String variantEtag = "\"" + JPEG_KEY + "-w640-v1\"";
 
-        for (String headerValue : new String[] {variantEtag, "W/" + variantEtag, "\"other\", " + variantEtag, "*"}) {
+        for (String headerValue : new String[] {variantEtag, "W/" + variantEtag, "\"other\", " + variantEtag}) {
             ResponseEntity<Resource> response = controller.image(
                     new JwtPrincipal(viewerId), noteId, "640", headerValue);
 
@@ -197,10 +193,124 @@ class NotesControllerTest {
             assertThat(response.getBody()).as("If-None-Match %s", headerValue).isNull();
             assertThat(response.getHeaders().getContentLength()).isLessThanOrEqualTo(0L);
         }
-        verify(service, times(4)).resolveImage(viewerId, noteId);
+        verify(service, times(3)).resolveImage(viewerId, noteId);
         verify(service, never()).readImageBytes(any(), anyLong());
         verify(service, never()).openImage(any(NotesService.NoteImageReference.class));
         assertThat(variantService.cachedEntryCount()).isZero();
+    }
+
+    @Test
+    void variantWildcardIfNoneMatchRendersBefore304AndReturnsTheRealVariantEtag() throws Exception {
+        byte[] original = NotesImageVariantFixtures.jpeg(1080, 1350);
+        visible(JPEG_KEY, "image/jpeg");
+        when(service.readImageBytes(any(), anyLong())).thenReturn(Optional.of(original));
+        String variantEtag = "\"" + JPEG_KEY + "-w640-v1\"";
+
+        // B-2 regression: `*` must only 304 once the variant actually exists.
+        ResponseEntity<Resource> first = controller.image(
+                new JwtPrincipal(viewerId), noteId, "640", "*");
+        assertThat(first.getStatusCode().value()).isEqualTo(304);
+        assertThat(first.getHeaders().getETag()).isEqualTo(variantEtag);
+        assertThat(first.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(first.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(first.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION)).isEqualTo("inline");
+        assertThat(first.getBody()).isNull();
+        verify(service, times(1)).readImageBytes(any(), anyLong());
+        assertThat(variantService.cachedEntryCount()).isEqualTo(1);
+
+        // Subsequent wildcard/list requests hit the rendered variant cache.
+        ResponseEntity<Resource> second = controller.image(
+                new JwtPrincipal(viewerId), noteId, "640", "\"other\", *");
+        assertThat(second.getStatusCode().value()).isEqualTo(304);
+        assertThat(second.getHeaders().getETag()).isEqualTo(variantEtag);
+        verify(service, times(1)).readImageBytes(any(), anyLong());
+        verify(service, never()).openImage(any(NotesService.NoteImageReference.class));
+    }
+
+    @Test
+    void variantWildcardIfNoneMatchFallsBackToFullSizeWhenVariantCannotBeRendered() throws Exception {
+        // Narrow PNG (source width <= target): no upscale → original bytes, no ETag.
+        byte[] narrowPng = NotesImageVariantFixtures.flatPng(200, 120);
+        UUID narrowNote = UUID.randomUUID();
+        NotesService.NoteImageReference narrowRef = new NotesService.NoteImageReference(PNG_KEY, "image/png");
+        when(service.resolveImage(viewerId, narrowNote)).thenReturn(narrowRef);
+        when(service.readImageBytes(eq(narrowRef), anyLong())).thenReturn(Optional.of(narrowPng));
+        when(service.openImage(narrowRef)).thenAnswer(inv -> content("image/png", narrowPng));
+        for (String validator : new String[] {"*", "\"other\", *"}) {
+            ResponseEntity<Resource> response = controller.image(
+                    new JwtPrincipal(viewerId), narrowNote, "320", validator);
+
+            assertThat(response.getStatusCode().value()).as("validator %s", validator).isEqualTo(200);
+            assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_PNG);
+            assertThat(response.getHeaders().getETag()).as("validator %s", validator).isNull();
+            assertThat(response.getHeaders().getCacheControl()).contains("no-store");
+            assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+            assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION)).isEqualTo("inline");
+            assertThat(drain(response).getContentAsByteArray()).isEqualTo(narrowPng);
+        }
+        verify(service, times(2)).readImageBytes(eq(narrowRef), anyLong());
+        verify(service, times(2)).openImage(narrowRef);
+        assertThat(variantService.cachedEntryCount()).isZero();
+
+        // Corrupt JPEG: bounded read happens, encode fails, original bytes win.
+        byte[] corrupt = new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 0x00, 0x01, 0x02};
+        UUID corruptNote = UUID.randomUUID();
+        NotesService.NoteImageReference corruptRef = new NotesService.NoteImageReference(JPEG_KEY, "image/jpeg");
+        when(service.resolveImage(viewerId, corruptNote)).thenReturn(corruptRef);
+        when(service.readImageBytes(eq(corruptRef), anyLong())).thenReturn(Optional.of(corrupt));
+        when(service.openImage(corruptRef)).thenAnswer(inv -> content("image/jpeg", corrupt));
+        ResponseEntity<Resource> corruptResponse = controller.image(
+                new JwtPrincipal(viewerId), corruptNote, "640", "*");
+        assertThat(corruptResponse.getStatusCode().value()).isEqualTo(200);
+        assertThat(corruptResponse.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_JPEG);
+        assertThat(corruptResponse.getHeaders().getETag()).isNull();
+        assertThat(drain(corruptResponse).getContentAsByteArray()).isEqualTo(corrupt);
+        verify(service, times(1)).readImageBytes(eq(corruptRef), anyLong());
+        verify(service, times(1)).openImage(corruptRef);
+        assertThat(variantService.cachedEntryCount()).isZero();
+
+        // Unreadable/oversized source: empty bounded read, original is served.
+        UUID unreadableNote = UUID.randomUUID();
+        NotesService.NoteImageReference unreadableRef = new NotesService.NoteImageReference(
+                "notes/55555555-5555-4555-8555-555555555555.jpg", "image/jpeg");
+        when(service.resolveImage(viewerId, unreadableNote)).thenReturn(unreadableRef);
+        when(service.readImageBytes(eq(unreadableRef), anyLong())).thenReturn(Optional.empty());
+        when(service.openImage(unreadableRef)).thenAnswer(inv -> content("image/jpeg", corrupt));
+        ResponseEntity<Resource> unreadableResponse = controller.image(
+                new JwtPrincipal(viewerId), unreadableNote, "320", "*");
+        assertThat(unreadableResponse.getStatusCode().value()).isEqualTo(200);
+        assertThat(unreadableResponse.getHeaders().getETag()).isNull();
+        assertThat(drain(unreadableResponse).getContentAsByteArray()).isEqualTo(corrupt);
+        verify(service, times(1)).readImageBytes(eq(unreadableRef), anyLong());
+        verify(service, times(1)).openImage(unreadableRef);
+
+        // WebP keys skip the variant path entirely before any read or validator check.
+        UUID webpNote = UUID.randomUUID();
+        NotesService.NoteImageReference webpRef = new NotesService.NoteImageReference(WEBP_KEY, "image/webp");
+        byte[] webp = NotesImageVariantFixtures.webp();
+        when(service.resolveImage(viewerId, webpNote)).thenReturn(webpRef);
+        when(service.openImage(webpRef)).thenAnswer(inv -> content("image/webp", webp));
+        ResponseEntity<Resource> webpResponse = controller.image(
+                new JwtPrincipal(viewerId), webpNote, "640", "*");
+        assertThat(webpResponse.getStatusCode().value()).isEqualTo(200);
+        assertThat(webpResponse.getHeaders().getETag()).isNull();
+        assertThat(drain(webpResponse).getContentAsByteArray()).isEqualTo(webp);
+        verify(service, never()).readImageBytes(eq(webpRef), anyLong());
+    }
+
+    @Test
+    void variantExplicitValidatorStill304PreRenderWhenCombinedWithWildcard() {
+        visible(PNG_KEY, "image/png");
+        String variantEtag = "\"" + PNG_KEY + "-w320-v1\"";
+
+        ResponseEntity<Resource> response = controller.image(
+                new JwtPrincipal(viewerId), noteId, "320", "\"other\", " + variantEtag + ", *");
+
+        assertThat(response.getStatusCode().value()).isEqualTo(304);
+        assertThat(response.getHeaders().getETag()).isEqualTo(variantEtag);
+        assertThat(response.getBody()).isNull();
+        verify(service, never()).readImageBytes(any(), anyLong());
+        verify(service, never()).openImage(any(NotesService.NoteImageReference.class));
     }
 
     @Test
