@@ -12,8 +12,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import androidx.activity.EdgeToEdge;
@@ -51,6 +54,7 @@ import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.ThemeMode;
 import com.nexachat.feature.feed.ShortVideoLayoutPolicy;
+import com.nexachat.feature.groupcall.GroupCallWebViewWarmup;
 import com.nexachat.feature.profile.AppSettingsViewModel;
 import com.nexachat.feature.update.AppUpdateCoordinator;
 import com.nexachat.feature.update.AppUpdateDialogHost;
@@ -150,6 +154,8 @@ public class NexaHostActivity extends AppCompatActivity {
     private int currentDestinationId;
     @Nullable private NavController navController;
     private boolean reconnectDelayElapsed;
+    private boolean hostFirstFrameDrawn;
+    private boolean warmupDrawListenerRegistered;
     private final Runnable showReconnectRunnable = () -> {
         reconnectDelayElapsed = true;
         renderConnectivityBanner();
@@ -207,6 +213,7 @@ public class NexaHostActivity extends AppCompatActivity {
         }
         setContentView(R.layout.activity_nexa_host);
         updateSystemBarAppearance();
+        scheduleGroupCallWarmup();
 
         if (appUpdateCoordinator != null) {
             appUpdateDialogHost = new AppUpdateDialogHost(
@@ -354,6 +361,48 @@ public class NexaHostActivity extends AppCompatActivity {
                     }
                 });
         handleLaunchExtras(getIntent());
+    }
+
+    /**
+     * Schedules the one-shot group-call WebView warmup after the host's first
+     * frame. Once the process is warm or a timer is pending this is a no-op;
+     * after the call screen cancels a pending warmup, resuming the host re-arms it.
+     */
+    private void scheduleGroupCallWarmup() {
+        if (hostFirstFrameDrawn) {
+            GroupCallWebViewWarmup.scheduleAfterFirstFrame(getApplicationContext());
+            return;
+        }
+        if (warmupDrawListenerRegistered) return;
+        warmupDrawListenerRegistered = true;
+        View decor = getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnDrawListener(new ViewTreeObserver.OnDrawListener() {
+            private boolean handled;
+
+            @Override public void onDraw() {
+                if (handled) return;
+                handled = true;
+                hostFirstFrameDrawn = true;
+                // API 36 throws when removeOnDrawListener runs inside dispatchOnDraw.
+                decor.post(() -> {
+                    ViewTreeObserver observer = decor.getViewTreeObserver();
+                    if (observer.isAlive()) observer.removeOnDrawListener(this);
+                });
+                GroupCallWebViewWarmup.scheduleAfterFirstFrame(getApplicationContext());
+            }
+        });
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        GroupCallWebViewWarmup.noteUserInteraction();
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        GroupCallWebViewWarmup.noteUserInteraction();
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -620,6 +669,9 @@ public class NexaHostActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (hostFirstFrameDrawn) {
+            GroupCallWebViewWarmup.scheduleAfterFirstFrame(getApplicationContext());
+        }
         updateSystemBarAppearance();
         if (pendingLogoutNavigation) {
             navigateToLoginIfPossible(pendingSessionExpired);

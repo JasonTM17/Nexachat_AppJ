@@ -16,6 +16,7 @@ import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.core.telemetry.CrashReporter;
 import com.nexachat.core.ui.ThemeMapper;
 import com.nexachat.data.SettingsRepository;
+import com.nexachat.feature.groupcall.GroupCallWebViewWarmup;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
 import com.nexachat.notification.NotificationAppVisibility;
 import com.nexachat.notification.NotificationChannelLabels;
@@ -114,6 +115,9 @@ public final class NexaChatApp extends Application implements Configuration.Prov
 
             @Override
             public void onStop(@NonNull LifecycleOwner owner) {
+                // The app has no focused window in the background, so paying the
+                // one-shot group-call WebView warmup now cannot delay user input.
+                GroupCallWebViewWarmup.warmInBackground(NexaChatApp.this);
                 lifecycleExecutor.execute(() -> ephemeralStateRouter.onAppBackground());
             }
         });
