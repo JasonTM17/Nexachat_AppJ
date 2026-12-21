@@ -144,7 +144,7 @@ function commentFixtures() {
   ];
 }
 
-function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRequest, openAuthorProfile, openReport } = {}) {
+function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRequest, openAuthorProfile, openReport, nextClientId } = {}) {
   const { doc, byId } = createStubDocument();
   const requests = [];
   const errors = [];
@@ -167,7 +167,7 @@ function harness({ language = 'vi', page = { items: [], nextCursor: null }, onRe
   comments = createClipComments({
     byId,
     document: doc,
-    window: { crypto: { randomUUID: () => 'client-uuid-1' } },
+    window: { crypto: { randomUUID: nextClientId || (() => 'client-uuid-1') } },
     dialog: byId('shorts-dialog'),
     client,
     renderAvatarInto: (container, author) => { container.textContent = (author?.displayName || 'N').slice(0, 1); },
@@ -558,6 +558,178 @@ test('reply selects a target, sends parentCommentId, groups the reply and can be
   assert.equal(replyBar.hidden, false);
   assert.equal(h.byId('shorts-comments-status').textContent, 'Không gửi được bình luận.');
   assert.equal(h.byId('shorts-comments-status').getAttribute('data-tone'), 'error');
+});
+
+test('ambiguous comment failure retries with the same clientCommentId and posts once', async () => {
+  let idSeq = 0;
+  const posts = [];
+  const stored = new Map();
+  const h = harness({
+    page: { items: [], nextCursor: null },
+    nextClientId: () => `client-${++idSeq}`,
+    onRequest: async (path, options) => {
+      if (path === `/posts/${CLIP_ID}/comments` && options.method === 'POST') {
+        posts.push(options.body);
+        if (!stored.has(options.body.clientCommentId)) {
+          stored.set(options.body.clientCommentId, {
+            id: `c-created-${stored.size + 1}`, author: { id: 'me', displayName: 'Minh An' },
+            body: options.body.body, mine: true, createdAt: '2026-12-18T15:00:00Z', reactions: [],
+          });
+        }
+        if (posts.length === 1) throw new Error('Failed to fetch');
+        return stored.get(options.body.clientCommentId);
+      }
+      return undefined;
+    },
+  });
+  await h.open();
+  const input = h.byId('shorts-comment-input');
+  const form = h.byId('shorts-comment-form');
+  input.value = 'Retry comment';
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await flush();
+  await flush();
+  assert.equal(posts.length, 1);
+  assert.equal(input.value, 'Retry comment', 'failed send keeps the draft for retry');
+  assert.equal(h.byId('shorts-comments-status').textContent, 'Không gửi được bình luận.');
+  assert.equal(h.byId('shorts-comments-list').children.length, 0);
+
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  await flush();
+  await flush();
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].clientCommentId, posts[1].clientCommentId);
+  assert.equal(stored.size, 1, 'retry deduplicates to one stored comment');
+  assert.equal(input.value, '');
+  assert.equal(h.byId('shorts-comments-list').children.length, 1);
+  assert.deepEqual(h.changes, [{ clipId: CLIP_ID, count: 1 }]);
+});
+
+test('confirmed comment resets clientCommentId and changed text after failure gets a fresh id', async () => {
+  let idSeq = 0;
+  const posts = [];
+  let failNext = false;
+  const h = harness({
+    page: { items: [], nextCursor: null },
+    nextClientId: () => `client-${++idSeq}`,
+    onRequest: async (path, options) => {
+      if (path === `/posts/${CLIP_ID}/comments` && options.method === 'POST') {
+        posts.push({ ...options.body });
+        if (failNext) {
+          failNext = false;
+          throw new Error('offline');
+        }
+        return {
+          id: `c-${posts.length}`, author: { id: 'me', displayName: 'Minh An' },
+          body: options.body.body, mine: true, createdAt: '2026-12-18T15:00:00Z', reactions: [],
+        };
+      }
+      return undefined;
+    },
+  });
+  await h.open();
+  const input = h.byId('shorts-comment-input');
+  const form = h.byId('shorts-comment-form');
+  const submit = async (text) => {
+    input.value = text;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flush();
+    await flush();
+  };
+
+  await submit('Repeat');
+  await submit('Repeat');
+  assert.equal(posts[0].clientCommentId, 'client-1');
+  assert.equal(posts[1].clientCommentId, 'client-2', 'new comment after success does not reuse the id');
+
+  failNext = true;
+  await submit('Unsent draft');
+  assert.equal(posts[2].clientCommentId, 'client-3');
+  assert.equal(input.value, 'Unsent draft');
+  await submit('Edited draft');
+  assert.equal(posts[3].clientCommentId, 'client-4', 'changed text after failure starts a fresh id');
+  assert.equal(input.value, '');
+  assert.equal(h.byId('shorts-comments-list').children.length, 3,
+    'two confirmed comments plus the edited draft; the failed comment was not stored');
+});
+
+test('stale reset load keeps a comment submitted while the GET was in flight', async () => {
+  const seed = commentFixtures()[0];
+  const created = {
+    id: 'c-during-load', author: { id: 'me', displayName: 'Minh An' },
+    body: 'Sent during load', mine: true, createdAt: '2026-12-18T15:00:00Z', reactions: [],
+  };
+  let releasePage;
+  const h = harness({
+    nextClientId: () => 'client-race-1',
+    onRequest: async (path, options) => {
+      if (path === `/posts/${CLIP_ID}/comments?limit=20`) {
+        return new Promise((resolve) => {
+          releasePage = () => resolve({ items: [seed], nextCursor: null });
+        });
+      }
+      if (path === `/posts/${CLIP_ID}/comments` && options.method === 'POST') return created;
+      return undefined;
+    },
+  });
+  h.comments.setClip(1);
+  h.click('shorts-comments');
+  await flush();
+  assert.equal(h.byId('shorts-comments-drawer').getAttribute('data-state'), 'loading');
+  assert.equal(typeof releasePage, 'function');
+  const input = h.byId('shorts-comment-input');
+  input.value = 'Sent during load';
+  h.byId('shorts-comment-form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await flush();
+  await flush();
+  assert.equal(h.byId('shorts-comments-list').children.length, 1);
+  assert.deepEqual(h.changes, [{ clipId: CLIP_ID, count: 2 }]);
+
+  releasePage();
+  await flush();
+  await flush();
+  const list = h.byId('shorts-comments-list');
+  assert.equal(h.byId('shorts-comments-drawer').getAttribute('data-state'), 'ready');
+  assert.deepEqual(list.children.map((item) => item.dataset.commentId), [seed.id, created.id],
+    'stale reset keeps the locally confirmed comment after the server page');
+  assert.equal(h.byId('shorts-comments-heading').textContent, 'Bình luận (2)');
+  assert.deepEqual(h.changes, [{ clipId: CLIP_ID, count: 2 }], 'count is not incremented twice');
+});
+
+test('a stale page response does not resurrect a comment deleted while pagination was in flight', async () => {
+  const [fixtureSeed, nextItem] = commentFixtures();
+  const seed = { ...fixtureSeed, mine: true };
+  let releasePage;
+  const h = harness({
+    page: { items: [seed], nextCursor: 'cursor-2' },
+    onRequest: async (path, options) => {
+      if (path.startsWith(`/posts/${CLIP_ID}/comments?limit=20&cursor=cursor-2`)) {
+        return new Promise((resolve) => {
+          releasePage = () => resolve({ items: [seed, nextItem], nextCursor: null });
+        });
+      }
+      if (path === '/comments/c-1' && options.method === 'DELETE') return {};
+      return undefined;
+    },
+  });
+  h.comments.setClip(1);
+  await h.open();
+  assert.equal(h.byId('shorts-comments-more').hidden, false);
+  h.click('shorts-comments-more');
+  await flush();
+  assert.equal(typeof releasePage, 'function');
+  const del = findByClass(h.byId('shorts-comments-list'), 'shorts-comment-delete')[0];
+  del.dispatchEvent(new Event('click'));
+  await flush();
+  await flush();
+  assert.equal(h.byId('shorts-comments-list').children.length, 0);
+  releasePage();
+  await flush();
+  await flush();
+  const list = h.byId('shorts-comments-list');
+  assert.deepEqual(list.children.map((item) => item.dataset.commentId), [nextItem.id],
+    'deleted comment stays gone after the stale page arrives');
+  assert.equal(h.byId('shorts-comments-heading').textContent, 'Bình luận (1)');
 });
 
 test('drawer empty, loading and error states are announced and retryable', async () => {

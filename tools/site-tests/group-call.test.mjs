@@ -1169,6 +1169,136 @@ test('web transient rejoin failures retry with backoff honoring Retry-After and 
   await flush();
 });
 
+test('web recovery retries malformed 200 join responses and keeps peers until a valid join', async () => {
+  const oldPeer = { sessionId: 'old-peer', displayName: 'Old Peer', video: false };
+  const newPeer = { sessionId: 'new-peer', displayName: 'New Peer', video: false };
+  const malformed = [null, {}, { sessionId: '' }, { sessionId: 42 }];
+  let joins = 0;
+  let firstPoll = true;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        if (joins === 1) return { sessionId: 's1', peers: [oldPeer], iceServers: [] };
+        if (malformed.length) return malformed.shift();
+        return { sessionId: 's2', peers: [newPeer], iceServers: [] };
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (firstPoll) {
+          firstPoll = false;
+          throw { status: 404 };
+        }
+        return { peers: [newPeer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(joins, 2);
+  assert.equal(f.opCount('active'), 1);
+  assert.match(f.status(), /Reconnecting/);
+  await f.clock.advance(400);
+  assert.equal(joins, 3);
+  await f.clock.advance(800);
+  assert.equal(joins, 4, 'three malformed responses exhaust the inner join retries');
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.audio.stopped, false);
+  assert.deepEqual(
+    f.grid().children.filter(tile => !tile.removed).map(tile => tile.children[2].textContent),
+    ['You', 'Old Peer'],
+    'existing peers stay connected while the rejoin response is malformed',
+  );
+  await f.clock.advance(999);
+  assert.equal(joins, 4, 'the outer rejoin backoff waits before retrying');
+  await f.clock.advance(1);
+  // The fourth malformed shape is retried inside the second outer attempt.
+  assert.equal(f.opCount('active'), 2);
+  assert.equal(joins, 5);
+  await f.clock.advance(400);
+  assert.equal(joins, 6);
+  assert.equal(f.status(), '2 people in this call');
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.instances.length, 2);
+  assert.equal(f.instances[0].closed, true);
+  assert.deepEqual(
+    f.grid().children.filter(tile => !tile.removed).map(tile => tile.children[2].textContent),
+    ['You', 'New Peer'],
+  );
+  assert.deepEqual(f.requests.filter(r => r.op === 'poll').at(-1).body, { sessionId: 's2', after: 0 });
+  f.close();
+  await flush();
+});
+
+test('web recovery ends cleanly after malformed 200 join responses exhaust retries', async (t) => {
+  const unhandled = [];
+  const capture = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', capture);
+  t.after(() => process.off('unhandledRejection', capture));
+  let joins = 0;
+  let firstPoll = true;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        if (joins === 1) return { sessionId: 's1', peers: [], iceServers: [] };
+        return null;
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (firstPoll) {
+          firstPoll = false;
+          throw { status: 404 };
+        }
+        return { peers: [], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(joins, 2);
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.audio.stopped, false);
+  await f.clock.advance(36600);
+  await flush();
+  assert.equal(joins, 25, 'initial join plus 8 outer attempts x 3 internal joins');
+  assert.match(f.status(), /Could not connect/);
+  assert.doesNotMatch(f.status(), /Reconnecting/);
+  assert.equal(f.audio.stopped, true);
+  assert.equal(f.clock.pending, 0, 'no retry timer or watchdog remains');
+  assert.equal(f.opCount('leave'), 1);
+  assert.equal(f.requests.filter(r => r.op === 'leave')[0].body.sessionId, 's1');
+  assert.equal(f.opCount('poll'), 1, 'no poll resumes after malformed recovery responses');
+  assert.deepEqual(unhandled, [], 'malformed join responses never reject outside the retry loop');
+  f.close();
+});
+
+test('initial group call join treats a malformed 200 response as a bounded failure', async () => {
+  let joins = 0;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        return null;
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(joins, 1);
+  await f.clock.advance(399);
+  assert.equal(joins, 1);
+  await f.clock.advance(1);
+  assert.equal(joins, 2);
+  await flush();
+  assert.match(f.status(), /Could not connect/);
+  assert.equal(f.audio.stopped, true);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.opCount('leave'), 0, 'no leave is sent without a valid session');
+  f.close();
+});
+
 test('web recovery ends immediately when active reports the room inactive during retries', async () => {
   const newPeer = { sessionId: 'new-peer', displayName: 'New Peer', video: false };
   let joins = 0;

@@ -64,6 +64,11 @@ export function createMessageActions({
     }
   }
 
+  // One idempotency key per pending send: a retry of the same content reuses
+  // the key so the server deduplicates an ambiguous failure (e.g. a lost 201),
+  // while editing the draft or confirming success starts a fresh message id.
+  const pendingSends = new Map();
+
   async function handleSubmitComposer(event, sticker = null) {
     event?.preventDefault?.();
     const convId = getActiveId();
@@ -88,6 +93,8 @@ export function createMessageActions({
     setComposerStatus();
     let optimisticId;
     let uploadingAttachment = false;
+    let clientMessageId = null;
+    let replyToId = null;
     try {
       if (editing) {
         const updated = await client.editMessage(convId, draft.context.message.id, text);
@@ -105,8 +112,12 @@ export function createMessageActions({
       }
 
       const file = sticker ? null : draft.file;
-      const replyToId = draft.context?.kind === 'reply' ? draft.context.message.id : null;
-      const clientMessageId = makeId();
+      replyToId = draft.context?.kind === 'reply' ? draft.context.message.id : null;
+      const pending = pendingSends.get(convId);
+      const reusable = pending && pending.epoch === epoch && pending.text === text
+        && pending.replyToId === replyToId && pending.file === file;
+      clientMessageId = reusable ? pending.clientMessageId : makeId();
+      pendingSends.set(convId, { clientMessageId, epoch, text, replyToId, file });
       optimisticId = `optimistic-${clientMessageId}`;
       let type = file ? messageTypeForMime(file.type) : 'TEXT';
       const optimisticMsg = {
@@ -147,6 +158,7 @@ export function createMessageActions({
         replyToId: replyToId || undefined,
         attachmentIds: attachmentIds.length ? attachmentIds : undefined,
       });
+      if (pendingSends.get(convId)?.clientMessageId === clientMessageId) pendingSends.delete(convId);
       if (epoch !== getEpoch()) return;
       if (sent) applyIncomingMessage(convId, sent, false);
       if (sticker && replyToId && getDraft(convId).context === draft.context) {
@@ -154,10 +166,21 @@ export function createMessageActions({
       }
     } catch (error) {
       if (epoch !== getEpoch() || handleChatError(error)) return;
+      const list = messagesByConv.get(convId) || [];
       if (optimisticId) {
-        const list = messagesByConv.get(convId) || [];
         messagesByConv.set(convId, list.filter((m) => m.id !== optimisticId));
         if (getActiveId() === convId) renderMessages({ preserveScroll: true });
+      }
+      // Realtime may already have confirmed the message whose HTTP response
+      // was lost; never restore a contradicting failed draft in that case.
+      const confirmed = Boolean(clientMessageId)
+        && list.some((m) => !m.optimistic && m.clientMessageId === clientMessageId);
+      if (confirmed) {
+        if (pendingSends.get(convId)?.clientMessageId === clientMessageId) pendingSends.delete(convId);
+        if (sticker && replyToId && getDraft(convId).context === draft.context) {
+          setDraft(convId, { ...getDraft(convId), context: null });
+        }
+        return;
       }
       const current = getDraft(convId);
       const restore = editing || current.text || current.context || current.file ? current : draft;

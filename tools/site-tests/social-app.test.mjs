@@ -5668,3 +5668,27 @@ test('intent prefetch warms hovered, focused or touched features, binds listener
   assert.equal(listenerCount('notes-panel', 'touchstart'), 1);
   await confirmSignOut(h);
 });
+
+test('mobile Friends intent prefetch warms Chat and detaches on logout', async () => {
+  const requests = [];
+  const h = makeHarness({
+    navigator: { connection: { saveData: true } },
+    handler: lazyPrefetchHandler(requests),
+  });
+  const listenerCount = (id, type) => h.doc.getElementById(id)._listeners.get(type)?.size || 0;
+  await signInHarness(h);
+  assert.equal(h.timers.size, 0, 'save-data keeps the idle wave off');
+  assert.equal(requests.filter((r) => r.url === '/api/social/v1/chat/conversations').length, 0,
+    'Chat stays lazy before any intent');
+  for (const type of ['pointerenter', 'focus', 'touchstart']) {
+    assert.equal(listenerCount('nav-tab-friends', type), 1, `Friends ${type} listener is bound`);
+  }
+  h.doc.getElementById('nav-tab-friends').dispatchEvent({ type: 'touchstart' });
+  await flush();
+  assert.ok(requests.some((r) => r.url === '/api/social/v1/chat/conversations'), 'Friends touch intent warms Chat');
+  assert.equal(lazyStylesOf(h.doc).filter((href) => href === '/social/styles/thread.css').length, 1);
+  await confirmSignOut(h);
+  for (const type of ['pointerenter', 'focus', 'touchstart']) {
+    assert.equal(listenerCount('nav-tab-friends', type), 0, `Friends ${type} listener removed on logout`);
+  }
+});
