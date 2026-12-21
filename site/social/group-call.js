@@ -59,6 +59,10 @@ const RESUME_POLL_COOLDOWN_MS = 1000;
 const JOIN_RETRY_BASE_MS = 400;
 const JOIN_RETRY_MAX_MS = 2000;
 const JOIN_INITIAL_RETRY_MAX_WAIT_MS = 5000;
+const REJOIN_MAX_ATTEMPTS = 8;
+const REJOIN_BACKOFF_BASE_MS = 1000;
+const REJOIN_BACKOFF_MAX_MS = 5000;
+const REJOIN_RESUME_COOLDOWN_MS = 1000;
 
 function makeRoom(doc, text, video, groupName) {
   function element(tag, name, content = '') {
@@ -210,6 +214,8 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   let effectiveVideo = Boolean(video);
   let cursor = 0, failures = 0, stablePolls = 0, autoRejoinUsed = false;
   let pollTimer = null, leaseTimer = null, pollSeq = 0;
+  let rejoinRetryTimer = null, rejoinCooldownTimer = null;
+  let rejoinAttempts = 0, rejoinInFlight = false, rejoinKick = false;
   let polling = false, pollRequestPending = false, pollKick = false;
   let resumeCooldownTimer = null, resumeListenersAttached = false;
 
@@ -269,8 +275,12 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     if (ended) return;
     ended = true;
     recovering = false;
+    rejoinInFlight = false;
+    rejoinKick = false;
+    rejoinAttempts = 0;
     cancelAllTimers();
     pollTimer = leaseTimer = resumeCooldownTimer = null;
+    rejoinRetryTimer = rejoinCooldownTimer = null;
     pollSeq += 1;
     polling = false;
     pollRequestPending = false;
@@ -351,7 +361,12 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   attachResumeListeners();
 
   function requestResumePoll() {
-    if (ended || closed || recovering || !sessionId) return;
+    if (ended || closed) return;
+    if (recovering) {
+      requestResumeRecovery();
+      return;
+    }
+    if (!sessionId) return;
     if (resumeCooldownTimer !== null) return;
     if (!polling && pollTimer === null) return;
     resumeCooldownTimer = schedule(() => {
@@ -393,7 +408,17 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     leaseTimer = null;
     if (ended) return;
     if (recovering) {
-      fail(t.error);
+      // A long outage can outlast the lease while recovery is still retrying.
+      // Keep the watchdog alive and retry now if recovery is idling between
+      // attempts; never fail just because the watchdog fired mid-recovery.
+      renewLease();
+      if (!rejoinInFlight) {
+        if (rejoinRetryTimer !== null) {
+          cancelTimer(rejoinRetryTimer);
+          rejoinRetryTimer = null;
+        }
+        void runRejoinAttempt();
+      }
       return;
     }
     void recoverLease();
@@ -856,19 +881,28 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   }
 
   // A 404 from poll or a stalled poll past the lease means the server lease is
-  // gone. Confirm the room still exists, then join once more with the same
-  // local capture; if the room ended, close cleanly with the ended message.
-  // The Android bridge uses the same path (operation "active" is a body-less
-  // GET and join replaces the stale room session).
+  // gone. Confirm the room still exists, then join again with the same local
+  // capture; if the room ended, close cleanly with the ended message. The
+  // Android bridge uses the same path (operation "active" is a body-less GET
+  // and join replaces the stale room session).
+  //
+  // A real outage can outlast the lease: recovery keeps running across bounded
+  // transient retries (REJOIN_MAX_ATTEMPTS) instead of failing on the first
+  // offline join, while permanent outcomes (401/403, 409, 404, inactive room)
+  // stay terminal immediately.
   async function recoverLease() {
     if (ended || closed || recovering) return;
     if (autoRejoinUsed) {
       fail(t.ended);
       return;
     }
+    clearRejoinTimers();
     recovering = true;
     autoRejoinUsed = true;
     stablePolls = 0;
+    rejoinAttempts = 0;
+    rejoinInFlight = false;
+    rejoinKick = false;
     pollSeq += 1;
     polling = false;
     pollRequestPending = false;
@@ -883,51 +917,125 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     }
     renewLease();
     ui.status.textContent = t.reconnect;
+    await runRejoinAttempt();
+  }
+
+  function clearRejoinTimers() {
+    if (rejoinRetryTimer !== null) {
+      cancelTimer(rejoinRetryTimer);
+      rejoinRetryTimer = null;
+    }
+    if (rejoinCooldownTimer !== null) {
+      cancelTimer(rejoinCooldownTimer);
+      rejoinCooldownTimer = null;
+    }
+  }
+
+  function finishRejoinFailure(reason) {
+    if (ended || closed) return;
+    recovering = false;
+    rejoinInFlight = false;
+    rejoinKick = false;
+    clearRejoinTimers();
+    fail(reason);
+  }
+
+  // Online/visible resume while recovering wakes the next recovery attempt
+  // immediately instead of waiting out backoff, at most once per cooldown and
+  // never overlapping an in-flight active/join request.
+  function requestResumeRecovery() {
+    if (ended || closed || !recovering) return;
+    if (rejoinCooldownTimer !== null) return;
+    rejoinCooldownTimer = schedule(() => {
+      rejoinCooldownTimer = null;
+    }, REJOIN_RESUME_COOLDOWN_MS);
+    if (rejoinInFlight) {
+      // The in-flight request cannot be cancelled; skip the next backoff as
+      // soon as it settles instead of waiting out the retry timer.
+      rejoinKick = true;
+      return;
+    }
+    if (rejoinRetryTimer !== null) {
+      cancelTimer(rejoinRetryTimer);
+      rejoinRetryTimer = null;
+    }
+    void runRejoinAttempt();
+  }
+
+  async function runRejoinAttempt() {
+    if (ended || closed || !recovering || rejoinInFlight) return;
+    rejoinInFlight = true;
+    const attempt = rejoinAttempts;
+    rejoinAttempts += 1;
+    let data = null;
     try {
-      if (typeof client?.request === 'function') {
+      // The Android channel only allows a bodyless active probe while JOINED;
+      // a failed recovery join leaves it FAILED, so only the first attempt may
+      // probe there. Web re-checks on every attempt so a room that ends while
+      // retrying still stops promptly.
+      const bridge = Boolean(client?.groupCallBridge);
+      if (typeof client?.request === 'function' && (attempt === 0 || !bridge)) {
         let active = null;
         try {
           active = await client.request(base + 'active', { method: 'GET' });
         } catch (error) {
-          if (ended) return;
+          if (ended || closed || !recovering) return;
           const status = error?.status;
           if (status === 401 || status === 403) {
-            recovering = false;
-            fail(t.access);
+            finishRejoinFailure(t.access);
             return;
           }
         }
-        if (ended) return;
+        if (ended || closed || !recovering) return;
         const stateInfo = readActiveInfo(active);
         if (stateInfo && (!stateInfo.active || stateInfo.participants <= 0)) {
-          recovering = false;
-          fail(t.ended);
+          finishRejoinFailure(t.ended);
           return;
         }
       }
-      const data = await requestJoin(true);
-      if (ended) {
-        if (data?.sessionId) await Promise.resolve(post('leave', { sessionId: data.sessionId })).catch(() => {});
+      data = await requestJoin(true);
+    } catch (error) {
+      rejoinInFlight = false;
+      if (ended || closed || !recovering) return;
+      const status = error?.status;
+      if (status === 409) return finishRejoinFailure(t.busy);
+      if (status === 401 || status === 403) return finishRejoinFailure(t.access);
+      if (status === 404) return finishRejoinFailure(t.ended);
+      const transient = status === 408 || status === 429
+        || (status >= 500 && status <= 599) || !status;
+      if (!transient) return finishRejoinFailure(t.error);
+      if (rejoinAttempts >= REJOIN_MAX_ATTEMPTS) return finishRejoinFailure(t.error);
+      if (rejoinKick) {
+        rejoinKick = false;
+        void runRejoinAttempt();
         return;
       }
-      for (const id of [...peers.keys()]) removePeer(id);
-      sessionId = data.sessionId;
-      iceServers = data.iceServers || [];
-      cursor = 0;
-      failures = 0;
-      recovering = false;
-      renewLease();
-      roster(data.peers || []);
-      void poll();
-    } catch (error) {
-      if (ended) return;
-      recovering = false;
-      const status = error?.status;
-      if (status === 409) return fail(t.busy);
-      if (status === 401 || status === 403) return fail(t.access);
-      if (status === 404) return fail(t.ended);
-      return fail(t.error);
+      const delay = retryDelay(error, rejoinAttempts, REJOIN_BACKOFF_BASE_MS, REJOIN_BACKOFF_MAX_MS);
+      rejoinRetryTimer = schedule(() => {
+        rejoinRetryTimer = null;
+        void runRejoinAttempt();
+      }, delay);
+      return;
     }
+    if (ended || closed) {
+      if (data?.sessionId) await Promise.resolve(post('leave', { sessionId: data.sessionId })).catch(() => {});
+      return;
+    }
+    if (!recovering) return;
+    recovering = false;
+    rejoinInFlight = false;
+    rejoinKick = false;
+    rejoinAttempts = 0;
+    clearRejoinTimers();
+    for (const id of [...peers.keys()]) removePeer(id);
+    sessionId = data.sessionId;
+    iceServers = data.iceServers || [];
+    cursor = 0;
+    failures = 0;
+    stablePolls = 0;
+    renewLease();
+    roster(data.peers || []);
+    void poll();
   }
 
   async function poll() {
