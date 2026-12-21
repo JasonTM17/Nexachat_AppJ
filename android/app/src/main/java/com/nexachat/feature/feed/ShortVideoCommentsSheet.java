@@ -63,6 +63,7 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
     private static final String STATE_DRAFT_SELECTION = "comments_draft_selection";
     private static final String STATE_DRAFT_BEFORE_EDIT = "draft_before_edit";
     private static final String STATE_PENDING_SUBMISSION = "pending_submission_text";
+    private static final String STATE_SUBMISSION_ERROR = "submission_error";
     private static final String STATE_LAST_EDITING_ID = "last_editing_comment_id";
     private static final String STATE_REPLY_TARGET_ID = "reply_target_id";
     private static final String STATE_EDITING_COMMENT_ID = "editing_comment_id";
@@ -82,6 +83,7 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
     @Nullable private TextWatcher composerWatcher;
     @Nullable private String restoredDraft;
     private int restoredSelection = -1;
+    private boolean applyingComposerText;
 
     @NonNull
     public static ShortVideoCommentsSheet newInstance(@NonNull String postId, int commentCount) {
@@ -117,12 +119,25 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
         if (savedInstanceState != null) {
             restoredDraft = savedInstanceState.getString(STATE_DRAFT);
             restoredSelection = savedInstanceState.getInt(STATE_DRAFT_SELECTION, -1);
+            ShortVideoCommentsController.SubmissionError savedError =
+                    ShortVideoCommentsController.SubmissionError.NONE;
+            String savedErrorName = savedInstanceState.getString(STATE_SUBMISSION_ERROR);
+            if (savedErrorName != null) {
+                for (ShortVideoCommentsController.SubmissionError value
+                        : ShortVideoCommentsController.SubmissionError.values()) {
+                    if (value.name().equals(savedErrorName)) {
+                        savedError = value;
+                        break;
+                    }
+                }
+            }
             controller.restore(new ShortVideoCommentsController.Snapshot(
                     savedInstanceState.getString(STATE_DRAFT_BEFORE_EDIT),
                     savedInstanceState.getString(STATE_PENDING_SUBMISSION),
                     savedInstanceState.getString(STATE_LAST_EDITING_ID),
                     savedInstanceState.getString(STATE_REPLY_TARGET_ID),
-                    savedInstanceState.getString(STATE_EDITING_COMMENT_ID)));
+                    savedInstanceState.getString(STATE_EDITING_COMMENT_ID),
+                    savedError));
         }
     }
 
@@ -154,6 +169,7 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
                 ShortVideoCommentsController.ActionState result = controller.reply(row);
                 if (!result.applied()) return;
                 if (result.composerText() != null) applyComposerText(result.composerText());
+                renderSubmissionError();
                 focusComposer(true);
             }
 
@@ -205,12 +221,18 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
         binding.commentsError.setMessage(getString(R.string.short_video_comments_load_failed));
         binding.commentsError.setOnRetry(() -> viewModel.load(postId));
         binding.commentsContextCancel.setOnClickListener(ignored -> cancelContext());
-        binding.commentsSend.setOnClickListener(ignored -> controller.send(composerText()));
+        binding.commentsSend.setOnClickListener(ignored -> {
+            if (controller.send(composerText())) renderSubmissionError();
+        });
 
         composerWatcher = new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(Editable s) {
+                if (!applyingComposerText) {
+                    controller.clearSubmissionError();
+                    renderSubmissionError();
+                }
                 refreshSendEnabled();
             }
         };
@@ -340,6 +362,7 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
         boolean sending = state.isSending();
         binding.commentsSend.setEnabled(!sending && FeedRules.canSubmitComment(composerText()));
         binding.commentsContextCancel.setEnabled(!sending);
+        renderSubmissionError();
         FeedRepository.Comment editing = state.getEditingComment();
         FeedRepository.Comment reply = controller.replyTarget();
         binding.commentsContextCancel.setContentDescription(getString(
@@ -378,12 +401,32 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
             case COMMENT_SENT -> scrollToNewestComment();
             case REACTION_FAILED -> snackbar(R.string.feed_comment_reaction_error);
             case COMMENT_EDITED -> snackbar(R.string.feed_comment_edited);
-            case COMMENT_FAILED -> snackbar(R.string.feed_comment_failed);
-            case COMMENT_RATE_LIMITED -> snackbar(R.string.feed_comment_rate_limited);
+            case COMMENT_FAILED, COMMENT_RATE_LIMITED, NONE -> { }
             case COMMENT_DELETED -> snackbar(R.string.feed_comment_deleted);
             case COMMENT_DELETE_FAILED -> snackbar(R.string.feed_comment_failed);
-            case NONE -> { }
         }
+        renderSubmissionError();
+    }
+
+    /**
+     * Submit failures stay on screen as an inline banner above the composer. A transient
+     * snackbar anchored to a view inside the bottom sheet was hidden behind the keyboard
+     * or the sheet itself, leaving offline sends looking like a silent no-op.
+     */
+    private void renderSubmissionError() {
+        if (binding == null || controller == null) return;
+        ShortVideoCommentsController.SubmissionError error = controller.submissionError();
+        boolean visible = error != ShortVideoCommentsController.SubmissionError.NONE
+                && binding.commentsComposer.getVisibility() == View.VISIBLE;
+        if (!visible) {
+            binding.commentsSendError.setVisibility(View.GONE);
+            return;
+        }
+        binding.commentsSendError.setText(
+                error == ShortVideoCommentsController.SubmissionError.RATE_LIMITED
+                        ? R.string.feed_comment_rate_limited
+                        : R.string.feed_comment_failed);
+        binding.commentsSendError.setVisibility(View.VISIBLE);
     }
 
     private void scrollToNewestComment() {
@@ -398,6 +441,7 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
     private void cancelContext() {
         ShortVideoCommentsController.CancelResult result = controller.cancelContext();
         if (result.composerText() != null) applyComposerText(result.composerText());
+        renderSubmissionError();
     }
 
     private void showCommentMenu(
@@ -525,8 +569,13 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
         String next = value == null ? "" : value;
         Editable current = binding.commentsInput.getText();
         if (current != null && current.toString().equals(next)) return;
-        binding.commentsInput.setText(next);
-        binding.commentsInput.setSelection(next.length());
+        applyingComposerText = true;
+        try {
+            binding.commentsInput.setText(next);
+            binding.commentsInput.setSelection(next.length());
+        } finally {
+            applyingComposerText = false;
+        }
     }
 
     @Override
@@ -539,6 +588,7 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
             putNullable(outState, STATE_LAST_EDITING_ID, snapshot.lastEditingCommentId());
             putNullable(outState, STATE_REPLY_TARGET_ID, snapshot.replyTargetId());
             putNullable(outState, STATE_EDITING_COMMENT_ID, snapshot.editingCommentId());
+            outState.putString(STATE_SUBMISSION_ERROR, snapshot.submissionError().name());
         }
         if (binding != null) {
             outState.putString(STATE_DRAFT, composerText());

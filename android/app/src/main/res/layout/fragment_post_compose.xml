@@ -183,48 +183,63 @@
                     app:tint="@color/nexa_on_media_meta" />
             </FrameLayout>
 
-            <HorizontalScrollView
+            <!-- Media actions wrap onto extra rows when the labels grow with font scale
+                 or the window narrows, so all three stay fully visible without horizontal
+                 scrolling or truncated labels. -->
+            <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/composeMediaActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_md"
-                android:scrollbars="none">
+                android:layout_marginTop="@dimen/space_md">
 
-                <LinearLayout
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/composeAddImage"
+                    style="@style/Widget.NexaChat.Button.Outlined"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/feed_compose_add_image"
+                    app:icon="@drawable/ic_image" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/composeAddImage"
-                        style="@style/Widget.NexaChat.Button.Outlined"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minHeight="@dimen/min_touch_target"
-                        android:text="@string/feed_compose_add_image"
-                        app:icon="@drawable/ic_image" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/composeAddVideo"
+                    style="@style/Widget.NexaChat.Button.Outlined"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/feed_compose_add_video"
+                    app:icon="@drawable/ic_videocam" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/composeAddVideo"
-                        style="@style/Widget.NexaChat.Button.Outlined"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/space_sm"
-                        android:minHeight="@dimen/min_touch_target"
-                        android:text="@string/feed_compose_add_video"
-                        app:icon="@drawable/ic_videocam" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/composeAddCamera"
+                    style="@style/Widget.NexaChat.Button.Outlined"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/feed_compose_camera"
+                    app:icon="@drawable/ic_camera_alt" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/composeAddCamera"
-                        style="@style/Widget.NexaChat.Button.Outlined"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/space_sm"
-                        android:minHeight="@dimen/min_touch_target"
-                        android:text="@string/feed_compose_camera"
-                        app:icon="@drawable/ic_camera_alt" />
-                </LinearLayout>
-            </HorizontalScrollView>
+                <androidx.constraintlayout.helper.widget.Flow
+                    android:id="@+id/composeMediaActionsFlow"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:importantForAccessibility="no"
+                    app:constraint_referenced_ids="composeAddImage,composeAddVideo,composeAddCamera"
+                    app:flow_horizontalBias="0"
+                    app:flow_horizontalGap="@dimen/space_sm"
+                    app:flow_horizontalStyle="packed"
+                    app:flow_verticalGap="@dimen/space_sm"
+                    app:flow_wrapMode="chain"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
 
             <TextView
                 android:id="@+id/composeVideoDisabledNote"

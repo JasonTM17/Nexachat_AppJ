@@ -139,6 +139,71 @@ public final class ShortVideoCommentsControllerTest {
         assertNotEquals(clientId, repository.addCommentClientIds.get(3));
     }
 
+    @Test public void failedSendKeepsDraftSurfacesInlineErrorAndRetryReusesClientId() {
+        loadWith(List.of(), null, 0);
+
+        assertTrue(controller.send("offline draft"));
+        String clientId = repository.addCommentClientIds.get(0);
+        assertEquals(ShortVideoCommentsController.SubmissionError.NONE, controller.submissionError());
+        repository.addCommentCalls.get(0).onError(new java.io.IOException("offline"));
+        ShortVideoCommentsController.OutcomeResult failed =
+                controller.handleOutcome(outcome(), "offline draft");
+        assertEquals(ShortVideoCommentsController.Feedback.COMMENT_FAILED, failed.feedback());
+        assertNull("draft must stay in the composer for retry", failed.composerText());
+        assertEquals(ShortVideoCommentsController.SubmissionError.FAILED,
+                controller.submissionError());
+        assertFalse(state().isSending());
+
+        assertTrue("retry with the unchanged draft starts a new attempt",
+                controller.send("offline draft"));
+        assertEquals("starting a retry clears the inline error",
+                ShortVideoCommentsController.SubmissionError.NONE, controller.submissionError());
+        assertEquals("retry must reuse the idempotent clientCommentId",
+                clientId, repository.addCommentClientIds.get(1));
+        repository.addCommentCalls.get(1).onSuccess(
+                comment("comment-new", "post-1", "Binh", "offline draft", false));
+        ShortVideoCommentsController.OutcomeResult sent =
+                controller.handleOutcome(outcome(), "offline draft");
+        assertEquals(ShortVideoCommentsController.Feedback.COMMENT_SENT, sent.feedback());
+        assertEquals("", sent.composerText());
+        assertEquals(ShortVideoCommentsController.SubmissionError.NONE, controller.submissionError());
+        assertEquals(1, state().getComments().size());
+    }
+
+    @Test public void rateLimitedSendSurfacesInlineErrorUntilCleared() {
+        loadWith(List.of(), null, 0);
+
+        assertTrue(controller.send("hello"));
+        repository.addCommentCalls.get(0).onError(new FeedApiException(429, null));
+        ShortVideoCommentsController.OutcomeResult limited =
+                controller.handleOutcome(outcome(), "hello");
+        assertEquals(ShortVideoCommentsController.Feedback.COMMENT_RATE_LIMITED, limited.feedback());
+        assertNull(limited.composerText());
+        assertEquals(ShortVideoCommentsController.SubmissionError.RATE_LIMITED,
+                controller.submissionError());
+
+        controller.clearSubmissionError();
+        assertEquals(ShortVideoCommentsController.SubmissionError.NONE, controller.submissionError());
+    }
+
+    @Test public void snapshotRestoresInlineSubmissionErrorAcrossRecreation() {
+        loadWith(List.of(), null, 0);
+        assertTrue(controller.send("hello"));
+        repository.addCommentCalls.get(0).onError(new IllegalStateException("offline"));
+        controller.handleOutcome(outcome(), "hello");
+
+        ShortVideoCommentsController.Snapshot snapshot = controller.snapshot();
+        assertEquals(ShortVideoCommentsController.SubmissionError.FAILED,
+                snapshot.submissionError());
+
+        PostDetailViewModel restoredModel = new PostDetailViewModel(repository, syncBus);
+        ShortVideoCommentsController restored =
+                new ShortVideoCommentsController(restoredModel, "post-1", 0);
+        restored.restore(snapshot);
+        assertEquals(ShortVideoCommentsController.SubmissionError.FAILED,
+                restored.submissionError());
+    }
+
     @Test public void replyPassesParentCommentIdAndCancelClearsTheTarget() {
         FeedRepository.Comment parent = comment("comment-1", "post-1", "Binh", "hello", false);
         loadWith(List.of(parent), null, 1);

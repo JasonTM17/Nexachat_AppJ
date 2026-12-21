@@ -49,7 +49,8 @@ public final class ShortVideoCommentsContractTest {
                 "commentsLoadMore", "commentsLoadingMoreRow", "commentsLoadingMoreProgress",
                 "commentsLoadErrorRow", "commentsLoadErrorText", "commentsLoadRetry",
                 "commentsContextBanner", "commentsContextLabel", "commentsContextText",
-                "commentsContextCancel", "commentsComposer", "commentsInput", "commentsSend")) {
+                "commentsContextCancel", "commentsSendError", "commentsComposer", "commentsInput",
+                "commentsSend")) {
             assertNotNull("sheet_short_video_comments.xml missing #" + id, findById(doc, id));
         }
         Element root = findById(doc, "commentsSheetRoot");
@@ -84,6 +85,58 @@ public final class ShortVideoCommentsContractTest {
         assertTrue(android(input, "imeOptions").contains("flagNoExtractUi"));
         assertEquals("@dimen/min_touch_target", android(input, "minHeight"));
         assertEquals("@dimen/composer_min_height", android(findById(doc, "commentsComposer"), "minHeight"));
+    }
+
+    @Test
+    public void sheetSurfacesPersistentInlineSubmitErrorAboveComposer() throws Exception {
+        Document doc = parse("layout/sheet_short_video_comments.xml");
+        Element error = findById(doc, "commentsSendError");
+        assertNotNull(error);
+        assertEquals("TextView", error.getTagName());
+        assertEquals("match_parent", android(error, "layout_width"));
+        assertEquals("wrap_content", android(error, "layout_height"));
+        assertEquals("gone", android(error, "visibility"));
+        assertEquals("polite", android(error, "accessibilityLiveRegion"));
+        assertEquals("@drawable/bg_short_video_comments_banner", android(error, "background"));
+        assertEquals("?attr/colorError", android(error, "textColor"));
+        assertEquals("@drawable/ic_error_outline", error.getAttributeNS(NS_APP, "drawableStartCompat"));
+        assertEquals("?attr/colorError", error.getAttributeNS(NS_APP, "drawableTint"));
+
+        Element root = doc.getDocumentElement();
+        NodeList children = root.getChildNodes();
+        int errorIndex = -1;
+        int composerIndex = -1;
+        for (int i = 0; i < children.getLength(); i++) {
+            Element child = children.item(i) instanceof Element element ? element : null;
+            if (child == null) continue;
+            if ("@+id/commentsSendError".equals(child.getAttributeNS(NS_ANDROID, "id"))) {
+                errorIndex = i;
+            }
+            if ("@+id/commentsComposer".equals(child.getAttributeNS(NS_ANDROID, "id"))) {
+                composerIndex = i;
+            }
+        }
+        assertTrue("error banner must sit inside the sheet root", errorIndex >= 0);
+        assertTrue("error banner must sit immediately above the composer",
+                composerIndex > errorIndex);
+
+        String sheet = source("src/main/java/com/nexachat/feature/feed/ShortVideoCommentsSheet.java");
+        String controller = source(
+                "src/main/java/com/nexachat/feature/feed/ShortVideoCommentsController.java");
+        assertTrue(sheet.contains("binding.commentsSendError.setText("));
+        assertTrue(sheet.contains("R.string.feed_comment_failed"));
+        assertTrue(sheet.contains("R.string.feed_comment_rate_limited"));
+        assertTrue("send failures must switch to the inline banner instead of a hidden snackbar",
+                sheet.contains("case COMMENT_FAILED, COMMENT_RATE_LIMITED, NONE -> { }"));
+        assertTrue(sheet.contains("renderSubmissionError();"));
+        assertTrue("editing the draft clears the inline error",
+                sheet.contains("controller.clearSubmissionError();"));
+        assertTrue("programmatic text restore must not clear a restored submit error",
+                sheet.contains("if (!applyingComposerText)"));
+        assertTrue("submit errors survive recreation",
+                sheet.contains("STATE_SUBMISSION_ERROR"));
+        assertTrue(controller.contains("SubmissionError.FAILED"));
+        assertTrue(controller.contains("SubmissionError.RATE_LIMITED"));
     }
 
     @Test
