@@ -88,6 +88,13 @@ export function createClipComments({
   let replyTarget = null;
   const likeSaves = new Set();
   const actionNodes = new Map();
+  // Idempotency key kept for an unconfirmed send so retrying the same text and
+  // reply target deduplicates instead of posting a duplicate public comment.
+  let pendingSend = null;
+  // Comments confirmed locally while a list read is in flight: a stale reset
+  // response merges them instead of wiping them from the drawer.
+  const confirmedComments = new Map();
+  let deletedDuringLoad = null;
 
   function extraWords() {
     return drawerCopy[language() === 'en' ? 'en' : 'vi'];
@@ -304,6 +311,8 @@ export function createClipComments({
       await client.request(`/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
       if (!sameCall()) return;
       const shouldRestoreFocus = Boolean(wasFocused && trigger && focusLost(trigger));
+      confirmedComments.delete(commentId);
+      deletedDuringLoad?.add(commentId);
       commentsItems = commentsItems
         .filter((c) => c.id !== commentId)
         .map((c) => (c.parentCommentId === commentId ? { ...c, parentCommentId: null, parentAuthorName: null } : c));
@@ -440,6 +449,8 @@ export function createClipComments({
     const clip = currentClip();
     if (!clip || !isActive() || (commentsLoading && !reset)) return;
     const seq = ++commentsRequestSeq;
+    const deletedDuringRequest = new Set();
+    deletedDuringLoad = deletedDuringRequest;
     commentsLoading = true;
     commentsError = '';
     if (reset) {
@@ -454,16 +465,28 @@ export function createClipComments({
       const qs = !reset && commentsNextCursor ? `&cursor=${encodeURIComponent(commentsNextCursor)}` : '';
       const page = await client.request(`/posts/${encodeURIComponent(clip.id)}/comments?limit=20${qs}`);
       if (!isActive() || seq !== commentsRequestSeq || currentClip()?.id !== clip.id) return;
-      const incoming = Array.isArray(page?.items) ? page.items : [];
-      commentsItems = reset ? incoming : commentsItems.concat(incoming.filter((c) => !commentsItems.some((cur) => cur.id === c.id)));
+      const incoming = (Array.isArray(page?.items) ? page.items : [])
+        .filter((c) => !deletedDuringRequest.has(c?.id));
+      const base = reset
+        ? [...incoming]
+        : commentsItems.concat(incoming.filter((c) => !commentsItems.some((cur) => cur.id === c.id)));
+      if (reset) {
+        for (const comment of confirmedComments.values()) {
+          if (!base.some((cur) => cur.id === comment.id)) base.push(comment);
+        }
+      }
+      commentsItems = base;
+      for (const comment of incoming) confirmedComments.delete(comment.id);
       commentsNextCursor = page?.nextCursor || null;
       commentsLoaded = true;
+      if (commentsItems.length > visibleCommentCount) visibleCommentCount = commentsItems.length;
     } catch (error) {
       if (!isActive() || seq !== commentsRequestSeq || currentClip()?.id !== clip.id) return;
       commentsError = 'load';
       onError?.(error);
     } finally {
       if (seq === commentsRequestSeq) {
+        deletedDuringLoad = null;
         commentsLoading = false;
         renderCommentsList();
         render();
@@ -481,6 +504,9 @@ export function createClipComments({
     commentsError = '';
     commentSending = false;
     replyTarget = null;
+    pendingSend = null;
+    confirmedComments.clear();
+    deletedDuringLoad = null;
     likeSaves.clear();
     renderCommentsList();
   }
@@ -515,21 +541,27 @@ export function createClipComments({
     if (!clip || !body || commentSending || !isActive()) return;
     const requestGen = generation();
     const pendingReply = replyTarget;
+    const parentId = pendingReply?.id || null;
+    const clientCommentId = pendingSend && pendingSend.body === body && pendingSend.parentId === parentId
+      ? pendingSend.clientCommentId
+      : createClientCommentId(window);
+    pendingSend = { body, parentId, clientCommentId };
     commentSending = true;
     commentsError = '';
     render();
     try {
-      const clientCommentId = createClientCommentId(window);
       const created = await client.request(`/posts/${encodeURIComponent(clip.id)}/comments`, {
         method: 'POST',
         body: { body, clientCommentId, ...(pendingReply ? { parentCommentId: pendingReply.id } : {}) },
       });
       if (!isActive() || requestGen !== generation() || currentClip()?.id !== clip.id) return;
+      if (pendingSend?.clientCommentId === clientCommentId) pendingSend = null;
       if (commentInput && commentInput.value === submittedValue) commentInput.value = '';
       if (created?.id && !commentsItems.some((c) => c.id === created.id)) {
         const createdComment = pendingReply && created.parentCommentId
           ? { ...created, parentAuthorName: created.parentAuthorName || pendingReply.name }
           : created;
+        confirmedComments.set(created.id, createdComment);
         commentsItems = [...commentsItems, createdComment];
         visibleCommentCount = Math.max(visibleCommentCount + 1, commentsItems.length);
         onCommentsChanged?.(clip.id, visibleCommentCount);
@@ -552,6 +584,7 @@ export function createClipComments({
   function discardDraft() {
     commentSending = false;
     replyTarget = null;
+    pendingSend = null;
     if (commentInput) commentInput.value = '';
   }
 

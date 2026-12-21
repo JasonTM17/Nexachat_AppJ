@@ -455,7 +455,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     client,
     stompFactory,
     makeAvatar: overrides.makeAvatar === undefined ? defaultMakeAvatar : overrides.makeAvatar,
-    makeId: () => 'client-uuid-1',
+    makeId: overrides.makeId || (() => 'client-uuid-1'),
     setTimer: overrides.setTimer || ((fn, ms) => setTimeout(fn, ms)),
     clearTimer: overrides.clearTimer || ((id) => clearTimeout(id)),
     URLImpl: {
@@ -1199,6 +1199,169 @@ test('thread isolation keeps a failed send with its original draft and attachmen
   assert.match(get('chat-attachment-name').textContent, /retry\.png/);
   assert.match(get('chat-context-label').textContent, /Replying to/);
   assert.match(get('chat-composer-status').textContent, /Could not send message/);
+});
+
+test('ambiguous chat send retry reuses the clientMessageId and keeps a single message', async (t) => {
+  const stored = new Map();
+  const sentBodies = [];
+  let idSeq = 0;
+  const { chat, get } = await openMessengerFixture({
+    async sendMessage(convId, body) {
+      sentBodies.push(body);
+      if (!stored.has(body.clientMessageId)) {
+        stored.set(body.clientMessageId, {
+          id: `m-stored-${stored.size + 1}`,
+          conversationId: convId,
+          seq: 100 + stored.size,
+          senderId: 'u-me',
+          senderDisplayName: 'Me',
+          type: body.type,
+          content: body.content,
+          clientMessageId: body.clientMessageId,
+          replyToId: body.replyToId || null,
+          attachments: [],
+          reactions: [],
+          createdAt: '2026-12-01T12:03:00Z',
+        });
+      }
+      const message = stored.get(body.clientMessageId);
+      if (sentBodies.length === 1) throw new Error('Failed to fetch');
+      return message;
+    },
+  }, { envOverrides: { makeId: () => `cid-${++idSeq}` } });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const composer = get('chat-message-input');
+  const form = get('chat-composer-form');
+  composer.value = 'Retry after a lost response';
+  form.dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  await flush();
+  assert.equal(sentBodies.length, 1);
+  assert.match(get('chat-composer-status').textContent, /Could not send message/);
+  assert.equal(composer.value, 'Retry after a lost response', 'failed send restores the draft');
+
+  form.dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  await flush();
+  assert.equal(sentBodies.length, 2);
+  assert.equal(sentBodies[0].clientMessageId, sentBodies[1].clientMessageId);
+  assert.equal(stored.size, 1, 'retry deduplicates to one stored server message');
+  assert.equal(get('chat-composer-status').textContent, '');
+  assert.equal(composer.value, '');
+  const texts = get('chat-messages-list').querySelectorAll('.chat-msg-text').map((node) => node.textContent);
+  assert.equal(texts.filter((text) => text === 'Retry after a lost response').length, 1);
+});
+
+test('successful chat sends clear the pending id so deliberate new messages get fresh ids', async (t) => {
+  const sentBodies = [];
+  let idSeq = 0;
+  const { chat, get } = await openMessengerFixture({
+    async sendMessage(convId, body) {
+      sentBodies.push(body);
+      return {
+        id: `m-${sentBodies.length}`,
+        conversationId: convId,
+        seq: 100 + sentBodies.length,
+        senderId: 'u-me',
+        senderDisplayName: 'Me',
+        type: body.type,
+        content: body.content,
+        clientMessageId: body.clientMessageId,
+        attachments: [],
+        reactions: [],
+        createdAt: '2026-12-01T12:03:00Z',
+      };
+    },
+  }, { envOverrides: { makeId: () => `cid-${++idSeq}` } });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const composer = get('chat-message-input');
+  const form = get('chat-composer-form');
+  for (let index = 0; index < 2; index += 1) {
+    composer.value = 'Same words';
+    form.dispatchEvent({ type: 'submit', preventDefault() {} });
+    await flush();
+    await flush();
+  }
+  assert.equal(sentBodies.length, 2);
+  assert.notEqual(sentBodies[0].clientMessageId, sentBodies[1].clientMessageId);
+  const texts = get('chat-messages-list').querySelectorAll('.chat-msg-text').map((node) => node.textContent);
+  assert.equal(texts.filter((text) => text === 'Same words').length, 2);
+});
+
+test('editing a restored chat draft after a failure starts a fresh clientMessageId', async (t) => {
+  const sentBodies = [];
+  let idSeq = 0;
+  let failFirst = true;
+  const { chat, get } = await openMessengerFixture({
+    async sendMessage(convId, body) {
+      sentBodies.push(body);
+      if (failFirst) {
+        failFirst = false;
+        throw new Error('offline');
+      }
+      return {
+        id: 'm-edited', conversationId: convId, seq: 101, senderId: 'u-me', senderDisplayName: 'Me',
+        type: body.type, content: body.content, clientMessageId: body.clientMessageId,
+        attachments: [], reactions: [], createdAt: '2026-12-01T12:03:00Z',
+      };
+    },
+  }, { envOverrides: { makeId: () => `cid-${++idSeq}` } });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const composer = get('chat-message-input');
+  const form = get('chat-composer-form');
+  composer.value = 'First version';
+  form.dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  await flush();
+  assert.equal(composer.value, 'First version');
+  composer.value = 'Second version';
+  composer.dispatchEvent({ type: 'input' });
+  form.dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  await flush();
+  assert.equal(sentBodies.length, 2);
+  assert.equal(sentBodies[0].content, 'First version');
+  assert.equal(sentBodies[1].content, 'Second version');
+  assert.notEqual(sentBodies[0].clientMessageId, sentBodies[1].clientMessageId);
+});
+
+test('a send confirmed over realtime before its HTTP failure does not restore a failed draft', async (t) => {
+  const gate = deferred();
+  let idSeq = 0;
+  let sentBody;
+  const { chat, get, getStompHooks } = await openMessengerFixture({
+    sendMessage(convId, body) {
+      sentBody = body;
+      return gate.promise;
+    },
+  }, { envOverrides: { makeId: () => `cid-${++idSeq}` } });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const composer = get('chat-message-input');
+  composer.value = 'Confirmed live';
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  assert.equal(composer.value, '', 'draft clears on optimistic submit');
+  getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_CREATED',
+    conversationId: 'alice',
+    payload: {
+      id: 'm-live', conversationId: 'alice', seq: 101, senderId: 'u-me', senderDisplayName: 'Me',
+      type: 'TEXT', content: 'Confirmed live', clientMessageId: sentBody.clientMessageId,
+      createdAt: '2026-12-01T12:03:00Z',
+    },
+  });
+  await flush();
+  gate.reject(new Error('Failed to fetch'));
+  await flush();
+  await flush();
+  assert.equal(composer.value, '', 'confirmed message does not restore a duplicate draft');
+  assert.equal(get('chat-composer-status').textContent, '');
+  const texts = get('chat-messages-list').querySelectorAll('.chat-msg-text').map((node) => node.textContent);
+  assert.equal(texts.filter((text) => text === 'Confirmed live').length, 1);
 });
 
 test('Messenger explains a rejected attachment and preserves the draft until the file is replaced', async () => {
@@ -3855,10 +4018,12 @@ test('chat attachments accept exactly 25 MiB (server cap) and reject one byte ov
 test('static chat i18n keys exist in both languages so sr-only call labels never expose raw keys', () => {
   const appSource = readFileSync(new URL('../../site/social/social-app.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
-  const keys = [...html.matchAll(/data-i18n="([^"]+)"/g)].map((match) => match[1]);
+  const keys = [...new Set([...html.matchAll(/data-i18n="([^"]+)"/g)].map((match) => match[1]))];
+  const ariaKeys = [...new Set([...html.matchAll(/data-i18n-aria-label="([^"]+)"/g)].map((match) => match[1]))];
   const chatKeys = [
     'chatCallAudioBtn',
     'chatCallVideoBtn',
+    'chatGroupInfoBtn',
     'chatLightboxDownload',
     'chatFilterArchived',
     'chatFilterGroups',
@@ -3870,14 +4035,20 @@ test('static chat i18n keys exist in both languages so sr-only call labels never
     'chatPinnedLabel',
     'chatArchiveBtn',
   ];
+  const definitionCount = (key) =>
+    [...appSource.matchAll(new RegExp(`(?:^|[^A-Za-z0-9_])${key}:`, 'g'))].length;
   for (const key of chatKeys) {
     assert.equal(keys.includes(key), true, `${key} must be referenced by index.html`);
-    const definitions = [...appSource.matchAll(new RegExp(`(?:^|[^A-Za-z0-9_])${key}:`, 'g'))];
-    assert.ok(definitions.length >= 2, `${key} must define both vi and en translations`);
+  }
+  for (const key of [...keys, ...ariaKeys]) {
+    assert.ok(definitionCount(key) >= 2, `${key} must define both vi and en translations`);
   }
   assert.match(html, /data-i18n="chatCallAudioBtn">Gọi thoại</);
   assert.match(html, /data-i18n="chatCallVideoBtn">Gọi video</);
+  assert.match(html, /data-i18n="chatGroupInfoBtn">Thông tin nhóm</);
   assert.doesNotMatch(html, /data-i18n="chatCall(?:Audio|Video)Btn">chatCall/);
+  assert.match(appSource, /chatGroupInfoBtn: 'Thông tin nhóm'/);
+  assert.match(appSource, /chatGroupInfoBtn: 'Group info'/);
 });
 
 test('message pins load on open, cycle and jump to loaded or older messages, toggle from the options menu, and converge on PIN_UPDATED', async () => {

@@ -859,13 +859,23 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     };
   }
 
+  function requireJoinSession(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)
+        || typeof data.sessionId !== 'string' || !data.sessionId) {
+      // A 2xx with an empty/non-JSON body arrives as null from the shared
+      // client; throwing an unstatused error keeps it on the retry path.
+      throw new Error('Invalid group call join response');
+    }
+    return data;
+  }
+
   async function requestJoin(retry) {
     const attempts = retry ? 3 : 2;
     let attempt = 0;
     for (;;) {
       attempt += 1;
       try {
-        return await post('join', { video: effectiveVideo });
+        return requireJoinSession(await post('join', { video: effectiveVideo }));
       } catch (error) {
         const status = error?.status;
         const transient = status === 429 || status === 408 || (status >= 500 && status <= 599) || !status;
@@ -993,7 +1003,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
           return;
         }
       }
-      data = await requestJoin(true);
+      data = requireJoinSession(await requestJoin(true));
     } catch (error) {
       rejoinInFlight = false;
       if (ended || closed || !recovering) return;
@@ -1151,7 +1161,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       self.stream(local);
       self.showCamera(effectiveVideo);
       renewLease();
-      const data = await requestJoin(false);
+      const data = requireJoinSession(await requestJoin(false));
       sessionId = data.sessionId;
       if (ended) {
         await post('leave', { sessionId }).catch(() => {});
