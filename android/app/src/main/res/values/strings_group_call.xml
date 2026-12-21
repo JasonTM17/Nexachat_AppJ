@@ -14,6 +14,7 @@
     <string name="group_call_notification_title_video">Group video call in progress</string>
     <string name="group_call_notification_text">Tap to return to the call</string>
     <string name="group_call_notification_leave">Leave call</string>
+    <string name="group_call_notification_short_critical">Call</string>
     <string name="group_call_incoming_channel">Incoming group calls</string>
     <string name="group_call_incoming_channel_description">Alerts when a group call starts</string>
     <string name="group_call_incoming_title_audio">Group voice call · %1$s</string>

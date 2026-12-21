@@ -13,6 +13,7 @@
     <string name="group_call_notification_title_video">Cuộc gọi video nhóm đang diễn ra</string>
     <string name="group_call_notification_text">Nhấn để quay lại cuộc gọi</string>
     <string name="group_call_notification_leave">Rời cuộc gọi</string>
+    <string name="group_call_notification_short_critical">Gọi</string>
     <string name="group_call_incoming_channel">Cuộc gọi nhóm đến</string>
     <string name="group_call_incoming_channel_description">Thông báo khi có cuộc gọi nhóm bắt đầu</string>
     <string name="group_call_incoming_title_audio">Gọi thoại nhóm · %1$s</string>

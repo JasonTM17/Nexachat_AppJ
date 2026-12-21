@@ -38,7 +38,13 @@ public final class GroupCallNotifications {
     private GroupCallNotifications() {
     }
 
-    /** Builds the low-importance ongoing notification with Return and Leave actions. */
+    /**
+     * Builds the silent ongoing call notification with Return (content intent)
+     * and Leave actions. The low-importance silent channel is kept so call start
+     * never rings or heads-up; Android 12+ shows the foreground notification
+     * immediately, and Android 16+ may promote it as a Live Update when the app
+     * holds POST_PROMOTED_NOTIFICATIONS and the user allows promotion.
+     */
     public static Notification buildOngoing(Context context, String conversationId, boolean video) {
         Context appContext = AppLocaleManager.wrapContext(context.getApplicationContext());
         ensureChannel(appContext);
@@ -48,9 +54,7 @@ public final class GroupCallNotifications {
                 leaveIntent(appContext, conversationId), pendingIntentFlags());
         return new NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(appContext.getString(video
-                        ? R.string.group_call_notification_title_video
-                        : R.string.group_call_notification_title_audio))
+                .setContentTitle(appContext.getString(ongoingTitleRes(video)))
                 .setContentText(appContext.getString(R.string.group_call_notification_text))
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -59,10 +63,22 @@ public final class GroupCallNotifications {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setSilent(true)
+                // AndroidX applies this only on API 31+; older releases ignore it.
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                // AndroidX keeps these as compat extras below API 36 and only invokes
+                // the platform setters (Live Updates) when the OS supports them.
+                .setRequestPromotedOngoing(true)
+                .setShortCriticalText(appContext.getString(
+                        R.string.group_call_notification_short_critical))
                 .setContentIntent(open)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel,
                         appContext.getString(R.string.group_call_notification_leave), leave)
                 .build();
+    }
+
+    static int ongoingTitleRes(boolean video) {
+        return video ? R.string.group_call_notification_title_video
+                : R.string.group_call_notification_title_audio;
     }
 
     /** Posts a high-priority incoming group-call notification with Join voice and Join video actions. */
@@ -253,7 +269,7 @@ public final class GroupCallNotifications {
         }
     }
 
-    private static boolean canPost(@NonNull Context context) {
+    static boolean canPost(@NonNull Context context) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             return false;
         }

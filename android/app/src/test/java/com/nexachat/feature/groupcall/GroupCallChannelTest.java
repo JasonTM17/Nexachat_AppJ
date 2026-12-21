@@ -35,6 +35,7 @@ public final class GroupCallChannelTest {
             MOSHI.adapter(Types.newParameterizedType(Map.class, String.class, Object.class));
 
     private final List<SessionBoundRequest> sessionTags = new CopyOnWriteArrayList<>();
+    private final List<Boolean> videoChanges = new CopyOnWriteArrayList<>();
     private MockWebServer server;
     private OkHttpClient http;
     private FakePort port;
@@ -56,7 +57,7 @@ public final class GroupCallChannelTest {
                 .build();
         port = new FakePort();
         channel = new GroupCallChannel(http, CONVERSATION, 7L, true, server.url("/"),
-                command -> command.run());
+                command -> command.run(), videoChanges::add);
         channel.connect(port, () -> readyRequests++, () -> closeRequests++);
     }
 
@@ -793,6 +794,167 @@ public final class GroupCallChannelTest {
 
         channel.close();
         assertEquals(0, server.getRequestCount());
+    }
+
+    @Test
+    public void joinVideoFalseNotifiesListenerAndOverridesNativeVideoTrue() throws Exception {
+        server.enqueue(new MockResponse().setBody(joinBody()));
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        port.receive("{\"id\":1,\"operation\":\"join\",\"body\":{\"video\":false}}");
+        Map<String, Object> reply = awaitReply(1);
+        assertEquals(200, number(reply.get("status")));
+        assertEquals(GroupCallChannel.JoinState.JOINED, channel.joinState());
+        assertFalse(channel.effectiveVideo());
+        assertEquals(List.of(false), videoChanges);
+        RecordedRequest join = takeRequest();
+        assertEquals(Boolean.FALSE, MAP.fromJson(join.getBody().readUtf8()).get("video"));
+
+        channel.close();
+        assertNotNull(takeRequest());
+        assertEquals(List.of(false), videoChanges);
+    }
+
+    @Test
+    public void joinVideoMatchingNativeDefaultDoesNotNotifyListener() throws Exception {
+        server.enqueue(new MockResponse().setBody(joinBody()));
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        sendJoin(1);
+        assertEquals(200, number(awaitReply(1).get("status")));
+        assertTrue(channel.effectiveVideo());
+        assertTrue(videoChanges.isEmpty());
+        assertNotNull(takeRequest());
+
+        channel.close();
+        assertNotNull(takeRequest());
+        assertTrue(videoChanges.isEmpty());
+    }
+
+    @Test
+    public void joinVideoTrueOnAudioOnlyChannelNotifiesListener() throws Exception {
+        channel.close();
+        closeRequests = 0;
+        port = new FakePort();
+        channel = new GroupCallChannel(http, CONVERSATION, 7L, false, server.url("/"),
+                command -> command.run(), videoChanges::add);
+        channel.connect(port, () -> readyRequests++, () -> closeRequests++);
+        server.enqueue(new MockResponse().setBody(joinBody()));
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        port.receive("{\"id\":1,\"operation\":\"join\",\"body\":{\"video\":true}}");
+        assertEquals(200, number(awaitReply(1).get("status")));
+        assertEquals(GroupCallChannel.JoinState.JOINED, channel.joinState());
+        assertTrue(channel.effectiveVideo());
+        assertEquals(List.of(true), videoChanges);
+        RecordedRequest join = takeRequest();
+        assertEquals(Boolean.TRUE, MAP.fromJson(join.getBody().readUtf8()).get("video"));
+
+        channel.close();
+        assertNotNull(takeRequest());
+    }
+
+    @Test
+    public void recoveryJoinAfterVoiceFallbackNotifiesOnceAndKeepsAudio() throws Exception {
+        String renewed = "eeeeeeee-ffff-0000-1111-222222222222";
+        server.enqueue(new MockResponse().setBody(joinBody()));
+        server.enqueue(new MockResponse().setBody(
+                "{\"active\":true,\"participants\":2,\"video\":true}"));
+        server.enqueue(new MockResponse().setBody(
+                "{\"sessionId\":\"" + renewed + "\",\"peers\":[],\"iceServers\":[]}"));
+        server.enqueue(new MockResponse().setBody(
+                "{\"active\":true,\"participants\":2,\"video\":true}"));
+        server.enqueue(new MockResponse().setBody(
+                "{\"sessionId\":\"" + renewed + "\",\"peers\":[],\"iceServers\":[]}"));
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        port.receive("{\"id\":1,\"operation\":\"join\",\"body\":{\"video\":false}}");
+        assertEquals(200, number(awaitReply(1).get("status")));
+        assertEquals(Boolean.FALSE, MAP.fromJson(takeRequest().getBody().readUtf8()).get("video"));
+        assertFalse(channel.effectiveVideo());
+        assertEquals(List.of(false), videoChanges);
+
+        port.receive("{\"id\":2,\"operation\":\"active\"}");
+        assertEquals(200, number(awaitReply(2).get("status")));
+        assertEquals("/api/v1/conversations/" + CONVERSATION + "/group-call/active",
+                takeRequest().getPath());
+
+        port.receive("{\"id\":3,\"operation\":\"join\",\"body\":{\"video\":false}}");
+        assertEquals(200, number(awaitReply(3).get("status")));
+        RecordedRequest recovery = takeRequest();
+        assertEquals("/api/v1/conversations/" + CONVERSATION + "/group-call/join",
+                recovery.getPath());
+        assertEquals(Boolean.FALSE, MAP.fromJson(recovery.getBody().readUtf8()).get("video"));
+        assertEquals("unchanged effective video must not notify again",
+                List.of(false), videoChanges);
+        assertEquals(renewed, channel.roomSession());
+
+        port.receive("{\"id\":4,\"operation\":\"active\"}");
+        assertEquals(200, number(awaitReply(4).get("status")));
+        takeRequest();
+        port.receive("{\"id\":5,\"operation\":\"join\",\"body\":{}}");
+        assertEquals(200, number(awaitReply(5).get("status")));
+        RecordedRequest omitted = takeRequest();
+        assertEquals("/api/v1/conversations/" + CONVERSATION + "/group-call/join",
+                omitted.getPath());
+        assertEquals("missing video keeps the current effective voice flag",
+                Boolean.FALSE, MAP.fromJson(omitted.getBody().readUtf8()).get("video"));
+        assertEquals(List.of(false), videoChanges);
+        assertFalse(channel.effectiveVideo());
+
+        channel.close();
+        RecordedRequest leave = takeRequest();
+        assertEquals("/api/v1/conversations/" + CONVERSATION + "/group-call/leave",
+                leave.getPath());
+        assertEquals(renewed, MAP.fromJson(leave.getBody().readUtf8()).get("sessionId"));
+        assertEquals(0, closeRequests);
+    }
+
+    @Test
+    public void duplicateJoinRejectionDoesNotChangeEffectiveVideoOrNotify() throws Exception {
+        server.enqueue(new MockResponse().setBody(joinBody()));
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        sendJoin(1);
+        assertEquals(200, number(awaitReply(1).get("status")));
+        takeRequest();
+
+        port.receive("{\"id\":2,\"operation\":\"join\",\"body\":{\"video\":false}}");
+        Map<String, Object> duplicate = awaitReply(2);
+        assertEquals(409, number(duplicate.get("status")));
+        assertTrue(channel.effectiveVideo());
+        assertTrue(videoChanges.isEmpty());
+        assertEquals(1, server.getRequestCount());
+
+        channel.close();
+        assertNotNull(takeRequest());
+    }
+
+    @Test
+    public void listenerFailureDoesNotBreakJoinOrCloseChannel() throws Exception {
+        channel.close();
+        closeRequests = 0;
+        port = new FakePort();
+        GroupCallChannel.VideoListener failing = changed -> {
+            throw new IllegalStateException("listener failure");
+        };
+        channel = new GroupCallChannel(http, CONVERSATION, 7L, true, server.url("/"),
+                command -> command.run(), failing);
+        channel.connect(port, () -> readyRequests++, () -> closeRequests++);
+        server.enqueue(new MockResponse().setBody(joinBody()));
+        server.enqueue(new MockResponse().setResponseCode(204));
+
+        port.receive("{\"id\":1,\"operation\":\"join\",\"body\":{\"video\":false}}");
+        Map<String, Object> reply = awaitReply(1);
+        assertEquals(200, number(reply.get("status")));
+        assertEquals(GroupCallChannel.JoinState.JOINED, channel.joinState());
+        assertFalse(channel.effectiveVideo());
+        assertEquals(0, closeRequests);
+        assertEquals(Boolean.FALSE, MAP.fromJson(takeRequest().getBody().readUtf8()).get("video"));
+
+        channel.close();
+        assertNotNull(takeRequest());
+        assertEquals(0, closeRequests);
     }
 
     private void sendJoin(int id) {

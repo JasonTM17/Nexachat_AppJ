@@ -39,6 +39,8 @@ public final class GroupCallManifestContractTest {
         assertTrue(permissions.contains("android.permission.FOREGROUND_SERVICE"));
         assertTrue(permissions.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"));
         assertTrue(permissions.contains("android.permission.FOREGROUND_SERVICE_CAMERA"));
+        assertTrue("Android 16+ Live Updates need POST_PROMOTED_NOTIFICATIONS",
+                permissions.contains("android.permission.POST_PROMOTED_NOTIFICATIONS"));
 
         Element microphone = findFeature(manifest, "android.hardware.microphone");
         Element camera = findFeature(manifest, "android.hardware.camera");
@@ -106,6 +108,28 @@ public final class GroupCallManifestContractTest {
         assertEquals(1, occurrences(source, "joinState = JoinState.JOINED;"));
         assertTrue("lease recovery probe must exist",
                 source.contains("\"active\"") && source.contains(".addPathSegment(\"active\")"));
+        assertTrue("channel must expose an effective-video listener",
+                source.contains("interface VideoListener"));
+        assertTrue(source.contains("videoListener.onVideoChanged(effectiveVideo)"));
+    }
+
+    @Test
+    public void activityPropagatesEffectiveFallbackVideoToForegroundService() throws Exception {
+        String activity = readSource("com/nexachat/feature/groupcall/GroupCallActivity.java");
+        int create = activity.indexOf("channel = new GroupCallChannel(");
+        int listener = activity.indexOf("this::onEffectiveVideoChanged", create);
+        assertTrue("channel must be constructed with the activity video listener",
+                create >= 0 && listener > create && listener - create < 200);
+        assertTrue(activity.contains("private void onEffectiveVideoChanged(boolean"));
+        assertTrue("callback must hop to the main thread when needed",
+                activity.contains("Looper.myLooper() != Looper.getMainLooper()"));
+        assertTrue(activity.contains("runOnUiThread(() -> onEffectiveVideoChanged(nextVideo))"));
+        assertTrue(activity.contains("if (isFinishing() || isDestroyed() || video == nextVideo) return;"));
+        assertTrue(activity.contains("video = nextVideo;"));
+        assertTrue("effective video must update the running foreground notification",
+                activity.contains(
+                        "GroupCallForegroundService.update(this, conversation.toString(), video)"));
+        assertTrue(activity.contains("roomOpened && conversation != null"));
     }
 
     @Test
@@ -157,12 +181,23 @@ public final class GroupCallManifestContractTest {
         assertTrue(service.contains("catch (RuntimeException"));
         assertTrue(service.contains("ACTION_LEAVE_REQUEST"));
         assertTrue(service.contains("GroupCallNotifications.clear(this)"));
+        assertTrue(service.contains("ACTION_UPDATE"));
+        assertTrue(service.contains("public static void update(Context context"));
+        assertTrue(service.contains("GroupCallNotifications.buildOngoing(this, id, video)"));
+        assertTrue(service.contains("NotificationManagerCompat.from(this)"));
 
         String notifications = readSource("com/nexachat/feature/groupcall/GroupCallNotifications.java");
         assertTrue(notifications.contains("CHANNEL_ID = \"group_calls_ongoing\""));
         assertTrue(notifications.contains("NOTIFICATION_ID = 4710"));
         assertTrue(notifications.contains("IMPORTANCE_LOW"));
         assertTrue(notifications.contains("setOngoing(true)"));
+        assertTrue(notifications.contains("setOnlyAlertOnce(true)"));
+        assertTrue(notifications.contains("setSilent(true)"));
+        assertTrue(notifications.contains(
+                "setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)"));
+        assertTrue(notifications.contains("setRequestPromotedOngoing(true)"));
+        assertTrue(notifications.contains("setShortCriticalText("));
+        assertTrue(notifications.contains("R.string.group_call_notification_short_critical"));
         assertTrue(notifications.contains("GroupCallActivity.roomIntent(appContext, conversationId, video)"));
         assertTrue(notifications.contains("GroupCallForegroundService.ACTION_LEAVE"));
         assertTrue(notifications.contains("R.string.group_call_notification_leave"));
@@ -174,10 +209,29 @@ public final class GroupCallManifestContractTest {
             for (String key : new String[]{"group_call_active_banner", "group_call_join_audio",
                     "group_call_join_video", "group_call_notification_channel",
                     "group_call_notification_title_audio", "group_call_notification_title_video",
-                    "group_call_notification_text", "group_call_notification_leave"}) {
+                    "group_call_notification_text", "group_call_notification_leave",
+                    "group_call_notification_short_critical"}) {
                 assertTrue(locale + " missing " + key, body.contains("name=\"" + key + "\""));
             }
+            Document stringsDoc = parse(mainDir().resolve("res").resolve(locale)
+                    .resolve("strings_group_call.xml"));
+            Element shortCritical = findStringElement(stringsDoc, "group_call_notification_short_critical");
+            assertNotNull(locale + " short critical text", shortCritical);
+            String shortCriticalText = shortCritical.getTextContent().trim();
+            assertFalse(locale + " short critical text must not be empty",
+                    shortCriticalText.isEmpty());
+            assertTrue(locale + " short critical text must stay chip-sized (<= 7 chars)",
+                    shortCriticalText.codePointCount(0, shortCriticalText.length()) <= 7);
         }
+    }
+
+    private static Element findStringElement(Document document, String name) {
+        NodeList nodes = document.getElementsByTagName("string");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element element = (Element) nodes.item(i);
+            if (name.equals(element.getAttribute("name"))) return element;
+        }
+        return null;
     }
 
     private static Element findFeature(Document manifest, String name) {
