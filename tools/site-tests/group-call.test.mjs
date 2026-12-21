@@ -101,17 +101,24 @@ function makeStream(tracks) {
 }
 
 function fixture({
-  getMedia, handler, video = false, lang = 'en', groupName, bridge = false, onEnded, onClose,
+  getMedia, handler, video = false, lang = 'en', groupName, bridge = false, onEnded, onClose, onPC,
 } = {}) {
   const clock = createClock();
   const requests = [];
   const audio = makeTrack('audio');
   const cameraTrack = video ? makeTrack('video') : null;
   const defaultStream = makeStream(video ? [audio, cameraTrack] : [audio]);
+  const docListeners = new Map();
   const doc = {
     body: makeElement('body'),
+    visibilityState: 'visible',
     createElement: tag => makeElement(tag),
     createElementNS: (ns, tag) => makeElement(tag),
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { docListeners.get(type)?.delete(fn); },
   };
   const winListeners = new Map();
   const instances = [];
@@ -131,15 +138,20 @@ function fixture({
       this.localDescription = null;
       this.senders = [];
       this.addedCandidates = [];
+      this.offerOptions = [];
       this.closed = false;
       instances.push(this);
+      onPC?.(this, instances.length - 1);
     }
     addTrack(track) {
       const sender = { track, replaceTrack: async next => { sender.track = next; } };
       this.senders.push(sender);
     }
     addTransceiver() {}
-    async createOffer() { return { type: 'offer', sdp: 'offer-sdp' }; }
+    async createOffer(options) {
+      this.offerOptions.push(options || {});
+      return { type: 'offer', sdp: 'offer-sdp' };
+    }
     async createAnswer() { return { type: 'answer', sdp: 'answer-sdp' }; }
     async setLocalDescription(description) { this.localDescription = { ...description }; }
     async setRemoteDescription(description) { this.remoteDescription = description; }
@@ -196,7 +208,8 @@ function fixture({
   });
   const dialog = doc.body.lastElementChild;
   return {
-    clock, requests, close, dialog, audio, cameraTrack, win, instances,
+    clock, requests, close, dialog, audio, cameraTrack, win, doc, instances,
+    winListeners, docListeners,
     get polls() { return polls; },
     opCount: op => requests.filter(r => r.op === op).length,
     status: () => dialog.children[1].textContent,
@@ -204,6 +217,14 @@ function fixture({
     mic: () => dialog.children[3].children[0],
     camera: () => dialog.children[3].children[1],
     leaveButton: () => dialog.children[3].children[2],
+    remoteNotice: () => dialog.children[2]?.children[1]?.children?.[3]?.textContent ?? '',
+    dispatchWin(type) {
+      for (const fn of [...(winListeners.get(type) || [])]) fn({ type });
+    },
+    setVisibility(state) {
+      doc.visibilityState = state;
+      for (const fn of [...(docListeners.get('visibilitychange') || [])]) fn({ type: 'visibilitychange' });
+    },
   };
 }
 
@@ -856,25 +877,92 @@ test('auto rejoin returns after three stable polls and rejoin failures map to cl
   }
 });
 
-test('Android bridge client never requests /active or rejoins after a lease loss', async () => {
-  let firstPoll = true;
+test('Android bridge client uses /active and rejoins once after a lease loss, keeping local capture', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  let losePoll = true;
+  let joins = 0;
   const f = fixture({
+    bridge: true,
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        return { sessionId: 's' + joins, peers: [peer], iceServers: [] };
+      }
+      if (op === 'active') return { active: true, participants: 2, video: false };
+      if (op === 'poll') {
+        if (losePoll) {
+          losePoll = false;
+          throw { status: 404 };
+        }
+        return { peers: [peer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('active'), 1, 'bridge confirms the room before rejoining');
+  const activeReq = f.requests.find(r => r.op === 'active');
+  assert.equal(activeReq.method, 'GET');
+  assert.equal(activeReq.body, undefined, 'bridge active check sends no body');
+  assert.equal(f.opCount('join'), 2);
+  assert.equal(f.audio.stopped, false, 'capture is reused across the bridge rejoin');
+  assert.equal(f.dialog.open, true);
+  assert.equal(f.opCount('leave'), 0);
+  assert.equal(f.instances.length, 2, 'rejoined bridge call creates a fresh peer connection');
+  assert.equal(f.instances[0].closed, true);
+  // A second lease loss before the rejoin is proven ends the call instead of looping.
+  losePoll = true;
+  await f.clock.advance(2000);
+  await flush();
+  assert.equal(f.opCount('active'), 1, 'second loss does not probe /active again');
+  assert.equal(f.opCount('join'), 2, 'second loss does not rejoin again');
+  assert.match(f.status(), /call has ended/);
+  assert.equal(f.audio.stopped, true);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.requests.filter(r => r.op === 'leave').at(-1)?.body.sessionId, 's2');
+  f.close();
+  await flush();
+});
+
+test('bridge lease recovery tolerates a failed /active and maps 401 to access loss', async () => {
+  let firstPoll = true;
+  const tolerated = fixture({
     bridge: true,
     handler: ({ op }) => {
       if (op === 'poll' && firstPoll) {
         firstPoll = false;
         throw { status: 404 };
       }
+      if (op === 'active') throw { status: 0 };
       return undefined;
     },
   });
   await flush();
-  assert.equal(f.requests.some(r => r.op === 'active'), false);
-  assert.equal(f.opCount('join'), 1);
-  assert.match(f.status(), /call has ended/);
-  assert.equal(f.audio.stopped, true);
-  assert.equal(f.clock.pending, 0);
-  f.close();
+  assert.equal(tolerated.opCount('active'), 1);
+  assert.equal(tolerated.opCount('join'), 2);
+  assert.equal(tolerated.audio.stopped, false);
+  tolerated.close();
+  await flush();
+
+  let deniedPoll = true;
+  const denied = fixture({
+    bridge: true,
+    handler: ({ op }) => {
+      if (op === 'poll' && deniedPoll) {
+        deniedPoll = false;
+        throw { status: 404 };
+      }
+      if (op === 'active') throw { status: 401 };
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(denied.opCount('active'), 1);
+  assert.equal(denied.opCount('join'), 1, 'revoked access does not rejoin');
+  assert.match(denied.status(), /no longer have access/);
+  assert.equal(denied.audio.stopped, true);
+  assert.equal(denied.clock.pending, 0);
+  denied.close();
 });
 
 test('room heading includes the group name and join sends the requested media flag', async () => {
@@ -949,4 +1037,606 @@ test('tile video elements are hidden from accessibility tree while tiles stay ac
   }
   f.close();
   await flush();
+});
+
+test('online and visibility resume trigger an immediate poll, reset backoff and clean up listeners', async () => {
+  let polls = 0;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'poll') {
+        polls += 1;
+        if (polls <= 2) throw { status: 503 };
+        return { peers: [], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(polls, 1);
+  assert.match(f.status(), /Reconnecting/);
+  assert.equal(f.clock.nextDelay, 1000);
+  // Hidden visibility changes do nothing.
+  f.setVisibility('hidden');
+  await flush();
+  assert.equal(polls, 1);
+  await f.clock.advance(200);
+  // Becoming visible polls immediately instead of waiting out the remaining 800ms.
+  f.setVisibility('visible');
+  await flush();
+  assert.equal(polls, 2);
+  assert.equal(f.clock.nextDelay, 1000, 'backoff restarted from base after resume');
+  // Another resume inside the short cooldown is ignored.
+  f.setVisibility('hidden');
+  f.setVisibility('visible');
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(polls, 2);
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(polls, 3);
+  assert.equal(f.status(), 'Waiting for others to join');
+  assert.equal(f.clock.nextDelay, 2000, 'stable cadence after recovery');
+  // The online event also wakes a stable poll timer early.
+  await f.clock.advance(500);
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(polls, 4);
+  f.close();
+  await flush();
+  assert.equal(f.winListeners.get('online')?.size || 0, 0, 'online listener removed on end');
+  assert.equal(f.docListeners.get('visibilitychange')?.size || 0, 0, 'visibility listener removed on end');
+  f.dispatchWin('online');
+  f.setVisibility('visible');
+  await flush();
+  assert.equal(polls, 4, 'no polling after the call ended');
+});
+
+test('online during a stalled poll request replaces the request immediately and ignores the stale reply', async () => {
+  const first = deferred();
+  const second = deferred();
+  let pollCalls = 0;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'poll') {
+        pollCalls += 1;
+        if (pollCalls === 1) return first.promise;
+        if (pollCalls === 2) return second.promise;
+        return { peers: [], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(pollCalls, 1);
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(pollCalls, 2, 'fresh poll starts without waiting for the stalled request');
+  // A late reply from the abandoned poll generation is ignored completely.
+  first.resolve({
+    peers: [{ sessionId: 'z-peer', displayName: 'Peer', video: false }],
+    signals: [{ seq: 7, from: 'z-peer', payload: JSON.stringify({ muted: true, camera: false }) }],
+  });
+  await flush();
+  assert.equal(f.dialog.children[2].children.length, 1, 'stale reply must not add peers or process signals');
+  second.resolve({ peers: [], signals: [] });
+  await flush();
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.status(), 'Waiting for others to join');
+  await f.clock.advance(2000);
+  await flush();
+  assert.equal(f.opCount('poll'), 3, 'normal poll cadence resumes');
+  f.close();
+  await flush();
+});
+
+test('resume during signal handling waits for the active poll instead of overlapping', async () => {
+  const gate = deferred();
+  const peer = { sessionId: 'aaa', displayName: 'Peer', video: false };
+  let firstPoll = true;
+  const f = fixture({
+    onPC: pc => {
+      const setRemote = pc.setRemoteDescription.bind(pc);
+      pc.setRemoteDescription = async description => {
+        await gate.promise;
+        return setRemote(description);
+      };
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'zzz', peers: [peer], iceServers: [] };
+      if (op === 'poll') {
+        if (firstPoll) {
+          firstPoll = false;
+          return {
+            peers: [peer],
+            signals: [{ seq: 1, from: 'aaa', payload: JSON.stringify({ description: { type: 'offer', sdp: 'remote-offer' } }) }],
+          };
+        }
+        return { peers: [peer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('poll'), 1);
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(f.opCount('poll'), 1, 'no overlapping poll while a signal is being applied');
+  gate.resolve();
+  await flush();
+  assert.equal(f.instances[0].remoteDescription?.sdp, 'remote-offer');
+  assert.ok(f.requests.some(r => r.op === 'signal' && JSON.parse(r.body.payload).description?.type === 'answer'));
+  assert.equal(f.opCount('poll'), 1, 'successful in-flight poll clears the pending kick');
+  assert.equal(f.audio.stopped, false);
+  f.close();
+  await flush();
+});
+
+test('offerer waits out the disconnected grace period, then sends a bounded ICE restart offer', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  const offers = () => f.instances.flatMap(item => item.offerOptions).filter(o => o.iceRestart === true).length;
+  const offerSignals = () => f.requests.filter(r => r.op === 'signal')
+    .map(r => JSON.parse(r.body.payload)).filter(p => p.description?.type === 'offer');
+  assert.equal(offerSignals().length, 1, 'initial offer');
+  assert.equal(offers(), 0);
+  pc.setState('disconnected');
+  assert.equal(f.remoteNotice(), 'Reconnecting…');
+  await f.clock.advance(7999);
+  assert.equal(offers(), 0, 'grace period not yet elapsed');
+  assert.equal(offerSignals().length, 1);
+  await f.clock.advance(1);
+  await flush();
+  assert.equal(f.remoteNotice(), 'Disconnected');
+  assert.equal(offers(), 1, 'persistent disconnected triggers one ICE restart offer');
+  assert.equal(offerSignals().length, 2);
+  f.close();
+  await flush();
+});
+
+test('reconnecting inside the disconnected grace window cancels ICE recovery', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  const offers = () => pc.offerOptions.filter(o => o.iceRestart === true).length;
+  pc.setState('disconnected');
+  await f.clock.advance(4000);
+  pc.setState('connected');
+  await flush();
+  assert.equal(f.remoteNotice(), '');
+  await f.clock.advance(10000);
+  await flush();
+  assert.equal(offers(), 0, 'recovered connection never restarts ICE');
+  assert.equal(f.requests.filter(r => r.op === 'signal')
+    .map(r => JSON.parse(r.body.payload)).filter(p => p.description?.type === 'offer').length, 1);
+  f.close();
+  await flush();
+});
+
+test('offerer ICE restart attempts are bounded with backoff and reset after reconnecting', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  const offers = () => pc.offerOptions.filter(o => o.iceRestart === true).length;
+  pc.setState('failed');
+  await flush();
+  assert.equal(offers(), 1);
+  assert.equal(f.remoteNotice(), 'Disconnected');
+  await f.clock.advance(1999);
+  assert.equal(offers(), 1);
+  await f.clock.advance(1);
+  await flush();
+  assert.equal(offers(), 2);
+  await f.clock.advance(3999);
+  assert.equal(offers(), 2);
+  await f.clock.advance(1);
+  await flush();
+  assert.equal(offers(), 3);
+  // Exhausted: further timers and failed events never storm.
+  await f.clock.advance(8000);
+  pc.setState('failed');
+  await flush();
+  assert.equal(offers(), 3);
+  // Connecting again clears the failure budget.
+  pc.setState('connected');
+  await flush();
+  assert.equal(f.remoteNotice(), '');
+  pc.setState('failed');
+  await flush();
+  assert.equal(offers(), 4, 'attempts reset after connected');
+  f.close();
+  await flush();
+});
+
+test('answerer sends rate-limited {restart:true} requests and never creates offers', async () => {
+  const peer = { sessionId: 'aaa', displayName: 'Peer', video: false };
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'zzz', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  const restarts = () => f.requests.filter(r => r.op === 'signal')
+    .map(r => JSON.parse(r.body.payload)).filter(p => p.restart === true);
+  assert.equal(pc.offerOptions.length, 0, 'answerer never creates an offer');
+  pc.setState('disconnected');
+  await f.clock.advance(8000);
+  await flush();
+  assert.equal(f.remoteNotice(), 'Disconnected');
+  assert.equal(restarts().length, 1);
+  assert.deepEqual(restarts()[0], { restart: true });
+  // A failed event inside the backoff window is rate-limited.
+  pc.setState('failed');
+  await flush();
+  assert.equal(restarts().length, 1);
+  await f.clock.advance(1999);
+  assert.equal(restarts().length, 1);
+  await f.clock.advance(1);
+  await flush();
+  assert.equal(restarts().length, 2);
+  await f.clock.advance(4000);
+  await flush();
+  assert.equal(restarts().length, 3);
+  await f.clock.advance(8000);
+  await flush();
+  assert.equal(restarts().length, 3, 'restart requests are capped per failure episode');
+  pc.setState('connected');
+  await flush();
+  pc.setState('failed');
+  await flush();
+  assert.equal(restarts().length, 4, 'request budget resets after connected');
+  assert.equal(pc.offerOptions.length, 0, 'answerer still never creates an offer');
+  f.close();
+  await flush();
+});
+
+test('offerer answers a peer {restart:true} request with a rate-limited ICE restart offer', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  let inject = false;
+  let seq = 0;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') {
+        if (inject) {
+          inject = false;
+          seq += 1;
+          return { peers: [peer], signals: [{ seq, from: 'z-peer', payload: JSON.stringify({ restart: true }) }] };
+        }
+        return { peers: [peer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  pc.setState('connected');
+  const offers = () => f.instances.flatMap(item => item.offerOptions).filter(o => o.iceRestart === true).length;
+  // Initial poll cadence is 1s while the peer is still connecting.
+  inject = true;
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(offers(), 1, 'restart request triggers an ICE restart offer even while our side is connected');
+  // Duplicate request inside the backoff window is ignored.
+  inject = true;
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(offers(), 1, 'duplicate restart request is rate-limited');
+  // After the window, a new request is allowed, bounded by the attempt cap.
+  await f.clock.advance(2000);
+  await flush();
+  inject = true;
+  await f.clock.advance(2000);
+  await flush();
+  assert.equal(offers(), 2);
+  f.close();
+  await flush();
+});
+
+test('no ICE restart happens for closed peers, ended calls, or while recovering a lease', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const baseHandler = ({ op }) => {
+    if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+    if (op === 'poll') return { peers: [peer], signals: [] };
+    return undefined;
+  };
+  const closedCase = fixture({ handler: baseHandler });
+  await flush();
+  const pc1 = closedCase.instances[0];
+  pc1.setState('closed');
+  await flush();
+  pc1.setState('failed');
+  await closedCase.clock.advance(10000);
+  await flush();
+  assert.equal(pc1.offerOptions.filter(o => o.iceRestart === true).length, 0,
+    'closed peer connection never restarts');
+  closedCase.close();
+  await flush();
+
+  const endedCase = fixture({ handler: baseHandler });
+  await flush();
+  const pc2 = endedCase.instances[0];
+  endedCase.close();
+  await flush();
+  pc2.setState('failed');
+  await endedCase.clock.advance(10000);
+  await flush();
+  assert.equal(pc2.offerOptions.filter(o => o.iceRestart === true).length, 0, 'ended call never restarts');
+
+  const gate = deferred();
+  let recoverJoin = 0;
+  let firstPoll = true;
+  const recoveringCase = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') {
+        recoverJoin += 1;
+        return { sessionId: 's' + recoverJoin, peers: [peer], iceServers: [] };
+      }
+      if (op === 'active') return gate.promise;
+      if (op === 'poll') {
+        if (firstPoll) {
+          firstPoll = false;
+          throw { status: 404 };
+        }
+        return { peers: [peer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(recoveringCase.opCount('active'), 1, 'lease recovery is waiting on /active');
+  const pc3 = recoveringCase.instances[0];
+  pc3.setState('failed');
+  await recoveringCase.clock.advance(9000);
+  await flush();
+  assert.equal(pc3.offerOptions.filter(o => o.iceRestart === true).length, 0,
+    'no ICE restart while recovering the room lease');
+  assert.equal(recoveringCase.instances.length, 1);
+  gate.resolve({ active: true, participants: 2, video: false });
+  await flush();
+  assert.equal(recoveringCase.instances.length, 2, 'recovery created a fresh peer connection');
+  assert.equal(pc3.closed, true);
+  recoveringCase.close();
+  await flush();
+});
+
+test('one invalid candidate never blocks the rest of a batch or fails the room', async () => {
+  const peer = { sessionId: 'aaa', displayName: 'Peer', video: false };
+  let pollCount = 0;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'zzz', peers: [peer], iceServers: [] };
+      if (op === 'poll') {
+        pollCount += 1;
+        if (pollCount === 1) {
+          return {
+            peers: [peer],
+            signals: [
+              { seq: 1, from: 'aaa', payload: JSON.stringify({ candidates: [{ candidate: 'early-bad' }, { candidate: 'early-good' }], batch: true }) },
+            ],
+          };
+        }
+        if (pollCount === 2) {
+          return {
+            peers: [peer],
+            signals: [
+              { seq: 2, from: 'aaa', payload: JSON.stringify({ description: { type: 'offer', sdp: 'remote-offer' }, batch: true }) },
+              { seq: 3, from: 'aaa', payload: JSON.stringify({ candidates: [{ candidate: 'bad-1' }, { candidate: 'good-1' }, { candidate: 'bad-2' }, { candidate: 'good-2' }], batch: true }) },
+              { seq: 4, from: 'aaa', payload: JSON.stringify({ candidate: { candidate: 'good-3' } }) },
+            ],
+          };
+        }
+        return { peers: [peer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  const original = pc.addIceCandidate.bind(pc);
+  const attempts = [];
+  pc.addIceCandidate = async candidate => {
+    attempts.push(candidate.candidate);
+    if (candidate.candidate.includes('bad')) throw new Error('invalid candidate');
+    return original(candidate);
+  };
+  assert.equal(pc.addedCandidates.length, 0, 'early candidates wait for the remote description');
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.remoteDescription?.sdp, 'remote-offer');
+  assert.deepEqual(attempts, ['early-bad', 'early-good', 'bad-1', 'good-1', 'bad-2', 'good-2', 'good-3']);
+  assert.deepEqual(pc.addedCandidates.map(c => c.candidate), ['early-good', 'good-1', 'good-2', 'good-3']);
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.dialog.open, true);
+  assert.equal(f.opCount('leave'), 0);
+  assert.doesNotMatch(f.status(), /Disconnected/);
+  await f.clock.advance(1000);
+  await flush();
+  assert.ok(f.opCount('poll') >= 3, 'poll loop continues after invalid candidates');
+  f.close();
+  await flush();
+});
+
+test('malformed signals are isolated and later descriptions still apply', async () => {
+  const peer = { sessionId: 'aaa', displayName: 'Peer', video: false };
+  let pollCount = 0;
+  const f = fixture({
+    onPC: pc => {
+      const original = pc.setRemoteDescription.bind(pc);
+      pc.setRemoteDescription = async description => {
+        if (description.sdp === 'bad-offer') throw new Error('invalid sdp');
+        return original(description);
+      };
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'zzz', peers: [peer], iceServers: [] };
+      if (op === 'poll') {
+        pollCount += 1;
+        if (pollCount === 1) {
+          return {
+            peers: [peer],
+            signals: [
+              { seq: 1, from: 'aaa', payload: 'not-json{' },
+              { seq: 2, from: 'aaa', payload: JSON.stringify({ description: { type: 'offer', sdp: 'bad-offer' } }) },
+              { seq: 3, from: 'aaa', payload: JSON.stringify({ description: { type: 'answer', sdp: 'wrong-type' } }) },
+              { seq: 4, from: 'aaa', payload: JSON.stringify({ description: { type: 'offer', sdp: 'good-offer' } }) },
+            ],
+          };
+        }
+        return { peers: [peer], signals: [] };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  assert.equal(pc.remoteDescription?.sdp, 'good-offer');
+  assert.ok(f.requests.some(r => r.op === 'signal' && JSON.parse(r.body.payload).description?.type === 'answer'));
+  assert.equal(f.opCount('leave'), 0);
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.dialog.open, true);
+  assert.equal(pollCount, 1);
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pollCount, 2, 'poll loop continues after malformed signals');
+  f.close();
+  await flush();
+});
+
+test('initial join retries a transient failure once and then succeeds', async () => {
+  let joins = 0;
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') {
+        joins += 1;
+        if (joins === 1) throw { status: 503 };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.opCount('join'), 1);
+  assert.equal(f.audio.stopped, false, 'call waits during the bounded join retry');
+  assert.equal(f.clock.nextDelay, 400);
+  assert.equal(f.controls()[0].disabled, true);
+  await f.clock.advance(399);
+  assert.equal(f.opCount('join'), 1);
+  await f.clock.advance(1);
+  await flush();
+  assert.equal(f.opCount('join'), 2);
+  assert.equal(f.audio.stopped, false);
+  assert.equal(f.controls()[0].disabled, false);
+  assert.equal(f.opCount('leave'), 0);
+  f.close();
+  await flush();
+  assert.equal(f.audio.stopped, true);
+});
+
+test('initial join honors short Retry-After, rejects long waits and never retries access errors', async () => {
+  let limited = true;
+  const limitedCase = fixture({
+    handler: ({ op }) => {
+      if (op === 'join' && limited) {
+        limited = false;
+        throw { status: 429, retryAfterSeconds: 1 };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(limitedCase.opCount('join'), 1);
+  assert.equal(limitedCase.clock.nextDelay, 1000);
+  await limitedCase.clock.advance(999);
+  assert.equal(limitedCase.opCount('join'), 1);
+  await limitedCase.clock.advance(1);
+  await flush();
+  assert.equal(limitedCase.opCount('join'), 2);
+  assert.equal(limitedCase.audio.stopped, false);
+  limitedCase.close();
+  await flush();
+
+  const longCase = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') throw { status: 429, retryAfterSeconds: 30 };
+    },
+  });
+  await flush();
+  assert.equal(longCase.opCount('join'), 1);
+  assert.match(longCase.status(), /Could not connect/);
+  assert.equal(longCase.audio.stopped, true);
+  assert.equal(longCase.clock.pending, 0);
+  longCase.close();
+
+  for (const [status, pattern] of [
+    [401, /no longer have access/], [403, /no longer have access/],
+    [404, /no longer have access/], [409, /room is full/],
+  ]) {
+    const permanent = fixture({
+      handler: ({ op }) => {
+        if (op === 'join') throw { status };
+      },
+    });
+    await flush();
+    assert.equal(permanent.opCount('join'), 1, `status ${status} is not retried`);
+    assert.match(permanent.status(), pattern);
+    assert.equal(permanent.audio.stopped, true);
+    assert.equal(permanent.clock.pending, 0);
+    permanent.close();
+  }
+});
+
+test('initial join retries at most twice and cancels cleanly during the retry wait', async () => {
+  const exhausted = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') throw new Error('network down');
+    },
+  });
+  await flush();
+  assert.equal(exhausted.opCount('join'), 1);
+  await exhausted.clock.advance(400);
+  await flush();
+  assert.equal(exhausted.opCount('join'), 2);
+  assert.match(exhausted.status(), /Could not connect/);
+  assert.equal(exhausted.audio.stopped, true);
+  assert.equal(exhausted.clock.pending, 0);
+  exhausted.close();
+
+  const cancelled = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') throw { status: 503 };
+    },
+  });
+  await flush();
+  assert.equal(cancelled.opCount('join'), 1);
+  assert.equal(cancelled.clock.nextDelay, 400);
+  cancelled.close();
+  await flush();
+  assert.equal(cancelled.opCount('join'), 1, 'no join retry after the user leaves');
+  assert.equal(cancelled.audio.stopped, true);
+  assert.equal(cancelled.dialog.removed, true);
+  assert.equal(cancelled.clock.pending, 0);
 });
