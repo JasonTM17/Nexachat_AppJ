@@ -1394,7 +1394,9 @@ seconds after insert and are also acknowledged explicitly by `poll` (`after`);
 `leave` deletes the caller's session and cascades the signals it sent or
 received. Expired sessions and signals are invisible immediately and are swept
 by a scheduled cleanup (default every 30 seconds). Removing a member deletes
-their session through the membership foreign key. Suspending or deleting an
+their session through the membership foreign key and publishes the resulting
+room state (`ended` when the removed member held the last live seat).
+Suspending or deleting an
 account also hides its unexpired sessions immediately from `peers`, queued
 `poll` signals, `signal` relay targets and idempotent-join lookup as well as
 from `active`/`group-info`; because suspended or deleted accounts cannot
