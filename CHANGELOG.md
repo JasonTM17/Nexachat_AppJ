@@ -6,6 +6,18 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.94] - 2026-12-21
+
+- Group-call lease recovery now retries through longer network outages instead
+  of ending the call when the automatic rejoin fails while the device is still
+  offline. It keeps showing Reconnecting, retries with bounded backoff (up to
+  about a minute from the last lease renewal), skips the Android active probe
+  after the first attempt so the bridge channel can retry join, retries
+  immediately when the browser/app comes back online or visible, and resumes
+  polling/capture with a fresh session once the network returns.
+
+See [the release notes](docs/release-notes/v1.2.94.md).
+
 ## [1.2.93] - 2026-12-21
 
 - Group calls are more resilient on flaky networks and Android: Android rooms
