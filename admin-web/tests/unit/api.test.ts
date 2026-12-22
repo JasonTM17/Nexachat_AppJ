@@ -55,7 +55,11 @@ describe('api', () => {
     );
 
     const blob = await exportAuditCsv(filters);
-    expect(blob).toBeInstanceOf(Blob);
+    // jsdom's Response.blob() can come from a different realm than the test's
+    // global Blob constructor, so assert its behavior and MIME metadata instead
+    // of cross-realm identity.
+    expect(blob.size).toBe('id,createdAt\r\n'.length);
+    expect(blob.type).toContain('text/csv');
     expect(await blob.text()).toBe('id,createdAt\r\n');
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/v1/admin/audit/export?action=AUDIT_EXPORT&targetType=USER');
