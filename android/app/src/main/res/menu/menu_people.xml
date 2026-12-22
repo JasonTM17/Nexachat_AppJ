@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_people_info"
+        android:icon="@drawable/ic_people_info"
+        android:title="@string/people_info_title"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/action_people_qr"
+        android:icon="@drawable/ic_qr_code"
+        android:title="@string/qr_scan_button"
+        app:showAsAction="never" />
+</menu>

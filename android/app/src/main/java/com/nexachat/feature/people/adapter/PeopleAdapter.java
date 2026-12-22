@@ -1,13 +1,16 @@
 package com.nexachat.feature.people.adapter;
 
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
 import com.nexachat.databinding.ItemPersonBinding;
 import com.nexachat.feature.people.FriendsRepository.Action;
@@ -31,10 +34,18 @@ public final class PeopleAdapter extends ListAdapter<PeopleAdapter.Row, PeopleAd
         void onMessage(@NonNull Person person);
     }
 
-    public record Row(@NonNull Person person, @NonNull PeopleTab tab, boolean busy) {
+    public record Row(
+            @NonNull Person person,
+            @NonNull PeopleTab tab,
+            boolean busy,
+            boolean highlighted) {
         public Row {
             Objects.requireNonNull(person, "person");
             Objects.requireNonNull(tab, "tab");
+        }
+
+        public Row(@NonNull Person person, @NonNull PeopleTab tab, boolean busy) {
+            this(person, tab, busy, false);
         }
     }
 
@@ -58,9 +69,19 @@ public final class PeopleAdapter extends ListAdapter<PeopleAdapter.Row, PeopleAd
     }
 
     public void submit(@NonNull List<Person> people, @NonNull PeopleTab tab, boolean busy) {
+        submit(people, tab, busy, null);
+    }
+
+    public void submit(
+            @NonNull List<Person> people,
+            @NonNull PeopleTab tab,
+            boolean busy,
+            @Nullable String highlightedUserId) {
         List<Row> rows = new ArrayList<>(people.size());
         for (Person person : people) {
-            rows.add(new Row(person, tab, busy));
+            boolean highlighted = highlightedUserId != null
+                    && highlightedUserId.equals(person.userId());
+            rows.add(new Row(person, tab, busy, highlighted));
         }
         submitList(rows);
     }
@@ -97,14 +118,18 @@ public final class PeopleAdapter extends ListAdapter<PeopleAdapter.Row, PeopleAd
             binding.personAvatar.setAvatarUrl(person.avatarUrl());
             binding.personAvatar.setOnlineStatus(null);
 
-            String viewProfile = binding.getRoot().getContext().getString(
-                    R.string.people_view_profile, name);
-            binding.personIdentity.setContentDescription(viewProfile);
+            PeopleTab tab = row.tab();
+            String status = binding.getRoot().getContext().getString(
+                    statusLabel(tab, row.highlighted()));
+            binding.personBadge.setImageResource(badgeIcon(tab, row.highlighted()));
+            binding.personTag.setVisibility(row.highlighted() ? View.VISIBLE : View.GONE);
+            binding.personIdentity.setContentDescription(binding.getRoot().getContext().getString(
+                    R.string.people_view_profile_status, name, status));
             binding.personIdentity.setEnabled(!row.busy());
             binding.personIdentity.setOnClickListener(v -> listener.onProfile(person));
 
-            PeopleTab tab = row.tab();
             boolean hasSecondary = tab == PeopleTab.SUGGESTIONS || tab == PeopleTab.INCOMING;
+            setActionWeights(binding.personPrimaryAction, binding.personSecondaryAction, tab);
             if (tab == PeopleTab.FRIENDS) {
                 bindButton(binding.personPrimaryAction, R.string.action_message, name,
                         row.busy(), v -> listener.onMessage(person));
@@ -115,13 +140,62 @@ public final class PeopleAdapter extends ListAdapter<PeopleAdapter.Row, PeopleAd
             }
             if (hasSecondary) {
                 Action secondary = tab == PeopleTab.SUGGESTIONS ? Action.HIDE : Action.DECLINE;
-                binding.personSecondaryAction.setVisibility(android.view.View.VISIBLE);
+                binding.personSecondaryAction.setVisibility(View.VISIBLE);
                 bindButton(binding.personSecondaryAction, primaryLabel(secondary), name,
                         row.busy(), v -> listener.onAction(person, secondary));
             } else {
-                binding.personSecondaryAction.setVisibility(android.view.View.GONE);
+                binding.personSecondaryAction.setVisibility(View.GONE);
                 binding.personSecondaryAction.setOnClickListener(null);
             }
+        }
+
+        /** Size actions by verb length so labels stay on one line at 200% type. */
+        private static void setActionWeights(
+                @NonNull MaterialButton primary,
+                @NonNull MaterialButton secondary,
+                @NonNull PeopleTab tab) {
+            switch (tab) {
+                case SUGGESTIONS -> {
+                    setWeight(primary, 2f);
+                    setWeight(secondary, 1f);
+                }
+                case INCOMING -> {
+                    setWeight(primary, 1f);
+                    setWeight(secondary, 1f);
+                }
+                default -> {
+                    setWeight(primary, 1f);
+                    setWeight(secondary, 1f);
+                }
+            }
+        }
+
+        private static void setWeight(@NonNull View view, float weight) {
+            ViewGroup.LayoutParams params = view.getLayoutParams();
+            if (params instanceof LinearLayout.LayoutParams linear && linear.weight != weight) {
+                linear.weight = weight;
+                view.setLayoutParams(linear);
+            }
+        }
+
+        @StringRes
+        private static int statusLabel(@NonNull PeopleTab tab, boolean highlighted) {
+            if (highlighted) return R.string.people_status_new;
+            return switch (tab) {
+                case SUGGESTIONS -> R.string.people_status_suggestions;
+                case INCOMING -> R.string.people_status_incoming;
+                case OUTGOING -> R.string.people_status_outgoing;
+                case FRIENDS -> R.string.people_status_friends;
+            };
+        }
+
+        private static int badgeIcon(@NonNull PeopleTab tab, boolean highlighted) {
+            if (highlighted) return R.drawable.ic_star;
+            return switch (tab) {
+                case SUGGESTIONS, INCOMING -> R.drawable.ic_person_add;
+                case OUTGOING -> R.drawable.ic_check;
+                case FRIENDS -> R.drawable.ic_check_circle;
+            };
         }
 
         private static void bindButton(

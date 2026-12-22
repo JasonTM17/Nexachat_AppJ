@@ -1,10 +1,13 @@
 package com.nexachat.feature.feed;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
@@ -15,6 +18,7 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallMediaType;
+import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
 import com.nexachat.data.ContactsRepository;
@@ -58,6 +62,10 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
     @Nullable private String currentAvatarUrl;
     private boolean actionInFlight;
     private boolean friendRequestInFlight;
+    private boolean addContactInFlight;
+    private boolean selfProfile;
+    private boolean isContact;
+    private boolean contactStateKnown;
     private FeedRepository.Friendship friendship = FeedRepository.Friendship.UNKNOWN;
 
     @NonNull
@@ -141,6 +149,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         boolean isMine = args != null && args.getBoolean(ARG_IS_MINE, false);
         boolean showFilter = args == null || args.getBoolean(ARG_SHOW_FILTER, true);
         boolean showMessage = args == null || args.getBoolean(ARG_SHOW_MESSAGE, true);
+        selfProfile = isMine;
 
         renderHeader(resolvedName, initialAvatar);
         binding.authorProfileMessage.setVisibility(
@@ -148,6 +157,8 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         binding.authorProfileCallRow.setVisibility(isMine ? View.GONE : View.VISIBLE);
         binding.authorProfileFilter.setVisibility(
                 isMine || !showFilter ? View.GONE : View.VISIBLE);
+        binding.authorProfileAddContact.setVisibility(View.GONE);
+        applyCallRowLayout();
         if (!isMine) {
             bindAddFriend();
         }
@@ -162,8 +173,45 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         binding.authorProfileMessage.setOnClickListener(ignored -> openChat());
         binding.authorProfileVoiceCall.setOnClickListener(ignored -> startCall(CallMediaType.AUDIO));
         binding.authorProfileVideoCall.setOnClickListener(ignored -> startCall(CallMediaType.VIDEO));
+        binding.authorProfileAddContact.setOnClickListener(ignored -> addContact());
 
         loadProfile();
+    }
+
+    /**
+     * Side-by-side call buttons cannot fit their icons and labels at large
+     * type on a narrow screen, so they stack into full-width rows instead.
+     */
+    private void applyCallRowLayout() {
+        if (binding == null) {
+            return;
+        }
+        Configuration config = getResources().getConfiguration();
+        boolean stack = config.fontScale >= 1.3f || config.screenWidthDp < 330;
+        binding.authorProfileCallRow.setOrientation(
+                stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams voice =
+                (LinearLayout.LayoutParams) binding.authorProfileVoiceCall.getLayoutParams();
+        LinearLayout.LayoutParams video =
+                (LinearLayout.LayoutParams) binding.authorProfileVideoCall.getLayoutParams();
+        int gap = getResources().getDimensionPixelSize(R.dimen.space_sm);
+        if (stack) {
+            voice.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            voice.weight = 0f;
+            video.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            video.weight = 0f;
+            video.setMarginStart(0);
+            video.topMargin = gap;
+        } else {
+            voice.width = 0;
+            voice.weight = 1f;
+            video.width = 0;
+            video.weight = 1f;
+            video.setMarginStart(gap);
+            video.topMargin = 0;
+        }
+        binding.authorProfileVoiceCall.setLayoutParams(voice);
+        binding.authorProfileVideoCall.setLayoutParams(video);
     }
 
     private void loadProfile() {
@@ -227,22 +275,117 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         if (friendship != FeedRepository.Friendship.UNKNOWN) {
             renderFriendship(friendship);
         }
-        binding.authorProfileAddFriend.setOnClickListener(button -> requestFriend());
+        binding.authorProfileAddFriend.setOnClickListener(button -> onAddFriendClicked());
         disposables.add(contactsRepository.getContactsFlow()
                 .firstElement()
                 .subscribe(contacts -> {
-                    if (binding == null || friendship != FeedRepository.Friendship.UNKNOWN) {
+                    if (binding == null) {
                         return;
                     }
-                    boolean friend = contacts != null && contacts.orElse(List.of()).stream()
+                    boolean inContacts = contacts != null && contacts.orElse(List.of()).stream()
                             .anyMatch(contact -> authorId.equals(contact.getUserId()));
-                    applyFriendship(friend ? FeedRepository.Friendship.FRIENDS
-                            : FeedRepository.Friendship.NONE);
+                    isContact = inContacts;
+                    contactStateKnown = true;
+                    renderAddContact();
+                    if (friendship == FeedRepository.Friendship.UNKNOWN) {
+                        applyFriendship(inContacts ? FeedRepository.Friendship.FRIENDS
+                                : FeedRepository.Friendship.NONE);
+                    }
                 }, ignored -> {
-                    if (binding != null && friendship == FeedRepository.Friendship.UNKNOWN) {
+                    if (binding == null) {
+                        return;
+                    }
+                    contactStateKnown = true;
+                    renderAddContact();
+                    if (friendship == FeedRepository.Friendship.UNKNOWN) {
                         applyFriendship(FeedRepository.Friendship.NONE);
                     }
                 }));
+    }
+
+    /** Explicitly saves this person to the owner's contacts without sending a friend request. */
+    private void addContact() {
+        if (binding == null || authorId.isBlank() || addContactInFlight || isContact) {
+            return;
+        }
+        addContactInFlight = true;
+        renderAddContact();
+        binding.authorProfileError.setVisibility(View.GONE);
+        disposables.add(contactsRepository.addContactByUserId(authorId)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(result -> {
+                    addContactInFlight = false;
+                    if (binding == null) {
+                        return;
+                    }
+                    if (result instanceof Result.Success<?>) {
+                        isContact = true;
+                        renderAddContact();
+                        Toast.makeText(requireContext(), R.string.contact_added, Toast.LENGTH_SHORT)
+                                .show();
+                        return;
+                    }
+                    renderAddContact();
+                    ApiError error = result instanceof Result.Failure<?> failure
+                            ? failure.getError() : null;
+                    showError(addContactFailureMessage(error));
+                }, error -> {
+                    addContactInFlight = false;
+                    if (binding == null) {
+                        return;
+                    }
+                    renderAddContact();
+                    showError(addContactFailureMessage(new ApiError.Network(error.getMessage())));
+                }));
+    }
+
+    private void renderAddContact() {
+        if (binding == null) {
+            return;
+        }
+        boolean visible = !selfProfile && contactStateKnown && !isContact;
+        binding.authorProfileAddContact.setVisibility(visible ? View.VISIBLE : View.GONE);
+        binding.authorProfileAddContact.setEnabled(visible && !addContactInFlight);
+    }
+
+    private static int addContactFailureMessage(@Nullable ApiError error) {
+        if (error instanceof ApiError.PhoneExists
+                || (error instanceof ApiError.Unknown unknown
+                        && "ALREADY_CONTACT".equals(unknown.getCode()))) {
+            return R.string.error_already_contact;
+        }
+        if (error instanceof ApiError.RateLimited) {
+            return R.string.error_rate_limited;
+        }
+        if (error instanceof ApiError.Network) {
+            return R.string.error_network;
+        }
+        return R.string.error_generic;
+    }
+
+    private void onAddFriendClicked() {
+        if (friendship == FeedRepository.Friendship.INCOMING_PENDING) {
+            openActivity();
+            return;
+        }
+        requestFriend();
+    }
+
+    /** "Respond in Activity" opens the Activity destination instead of being a dead-end button. */
+    private void openActivity() {
+        NavController nav;
+        try {
+            nav = NavHostFragment.findNavController(this);
+        } catch (IllegalStateException noNavHost) {
+            return;
+        }
+        NavDestination current = nav.getCurrentDestination();
+        int currentId = current == null ? 0 : current.getId();
+        dismissAllowingStateLoss();
+        if (currentId != R.id.activityFragment) {
+            nav.navigate(R.id.activityFragment);
+        }
     }
 
     private void requestFriend() {
@@ -282,6 +425,10 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
             return;
         }
         friendship = next;
+        if (next == FeedRepository.Friendship.FRIENDS) {
+            isContact = true;
+            renderAddContact();
+        }
         renderFriendship(next);
     }
 
@@ -290,13 +437,17 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
             return;
         }
         FeedFriendRules.ButtonState buttonState = FeedFriendRules.buttonFor(state);
-        if (buttonState == FeedFriendRules.ButtonState.HIDDEN) {
+        if (buttonState == FeedFriendRules.ButtonState.HIDDEN
+                || buttonState == FeedFriendRules.ButtonState.FRIENDS) {
+            // A mutual friend already has Message as the primary action; a
+            // disabled "Friends" block only added visual noise.
             binding.authorProfileAddFriend.setVisibility(View.GONE);
             return;
         }
         binding.authorProfileAddFriend.setVisibility(View.VISIBLE);
         binding.authorProfileAddFriend.setEnabled(
-                buttonState == FeedFriendRules.ButtonState.ADD && !friendRequestInFlight);
+                (buttonState == FeedFriendRules.ButtonState.ADD && !friendRequestInFlight)
+                        || buttonState == FeedFriendRules.ButtonState.RESPOND_IN_ACTIVITY);
         switch (buttonState) {
             case ADD -> binding.authorProfileAddFriend.setText(R.string.feed_author_add_friend);
             case REQUEST_SENT ->
@@ -506,6 +657,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         disposables.clear();
         actionInFlight = false;
         friendRequestInFlight = false;
+        addContactInFlight = false;
         binding = null;
         super.onDestroyView();
     }

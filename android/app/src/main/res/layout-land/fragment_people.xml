@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?android:attr/colorBackground"
+    android:orientation="vertical">
+
+    <LinearLayout
+        style="@style/PeopleHeaderLayout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/peopleToolbar"
+            style="@style/PeopleToolbarLayout"
+            android:layout_height="wrap_content"
+            android:background="?attr/colorSurface"
+            android:minHeight="@dimen/app_bar_min_height"
+            app:navigationContentDescription="@string/cd_back"
+            app:navigationIcon="@drawable/ic_arrow_back"
+            app:title="@string/people_title"
+            app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
+
+        <LinearLayout
+            android:id="@+id/peopleSearchBar"
+            style="@style/PeopleSearchLayout"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/space_md"
+            android:background="@drawable/bg_search_pill"
+            android:clipToOutline="true"
+            tools:ignore="UnusedAttribute"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/min_touch_target"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_md"
+            android:paddingEnd="@dimen/space_xs">
+
+            <ImageView
+                android:id="@+id/peopleSearchIcon"
+                android:layout_width="@dimen/icon_size_sm"
+                android:layout_height="@dimen/icon_size_sm"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_search"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <EditText
+                android:id="@+id/peopleSearchInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_inset"
+                android:layout_weight="1"
+                android:autofillHints="none"
+                android:background="@android:color/transparent"
+                android:hint="@string/people_search_hint"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLength="100"
+                android:minHeight="@dimen/min_touch_target"
+                android:paddingVertical="@dimen/space_sm"
+                android:singleLine="true"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/peopleSearchClear"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:background="?attr/selectableItemBackground"
+                android:contentDescription="@string/cd_clear_search"
+                android:src="@drawable/ic_close"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Landscape keeps the compact single-row rail so search and results get maximum height. -->
+    <LinearLayout
+        android:id="@+id/peopleFilterScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_xs"
+        android:contentDescription="@string/cd_people_filters"
+        android:orientation="vertical">
+
+        <HorizontalScrollView
+            android:id="@+id/peopleFilterRail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:fadingEdgeLength="12dp"
+            android:paddingHorizontal="@dimen/space_md"
+            android:requiresFadingEdge="horizontal"
+            android:scrollbars="none"
+            tools:ignore="UnusedAttribute">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/peopleFilterChips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/space_xs"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/peopleTabSuggestions"
+                    style="@style/Widget.NexaChat.Chip.PeopleFilter"
+                    app:chipMinHeight="@dimen/people_filter_height"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/people_tab_suggestions" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/peopleTabIncoming"
+                    style="@style/Widget.NexaChat.Chip.PeopleFilter"
+                    app:chipMinHeight="@dimen/people_filter_height"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/people_tab_incoming" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/peopleTabOutgoing"
+                    style="@style/Widget.NexaChat.Chip.PeopleFilter"
+                    app:chipMinHeight="@dimen/people_filter_height"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/people_tab_outgoing" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/peopleTabFriends"
+                    style="@style/Widget.NexaChat.Chip.PeopleFilter"
+                    app:chipMinHeight="@dimen/people_filter_height"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/people_tab_friends" />
+            </com.google.android.material.chip.ChipGroup>
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/peopleSearchResults"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="@dimen/space_md"
+        android:accessibilityLiveRegion="polite"
+        android:textAppearance="?attr/textAppearanceBodySmall"
+        android:textColor="?attr/colorPrimary"
+        android:visibility="gone" />
+
+    <com.google.android.material.progressindicator.LinearProgressIndicator
+        android:id="@+id/peopleProgress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:indeterminate="true"
+        android:importantForAccessibility="no"
+        android:visibility="invisible"
+        app:trackThickness="2dp" />
+
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/peopleRefresh"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/peopleList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingTop="@dimen/space_xs"
+                android:paddingBottom="@dimen/space_lg" />
+
+            <com.nexachat.core.ui.components.LoadingStateView
+                android:id="@+id/peopleLoading"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <com.nexachat.core.ui.components.ErrorStateView
+                android:id="@+id/peopleError"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <com.nexachat.core.ui.components.EmptyStateView
+                android:id="@+id/peopleEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+        </FrameLayout>
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+</LinearLayout>

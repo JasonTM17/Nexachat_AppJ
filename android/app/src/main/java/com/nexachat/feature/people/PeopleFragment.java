@@ -7,6 +7,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.HorizontalScrollView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -15,11 +16,13 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import com.google.android.material.chip.Chip;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.databinding.FragmentPeopleBinding;
+import com.nexachat.feature.contacts.QrFriendSheetFragment;
 import com.nexachat.feature.feed.AuthorProfileSheetFragment;
 import com.nexachat.feature.people.FriendsRepository.Person;
 import com.nexachat.feature.people.adapter.PeopleAdapter;
@@ -39,6 +42,7 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
     private boolean renderingTabs;
     private boolean renderingQuery;
     private boolean hasResumed;
+    private PeopleTab currentTab = PeopleTab.SUGGESTIONS;
 
     @Nullable
     @Override
@@ -56,6 +60,19 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
         viewModel = new ViewModelProvider(this).get(PeopleViewModel.class);
         binding.peopleToolbar.setNavigationOnClickListener(
                 ignored -> NavHostFragment.findNavController(this).navigateUp());
+        binding.peopleToolbar.inflateMenu(R.menu.menu_people);
+        binding.peopleToolbar.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.action_people_info) {
+                showInfoDialog();
+                return true;
+            }
+            if (id == R.id.action_people_qr) {
+                openQrScanner();
+                return true;
+            }
+            return false;
+        });
         adapter = new PeopleAdapter(this);
         LinearLayoutManager layoutManager = new LinearLayoutManager(requireContext());
         binding.peopleList.setLayoutManager(layoutManager);
@@ -147,7 +164,8 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
         renderFilters(state);
         renderSearch(state);
         renderStates(state);
-        adapter.submit(state.visiblePeople(), state.getTab(), state.isBusy());
+        adapter.submit(state.visiblePeople(), state.getTab(), state.isBusy(),
+                state.getHighlightedUserId());
         binding.peopleProgress.setVisibility(
                 (state.isActing() || (state.isLoading() && state.isLoaded()))
                         ? View.VISIBLE : View.INVISIBLE);
@@ -156,6 +174,7 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
     }
 
     private void renderFilters(@NonNull PeopleViewModel.UiState state) {
+        currentTab = state.getTab();
         int count = state.getIncoming().size();
         binding.peopleTabIncoming.setText(count > 0
                 ? getString(R.string.people_tab_incoming_count, count)
@@ -172,6 +191,27 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
         binding.peopleTabOutgoing.setEnabled(enabled);
         binding.peopleTabFriends.setEnabled(enabled);
         renderingTabs = false;
+        scrollSelectedFilterIntoView(selected);
+    }
+
+    /** Keep the active filter visible when the chip rail has to scroll in landscape. */
+    private void scrollSelectedFilterIntoView(@Nullable View selectedChip) {
+        if (binding == null || selectedChip == null) {
+            return;
+        }
+        View railView = binding.getRoot().findViewById(R.id.peopleFilterRail);
+        if (!(railView instanceof HorizontalScrollView rail)) {
+            return;
+        }
+        int padding = getResources().getDimensionPixelSize(R.dimen.space_md);
+        rail.post(() -> {
+            if (binding == null || selectedChip.getWidth() == 0 || rail.getChildCount() == 0) {
+                return;
+            }
+            int maxScroll = Math.max(0, rail.getChildAt(0).getWidth() - rail.getWidth());
+            int target = Math.max(0, Math.min(selectedChip.getLeft() - padding, maxScroll));
+            rail.smoothScrollTo(target, 0);
+        });
     }
 
     private void renderSearch(@NonNull PeopleViewModel.UiState state) {
@@ -219,18 +259,60 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
         if (showEmpty) {
             PeopleTab tab = state.getTab();
             binding.peopleEmpty.setTitle(getString(emptyMessageRes(tab)));
-            binding.peopleEmpty.setMessage(null);
+            binding.peopleEmpty.setMessage(getString(emptyHintRes(tab)));
             binding.peopleEmpty.setIcon(R.drawable.ic_people);
-            if (tab == PeopleTab.FRIENDS) {
-                binding.peopleEmpty.setAction(
-                        R.string.people_see_suggestions,
-                        () -> viewModel.selectTab(PeopleTab.SUGGESTIONS));
-            } else {
-                binding.peopleEmpty.clearAction();
-            }
+            bindEmptyAction(state, tab);
         } else {
             binding.peopleEmpty.clearAction();
         }
+    }
+
+    /** Every empty tab offers the next useful step instead of a dead end. */
+    private void bindEmptyAction(
+            @NonNull PeopleViewModel.UiState state, @NonNull PeopleTab tab) {
+        PeopleTab target = null;
+        if (tab == PeopleTab.FRIENDS) {
+            target = PeopleTab.SUGGESTIONS;
+        } else if (tab != PeopleTab.INCOMING && !state.getIncoming().isEmpty()) {
+            target = PeopleTab.INCOMING;
+        } else if (tab != PeopleTab.SUGGESTIONS && !state.getSuggestions().isEmpty()) {
+            target = PeopleTab.SUGGESTIONS;
+        } else if (tab != PeopleTab.FRIENDS && !state.getFriends().isEmpty()) {
+            target = PeopleTab.FRIENDS;
+        }
+        if (target != null) {
+            final PeopleTab next = target;
+            binding.peopleEmpty.setAction(nextTabLabel(next),
+                    () -> viewModel.selectTab(next));
+        } else if (tab == PeopleTab.SUGGESTIONS) {
+            binding.peopleEmpty.setAction(R.string.people_refresh, viewModel::refresh);
+        } else {
+            binding.peopleEmpty.setAction(R.string.people_see_suggestions,
+                    () -> viewModel.selectTab(PeopleTab.SUGGESTIONS));
+        }
+    }
+
+    private void showInfoDialog() {
+        if (!isAdded() || binding == null) {
+            return;
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.people_info_title)
+                .setMessage(hintResFor(currentTab))
+                .setPositiveButton(R.string.action_ok, null)
+                .show();
+    }
+
+    private void openQrScanner() {
+        if (!isAdded() || binding == null) {
+            return;
+        }
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(QrFriendSheetFragment.TAG) != null) {
+            return;
+        }
+        QrFriendSheetFragment.newInstance(null, null, true)
+                .show(fm, QrFriendSheetFragment.TAG);
     }
 
     @Override
@@ -282,6 +364,33 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
             case INCOMING -> R.string.people_empty_incoming;
             case OUTGOING -> R.string.people_empty_outgoing;
             case FRIENDS -> R.string.people_empty_friends;
+        };
+    }
+
+    private static int emptyHintRes(PeopleTab tab) {
+        return switch (tab) {
+            case SUGGESTIONS -> R.string.people_empty_suggestions_hint;
+            case INCOMING -> R.string.people_empty_incoming_hint;
+            case OUTGOING -> R.string.people_empty_outgoing_hint;
+            case FRIENDS -> R.string.people_empty_friends_hint;
+        };
+    }
+
+    private static int hintResFor(PeopleTab tab) {
+        return switch (tab) {
+            case SUGGESTIONS -> R.string.people_hint_suggestions;
+            case INCOMING -> R.string.people_hint_incoming;
+            case OUTGOING -> R.string.people_hint_outgoing;
+            case FRIENDS -> R.string.people_hint_friends;
+        };
+    }
+
+    private static int nextTabLabel(PeopleTab tab) {
+        return switch (tab) {
+            case SUGGESTIONS -> R.string.people_see_suggestions;
+            case INCOMING -> R.string.people_see_incoming;
+            case FRIENDS -> R.string.people_see_friends;
+            case OUTGOING -> R.string.people_tab_outgoing;
         };
     }
 

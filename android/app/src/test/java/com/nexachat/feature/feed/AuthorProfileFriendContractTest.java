@@ -15,13 +15,24 @@ import org.junit.Test;
  */
 public final class AuthorProfileFriendContractTest {
 
-    @Test public void addFriendRequestsFriendshipInsteadOfUnilateralContactAdd() throws IOException {
+    @Test public void addFriendRequestsFriendshipWhileAddContactIsASeparateExplicitAction()
+            throws IOException {
         String source = read("src/main/java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
-        assertTrue(source.contains("feedRepository.requestFriend(authorId)"));
+        int requestStart = source.indexOf("private void requestFriend()");
+        int requestEnd = source.indexOf("private void applyFriendship(");
+        assertTrue("requestFriend method must exist", requestStart >= 0 && requestEnd > requestStart);
+        String requestBlock = source.substring(requestStart, requestEnd);
+        assertTrue(requestBlock.contains("feedRepository.requestFriend(authorId)"));
         assertFalse("Add Friend must not add a contact unilaterally",
-                source.contains("addContactByUserId"));
+                requestBlock.contains("addContact"));
         assertFalse(source.contains("addContactByEmail"));
         assertFalse(source.contains("feed_author_add_contact_failed"));
+        assertTrue("Add contact must be a separate explicit action",
+                source.contains("contactsRepository.addContactByUserId(authorId)"));
+        assertTrue(source.contains("binding.authorProfileAddContact.setOnClickListener"));
+        String layout = read("src/main/res/layout/sheet_author_profile.xml");
+        assertTrue(layout.contains("android:id=\"@+id/authorProfileAddContact\""));
+        assertTrue(layout.contains("android:text=\"@string/action_add_contact\""));
     }
 
     @Test public void sheetReflectsServerFriendshipAndMapsFailures() throws IOException {
@@ -32,6 +43,11 @@ public final class AuthorProfileFriendContractTest {
         assertTrue(source.contains("FeedFriendRules.buttonFor(state)"));
         assertTrue(source.contains("R.string.feed_author_request_sent"));
         assertTrue(source.contains("R.string.feed_author_request_respond"));
+        assertTrue("incoming pending state must open Activity",
+                source.contains("onAddFriendClicked"));
+        assertTrue(source.contains("R.id.activityFragment"));
+        assertTrue(source.contains(
+                "buttonState == FeedFriendRules.ButtonState.RESPOND_IN_ACTIVITY"));
         String rules = read("src/main/java/com/nexachat/feature/feed/FeedFriendRules.java");
         assertTrue(rules.contains("OUTGOING_PENDING"));
         assertTrue(rules.contains("INCOMING_PENDING"));

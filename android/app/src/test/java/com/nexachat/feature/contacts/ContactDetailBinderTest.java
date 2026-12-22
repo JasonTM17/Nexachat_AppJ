@@ -74,8 +74,38 @@ public final class ContactDetailBinderTest {
         ContactDetailBinder.Content content = ContactDetailBinder.contentFor(state);
 
         assertTrue(content.isFriendRequested());
+        assertTrue(content.isFriendActionVisible());
         assertFalse(content.isFriendActionEnabled());
+        assertEquals(R.string.people_action_request_sent, content.getFriendActionTextRes());
         assertEquals(R.string.people_done_request, content.getFriendNoticeRes());
+        assertFalse(content.isFriendNoticeError());
+    }
+
+    @Test
+    public void incomingFriendRequestHidesAddActionAndExplainsRespondInActivity() {
+        ContactsViewModel.UiState state = detailState(user(), null, "")
+                .withDetailFriendState(ContactsViewModel.DetailFriendState.INCOMING);
+
+        ContactDetailBinder.Content content = ContactDetailBinder.contentFor(state);
+
+        assertFalse(content.isFriendActionVisible());
+        assertFalse(content.isFriendActionEnabled());
+        assertFalse(content.isFriendRequested());
+        assertEquals(R.string.contact_detail_friend_incoming, content.getFriendNoticeRes());
+        assertFalse(content.isFriendNoticeError());
+    }
+
+    @Test
+    public void alreadyFriendsHidesAddActionAndShowsFriendsNotice() {
+        ContactsViewModel.UiState state = detailState(user(), null, "")
+                .withDetailFriendState(ContactsViewModel.DetailFriendState.FRIENDS);
+
+        ContactDetailBinder.Content content = ContactDetailBinder.contentFor(state);
+
+        assertFalse(content.isFriendActionVisible());
+        assertFalse(content.isFriendActionEnabled());
+        assertEquals(R.string.contact_detail_friend_already, content.getFriendNoticeRes());
+        assertFalse(content.isFriendNoticeError());
     }
 
     @Test
@@ -143,14 +173,26 @@ public final class ContactDetailBinderTest {
     }
 
     @Test
-    public void aliasFieldIsReusedOnlyForTheSameCleanIdleContact() {
+    public void aliasFieldIsReusedForTheSameContactAcrossBusyAndErrorStates() {
         ContactDetailBinder.Content contact =
                 ContactDetailBinder.contentFor(detailState(contactUser(), savedContact(), "Be Na"));
         ContactDetailBinder.Content searchUser =
                 ContactDetailBinder.contentFor(detailState(user(), null, ""));
+        ContactDetailBinder.Content busy =
+                ContactDetailBinder.contentFor(detailState(contactUser(), savedContact(), "Be Na")
+                        .withDetailBusy(true));
+        ContactDetailBinder.Content error =
+                ContactDetailBinder.contentFor(detailState(contactUser(), savedContact(), "Be Na")
+                        .withDetailError(ApiError.RateLimited.INSTANCE));
 
         assertTrue(ContactDetailBinder.canReuseAliasField(
                 USER_ID, true, contact.getTitle(), contact, true));
+        assertTrue("saving must not rebuild the focused alias field",
+                ContactDetailBinder.canReuseAliasField(
+                        USER_ID, true, busy.getTitle(), busy, true));
+        assertTrue("an alias error must not rebuild the focused alias field",
+                ContactDetailBinder.canReuseAliasField(
+                        USER_ID, true, error.getTitle(), error, true));
         assertFalse("other user",
                 ContactDetailBinder.canReuseAliasField("u-2", true, contact.getTitle(), contact, true));
         assertFalse("no field",
@@ -162,7 +204,7 @@ public final class ContactDetailBinderTest {
     }
 
     @Test
-    public void savedAliasUpdatesTitleSoDialogMustRebind() {
+    public void savedAliasUpdatesListLabelButKeepsTheDialogHeadingStable() {
         Contact beforeSave = new Contact(USER_ID, PHONE, "Lan", "Old nick", CONTACT_AVATAR, null);
         Contact afterSave = new Contact(USER_ID, PHONE, "Lan", "New nick", CONTACT_AVATAR, null);
         ContactDetailBinder.Content beforeContent = ContactDetailBinder.contentFor(
@@ -172,26 +214,39 @@ public final class ContactDetailBinderTest {
 
         assertEquals("Old nick", beforeContent.getTitle());
         assertEquals("New nick", afterContent.getTitle());
-        assertTrue(ContactDetailBinder.canReuseAliasField(
-                USER_ID, true, beforeContent.getTitle(), beforeContent, true));
-        assertFalse("title changed after alias save",
+        assertEquals("Lan", beforeContent.getDisplayName());
+        assertEquals("Lan", afterContent.getDisplayName());
+        assertEquals("Old nick", beforeContent.getSavedAlias());
+        assertEquals("New nick", afterContent.getSavedAlias());
+        assertFalse(beforeContent.isAliasChanged());
+        assertFalse(afterContent.isAliasChanged());
+        assertTrue("saved alias must not rebuild the focused alias field",
                 ContactDetailBinder.canReuseAliasField(
                         USER_ID, true, beforeContent.getTitle(), afterContent, true));
     }
 
     @Test
-    public void errorOrBusyStateRebuildsTheAliasField() {
-        ContactDetailBinder.Content error =
-                ContactDetailBinder.contentFor(detailState(contactUser(), savedContact(), "Be Na")
-                        .withDetailError(ApiError.RateLimited.INSTANCE));
-        ContactDetailBinder.Content busy =
-                ContactDetailBinder.contentFor(detailState(contactUser(), savedContact(), "Be Na")
-                        .withDetailBusy(true));
+    public void aliasDraftTracksChangesAgainstTheTrimmedSavedValue() {
+        ContactDetailBinder.Content unchanged = ContactDetailBinder.contentFor(
+                detailState(contactUser(), savedContact(), "  Be Na  "));
+        ContactDetailBinder.Content dirty = ContactDetailBinder.contentFor(
+                detailState(contactUser(), savedContact(), "Be Na 2"));
+        ContactDetailBinder.Content cleared = ContactDetailBinder.contentFor(
+                detailState(contactUser(), savedContact(), "   "));
 
-        assertFalse(ContactDetailBinder.canReuseAliasField(
-                USER_ID, true, error.getTitle(), error, true));
-        assertFalse(ContactDetailBinder.canReuseAliasField(
-                USER_ID, true, busy.getTitle(), busy, true));
+        assertFalse(unchanged.isAliasChanged());
+        assertTrue(dirty.isAliasChanged());
+        assertTrue("blank input clears the alias", cleared.isAliasChanged());
+        assertEquals("Be Na", unchanged.getSavedAlias());
+    }
+
+    @Test
+    public void contactIdentityLineFallsBackToTheSavedPhoneNumber() {
+        ContactDetailBinder.Content content = ContactDetailBinder.contentFor(
+                detailState(contactUser(), savedContact(), ""));
+
+        assertEquals(PHONE, content.getIdentityLine());
+        assertEquals(PHONE, content.getPhone());
     }
 
     private static ContactsViewModel.UiState detailState(
