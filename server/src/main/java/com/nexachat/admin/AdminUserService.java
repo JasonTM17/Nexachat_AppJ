@@ -99,7 +99,11 @@ public class AdminUserService {
 
     /** Detail adds the activity counters the drawer shows. */
     public record UserDetail(UserSummary user, long deviceCount, long sessionCount,
-                             long conversationCount, long alertCount) {
+                             long conversationCount, long alertCount, long e2eeDeviceCount) {
+        public UserDetail(UserSummary user, long deviceCount, long sessionCount,
+                          long conversationCount, long alertCount) {
+            this(user, deviceCount, sessionCount, conversationCount, alertCount, 0L);
+        }
     }
 
     /** Caller-facing notice row for the warn-user drawer. */
@@ -197,7 +201,9 @@ public class AdminUserService {
         long conversations = count(
                 "SELECT count(*) FROM conversation_members WHERE user_id = ?", userId);
         long alerts = count("SELECT count(*) FROM message_alerts WHERE sender_id = ?", userId);
-        return new UserDetail(user, devices, sessions, conversations, alerts);
+        long e2eeDevices = count(
+                "SELECT count(*) FROM e2ee_devices WHERE user_id = ? AND revoked_at IS NULL", userId);
+        return new UserDetail(user, devices, sessions, conversations, alerts, e2eeDevices);
     }
 
     /**

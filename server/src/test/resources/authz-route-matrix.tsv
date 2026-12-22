@@ -311,3 +311,10 @@ DELETE	/api/v1/feed/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authent
 PUT	/api/social/v1/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-307
 DELETE	/api/social/v1/comments/{commentId}/reactions/{emoji}	AUTHENTICATED	authenticated_public_feed	rest-308
 GET	/api/v1/admin/users/{userId}/activity	ADMIN_STAFF	admin_user_activity	rest-311
+GET	/api/v1/e2ee/policy	AUTHENTICATED	authenticated_self	rest-313
+GET	/api/v1/admin/e2ee	ADMIN_STAFF	admin_staff	rest-314
+PATCH	/api/v1/admin/e2ee/settings	ADMIN_STAFF	admin_staff	rest-315
+GET	/api/v1/admin/e2ee/conversations	ADMIN_STAFF	admin_staff	rest-316
+POST	/api/v1/admin/e2ee/conversations/{conversationId}/disable	ADMIN_STAFF	admin_staff	rest-317
+GET	/api/v1/admin/e2ee/users/{userId}/devices	ADMIN_STAFF	admin_staff	rest-318
+POST	/api/v1/admin/e2ee/devices/{deviceId}/revoke	ADMIN_STAFF	admin_staff	rest-319

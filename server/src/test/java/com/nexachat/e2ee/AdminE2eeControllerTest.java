@@ -1,0 +1,96 @@
+package com.nexachat.e2ee;
+
+import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.config.ClientIpResolver;
+import com.nexachat.user.User;
+import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class AdminE2eeControllerTest {
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void signIn(String role) {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new JwtPrincipal(UUID.randomUUID()), null, List.of(() -> "ROLE_" + role)));
+    }
+
+    @Test
+    void moderatorAndUserAreForbiddenOnAllAdminE2eeRoutes() {
+        E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
+        ClientIpResolver ipResolver = mock(ClientIpResolver.class);
+        AdminE2eeController controller = new AdminE2eeController(settingsService, ipResolver);
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        UUID id = UUID.randomUUID();
+        var update = new AdminE2eeController.UpdateSettingsRequest(1L, true, true, true, 10, "reason");
+        var reason = new AdminE2eeController.ReasonRequest("reason");
+
+        var expected = java.util.Map.of(
+                "MODERATOR", ApiErrorCode.NOT_ADMIN,
+                "USER", ApiErrorCode.FORBIDDEN);
+        for (var entry : expected.entrySet()) {
+            signIn(entry.getKey());
+            ApiErrorCode code = entry.getValue();
+            assertThatThrownBy(controller::snapshot)
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getCode())
+                    .isEqualTo(code);
+            assertThatThrownBy(() -> controller.updateSettings(update, req))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getCode())
+                    .isEqualTo(code);
+            assertThatThrownBy(() -> controller.conversations(0, 25))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getCode())
+                    .isEqualTo(code);
+            assertThatThrownBy(() -> controller.disableConversation(id, reason, req))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getCode())
+                    .isEqualTo(code);
+            assertThatThrownBy(() -> controller.userDevices(id))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getCode())
+                    .isEqualTo(code);
+            assertThatThrownBy(() -> controller.revokeDevice(id, reason, req))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getCode())
+                    .isEqualTo(code);
+        }
+        verifyNoInteractions(settingsService);
+    }
+
+    @Test
+    void adminDelegatesUpdateSettingsWithActorRoleAndResolvedIp() {
+        UUID actorId = UUID.randomUUID();
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new JwtPrincipal(actorId), null, List.of(() -> "ROLE_ADMIN")));
+        E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
+        ClientIpResolver ipResolver = mock(ClientIpResolver.class);
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        when(ipResolver.rateLimitClientIp(req)).thenReturn("203.0.113.5");
+        AdminE2eeController controller = new AdminE2eeController(settingsService, ipResolver);
+
+        var body = new AdminE2eeController.UpdateSettingsRequest(2L, Boolean.TRUE, true, Boolean.TRUE, 8, "pilot");
+        controller.updateSettings(body, req);
+
+        verify(settingsService).updatePolicy(
+                2L, Boolean.TRUE, true, Boolean.TRUE, 8, "pilot", actorId, User.Role.ADMIN, "203.0.113.5");
+    }
+}

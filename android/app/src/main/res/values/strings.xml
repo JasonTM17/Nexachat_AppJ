@@ -204,6 +204,12 @@
     <string name="e2ee_error_unsupported">Encryption is only available in direct chats.</string>
     <string name="e2ee_error_limit">The device limit was reached. Remove a device first.</string>
     <string name="e2ee_error_conflict">This device id is already registered on another account.</string>
+    <string name="e2ee_error_v2_required">Server policy requires signed E2EE v2. Ask your contact to update NexaChat and try again.</string>
+    <string name="e2ee_protocol_v2">Protocol: E2EE v2 (Ed25519 signed)</string>
+    <string name="e2ee_protocol_v1">Protocol: E2EE v1 (legacy)</string>
+    <string name="e2ee_v2_required_hint">Server policy requires signed E2EE v2 for new activations.</string>
+    <string name="e2ee_device_badge_v2">v2 signed</string>
+    <string name="e2ee_device_badge_v1">v1 legacy</string>
     <string name="e2ee_send_disabled_retry">Encryption was turned off. Review and resend.</string>
     <string name="e2ee_composer_unsupported">Media isn\'t available in encrypted chats yet</string>
     <string name="cd_e2ee_lock">End-to-end encrypted</string>

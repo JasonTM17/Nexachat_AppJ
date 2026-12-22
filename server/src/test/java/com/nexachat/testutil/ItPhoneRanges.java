@@ -118,6 +118,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.poll.PollAdmissionScopeIT", "+84765"),
             Map.entry("com.nexachat.e2ee.E2eeFlowIT", "+84899"),
             Map.entry("com.nexachat.e2ee.E2eeActivationPolicyIT", "+84700"),
+            Map.entry("com.nexachat.e2ee.AdminE2eeControlIT", "+84791"),
             Map.entry("com.nexachat.ws.AdmissionRealtimeScopeIT", "+84701"),
             Map.entry("com.nexachat.ws.AdmissionRealtimeMetadataIT", "+84702"),
             Map.entry("com.nexachat.admin.AlertPipelineIT", "+84703"),

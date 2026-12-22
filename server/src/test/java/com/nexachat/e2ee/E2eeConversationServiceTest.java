@@ -261,4 +261,58 @@ class E2eeConversationServiceTest {
         assertThat(service.getState(userId, conversationId)
                 .experimentalV1ActivationAllowed()).isFalse();
     }
+
+    @Test
+    void runtimePolicyOverridesEnvAndEnforcesRequireV2() {
+        E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
+        when(settingsService.effectivePolicy()).thenReturn(new E2eeSettingsService.EffectivePolicy(
+                2L, true, Boolean.TRUE, false, true, true, Boolean.TRUE, 10, null, null));
+        E2eeConversationService managedService = new E2eeConversationService(
+                conversationRepository, memberRepository, userRepository, null,
+                deviceService, messageService, eventPublisher, properties, null, null, settingsService);
+
+        Conversation conversation = directConversation(false);
+        memberDirect(conversation);
+        when(memberRepository.findMemberUserIds(conversationId)).thenReturn(List.of(userId));
+        when(deviceService.allMembersHaveDevices(anyList())).thenReturn(true);
+        when(messageService.hasLegacyEncryptedMessages(conversationId)).thenReturn(false);
+        when(deviceService.allMembersHaveSigningKeys(anyList())).thenReturn(false);
+
+        assertThatThrownBy(() -> managedService.setEnabled(userId, conversationId, true))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.E2EE_V2_REQUIRED);
+        verify(conversation, never()).setE2eeEnabled(anyBoolean());
+        verify(conversationRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    void serverManagedActivationEnablesAndExposesPolicyFields() {
+        E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
+        when(settingsService.effectivePolicy()).thenReturn(new E2eeSettingsService.EffectivePolicy(
+                3L, true, Boolean.TRUE, false, true, true, Boolean.TRUE, 10, null, null));
+        E2eeConversationService managedService = new E2eeConversationService(
+                conversationRepository, memberRepository, userRepository, null,
+                deviceService, messageService, eventPublisher, properties, null, null, settingsService);
+
+        Conversation conversation = directConversation(false);
+        memberDirect(conversation);
+        when(memberRepository.findMemberUserIds(conversationId)).thenReturn(List.of(userId));
+        when(deviceService.allMembersHaveDevices(anyList())).thenReturn(true);
+        when(messageService.hasLegacyEncryptedMessages(conversationId)).thenReturn(false);
+        when(deviceService.allMembersHaveSigningKeys(anyList())).thenReturn(true);
+        when(deviceService.activeDevicesForMembers(anyList())).thenReturn(List.of());
+        User actor = mock(User.class);
+        when(actor.getDisplayName()).thenReturn("An");
+        when(userRepository.findById(userId)).thenReturn(Optional.of(actor));
+        when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
+
+        var res = managedService.setEnabled(userId, conversationId, true);
+        assertThat(res.experimentalV1ActivationAllowed()).isTrue();
+        assertThat(res.requireV2()).isTrue();
+        assertThat(res.settingsUiEnabled()).isTrue();
+        assertThat(res.serverManagedActivation()).isTrue();
+        verify(conversation).setE2eeVersion(2);
+    }
 }

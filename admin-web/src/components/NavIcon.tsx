@@ -4,6 +4,7 @@ export type NavIconName =
   | 'alerts'
   | 'feed'
   | 'social'
+  | 'encryption'
   | 'rules'
   | 'audit'
   | 'system'
@@ -72,6 +73,13 @@ function iconPaths(name: NavIconName) {
         <>
           <path d="M3 10.5v3a1.5 1.5 0 0 0 1.5 1.5H7l8 5V4l-8 5H4.5A1.5 1.5 0 0 0 3 10.5Z" />
           <path d="M18.5 8.5a4.5 4.5 0 0 1 0 7" />
+        </>
+      );
+    case 'encryption':
+      return (
+        <>
+          <rect x="5" y="11" width="14" height="9.5" rx="2" />
+          <path d="M8 11V8a4 4 0 0 1 8 0v3" />
         </>
       );
     case 'audit':

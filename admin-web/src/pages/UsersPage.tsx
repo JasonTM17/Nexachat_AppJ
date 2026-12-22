@@ -9,6 +9,7 @@ import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import MessageMonitor from '../components/MessageMonitor';
 import LoginHistory from '../components/LoginHistory';
 import UserActivityHistory from '../components/UserActivityHistory';
+import UserE2eeDevices from '../components/UserE2eeDevices';
 import { useSession } from '../auth';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import { expectPage, expectRecords, isRecord, malformedResponse } from '../lib/shape';
@@ -498,6 +499,11 @@ export default function UsersPage() {
               <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
               <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
               <UserActivityHistory key={'activity-' + selected.user.id} userId={selected.user.id} />
+              <UserE2eeDevices
+                key={'e2ee-' + selected.user.id}
+                userId={selected.user.id}
+                onChanged={() => openDetail(selected.user.id)}
+              />
             </>
           )}
           <section>
@@ -512,6 +518,12 @@ export default function UsersPage() {
                   <td className="muted">{t('users.detail.devices')}</td>
                   <td>{fmtNum(selected.deviceCount)}</td>
                 </tr>
+                {selected.e2eeDeviceCount !== undefined && (
+                  <tr className="plain">
+                    <td className="muted">{t('users.detail.e2eeDevices')}</td>
+                    <td>{fmtNum(selected.e2eeDeviceCount)}</td>
+                  </tr>
+                )}
                 <tr className="plain">
                   <td className="muted">{t('users.detail.conversations')}</td>
                   <td>{fmtNum(selected.conversationCount)}</td>

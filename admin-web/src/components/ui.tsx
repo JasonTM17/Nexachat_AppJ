@@ -61,6 +61,7 @@ export function useApiErrorMessage(surface: 'operation' | 'login' = 'operation')
         return t('login.error.server');
       }
       if (error.code === 'REPORT_ASSIGNMENT_CONFLICT') return t('feed.assignment.conflict');
+      if (error.code === 'E2EE_SETTINGS_CONFLICT') return t('e2ee.conflict');
       if (error.code === 'LAST_ADMIN') return t('users.error.lastAdmin');
       if (error.code === 'MALFORMED_RESPONSE') return t('common.error.malformed');
       if (error.status === 400 || error.status === 422) return t('common.error.badRequest');

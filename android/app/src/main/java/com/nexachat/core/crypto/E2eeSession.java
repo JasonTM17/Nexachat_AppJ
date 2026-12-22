@@ -2,6 +2,7 @@ package com.nexachat.core.crypto;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.nexachat.BuildConfig;
 import com.nexachat.core.crypto.DeviceKeyStore.Identity;
 import com.nexachat.core.crypto.E2eeCrypto.DevicePublicKey;
 import com.nexachat.core.crypto.E2eeCrypto.Envelope;
@@ -10,6 +11,7 @@ import com.nexachat.core.network.E2eeApi;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.DeviceDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
+import com.nexachat.core.network.dto.E2eeDeviceDtos.PolicyDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.RegisterDeviceRequest;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.SetE2eeRequest;
 import com.nexachat.core.network.dto.E2eeEnvelopeDto;
@@ -63,6 +65,7 @@ public final class E2eeSession {
 
     /** How long a cached member-device list is reused before a re-fetch. */
     static final long DEVICES_TTL_MS = TimeUnit.MINUTES.toMillis(5);
+    private static final long POLICY_TTL_MS = TimeUnit.SECONDS.toMillis(30);
     private static final int REGISTER_MAX_ATTEMPTS = 3;
     private static final long REGISTER_BACKOFF_MS = 2_000L;
     /** Fence value meaning "no session boundary applies to this operation". */
@@ -98,6 +101,8 @@ public final class E2eeSession {
     /** Monotonic id of {@link #registrationFlight}; guarded by {@link #identityLock}. */
     private long registrationFlightId;
     private final Map<String, CachedDevices> deviceCache = new ConcurrentHashMap<>();
+    @Nullable private volatile PolicyDto cachedPolicy;
+    private volatile long policyExpiresAtMs;
 
     @Inject
     public E2eeSession(@NonNull E2eeApi api, @NonNull DeviceKeyStore keyStore,
@@ -491,6 +496,8 @@ public final class E2eeSession {
         registrationFlight = null;
         registrationFlightKey = null;
         deviceCache.clear();
+        cachedPolicy = null;
+        policyExpiresAtMs = 0L;
         keyStore.clear(userId);
         keyStore.forgetCurrentUser();
     }
@@ -516,6 +523,39 @@ public final class E2eeSession {
     /** Drops all cached member-device lists (account boundary). */
     public void invalidateAllDevices() {
         deviceCache.clear();
+        cachedPolicy = null;
+        policyExpiresAtMs = 0L;
+    }
+
+    /** True when the compiled flag or cached server runtime policy shows the Encryption UI. */
+    public boolean isSettingsUiAllowed() {
+        if (BuildConfig.E2EE_SETTINGS_UI_ENABLED) {
+            return true;
+        }
+        PolicyDto policy = cachedPolicy;
+        return policy != null && policy.isSettingsUiEnabled();
+    }
+
+    /** Fetches (with 30s TTL) the server runtime E2EE policy; fails closed on errors. */
+    @NonNull
+    public Single<PolicyDto> policy() {
+        return Single.defer(() -> {
+            PolicyDto existing = cachedPolicy;
+            if (existing != null && policyExpiresAtMs > System.currentTimeMillis()) {
+                return Single.just(existing);
+            }
+            return ApiResult.safeApiCall(api.getPolicy())
+                    .map(result -> {
+                        if (result instanceof ApiResult.Success<PolicyDto> success
+                                && success.getBody() != null) {
+                            PolicyDto body = success.getBody();
+                            cachedPolicy = body;
+                            policyExpiresAtMs = System.currentTimeMillis() + POLICY_TTL_MS;
+                            return body;
+                        }
+                        return new PolicyDto(false, false, false, 10, false);
+                    });
+        }).subscribeOn(Schedulers.io());
     }
 
     /**
