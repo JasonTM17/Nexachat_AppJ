@@ -203,7 +203,8 @@ public class AdminUserService {
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         long devices = count("SELECT count(*) FROM user_device_tokens WHERE user_id = ?", userId);
         long sessions = count(
-                "SELECT count(*) FROM refresh_tokens WHERE user_id = ? AND revoked_at IS NULL", userId);
+                "SELECT count(*) FROM refresh_tokens WHERE user_id = ? AND revoked_at IS NULL AND expires_at > now()",
+                userId);
         long conversations = count(
                 "SELECT count(*) FROM conversation_members WHERE user_id = ?", userId);
         long alerts = count("SELECT count(*) FROM message_alerts WHERE sender_id = ?", userId);

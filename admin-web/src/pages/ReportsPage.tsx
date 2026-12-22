@@ -432,7 +432,12 @@ export default function ReportsPage() {
                         <Chip>{labelFromMap(FEED_REASON_KEYS, report.reason, t)}</Chip>
                       </td>
                       <td data-label={t('reports.col.reporter')} className="col-lo">
-                        {report.reporterName || report.reporterId}
+                        <Link
+                          className="row-link"
+                          to={`/users?userId=${encodeURIComponent(report.reporterId)}`}
+                        >
+                          {report.reporterName || report.reporterId}
+                        </Link>
                       </td>
                       <td data-label={t('reports.col.status')} className="col-lo">
                         <Chip tone={STATUS_TONE[report.status]}>{t(STATUS_KEY[report.status])}</Chip>

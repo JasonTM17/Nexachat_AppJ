@@ -326,4 +326,4 @@ PATCH	/api/v1/admin/reports/{reportId}/assignment	ADMIN_STAFF	admin_staff	rest-3
 GET	/api/v1/admin/users/{userId}/notices	ADMIN_STAFF	admin_staff	rest-324
 POST	/api/v1/admin/users/{userId}/sessions	ADMIN_STAFF	admin_staff	rest-325
 POST	/api/v1/admin/users/{userId}/sessions/{sessionId}/revoke	ADMIN_STAFF	admin_staff	rest-326
-GET	/api/v1/admin/e2ee/devices	ADMIN_STAFF	admin_staff	rest-327
+GET	/api/v1/admin/e2ee/devices	ADMIN_STAFF	admin_staff	rest-328

@@ -74,6 +74,8 @@ class AdminSafetyReportServiceTest {
         UUID actorId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();
         UUID staffId = UUID.randomUUID();
+        when(jdbc.query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId)))
+                .thenReturn(List.of(User.Role.ADMIN));
         when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(staffId)))
                 .thenReturn(List.of(staffId));
         Class<?> lockedClass = Class.forName("com.nexachat.report.admin.AdminSafetyReportService$LockedReport");
@@ -87,6 +89,7 @@ class AdminSafetyReportServiceTest {
         service.assign(actorId, User.Role.ADMIN, reportId, staffId, 0L, "127.0.0.1");
 
         InOrder order = inOrder(jdbc, audit);
+        order.verify(jdbc).query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId));
         order.verify(jdbc).queryForList(contains("FOR SHARE"), eq(UUID.class), eq(staffId));
         order.verify(jdbc).query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(reportId));
         order.verify(jdbc).update(contains("UPDATE reports SET assignee_id"), eq(staffId), eq(reportId));
@@ -101,6 +104,8 @@ class AdminSafetyReportServiceTest {
         UUID actorId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();
         UUID otherStaff = UUID.randomUUID();
+        when(jdbc.query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId)))
+                .thenReturn(List.of(User.Role.MODERATOR));
         when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(otherStaff)))
                 .thenReturn(List.of(otherStaff));
         Class<?> lockedClass = Class.forName("com.nexachat.report.admin.AdminSafetyReportService$LockedReport");
@@ -121,6 +126,25 @@ class AdminSafetyReportServiceTest {
         ApiException conflict = catchThrowableOfType(ApiException.class,
                 () -> service.assign(actorId, User.Role.MODERATOR, reportId, actorId, 3L, "127.0.0.1"));
         assertThat(conflict.getCode()).isEqualTo(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT);
+        verifyNoInteractions(audit);
+    }
+
+    @Test
+    void demotedOrSuspendedActorIsRejectedBeforeAnyReportLock() {
+        UUID actorId = UUID.randomUUID();
+        UUID reportId = UUID.randomUUID();
+        when(jdbc.query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId)))
+                .thenReturn(List.of(User.Role.MODERATOR));
+
+        ApiException demoted = catchThrowableOfType(ApiException.class,
+                () -> service.assign(actorId, User.Role.ADMIN, reportId, actorId, 0L, "127.0.0.1"));
+        assertThat(demoted.getCode()).isEqualTo(ApiErrorCode.NOT_ADMIN);
+
+        when(jdbc.query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId)))
+                .thenReturn(List.of());
+        ApiException inactive = catchThrowableOfType(ApiException.class,
+                () -> service.resolve(actorId, User.Role.ADMIN, reportId, "REVIEWED", null, "127.0.0.1"));
+        assertThat(inactive.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN);
         verifyNoInteractions(audit);
     }
 }

@@ -160,6 +160,7 @@ public class AdminSafetyReportService {
     @Transactional
     public void assign(UUID actorId, User.Role role, UUID reportId, UUID assigneeId,
                        long expectedRevision, String ip) {
+        requireLiveActor(actorId, role);
         // Match the feed queue lock order: users (FOR SHARE) before reports (FOR UPDATE).
         boolean validAssignee = assigneeId == null || !jdbc.queryForList("""
                 SELECT id FROM users WHERE id = ? AND role IN ('ADMIN', 'MODERATOR')
@@ -217,6 +218,7 @@ public class AdminSafetyReportService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "reason is required when dismissing a report");
         }
+        requireLiveActor(actorId, actorRole);
         List<LockedReport> rows = jdbc.query("""
                 SELECT target_type, status, assignee_id, assignment_revision FROM reports
                 WHERE id = ? AND target_type IN """ + SAFETY_TARGETS + " FOR UPDATE",
@@ -238,6 +240,32 @@ public class AdminSafetyReportService {
                         "previousStatus", report.status().name()), ip);
         log.info("Safety report {} ({}) resolved as {} by {}",
                 reportId, report.type(), target, actorId);
+    }
+
+    /**
+     * Re-checks the caller's live role inside the transaction. The JWT filter's
+     * validity cache is per node, so a demoted/suspended staff token on another
+     * node could otherwise still assign or resolve reports for up to its TTL.
+     * Locks the actor row FOR SHARE before any report row lock.
+     */
+    private void requireLiveActor(UUID actorId, User.Role claimedRole) {
+        if (actorId == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        List<User.Role> roles = jdbc.query("""
+                SELECT role FROM users
+                WHERE id = ? AND suspended_at IS NULL AND deleted_at IS NULL FOR SHARE
+                """, (rs, row) -> User.Role.valueOf(rs.getString(1)), actorId);
+        if (roles.isEmpty()) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
+        }
+        User.Role live = roles.getFirst();
+        if (live == User.Role.USER) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Staff role required");
+        }
+        if (claimedRole == User.Role.ADMIN && live != User.Role.ADMIN) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required");
+        }
     }
 
     private static Report.Status parseStatus(String raw) {
