@@ -113,6 +113,7 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_RAG_ASK_PROVIDER_FIRST_ENABLED` | No (provider-first answer routing; `false` keeps legacy extractive-first routing) | `false` | `false` |
 | `NEXACHAT_RAG_ASK_DEADLINE_MS` | No (server ask deadline, kept below Android's 130 s read timeout) | `110000` | `110000` |
 | `NEXACHAT_RAG_ASK_SINGLE_FLIGHT_WAIT_MS` | No (duplicate-question follower wait, bounded by the ask deadline) | `110000` | `110000` |
+| `NEXACHAT_RAG_BACKFILL_SWEEP_INTERVAL_MS` | No (periodic full wrap-around RAG backfill sweep; incremental/edited passes still run each `NEXACHAT_RAG_BACKFILL_INTERVAL_MS`) | `3600000` | `21600000` |
 
 Translation provider calls share the `NEXACHAT_SUMMARY_LLM_*` stack (primary,
 fallback and local timeouts/models/keys); translation-specific bounds use
@@ -129,6 +130,17 @@ within one client call, so `NEXACHAT_SUMMARY_LLM_TIMEOUT_MS` +
 must sum below the Android AI read timeout of 130 s
 (`AiRequestTimeoutInterceptor`); the defaults (30 + 30 + 60 s) leave headroom.
 The `deepseek-chat` fallback model keeps completion inside the 4000-token output budget; do not switch to a reasoning-mode model such as `deepseek-flash` without raising that budget and handling `reasoning_content`.
+
+### Production database timeouts (Hikari/Flyway)
+
+The `prod` profile bounds pooled statements and lock waits with Hikari
+`connection-init-sql`: `NEXACHAT_DB_STATEMENT_TIMEOUT_MS` (default `10000`)
+and `NEXACHAT_DB_LOCK_TIMEOUT_MS` (default `3000`). Flyway in `prod` uses its
+own direct connection (`DATABASE_URL`/`DATABASE_USER`/`DATABASE_PASSWORD`) with
+`init-sqls` disabling both timeouts so long DDL is not cut off and session
+`SET` values do not leak into pooled connections. Existing `render` profile
+pool overrides remain unchanged; retention jobs set their own longer
+`SET LOCAL statement_timeout` where needed.
 
 ### Recovery email delivery
 

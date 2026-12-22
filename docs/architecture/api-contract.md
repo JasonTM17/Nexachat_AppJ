@@ -2089,8 +2089,8 @@ senders who opted out of AI in that conversation.
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `GET /api/v1/admin/me` | staff | — | `200` `{userId, role, displayName}` | 401/403 |
-| `GET /api/v1/admin/overview` | staff | `?days=` | `200` KPIs + daily series | 401/403 |
-| `GET /api/v1/admin/system/health` | staff | — | `200` service status map | 401/403 |
+| `GET /api/v1/admin/overview` | staff | `?days=` (`7\|30\|90`, other values fall back to 7; cache keyed per window) | `200` KPIs + daily series; `kpis.contentSafetyQueue` adds `{depth,dropped,scanned,signalsChanged,failures,enabled,dryRun}` | 401/403 |
+| `GET /api/v1/admin/system/health` | staff | - | `200` `{status, checkedAt, uptimeSeconds, app{name,version,build}, storage{provider,status,detail,usableMiB}, alertQueue{depth,dropped,scanned,alertsCreated,optOutSkips,failures,enabled,dryRun}, contentSafetyQueue{depth,dropped,scanned,signalsChanged,failures,enabled,dryRun}, services[{name,status,detail}]}`; remote object storage (`s3`/`azure`) reports `UNPROBED` instead of probing local disk | 401/403 |
 | `GET /api/v1/admin/rag/stats` | staff | — | `200` RAG counter snapshot (requests, cache, LLM, embeddings, `llmBulkheadRejections`) | 401/403 |
 | `GET /api/v1/admin/users` | staff | `?search=&role=&status=&createdFrom=&createdTo=&page=&size=` | `200` page of user summaries | 401/403 |
 | `GET /api/v1/admin/users/deleted` | staff | `?limit=` | `200` list of deleted accounts | 401/403 |
