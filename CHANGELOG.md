@@ -26,8 +26,10 @@ All notable changes to NexaChat are documented here. The format follows
     in-place checkbox assignment updates that preserve focus, wallpaper preset
     selection state descriptions, fading edge and working `Dim` slider on
     non-default presets, and clean My QR / Scan QR sheets.
-  - Share sheet and accessibility: Share-to-chat sheet capped at 80% screen
-    height with flex list above IME and no double-lift keyboard padding;
+  - Share sheet and accessibility: Share-to-chat and forward-to-chat sheets
+    capped at 80% screen height with flex lists above the IME and no double-lift
+    keyboard padding (forward search no longer collapses the target list when
+    the keyboard opens);
     bottom-nav unread badge announces count without literal `"null"`, voice
     speed button announces its current speed, waveform supports TalkBack
     click/scroll/progress actions, send button exposes tooltip and

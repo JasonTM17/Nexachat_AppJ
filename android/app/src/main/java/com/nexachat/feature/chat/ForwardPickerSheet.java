@@ -17,6 +17,7 @@ import com.nexachat.core.ui.ForwardPickerRules;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.DialogForwardBinding;
 import com.nexachat.feature.chat.adapter.ForwardTargetAdapter;
+import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import java.util.ArrayList;
 import java.util.List;
@@ -123,7 +124,9 @@ public final class ForwardPickerSheet extends NexaBottomSheetFragment {
                 callback.onForwardTarget(messageId, target);
             }
         });
-        applySheetInsets(binding.getRoot());
+        // SOFT_INPUT_ADJUST_RESIZE already lifts the window above the keyboard; adding ime()
+        // padding on top double-lifts and collapses the forward target list.
+        ImeInsets.applySystemBarBottomPadding(binding.getRoot());
     }
 
     @Override
