@@ -6,6 +6,24 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.99] - 2026-12-22
+
+- Android friends polish on top of v1.2.98: the Friends screen now keeps
+  search results and row actions visible in landscape and short viewports
+  (width-aware layout dimensions), and friend-row buttons inherit the shared
+  app button shape.
+- The People list refreshes after adding a friend from the author profile
+  sheet, so the Sent list updates without reopening the screen.
+- The add-contact format error scrolls into view above the keyboard while the
+  Search and Cancel actions stay reachable.
+- Stabilized the GroupCallChannel reply timeout for slower CI runners.
+- Includes all v1.2.98 changes: Android People/Friends parity with Add friend,
+  UI/UX fixes, Spring Boot 4.0.11 (Tomcat 11.0.30) and desktop dependency
+  overrides. Verified with Android unit/lint/compile gates, emulator runtime
+  verification with disposable accounts cleaned up, dependency scans and CI.
+
+See [the release notes](docs/release-notes/v1.2.99.md).
+
 ## [1.2.98] - 2026-12-22
 
 - Android gains web parity for people suggestions: a new Friends/People screen
