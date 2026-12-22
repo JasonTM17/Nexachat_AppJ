@@ -332,6 +332,42 @@ class TranslateServiceTest {
     }
 
     @Test
+    void cacheKeyChangesWithTargetLanguageAndGlossaryTerms() {
+        TranslationMessage message = row("xin chào").toMessage();
+        TranslationLanguage english = TranslationLanguage.of("en").orElseThrow();
+        TranslationLanguage french = TranslationLanguage.of("fr").orElseThrow();
+        TranslationPrompt englishPrompt = promptBuilder.build(message, english, List.of(), List.of(),
+                properties.getContextMaxChars());
+        TranslationPrompt frenchPrompt = promptBuilder.build(message, french, List.of(), List.of(),
+                properties.getContextMaxChars());
+        TranslationPrompt glossaryPrompt = promptBuilder.build(message, english, List.of(),
+                List.of(new GlossaryTerm("NexaChat", null)), properties.getContextMaxChars());
+
+        String englishKey = GlossaryHasher.scopedHash(userId, JOINED_AT, 0L, englishPrompt);
+        String frenchKey = GlossaryHasher.scopedHash(userId, JOINED_AT, 0L, frenchPrompt);
+        String glossaryKey = GlossaryHasher.scopedHash(userId, JOINED_AT, 0L, glossaryPrompt);
+
+        assertThat(englishKey)
+                .isNotEqualTo(frenchKey)
+                .isNotEqualTo(glossaryKey);
+        assertThat(glossaryKey).isNotEqualTo(GlossaryHasher.EMPTY_HASH);
+    }
+
+    @Test
+    void cacheLookupAndSaveUseTheRowChangeVersion() {
+        TargetRow versioned = new TargetRow(messageId, 42L, senderId, "Lan", "xin chào", 9L,
+                Instant.parse("2026-11-16T09:00:00Z"), "TEXT", null, null, false);
+        stubTarget(versioned);
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
+
+        service.translate(userId, messageId, "en");
+
+        verify(cacheRepository).find(messageId, 9L, "en", scopedHash("xin chào"));
+        verify(cacheRepository).save(eq(messageId), eq(9L), eq("en"),
+                eq(scopedHash("xin chào")), any(), any(), anyInt(), eq(userId), eq(0L));
+    }
+
+    @Test
     void aLegacyContextualCacheEntryCannotSatisfyTheNewRead() {
         stubTarget(row("xin chào"));
         when(cacheRepository.find(eq(messageId), eq(0L), eq("en"), anyString()))
@@ -376,6 +412,7 @@ class TranslateServiceTest {
                 .isInstanceOfSatisfying(ApiException.class,
                         error -> assertThat(error.getCode()).isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED));
         verify(rateLimiter).refundOne(charge);
+        verify(cacheRepository).delete(messageId, 0L, "en", scopedHash("xin chào"));
     }
 
     // ------------------------------------------------- provider & guards
@@ -527,6 +564,17 @@ class TranslateServiceTest {
     }
 
     @Test
+    void sameLanguageShortcutStillRefusesOptedOutSender() {
+        stubTarget(row("Xin chào các bạn, hôm nay đẹp trời"));
+        when(optOuts.optedOutUserIds(conversationId)).thenReturn(Set.of(senderId));
+
+        assertThatThrownBy(() -> service.translate(userId, messageId, "vi"))
+                .satisfies(error -> assertThat(((ApiException) error).getCode())
+                        .isEqualTo(ApiErrorCode.AI_OPTED_OUT));
+        verify(provider, never()).translate(any(), any());
+    }
+
+    @Test
     void sameLanguageSkipsProviderAndRateLimit() {
         stubTarget(row("Xin chào các bạn, hôm nay đẹp trời"));
 
@@ -643,6 +691,54 @@ class TranslateServiceTest {
     }
 
     @Test
+    void batchDeduplicatesRepeatedIdsInFirstSeenOrder() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        Instant created = Instant.parse("2026-11-16T09:00:00Z");
+        List<TargetRow> rows = List.of(
+                new TargetRow(first, 1L, senderId, "A", "42", 0L, created, "TEXT", null, null, false),
+                new TargetRow(second, 2L, senderId, "A", "43", 0L, created, "TEXT", null, null, false));
+        when(contextRepository.findTargets(eq(conversationId), any())).thenAnswer(invocation -> {
+            List<UUID> requested = invocation.getArgument(1);
+            return rows.stream().filter(target -> requested.contains(target.id())).toList();
+        });
+
+        List<TranslateBatchItem> results = service.translateBatch(
+                userId, conversationId, List.of(first, second, first), "en");
+
+        assertThat(results).extracting(TranslateBatchItem::messageId).containsExactly(first, second);
+        assertThat(results).extracting(TranslateBatchItem::text).containsExactly("42", "43");
+        verify(contextRepository).findTargets(conversationId, List.of(first, second));
+        verify(provider, never()).translate(any(), any());
+        verify(rateLimiter, never()).consumeOne(any());
+        verify(rateLimiter, never()).tryConsumeOne(any());
+    }
+
+    @Test
+    void batchReportsEncryptedAndOptedOutItemsWithTypedErrors() {
+        UUID encrypted = UUID.randomUUID();
+        UUID optedOut = UUID.randomUUID();
+        Instant created = Instant.parse("2026-11-16T09:00:00Z");
+        List<TargetRow> rows = List.of(
+                new TargetRow(encrypted, 1L, senderId, "A", "secret", 0L, created, "TEXT", null, "SIGNAL", false),
+                new TargetRow(optedOut, 2L, senderId, "A", "hello", 0L, created, "TEXT", null, null, false));
+        when(contextRepository.findTargets(eq(conversationId), any())).thenAnswer(invocation -> {
+            List<UUID> requested = invocation.getArgument(1);
+            return rows.stream().filter(target -> requested.contains(target.id())).toList();
+        });
+        when(optOuts.optedOutUserIds(conversationId)).thenReturn(Set.of(senderId));
+
+        List<TranslateBatchItem> results = service.translateBatch(
+                userId, conversationId, List.of(encrypted, optedOut), "en");
+
+        assertThat(results).hasSize(2);
+        assertThat(results.get(0).error()).isEqualTo(ApiErrorCode.E2EE_AI_UNAVAILABLE.getCode());
+        assertThat(results.get(1).error()).isEqualTo(ApiErrorCode.AI_OPTED_OUT.getCode());
+        verify(provider, never()).translate(any(), any());
+        verify(rateLimiter, never()).tryConsumeOne(any());
+    }
+
+    @Test
     void batchStopsConsumingAfterRateLimit() {
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();
@@ -726,6 +822,30 @@ class TranslateServiceTest {
         verify(rateLimiter, times(1)).refundOne(charge);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt(), any(), anyLong());
+    }
+
+    @Test
+    void batchPostSaveConsentRefusalDeletesTheJustSavedRowAndRefunds() {
+        stubTarget(row("xin chào"));
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
+        when(rateLimiter.tryConsumeOne(userId)).thenReturn(charge);
+        when(cacheRepository.save(eq(messageId), anyLong(), anyString(), anyString(),
+                any(), any(), anyInt(), any(), anyLong()))
+                .thenAnswer(ignored -> {
+                    // The per-item pre-save check consented; the batch-final check sees the revoke.
+                    when(consentRepository.isConsented(userId)).thenReturn(false);
+                    return true;
+                });
+
+        List<TranslateBatchItem> results = service.translateBatch(
+                userId, conversationId, List.of(messageId), "en");
+
+        assertThat(results).singleElement().satisfies(item -> {
+            assertThat(item.error()).isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED.getCode());
+            assertThat(item.text()).isNull();
+        });
+        verify(rateLimiter).refundOne(charge);
+        verify(cacheRepository).delete(messageId, 0L, "en", scopedHash("xin chào"));
     }
 
     @Test

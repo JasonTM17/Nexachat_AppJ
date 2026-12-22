@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -121,12 +122,13 @@ class AdminE2eeControlIT {
         mockMvc.perform(get("/api/v1/admin/e2ee").header("Authorization", "Bearer " + alice.token()))
                 .andExpect(status().isForbidden());
 
-        // Default client policy fails closed (env unset, DB override NULL).
+        // Default client policy: env unset and DB overrides NULL. settingsUiEnabled
+        // stays null so clients can inherit their own compiled default.
         mockMvc.perform(get("/api/v1/e2ee/policy").header("Authorization", "Bearer " + alice.token()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activationEnabled").value(false))
                 .andExpect(jsonPath("$.requireV2").value(false))
-                .andExpect(jsonPath("$.settingsUiEnabled").value(false))
+                .andExpect(jsonPath("$.settingsUiEnabled").value(nullValue()))
                 .andExpect(jsonPath("$.serverManagedActivation").value(false));
 
         // ADMIN enables activation override + requireV2 + settingsUi + maxActiveDevices=12.

@@ -6,6 +6,41 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Full-product audit hardening (2026-12-22):
+  - Server: Flyway `V85` investigation indexes and `V86` RAG backfill
+    checkpoints (`rag_backfill_state`, partial edited index); RAG backfill
+    resumes persisted sweep/incremental/edited passes instead of rescanning
+    from newest each tick; `prod` Hikari statement/lock timeouts and dedicated
+    Flyway connection; E2EE envelope cap 40; `CallException` 429
+    `Retry-After`/details; `HandlerMethodValidationException` 400; translation
+    cache/limit retention jobs plus post-save refusal cache cleanup and
+    viewer-scoped admission checks; `legacyRevealEnabled` on alert pages;
+    case-insensitive audit target-type filter; `/api/v1/admin/reports` safety
+    report queue (`USER`/`MESSAGE`/`CONVERSATION`, audited resolution).
+  - Admin Web (`/admin`): Reports page with deep links; content-signal
+    Open author/Hide actions; audit target-type/from/to filters + IP column;
+    Overview 7/30/90-day selector + per-window cache + content-safety queue;
+    full 27-counter RAG panel; System health app version, provider-aware
+    storage, alert/content-safety queue panels; deleted-account activity
+    history, optional revoke/unsuspend reasons, admin-demotion danger confirm,
+    `?userId=` deep link; E2EE `settingsUiEnabled` tri-state; rebuilt bundle.
+  - Android: singleTop deep-link reuse + notification singleTop; guarded
+    image-picker launches; paged jump diff-commit race fix; `pinsFlow`
+    short-circuit when empty; mention span cache; People info dialog
+    lifecycle; ChatBubble saved-state retry; async notification-channel label
+    refresh; inbox local-hidden filtering moved out of render.
+  - Web/Desktop: unified `social.theme.v2` theme key with legacy migration
+    and OS dark fallback; media data policy gates Shorts adjacency prefetch
+    and feed video auto-load/autoplay for saveData/slow network/low memory/
+    reduced motion; landing hero srcset/sizes + eager LCP preview; reaction
+    pill WCAG AA contrast; chat/shorts/time accessible names; password byte
+    copy; prefetch policy conservative for unknown coarse-pointer devices;
+    desktop window bounds/preferences persistence and language-aware offline
+    page.
+  - Ops/docs: `docs/operations/deploy-azure.md`, primary/backup topology
+    updates, backup/restore drill checklist, observability/proxy-trust notes,
+    RAG eval safety/citation fixtures and offline scorer.
+
 ## [1.2.101] - 2026-12-22
 
 - Runtime E2EE (v1 & Ed25519-signed v2) and ADMIN-only control plane:

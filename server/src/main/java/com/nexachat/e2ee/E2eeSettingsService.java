@@ -71,7 +71,13 @@ public class E2eeSettingsService {
     public record ClientPolicy(
             boolean activationEnabled,
             boolean requireV2,
-            boolean settingsUiEnabled,
+            /**
+             * Tri-state, matching the admin override: {@code null} inherits the
+             * client's compiled default, {@code true} shows the UI and
+             * {@code false} hides it. Never collapse {@code null} to {@code false}
+             * here; clients need to distinguish inherit from an explicit off.
+             */
+            Boolean settingsUiEnabled,
             int maxActiveDevices,
             boolean serverManagedActivation) {
     }
@@ -196,7 +202,7 @@ public class E2eeSettingsService {
         return new ClientPolicy(
                 policy.activationEnabled(),
                 policy.requireV2(),
-                policy.settingsUiEnabled(),
+                policy.settingsUiOverride(),
                 policy.maxActiveDevices(),
                 policy.serverManagedActivation());
     }

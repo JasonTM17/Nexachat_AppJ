@@ -2577,6 +2577,29 @@ public class MessageRepositoryTest {
         subscriber.cancel();
     }
 
+    @Test public void pinsFlowWithoutPinsSkipsConversationQueryAndOwnerRead() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
+        assertTrue(subscriber.values().get(0).isEmpty());
+        verify(messageDao, never()).messagesForConversation(CONVERSATION_ID);
+        verify(tokenStore, never()).observeLocallyHiddenMessageIds();
+        verify(tokenStore, never()).readTokens();
+        subscriber.cancel();
+    }
+
+    @Test public void pinsFlowResolvesOwnerOncePerPinSetAndStillRemapsMessages() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        await(pinDao.upsert(new PinnedMessageEntity(CONVERSATION_ID, "m-1", 1L)));
+        TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
+        assertEquals("m-1", subscriber.values().get(0).get(0).getId());
+        verify(tokenStore, times(1)).readTokens();
+        await(messageDao.upsert(stored("m-2", 2L)));
+        List<ChatMessage> last = subscriber.values().get(subscriber.values().size() - 1);
+        assertEquals(List.of("m-1"), last.stream().map(ChatMessage::getId).toList());
+        verify(tokenStore, times(1)).readTokens();
+        subscriber.cancel();
+    }
+
     @Test public void pinUpdatedPinsThenUnpinsInPinsFlow() {        await(messageDao.upsert(stored("m-9", 9L)));
         TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
         assertTrue(subscriber.values().get(0).isEmpty());

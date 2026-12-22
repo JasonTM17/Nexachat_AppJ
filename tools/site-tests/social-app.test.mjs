@@ -254,6 +254,15 @@ class DomNode {
     if (this.disabled) return false;
     return this.dispatchEvent({ type: 'click' });
   }
+  play() {
+    this._playCalls = (this._playCalls || 0) + 1;
+    this.paused = false;
+    return Promise.resolve();
+  }
+  pause() {
+    this.paused = true;
+  }
+  load() {}
   focus() {
     if (this.disabled) return false;
     this.ownerDocument.activeElement = this;
@@ -384,7 +393,7 @@ function createStorage() {
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, reducedData = false, navigator: navigatorOverride = null, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit, deferIdle = false, deferTimers = false } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, reducedData = false, reducedMotion = false, intersectionObserver = false, navigator: navigatorOverride = null, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null, prepareImage, preInit, deferIdle = false, deferTimers = false } = {}) {
   const doc = buildDocumentFromHtml(HTML);
   const requests = [];
   const copied = [];
@@ -413,7 +422,9 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
   const windowStub = {
     location: { origin: 'https://nexachat.io.vn', pathname: '/social/', hash, search },
     matchMedia: (q) => ({
-      matches: q.includes('reduced-data') ? reducedData : (darkSystem && q.includes('dark')),
+      matches: q.includes('reduced-motion')
+        ? reducedMotion
+        : q.includes('reduced-data') ? reducedData : (darkSystem && q.includes('dark')),
     }),
     confirm: () => true,
     addEventListener: windowEvents.addEventListener.bind(windowEvents),
@@ -422,6 +433,29 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     close: () => {},
     ...(desktop ? { nexachatDesktop: desktop } : {}),
   };
+  const intersectionObservers = [];
+  if (intersectionObserver) {
+    class FakeIntersectionObserver {
+      constructor(callback, options) {
+        this.callback = callback;
+        this.options = options || {};
+        this.targets = new Set();
+        intersectionObservers.push(this);
+      }
+      observe(target) { this.targets.add(target); }
+      unobserve(target) { this.targets.delete(target); }
+      disconnect() { this.targets.clear(); }
+      emit(target, entry = {}) {
+        this.callback([{ target, isIntersecting: true, intersectionRatio: 0, ...entry }], this);
+      }
+    }
+    class FakeMutationObserver {
+      observe() {}
+      disconnect() {}
+    }
+    windowStub.IntersectionObserver = FakeIntersectionObserver;
+    windowStub.MutationObserver = FakeMutationObserver;
+  }
   const prefetchScheduler = {
     setTimeout: (fn) => {
       const id = ++timerSeq;
@@ -510,7 +544,7 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
       if (timers.size === 0 && !idleCallbacks.some((callback) => typeof callback === 'function')) break;
     } while (guard < 20);
   };
-  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub, idleCallbacks, timers, runIdle };
+  return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready, navigatorStub, idleCallbacks, timers, runIdle, intersectionObservers };
 }
 
 test('Social has a white canvas and layered surfaces, shared brand colors and a hidden rule', () => {
@@ -541,25 +575,83 @@ test('avatarPaletteIndex matches Android AvatarPalette determinism across case a
   assert.ok(idx >= 0 && idx < 8);
 });
 
-test('theme starts light on dark systems and restores an explicit dark preference', async () => {
-  const h = makeHarness({ darkSystem: true });
-  await h.ready;
-  assert.equal(h.storage.length, 0, 'must not write localStorage before user toggles');
-  assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'light');
-  assert.equal(h.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'false');
+test('theme follows the OS dark preference when unset, restores and migrates stored choices, and writes the shared key', async () => {
+  const darkSystem = makeHarness({ darkSystem: true });
+  await darkSystem.ready;
+  assert.equal(darkSystem.storage.length, 0, 'must not write localStorage before user toggles');
+  assert.equal(darkSystem.doc.documentElement.getAttribute('data-theme'), 'dark');
+  assert.equal(darkSystem.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'true');
 
-  h.doc.getElementById('theme-toggle').click();
-  assert.equal(h.storage.getItem('social.theme.v2'), 'dark');
-  assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'dark');
-  assert.equal(h.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'true');
+  darkSystem.doc.getElementById('theme-toggle').click();
+  assert.equal(darkSystem.storage.getItem('social.theme.v2'), 'light');
+  assert.equal(darkSystem.doc.documentElement.getAttribute('data-theme'), 'light');
+  assert.equal(darkSystem.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'false');
 
-  const restored = makeHarness({ storage: h.storage });
+  const lightSystem = makeHarness();
+  await lightSystem.ready;
+  assert.equal(lightSystem.doc.documentElement.getAttribute('data-theme'), 'light');
+  assert.equal(lightSystem.storage.length, 0);
+  lightSystem.doc.getElementById('theme-toggle').click();
+  assert.equal(lightSystem.storage.getItem('social.theme.v2'), 'dark');
+  assert.equal(lightSystem.doc.documentElement.getAttribute('data-theme'), 'dark');
+
+  const restored = makeHarness({ storage: lightSystem.storage });
   await restored.ready;
   assert.equal(restored.doc.documentElement.getAttribute('data-theme'), 'dark');
   restored.doc.getElementById('theme-toggle').click();
   assert.equal(restored.storage.getItem('social.theme.v2'), 'light');
   assert.equal(restored.doc.documentElement.getAttribute('data-theme'), 'light');
   assert.equal(restored.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'false');
+
+  const legacyStorage = createStorage();
+  legacyStorage.setItem('nexa.homeTheme', 'dark');
+  const legacy = makeHarness({ storage: legacyStorage });
+  await legacy.ready;
+  assert.equal(legacy.doc.documentElement.getAttribute('data-theme'), 'dark', 'legacy landing choice restores in Social');
+  assert.equal(legacy.storage.getItem('social.theme.v2'), 'dark', 'legacy choice migrates to the canonical key');
+
+  const explicitStorage = createStorage();
+  explicitStorage.setItem('social.theme.v2', 'light');
+  const explicit = makeHarness({ darkSystem: true, storage: explicitStorage });
+  await explicit.ready;
+  assert.equal(explicit.doc.documentElement.getAttribute('data-theme'), 'light', 'explicit choice beats the OS dark preference');
+});
+
+test('storage events for either theme key resync Social without persisting a fallback choice', async () => {
+  const storage = createStorage();
+  const h = makeHarness({ darkSystem: true, storage });
+  await h.ready;
+  assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'dark');
+  storage.setItem('social.theme.v2', 'light');
+  h.windowStub.dispatchEvent(Object.assign(new Event('storage'), { key: 'social.theme.v2', newValue: 'light' }));
+  assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'light');
+  storage.removeItem('social.theme.v2');
+  h.windowStub.dispatchEvent(Object.assign(new Event('storage'), { key: 'social.theme.v2', newValue: null }));
+  assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'dark', 'clearing the stored key returns to OS dark');
+  assert.equal(storage.length, 0, 'OS fallback is never persisted');
+
+  storage.setItem('nexa.homeTheme', 'light');
+  h.windowStub.dispatchEvent(Object.assign(new Event('storage'), { key: 'nexa.homeTheme', newValue: 'light' }));
+  assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'light');
+  assert.equal(storage.getItem('social.theme.v2'), 'light');
+});
+
+test('desktop bridge receives language and theme preferences on boot and when changed', async () => {
+  const calls = [];
+  const desktop = {
+    setLanguage: (value) => calls.push(['language', value]),
+    setTheme: (value) => calls.push(['theme', value]),
+  };
+  const h = makeHarness({ desktop });
+  await h.ready;
+  assert.ok(calls.some(([kind, value]) => kind === 'language' && value === 'vi'));
+  assert.ok(calls.some(([kind, value]) => kind === 'theme' && value === 'light'));
+  h.doc.getElementById('lang-en-button').click();
+  assert.deepEqual(calls.at(-1), ['language', 'en']);
+  h.doc.getElementById('theme-toggle').click();
+  assert.deepEqual(calls.at(-1), ['theme', 'dark']);
+  h.doc.getElementById('theme-toggle').click();
+  assert.deepEqual(calls.at(-1), ['theme', 'light']);
 });
 
 test('the welcome screen keeps one accessible title without extra explanations in either language', async () => {
@@ -5694,5 +5786,117 @@ test('mobile Friends intent prefetch warms Chat and detaches on logout', async (
   await confirmSignOut(h);
   for (const type of ['pointerenter', 'focus', 'touchstart']) {
     assert.equal(listenerCount('nav-tab-friends', type), 0, `Friends ${type} listener removed on logout`);
+  }
+});
+
+function videoPostHarness(options = {}) {
+  const authorId = '11111111-1111-1111-1111-111111111111';
+  const postId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const videoId = '66666666-6666-6666-6666-666666666666';
+  const videoRequests = [];
+  const h = makeHarness({
+    hash: '#lang-en',
+    intersectionObserver: true,
+    ...options,
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: authorId, displayName: 'An Nguyen' }, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref',
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, {
+          items: [{
+            id: postId,
+            author: { id: authorId, displayName: 'An Nguyen', avatarUrl: null },
+            body: 'Video post',
+            image: null,
+            video: { url: `/api/social/v1/videos/${videoId}`, mimeType: 'video/mp4', durationMs: 8000 },
+            createdAt: '2026-11-28T10:00:00Z',
+            editedAt: null,
+            commentCount: 0,
+            reactions: [],
+            mine: true,
+          }],
+          nextCursor: null,
+        });
+      }
+      if (url === `/api/social/v1/videos/${videoId}`) {
+        videoRequests.push(url);
+        return new Response(new Blob(['mp4'], { type: 'video/mp4' }), { status: 200 });
+      }
+      return null;
+    },
+  });
+  return { h, videoRequests, postId, videoId };
+}
+
+function videoObservers(h) {
+  return {
+    preload: h.intersectionObservers.find((observer) => observer.options.rootMargin === '360px 0px'),
+    playback: h.intersectionObservers.find((observer) => Array.isArray(observer.options.threshold)),
+  };
+}
+
+test('capable feed sessions auto-load videos near the viewport, auto-play the visible clip, and restore the poster on exit', async () => {
+  const { h, videoRequests } = videoPostHarness();
+  await signInHarness(h);
+  const wrap = h.doc.querySelector('.post-video-wrap');
+  assert.ok(wrap && !wrap.hidden);
+  const { preload, playback } = videoObservers(h);
+  assert.ok(preload && playback);
+  assert.ok(preload.targets.has(wrap), 'video wrap is observed for near-viewport preload');
+  assert.ok(wrap.querySelector('.video-poster-card'), 'poster and Load control render before automatic load');
+  assert.equal(videoRequests.length, 0);
+  assert.equal(wrap.querySelector('.video-load-button').textContent, 'Load video');
+
+  preload.emit(wrap, { isIntersecting: true });
+  await flush();
+  assert.equal(videoRequests.length, 1, 'near-viewport preload fetches the clip on capable connections');
+  const video = wrap.querySelector('video.post-video');
+  assert.ok(video);
+  assert.equal(wrap.querySelector('.video-poster-card'), null, 'poster is replaced once the clip attaches');
+  assert.equal(video._playCalls, undefined, 'clip is not played before it is visible');
+
+  playback.emit(wrap, { isIntersecting: true, intersectionRatio: 0.8 });
+  await flush();
+  assert.equal(video._playCalls, 1, 'the visible capable clip auto-plays muted');
+
+  preload.emit(wrap, { isIntersecting: false });
+  await flush();
+  assert.ok(wrap.querySelector('.video-poster-card'), 'leaving the viewport restores the poster/Load control');
+  assert.equal(wrap.querySelector('video.post-video'), null);
+});
+
+test('constrained or reduced-motion feed sessions skip auto-load/auto-play while manual Load still works', async () => {
+  const variants = [
+    ['save-data', { navigator: { connection: { saveData: true } } }],
+    ['reduced-data', { reducedData: true }],
+    ['slow-2g', { navigator: { connection: { effectiveType: 'slow-2g' } } }],
+    ['2g', { navigator: { connection: { effectiveType: '2g' } } }],
+    ['3g', { navigator: { connection: { effectiveType: '3g' } } }],
+    ['low-memory', { navigator: { deviceMemory: 1 } }],
+    ['reduced-motion', { reducedMotion: true }],
+    ['offline', { navigator: { onLine: false } }],
+  ];
+  for (const [label, options] of variants) {
+    const { h, videoRequests } = videoPostHarness(options);
+    await signInHarness(h);
+    const wrap = h.doc.querySelector('.post-video-wrap');
+    const { preload, playback } = videoObservers(h);
+    preload.emit(wrap, { isIntersecting: true });
+    await flush();
+    assert.equal(videoRequests.length, 0, label + ': no automatic video download near the viewport');
+    const loadButton = wrap.querySelector('.video-load-button');
+    assert.ok(loadButton, label + ': manual Load control remains available');
+    assert.equal(loadButton.textContent, 'Load video');
+    loadButton.click();
+    await flush();
+    assert.equal(videoRequests.length, 1, label + ': manual Load fetches on demand');
+    const video = wrap.querySelector('video.post-video');
+    assert.ok(video, label + ': video attaches after manual Load');
+    playback.emit(wrap, { isIntersecting: true, intersectionRatio: 0.8 });
+    await flush();
+    assert.equal(video._playCalls, undefined, label + ': video does not auto-play');
   }
 });

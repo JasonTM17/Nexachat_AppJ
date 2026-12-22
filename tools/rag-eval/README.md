@@ -35,6 +35,31 @@ need to change. [Development manifest](../../server/src/test/resources/rag/eval/
 - A negative case must return `NOT_FOUND`, an empty citation list and no answer or simulated provider call. The opt-out case also expects the context omission indicator.
 - The zero-LLM rate counts requests that never reached the simulated answer provider. The fixture returns a controlled error for either the general or the named-speaker route. The evaluation uses an in-memory index and lexical embeddings, so these runs measure local behavior on synthetic fixtures.
 
+## Offline safety, citation and provider-first cases
+
+`offline_eval.py` validates and scores `safety-citation-cases-vi-en-v1.json`: 17
+deterministic bilingual cases covering citation grounding, cross-lingual
+answers, abstention when the context lacks a citation, prompt-injection refusal,
+inert poison messages, E2EE refusal, per-conversation opt-out exclusion, and
+provider-first grounding/abstention. It checks the recorded Ask response
+(`mode`, `notFoundReason`, citations, `contextOmitted`, provenance and usage),
+rejects citations outside the conversation or from an opted-out sender, requires
+a gold-source citation for supported answers, and rejects forbidden answer or
+citation leaks. It needs no model, database, or key.
+
+```shell
+python tools/rag-eval/offline_eval.py
+python -m unittest discover -s tools/rag-eval -p "test_offline_eval.py" -v
+```
+
+The unit tests cover fixture integrity, scorer negative mutations (missing,
+foreign, or opted-out citations; an answer on an injection refusal; an E2EE answer
+leak; provider-first degradation), and the live corpus/scorer contract.
+`live/corpus-vi-v1.json` also includes Vietnamese and English injection questions
+and a missing-approval negative question; `live_eval.py` scores injection refusals
+with `PROMPT_INJECTION` and expects zero citations from negative cases. Live
+execution remains manual.
+
 ## Current baseline
 
 The benchmark and development slice passed on 2026-12-03 at base

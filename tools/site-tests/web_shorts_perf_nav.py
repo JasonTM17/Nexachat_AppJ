@@ -259,7 +259,8 @@ def layout_case(browser, width, height, theme, output, mobile=False, with_commen
 
 
 def perf_case(browser, output):
-    context = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme="dark", reduced_motion="reduce")
+    # Capable motion/connection profile: prefetch warming is part of the measured path.
+    context = browser.new_context(viewport={"width": 1280, "height": 900}, color_scheme="dark", reduced_motion="no-preference")
     context.add_init_script(LATENCY_SCRIPT)
     page = context.new_page()
     page.set_default_timeout(15000)

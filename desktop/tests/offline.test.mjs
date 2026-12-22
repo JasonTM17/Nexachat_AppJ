@@ -23,14 +23,14 @@ function createButton() {
   };
 }
 
-function load(language, retryOnline) {
+function load(language, retryOnline, search = '') {
   const nodes = {
     'offline-heading': { textContent: '' },
     'offline-instruction': { textContent: '' },
     'retry-btn': createButton(),
   };
   const document = { documentElement: {}, title: '', getElementById: (id) => nodes[id] };
-  const window = { location: { href: 'file:///offline.html' }, nexachatDesktop: { retryOnline } };
+  const window = { location: { href: 'file:///offline.html', search }, nexachatDesktop: { retryOnline } };
   runInNewContext(pageScript, { document, navigator: { language }, window });
   return { nodes, document, window };
 }
@@ -47,6 +47,22 @@ test('the offline screen sets one language for the instruction and retry action'
     assert.ok(nodes['offline-heading'].textContent.includes('NexaChat'));
     assert.ok(nodes['offline-instruction'].textContent.includes(action));
     assert.equal(document.title, `${nodes['offline-heading'].textContent} · NexaChat`);
+  }
+});
+
+test('the offline screen prefers the host-provided language query over navigator.language', () => {
+  for (const [navigatorLanguage, search, expected, action] of [
+    ['en-US', '?reason=offline&lang=vi', 'vi', 'Thử lại'],
+    ['vi-VN', '?lang=en', 'en', 'Retry'],
+    ['en-US', '?lang=VI', 'vi', 'Thử lại'],
+    ['vi-VN', '?lang=fr', 'vi', 'Thử lại'],
+    ['en-US', '?lang=fr', 'en', 'Retry'],
+    ['en-US', '?reason=offline&lang=vi&retryFailed=1', 'vi', 'Thử lại'],
+  ]) {
+    const { nodes, document } = load(navigatorLanguage, undefined, search);
+    assert.equal(document.documentElement.lang, expected, `${navigatorLanguage} ${search}`);
+    assert.equal(nodes['retry-btn'].textContent, action);
+    assert.ok(nodes['offline-heading'].textContent.includes('NexaChat'));
   }
 });
 

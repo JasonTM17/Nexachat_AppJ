@@ -20,6 +20,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.SafeNavigation;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.databinding.FragmentPeopleBinding;
 import com.nexachat.feature.contacts.QrFriendSheetFragment;
@@ -41,6 +42,7 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
     private PeopleAdapter adapter;
     private boolean renderingTabs;
     private boolean renderingQuery;
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     private boolean hasResumed;
     private PeopleTab currentTab = PeopleTab.SUGGESTIONS;
 
@@ -296,11 +298,11 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
         if (!isAdded() || binding == null) {
             return;
         }
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.people_info_title)
                 .setMessage(hintResFor(currentTab))
                 .setPositiveButton(R.string.action_ok, null)
-                .show();
+                .show());
     }
 
     private void openQrScanner() {
@@ -409,6 +411,7 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         if (binding != null) {
             binding.peopleList.setAdapter(null);
         }

@@ -132,7 +132,12 @@ Admins can manage E2EE rollout without restarting the server via `/e2ee` in
   - `requireV2` (blocks legacy v1 fallback on new activations with
     `E2EE_V2_REQUIRED` 409).
   - `settingsUiEnabled` (`null` = inherit client default, `true` = show UI,
-    `false` = hide UI; read by clients via `GET /api/v1/e2ee/policy`).
+    `false` = hide UI; read by clients via `GET /api/v1/e2ee/policy`). The
+    policy endpoint returns the tri-state override as-is: `null` is not
+    collapsed to `false`, so clients without a compiled default stay hidden
+    while clients with a compiled default can inherit it. The admin snapshot
+    keeps an effective boolean (`false` while inherit) plus
+    `settingsUiOverride` for the raw tri-state.
   - `maxActiveDevices` (`1..20`, default `10`).
 
 Admin policy changes are not retroactive: `requireV2` gates new activations and

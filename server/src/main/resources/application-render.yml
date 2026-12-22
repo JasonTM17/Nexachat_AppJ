@@ -62,6 +62,9 @@ nexachat:
       max-concurrent: 2
     index:
       backfill-interval-ms: 1800000
+      # The incremental/edited scans stay cheap each tick; only a rare full
+      # wrap-around sweep needs to read the whole messages table.
+      backfill-sweep-interval-ms: 21600000
   auth:
     refresh-replay:
       cleanup-interval-ms: 1800000

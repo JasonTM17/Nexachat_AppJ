@@ -2,7 +2,11 @@ package com.nexachat.config;
 
 import com.nexachat.auth.JwtProperties;
 import com.nexachat.auth.JwtService;
+import com.zaxxer.hikari.HikariConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.flyway.autoconfigure.FlywayProperties;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -57,6 +61,48 @@ class ProductionConfigurationTest {
             assertThat(dataSource.getPassword()).isEqualTo("compose-password");
             assertThat(context.getEnvironment().getProperty("management.endpoints.web.exposure.include"))
                     .isEqualTo("health");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.validate-on-migrate"))
+                    .isEqualTo("true");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.url"))
+                    .isEqualTo("jdbc:postgresql://db:5432/nexachat");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.user"))
+                    .isEqualTo("compose-user");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.password"))
+                    .isEqualTo("compose-password");
+
+            HikariConfig hikari = Binder.get(context.getEnvironment())
+                    .bind("spring.datasource.hikari", Bindable.ofInstance(new HikariConfig()))
+                    .get();
+            assertThat(hikari.getConnectionInitSql())
+                    .isEqualTo("SET statement_timeout = 10000; SET lock_timeout = 3000");
+
+            FlywayProperties flyway = Binder.get(context.getEnvironment())
+                    .bind("spring.flyway", Bindable.ofInstance(new FlywayProperties()))
+                    .get();
+            assertThat(flyway.getUrl()).isEqualTo("jdbc:postgresql://db:5432/nexachat");
+            assertThat(flyway.getUser()).isEqualTo("compose-user");
+            assertThat(flyway.getPassword()).isEqualTo("compose-password");
+            assertThat(flyway.getInitSqls())
+                    .containsExactly("SET statement_timeout = 0", "SET lock_timeout = 0");
+        });
+    }
+
+    @Test
+    void productionDatabaseTimeoutsAllowEnvironmentOverrides() {
+        productionContext(Map.of(
+                "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
+                "DATABASE_USER", "compose-user",
+                "DATABASE_PASSWORD", "compose-password",
+                "JWT_SECRET", TEST_JWT_SECRET,
+                "STORAGE_ROOT", "/tmp/nexachat-test-uploads",
+                "NEXACHAT_DB_STATEMENT_TIMEOUT_MS", "25000",
+                "NEXACHAT_DB_LOCK_TIMEOUT_MS", "4000")).run(context -> {
+            assertThat(context).hasNotFailed();
+            HikariConfig hikari = Binder.get(context.getEnvironment())
+                    .bind("spring.datasource.hikari", Bindable.ofInstance(new HikariConfig()))
+                    .get();
+            assertThat(hikari.getConnectionInitSql())
+                    .isEqualTo("SET statement_timeout = 25000; SET lock_timeout = 4000");
         });
     }
 
@@ -77,6 +123,12 @@ class ProductionConfigurationTest {
         assertThat(production.getProperty("spring.datasource.hikari.validation-timeout")).isEqualTo(5000);
         assertThat(production.getProperty("spring.datasource.hikari.max-lifetime")).isEqualTo(1800000);
         assertThat(production.getProperty("spring.datasource.hikari.leak-detection-threshold")).isEqualTo(60000);
+        assertThat(production.getProperty("spring.datasource.hikari.connection-init-sql"))
+                .isEqualTo("SET statement_timeout = ${NEXACHAT_DB_STATEMENT_TIMEOUT_MS:10000}; "
+                        + "SET lock_timeout = ${NEXACHAT_DB_LOCK_TIMEOUT_MS:3000}");
+        assertThat(production.getProperty("spring.flyway.url")).isEqualTo("${DATABASE_URL}");
+        assertThat(production.getProperty("spring.flyway.user")).isEqualTo("${DATABASE_USER}");
+        assertThat(production.getProperty("spring.flyway.password")).isEqualTo("${DATABASE_PASSWORD}");
         assertThat(production.getProperty("spring.servlet.multipart.max-file-size")).isEqualTo("25MB");
         assertThat(production.getProperty("spring.servlet.multipart.max-request-size")).isEqualTo("25MB");
     }

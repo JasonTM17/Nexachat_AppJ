@@ -13,8 +13,10 @@ import org.springframework.jdbc.core.RowMapper;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -114,6 +116,25 @@ class SummaryCacheRepositoryTest {
         assertThat(saved.inserted()).isFalse();
         verify(jdbcTemplate, never()).query(argThat(replaceSql()),
                 any(PreparedStatementSetter.class), ArgumentMatchers.<RowMapper<SummaryCacheEntry>>any());
+    }
+
+    @Test
+    void findValidUsesTheClockInstantAsTheExclusiveExpiryCutoff() throws Exception {
+        when(jdbcTemplate.query(argThat(containsSql("AND expires_at > ?")),
+                any(PreparedStatementSetter.class), ArgumentMatchers.<RowMapper<SummaryCacheEntry>>any()))
+                .thenReturn(List.of(freshEntry));
+        org.mockito.ArgumentCaptor<PreparedStatementSetter> setter =
+                org.mockito.ArgumentCaptor.forClass(PreparedStatementSetter.class);
+
+        Optional<SummaryCacheEntry> found = repository.findValid(conversationId, window.fromSeq(),
+                window.toSeq(), "hash-1", "LOCAL", SummaryLanguage.EN);
+
+        assertThat(found).contains(freshEntry);
+        verify(jdbcTemplate).query(argThat(containsSql("AND expires_at > ?")), setter.capture(),
+                ArgumentMatchers.<RowMapper<SummaryCacheEntry>>any());
+        java.sql.PreparedStatement statement = org.mockito.Mockito.mock(java.sql.PreparedStatement.class);
+        setter.getValue().setValues(statement);
+        verify(statement).setObject(7, OffsetDateTime.ofInstant(now, ZoneOffset.UTC));
     }
 
     private void stubActiveRequester() {

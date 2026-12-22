@@ -72,7 +72,7 @@ public class TranslationCacheRepository {
                 entry, expiresAt, maxLangsPerMessage, null, 0L);
     }
 
-    /** Atomic cache save gated on message, conversation, opt-out, and viewer consent epoch. */
+    /** Atomic cache save gated on message, conversation, viewer membership/admission, opt-out, and viewer consent epoch. */
     @Transactional
     public boolean save(UUID messageId, long changeVersion, String targetLang,
                         String scopeHash, CacheEntry entry, Instant expiresAt,
@@ -93,6 +93,10 @@ public class TranslationCacheRepository {
                         FROM messages m
                         JOIN conversations c ON c.id = m.conversation_id
                         JOIN users u ON u.id = ?
+                        JOIN conversation_members cm
+                          ON cm.conversation_id = m.conversation_id
+                         AND cm.user_id = u.id
+                         AND m.created_at >= cm.joined_at
                         WHERE m.id = ?
                           AND m.change_version = ?
                           AND m.deleted_at IS NULL
@@ -185,6 +189,19 @@ public class TranslationCacheRepository {
     /** Drops every cached translation of one message (edit, recall, opt-out). */
     public void deleteByMessageId(UUID messageId) {
         jdbcTemplate.update("DELETE FROM message_translations WHERE message_id = ?", messageId);
+    }
+
+    /**
+     * Drops one exact cache row. Used when a result stored by this request is
+     * refused by the post-save scope check, so only the just-written row is
+     * removed and other viewers' or languages' entries stay intact.
+     */
+    @Transactional
+    public void delete(UUID messageId, long changeVersion, String targetLang, String scopeHash) {
+        jdbcTemplate.update("""
+                DELETE FROM message_translations
+                WHERE message_id = ? AND change_version = ? AND target_lang = ? AND glossary_hash = ?
+                """, messageId, changeVersion, targetLang, scopeHash);
     }
 
     /**

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   api,
+  feedTargetPath,
   type AlertDetail,
   type AlertSummary,
   type Page,
@@ -50,6 +52,7 @@ type Pending =
   | { kind: 'status'; status: string }
   | { kind: 'action'; action: string }
   | { kind: 'reveal' }
+  | { kind: 'hideContent'; signal: ContentSignal }
   | { kind: 'bulk'; ids: string[] };
 
 function statusKey(status: string): StringKey {
@@ -304,6 +307,11 @@ export default function AlertsPage() {
           { method: 'POST', body: { reason } },
         );
         revealedMessages = expectRecords<RevealedMessage>(res?.messages, 'revealed messages');
+      } else if (pending.kind === 'hideContent') {
+        await api(feedTargetPath(pending.signal.sourceType, pending.signal.sourceId, 'hide'), {
+          method: 'POST',
+          body: { reason },
+        });
       } else if (pending.kind === 'bulk') {
         await api('/api/v1/admin/alerts/bulk-dismiss', {
           method: 'POST',
@@ -316,7 +324,7 @@ export default function AlertsPage() {
       // openDetail clears `revealed` to hide stale context from the previous
       // alert; re-apply the fresh reveal afterwards so it survives.
       if (revealedMessages) setRevealed(revealedMessages);
-      toast.show(t('alerts.success.action'));
+      toast.show(t(pending.kind === 'hideContent' ? 'alerts.content.hidden' : 'alerts.success.action'));
       load();
     } catch (err) {
       // The page-top alert renders behind the open drawer scrim, so the
@@ -410,7 +418,13 @@ export default function AlertsPage() {
           : t('alerts.action.warnUser')
         : pending.kind === 'reveal'
           ? t('alerts.action.reveal')
-          : t('alerts.action.dismissBulk')
+          : pending.kind === 'hideContent'
+            ? t(
+                pending.signal.sourceType === 'POST'
+                  ? 'alerts.content.hidePost'
+                  : 'alerts.content.hideComment',
+              )
+            : t('alerts.action.dismissBulk')
     : '';
 
   return (
@@ -477,6 +491,25 @@ export default function AlertsPage() {
                       <span className="muted">
                         {t('alerts.content.source')}: {signal.sourceId}
                       </span>
+                    </div>
+                    <div className="action-row">
+                      <Link
+                        className="btn ghost sm"
+                        to={`/users?userId=${encodeURIComponent(signal.userId)}`}
+                      >
+                        {t('alerts.content.openAuthor')}
+                      </Link>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => setPending({ kind: 'hideContent', signal })}
+                      >
+                        {t(
+                          signal.sourceType === 'POST'
+                            ? 'alerts.content.hidePost'
+                            : 'alerts.content.hideComment',
+                        )}
+                      </button>
                     </div>
                   </li>
                 );
@@ -862,7 +895,7 @@ export default function AlertsPage() {
           title={pendingTitle}
           requireReason={pending.kind !== 'status'}
           maxReasonLength={500}
-          confirmDanger={pending.kind === 'bulk'}
+          confirmDanger={pending.kind === 'bulk' || pending.kind === 'hideContent'}
           busy={busy}
           onConfirm={(reason) => void confirm(reason)}
           onCancel={() => setPending(null)}

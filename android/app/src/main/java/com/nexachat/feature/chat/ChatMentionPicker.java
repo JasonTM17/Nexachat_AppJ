@@ -91,6 +91,24 @@ final class ChatMentionPicker {
         }
     }
 
+    /**
+     * Identifies the highlight spans a draft would produce. Typing outside every
+     * mention keeps the same key, so the composer can skip the span scan/rebuild
+     * churn on each keystroke.
+     */
+    static String spanKey(MentionDraft draft, int background, int foreground) {
+        StringBuilder key = new StringBuilder(64);
+        key.append(background).append(':').append(foreground).append(':')
+                .append(draft.isMentionAll()).append(':')
+                .append(draft.getMentionAllOffset()).append(':')
+                .append(draft.getMentionAllLength());
+        for (MessageMention mention : draft.getMentions()) {
+            key.append('|').append(mention.getOffset()).append(',').append(mention.getLength())
+                    .append(',').append(mention.getUserId());
+        }
+        return key.toString();
+    }
+
     private static void addMentionSpan(Editable editable, int start, int length, int background, int foreground) {
         if (!MentionDraft.isValidRange(editable.toString(), start, length)) return;
         editable.setSpan(new BackgroundColorSpan(background), start, start + length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);

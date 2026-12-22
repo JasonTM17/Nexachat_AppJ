@@ -40,6 +40,35 @@ public interface RagMessageIndex {
         return List.of();
     }
 
+    /** Durable backfill checkpoint for one embedding model; empty when none was saved yet. */
+    default RagBackfillState loadBackfillState(String model) {
+        return RagBackfillState.empty();
+    }
+
+    /** Persists the backfill checkpoint for one embedding model. */
+    default void saveBackfillState(String model, RagBackfillState state) {
+    }
+
+    /**
+     * Unindexed eligible messages created at or after {@code floorCreatedAt},
+     * newest first, optionally continuing strictly after
+     * {@code (cursorCreatedAt, cursorId)} in {@code (created_at, id)} descending order.
+     */
+    default List<RagMessage> findUnindexedSince(
+            String model, Instant floorCreatedAt, Instant cursorCreatedAt, UUID cursorId, int limit) {
+        return List.of();
+    }
+
+    /**
+     * Unindexed eligible messages edited at or after {@code floorEditedAt},
+     * newest edit first, optionally continuing strictly after
+     * {@code (cursorEditedAt, cursorId)} in {@code (edited_at, id)} descending order.
+     */
+    default List<RagMessage> findUnindexedEditedSince(
+            String model, Instant floorEditedAt, Instant cursorEditedAt, UUID cursorId, int limit) {
+        return List.of();
+    }
+
     /** Current message content hash for cache validation; absent when deleted or opted out. */
     Map<UUID, String> loadMessageContentHashes(Collection<UUID> messageIds);
 

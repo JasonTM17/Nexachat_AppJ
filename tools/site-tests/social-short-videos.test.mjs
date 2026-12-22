@@ -88,6 +88,7 @@ function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button',
       navigator,
       setTimeout: timerSet,
       clearTimeout: timerClear,
+      ...(typeof fixtures.matchMedia === 'function' ? { matchMedia: fixtures.matchMedia } : {}),
       URL: {
         createObjectURL() {
           const value = created.length === 0 ? 'blob:qa-clip' : `blob:qa-clip-${created.length + 1}`;
@@ -287,6 +288,66 @@ test('save-data skips adjacent prefetch on open and after swiping while loading 
   assert.equal(count(`/posts/${thirdId}`), 0, 'saveData keeps skipping prefetch after a swipe');
   assert.equal(count(`/videos/${thirdMedia}`), 0);
   assert.deepEqual(h.created, ['blob:qa-clip', 'blob:qa-clip-2']);
+});
+
+test('constrained connections, low memory and reduced motion skip adjacent prefetch while on-demand swipes still work', async () => {
+  const variants = [
+    ['3g', { navigator: { connection: { effectiveType: '3g' } } }],
+    ['2g', { navigator: { connection: { effectiveType: '2g' } } }],
+    ['slow-2g', { navigator: { connection: { effectiveType: 'slow-2g' } } }],
+    ['low memory', { navigator: { deviceMemory: 2 } }],
+    ['reduced data', { matchMedia: (query) => ({ matches: query.includes('reduced-data') }) }],
+    ['reduced motion', { matchMedia: (query) => ({ matches: query.includes('reduced-motion') }) }],
+    ['offline', { navigator: { onLine: false } }],
+  ];
+  for (const [label, variant] of variants) {
+    const h = viewer(undefined, undefined, undefined, variant.navigator || {}, {
+      firstPage: { items: [clip, second, third], nextCursor: null },
+      matchMedia: variant.matchMedia,
+      routes: new Map([
+        [`/posts/${secondId}`, () => second],
+        [`/videos/${secondMedia}`, () => mp4()],
+        [`/posts/${thirdId}`, () => third],
+        [`/videos/${thirdMedia}`, () => mp4()],
+      ]),
+    });
+    await flush();
+    const count = (path) => h.requests.filter((entry) => entry === path).length;
+    assert.equal(count(`/posts/${postId}`), 1, `${label}: active clip still loads`);
+    assert.equal(count(`/videos/${mediaId}`), 1, `${label}: active media still loads`);
+    assert.equal(h.runTimers(250), 0, `${label}: no adjacency prefetch timer is armed`);
+    await flush();
+    assert.equal(count(`/posts/${secondId}`), 0, `${label}: next clip is not prefetched`);
+    assert.equal(count(`/videos/${secondMedia}`), 0, `${label}: next media is not prefetched`);
+    assert.equal(count(`/posts/${thirdId}`), 0, `${label}: adjacent window stays untouched`);
+    h.click('next');
+    await flush();
+    assert.equal(count(`/posts/${secondId}`), 1, `${label}: explicit navigation loads the next clip on demand`);
+    assert.equal(count(`/videos/${secondMedia}`), 1, `${label}: explicit navigation loads the next media on demand`);
+    assert.equal(h.control('caption').textContent, second.body, `${label}: manual navigation succeeds`);
+  }
+});
+
+test('capable signaled devices still warm the next clip after playback', async () => {
+  const h = viewer(
+    undefined,
+    undefined,
+    undefined,
+    { connection: { effectiveType: '4g', saveData: false }, deviceMemory: 8 },
+    {
+      firstPage: { items: [clip, second], nextCursor: null },
+      matchMedia: () => ({ matches: false }),
+      routes: new Map([
+        [`/posts/${secondId}`, () => second],
+        [`/videos/${secondMedia}`, () => mp4()],
+      ]),
+    },
+  );
+  await flush();
+  assert.equal(h.runTimers(250), 1, 'capable connections arm the idle prefetch timer');
+  await flush();
+  assert.equal(h.requests.filter((path) => path === `/posts/${secondId}`).length, 1);
+  assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 1);
 });
 
 test('closing Shorts before the idle delay cancels the pending adjacent prefetch', async () => {

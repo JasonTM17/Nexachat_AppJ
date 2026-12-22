@@ -30,26 +30,29 @@ def check(browser, url, width):
     expect(root).to_have_attribute("lang", "vi")
     assert page.url == url + "?ref=web", page.url
     assert page.evaluate("history.state.marker") == 42
-    expect(root).to_have_attribute("data-theme", "light")
+    expect(root).to_have_attribute("data-theme", "dark")
     assert page.evaluate("localStorage.getItem('social.theme.v2')") == "dark"
     expect(page.locator("#hero-title-vi")).to_be_visible()
     expect(page.locator("#hero-title-en")).to_be_hidden()
-    assert page.locator("#lang-vi .hero__social-preview img").evaluate(
-        "img => img.currentSrc.endsWith('vi-light.webp') && img.naturalWidth > 0")
+    page.wait_for_function("""() => {
+      const img = document.querySelector("#lang-vi .hero__social-preview img");
+      return img.currentSrc.includes('vi-dark.webp') && img.complete && img.naturalWidth > 0;
+    }""")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate("document.fonts.ready")
     if folder := os.getenv("HOME_QA_DIR"):
         page.screenshot(path=Path(folder) / f"home-{width}.png")
     toggle = page.get_by_role("button", name="Giao diện tối")
-    expect(toggle).to_have_attribute("aria-pressed", "false")
-    expect(page.locator("body")).to_have_css("background-color", "rgb(255, 255, 255)")
-    toggle.press("Space")
-    expect(root).to_have_attribute("data-theme", "dark")
     expect(toggle).to_have_attribute("aria-pressed", "true")
     expect(page.locator("body")).to_have_css("background-color", "rgb(21, 19, 22)")
+    toggle.press("Space")
+    expect(root).to_have_attribute("data-theme", "light")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    assert page.evaluate("localStorage.getItem('social.theme.v2')") == "light"
+    expect(page.locator("body")).to_have_css("background-color", "rgb(255, 255, 255)")
     page.wait_for_function("""() => {
       const img = document.querySelector("#lang-vi .hero__social-preview img");
-      return img.currentSrc.endsWith('vi-dark.webp') && img.complete && img.naturalWidth > 0;
+      return img.currentSrc.includes('vi-light') && img.complete && img.naturalWidth > 0;
     }""")
     if folder:
         page.screenshot(path=Path(folder) / f"home-dark-{width}.png")
@@ -64,9 +67,10 @@ def check(browser, url, width):
     expect(root).to_have_attribute("lang", "en")
     assert page.url == url + "?ref=web"
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    expect(root).to_have_attribute("data-theme", "dark")
-    page.get_by_role("button", name="Dark mode").click()
     expect(root).to_have_attribute("data-theme", "light")
+    assert page.evaluate("localStorage.getItem('social.theme.v2')") == "light"
+    page.get_by_role("button", name="Dark mode").click()
+    expect(root).to_have_attribute("data-theme", "dark")
     assert page.evaluate("localStorage.getItem('social.theme.v2')") == "dark"
     page.goto(url + "#features-vi")
     expect(root).to_have_attribute("lang", "vi")
@@ -106,8 +110,11 @@ def main():
             restricted.goto(url + "#lang-en")
             expect(restricted).to_have_url(url)
             expect(restricted.locator("#hero-title-en")).to_be_visible()
+            expect(restricted.locator("html")).to_have_attribute("data-theme", "dark")
             restricted.locator('.home-lang[lang="vi"]').click()
             expect(restricted.locator("#hero-title-vi")).to_be_visible()
+            restricted.locator("#home-theme").click()
+            expect(restricted.locator("html")).to_have_attribute("data-theme", "light")
             restricted.locator("#home-theme").click()
             expect(restricted.locator("html")).to_have_attribute("data-theme", "dark")
             restricted.close()

@@ -781,7 +781,7 @@ still fits); plaintext sends keep the 10,000-character cap.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /api/v1/e2ee/policy` | Bearer | — | `200` `{activationEnabled, requireV2, settingsUiEnabled, maxActiveDevices, serverManagedActivation}` — read-only live E2EE rollout policy for client UI gating | `UNAUTHORIZED` 401 |
+| `GET /api/v1/e2ee/policy` | Bearer | — | `200` `{activationEnabled, requireV2, settingsUiEnabled, maxActiveDevices, serverManagedActivation}` — read-only live E2EE rollout policy for client UI gating; `settingsUiEnabled` is nullable (`null` = inherit client default, `true` = show, `false` = hide) | `UNAUTHORIZED` 401 |
 | `PUT /api/v1/e2ee/devices/{deviceId}` | Bearer | `{publicKey, signingPublicKey?}` — each base64url no-padding, decodes to 32 bytes | `200` `{deviceId, publicKey, createdAt, signingPublicKey?}`; idempotent for the same id+owner+keys while active. An active device may add a signing key once; adding a different signing key is `E2EE_DEVICE_CONFLICT`. | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `E2EE_DEVICE_CONFLICT` 409 · `E2EE_DEVICE_LIMIT` 409 (configurable `1..20`, default `10` active devices) · `RATE_LIMITED` 429 |
 | `DELETE /api/v1/e2ee/devices/{deviceId}` | Bearer (own device) | — | `204` for an authenticated request with a valid UUID. Revokes an active registration owned by the caller. Other IDs are a no-op. Sessions remain active. | `UNAUTHORIZED` 401 |
 | `GET /conversations/{conversationId}/e2ee` | Bearer member, DIRECT only | — | `200` `{enabled, devices: [{userId, deviceId, publicKey, signingPublicKey?}], experimentalV1ActivationAllowed, version}` — active devices of all current members, the rollout capability (`false` while new activation is gated off), and the new-send protocol (`1` or `2`) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 |
@@ -2092,8 +2092,8 @@ conversation.
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `GET /api/v1/admin/me` | staff | — | `200` `{userId, role, displayName}` | 401/403 |
-| `GET /api/v1/admin/overview` | staff | `?days=` | `200` KPIs + daily series | 401/403 |
-| `GET /api/v1/admin/system/health` | staff | — | `200` service status map | 401/403 |
+| `GET /api/v1/admin/overview` | staff | `?days=` (`7\|30\|90`, other values fall back to 7; cache keyed per window) | `200` KPIs + daily series; `kpis.contentSafetyQueue` adds `{depth,dropped,scanned,signalsChanged,failures,enabled,dryRun}` | 401/403 |
+| `GET /api/v1/admin/system/health` | staff | - | `200` `{status, checkedAt, uptimeSeconds, app{name,version,build}, storage{provider,status,detail,usableMiB}, alertQueue{depth,dropped,scanned,alertsCreated,optOutSkips,failures,enabled,dryRun}, contentSafetyQueue{depth,dropped,scanned,signalsChanged,failures,enabled,dryRun}, services[{name,status,detail}]}`; remote object storage (`s3`/`azure`) reports `UNPROBED` instead of probing local disk | 401/403 |
 | `GET /api/v1/admin/rag/stats` | staff | — | `200` RAG counter snapshot (requests, cache, LLM, embeddings, `llmBulkheadRejections`) | 401/403 |
 | `GET /api/v1/admin/users` | staff | `?search=&role=&status=&createdFrom=&createdTo=&page=&size=` | `200` page of user summaries | 401/403 |
 | `GET /api/v1/admin/users/deleted` | staff | `?limit=` | `200` list of deleted accounts | 401/403 |
@@ -2145,7 +2145,7 @@ conversation.
 | `POST /api/v1/admin/social/settings/announcement/publish` | ADMIN | `{expectedRevision}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_PUBLISH` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 (no saved draft) |
 | `POST /api/v1/admin/social/settings/announcement/unpublish` | ADMIN | `{expectedRevision}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_UNPUBLISH` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
 | `GET /api/v1/admin/e2ee` | ADMIN | — | `200` `{settings, overview}` — live E2EE policy plus aggregate metadata counters (no private keys or message content) | 401/403 |
-| `PATCH /api/v1/admin/e2ee/settings` | ADMIN | `{expectedRevision, activationEnabled?, requireV2, settingsUiEnabled?, maxActiveDevices, reason}` — `maxActiveDevices` 1..20, `reason` ≤500; `null` inherits env default | `200` `{settings, overview}`, revision incremented, audited `E2EE_SETTINGS_UPDATE` | 401/403 · `E2EE_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
+| `PATCH /api/v1/admin/e2ee/settings` | ADMIN | `{expectedRevision, activationEnabled?, requireV2, settingsUiEnabled?, maxActiveDevices, reason}` — `settingsUiEnabled` is tri-state (`null` = inherit client default, `true` = show, `false` = hide); `activationEnabled` `null` inherits the env default; `maxActiveDevices` 1..20, `reason` ≤500 | `200` `{settings, overview}`, revision incremented, audited `E2EE_SETTINGS_UPDATE` | 401/403 · `E2EE_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
 | `GET /api/v1/admin/e2ee/conversations` | ADMIN | `?page=&size=` | `200` page of encrypted conversation metadata (members, version, encrypted count, timestamps — no message bodies) | 401/403 |
 | `POST /api/v1/admin/e2ee/conversations/{conversationId}/disable` | ADMIN | `{reason}` ≤500 | `204` empty; disables E2EE for future sends, posts SYSTEM line, broadcasts snapshot, keeps old ciphertext encrypted, audited `E2EE_CONVERSATION_DISABLE` | 401/403 · 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 · `VALIDATION_FAILED` 400 |
 | `GET /api/v1/admin/e2ee/users/{userId}/devices` | ADMIN | — | `200` list of user public E2EE device key metadata & SHA-256 fingerprints (never private keys) | 401/403 · 404 |

@@ -168,6 +168,23 @@ class LlmOutputValidatorTest {
     }
 
     @Test
+    void boundsPerFieldTextLengthsAndRejectsBlankCleanedOverview() {
+        UUID msgId = UUID.randomUUID();
+        Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
+
+        String tooLongOverview = validEnglishJson().replace("\"The group agreed.\"",
+                "\"" + "a".repeat(1_001) + "\"");
+        assertBadOutput(() -> validator.validate(tooLongOverview, prompt, "deepseek-chat"));
+
+        String tooLongItem = validEnglishJson().replace("\"The group agreed.\",\"citations\"",
+                "\"" + "b".repeat(1_001) + "\",\"citations\"");
+        assertBadOutput(() -> validator.validate(tooLongItem, prompt, "deepseek-chat"));
+
+        String blankAfterCleaning = validEnglishJson().replace("\"The group agreed.\"", "\"<b> </b>\"");
+        assertBadOutput(() -> validator.validate(blankAfterCleaning, prompt, "deepseek-chat"));
+    }
+
+    @Test
     void capsValidOverLimitArraysWhileRejectingMalformedOrAbusiveArrays() {
         UUID msgId = UUID.randomUUID();
         Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
