@@ -44,6 +44,9 @@ All notable changes to NexaChat are documented here. The format follows
     reveal capability, Overview 7/30/90-day range and User drawer fixes.
   - Schedule draft guard: block saving a schedule-send draft while editing
     an existing message and bound future clock-skew drift in scheduling.
+  - Server boot fix: run Flyway timeout `init-sqls` as one semicolon-delimited
+    statement so Spring Boot's space-joined `initSql` is valid on `prod` startup
+    (covered by a real PostgreSQL `FlywayAutoConfiguration` test).
   - Server hardening: Flyway `V85__admin_investigation_indexes.sql` and
     `V86__rag_backfill_checkpoint.sql` additive migrations, envelope size cap,
     `HandlerMethodValidationException` handling,
