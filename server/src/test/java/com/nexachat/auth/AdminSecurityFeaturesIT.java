@@ -66,6 +66,47 @@ class AdminSecurityFeaturesIT extends SecurityITBase {
     }
 
     @Test
+    void adminSessionRevokeFollowsRotatedListedSessionToTheLiveSuccessor() throws Exception {
+        Registered admin = registerAdmin(ADMIN_PHONE);
+        Registered target = register(ItPhoneRanges.nextPhone(getClass()));
+        String path = "/api/v1/admin/users/" + target.userId() + "/sessions";
+
+        String listed = postJson(path, Map.of("purpose", "SECURITY"), admin.accessToken())
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String listedId = objectMapper.readTree(listed).get(0).path("id").asText();
+
+        // The user's app rotates the refresh token after the admin loaded the
+        // drawer: the listed row is now a revoked predecessor of a live tip.
+        var refreshed = postJson("/api/v1/auth/refresh", Map.of("refreshToken", target.refreshToken()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode rotated = objectMapper.readTree(refreshed);
+        String rotatedAccess = rotated.path("accessToken").asText();
+        String rotatedRefresh = rotated.path("refreshToken").asText();
+        String liveTipId = jdbcTemplate.queryForObject("""
+                SELECT id::text FROM refresh_tokens
+                WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1
+                """, String.class, target.userId());
+        assertThat(liveTipId).isNotEqualTo(listedId);
+
+        postJson(path + "/" + listedId + "/revoke",
+                Map.of("purpose", "SECURITY", "reason", "stale drawer id"), admin.accessToken())
+                .andExpect(status().isNoContent());
+
+        // The live successor is dead: neither rotated credential works.
+        getWithAuth("/api/v1/users/me", rotatedAccess).andExpect(status().isUnauthorized());
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", rotatedRefresh))
+                .andExpect(status().isUnauthorized());
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM admin_audit_log
+                WHERE action = 'USER_SESSION_REVOKE' AND target_id = ?
+                  AND detail->>'sessionId' = ? AND detail->>'requestedSessionId' = ?
+                  AND detail->>'wasActive' = 'true'
+                """, Integer.class, target.userId().toString(), liveTipId, listedId)).isOne();
+    }
+
+    @Test
     void staffNoticeHistoryTracksReadStateAndSoftDeletedAccounts() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.nextPhone(getClass()));

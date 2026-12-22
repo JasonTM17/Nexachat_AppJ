@@ -194,6 +194,36 @@ describe('ReportsPage', () => {
     });
   });
 
+  it('keeps the assignee-load error outside the select label and retries loading assignees', async () => {
+    const user = userEvent.setup();
+    apiMock.mockReset();
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    let failAssignees = true;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/reports/assignees') {
+        return failAssignees
+          ? Promise.reject(new ApiException(500, 'X', 'boom'))
+          : Promise.resolve([
+              { userId: 'mod-1', displayName: 'Mod', role: 'MODERATOR' },
+            ]);
+      }
+      return Promise.resolve(page([report()]));
+    });
+    renderWithSession();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.closest('label')).toBeNull();
+    expect(screen.getByLabelText('Assignee')).toBeInTheDocument();
+
+    failAssignees = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/reports/assignees');
+  });
+
   it('filters by assignee and lets an admin assign an open report', async () => {
     const user = userEvent.setup();
     apiMock.mockReset();

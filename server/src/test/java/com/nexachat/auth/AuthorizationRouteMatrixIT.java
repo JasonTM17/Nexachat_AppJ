@@ -211,7 +211,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     test("com.nexachat.auth.AdminSecurityFeaturesIT",
                             "auditExportEscapesCsvNeutralizesFormulasAndRateLimits"))),
             Map.entry("admin_staff", roleScenario("ADMIN_STAFF",
-                    "staff account (ADMIN or MODERATOR role)=allowed; ordinary user=403; anonymous=401",
+                    "staff account (ADMIN or MODERATOR)=passes the /admin gate; ADMIN-only routes enforce live role inside controllers/services and return NOT_ADMIN to moderators; ordinary user=403; anonymous=401",
                     "configured admin-phone account, promoted moderator, and ordinary user",
                     test("com.nexachat.auth.AdminRouteAuthorizationIT",
                             "adminReadEndpointsAllowStaffAndDenyUsers"),

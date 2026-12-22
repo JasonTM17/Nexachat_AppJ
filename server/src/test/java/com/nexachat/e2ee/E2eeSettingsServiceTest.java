@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
@@ -172,11 +173,14 @@ class E2eeSettingsServiceTest {
         E2eeDeviceRepository deviceRepo = mock(E2eeDeviceRepository.class);
         UserRepository userRepo = mock(UserRepository.class);
         AdminAuditService audit = mock(AdminAuditService.class);
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.query(contains("SELECT user_id FROM e2ee_devices"), any(RowMapper.class), eq(deviceId)))
+                .thenReturn(List.of(ownerId));
         when(deviceRepo.findById(deviceId)).thenReturn(Optional.of(device));
         when(userRepo.findByIdForUpdate(ownerId)).thenReturn(Optional.of(owner));
 
         E2eeSettingsService service = newService(
-                mock(JdbcTemplate.class), new E2eeProperties(), audit,
+                jdbc, new E2eeProperties(), audit,
                 mock(ConversationRepository.class), mock(ConversationMemberRepository.class),
                 userRepo, deviceRepo, mock(MessageService.class),
                 mock(ApplicationEventPublisher.class));
@@ -184,6 +188,8 @@ class E2eeSettingsServiceTest {
         service.adminRevokeDevice(deviceId, "lost device report", actorId, User.Role.ADMIN, "10.0.0.1");
 
         assertThat(device.getRevokedAt()).isEqualTo(FIXED_CLOCK.instant());
+        verify(jdbc).query(contains("SELECT user_id FROM e2ee_devices"), any(RowMapper.class), eq(deviceId));
+        verify(userRepo).findByIdForUpdate(ownerId);
         verify(deviceRepo).save(device);
         verify(audit).record(eq(actorId), eq(User.Role.ADMIN), eq("E2EE_DEVICE_REVOKE"),
                 eq("e2ee_device"), eq(deviceId.toString()), eq("lost device report"), any(), eq("10.0.0.1"));
@@ -448,6 +454,20 @@ class E2eeSettingsServiceTest {
         assertValidation(() -> service.listConversations(0, 25, "ENABLED", 3, null));
         assertValidation(() -> service.listConversations(0, 25, "ENABLED", null, "x".repeat(101)));
         assertValidation(() -> service.listDevices(0, 25, "bogus", null, null));
+        assertValidation(() -> service.listConversations(0, 25, "ENABLED", null, "a\0b"));
+        assertThat(jdbc.counts).isEmpty();
+        assertThat(jdbc.queries).isEmpty();
+    }
+
+    @Test
+    void adminMutationsRejectNulBytesInReasonBeforeQuerying() {
+        RecordingJdbc jdbc = new RecordingJdbc();
+        E2eeSettingsService service = serviceWith(jdbc);
+
+        assertValidation(() -> service.adminRevokeDevice(UUID.randomUUID(), "bad\0reason",
+                UUID.randomUUID(), User.Role.ADMIN, "10.0.0.1"));
+        assertValidation(() -> service.adminDisableConversationE2ee(UUID.randomUUID(), "bad\0reason",
+                UUID.randomUUID(), User.Role.ADMIN, "10.0.0.1"));
         assertThat(jdbc.counts).isEmpty();
         assertThat(jdbc.queries).isEmpty();
     }

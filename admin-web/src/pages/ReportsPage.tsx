@@ -341,15 +341,15 @@ export default function ReportsPage() {
               <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
             ))}
           </select>
-          {isAdmin && assigneesFailed && (
-            <span className="filter-field-hint" role="alert">
-              {t('common.error')}{' '}
-              <button type="button" className="btn ghost sm" onClick={loadAssignees}>
-                {t('common.retry')}
-              </button>
-            </span>
-          )}
         </label>
+        {isAdmin && assigneesFailed && (
+          <span className="filter-field-hint" role="alert">
+            {t('common.error')}{' '}
+            <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+              {t('common.retry')}
+            </button>
+          </span>
+        )}
       </div>
 
       {actionError !== null && !failed && (

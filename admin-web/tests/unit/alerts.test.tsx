@@ -404,6 +404,9 @@ describe('AlertsPage', () => {
     });
     expect(within(drawer).queryByText('full unredacted body')).toBeNull();
     expect(within(drawer).queryByRole('status', { name: 'Revealed context' })).toBeNull();
+    // Focus must not be lost to document.body when the focused reveal section
+    // disappears on auto-hide.
+    expect(drawer).toHaveFocus();
   });
 
   it('clears revealed context when the tab becomes hidden or the page unloads', async () => {
@@ -559,6 +562,20 @@ describe('AlertsPage', () => {
     expect(await screen.findByText('send me your password')).toBeInTheDocument();
     // total is now 25 -> a single page -> no pager at all
     expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull();
+  });
+
+  it('clears the bulk selection as soon as a filter changes', async () => {
+    const user = userEvent.setup();
+    stubRoutes();
+    renderPage();
+    await screen.findByText('send me your password');
+
+    await user.click(screen.getByRole('checkbox', { name: /Select a1/ }));
+    expect(screen.getByRole('button', { name: /Dismiss selected/ })).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Severity'), 'HIGH');
+    expect(screen.queryByRole('button', { name: /Dismiss selected/ })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: /Select a1/ })).not.toBeChecked();
   });
 
   it('bulk-dismisses selected alerts with a required reason', async () => {
@@ -849,6 +866,32 @@ describe('AlertsPage', () => {
     expect(within(second).getByRole('button', { name: 'Hide comment' })).toBeInTheDocument();
     // Message safety signals stay reference-only.
     expect(screen.queryByRole('heading', { name: 'High-risk signals' })).toBeNull();
+  });
+
+  it('accepts a nullable content-signal snippet instead of marking the page malformed', async () => {
+    const list: AlertList = {
+      ...page([alert()]),
+      contentSignals: [
+        {
+          reference: 'content-ref-null',
+          category: 'SCAM_PHISHING',
+          createdAt: '2026-12-18T09:35:00Z',
+          sourceType: 'POST',
+          sourceId: 'post-null',
+          userId: 'user-null',
+          userName: 'Null Snippet',
+          snippet: null,
+        },
+      ],
+    };
+    stubRoutes({ list });
+    renderPage();
+
+    const section = (
+      await screen.findByRole('heading', { name: 'Content safety signals' })
+    ).closest('section') as HTMLElement;
+    expect(within(section).getByText(/content-ref-null/)).toBeInTheDocument();
+    expect(screen.queryByText('NexaChat could not read the response from the server.')).toBeNull();
   });
 
   it('hides a post from a content signal with a required reason and reloads', async () => {

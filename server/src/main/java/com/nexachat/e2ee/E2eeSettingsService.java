@@ -369,6 +369,10 @@ public class E2eeSettingsService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "q must be at most " + MAX_SEARCH_LENGTH + " characters");
         }
+        if (query.indexOf('\0') >= 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "q must not contain NUL bytes");
+        }
         StringBuilder where = new StringBuilder();
         List<Object> filterArgs = new ArrayList<>();
         switch (stateFilter) {
@@ -527,11 +531,17 @@ public class E2eeSettingsService {
     @Transactional
     public void adminRevokeDevice(UUID deviceId, String reason, UUID actorId, User.Role actorRole, String ip) {
         String cleanReason = requireReason(reason);
-        E2eeDevice device = deviceRepository.findById(deviceId)
+        // Resolve the owner with a scalar query; loading the device entity before
+        // the owner lock would populate the JPA L1 cache and make the later
+        // findById return stale signing-key/revoked state after a concurrent
+        // user-side key upgrade commits.
+        UUID ownerId = jdbcTemplate.query("""
+                SELECT user_id FROM e2ee_devices WHERE id = ?
+                """, (rs, row) -> rs.getObject(1, UUID.class), deviceId).stream().findFirst()
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "E2EE device not found"));
-        UUID ownerId = device.getUser().getId();
         // Match user-side lock order so concurrent signing-key upgrades cannot overwrite revoked_at.
-        userRepository.findByIdForUpdate(ownerId);
+        userRepository.findByIdForUpdate(ownerId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "E2EE device not found"));
         E2eeDevice locked = deviceRepository.findById(deviceId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "E2EE device not found"));
         boolean wasActive = locked.getRevokedAt() == null;
@@ -635,6 +645,9 @@ public class E2eeSettingsService {
         String trimmed = reason.trim();
         if (trimmed.length() > 500) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Reason must be at most 500 characters");
+        }
+        if (trimmed.indexOf('\0') >= 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Reason must not contain NUL bytes");
         }
         return trimmed;
     }

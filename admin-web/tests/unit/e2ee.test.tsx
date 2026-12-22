@@ -300,6 +300,47 @@ describe('E2eePage', () => {
     );
   });
 
+  it('shows an inline error with retry when a filtered conversation request fails over previous rows', async () => {
+    const user = userEvent.setup();
+    const enabled: E2eeConversationSummary = {
+      conversationId: 'conv-1',
+      members: [{ id: 'u1', displayName: 'An' }],
+      e2eeEnabled: true,
+      e2eeVersion: 2,
+      encryptedMessageCount: 5,
+      createdAt: '2026-12-20T00:00:00Z',
+      lastMessageAt: '2026-12-22T07:00:00Z',
+    };
+    let fail = false;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/e2ee') return Promise.resolve(snapshot());
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) return Promise.resolve(devicePage());
+      if (path.startsWith('/api/v1/admin/e2ee/conversations?')) {
+        return fail
+          ? Promise.reject(new ApiException(500, 'X', 'boom'))
+          : Promise.resolve(convPage([enabled]));
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderPage();
+    expect(await screen.findByText('An')).toBeInTheDocument();
+
+    fail = true;
+    await user.selectOptions(screen.getByLabelText('State'), 'DISABLED');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'NexaChat could not complete the request. Try again in a moment.',
+    );
+    // Stale row remains labelled by the inline error, not silently presented as filtered data.
+    expect(screen.getByText('An')).toBeInTheDocument();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
   it('lists global E2EE devices with filters, public fingerprints, and user links', async () => {
     const user = userEvent.setup();
     const userId = '11111111-1111-1111-1111-111111111111';

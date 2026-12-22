@@ -74,10 +74,10 @@ class AdminSafetyReportServiceTest {
         UUID actorId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();
         UUID staffId = UUID.randomUUID();
-        when(jdbc.query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId)))
-                .thenReturn(List.of(User.Role.ADMIN));
-        when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(staffId)))
-                .thenReturn(List.of(staffId));
+        when(jdbc.queryForList(contains("SELECT id, role FROM users"), any(Object.class), any(Object.class)))
+                .thenReturn(List.of(
+                        Map.<String, Object>of("id", actorId, "role", "ADMIN"),
+                        Map.<String, Object>of("id", staffId, "role", "MODERATOR")));
         Class<?> lockedClass = Class.forName("com.nexachat.report.admin.AdminSafetyReportService$LockedReport");
         var ctor = lockedClass.getDeclaredConstructor(
                 Report.TargetType.class, Report.Status.class, UUID.class, long.class);
@@ -89,8 +89,7 @@ class AdminSafetyReportServiceTest {
         service.assign(actorId, User.Role.ADMIN, reportId, staffId, 0L, "127.0.0.1");
 
         InOrder order = inOrder(jdbc, audit);
-        order.verify(jdbc).query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId));
-        order.verify(jdbc).queryForList(contains("FOR SHARE"), eq(UUID.class), eq(staffId));
+        order.verify(jdbc).queryForList(contains("SELECT id, role FROM users"), any(Object.class), any(Object.class));
         order.verify(jdbc).query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(reportId));
         order.verify(jdbc).update(contains("UPDATE reports SET assignee_id"), eq(staffId), eq(reportId));
         verify(audit).record(actorId, User.Role.ADMIN, "SAFETY_REPORT_ASSIGN", "REPORT",
@@ -104,10 +103,10 @@ class AdminSafetyReportServiceTest {
         UUID actorId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();
         UUID otherStaff = UUID.randomUUID();
-        when(jdbc.query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId)))
-                .thenReturn(List.of(User.Role.MODERATOR));
-        when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(otherStaff)))
-                .thenReturn(List.of(otherStaff));
+        when(jdbc.queryForList(contains("SELECT id, role FROM users"), any(Object.class), any(Object.class)))
+                .thenReturn(List.of(
+                        Map.<String, Object>of("id", actorId, "role", "MODERATOR"),
+                        Map.<String, Object>of("id", otherStaff, "role", "MODERATOR")));
         Class<?> lockedClass = Class.forName("com.nexachat.report.admin.AdminSafetyReportService$LockedReport");
         var ctor = lockedClass.getDeclaredConstructor(
                 Report.TargetType.class, Report.Status.class, UUID.class, long.class);
@@ -130,11 +129,35 @@ class AdminSafetyReportServiceTest {
     }
 
     @Test
+    void assignRejectsAnActiveOrdinaryUserAsAssignee() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID reportId = UUID.randomUUID();
+        UUID userAssignee = UUID.randomUUID();
+        when(jdbc.queryForList(contains("SELECT id, role FROM users"), any(Object.class), any(Object.class)))
+                .thenReturn(List.of(
+                        Map.<String, Object>of("id", actorId, "role", "ADMIN"),
+                        Map.<String, Object>of("id", userAssignee, "role", "USER")));
+        Class<?> lockedClass = Class.forName("com.nexachat.report.admin.AdminSafetyReportService$LockedReport");
+        var ctor = lockedClass.getDeclaredConstructor(
+                Report.TargetType.class, Report.Status.class, UUID.class, long.class);
+        ctor.setAccessible(true);
+        when(jdbc.query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(reportId)))
+                .thenReturn((List) List.of(ctor.newInstance(
+                        Report.TargetType.USER, Report.Status.OPEN, null, 0L)));
+
+        ApiException invalid = catchThrowableOfType(ApiException.class,
+                () -> service.assign(actorId, User.Role.ADMIN, reportId, userAssignee, 0L, "127.0.0.1"));
+
+        assertThat(invalid.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(audit);
+    }
+
+    @Test
     void demotedOrSuspendedActorIsRejectedBeforeAnyReportLock() {
         UUID actorId = UUID.randomUUID();
         UUID reportId = UUID.randomUUID();
-        when(jdbc.query(contains("SELECT role FROM users"), any(RowMapper.class), eq(actorId)))
-                .thenReturn(List.of(User.Role.MODERATOR));
+        when(jdbc.queryForList(contains("SELECT id, role FROM users"), any(Object.class), any(Object.class)))
+                .thenReturn(List.of(Map.<String, Object>of("id", actorId, "role", "MODERATOR")));
 
         ApiException demoted = catchThrowableOfType(ApiException.class,
                 () -> service.assign(actorId, User.Role.ADMIN, reportId, actorId, 0L, "127.0.0.1"));

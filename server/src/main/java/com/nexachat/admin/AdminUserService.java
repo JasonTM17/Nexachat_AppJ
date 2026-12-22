@@ -541,7 +541,8 @@ public class AdminUserService {
     }
 
     private static void requireReason(String reason) {
-        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500
+                || reason.indexOf('\0') >= 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A reason between 1 and 500 characters is required");
         }

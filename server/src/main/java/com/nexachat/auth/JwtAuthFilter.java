@@ -3,6 +3,7 @@ package com.nexachat.auth;
 import com.nexachat.auth.AccessTokenValidityCache.Validity;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.config.RequestPaths;
 import com.nexachat.user.UserRepository;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
@@ -50,6 +51,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     public static final String ACCESS_TOKEN_ID_ATTRIBUTE = "nexachat.accessTokenId";
     public static final String EXPIRED_TOKEN_SUBJECT_ATTRIBUTE = "nexachat.expiredTokenSubject";
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final String ADMIN_PREFIX = "/api/v1/admin/";
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
@@ -72,7 +74,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             try {
                 JwtService.AccessTokenClaims claims =
                         jwtService.parseAccessTokenClaims(header.substring(BEARER_PREFIX.length()));
-                Validity validity = loadValidity(claims.userId());
+                Validity validity = loadValidity(claims.userId(), isAdminRequest(request));
                 if (!validity.present()) {
                     request.setAttribute(AUTH_ERROR_ATTRIBUTE, ApiErrorCode.TOKEN_INVALID);
                 } else if (validity.suspended()) {
@@ -109,8 +111,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     /**
      * Resolves the account's revocation facts from the bounded cache when
      * enabled, with a database projection on misses and in zero-TTL mode.
+     * Admin routes bypass the cache: staff role demotion, suspension and
+     * deletion must take effect on the very next admin request, not after
+     * the cache TTL and not only on the node that performed the change.
      */
-    private Validity loadValidity(UUID userId) {
+    private Validity loadValidity(UUID userId, boolean bypassCache) {
+        if (bypassCache) {
+            return userRepository.findAuthValidityById(userId)
+                    .map(Validity::from)
+                    .orElseGet(Validity::missing);
+        }
         Optional<Validity> cached = validityCache.get(userId);
         if (cached.isPresent()) {
             return cached.get();
@@ -121,6 +131,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 .orElseGet(Validity::missing);
         validityCache.putIfGeneration(userId, loaded, generation);
         return loaded;
+    }
+
+    private static boolean isAdminRequest(HttpServletRequest request) {
+        String path = RequestPaths.normalizedPath(request);
+        return path.startsWith(ADMIN_PREFIX) || path.equals("/api/v1/admin");
     }
 
     /**

@@ -76,6 +76,21 @@ export const SESSION_EXPIRED_EVENT = 'admin:session-expired';
 export const SESSION_EXPIRED_KEY = 'admin.sessionExpired';
 
 let sessionGeneration = 0;
+// In-memory marker for "this tab held a session". It survives an external
+// sessionStorage.clear() (unlike the token keys), letting a later 401 expire
+// the shell instead of stranding it with me set but no credentials. Seed it
+// from storage so a page reload that restored a session is covered too.
+let hadSession = (() => {
+  try {
+    return Boolean(
+      sessionStorage.getItem(ACCESS_KEY)
+      || sessionStorage.getItem(REFRESH_KEY)
+      || sessionStorage.getItem(PROOF_KEY),
+    );
+  } catch {
+    return false;
+  }
+})();
 
 function writeTokens(access: string, refresh: string) {
   sessionStorage.setItem(ACCESS_KEY, access);
@@ -101,6 +116,7 @@ export const tokenStore = {
   },
   set(access: string, refresh: string) {
     sessionGeneration += 1;
+    hadSession = true;
     sessionStorage.removeItem(IDEMPOTENCY_KEY);
     // A fresh login invalidates any stale "session expired" notice.
     sessionStorage.removeItem(SESSION_EXPIRED_KEY);
@@ -109,6 +125,7 @@ export const tokenStore = {
   },
   clear() {
     sessionGeneration += 1;
+    hadSession = false;
     sessionStorage.removeItem(ACCESS_KEY);
     sessionStorage.removeItem(PROOF_KEY);
     sessionStorage.removeItem(REFRESH_KEY);
@@ -221,7 +238,10 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
   if (refreshing?.generation === generation) return refreshing.result;
   const refresh = tokenStore.refresh;
   if (!refresh) {
-    if (tokenStore.access) {
+    // A session may have existed in memory before storage was cleared, or the
+    // access token alone may remain; either way the authenticated shell must
+    // expire rather than staying mounted through repeated 401s.
+    if (hadSession || tokenStore.access) {
       expireSession(generation);
     }
     return 'expired';
@@ -244,7 +264,12 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
         signal: controller.signal,
       });
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
+        // Terminal refusals (expired/reused/invalid refresh, or 409
+        // REFRESH_RECOVERY_UNAVAILABLE after the replay window) end the
+        // session. Treating 409 as transient would retry the same dead
+        // idempotency key forever. 408/429/5xx stay retryable.
+        if ((res.status >= 400 && res.status < 500)
+            && res.status !== 408 && res.status !== 429) {
           expireSession(generation);
           return 'expired';
         }

@@ -94,9 +94,10 @@ class AdminUserSessionServiceTest {
 
         UUID sessionId = UUID.randomUUID();
         Class<?> rowClass = Class.forName("com.nexachat.admin.AdminUserSessionService$SessionRow");
-        var ctor = rowClass.getDeclaredConstructor(UUID.class, Instant.class, Instant.class);
+        var ctor = rowClass.getDeclaredConstructor(
+                UUID.class, Instant.class, Instant.class, UUID.class, boolean.class);
         ctor.setAccessible(true);
-        Object activeRow = ctor.newInstance(sessionId, null, Instant.now().plusSeconds(3600));
+        Object activeRow = ctor.newInstance(sessionId, null, Instant.now().plusSeconds(3600), null, true);
         when(jdbc.query(contains("FROM refresh_tokens"), any(RowMapper.class), eq(sessionId), eq(target)))
                 .thenReturn(List.of(activeRow));
 
@@ -143,5 +144,37 @@ class AdminUserSessionServiceTest {
 
         assertThat(failure.getCode()).isEqualTo(ApiErrorCode.NOT_FOUND);
         verifyNoInteractions(accessRevocation, audit);
+    }
+
+    @Test
+    void revokeFollowsARotatedPredecessorToTheLiveSuccessor() throws Exception {
+        when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
+                .thenReturn(true);
+        User user = User.create("+84900000125", "hash", "Target");
+        ReflectionTestUtils.setField(user, "id", target);
+        when(users.findByIdForUpdate(target)).thenReturn(Optional.of(user));
+
+        UUID oldId = UUID.randomUUID();
+        UUID liveId = UUID.randomUUID();
+        Class<?> rowClass = Class.forName("com.nexachat.admin.AdminUserSessionService$SessionRow");
+        var ctor = rowClass.getDeclaredConstructor(
+                UUID.class, Instant.class, Instant.class, UUID.class, boolean.class);
+        ctor.setAccessible(true);
+        Object predecessor = ctor.newInstance(oldId, Instant.now(), Instant.now().plusSeconds(60), liveId, false);
+        Object successor = ctor.newInstance(liveId, null, Instant.now().plusSeconds(3600), null, true);
+        when(jdbc.query(contains("FROM refresh_tokens"), any(RowMapper.class), eq(oldId), eq(target)))
+                .thenReturn(List.of(predecessor));
+        when(jdbc.query(contains("FROM refresh_tokens"), any(RowMapper.class), eq(liveId), eq(target)))
+                .thenReturn(List.of(successor));
+
+        service.revoke(actor, target, oldId, "SECURITY", "stale list", "127.0.0.1");
+
+        verify(jdbc).update(contains("UPDATE refresh_tokens SET revoked_at = now()"), eq(liveId), eq(target));
+        verify(accessRevocation).revoke(target);
+        verify(audit).record(eq(actor), eq(User.Role.ADMIN), eq("USER_SESSION_REVOKE"), eq("USER"),
+                eq(target.toString()), eq("stale list"),
+                eq(java.util.Map.of("sessionId", liveId.toString(), "requestedSessionId", oldId.toString(),
+                        "wasActive", true, "accessTokensInvalidated", true, "purpose", "SECURITY")),
+                eq("127.0.0.1"));
     }
 }

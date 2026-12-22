@@ -10,12 +10,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
@@ -301,6 +303,40 @@ class AlertRuleServiceTest {
         verify(repository).insert(any(UUID.class), eq("Payments keyword"), eq("CUSTOM"),
                 eq("MEDIUM"), eq("KEYWORD"), eq("invoice"), eq("any"), eq(false), eq(true),
                 eq("new description"), eq(actorId));
+    }
+
+    @Test
+    void createValidatesAndStoresTheExactTrimmedPattern() {
+        when(repository.findById(any())).thenReturn(Optional.of(customRule()));
+
+        service.create("  trimmed rule  ", "CUSTOM", "MEDIUM", "REGEX",
+                "  zebra\\s+unicorn  ", "EN", "  desc  ", true, "create",
+                actorId, User.Role.ADMIN, "203.0.113.7");
+
+        verify(scanner).validatePattern("REGEX", "zebra\\s+unicorn");
+        verify(repository).insert(any(UUID.class), eq("trimmed rule"), eq("CUSTOM"),
+                eq("MEDIUM"), eq("REGEX"), eq("zebra\\s+unicorn"), eq("en"), eq(false),
+                eq(true), eq("desc"), eq(actorId));
+    }
+
+    @Test
+    void dryRunTrimsPatternLikeCreateAndRejectsNulBytes() {
+        when(scanner.scan(any(), any())).thenReturn(List.of());
+        service.test("KEYWORD", "  foo  ", "foo");
+        verify(scanner).validatePattern("KEYWORD", "foo");
+
+        ApiException patternNul = catchThrowableOfType(ApiException.class,
+                () -> service.test("KEYWORD", "fo\0o", "foo"));
+        assertThat(patternNul.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        ApiException sampleNul = catchThrowableOfType(ApiException.class,
+                () -> service.test("KEYWORD", "foo", "fo\0o"));
+        assertThat(sampleNul.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        ApiException createNul = catchThrowableOfType(ApiException.class,
+                () -> service.create("nul-rule", "CUSTOM", "MEDIUM", "KEYWORD",
+                        "pa\0ttern", "any", null, true, "reason",
+                        actorId, User.Role.ADMIN, "203.0.113.7"));
+        assertThat(createNul.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
     }
 
     private AlertRuleRow customRule() {

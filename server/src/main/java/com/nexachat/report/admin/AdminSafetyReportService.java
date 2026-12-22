@@ -157,22 +157,59 @@ public class AdminSafetyReportService {
      * release their own. The revision check rejects stale queue views, and the
      * audit row commits with the update.
      */
+    private record StaffLock(User.Role effectiveRole, boolean assigneeValid) {
+    }
+
     @Transactional
     public void assign(UUID actorId, User.Role role, UUID reportId, UUID assigneeId,
                        long expectedRevision, String ip) {
-        requireLiveActor(actorId, role);
-        // Match the feed queue lock order: users (FOR SHARE) before reports (FOR UPDATE).
-        boolean validAssignee = assigneeId == null || !jdbc.queryForList("""
-                SELECT id FROM users WHERE id = ? AND role IN ('ADMIN', 'MODERATOR')
-                AND deleted_at IS NULL AND suspended_at IS NULL FOR SHARE
-                """, UUID.class, assigneeId).isEmpty();
+        // Lock actor and assignee together in canonical UUID order (FOR SHARE)
+        // before the report row. Separate actor→assignee lock calls could
+        // deadlock with suspend/demote/account-deletion, which lock all admin
+        // rows in id order. Never lock by caller-supplied order.
+        if (actorId == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        UUID first = actorId;
+        UUID second = actorId;
+        if (assigneeId != null && !assigneeId.equals(actorId)) {
+            first = actorId.compareTo(assigneeId) < 0 ? actorId : assigneeId;
+            second = actorId.compareTo(assigneeId) < 0 ? assigneeId : actorId;
+        }
+        List<Map<String, Object>> staffRows = jdbc.queryForList("""
+                SELECT id, role FROM users
+                WHERE id IN (?, ?) AND suspended_at IS NULL AND deleted_at IS NULL
+                ORDER BY id FOR SHARE
+                """, first, second);
+        Map<UUID, User.Role> liveRoles = new java.util.HashMap<>();
+        for (Map<String, Object> row : staffRows) {
+            Object id = row.get("id");
+            Object liveRole = row.get("role");
+            if (id instanceof UUID uuid && liveRole != null) {
+                liveRoles.put(uuid, User.Role.valueOf(liveRole.toString()));
+            }
+        }
+        User.Role liveActor = liveRoles.get(actorId);
+        if (liveActor == null) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
+        }
+        if (liveActor == User.Role.USER) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Staff role required");
+        }
+        if (role == User.Role.ADMIN && liveActor != User.Role.ADMIN) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required");
+        }
+        User.Role liveAssignee = assigneeId == null ? null : liveRoles.get(assigneeId);
+        boolean validAssignee = assigneeId == null
+                || liveAssignee == User.Role.ADMIN || liveAssignee == User.Role.MODERATOR;
+        StaffLock staff = new StaffLock(liveActor, validAssignee);
         LockedReport report = lockReport(reportId);
         UUID previous = report.assignee();
         if (report.status() != Report.Status.OPEN || report.assignmentRevision() != expectedRevision) {
             throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
                     "The report changed. Reload and try again");
         }
-        if (role == User.Role.MODERATOR && !(actorId.equals(assigneeId)
+        if (staff.effectiveRole() == User.Role.MODERATOR && !(actorId.equals(assigneeId)
                 ? previous == null || previous.equals(actorId)
                 : assigneeId == null && actorId.equals(previous))) {
             throw ApiException.of(ApiErrorCode.FORBIDDEN,
@@ -181,12 +218,12 @@ public class AdminSafetyReportService {
         if (Objects.equals(previous, assigneeId)) {
             return;
         }
-        if (!validAssignee) {
+        if (!staff.assigneeValid()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Select an active staff member");
         }
         jdbc.update("UPDATE reports SET assignee_id = ?, assignment_revision = assignment_revision + 1 WHERE id = ?",
                 assigneeId, reportId);
-        auditService.record(actorId, role, "SAFETY_REPORT_ASSIGN", "REPORT", reportId.toString(), null,
+        auditService.record(actorId, staff.effectiveRole(), "SAFETY_REPORT_ASSIGN", "REPORT", reportId.toString(), null,
                 Map.of("fromAssigneeId", previous == null ? "" : previous.toString(),
                         "toAssigneeId", assigneeId == null ? "" : assigneeId.toString(),
                         "assignmentRevision", expectedRevision + 1), ip);

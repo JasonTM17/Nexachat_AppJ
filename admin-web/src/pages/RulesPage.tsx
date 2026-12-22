@@ -336,6 +336,10 @@ export default function RulesPage() {
   };
 
   const prefillTest = (rule: AlertRule) => {
+    // Invalidate any in-flight test from the previous rule so its late
+    // response cannot render under the newly prefilled pattern.
+    latest.cancel();
+    setTestBusy(false);
     setTestType(rule.patternType);
     setTestPattern(rule.patternType === 'CARD' ? '' : (rule.pattern ?? ''));
     setTestResult(null);
@@ -343,6 +347,15 @@ export default function RulesPage() {
     testCardRef.current?.scrollIntoView?.({ block: 'center' });
     testCardRef.current?.focus?.({ preventScroll: true });
   };
+
+  // Changing any test input invalidates both a pending request and the old
+  // result; a stale "Matched" chip under edited inputs would be misleading.
+  useEffect(() => {
+    latest.cancel();
+    setTestBusy(false);
+    setTestResult(null);
+    setTestError(null);
+  }, [testType, testPattern, testSample, latest]);
 
   const clearFilters = () => {
     setSearch('');
@@ -782,6 +795,7 @@ export default function RulesPage() {
                           <button
                             type="button"
                             className="btn danger sm"
+                            aria-label={`${t('common.delete')} ${r.name}`}
                             onClick={() => setConfirmDelete(r)}
                           >
                             {t('common.delete')}

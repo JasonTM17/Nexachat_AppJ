@@ -113,7 +113,9 @@ the implementing source file.
   `401 TOKEN_INVALID` for a revoked token. The bounded local validity cache
   defaults to 60 seconds. Setting `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS=0`
   makes REST read the current database projection on every request with a
-  valid bearer token.
+  valid bearer token. `/api/v1/admin/**` requests always bypass that cache
+  (`JwtAuthFilter`), so staff role changes, suspension and deletion apply to
+  the next admin request on every node instead of waiting for the TTL.
 - Firebase bridge issuance and renewal do not trust that cache: each operation reads the current
   account and token cutoff from the database before signing or writing a lease. When enabled,
   `POST /api/v1/realtime/firebase-token` returns a no-store Firebase custom token whose Firebase
@@ -526,12 +528,12 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   bodies/ciphertext), friend-request peers/status, report details snippets, and
   reference-only message signals plus visible public content signals. A target
   account must exist; soft-deleted accounts remain auditable.
-- **Admin plaintext reveal is ADMIN-only.** Legacy alert reveal requires an
-  active `ADMIN` at both the controller (`AdminGuard.requireAdmin`) and a live
-  database role/suspension/deletion check inside `AlertService.reveal`; a
-  `MODERATOR` receives `403 NOT_ADMIN`. The reference-only switch still disables
-  alert reveal by default, every reveal/refusal is audited as `ALERT_REVEAL`, and
-  the console hides the control from moderators.
+- **Admin plaintext reveal is ADMIN-only.** Legacy alert reveal is staff-gated
+  at the controller and enforced by a live database role/suspension/deletion
+  check inside `AlertService.reveal`; a `MODERATOR` receives `403 NOT_ADMIN` and
+  the refusal is audited. The reference-only switch still disables alert reveal
+  by default, every reveal/refusal (including missing alerts) is audited as
+  `ALERT_REVEAL`, and the console hides the control from moderators.
 - **User sessions, notices, and safety-report assignment.** Session inspection
   and single-session revocation are `ADMIN`-only, purpose-bound (`FRAUD`,
   `IMPERSONATION`, `HARASSMENT`, `SECURITY`), rate-limited (30 list / 10 revoke

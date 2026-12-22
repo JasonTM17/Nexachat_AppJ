@@ -227,7 +227,9 @@ export default function FeedPage() {
     setExpanded(next);
   };
 
-  const copyTargetId = async (targetId: string) => {
+  const copyTargetId = async (targetId: string, opener?: HTMLElement | null) => {
+    const returnFocus = opener
+      ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(targetId);
@@ -240,10 +242,15 @@ export default function FeedPage() {
         area.style.position = 'fixed';
         area.style.opacity = '0';
         document.body.appendChild(area);
-        area.select();
-        const copied = document.execCommand?.('copy');
-        document.body.removeChild(area);
-        if (!copied) throw new Error('copy failed');
+        try {
+          area.select();
+          if (!document.execCommand?.('copy')) throw new Error('copy failed');
+        } finally {
+          // Always remove the temporary field and restore keyboard focus to
+          // the button even when execCommand throws.
+          area.remove();
+          if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+        }
       }
       toast.show(t('feed.target.copied'));
     } catch {
@@ -433,7 +440,7 @@ export default function FeedPage() {
                             type="button"
                             className="btn ghost sm"
                             aria-label={`${t('feed.target.copy')} ${r.targetId}`}
-                            onClick={() => void copyTargetId(r.targetId)}
+                            onClick={(e) => void copyTargetId(r.targetId, e.currentTarget)}
                           >
                             {t('feed.target.copy')}
                           </button>

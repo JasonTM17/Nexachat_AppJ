@@ -122,6 +122,24 @@ describe('FeedPage', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Target ID copied');
   });
 
+  it('removes the copy fallback field and restores focus even when execCommand throws', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    const execCommand = vi.fn(() => { throw new Error('copy blocked'); });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
+    apiMock.mockResolvedValue(page([report()]));
+    renderPage();
+
+    const button = await screen.findByRole('button', { name: 'Copy p1' });
+    button.focus();
+    await user.click(button);
+
+    expect(execCommand).toHaveBeenCalledWith('copy');
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(button).toHaveFocus();
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not copy the target ID');
+  });
+
   it('uses the reporter id when there is no reporter display name and renders an unlinked author without id', async () => {
     apiMock.mockResolvedValue(
       page([report({ reporterName: null, authorId: null, authorName: 'Guest' })]),

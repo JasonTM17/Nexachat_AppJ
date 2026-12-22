@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiException,
+  SESSION_EXPIRED_KEY,
   api,
   auditExportPath,
   exportAuditCsv,
@@ -811,4 +812,72 @@ it('serializes the protected logout retry and the next browser login', async () 
   expect(results[1].status).toBe('fulfilled');
   expect(f.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['logout', 'refresh', 'logout', 'login']);
   expect(tokenStore.access).toBe('next');
+});
+
+it('expires the session on terminal 409 REFRESH_RECOVERY_UNAVAILABLE instead of retrying forever', async () => {
+  tokenStore.set('old', 'stale-refresh');
+  const events: string[] = [];
+  const onExpired = () => events.push('expired');
+  window.addEventListener('admin:session-expired', onExpired);
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+    .mockResolvedValueOnce(jsonResponse(409, {
+      error: { code: 'REFRESH_RECOVERY_UNAVAILABLE', message: 'replay window elapsed' },
+    }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    await expect(api('/api/v1/admin/me')).rejects.toBeInstanceOf(ApiException);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(tokenStore.access).toBeNull();
+    expect(tokenStore.refresh).toBeNull();
+    expect(sessionStorage.getItem('admin.idempotencyKey')).toBeNull();
+    expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBe('1');
+    expect(events).toEqual(['expired']);
+  } finally {
+    window.removeEventListener('admin:session-expired', onExpired);
+  }
+});
+
+it('expires a restored shell after a reload when sessionStorage is cleared externally before a 401', async () => {
+  // Simulate a fresh page load with a session already in sessionStorage.
+  sessionStorage.clear();
+  sessionStorage.setItem('admin.accessToken', 'old');
+  sessionStorage.setItem('admin.refreshToken', 'refresh-old');
+  vi.resetModules();
+  const reloaded = await import('../../src/api');
+  const events: string[] = [];
+  const onExpired = () => events.push('expired');
+  window.addEventListener('admin:session-expired', onExpired);
+  sessionStorage.clear();
+  const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    await expect(reloaded.api('/api/v1/admin/me')).rejects.toBeInstanceOf(reloaded.ApiException);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(reloaded.SESSION_EXPIRED_KEY)).toBe('1');
+    expect(events).toEqual(['expired']);
+  } finally {
+    window.removeEventListener('admin:session-expired', onExpired);
+  }
+});
+
+it('expires an authenticated shell when sessionStorage was cleared externally before a 401', async () => {
+  tokenStore.set('old', 'refresh-old');
+  // Simulate browser/site-data eviction removing the per-tab token keys while
+  // the React shell still believes it is signed in.
+  sessionStorage.clear();
+  const events: string[] = [];
+  const onExpired = () => events.push('expired');
+  window.addEventListener('admin:session-expired', onExpired);
+  const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    await expect(api('/api/v1/admin/me')).rejects.toBeInstanceOf(ApiException);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBe('1');
+    expect(events).toEqual(['expired']);
+  } finally {
+    window.removeEventListener('admin:session-expired', onExpired);
+  }
 });

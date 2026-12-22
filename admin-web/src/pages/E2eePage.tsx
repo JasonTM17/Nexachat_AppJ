@@ -254,6 +254,9 @@ export default function E2eePage() {
   const maxValid = Number.isInteger(parsedMax) && parsedMax >= 1 && parsedMax <= 20;
   const s = snapshot.settings;
   const o = snapshot.overview;
+  // Older API snapshots predate overCapUsers; treat the missing field as zero
+  // instead of crashing fmtNum(undefined) on a cached/stale bundle.
+  const overCapUsers = o.overCapUsers ?? 0;
   const v2Share = o.activeDevices > 0 ? Math.round((o.v2CapableDevices / o.activeDevices) * 100) : 0;
   const dirty = activationMode !== toTriState(s.activationOverride)
     || settingsUiMode !== toTriState(s.settingsUiOverride)
@@ -409,16 +412,16 @@ export default function E2eePage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <h2 id="e2ee-policy-title">{t('e2ee.policy.title')}</h2>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <Chip tone={o.overCapUsers > 0 ? 'high' : undefined}>
-                {t('e2ee.policy.overCapChip', { count: fmtNum(o.overCapUsers) })}
+              <Chip tone={overCapUsers > 0 ? 'high' : undefined}>
+                {t('e2ee.policy.overCapChip', { count: fmtNum(overCapUsers) })}
               </Chip>
               <Chip>{t('e2ee.policy.revision', { rev: s.revision })}</Chip>
             </div>
           </div>
           <p className="page-blurb">{t('e2ee.policy.blurb')}</p>
-          {o.overCapUsers > 0 && (
+          {overCapUsers > 0 && (
             <div className="social-banner is-warn" role="status">
-              {t('e2ee.policy.overCapNotice', { count: fmtNum(o.overCapUsers), max: s.maxActiveDevices })}
+              {t('e2ee.policy.overCapNotice', { count: fmtNum(overCapUsers), max: s.maxActiveDevices })}
             </div>
           )}
 
@@ -558,6 +561,19 @@ export default function E2eePage() {
               />
             </label>
           </div>
+          {convError !== null && conversations && (
+            <div className="form-error" role="alert">
+              <span>{formatError(convError)}</span>{' '}
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => loadConversations(convPage)}
+                disabled={convLoading}
+              >
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
           {convError !== null && !conversations ? (
             <ErrorBlock error={convError} onRetry={() => loadConversations(convPage)} retrying={convLoading} />
           ) : !conversations ? (
@@ -671,18 +687,32 @@ export default function E2eePage() {
                 className="input mono"
                 aria-label={t('e2ee.roster.filter.userId')}
                 aria-invalid={deviceUserIdInvalid || undefined}
+                aria-describedby={deviceUserIdInvalid ? 'e2ee-roster-userid-error' : undefined}
                 maxLength={36}
                 placeholder="00000000-0000-0000-0000-000000000000"
                 value={deviceUserId}
                 onChange={(e) => setDeviceUserId(e.target.value)}
               />
               {deviceUserIdInvalid && (
-                <span className="filter-field-hint" role="alert">
+                <span className="filter-field-hint" id="e2ee-roster-userid-error" role="alert">
                   {t('e2ee.roster.filter.userIdInvalid')}
                 </span>
               )}
             </label>
           </div>
+          {deviceError !== null && devices && (
+            <div className="form-error" role="alert">
+              <span>{formatError(deviceError)}</span>{' '}
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => loadDevices(devicePage)}
+                disabled={deviceLoading}
+              >
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
           {deviceError !== null && !devices ? (
             <ErrorBlock error={deviceError} onRetry={() => loadDevices(devicePage)} retrying={deviceLoading} />
           ) : !devices ? (

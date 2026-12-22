@@ -223,8 +223,17 @@ public class AlertService {
             denyReveal(actorId, actorRole, alertId, reason, ip, "not-admin");
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
         }
-        AlertRepository.AlertRow row = requireAlert(alertId);
-        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+        AlertRepository.AlertRow row;
+        try {
+            row = requireAlert(alertId);
+        } catch (ApiException missing) {
+            if (missing.getCode() == ApiErrorCode.ALERT_NOT_FOUND) {
+                denyReveal(actorId, actorRole, alertId, reason, ip, "not-found");
+            }
+            throw missing;
+        }
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500
+                || reason.indexOf('\0') >= 0) {
             denyReveal(actorId, actorRole, alertId, reason, ip, "reason-required");
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A reveal reason between 1 and 500 characters is required");
@@ -303,8 +312,11 @@ public class AlertService {
 
     private void denyReveal(UUID actorId, User.Role actorRole, UUID alertId,
                             String reason, String ip, String denial) {
+        // PostgreSQL text rejects NUL bytes; sanitize rejected input so a bad
+        // reason cannot turn the denial audit itself into a 500 error.
+        String auditReason = reason == null ? null : reason.replace("\0", "\\0");
         auditService.recordAttempt(actorId, actorRole, "ALERT_REVEAL", "alert",
-                alertId.toString(), reason, Map.of("denied", denial), ip);
+                alertId.toString(), auditReason, Map.of("denied", denial), ip);
     }
 
     /** Sliding-window token bucket over the configured per-minute reveal cap. */

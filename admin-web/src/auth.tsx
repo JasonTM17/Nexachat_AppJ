@@ -75,6 +75,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!cancelled && generation === tokenStore.generation) {
           if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
             tokenStore.clear();
+            sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
             broadcastSessionEnd('expired');
           } else {
             setBootError(err ?? true);
@@ -119,7 +120,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setMe(null);
       if (reason === 'signout') {
         sessionStorage.removeItem(SESSION_EXPIRED_KEY);
-        if (refreshToken) void revokeSession(refreshToken, accessToken);
+        if (refreshToken) {
+          const generation = tokenStore.generation;
+          void revokeSession(refreshToken, accessToken).then((revoked) => {
+            // This tab has its own refresh lineage; if revoking it fails the
+            // operator must see the same unconfirmed-revocation warning as a
+            // local sign-out (unless a newer sign-in replaced the session).
+            if (!revoked && generation === tokenStore.generation) {
+              setSignOutWarning(true);
+            }
+          });
+        }
       } else {
         sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
       }

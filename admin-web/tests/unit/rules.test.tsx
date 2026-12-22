@@ -200,7 +200,7 @@ describe('RulesPage', () => {
     renderPage();
     await screen.findByText('phish-en');
 
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Delete phish-en' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Delete phish-en' });
     apiMock.mockResolvedValueOnce(undefined);
     await user.type(within(dialog).getByLabelText(/Reason/), 'obsolete rule');
@@ -249,7 +249,7 @@ describe('RulesPage', () => {
     renderPage();
     await screen.findByText('phish-en');
 
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Delete phish-en' }));
     let resolveDelete!: () => void;
     const dialog = screen.getByRole('alertdialog', { name: 'Delete phish-en' });
     await user.type(within(dialog).getByLabelText(/Reason/), 'obsolete rule');
@@ -294,6 +294,39 @@ describe('RulesPage', () => {
     );
     expect(await within(card).findByText('Matched')).toBeInTheDocument();
     expect(within(card).getByText('your password now')).toBeInTheDocument();
+  });
+
+  it('ignores an in-flight test result after prefilling another rule and clears stale results on edit', async () => {
+    const user = userEvent.setup();
+    stubRoutes([
+      rule(),
+      rule({ id: 'r2', name: 'otp-rule', pattern: 'otp' }),
+    ]);
+    renderPage();
+    await screen.findByText('phish-en');
+
+    const card = screen.getByText('Test pattern').closest('.card') as HTMLElement;
+    await user.click(screen.getByRole('button', { name: 'Test phish-en' }));
+    await user.type(within(card).getByLabelText('Sample text'), 'give otp now');
+
+    let resolveOld!: (value: { matched: boolean; matches: unknown[] }) => void;
+    apiMock.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    await user.click(within(card).getByRole('button', { name: 'Run' }));
+    expect(within(card).getByRole('button', { name: 'Loading…' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Test otp-rule' }));
+    expect(within(card).getByLabelText('Pattern')).toHaveValue('otp');
+    expect(within(card).getByRole('button', { name: 'Run' })).toBeEnabled();
+
+    resolveOld({ matched: true, matches: [{ offset: 0, length: 2, snippet: 'ot' }] });
+    await waitFor(() => expect(within(card).queryByText('Matched')).toBeNull());
+
+    // A completed result is also invalidated when the operator edits inputs.
+    apiMock.mockResolvedValueOnce({ matched: true, matches: [{ offset: 0, length: 3, snippet: 'otp' }] });
+    await user.click(within(card).getByRole('button', { name: 'Run' }));
+    expect(await within(card).findByText('Matched')).toBeInTheDocument();
+    await user.type(within(card).getByLabelText('Sample text'), '!');
+    expect(within(card).queryByText('Matched')).toBeNull();
   });
 
   it('keeps the table read-only for non-admin moderators', async () => {

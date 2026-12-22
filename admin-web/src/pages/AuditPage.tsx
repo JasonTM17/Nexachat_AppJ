@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { api, exportAuditCsv, type AuditEntry, type Page } from '../api';
+import { useSession } from '../auth';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import { expectPage } from '../lib/shape';
@@ -88,6 +89,10 @@ function initialActionFromLocation(): string {
 
 export default function AuditPage() {
   const { t } = useI18n();
+  const { me } = useSession();
+  // Export is ADMIN-only on the server; hide the control from known staff
+  // without that role (isolated unit renders without a session stay neutral).
+  const canExport = me ? me.role === 'ADMIN' : true;
   const formatError = useApiErrorMessage();
   const [actor, setActor] = useState('');
   const [action, setAction] = useState(initialActionFromLocation);
@@ -144,6 +149,25 @@ export default function AuditPage() {
     return q.toString();
   }, [filterParams, effectivePage]);
 
+  // Export must follow what is currently visible in the filter controls, not
+  // the 300 ms-debounced values used by the list request: an operator who
+  // clears/changes a filter and immediately clicks Export otherwise downloads
+  // rows from the previous scope.
+  const exportParams = useMemo(() => {
+    const q = new URLSearchParams();
+    const actorId = actor.trim();
+    if (UUID_RE.test(actorId)) q.set('actorId', actorId);
+    if (action.trim()) q.set('action', action.trim());
+    if (targetType) q.set('targetType', targetType);
+    if (target.trim()) q.set('targetId', target.trim());
+    if (ip.trim()) q.set('ip', ip.trim());
+    const fromValue = toIso(from);
+    const toValue = toIso(to);
+    if (fromValue) q.set('from', fromValue);
+    if (toValue) q.set('to', toValue);
+    return q;
+  }, [actor, action, target, targetType, ip, from, to]);
+
   useEffect(() => {
     setExportError(null);
   }, [filterKey]);
@@ -153,7 +177,7 @@ export default function AuditPage() {
     setExporting(true);
     setExportError(null);
     try {
-      const blob = await exportAuditCsv(filterParams);
+      const blob = await exportAuditCsv(exportParams);
       const url = URL.createObjectURL(blob);
       try {
         const link = document.createElement('a');
@@ -171,7 +195,7 @@ export default function AuditPage() {
     } finally {
       setExporting(false);
     }
-  }, [exporting, filterParams]);
+  }, [exporting, exportParams]);
 
   const load = useCallback(() => {
     const requestedPage = effectivePage;
@@ -372,15 +396,17 @@ export default function AuditPage() {
         >
           {t('common.refresh')}
         </button>
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={() => void exportCsv()}
-          disabled={exporting || actorInvalid}
-          aria-busy={exporting || undefined}
-        >
-          {t(exporting ? 'audit.export.busy' : 'audit.export.action')}
-        </button>
+        {canExport && (
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => void exportCsv()}
+            disabled={exporting || actorInvalid}
+            aria-busy={exporting || undefined}
+          >
+            {t(exporting ? 'audit.export.busy' : 'audit.export.action')}
+          </button>
+        )}
       </div>
 
       {exportError !== null && (

@@ -93,6 +93,35 @@ describe('cross-tab admin session lifecycle', () => {
     expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBeNull();
   });
 
+  it('surfaces the unconfirmed-revocation warning when a remote sign-out cannot revoke this tab token', async () => {
+    tokenStore.set('access-a', 'refresh-a');
+    vi.mocked(revokeSession).mockResolvedValue(false);
+    renderApp();
+    expect(await screen.findByText('Root')).toBeInTheDocument();
+
+    act(() => {
+      dispatchStorageSignal('signout', 'evt-signout-revoke-failed');
+    });
+
+    expect(await screen.findByText(/could not confirm that the server revoked this session/i))
+      .toBeInTheDocument();
+    expect(revokeSession).toHaveBeenCalledWith('refresh-a', 'access-a');
+  });
+
+  it('shows the expired notice when boot /admin/me rejects with 403', async () => {
+    tokenStore.set('access-a', 'refresh-a');
+    apiMock.mockImplementationOnce(() =>
+      Promise.reject(new ApiException(403, 'FORBIDDEN', 'role removed')),
+    );
+    renderApp();
+
+    expect(await screen.findByLabelText('Email or phone')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'NexaChat could not verify your session. Sign in again to continue.',
+    );
+    expect(tokenStore.access).toBeNull();
+  });
+
   it('clears state and shows the expired notice on the login screen for a remote expiry', async () => {
     tokenStore.set('access-a', 'refresh-a');
     renderApp();

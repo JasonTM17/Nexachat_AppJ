@@ -123,7 +123,7 @@ function normalizeContentSignals(raw: unknown): ContentSignal[] {
       typeof sourceId !== 'string' ||
       typeof userId !== 'string' ||
       typeof userName !== 'string' ||
-      typeof snippet !== 'string'
+      (typeof snippet !== 'string' && snippet !== null)
     ) {
       throw malformedResponse('alerts');
     }
@@ -135,7 +135,9 @@ function normalizeContentSignals(raw: unknown): ContentSignal[] {
       sourceId,
       userId,
       userName,
-      snippet,
+      // The server's snippet projection is nullable for blank bodies; one
+      // empty snippet must not reject the whole alerts page as malformed.
+      snippet: snippet ?? '',
     };
   });
 }
@@ -234,6 +236,11 @@ export default function AlertsPage() {
     setRevealed(messages);
     revealTimer.current = window.setTimeout(() => {
       revealTimer.current = null;
+      // The revealed region itself is the current focus target; move focus to
+      // the stable drawer container before removing it so keyboard users are
+      // not dropped onto document.body after auto-hide.
+      const dialog = revealedRef.current?.closest<HTMLElement>('[role="dialog"]');
+      dialog?.focus({ preventScroll: true });
       setRevealed(null);
     }, REVEAL_TTL_MS);
   }, []);
@@ -262,8 +269,12 @@ export default function AlertsPage() {
         // Polling must not silently throw away a moderator's in-progress bulk
         // selection; prune only rows that really left the current result set.
         setChecked((previous) => {
-          const visible = new Set(res.items.map((item) => item.id));
-          return new Set([...previous].filter((id) => visible.has(id)));
+          const actionable = new Set(
+            res.items
+              .filter((item) => item.status !== 'RESOLVED' && item.status !== 'DISMISSED')
+              .map((item) => item.id),
+          );
+          return new Set([...previous].filter((id) => actionable.has(id)));
         });
         setUpdatedAt(new Date());
         setLoadError(null);
@@ -582,6 +593,7 @@ export default function AlertsPage() {
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
+              setChecked(new Set());
               setPage(0);
             }}
           >
@@ -599,6 +611,7 @@ export default function AlertsPage() {
             value={severity}
             onChange={(e) => {
               setSeverity(e.target.value);
+              setChecked(new Set());
               setPage(0);
             }}
           >
@@ -616,6 +629,7 @@ export default function AlertsPage() {
             value={category}
             onChange={(e) => {
               setCategory(e.target.value);
+              setChecked(new Set());
               setPage(0);
             }}
           >
@@ -661,6 +675,7 @@ export default function AlertsPage() {
                   setStatus('OPEN');
                   setSeverity('');
                   setCategory('');
+                  setChecked(new Set());
                   setPage(0);
                 }
               : undefined
@@ -762,7 +777,14 @@ export default function AlertsPage() {
               </tbody>
             </table>
           </div>
-          <Pager page={page} totalPages={totalPages} onPage={setPage} />
+          <Pager
+            page={page}
+            totalPages={totalPages}
+            onPage={(next) => {
+              setChecked(new Set());
+              setPage(next);
+            }}
+          />
         </>
       )}
 

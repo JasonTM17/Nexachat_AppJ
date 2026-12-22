@@ -14,8 +14,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -62,7 +65,8 @@ public class AdminUserSessionService {
     public record SessionItem(UUID id, String deviceLabel, Instant createdAt, Instant expiresAt) {
     }
 
-    private record SessionRow(UUID id, Instant revokedAt, Instant expiresAt) {
+    private record SessionRow(UUID id, Instant revokedAt, Instant expiresAt,
+                              UUID replacedBy, boolean active) {
     }
 
     @Transactional
@@ -105,35 +109,64 @@ public class AdminUserSessionService {
         User target = userRepository.findByIdForUpdate(userId)
                 .filter(user -> user.getDeletedAt() == null)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        List<SessionRow> rows = jdbc.query("""
-                SELECT id, revoked_at, expires_at FROM refresh_tokens
-                WHERE id = ? AND user_id = ? FOR UPDATE
-                """, (rs, row) -> new SessionRow(
-                rs.getObject("id", UUID.class),
-                instant(rs, "revoked_at"),
-                instant(rs, "expires_at")), sessionId, userId);
-        if (rows.isEmpty()) {
+        SessionRow session = lockSession(sessionId, userId);
+        if (session == null) {
             throw ApiException.of(ApiErrorCode.NOT_FOUND, "Session not found");
         }
-        SessionRow session = rows.getFirst();
+        // A listed id may have rotated while the operator was looking at the
+        // drawer: the displayed row is then revoked with replaced_by pointing
+        // at the live successor. Follow the chain under row locks so "Sign out
+        // session" ends the actual live login instead of returning a no-op.
+        UUID requestedId = sessionId;
+        Set<UUID> seen = new HashSet<>();
+        seen.add(session.id());
+        while (session.revokedAt() != null && session.replacedBy() != null
+                && seen.add(session.replacedBy())) {
+            SessionRow successor = lockSession(session.replacedBy(), userId);
+            if (successor == null) {
+                break;
+            }
+            session = successor;
+        }
+        UUID effectiveId = session.id();
         boolean changed = session.revokedAt() == null;
-        boolean wasActive = changed && session.expiresAt() != null
-                && session.expiresAt().isAfter(Instant.now());
+        boolean wasActive = changed && session.active();
         if (changed) {
             jdbc.update("""
                     UPDATE refresh_tokens SET revoked_at = now()
                     WHERE id = ? AND user_id = ? AND revoked_at IS NULL
-                    """, sessionId, userId);
+                    """, effectiveId, userId);
             if (wasActive) {
                 // Immediate sign-out: invalidates access tokens already issued in
                 // this session (and every other session refreshes transparently).
                 accessTokenRevocationService.revoke(target.getId());
             }
         }
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("sessionId", effectiveId.toString());
+        if (!effectiveId.equals(requestedId)) {
+            detail.put("requestedSessionId", requestedId.toString());
+        }
+        detail.put("wasActive", wasActive);
+        detail.put("accessTokensInvalidated", wasActive);
+        detail.put("purpose", cleanPurpose);
         audit.record(actorId, User.Role.ADMIN, "USER_SESSION_REVOKE", "USER",
-                userId.toString(), cleanReason,
-                Map.of("sessionId", sessionId.toString(), "wasActive", wasActive,
-                        "accessTokensInvalidated", wasActive, "purpose", cleanPurpose), ip);
+                userId.toString(), cleanReason, detail, ip);
+    }
+
+    private SessionRow lockSession(UUID id, UUID userId) {
+        List<SessionRow> rows = jdbc.query("""
+                SELECT id, revoked_at, expires_at, replaced_by,
+                       (revoked_at IS NULL AND expires_at > now()) AS active
+                FROM refresh_tokens
+                WHERE id = ? AND user_id = ? FOR UPDATE
+                """, (rs, row) -> new SessionRow(
+                rs.getObject("id", UUID.class),
+                instant(rs, "revoked_at"),
+                instant(rs, "expires_at"),
+                rs.getObject("replaced_by", UUID.class),
+                rs.getBoolean("active")), id, userId);
+        return rows.isEmpty() ? null : rows.getFirst();
     }
 
     private void requireLiveAdmin(UUID actorId) {

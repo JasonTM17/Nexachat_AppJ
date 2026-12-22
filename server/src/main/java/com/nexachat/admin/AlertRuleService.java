@@ -48,14 +48,24 @@ public class AlertRuleService {
                                String description, Boolean enabled, String reason,
                                UUID actorId, User.Role actorRole, String ip) {
         requireAdmin(actorRole);
+        rejectNul(reason, "reason");
         AlertCategory cat = AlertCategory.parse(category);
         AlertSeverity sev = AlertSeverity.parse(severity);
         String type = normalizeType(patternType);
-        scanner.validatePattern(type, pattern);
+        // Validate the exact trimmed value that will be persisted; validating
+        // raw padded text could accept a regex whose trimmed form is invalid.
+        String normalizedPattern;
+        if ("CARD".equals(type)) {
+            normalizedPattern = CARD_PATTERN_SENTINEL;
+        } else {
+            rejectNul(pattern, "pattern");
+            normalizedPattern = pattern == null ? null : pattern.trim();
+            scanner.validatePattern(type, normalizedPattern);
+        }
         UUID id = UUID.randomUUID();
         boolean newEnabled = enabled == null || enabled;
         repository.insert(id, requireText(name, "name", 200), cat.name(), sev.name(), type,
-                "CARD".equals(type) ? CARD_PATTERN_SENTINEL : pattern.trim(),
+                normalizedPattern,
                 normalizeLocale(locale), false, newEnabled, normalizeDescription(description),
                 actorId);
         // Rule creation is a safety-routing mutation just like update/delete;
@@ -72,6 +82,7 @@ public class AlertRuleService {
                                String description, Boolean enabled, String reason,
                                UUID actorId, User.Role actorRole, String ip) {
         requireAdmin(actorRole);
+        rejectNul(reason, "reason");
         AlertRuleRow existing = requireRule(ruleId);
         if (existing.builtIn() && (name != null || category != null || patternType != null
                 || pattern != null || locale != null || description != null)) {
@@ -90,6 +101,7 @@ public class AlertRuleService {
                         "pattern is required when changing away from the card detector");
             }
             newPattern = pattern == null ? existing.pattern() : pattern.trim();
+            rejectNul(newPattern, "pattern");
             // Re-validate the effective (type, pattern) pair so a regex or
             // keyword rule can never be saved with an invalid shape after an
             // edit, including when only the pattern type changed.
@@ -116,6 +128,7 @@ public class AlertRuleService {
     @Transactional
     public void delete(UUID ruleId, String reason, UUID actorId, User.Role actorRole, String ip) {
         requireAdmin(actorRole);
+        rejectNul(reason, "reason");
         AlertRuleRow existing = requireRule(ruleId);
         if (existing.builtIn()) {
             // Contract: DELETE on a built-in disables it instead of refusing.
@@ -141,10 +154,18 @@ public class AlertRuleService {
      */
     public Map<String, Object> test(String patternType, String pattern, String sampleText) {
         String type = normalizeType(patternType);
-        scanner.validatePattern(type, pattern);
+        String probePattern;
+        if ("CARD".equals(type)) {
+            probePattern = CARD_PATTERN_SENTINEL;
+        } else {
+            rejectNul(pattern, "pattern");
+            probePattern = pattern == null ? null : pattern.trim();
+            scanner.validatePattern(type, probePattern);
+        }
+        rejectNul(sampleText, "sampleText");
         String sample = sampleText == null ? "" : sampleText;
         AlertRuleRow probe = new AlertRuleRow(UUID.randomUUID(), "probe",
-                "CUSTOM", "MEDIUM", type, "CARD".equals(type) ? CARD_PATTERN_SENTINEL : pattern,
+                "CUSTOM", "MEDIUM", type, probePattern,
                 "any", false, true, null, null, null, null);
         List<SensitiveMessageScanner.Match> matches = scanner.scan(sample, List.of(probe));
         List<Map<String, Object>> hits = matches.stream()
@@ -177,11 +198,19 @@ public class AlertRuleService {
     }
 
     private static String requireText(String value, String field, int max) {
+        rejectNul(value, field);
         if (value == null || value.isBlank() || value.trim().length() > max) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     field + " must be 1-" + max + " characters");
         }
         return value.trim();
+    }
+
+    private static void rejectNul(String value, String field) {
+        if (value != null && value.indexOf('\0') >= 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    field + " must not contain NUL bytes");
+        }
     }
 
     /**
@@ -209,6 +238,7 @@ public class AlertRuleService {
         if (description == null) {
             return null;
         }
+        rejectNul(description, "description");
         String trimmed = description.trim();
         if (trimmed.length() > MAX_DESCRIPTION_CHARS) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,

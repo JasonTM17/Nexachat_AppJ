@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import AuditPage from '../../src/pages/AuditPage';
 import { I18nProvider } from '../../src/i18n';
+import { SessionProvider } from '../../src/auth';
 import { type AuditEntry, type Page, ApiException } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
@@ -57,6 +58,7 @@ beforeEach(() => {
   apiMock.mockReset();
   exportMock.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
   clickedDownload = '';
   clickedHref = '';
   anchorClicks = 0;
@@ -411,6 +413,48 @@ describe('AuditPage', () => {
     expect(anchorClicks).toBe(1);
     expect(clickedHref).toBe('blob:https://admin.test/audit-export');
     expect(clickedDownload).toMatch(/^admin-audit-\d{8}T\d{6}Z\.csv$/);
+  });
+
+  it('exports the raw filter controls immediately, before the list debounce catches up', async () => {
+    const user = userEvent.setup();
+    exportMock.mockResolvedValue(new Blob(['id,createdAt\r\n'], { type: 'text/csv' }));
+    apiMock.mockResolvedValue(page([entry()]));
+    renderPage();
+    await screen.findByText('u-admin');
+
+    const ipInput = screen.getByLabelText('Actor IP');
+    await user.type(ipInput, '198.51.100.9');
+    await waitFor(
+      () => expect(apiMock).toHaveBeenLastCalledWith(
+        '/api/v1/admin/audit?ip=198.51.100.9&page=0&size=25',
+      ),
+      { timeout: 2000 },
+    );
+    await user.clear(ipInput);
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() => expect(exportMock).toHaveBeenCalledTimes(1));
+    const filters = exportMock.mock.calls[0][0] as URLSearchParams;
+    expect(filters.has('ip')).toBe(false);
+  });
+
+  it('hides CSV export from moderators because the endpoint requires ADMIN', async () => {
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'mod-1', role: 'MODERATOR', displayName: 'Mod' });
+      }
+      return Promise.resolve(page([entry()]));
+    });
+    render(
+      <I18nProvider>
+        <SessionProvider>
+          <AuditPage />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    expect(await screen.findByText('u-admin')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
   });
 
   it('shows busy state while exporting and a localized error when the export fails', async () => {

@@ -152,6 +152,34 @@ class Pass1ServerRegressionTest {
     }
 
     @Test
+    void alertRevealOfMissingAlertAuditsTheNotFoundDenialForAnAdmin() {
+        AlertRepository alertRepository = mock(AlertRepository.class);
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AdminAuditService auditService = mock(AdminAuditService.class);
+        AlertService alertService = new AlertService(
+                alertRepository,
+                mock(AlertRuleRepository.class),
+                auditService,
+                mock(AdminUserService.class),
+                mock(ConversationRepository.class),
+                jdbc,
+                mock(AdminProperties.class));
+        UUID alertId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        when(jdbc.queryForObject(contains("SELECT EXISTS (SELECT 1 FROM users"),
+                eq(Boolean.class), eq(actorId))).thenReturn(true);
+        when(alertRepository.findById(alertId)).thenReturn(Optional.empty());
+
+        ApiException failure = catchThrowableOfType(ApiException.class,
+                () -> alertService.reveal(alertId, "case", actorId, User.Role.ADMIN, "127.0.0.1"));
+
+        assertThat(failure).isNotNull();
+        assertThat(failure.getCode()).isEqualTo(ApiErrorCode.ALERT_NOT_FOUND);
+        verify(auditService).recordAttempt(actorId, User.Role.ADMIN, "ALERT_REVEAL", "alert",
+                alertId.toString(), "case", Map.of("denied", "not-found"), "127.0.0.1");
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void alertServiceUpdateLocksUsersForShareBeforeAssigningAlert() {
         AlertRepository alertRepository = mock(AlertRepository.class);
