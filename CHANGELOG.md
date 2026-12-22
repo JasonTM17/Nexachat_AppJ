@@ -6,6 +6,27 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.100] - 2026-12-22
+
+- Instant release notifications:
+  - Server adds Flyway `V83__app_update_announcement.sql` (`app_update_announcements`
+    singleton marker), FCM topic data push support (`FcmGateway`,
+    `GoogleHttpFcmGateway`, `MockFcmGateway`), and `AppUpdateReleaseAnnouncer`
+    to broadcast a compact pointer-only `APP_UPDATE_AVAILABLE` push to topic
+    `app_updates` once per strictly higher `latestVersionCode` when FCM is
+    enabled.
+  - Android reduces the foreground update check cooldown from 6 hours to 1
+    minute, subscribes asynchronously to `app_updates` when Firebase is
+    configured, posts a localized `app_updates` system notification (with
+    per-version deduplication and `POST_NOTIFICATIONS` checks), refreshes
+    authoritative metadata from `GET /api/social/v1/config` immediately on push
+    receipt, and opens the update dialog directly when tapping the notification
+    (even if a previous banner was snoozed).
+- Includes all v1.2.99 changes: Android Friends landscape/shape polish, Spring
+  Boot 4.0.11 (Tomcat 11.0.30) and desktop dependency overrides.
+
+See [the release notes](docs/release-notes/v1.2.100.md).
+
 ## [1.2.99] - 2026-12-22
 
 - Android friends polish on top of v1.2.98: the Friends screen now keeps
