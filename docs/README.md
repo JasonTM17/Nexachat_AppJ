@@ -34,10 +34,11 @@ quick start remain in [README.md](../README.md).
 | Document | Summary |
 |---|---|
 | [operations/operations.md](operations/operations.md) | Docker Compose, environment variables, Mailpit, OAuth, and R8 checks. |
-| [operations/production-runbook.md](operations/production-runbook.md) | Render/Neon/Supabase/Vercel production topology and incident playbooks. |
-| [operations/deploy-render.md](operations/deploy-render.md) | First deploy on Render Free + Neon + object storage, and the free-tier performance profile. |
-| [operations/backup-recovery.md](operations/backup-recovery.md) | Paired PostgreSQL and object-storage backup/local restore (local, S3, Azure Blob; `tools/backup/`). |
-| [operations/free-tier-observability.md](operations/free-tier-observability.md) | Capacity meters, PromQL, and free-tier monitoring checks. |
+| [operations/production-runbook.md](operations/production-runbook.md) | Azure VM primary + Render backup + Neon/Azure/Vercel production topology, deploy/rollback, logs, and incident playbooks. |
+| [operations/deploy-azure.md](operations/deploy-azure.md) | Primary Azure VM rollout/rollback: immutable `sha-<7>` image, health/config-hash checks, proxy trust, `deploy_all.py` pattern. |
+| [operations/deploy-render.md](operations/deploy-render.md) | Manual Render Free backup/failover deploy, shared database/storage setup, and the free-tier performance profile. |
+| [operations/backup-recovery.md](operations/backup-recovery.md) | Paired PostgreSQL and object-storage backup/local restore (local, S3, Azure Blob; `tools/backup/`), plus the owner-action backup/restore-drill checklist. |
+| [operations/free-tier-observability.md](operations/free-tier-observability.md) | Capacity meters, PromQL, scraping-path requirements, and provider monitoring checks. |
 | [operations/virtual-threads-evaluation.md](operations/virtual-threads-evaluation.md) | Virtual-thread evaluation for the Render profile: pinning inventory, local benchmark protocol, decision criteria. |
 | [operations/domain-and-app-links.md](operations/domain-and-app-links.md) | DNS, Vercel site, App Links, and signing fingerprints. |
 | [operations/google-signin-setup.md](operations/google-signin-setup.md) | Google Cloud OAuth clients and Android client IDs. |
@@ -74,6 +75,8 @@ quick start remain in [README.md](../README.md).
 | Social feed, notes & short videos? | [architecture/social-api.md](architecture/social-api.md) |
 | Environment variables and Docker Compose? | [operations/operations.md](operations/operations.md) |
 | Production incident runbook? | [operations/production-runbook.md](operations/production-runbook.md) |
+| Deploy or roll back the primary Azure VM API? | [operations/deploy-azure.md](operations/deploy-azure.md) |
+| Backup and restore-drill checklist? | [operations/backup-recovery.md](operations/backup-recovery.md) |
 | How do I run tests locally? | [quality/testing.md](quality/testing.md) |
 | Security model and threat boundaries? | [quality/security.md](quality/security.md) |
 | Release checklist before tagging? | [release/release-checklist.md](release/release-checklist.md) |

@@ -153,11 +153,22 @@ applies pending migrations on that boot. There is no separate migration command.
 
 ## 4. Production Release Sequence
 
-The production service `nexachat-api` on Render was created through the Render API
-with auto-deploy disabled. It is not managed by the `render.yaml` Blueprint; pushing
-to `main` does not deploy. Every release is triggered manually per commit SHA.
-Back up the database (§3) before step 4; Flyway applies pending migrations when
-that deploy boots.
+The production topology now has two API targets: the primary Azure VM
+(`deploy-azure.md`) and the manual Render backup/failover service `nexachat-api`
+(`deploy-render.md`). Both share Neon Postgres and the Azure Blob container.
+Push to `main` does not deploy either target; every release is triggered
+manually for the exact commit SHA. Back up the database (§3) before step 4;
+Flyway applies pending migrations when the first deployed instance boots.
+
+- For the **primary Azure VM**, follow [deploy-azure.md](../operations/deploy-azure.md):
+  verify `publish-container` pushed `sha-<7>`, pull and verify the
+  `org.opencontainers.image.revision` label, tag the previous image for
+  rollback, recreate `nexachat-app`, wait healthy with zero restarts, confirm
+  the config hash is unchanged, then run health/smoke and inspect VM logs.
+- The Render steps below apply to the **backup/failover** service when it is
+  being kept in sync; `nexachat-api` on Render was created through the Render
+  API with auto-deploy disabled and is not managed by the `render.yaml`
+  Blueprint.
 
 Follow the verified sequence:
 
@@ -243,16 +254,20 @@ Follow the verified sequence:
 
 ## 5. Server image
 
-CI's `publish-container` job still pushes the image
+CI's `publish-container` job pushes the image
 (`ghcr.io/<owner>/<repo>/nexachat-server:latest` and `:sha-<7>`) after the
-other CI jobs pass on a push to `main` (`.github/workflows/ci.yml`), but
-production does not pull it. Render builds from `server/Dockerfile`.
+other CI jobs pass on a push to `main` (`.github/workflows/ci.yml`). The
+primary Azure VM pulls the immutable `sha-<7>` tag and verifies its revision
+label ([deploy-azure.md](../operations/deploy-azure.md)); never deploy
+`:latest`. Render builds from `server/Dockerfile` for the backup.
 
 ## 6. Rollback
 
-- **Server**: Redeploy the previous deploy's commit SHA via the Render API or
-  Dashboard, and restore the previous environment variable values if any were
-  changed. Use one env-var call per key, as in §4. The bulk
+- **Server**: On the primary Azure VM, retag the saved previous image and
+  recreate `nexachat-app` ([deploy-azure.md](../operations/deploy-azure.md));
+  on the Render backup, redeploy the previous deploy's commit SHA via the
+  Render API or Dashboard. Restore previous environment variable values if any
+  were changed, one env-var call per key. The bulk
   `PUT .../env-vars` replaces every variable, so never use it for a single change.
   Once an APK that signs in with `{identifier, password}` is published, do not
   roll the server back past the first release that accepts `identifier`: email

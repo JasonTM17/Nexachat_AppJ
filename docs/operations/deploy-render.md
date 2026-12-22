@@ -2,10 +2,13 @@
 
 The Render API shares its PostgreSQL database and private Azure Blob container
 with the primary Azure API. The site stays on Vercel at `nexachat.io.vn`.
+This document covers the Render backup/failover service; the primary Azure VM
+rollout and rollback are in [deploy-azure.md](deploy-azure.md).
 
 | Piece | Where | Notes |
 |---|---|---|
-| API | Render web service `nexachat-api` | API-created, manual deploy, ephemeral disk |
+| API (backup) | Render web service `nexachat-api` (`srv-dbq87hon74is73cdqhkg`) | API-created, manual deploy, ephemeral disk; live backup URL `https://nexachat-api-rl1v.onrender.com` (the older `nexachat-api.onrender.com` hostname is not the NexaChat API) |
+| API (primary) | Azure VM `nexachat-vm` behind Caddy | `https://api.nexachat.io.vn`; see [deploy-azure.md](deploy-azure.md) |
 | Database | Shared PostgreSQL | Use the primary API's database |
 | Uploads | Azure Blob Storage | Use the same account and private container on both servers |
 | Site | Vercel | unchanged |
@@ -129,22 +132,25 @@ Wait for the deployment status to become `live`.
 
 ### Post-deploy verification
 
-Verify the live endpoints from a machine:
+Verify the backup endpoints through its direct `onrender.com` URL (the custom
+domain `api.nexachat.io.vn` points at the primary Azure VM unless a failover
+DNS switch is in progress):
 
 ```sh
-curl -fsS https://api.nexachat.io.vn/actuator/health/liveness
-curl -fsS https://api.nexachat.io.vn/actuator/health
-curl -fsS https://api.nexachat.io.vn/actuator/health/readiness
+curl -fsS https://nexachat-api-rl1v.onrender.com/actuator/health/liveness
+curl -fsS https://nexachat-api-rl1v.onrender.com/actuator/health
+curl -fsS https://nexachat-api-rl1v.onrender.com/actuator/health/readiness
 ```
 
 `readiness` covers `db`, `flyway`, `diskSpace` and `refreshReplay`
 (`application.yml:75-76`). If `refreshReplay` is DOWN, the generated key was
 removed; strict refresh rotation still works, but replay recovery is off.
 
-Run the smoke test:
+Run the smoke test (use `https://api.nexachat.io.vn` instead only when DNS is
+temporarily switched to the backup during failover):
 ```sh
-bash tools/ops/prod-smoke.sh https://api.nexachat.io.vn
-bash tools/ops/prod-smoke.sh https://api.nexachat.io.vn --write
+bash tools/ops/prod-smoke.sh https://nexachat-api-rl1v.onrender.com
+bash tools/ops/prod-smoke.sh https://nexachat-api-rl1v.onrender.com --write
 ```
 
 Use test accounts to open an existing private photo and video through both
@@ -152,9 +158,12 @@ API hosts. Upload a new private photo and video on each host and fetch them
 from the other one. Verify identical bytes, HTTP 206 for a video range, and
 HTTP 404 for an unrelated account. Remove the test posts afterwards.
 
+For the primary Azure VM deploy, verification and rollback, see
+[deploy-azure.md](deploy-azure.md).
+
 ### Rollback
 
-To roll back:
+To roll back the Render backup:
 1. Redeploy a known-good SHA that supports Azure Blob Storage and the current schema.
 2. Keep shared Azure storage configured. Restore other changed settings one
    call per key as in the env-var diff above. The bulk `PUT .../env-vars`
@@ -162,15 +171,24 @@ To roll back:
 3. Database migrations are forward-only (`validate-on-migrate: true`). If a
    migration has already run against PostgreSQL, keep the application
    backward-compatible or deploy a forward fix commit.
+4. For primary Azure VM rollback, use the retag/recreate steps in
+   [deploy-azure.md](deploy-azure.md).
 
-## 4. Add the custom domain
+## 4. Add the custom domain (failover only)
+
+The production `api.nexachat.io.vn` record currently points at the primary
+Azure VM's Caddy (`deploy-azure.md`). Only change DNS to Render during a
+deliberate failover:
 
 1. Render service → **Settings** → **Custom Domains** → add
    `api.nexachat.io.vn`.
 2. At the DNS provider add `CNAME api → <service>.onrender.com` (the exact
-   target is shown in the dashboard). Remove any `AAAA` record for `api`.
+   target is shown in the dashboard; the live backup URL is
+   `nexachat-api-rl1v.onrender.com`). Remove any `AAAA` record for `api`.
 3. Click **Verify**. Render issues the TLS certificate automatically.
 4. Leave the apex `nexachat.io.vn` A record on Vercel untouched.
+5. After failover, verify health and `prod-smoke.sh` against the custom domain,
+   and restore the primary DNS record before failing back.
 
 ## 5. Environment variables
 
@@ -258,17 +276,19 @@ here. Resend uses HTTPS and is the configured provider.
   `refreshReplay` UP. The first live deploy (Singapore, Free) measured **123 s**
   from container start to a healthy check; Spring Boot itself reported started
   in 106.6 s, including the first Flyway run on Neon. The Android client waits up to 150 s for health before an
-  auth request. Render allows 15 minutes for a new deploy to pass its health
+  auth request, so documented 120–185 s cold starts can exceed the client wait. Render allows 15 minutes for a new deploy to pass its health
   check. `tools/perf/jvm-footprint.sh` reproduces the local measurement (it
   builds the image, caps the container at 0.1 CPU / 512 MB, starts a throw-away
   Postgres, records time to liveness/readiness, RSS and the native-memory
   summary, then uploads eight 20 MB files).
 - **Current production topology:** the primary API is the always-on Azure VM
-  deployment; Render Free is kept only as a backup/failover target and is not
-  kept warm. The former Supabase `pg_cron` job `nexachat-keep-warm` (which used
-  `pg_net` to call the public liveness URL) is retired; its dashboard showed it
-  inactive/stale on 2026-12-21, so expect Render cold starts after 15 idle
-  minutes when the backup is used.
+  deployment ([deploy-azure.md](deploy-azure.md)); Render Free is kept only as
+  a backup/failover target and is not kept warm. The former Supabase `pg_cron`
+  job `nexachat-keep-warm` (which used `pg_net` to call the public liveness URL)
+  is retired; its dashboard showed it inactive/stale on 2026-12-21, so expect
+  Render cold starts after 15 idle minutes when the backup is used. The backup's
+  live hostname is `https://nexachat-api-rl1v.onrender.com` (service
+  `srv-dbq87hon74is73cdqhkg`), not `nexachat-api.onrender.com`.
 - **Readiness canary:** the `prod-keep-warm` GitHub workflow
   (`.github/workflows/keep-warm.yml`, now named for historical reasons) pings
   the primary Azure API at
@@ -279,19 +299,28 @@ here. Resend uses HTTPS and is the configured provider.
   GitHub issue titled `prod liveness failing (keep-warm)` and reuses it while
   it stays open, so a long outage does not file a new issue every 10 minutes; a
   recovery closes it. Treat GitHub's schedule as best-effort: it can start a
-  scheduled run late or skip it under load.
-- Render's 750 free hours cover one always-on service (~720–744 h/month). The
-  liveness check (`server/src/main/resources/application.yml:73-74`) never
-  touches the database (database connectivity is checked under
-  `/actuator/health/readiness`, `application.yml:75-76`), so Neon still
-  suspends — that is intentional, see the budget note below. If a second monitor
-  is added in the Render dashboard or elsewhere, keep it inside the same
-  15-minute window.
+  scheduled run late or skip it under load. **The canary probes readiness,
+  which includes `db` and `flyway` and therefore queries the database every 10
+  minutes** — it is not a liveness-only ping. It does not warm Render.
+- Render's 750 free hours cover one always-on service (~720–744 h/month). For
+  the backup service, the `render` profile closes idle database connections and
+  spaces background jobs so Neon can suspend while the backup is idle. If a
+  second monitor is added in the Render dashboard or elsewhere, keep it inside
+  the same 15-minute window. The liveness endpoint
+  (`server/src/main/resources/application.yml:73-74`) checks `ping` only; the
+  database-checks live under readiness
+  (`/actuator/health/readiness`, `application.yml:75-76`). The primary VM's
+  always-on process, readiness canary and default 60-second jobs can defeat the
+  Neon Free suspend budget; confirm the actual Neon plan
+  ([production-runbook.md](production-runbook.md) §3/§8).
 - **Neon free budget and sleep profile:** Neon Free provides 100 CU-hours per project
   per month (~400 h at 0.25 CU), so the Neon compute must suspend after 5 minutes
   without queries; an always-on database would exhaust the monthly allowance in about
-  16 days. The `render` profile (`server/src/main/resources/application-render.yml`)
-  configures:
+  16 days. Confirm the actual plan and primary behavior in the Neon console; the
+  always-on Azure primary with a 10-minute readiness canary and default 60-second
+  jobs can keep Neon awake if it is on Free. The `render` profile
+  (`server/src/main/resources/application-render.yml`) configures the backup
+  instance:
   - Hikari `minimum-idle: 0` (`application-render.yml:29`) and `idle-timeout: 60000`
     (`application-render.yml:30`), so idle database connections are closed after 1
     minute rather than held open;

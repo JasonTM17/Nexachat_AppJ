@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -58,6 +59,62 @@ class E2eeSettingsServiceTest {
         return new E2eeSettingsService(
                 jdbc, props, audit, convRepo, memberRepo, userRepo, deviceRepo,
                 messageService, publisher, FIXED_CLOCK);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void clientPolicyPreservesTriStateSettingsUiOverride() {
+        for (Boolean override : new Boolean[] {null, Boolean.TRUE, Boolean.FALSE}) {
+            JdbcTemplate jdbc = mock(JdbcTemplate.class);
+            when(jdbc.query(anyString(), any(RowMapper.class))).thenAnswer(inv -> {
+                RowMapper<Object> mapper = inv.getArgument(1);
+                ResultSet rs = mock(ResultSet.class);
+                when(rs.getLong("revision")).thenReturn(1L);
+                when(rs.getObject("activation_enabled")).thenReturn(null);
+                when(rs.getBoolean("require_v2")).thenReturn(false);
+                when(rs.getObject("settings_ui_enabled")).thenReturn(override);
+                when(rs.getInt("max_active_devices")).thenReturn(10);
+                when(rs.getObject("updated_by", UUID.class)).thenReturn(null);
+                when(rs.getTimestamp("updated_at")).thenReturn(null);
+                return List.of(mapper.mapRow(rs, 0));
+            });
+            E2eeSettingsService service = newService(
+                    jdbc, new E2eeProperties(), mock(AdminAuditService.class),
+                    mock(ConversationRepository.class), mock(ConversationMemberRepository.class),
+                    mock(UserRepository.class), mock(E2eeDeviceRepository.class),
+                    mock(MessageService.class), mock(ApplicationEventPublisher.class));
+
+            E2eeSettingsService.EffectivePolicy effective = service.effectivePolicy();
+            assertThat(effective.settingsUiOverride()).isEqualTo(override);
+            assertThat(effective.settingsUiEnabled()).isEqualTo(Boolean.TRUE.equals(override));
+
+            E2eeSettingsService.ClientPolicy client = service.clientPolicy();
+            // null means inherit the client default; it must not collapse to false.
+            assertThat(client.settingsUiEnabled()).isEqualTo(override);
+        }
+    }
+
+    @Test
+    void updatePolicyPersistsNullSettingsUiOverrideAsInherit() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of());
+        AdminAuditService audit = mock(AdminAuditService.class);
+        UUID actor = UUID.randomUUID();
+        when(jdbc.update(anyString(), isNull(), eq(false), isNull(), eq(10), eq(actor), eq(1L)))
+                .thenReturn(1);
+
+        E2eeSettingsService service = newService(
+                jdbc, new E2eeProperties(), audit,
+                mock(ConversationRepository.class), mock(ConversationMemberRepository.class),
+                mock(UserRepository.class), mock(E2eeDeviceRepository.class),
+                mock(MessageService.class), mock(ApplicationEventPublisher.class));
+
+        service.updatePolicy(1L, null, false, null, 10, "inherit settings UI",
+                actor, User.Role.ADMIN, "203.0.113.9");
+
+        verify(jdbc).update(anyString(), isNull(), eq(false), isNull(), eq(10), eq(actor), eq(1L));
+        verify(audit).record(eq(actor), eq(User.Role.ADMIN), eq("E2EE_SETTINGS_UPDATE"),
+                eq("e2ee_settings"), eq("1"), eq("inherit settings UI"), any(), eq("203.0.113.9"));
     }
 
     @Test

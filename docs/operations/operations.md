@@ -60,8 +60,8 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `MAIL_FROM` | No (sender address when SMTP is selected) | Empty | `NexaChat <mail@example.com>` |
 | `RESEND_API_KEY` | No (when Resend is selected; deployment secret store) | Empty | Not shown |
 | `RESEND_FROM` | No (sender on a verified domain when Resend is selected) | Empty | `NexaChat <no-reply@example.com>` |
-| `NEXACHAT_ADMIN_EMAILS` | No (comma-separated verified emails with the same admin access as `NEXACHAT_ADMIN_PHONES`) | Empty | `owner@example.com` |
-| `NEXACHAT_ADMIN_PHONES` | No (comma-separated admin E.164 phones allowed to read `/api/v1/rag/stats`) | Empty | `+84900000001` |
+| `NEXACHAT_ADMIN_EMAILS` | No (comma-separated verified emails with the same operator-telemetry access as `NEXACHAT_ADMIN_PHONES`, subject to staff-role check) | Empty | `owner@example.com` |
+| `NEXACHAT_ADMIN_PHONES` | No (comma-separated admin E.164 phones; startup bootstrap promotes operator-seeded accounts, and staff-role accounts with these phones/verified emails may read `/api/v1/rag/stats` and non-health actuator endpoints) | Empty | `+84900000001` |
 | `NEXACHAT_MAX_JSON_BODY_BYTES` | No (ceiling for JSON request bodies) | `1048576` (1 MiB) | `1048576` |
 | `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS` | No (validity cache TTL in seconds, `0` reads current validity from PostgreSQL) | `60` | `0` on a shared primary |
 | `NEXACHAT_TRUSTED_PROXY_CIDRS` | No (comma-separated CIDRs/exact IPs of reverse proxies that may set `X-Forwarded-For`; empty = rate limits always use the socket peer) | Empty | `10.0.0.0/8,172.16.0.0/12` |
@@ -110,6 +110,18 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_SUMMARY_LOCAL_LLM_TIMEOUT_MS` | No | `60000` | `60000` |
 | `NEXACHAT_RAG_ENABLED` | No (optional conversation RAG) | `true` | `true` |
 | `NEXACHAT_RAG_EMBEDDING_PROVIDER` | No | `lexical` | `lexical` (or `openai-compatible`) |
+| `NEXACHAT_RAG_ASK_PROVIDER_FIRST_ENABLED` | No (provider-first answer routing; `false` keeps legacy extractive-first routing) | `false` | `false` |
+| `NEXACHAT_RAG_ASK_DEADLINE_MS` | No (server ask deadline, kept below Android's 130 s read timeout) | `110000` | `110000` |
+| `NEXACHAT_RAG_ASK_SINGLE_FLIGHT_WAIT_MS` | No (duplicate-question follower wait, bounded by the ask deadline) | `110000` | `110000` |
+
+Translation provider calls share the `NEXACHAT_SUMMARY_LLM_*` stack (primary,
+fallback and local timeouts/models/keys); translation-specific bounds use
+`NEXACHAT_TRANSLATE_*` (`application.yml` `nexachat.translate.*`). Expired
+translation cache rows and stale request windows are deleted only when global
+retention, dry-run off and the specific job flags are all enabled
+(`NEXACHAT_RETENTION_ENABLED=true`, `NEXACHAT_RETENTION_DRY_RUN=false`,
+`NEXACHAT_RETENTION_TRANSLATION_CACHE_ENABLED=true`,
+`NEXACHAT_RETENTION_TRANSLATION_LIMITS_ENABLED=true`).
 
 Summary and ask requests spend the configured LLM tier timeouts sequentially
 within one client call, so `NEXACHAT_SUMMARY_LLM_TIMEOUT_MS` +
@@ -719,7 +731,9 @@ not block the fallback request path.
 - CORS is an explicit allow-list from `nexachat.security.cors-allowed-origins`
   (env `NEXACHAT_CORS_ALLOWED_ORIGINS`, comma-separated). The default is empty:
   no cross-origin caller is admitted. `*` is rejected at startup. Credentials
-  are never enabled, so no origin can ride a logged-in browser session. The
+  are disabled on public and admin API routes and enabled only on the three
+  admin browser-session auth routes (`/api/v1/auth/login`, `/refresh`,
+  `/logout`) for exact origins from `NEXACHAT_ADMIN_ALLOWED_ORIGINS`. The
   native Android client sends no `Origin` header and is unaffected.
 - The WebSocket handshake (`/ws`) uses the same allow-list.
 - Every response carries `X-Content-Type-Options: nosniff`,
@@ -733,10 +747,16 @@ not block the fallback request path.
 
 `GET /api/v1/rag/stats` returns aggregate RAG counters (no message text,
 questions, vectors or user identifiers) but is operator telemetry, not user
-data. It is restricted to the E.164 numbers in
-`nexachat.security.admin-phones` (env `NEXACHAT_ADMIN_PHONES`); when the list
-is empty the endpoint is denied to everyone. The decision is re-evaluated per
-request from the user row, so removing a phone takes effect immediately.
+data. It is restricted to staff-role accounts whose phone is in
+`nexachat.security.admin-phones` (env `NEXACHAT_ADMIN_PHONES`) or whose
+verified email is in `NEXACHAT_ADMIN_EMAILS`; when both lists are empty the
+endpoint is denied to everyone. Non-health `/actuator/**` endpoints use the
+same authorization. The decision is re-evaluated per request from the user
+row, so removing a phone or email takes effect immediately, and a
+self-registered `USER` account cannot read operator telemetry by merely
+claiming a configured number. Startup also promotes operator-seeded
+`NEXACHAT_ADMIN_PHONES` accounts to ADMIN (see
+[known-limitations.md](../quality/known-limitations.md)).
 
 ### Reverse proxies and client IP for rate limits
 
@@ -757,7 +777,17 @@ left-most entry is never used. A single-value header such as `CF-Connecting-IP`
 (Render) must hold exactly one address; anything else falls back to the peer. The
 default empty list is safe for direct exposure; set it to the subnet your reverse
 proxy connects from when TLS terminates in front of the JVM. Render's values are in
-[deploy-render.md](deploy-render.md).
+[deploy-render.md](deploy-render.md). On the primary Azure VM, Caddy is the
+reverse proxy; set `NEXACHAT_TRUSTED_PROXY_CIDRS` to only the local Caddy-to-app
+peer (exact loopback address or the specific Docker bridge subnet, not a broad
+RFC1918 range) and keep `NEXACHAT_CLIENT_IP_HEADER=X-Forwarded-For` when Caddy
+appends to it. An empty CIDR list collapses every client into one per-IP bucket
+(e.g. 10 failed logins per 5 minutes platform-wide), and an overly broad CIDR
+trusts spoofed forwarding headers. Verify with the two-network probe in
+[deploy-azure.md](deploy-azure.md) after any edge change. Browser Social traffic
+proxied through Vercel additionally needs the same `NEXACHAT_VERCEL_ORIGIN_SECRET`
+as the Vercel production project; without it those requests share Vercel's
+egress bucket.
 
 ### Rate limits and body bounds
 
@@ -871,16 +901,29 @@ or request metadata.
 ## Observability
 
 The server exposes three observability surfaces. Only health is reachable by
-default, on the API port; metrics and Prometheus are opt-in and should be moved
-to a loopback-bound management port before exposure. Health remains public;
-every other exposed Actuator endpoint requires a valid JWT for a phone in
-`NEXACHAT_ADMIN_PHONES`:
+default, on the API port; metrics and Prometheus are opt-in. Health remains
+public; every other exposed Actuator endpoint requires a valid JWT for a
+staff-role account whose phone is in `NEXACHAT_ADMIN_PHONES` or whose verified
+email is in `NEXACHAT_ADMIN_EMAILS`:
 
 | Surface | Default | How to enable |
 |---|---|---|
 | Health (`/actuator/health`) | Exposed | Always |
 | Metrics (`/actuator/metrics`) | Hidden | `MANAGEMENT_EXPOSURE=health,metrics` |
 | Prometheus (`/actuator/prometheus`) | Hidden | `MANAGEMENT_EXPOSURE=health,metrics,prometheus` |
+
+Enabling `MANAGEMENT_EXPOSURE` does not remove the JWT check, and the
+repository ships no Prometheus/Grafana/log-shipping service or long-lived
+scraper token. A production scraper therefore needs one of: a loopback-bound
+management port (`MANAGEMENT_SERVER_PORT=8081`,
+`MANAGEMENT_SERVER_ADDRESS=127.0.0.1`) scraped by an agent on the same host
+(primary Azure VM or Render container), or an authenticated proxy/allow-listed
+forwarder that adds a valid staff token. A short-lived interactive admin token
+is not a practical scrape credential. Keep the management port off the public
+interface; `tools/observability/prometheus-alerts.yml` contains example rules
+only and nothing in the repository deploys or evaluates them. The only
+automated production check is the 10-minute GitHub Actions readiness canary,
+which files a GitHub issue (not a page) on failure.
 
 By default the actuator shares the application API port `8080` (so default container and host health checks against `http://localhost:8080/actuator/health` work without configuring an extra port). Operators can opt in to moving the management server to an isolated loopback port by setting `MANAGEMENT_SERVER_PORT=8081` and `MANAGEMENT_SERVER_ADDRESS=127.0.0.1`:
 
@@ -949,8 +992,11 @@ manual free-tier checks, in
 
 ### Scraping
 
-Prometheus scrapes the management port (loopback only by default). In Compose,
-map the port to the host loopback if you need local scraping:
+Prometheus scrapes the management port (loopback only by default). Requiring a
+staff JWT means the scraper must run beside the loopback port (agent/sidecar on
+the same host) or behind an authenticated proxy; never expose the management
+port publicly to work around the token check. In Compose, map the port to the
+host loopback if you need local scraping:
 
 ```yaml
 ports:
@@ -1001,7 +1047,11 @@ The `traceId` comes from `X-Request-Id` (accepted when it matches
 `[A-Za-z0-9._-]{1,64}`, otherwise generated) and is echoed on the response.
 The JSON layout masks bearer tokens, JWTs, phone numbers, FCM registration
 tokens, API keys and `content`/`body`/`text`/`message` fields before writing.
-The same redaction is applied to exception text.
+The same redaction is applied to exception text. Only the `json-logs` profile
+installs this redacting layout; the default console pattern has no redaction
+filter, so the primary Azure VM must include `json-logs` in
+`SPRING_PROFILES_ACTIVE` ([deploy-azure.md](deploy-azure.md)). No central log
+shipping is configured in the repository.
 
 ### Slow repository calls
 
@@ -1015,6 +1065,12 @@ Slow repository call MessageRepository.findRowsAfter took 812 ms
 Arguments are never logged, because they can carry user data or message text.
 
 ## Backup and restore
+
+This section covers the local Compose demo only. Production backup scope,
+shared Azure Blob + legacy Supabase S3 handling, the owner-action schedule and
+restore-drill checklist, and RPO/RTO recommendations live in
+[backup-recovery.md](backup-recovery.md) and
+[production-runbook.md](production-runbook.md).
 
 Create a timestamped SQL backup under the gitignored `demo/backups/` directory:
 
@@ -1169,6 +1225,14 @@ export NEXACHAT_RETENTION_ENABLED=true
 export NEXACHAT_RETENTION_IDEMPOTENCY_ENABLED=true
 export NEXACHAT_RETENTION_DRY_RUN=true
 ```
+
+The same three-switch rule applies to translation cleanup: set
+`NEXACHAT_RETENTION_ENABLED=true`, `NEXACHAT_RETENTION_DRY_RUN=false` after
+review, and `NEXACHAT_RETENTION_TRANSLATION_CACHE_ENABLED=true` /
+`NEXACHAT_RETENTION_TRANSLATION_LIMITS_ENABLED=true` as needed. The provider
+stack and timeouts for translation are the shared `NEXACHAT_SUMMARY_LLM_*`
+values; `NEXACHAT_RAG_ASK_PROVIDER_FIRST_ENABLED` (default `false`) selects
+provider-first RAG ask routing.
 
 After reviewing `nexachat.retention.rows.observed`, set
 `NEXACHAT_RETENTION_DRY_RUN=false` to delete eligible rows in batches. Restart
