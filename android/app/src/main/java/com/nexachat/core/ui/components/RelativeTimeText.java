@@ -14,12 +14,15 @@ import java.time.Instant;
  */
 public final class RelativeTimeText {
 
+    private static final long FUTURE_SKEW_TOLERANCE_MS = 30_000L;
+
     private RelativeTimeText() {
     }
 
-    /** Fresh (under a minute) or slightly-ahead timestamps; invalid epochs are never fresh. */
+    /** Fresh (under a minute) or within bounded future clock skew; invalid epochs are never fresh. */
     public static boolean isJustNow(long epochMs, long nowMs) {
-        return epochMs > 0L && ChatTimeRules.isJustNow(epochMs, nowMs);
+        return epochMs > 0L && epochMs - nowMs <= FUTURE_SKEW_TOLERANCE_MS
+                && ChatTimeRules.isJustNow(epochMs, nowMs);
     }
 
     /** The shared just-now label, or {@code null} when the caller should fall back. */

@@ -242,6 +242,22 @@ public final class ChatMenuPolicyTest {
     }
 
     @Test
+    public void scheduleDraftHiddenWhileEditingButScheduledListRemains() {
+        ChatMenuPolicy.Flags plain = ChatMenuPolicy.resolve(
+                conversation("DIRECT", false, false, false, false, null),
+                false, false, false, NOW);
+        ChatMenuPolicy.Controls controls = new ChatMenuPolicy.Controls(false, true, "peer", false);
+        List<ChatMenuPolicy.Item> editing = ChatMenuPolicy.items(plain, controls,
+                true, true, ChatMenuPolicy.LocalInbox.VISIBLE, true, false, true);
+        assertFalse(has(editing, ChatMenuPolicy.Action.SCHEDULE_DRAFT));
+        assertTrue(has(editing, ChatMenuPolicy.Action.SCHEDULED));
+        List<ChatMenuPolicy.Item> notEditing = ChatMenuPolicy.items(plain, controls,
+                true, true, ChatMenuPolicy.LocalInbox.VISIBLE, true, false, false);
+        assertTrue(has(notEditing, ChatMenuPolicy.Action.SCHEDULE_DRAFT));
+        assertEquals(notEditing.size(), editing.size() + 1);
+    }
+
+    @Test
     public void bubbleModeHidesNavGraphDestinationsAndKeepsLocalActions() {
         ChatMenuPolicy.Flags direct = ChatMenuPolicy.resolve(
                 conversation("DIRECT", false, false, false, false, null),

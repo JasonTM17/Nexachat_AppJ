@@ -102,6 +102,13 @@ final class ChatMenuPolicy {
     static List<Item> items(Flags flags, Controls controls, boolean videoInOverflow,
             boolean hasAccount, LocalInbox localInbox, boolean e2eeSettingsUiAllowed,
             boolean bubbleMode) {
+        return items(flags, controls, videoInOverflow, hasAccount, localInbox,
+                e2eeSettingsUiAllowed, bubbleMode, false);
+    }
+
+    static List<Item> items(Flags flags, Controls controls, boolean videoInOverflow,
+            boolean hasAccount, LocalInbox localInbox, boolean e2eeSettingsUiAllowed,
+            boolean bubbleMode, boolean editing) {
         List<Item> items = new ArrayList<>();
         if (videoInOverflow) {
             items.add(new Item(R.string.cd_video_call, Action.VIDEO_CALL));
@@ -132,7 +139,9 @@ final class ChatMenuPolicy {
             items.add(new Item(R.string.disappearing_menu_title, Action.DISAPPEARING));
         }
         if (!flags.e2ee) {
-            items.add(new Item(R.string.scheduled_editor_title, Action.SCHEDULE_DRAFT));
+            if (!editing) {
+                items.add(new Item(R.string.scheduled_editor_title, Action.SCHEDULE_DRAFT));
+            }
             items.add(new Item(R.string.scheduled_menu_title, Action.SCHEDULED));
         }
         items.add(new Item(flags.muted ? R.string.unmute : R.string.mute_menu_title, Action.MUTE));

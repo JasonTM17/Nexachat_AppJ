@@ -77,11 +77,15 @@ class V19MigrationTest {
                                 + " WHERE conversation_id = '" + conversation + "' AND seq % 1500 = 0");
             }
 
-            Flyway.configure()
+            // Pin planner checks to V19 itself: V86 adds a global partial edited_at index that
+            // legitimately wins on a fixture with only two edited rows out of 5000.
+            Flyway v19 = Flyway.configure()
                     .dataSource(dataSource)
                     .locations("classpath:db/migration")
-                    .load()
-                    .migrate();
+                    .target("19")
+                    .load();
+            v19.migrate();
+            assertThat(v19.info().current().getVersion().getVersion()).isEqualTo("19");
 
             try (Connection connection = dataSource.getConnection();
                  Statement statement = connection.createStatement()) {
@@ -130,11 +134,29 @@ class V19MigrationTest {
                         .contains("deleted_at >");
             }
 
-            Flyway.configure()
+            Flyway latest = Flyway.configure()
                     .dataSource(dataSource)
                     .locations("classpath:db/migration")
-                    .load()
-                    .validate();
+                    .load();
+            latest.migrate();
+            try (Connection connection = dataSource.getConnection();
+                 Statement statement = connection.createStatement()) {
+                assertThat(indexExists(statement, "idx_messages_conv_edited")).isTrue();
+                assertThat(indexExists(statement, "idx_messages_conv_deleted")).isTrue();
+                assertThat(count(statement, "users")).isEqualTo(2);
+                assertThat(count(statement, "conversations")).isEqualTo(1);
+                assertThat(count(statement, "messages")).isEqualTo(5000);
+                assertThat(uuids(statement,
+                        "SELECT id FROM messages WHERE conversation_id = '" + conversation
+                                + "' AND edited_at IS NOT NULL"))
+                        .hasSize(2);
+                assertThat(uuids(statement,
+                        "SELECT id FROM messages WHERE conversation_id = '" + conversation
+                                + "' AND deleted_at IS NOT NULL"))
+                        .hasSize(3);
+            }
+
+            latest.validate();
         } finally {
             dropDatabase(database);
         }

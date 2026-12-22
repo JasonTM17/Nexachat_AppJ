@@ -423,7 +423,7 @@ out of shared answer caches and inherit earlier expirations. The legacy
 | Context budget | 3,000 characters (broad aggregation: up to 12,000 characters) |
 | Query expansion | Only long conversations (recent text over the context budget) or same-language prefilter misses, not broad aggregation or rewritten follow-ups; one consent-gated LLM call, 5 s / 400 output-token cap, term limit 8→16 |
 | Lazy indexing per request | 500 candidate messages; at most 32 new external vectors per ask |
-| Background backfill | 200 messages/minute; steady-state ticks use persisted checkpoints (created/edited high-water marks) with a periodic full wrap-around sweep (1 h default, 6 h on `render`). V86 stores `rag_backfill_state` and adds a partial `messages(edited_at DESC, id DESC)` index. |
+| Background backfill | 200 messages/minute; steady-state ticks use persisted checkpoints (created/edited high-water marks) with a periodic full wrap-around sweep (1 h default, 6 h on `render`). V86 stores `rag_backfill_state`; V87 scopes the partial `messages(edited_at DESC, id DESC)` index to eligible non-deleted message types so per-conversation edit-delta scans keep their conversation-leading index. |
 | Ask rate limit | 20/minute, 200/day per user |
 
 The background backfill always indexes with the local `lexical` provider, even
