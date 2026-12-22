@@ -8,16 +8,29 @@ import java.util.UUID;
 
 /** Immutable built-in registry: API metadata and dispatch share these definitions. */
 public final class BotCatalog {
+    public static final String KIND_BUILTIN = "BUILTIN";
+    public static final String KIND_EXTERNAL = "EXTERNAL";
+    public static final long BUILTIN_METADATA_VERSION = 1L;
+
     public record BotCommandDto(String command, String description, String usage) {}
     public record BotDto(UUID id, String username, String displayName, String description,
-                         boolean installed, List<BotCommandDto> commands) {}
+                         boolean installed, List<BotCommandDto> commands,
+                         String kind, boolean enabled, long metadataVersion) {
+        /** Legacy constructor kept for compatible callers and built-in projections. */
+        public BotDto(UUID id, String username, String displayName, String description,
+                      boolean installed, List<BotCommandDto> commands) {
+            this(id, username, displayName, description, installed, commands,
+                    KIND_BUILTIN, true, BUILTIN_METADATA_VERSION);
+        }
+    }
     public record ConversationBotsDto(List<BotDto> bots, boolean canManage, boolean available,
                                       String unavailableReason) {}
     public record Bot(UUID id, String username, String displayName, String description,
                       List<BotCommandDto> commands) {
         public Bot { commands = List.copyOf(commands); }
         public BotDto dto(boolean installed) {
-            return new BotDto(id, username, displayName, description, installed, commands);
+            return new BotDto(id, username, displayName, description, installed, commands,
+                    KIND_BUILTIN, true, BUILTIN_METADATA_VERSION);
         }
         public boolean supports(String command) {
             return commands.stream().anyMatch(c -> c.command().equals(command));
@@ -49,5 +62,11 @@ public final class BotCatalog {
     public static boolean isBot(UUID id) { return BOTS.stream().anyMatch(b -> b.id().equals(id)); }
     public static List<BotDto> dtos(Set<UUID> installed) {
         return BOTS.stream().map(b -> b.dto(installed.contains(b.id()))).toList();
+    }
+
+    /** Usage suffix after "/command@username" for a built-in command definition. */
+    public static String usageSuffix(Bot bot, BotCommandDto command) {
+        String prefix = "/" + command.command() + "@" + bot.username();
+        return command.usage().startsWith(prefix) ? command.usage().substring(prefix.length()) : command.usage();
     }
 }
