@@ -182,11 +182,11 @@ public final class ChatActionSheetLayoutContractTest {
     }
 
     @Test
-    public void actionRowsBindATitleAndOneLineCaption() throws Exception {
+    public void actionRowsBindATitleAndWrappingCaption() throws Exception {
         Document row = parse("src/main/res/layout/item_message_action_row.xml");
         Element caption = findById(row, "actionCaption");
-        assertEquals("1", caption.getAttributeNS(ANDROID, "maxLines"));
-        assertEquals("end", caption.getAttributeNS(ANDROID, "ellipsize"));
+        assertEquals("", caption.getAttributeNS(ANDROID, "maxLines"));
+        assertEquals("", caption.getAttributeNS(ANDROID, "ellipsize"));
 
         String source = readSource("feature/chat/MessageActionSheetFragment.java");
         int start = source.indexOf("private static void bindMessageActionRow(");

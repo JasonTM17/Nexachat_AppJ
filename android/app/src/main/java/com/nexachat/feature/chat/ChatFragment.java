@@ -197,6 +197,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Nullable private String lastHeaderAvatarKey;
     private String conversationId = "";
     private boolean bubbleMode;
+    private static final String SAVED_UNREAD_DISMISSED_SEQ = "unreadBannerDismissedForSeq";
+    @Nullable private Long dismissedUnreadForSeq;
     private List<GroupMember> groupMembers = List.of();
     private boolean groupMembersRequested;
     private int pinIndex;
@@ -357,6 +359,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (initialInbox != null) {
             timeline.captureUnreadDividerBaseline(initialInbox, conversationId);
         }
+        if (savedInstanceState != null && savedInstanceState.containsKey(SAVED_UNREAD_DISMISSED_SEQ)) {
+            dismissedUnreadForSeq = savedInstanceState.getLong(SAVED_UNREAD_DISMISSED_SEQ);
+        }
         String archiveJumpMessageId = getArguments() == null
                 ? null
                 : getArguments().getString(ARG_ARCHIVE_JUMP_MESSAGE_ID);
@@ -414,6 +419,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             outState.putString(SAVED_CITATION_ID, pendingCitationFocus.messageId());
             Long seq = pendingCitationFocus.seq();
             if (seq != null) outState.putLong(SAVED_CITATION_SEQ, seq);
+        }
+        if (dismissedUnreadForSeq != null) {
+            outState.putLong(SAVED_UNREAD_DISMISSED_SEQ, dismissedUnreadForSeq);
         }
     }
 
@@ -1055,7 +1063,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void openGroupInfo() {
-        if (binding == null) return;
+        if (binding == null || bubbleMode) return;
         try {
             NavController nav = NavHostFragment.findNavController(this);
             androidx.navigation.NavDestination current = nav.getCurrentDestination();
@@ -1189,11 +1197,16 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void renderUnread(InboxUiState inbox) {
         ConversationSummary row = inbox.getConversations().stream().filter(c -> conversationId.equals(c.getId())).findFirst().orElse(null);
         int unread = row == null ? 0 : row.getUnreadCount();
+        long lastSeq = row == null ? 0L : row.getLastMessageSeq();
         boolean e2ee = ChatMenuPolicy.e2ee(row, state != null && state.isE2eeEnabled());
-        if (UnreadBannerRule.shouldShow(unread, null, e2ee)) {
+        if (com.nexachat.core.ui.SummaryUiRules.shouldShowBanner(unread, dismissedUnreadForSeq, lastSeq)
+                && !e2ee) {
             binding.unreadBanner.setVisibility(View.VISIBLE);
             binding.unreadBanner.bind(unread, this::showSummary,
-                    () -> binding.unreadBanner.setVisibility(View.GONE));
+                    () -> {
+                        dismissedUnreadForSeq = lastSeq;
+                        binding.unreadBanner.setVisibility(View.GONE);
+                    });
         } else {
             binding.unreadBanner.setVisibility(View.GONE);
         }
@@ -1249,7 +1262,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 state == null ? null : state.getOtherUserId(), peerBlocked);
         List<ChatMenuPolicy.Item> items = ChatMenuPolicy.items(flags, controls,
                 ChatToolbarPolicy.videoCallInOverflow(windowWidthDp(), fontScale),
-                accountId != null, localInbox, e2eeSettingsUiAllowed());
+                accountId != null, localInbox, e2eeSettingsUiAllowed(), bubbleMode);
         CharSequence[] labels = new CharSequence[items.size()];
         for (int i = 0; i < items.size(); i++) {
             labels[i] = getString(items.get(i).label());
@@ -1331,6 +1344,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             case REPORT -> openPeerReport();
             case VIDEO_CALL -> startCall(CallMediaType.VIDEO);
             case SCHEDULED -> composer.openScheduledMessages();
+            case SCHEDULE_DRAFT -> composer.scheduleDraft();
         }
     }
 
@@ -1773,6 +1787,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void renderSummaryState(SummaryUiState next) { }
 
     private void openConversation(String id) {
+        if (bubbleMode) {
+            openInFullApp(id, null);
+            return;
+        }
         Bundle args = new Bundle(); args.putString(ARG_CONVERSATION_ID, id);
         try { NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args); } catch (IllegalStateException ignored) {
             if (binding != null) {
@@ -1811,6 +1829,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
      * full app window at the same conversation/clip instead of crashing.
      */
     private void openInFullApp(@Nullable String clipPostId) {
+        openInFullApp(conversationId, clipPostId);
+    }
+
+    private void openInFullApp(String targetConversationId, @Nullable String clipPostId) {
         android.content.Context context = getContext();
         if (context == null) {
             return;
@@ -1821,10 +1843,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         intent.putExtra(com.nexachat.core.ui.InternalLaunchHandoff.EXTRA_NONCE,
                 com.nexachat.core.ui.InternalLaunchHandoff.prepare(
-                        conversationId, clipPostId));
-        if (!conversationId.isBlank()) {
+                        targetConversationId, clipPostId));
+        if (targetConversationId != null && !targetConversationId.isBlank()) {
             intent.putExtra(com.nexachat.core.ui.NexaHostActivity.EXTRA_OPEN_CONVERSATION_ID,
-                    conversationId);
+                    targetConversationId);
         }
         if (clipPostId != null && !clipPostId.isBlank()) {
             intent.putExtra(com.nexachat.core.ui.NexaHostActivity.EXTRA_OPEN_CLIP_POST_ID,

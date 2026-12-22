@@ -17,6 +17,7 @@ import com.nexachat.R;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.SheetShareToChatBinding;
 import com.nexachat.feature.chat.adapter.ForwardTargetAdapter;
+import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import java.util.ArrayList;
 import java.util.List;
@@ -130,9 +131,27 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
     }
 
     @Override
+    public void onStart() {
+        super.onStart();
+        android.app.Dialog dialog = getDialog();
+        if (dialog instanceof com.google.android.material.bottomsheet.BottomSheetDialog bottomSheetDialog) {
+            android.widget.FrameLayout bottomSheet = bottomSheetDialog.findViewById(
+                    com.google.android.material.R.id.design_bottom_sheet);
+            if (bottomSheet != null) {
+                android.view.ViewGroup.LayoutParams params = bottomSheet.getLayoutParams();
+                params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.8f);
+                bottomSheet.setLayoutParams(params);
+                bottomSheet.setBackgroundResource(android.R.color.transparent);
+            }
+        }
+    }
+
+    @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        applySheetInsets(view);
+        // SOFT_INPUT_ADJUST_RESIZE already lifts the window above the keyboard; adding ime()
+        // padding on top double-lifts and clips the conversation list.
+        ImeInsets.applySystemBarBottomPadding(view);
         adapter = new ForwardTargetAdapter(conversationId -> {
             if (targetChosen) {
                 return;

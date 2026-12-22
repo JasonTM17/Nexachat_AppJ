@@ -71,4 +71,30 @@ public final class ChatComposerLayoutContractTest {
         assertEquals("1", list.getAttributeNS(ANDROID, "layout_weight"));
         assertEquals("false", view("layout/dialog_forward.xml", "forwardSend").getAttributeNS(ANDROID, "enabled"));
     }
+
+    @Test public void shareToChatListFlexesInsideCappedSheetWithoutImeDoubleLift() throws Exception {
+        Element list = view("layout/sheet_share_to_chat.xml", "shareChatList");
+        assertEquals("0dp", list.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("1", list.getAttributeNS(ANDROID, "layout_weight"));
+        String sheet = new String(java.nio.file.Files.readAllBytes(Path.of(
+                "src/main/java/com/nexachat/feature/feed/ShareToChatBottomSheet.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(sheet.contains("ImeInsets.applySystemBarBottomPadding(view)"));
+        assertFalse(sheet.contains("applySheetInsets("));
+        assertTrue(sheet.contains("heightPixels * 0.8f"));
+    }
+
+    @Test public void scheduleDraftHasNamedLongPressAndOverflowEntry() throws Exception {
+        String composer = new String(java.nio.file.Files.readAllBytes(Path.of(
+                "src/main/java/com/nexachat/feature/chat/ChatComposer.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(composer.contains("TooltipCompat.setTooltipText"));
+        assertTrue(composer.contains("ACTION_LONG_CLICK"));
+        assertTrue(composer.contains("R.string.scheduled_editor_title"));
+        assertTrue(composer.contains("void scheduleDraft()"));
+        String chat = new String(java.nio.file.Files.readAllBytes(Path.of(
+                "src/main/java/com/nexachat/feature/chat/ChatFragment.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(chat.contains("case SCHEDULE_DRAFT -> composer.scheduleDraft();"));
+    }
 }

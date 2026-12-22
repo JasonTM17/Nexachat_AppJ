@@ -46,6 +46,22 @@ public final class InviteManageRotationContractTest {
                 source.contains("DEFAULT_EXPIRY_DAYS = 7"));
     }
 
+    @Test
+    public void optionAndRevokeDialogsAreDismissedWithTheViewLifecycle() throws Exception {
+        String source = read("com/nexachat/feature/invite/InviteManageFragment.java");
+        assertTrue(source.contains("expiryDialog"));
+        assertTrue(source.contains("maxUsesDialog"));
+        assertTrue(source.contains("revokeDialog"));
+        String onDestroyView = methodBody(source, "public void onDestroyView(");
+        assertTrue(onDestroyView.contains("dismissTrackedDialogs()"));
+        int dismissIdx = source.indexOf("private void dismissTrackedDialogs()");
+        assertTrue(dismissIdx > 0);
+        String cleanup = source.substring(dismissIdx);
+        assertTrue(cleanup.contains("expiry.dismiss()"));
+        assertTrue(cleanup.contains("uses.dismiss()"));
+        assertTrue(cleanup.contains("revoke.dismiss()"));
+    }
+
     private static String methodBody(String source, String signature) {
         int start = source.indexOf(signature);
         assertTrue("missing method " + signature, start >= 0);

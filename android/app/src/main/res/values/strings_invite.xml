@@ -41,6 +41,9 @@
     <string name="invite_request_time">Requested %1$s</string>
     <string name="invite_approve">Approve</string>
     <string name="invite_reject">Reject</string>
+    <string name="invite_approve_for">Approve %1$s</string>
+    <string name="invite_reject_for">Reject %1$s</string>
+    <string name="invite_requester_unknown">Unknown member</string>
     <string name="invite_copy_done">Invite link copied</string>
     <string name="invite_share_chooser">Share group invite</string>
     <string name="invite_group_avatar_cd">Group avatar</string>

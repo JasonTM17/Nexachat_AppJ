@@ -2,9 +2,12 @@ package com.nexachat.core.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
@@ -13,6 +16,7 @@ import com.nexachat.MainActivity;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.ui.components.AvatarView;
+import java.lang.reflect.Method;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -31,6 +35,58 @@ public final class NavigationDockInstrumentedTest {
                 assertEquals("", avatar.getContentDescription());
                 DockProfile.bind(avatar, null, user);
                 assertEquals(View.GONE, avatar.getVisibility());
+            });
+        }
+    }
+
+    @Test public void unreadBadgeAccessibilityDescriptionIncludesCountAndNeverReadsNull() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                BottomNavigationView dock = activity.findViewById(R.id.bottomNav);
+                assertNotNull(dock);
+                try {
+                    Method render = NexaHostActivity.class.getDeclaredMethod(
+                            "renderUnreadBadge", int.class);
+                    render.setAccessible(true);
+                    for (int count : new int[] {0, 5, 120}) {
+                        render.invoke(activity, count);
+                        View item = dock.findViewById(R.id.inboxFragment);
+                        assertNotNull(item);
+                        AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain();
+                        try {
+                            Method init = item.getClass().getMethod(
+                                    "onInitializeAccessibilityNodeInfo",
+                                    AccessibilityNodeInfo.class);
+                            init.setAccessible(true);
+                            init.invoke(item, info);
+                            String desc = info.getContentDescription() == null
+                                    ? "" : info.getContentDescription().toString();
+                            String text = info.getText() == null ? "" : info.getText().toString();
+                            String combined = desc + " " + text;
+                            assertFalse("TalkBack node must not read literal null: " + combined,
+                                    combined.toLowerCase(java.util.Locale.ROOT).contains("null"));
+                            if (count == 0) {
+                                assertNull(dock.getBadge(R.id.inboxFragment));
+                            } else {
+                                assertNotNull(dock.getBadge(R.id.inboxFragment));
+                                if (count <= 99) {
+                                    assertTrue("badge description should mention unread count "
+                                                    + count + ": " + combined,
+                                            combined.contains(String.valueOf(count)));
+                                } else {
+                                    assertTrue("badge description should announce count or overflow (>99) text: "
+                                                    + combined,
+                                            combined.contains(String.valueOf(count)) || combined.contains("99"));
+                                }
+                            }
+                        } finally {
+                            info.recycle();
+                        }
+                    }
+                    render.invoke(activity, 0);
+                } catch (ReflectiveOperationException error) {
+                    throw new AssertionError(error);
+                }
             });
         }
     }

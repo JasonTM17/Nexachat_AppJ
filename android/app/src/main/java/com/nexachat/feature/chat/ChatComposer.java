@@ -176,6 +176,14 @@ final class ChatComposer {
             openScheduleSend();
             return true;
         });
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(
+                binding.composerBar.sendButton,
+                fragment.getString(R.string.scheduled_editor_title));
+        androidx.core.view.ViewCompat.replaceAccessibilityAction(binding.composerBar.sendButton,
+                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
+                        .ACTION_LONG_CLICK,
+                fragment.getString(R.string.scheduled_editor_title),
+                (view, args) -> view.performLongClick());
         binding.composerBar.messageInput.setOnEditorActionListener((text, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) { binding.composerBar.sendButton.performClick(); return true; }
             return false;
@@ -518,6 +526,10 @@ final class ChatComposer {
      * get a localized refusal instead of the sheet because the server rejects
      * scheduled sends there ({@code 409 E2EE_REQUIRED}).
      */
+    void scheduleDraft() {
+        openScheduleSend();
+    }
+
     private void openScheduleSend() {
         if (binding == null || viewModel == null) {
             return;

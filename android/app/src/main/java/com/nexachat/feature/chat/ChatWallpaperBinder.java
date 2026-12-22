@@ -253,11 +253,17 @@ final class ChatWallpaperBinder {
             }
 
             boolean isPhoto = wp.hasLocalPhoto() || WallpaperCatalog.isPhotoKey(wp.getPresetKey());
+            photoButton.setSelected(isPhoto);
+            androidx.core.view.ViewCompat.setStateDescription(photoButton, isPhoto
+                    ? photoButton.getContext().getString(R.string.forward_selected) : null);
             for (int i = 0; i < swatches.size(); i++) {
                 FrameLayout tile = swatches.get(i);
                 String key = swatchKeys.get(i);
                 boolean selected = !isPhoto && Objects.equals(key, wp.getPresetKey());
                 tile.setEnabled(enabled);
+                tile.setSelected(selected);
+                androidx.core.view.ViewCompat.setStateDescription(tile, selected
+                        ? tile.getContext().getString(R.string.forward_selected) : null);
                 if (tile.getChildCount() > 1) {
                     tile.getChildAt(1).setVisibility(selected ? View.VISIBLE : View.GONE);
                 }

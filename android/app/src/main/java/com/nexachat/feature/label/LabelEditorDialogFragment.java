@@ -42,6 +42,8 @@ public final class LabelEditorDialogFragment extends DialogFragment {
     @Nullable private TextInputLayout nameLayout;
     @Nullable private TextInputEditText nameInput;
     @Nullable private ChipGroup colorGroup;
+    @Nullable private AlertDialog editorDialog;
+    private boolean saveInFlight;
 
     public static void show(@NonNull Fragment parent, @Nullable ConversationLabel existing) {
         androidx.fragment.app.FragmentManager fm = parent.getChildFragmentManager();
@@ -131,6 +133,13 @@ public final class LabelEditorDialogFragment extends DialogFragment {
                 .setPositiveButton(R.string.label_save, null)
                 .setNegativeButton(R.string.action_cancel, null)
                 .create();
+        editorDialog = editor;
+        editor.setOnDismissListener(d -> {
+            if (editorDialog == editor) {
+                editorDialog = null;
+                saveInFlight = false;
+            }
+        });
         editor.setOnShowListener(ignored -> {
             FormDialogs.resizeAboveIme(editor);
             editor.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -162,7 +171,7 @@ public final class LabelEditorDialogFragment extends DialogFragment {
     }
 
     private void submit() {
-        if (viewModel == null || nameInput == null || nameLayout == null) {
+        if (viewModel == null || nameInput == null || nameLayout == null || saveInFlight) {
             return;
         }
         LabelColor color = checkedColor();
@@ -176,17 +185,52 @@ public final class LabelEditorDialogFragment extends DialogFragment {
             return;
         }
         nameLayout.setError(null);
+        saveInFlight = true;
+        setSaveButtonEnabled(false);
         LabelUiState.Error rejection = labelId == null
-                ? viewModel.createLabel(value, color)
-                : viewModel.updateLabel(labelId, value, color);
-        if (rejection == LabelUiState.Error.NONE) {
-            dismiss();
-        } else {
-            // Keep the editor open so the typed name isn't lost and mirror the
-            // rejection on the name field — the published error lands
-            // asynchronously via postValue.
+                ? viewModel.createLabel(value, color, this::onSaveOutcome)
+                : viewModel.updateLabel(labelId, value, color, this::onSaveOutcome);
+        if (rejection != LabelUiState.Error.NONE) {
+            saveInFlight = false;
+            setSaveButtonEnabled(true);
             nameLayout.setError(getString(LabelText.errorMessage(rejection)));
         }
+    }
+
+    private void onSaveOutcome(LabelUiState.Error outcome) {
+        saveInFlight = false;
+        if (!isAdded() || nameLayout == null) {
+            return;
+        }
+        Dialog dialog = getDialog();
+        if (dialog == null || !dialog.isShowing()) {
+            return;
+        }
+        if (outcome == LabelUiState.Error.NONE) {
+            dismissAllowingStateLoss();
+            return;
+        }
+        // Async failure rolled back the optimistic row: keep the editor and typed name.
+        nameLayout.setError(getString(LabelText.errorMessage(outcome)));
+        setSaveButtonEnabled(true);
+    }
+
+    private void setSaveButtonEnabled(boolean enabled) {
+        AlertDialog alert = editorDialog != null ? editorDialog
+                : getDialog() instanceof AlertDialog found ? found : null;
+        if (alert != null && alert.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
+            alert.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(enabled);
+        }
+    }
+
+    @Override
+    public void onDestroyView() {
+        editorDialog = null;
+        saveInFlight = false;
+        nameLayout = null;
+        nameInput = null;
+        colorGroup = null;
+        super.onDestroyView();
     }
 
     private int dimenPx(@DimenRes int dimenRes) {

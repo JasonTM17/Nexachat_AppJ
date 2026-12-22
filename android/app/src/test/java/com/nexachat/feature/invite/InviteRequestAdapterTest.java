@@ -1,5 +1,6 @@
 package com.nexachat.feature.invite;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -16,6 +17,17 @@ public final class InviteRequestAdapterTest {
                 request("user-1", "Lan", "https://img/old.png")));
         assertFalse(InviteRequestAdapter.areSameContent(original,
                 request("user-1", "Mai", "https://img/new.png")));
+    }
+
+    @Test
+    public void requesterNameTrimsRealNamesAndFallsBackWhenBlank() {
+        assertEquals("Mai Phương Thúy", InviteRequestAdapter.requesterName(
+                request("u1", "  Mai Phương Thúy  ", null).user, "Unknown member"));
+        assertEquals("Unknown member", InviteRequestAdapter.requesterName(
+                request("u1", "   ", null).user, "Unknown member"));
+        assertEquals("Thành viên chưa rõ tên", InviteRequestAdapter.requesterName(
+                request("u1", null, null).user, "Thành viên chưa rõ tên"));
+        assertEquals("Unknown member", InviteRequestAdapter.requesterName(null, "Unknown member"));
     }
 
     private static JoinRequestResponse request(String userId, String name, String avatar) {

@@ -41,6 +41,9 @@ public final class InviteManageFragment extends Fragment {
     private int expiryDays = DEFAULT_EXPIRY_DAYS;
     private int maxUses;
     private boolean approvalDraft;
+    @Nullable private androidx.appcompat.app.AlertDialog expiryDialog;
+    @Nullable private androidx.appcompat.app.AlertDialog maxUsesDialog;
+    @Nullable private androidx.appcompat.app.AlertDialog revokeDialog;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -203,7 +206,10 @@ public final class InviteManageFragment extends Fragment {
             case 30 -> 3;
             default -> 2;
         };
-        new MaterialAlertDialogBuilder(requireContext())
+        if (expiryDialog != null) {
+            expiryDialog.dismiss();
+        }
+        androidx.appcompat.app.AlertDialog created = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.invite_expiry)
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     expiryDays = switch (which) {
@@ -216,7 +222,12 @@ public final class InviteManageFragment extends Fragment {
                     dialog.dismiss();
                 })
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .create();
+        expiryDialog = created;
+        created.setOnDismissListener(d -> {
+            if (expiryDialog == created) expiryDialog = null;
+        });
+        created.show();
     }
 
     private void showMaxUsesOptions() {
@@ -232,7 +243,10 @@ public final class InviteManageFragment extends Fragment {
             case 50 -> 3;
             default -> 0;
         };
-        new MaterialAlertDialogBuilder(requireContext())
+        if (maxUsesDialog != null) {
+            maxUsesDialog.dismiss();
+        }
+        androidx.appcompat.app.AlertDialog created = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.invite_max_uses)
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     maxUses = switch (which) {
@@ -245,7 +259,12 @@ public final class InviteManageFragment extends Fragment {
                     dialog.dismiss();
                 })
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .create();
+        maxUsesDialog = created;
+        created.setOnDismissListener(d -> {
+            if (maxUsesDialog == created) maxUsesDialog = null;
+        });
+        created.show();
     }
 
     private void createOrRotate() {
@@ -302,12 +321,21 @@ public final class InviteManageFragment extends Fragment {
     }
 
     private void confirmRevoke() {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        if (revokeDialog != null) {
+            revokeDialog.dismiss();
+        }
+        androidx.appcompat.app.AlertDialog created = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.invite_revoke_title)
                 .setMessage(R.string.invite_revoke_message)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.invite_revoke, (dialog, which) -> viewModel.revoke())
-                .show());
+                .create();
+        revokeDialog = created;
+        created.setOnDismissListener(d -> {
+            if (revokeDialog == created) revokeDialog = null;
+        });
+        created.show();
+        FormDialogs.markDestructive(created);
     }
 
     private String expiryText(@Nullable String value) {
@@ -324,8 +352,21 @@ public final class InviteManageFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dismissTrackedDialogs();
         super.onDestroyView();
         binding = null;
         requestAdapter = null;
+    }
+
+    private void dismissTrackedDialogs() {
+        androidx.appcompat.app.AlertDialog expiry = expiryDialog;
+        expiryDialog = null;
+        if (expiry != null) expiry.dismiss();
+        androidx.appcompat.app.AlertDialog uses = maxUsesDialog;
+        maxUsesDialog = null;
+        if (uses != null) uses.dismiss();
+        androidx.appcompat.app.AlertDialog revoke = revokeDialog;
+        revokeDialog = null;
+        if (revoke != null) revoke.dismiss();
     }
 }

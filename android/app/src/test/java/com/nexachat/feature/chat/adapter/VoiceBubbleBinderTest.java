@@ -1,6 +1,8 @@
 package com.nexachat.feature.chat.adapter;
 
+import android.content.Context;
 import android.view.View;
+import android.widget.TextView;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
@@ -41,6 +43,19 @@ public final class VoiceBubbleBinderTest {
 
         assertEquals(0L, durationMs);
         assertEquals("0:00", VoiceBubbleBinder.formatDuration(durationMs));
+    }
+
+    @Test
+    public void speedLabelIncludesCurrentSpeedInContentDescription() {
+        TextView speedButton = mock(TextView.class);
+        Context context = mock(Context.class);
+        when(speedButton.getContext()).thenReturn(context);
+        when(context.getString(R.string.voice_playback_speed)).thenReturn("Voice message playback speed");
+
+        VoiceBubbleBinder.renderSpeed(speedButton, 1.5f);
+
+        verify(speedButton).setText("1.5x");
+        verify(speedButton).setContentDescription("Voice message playback speed 1.5x");
     }
 
     private static ChatMessage audioMessage() {

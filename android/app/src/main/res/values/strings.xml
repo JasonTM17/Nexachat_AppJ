@@ -696,6 +696,7 @@
     <string name="poll_open">Open</string>
     <string name="poll_multiple">Multiple answers</string>
     <string name="poll_anonymous">Anonymous</string>
+    <string name="poll_unknown_voter">Unknown voter</string>
     <string name="poll_closes">Closes %1$s</string>
     <string name="poll_closed_on">Closed %1$s</string>
     <string name="poll_vote">Vote</string>

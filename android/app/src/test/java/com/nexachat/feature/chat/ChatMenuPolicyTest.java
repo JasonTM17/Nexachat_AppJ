@@ -210,6 +210,62 @@ public final class ChatMenuPolicyTest {
                 Action.ENCRYPTION));
     }
 
+    @Test
+    public void draftScheduleEntryAppearsForNonE2eeAndUsesScheduleEditorTitle() {
+        ChatMenuPolicy.Flags plain = ChatMenuPolicy.resolve(
+                conversation("DIRECT", false, false, false, false, null),
+                false, false, false, NOW);
+        List<ChatMenuPolicy.Item> plainItems = ChatMenuPolicy.items(plain,
+                new ChatMenuPolicy.Controls(false, false, "peer", false),
+                false, true, ChatMenuPolicy.LocalInbox.VISIBLE);
+        assertTrue(plainItems.contains(new ChatMenuPolicy.Item(
+                R.string.scheduled_editor_title, Action.SCHEDULE_DRAFT)));
+        assertTrue(plainItems.contains(new ChatMenuPolicy.Item(
+                R.string.scheduled_menu_title, Action.SCHEDULED)));
+        int draftIdx = -1;
+        int scheduledIdx = -1;
+        int muteIdx = -1;
+        for (int i = 0; i < plainItems.size(); i++) {
+            Action action = plainItems.get(i).action();
+            if (action == Action.SCHEDULE_DRAFT) draftIdx = i;
+            if (action == Action.SCHEDULED) scheduledIdx = i;
+            if (action == Action.MUTE) muteIdx = i;
+        }
+        assertTrue("schedule draft must sit next to scheduled list", draftIdx >= 0 && scheduledIdx == draftIdx + 1);
+        assertTrue("schedule entries must sit above the fold before Mute", muteIdx > scheduledIdx);
+
+        ChatMenuPolicy.Flags e2ee = ChatMenuPolicy.resolve(null, false, false, true, NOW);
+        assertFalse(has(ChatMenuPolicy.items(e2ee,
+                        new ChatMenuPolicy.Controls(false, false, "peer", false),
+                        false, true, ChatMenuPolicy.LocalInbox.VISIBLE),
+                ChatMenuPolicy.Action.SCHEDULE_DRAFT));
+    }
+
+    @Test
+    public void bubbleModeHidesNavGraphDestinationsAndKeepsLocalActions() {
+        ChatMenuPolicy.Flags direct = ChatMenuPolicy.resolve(
+                conversation("DIRECT", false, false, false, false, null),
+                false, false, false, NOW);
+        ChatMenuPolicy.Controls controls = new ChatMenuPolicy.Controls(false, true, "peer", false);
+        List<ChatMenuPolicy.Item> bubble = ChatMenuPolicy.items(direct, controls,
+                true, true, ChatMenuPolicy.LocalInbox.VISIBLE, true, true);
+        assertFalse(has(bubble, ChatMenuPolicy.Action.INFO, ChatMenuPolicy.Action.ENCRYPTION,
+                ChatMenuPolicy.Action.SHARED_MEDIA, ChatMenuPolicy.Action.STARRED,
+                ChatMenuPolicy.Action.GROUP_BOARD));
+        assertTrue(has(bubble, ChatMenuPolicy.Action.VIDEO_CALL, ChatMenuPolicy.Action.WALLPAPER,
+                ChatMenuPolicy.Action.MUTE, ChatMenuPolicy.Action.SEARCH,
+                ChatMenuPolicy.Action.SCHEDULE_DRAFT, ChatMenuPolicy.Action.REPORT));
+
+        ChatMenuPolicy.Flags group = ChatMenuPolicy.resolve(
+                conversation("GROUP", false, false, false, false, null),
+                true, false, false, NOW);
+        assertFalse(has(ChatMenuPolicy.items(group,
+                        new ChatMenuPolicy.Controls(true, true, null, false),
+                        false, true, ChatMenuPolicy.LocalInbox.UNAVAILABLE, true, true),
+                ChatMenuPolicy.Action.GROUP_BOARD, ChatMenuPolicy.Action.INFO,
+                ChatMenuPolicy.Action.SHARED_MEDIA, ChatMenuPolicy.Action.STARRED));
+    }
+
     private static boolean has(List<ChatMenuPolicy.Item> items, Action... actions) {
         return items.stream().anyMatch(item -> List.of(actions).contains(item.action()));
     }

@@ -173,8 +173,14 @@ public final class WaveformView extends View {
                     if (seekListener != null) {
                         seekListener.onSeek(pendingSeekFraction);
                     }
+                    dragging = false;
+                    sendAccessibilityEvent(
+                            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED);
                 } else {
                     performClick();
+                    if (seekListener != null) {
+                        seekListener.onSeek(pendingSeekFraction);
+                    }
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
@@ -196,10 +202,9 @@ public final class WaveformView extends View {
 
     @Override
     public boolean performClick() {
+        // TalkBack double-tap calls performClick without a touch coordinate; seeking here
+        // used to jump playback to stale pendingSeekFraction (0 on first open).
         super.performClick();
-        if (seekListener != null) {
-            seekListener.onSeek(pendingSeekFraction);
-        }
         return true;
     }
 
@@ -210,6 +215,8 @@ public final class WaveformView extends View {
         info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(
                 AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, 0f, 1f, progress));
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
     }
 
     @Override
@@ -218,13 +225,26 @@ public final class WaveformView extends View {
                 && arguments != null
                 && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
             float value = clamp(arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE));
-            setProgress(value);
-            if (seekListener != null) {
-                seekListener.onSeek(value);
-            }
+            applyAccessibleSeek(value);
+            return true;
+        }
+        if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD.getId()) {
+            applyAccessibleSeek(clamp(progress + 0.05f));
+            return true;
+        }
+        if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.getId()) {
+            applyAccessibleSeek(clamp(progress - 0.05f));
             return true;
         }
         return super.performAccessibilityAction(action, arguments);
+    }
+
+    private void applyAccessibleSeek(float value) {
+        setProgress(value);
+        if (seekListener != null) {
+            seekListener.onSeek(value);
+        }
+        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED);
     }
 
     @NonNull
