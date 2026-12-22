@@ -271,8 +271,10 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                         .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
                         .build());
             } catch (android.content.ActivityNotFoundException ignored) {
-                Snackbar.make(binding.getRoot(), R.string.error_attachment_open,
-                        Snackbar.LENGTH_SHORT).show();
+                if (binding != null) {
+                    inboxSnackbar(getString(R.string.error_attachment_open), Snackbar.LENGTH_SHORT)
+                            .show();
+                }
             }
         });
         notesRail = notes;
@@ -952,7 +954,11 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     }
 
     private Snackbar inboxSnackbar(CharSequence message) {
-        Snackbar snackbar = Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG);
+        return inboxSnackbar(message, Snackbar.LENGTH_LONG);
+    }
+
+    private Snackbar inboxSnackbar(CharSequence message, int duration) {
+        Snackbar snackbar = Snackbar.make(binding.getRoot(), message, duration);
         return binding.createGroupFab.getVisibility() == View.VISIBLE
                 ? snackbar.setAnchorView(binding.createGroupFab) : snackbar;
     }
