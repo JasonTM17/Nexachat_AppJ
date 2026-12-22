@@ -188,7 +188,9 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_sm"
         android:contentDescription="@string/cd_chat_wallpaper_preview"
-        android:scrollbars="none">
+        android:fadingEdgeLength="@dimen/space_lg"
+        android:requiresFadingEdge="horizontal"
+        android:scrollbars="horizontal">
 
         <LinearLayout
             android:id="@+id/wallpaperPresetContainer"

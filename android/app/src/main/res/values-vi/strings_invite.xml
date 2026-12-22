@@ -39,6 +39,9 @@
     <string name="invite_request_time">Gửi lúc %1$s</string>
     <string name="invite_approve">Duyệt</string>
     <string name="invite_reject">Từ chối</string>
+    <string name="invite_approve_for">Duyệt %1$s</string>
+    <string name="invite_reject_for">Từ chối %1$s</string>
+    <string name="invite_requester_unknown">Thành viên chưa rõ tên</string>
     <string name="invite_copy_done">Đã sao chép liên kết mời</string>
     <string name="invite_share_chooser">Chia sẻ liên kết mời</string>
     <string name="invite_group_avatar_cd">Ảnh đại diện nhóm</string>

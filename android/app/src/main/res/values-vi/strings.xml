@@ -678,6 +678,7 @@
     <string name="poll_open">Đang mở</string>
     <string name="poll_multiple">Chọn nhiều</string>
     <string name="poll_anonymous">Ẩn danh</string>
+    <string name="poll_unknown_voter">Thành viên chưa rõ tên</string>
     <string name="poll_closes">Kết thúc %1$s</string>
     <string name="poll_closed_on">Đã kết thúc %1$s</string>
     <string name="poll_vote">Bình chọn</string>

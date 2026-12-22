@@ -76,7 +76,7 @@ final class ChatMenuPolicy {
     enum Action {
         ASK, SUMMARY, MUTE, ARCHIVE, SETTINGS, SHARED_MEDIA, GROUP_BOARD, PIN,
         ASSIGN_LABEL, SEARCH, INFO, ENCRYPTION, BLOCK_PEER, UNBLOCK_PEER, REPORT,
-        STARRED, DISAPPEARING, VIDEO_CALL, SCHEDULED, COLOR, WALLPAPER, GROUP_AVATAR,
+        STARRED, DISAPPEARING, VIDEO_CALL, SCHEDULED, SCHEDULE_DRAFT, COLOR, WALLPAPER, GROUP_AVATAR,
         REMOVE_LOCAL, RESTORE_LOCAL
     }
 
@@ -95,6 +95,13 @@ final class ChatMenuPolicy {
 
     static List<Item> items(Flags flags, Controls controls, boolean videoInOverflow,
             boolean hasAccount, LocalInbox localInbox, boolean e2eeSettingsUiAllowed) {
+        return items(flags, controls, videoInOverflow, hasAccount, localInbox,
+                e2eeSettingsUiAllowed, false);
+    }
+
+    static List<Item> items(Flags flags, Controls controls, boolean videoInOverflow,
+            boolean hasAccount, LocalInbox localInbox, boolean e2eeSettingsUiAllowed,
+            boolean bubbleMode) {
         List<Item> items = new ArrayList<>();
         if (videoInOverflow) {
             items.add(new Item(R.string.cd_video_call, Action.VIDEO_CALL));
@@ -124,6 +131,10 @@ final class ChatMenuPolicy {
         if (!flags.group || controls.canPin()) {
             items.add(new Item(R.string.disappearing_menu_title, Action.DISAPPEARING));
         }
+        if (!flags.e2ee) {
+            items.add(new Item(R.string.scheduled_editor_title, Action.SCHEDULE_DRAFT));
+            items.add(new Item(R.string.scheduled_menu_title, Action.SCHEDULED));
+        }
         items.add(new Item(flags.muted ? R.string.unmute : R.string.mute_menu_title, Action.MUTE));
         items.add(new Item(flags.archived ? R.string.conversation_unarchive : R.string.conversation_archive,
                 Action.ARCHIVE));
@@ -137,9 +148,6 @@ final class ChatMenuPolicy {
         items.add(new Item(R.string.label_assign_menu, Action.ASSIGN_LABEL));
         items.add(new Item(R.string.archive_title, Action.SHARED_MEDIA));
         items.add(new Item(R.string.starred_messages_title, Action.STARRED));
-        if (!flags.e2ee) {
-            items.add(new Item(R.string.scheduled_menu_title, Action.SCHEDULED));
-        }
         items.add(new Item(flags.group ? R.string.group_board_title : R.string.group_board_tab_reminders,
                 Action.GROUP_BOARD));
         if (!flags.group && controls.peerId() != null && !controls.peerId().isBlank()) {
@@ -147,6 +155,14 @@ final class ChatMenuPolicy {
                     ? new Item(R.string.unblock_user, Action.UNBLOCK_PEER)
                     : new Item(R.string.block_user, Action.BLOCK_PEER));
             items.add(new Item(R.string.action_report, Action.REPORT));
+        }
+        if (bubbleMode) {
+            // Bubble windows mount no app NavHost; these targets would only show error_generic.
+            items.removeIf(item -> item.action() == Action.INFO
+                    || item.action() == Action.ENCRYPTION
+                    || item.action() == Action.SHARED_MEDIA
+                    || item.action() == Action.STARRED
+                    || item.action() == Action.GROUP_BOARD);
         }
         return items;
     }

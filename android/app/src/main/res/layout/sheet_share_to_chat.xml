@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:background="@drawable/bg_sheet_surface"
     android:orientation="vertical"
     android:paddingBottom="@dimen/space_md">
@@ -77,7 +77,8 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/shareChatList"
         android:layout_width="match_parent"
-        android:layout_height="320dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:layout_marginTop="@dimen/space_xs"
         android:clipToPadding="false"
         android:paddingBottom="@dimen/space_sm" />

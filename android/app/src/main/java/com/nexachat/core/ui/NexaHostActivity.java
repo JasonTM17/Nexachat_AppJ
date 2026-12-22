@@ -1048,6 +1048,7 @@ public class NexaHostActivity extends AppCompatActivity {
         badge.setBadgeTextColor(MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorOnTertiary));
         badge.setHorizontalOffset(-getResources().getDimensionPixelSize(R.dimen.space_xs));
         badge.setMaxNumber(99);
+        badge.setContentDescriptionQuantityStringsResource(R.plurals.inbox_unread_messages);
         badge.setNumber(count);
     }
 

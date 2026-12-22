@@ -47,6 +47,10 @@ public final class LabelDialogFragment extends DialogFragment {
     private Observer<LabelUiState> uiStateObserver;
     private boolean uiStateObserverRegistered;
     @VisibleForTesting private int renderPassCountForTests;
+    private final java.util.Map<String, LinearLayout> assignmentRowsByLabel =
+            new java.util.LinkedHashMap<>();
+    @Nullable private LinearLayout assignmentRowsOwner;
+    private boolean bindingAssignmentRows;
 
     @Override
     public void onAttach(@NonNull Context context) {
@@ -256,7 +260,10 @@ public final class LabelDialogFragment extends DialogFragment {
         if (modeButton.getParent() instanceof View actionsRow) {
             actionsRow.setVisibility(showMode || showCreate ? View.VISIBLE : View.GONE);
         }
-        rows.removeAllViews();
+        if (rows != assignmentRowsOwner) {
+            assignmentRowsByLabel.clear();
+            assignmentRowsOwner = rows;
+        }
 
         if (state.getError() != LabelUiState.Error.NONE) {
             status.setText(LabelText.errorMessage(state.getError()));
@@ -283,6 +290,8 @@ public final class LabelDialogFragment extends DialogFragment {
     }
 
     private void renderManageRows(@NonNull LabelUiState state) {
+        rows.removeAllViews();
+        assignmentRowsByLabel.clear();
         for (ConversationLabel label : state.getLabels()) {
             LinearLayout row = new LinearLayout(requireContext());
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -344,30 +353,66 @@ public final class LabelDialogFragment extends DialogFragment {
         return button;
     }
 
-    private void renderAssignmentRows(@NonNull LabelUiState state) {
+    void renderAssignmentRows(@NonNull LabelUiState state) {
+        if (rows != assignmentRowsOwner) {
+            assignmentRowsByLabel.clear();
+            assignmentRowsOwner = rows;
+        }
         boolean enabled = !state.isAssignmentLoading() && !state.isAssignmentSaving()
                 && !state.isLabelsMutating();
+        java.util.Set<String> currentIds = new java.util.HashSet<>();
         for (ConversationLabel label : state.getLabels()) {
-            LinearLayout row = new LinearLayout(requireContext());
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dimenPx(R.dimen.row_min_height_dialog));
-
-            CheckBox checkBox = new CheckBox(requireContext());
-            checkBox.setText(label.getName());
-            checkBox.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
-            checkBox.setButtonTintList(ColorStateList.valueOf(label.getColor().getBackgroundColor()));
-            checkBox.setChecked(state.getAssignmentIds().contains(label.getId()));
-            checkBox.setEnabled(enabled && !label.isPending());
-            checkBox.setContentDescription(getString(R.string.label_assign_checkbox, label.getName()));
-            checkBox.setOnCheckedChangeListener((button, checked) -> {
-                if (conversationId != null) {
-                    viewModel.toggleAssignment(conversationId, label.getId(), checked);
+            currentIds.add(label.getId());
+        }
+        for (String knownId : new java.util.ArrayList<>(assignmentRowsByLabel.keySet())) {
+            if (!currentIds.contains(knownId)) {
+                LinearLayout removed = assignmentRowsByLabel.remove(knownId);
+                if (removed != null) {
+                    rows.removeView(removed);
                 }
-            });
-            row.addView(checkBox, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            rows.addView(row, matchWrap());
+            }
+        }
+
+        bindingAssignmentRows = true;
+        try {
+            for (int index = 0; index < state.getLabels().size(); index++) {
+                ConversationLabel label = state.getLabels().get(index);
+                LinearLayout row = assignmentRowsByLabel.get(label.getId());
+                if (row == null) {
+                    row = new LinearLayout(requireContext());
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinimumHeight(dimenPx(R.dimen.row_min_height_dialog));
+
+                    CheckBox checkBox = new CheckBox(requireContext());
+                    checkBox.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
+                    checkBox.setOnCheckedChangeListener((button, checked) -> {
+                        if (!bindingAssignmentRows && conversationId != null) {
+                            viewModel.toggleAssignment(conversationId, label.getId(), checked);
+                        }
+                    });
+                    row.addView(checkBox, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    assignmentRowsByLabel.put(label.getId(), row);
+                    rows.addView(row, Math.min(index, rows.getChildCount()), matchWrap());
+                } else if (rows.indexOfChild(row) != index) {
+                    rows.removeView(row);
+                    rows.addView(row, Math.min(index, rows.getChildCount()));
+                }
+                View child = row.getChildAt(0);
+                if (!(child instanceof CheckBox checkBox)) {
+                    continue;
+                }
+                checkBox.setText(label.getName());
+                checkBox.setButtonTintList(
+                        ColorStateList.valueOf(label.getColor().getBackgroundColor()));
+                checkBox.setChecked(state.getAssignmentIds().contains(label.getId()));
+                checkBox.setEnabled(enabled && !label.isPending());
+                checkBox.setContentDescription(
+                        getString(R.string.label_assign_checkbox, label.getName()));
+            }
+        } finally {
+            bindingAssignmentRows = false;
         }
     }
 

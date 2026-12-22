@@ -19,6 +19,13 @@ public final class IncomingCallGate {
 
     private IncomingCallGate() { }
 
+    /** Matches CallActivity.handleCallBack: Back never hides a still-ringing call behind a notification. */
+    static boolean consumesBackWhileRinging(@Nullable CallSession session) {
+        if (session == null) return false;
+        CallState state = session.getState();
+        return state == CallState.INCOMING_RINGING || state == CallState.PENDING_INCOMING;
+    }
+
     /**
      * Evaluates the onCreate gates: a missing or idle session, a stale push intent, a session
      * that is not the requested call, a stale push admission, or a session that stopped ringing.

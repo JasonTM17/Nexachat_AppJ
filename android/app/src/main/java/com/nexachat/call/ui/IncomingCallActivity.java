@@ -122,6 +122,16 @@ public class IncomingCallActivity extends ComponentActivity {
             });
             ViewCompat.requestApplyInsets(incomingRoot);
         }
+        getOnBackPressedDispatcher().addCallback(this,
+                new androidx.activity.OnBackPressedCallback(true) {
+                    @Override public void handleOnBackPressed() {
+                        if (IncomingCallGate.consumesBackWhileRinging(currentSession)) {
+                            return;
+                        }
+                        setEnabled(false);
+                        getOnBackPressedDispatcher().onBackPressed();
+                    }
+                });
         initials = findViewById(R.id.incoming_initials);
         peerName = findViewById(R.id.incoming_peer_name);
         status = findViewById(R.id.incoming_status);

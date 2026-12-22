@@ -5,4 +5,5 @@
     <item name="tag_blurhash_token" type="id" />
     <item name="tag_reaction_picker" type="id" />
     <item name="tag_message_row_views" type="id" />
+    <item name="tag_sticker_fallback" type="id" />
 </resources>

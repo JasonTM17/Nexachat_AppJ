@@ -65,4 +65,21 @@ public final class MessageBubbleLayoutRulesTest {
         assertTrue(MessageBubbleLayoutRules.differs(0f, 0.29f));
         assertTrue(!MessageBubbleLayoutRules.differs(0.2933f, 0.2932f));
     }
+
+    @Test
+    public void binderAppliesComputedMaxWidthToBubbleConstraintCap() throws Exception {
+        java.nio.file.Path path = null;
+        for (String prefix : new String[] {"", "app/", "android/app/"}) {
+            java.nio.file.Path candidate = java.nio.file.Path.of(
+                    prefix + "src/main/java/com/nexachat/feature/chat/adapter/MessageBubbleLayoutBinder.java");
+            if (java.nio.file.Files.isRegularFile(candidate)) {
+                path = candidate;
+                break;
+            }
+        }
+        assertTrue(path != null && java.nio.file.Files.isRegularFile(path));
+        String binder = new String(java.nio.file.Files.readAllBytes(path),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(binder.contains("lp.matchConstraintMaxWidth = maxWidth;"));
+    }
 }

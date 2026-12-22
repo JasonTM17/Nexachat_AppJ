@@ -28,6 +28,15 @@ public final class ChatWallpaperDimAccessibilityContractTest {
                 binder.contains("syncingSlider"));
     }
 
+    @Test public void swatchesAndCustomPhotoAnnounceSelectedState() throws Exception {
+        String binder = readSource("com/nexachat/feature/chat/ChatWallpaperBinder.java");
+        assertTrue(binder.contains("tile.setSelected(selected);"));
+        assertTrue(binder.contains("ViewCompat.setStateDescription(tile, selected"));
+        assertTrue(binder.contains("photoButton.setSelected(isPhoto);"));
+        assertTrue(binder.contains("ViewCompat.setStateDescription(photoButton, isPhoto"));
+        assertTrue(binder.contains("R.string.forward_selected"));
+    }
+
     private static String readSource(String relative) throws Exception {
         for (Path candidate : new Path[]{
                 Path.of("src/main/java", relative),

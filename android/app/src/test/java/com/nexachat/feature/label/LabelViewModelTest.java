@@ -421,6 +421,34 @@ public final class LabelViewModelTest {
     }
 
     @Test
+    public void createLabelCompletionFiresOnlyAfterServerOutcomeAndKeepsSyncRejectionsSync() {
+        LabelViewModel okViewModel = new LabelViewModel(repository);
+        okViewModel.load();
+        List<LabelUiState.Error> okOutcomes = new ArrayList<>();
+        LabelUiState.Error accepted = okViewModel.createLabel(
+                "New label", LabelColor.INDIGO, okOutcomes::add);
+        assertEquals(LabelUiState.Error.NONE, accepted);
+        assertEquals(List.of(LabelUiState.Error.NONE), okOutcomes);
+
+        FakeRepository failing = new FakeRepository();
+        failing.createFailure = new LabelApiException(409, "CONFLICT");
+        LabelViewModel failViewModel = new LabelViewModel(failing);
+        failViewModel.load();
+        List<LabelUiState.Error> failOutcomes = new ArrayList<>();
+        LabelUiState.Error asyncAccepted = failViewModel.createLabel(
+                "Dup", LabelColor.INDIGO, failOutcomes::add);
+        assertEquals("Request was accepted synchronously, so old code dismissed here",
+                LabelUiState.Error.NONE, asyncAccepted);
+        assertEquals(List.of(LabelUiState.Error.CONFLICT), failOutcomes);
+        assertTrue(failViewModel.getUiState().getValue().getLabels().isEmpty());
+
+        List<LabelUiState.Error> syncOutcomes = new ArrayList<>();
+        assertEquals(LabelUiState.Error.VALIDATION, okViewModel.createLabel(
+                "   ", LabelColor.INDIGO, syncOutcomes::add));
+        assertTrue(syncOutcomes.isEmpty());
+    }
+
+    @Test
     public void createFailureRemovesOptimisticLabelAndMapsContractStatus() {
         int[] statuses = {400, 409, 429};
         LabelUiState.Error[] expected = {

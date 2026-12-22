@@ -59,6 +59,12 @@ public final class RelativeTimeTextTest {
             assertFalse(adapter + " must not call DateUtils relative time directly",
                     source.contains("DateUtils.getRelativeTimeSpanString"));
         }
+        String helper = read("src/main/java/com/nexachat/core/ui/components/RelativeTimeText.java");
+        assertTrue("older timestamps must format with the context locale via ICU",
+                helper.contains("RelativeDateTimeFormatter.getInstance(locale)")
+                        && helper.contains("getConfiguration().getLocales()"));
+        assertFalse("non-context DateUtils.getRelativeTimeSpanString mixes default locale",
+                helper.contains("DateUtils.getRelativeTimeSpanString("));
         String en = read("src/main/res/values/strings.xml");
         String vi = read("src/main/res/values-vi/strings.xml");
         assertTrue(en.contains("name=\"time_just_now\">Just now<"));

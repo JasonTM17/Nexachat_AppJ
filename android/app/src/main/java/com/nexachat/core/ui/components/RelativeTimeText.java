@@ -38,7 +38,39 @@ public final class RelativeTimeText {
         if (justNow != null) {
             return justNow;
         }
-        return DateUtils.getRelativeTimeSpanString(epochMs, now, DateUtils.MINUTE_IN_MILLIS);
+        // DateUtils.getRelativeTimeSpanString uses Locale.getDefault() rather than the context
+        // locale, which mixes languages before Locale.setDefault catches up on API 33+.
+        java.util.Locale locale = context.getResources().getConfiguration().getLocales().size() > 0
+                ? context.getResources().getConfiguration().getLocales().get(0)
+                : java.util.Locale.getDefault();
+        long diff = now - epochMs;
+        double magnitude = Math.abs(diff);
+        android.icu.text.RelativeDateTimeFormatter.RelativeUnit unit;
+        double value;
+        if (magnitude < DateUtils.HOUR_IN_MILLIS) {
+            unit = android.icu.text.RelativeDateTimeFormatter.RelativeUnit.MINUTES;
+            value = Math.max(1L, Math.round(magnitude / (double) DateUtils.MINUTE_IN_MILLIS));
+        } else if (magnitude < DateUtils.DAY_IN_MILLIS) {
+            unit = android.icu.text.RelativeDateTimeFormatter.RelativeUnit.HOURS;
+            value = Math.max(1L, Math.round(magnitude / (double) DateUtils.HOUR_IN_MILLIS));
+        } else if (magnitude < 7L * DateUtils.DAY_IN_MILLIS) {
+            unit = android.icu.text.RelativeDateTimeFormatter.RelativeUnit.DAYS;
+            value = Math.max(1L, Math.round(magnitude / (double) DateUtils.DAY_IN_MILLIS));
+        } else if (magnitude < 28L * DateUtils.DAY_IN_MILLIS) {
+            unit = android.icu.text.RelativeDateTimeFormatter.RelativeUnit.WEEKS;
+            value = Math.max(1L, Math.round(magnitude / (double) (7L * DateUtils.DAY_IN_MILLIS)));
+        } else if (magnitude < 365L * DateUtils.DAY_IN_MILLIS) {
+            unit = android.icu.text.RelativeDateTimeFormatter.RelativeUnit.MONTHS;
+            value = Math.max(1L, Math.round(magnitude / (double) (30L * DateUtils.DAY_IN_MILLIS)));
+        } else {
+            unit = android.icu.text.RelativeDateTimeFormatter.RelativeUnit.YEARS;
+            value = Math.max(1L, Math.round(magnitude / (double) (365L * DateUtils.DAY_IN_MILLIS)));
+        }
+        android.icu.text.RelativeDateTimeFormatter formatter =
+                android.icu.text.RelativeDateTimeFormatter.getInstance(locale);
+        return formatter.format(value, diff >= 0L
+                ? android.icu.text.RelativeDateTimeFormatter.Direction.LAST
+                : android.icu.text.RelativeDateTimeFormatter.Direction.NEXT, unit);
     }
 
     @NonNull

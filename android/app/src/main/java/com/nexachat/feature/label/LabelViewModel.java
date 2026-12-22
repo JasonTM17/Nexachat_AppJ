@@ -293,6 +293,18 @@ public final class LabelViewModel extends ViewModel {
      */
     public synchronized LabelUiState.Error createLabel(
             @Nullable String name, @NonNull LabelColor color) {
+        return createLabel(name, color, null);
+    }
+
+    /**
+     * Same synchronous validation as {@link #createLabel(String, LabelColor)}, plus an
+     * owner-thread {@code completion} callback for accepted requests once the server
+     * confirms or rolls back the mutation. Synchronous rejections return immediately and
+     * do not invoke the callback.
+     */
+    public synchronized LabelUiState.Error createLabel(
+            @Nullable String name, @NonNull LabelColor color,
+            @Nullable java.util.function.Consumer<LabelUiState.Error> completion) {
         if (!labelsLoaded && !labelsLoading) {
             loadLabelsLocked();
         }
@@ -332,6 +344,10 @@ public final class LabelViewModel extends ViewModel {
                                 labelsMutating = false;
                                 clearError();
                                 publish();
+                                if (completion != null) {
+                                    dispatchToOwnerThread(
+                                            () -> completion.accept(LabelUiState.Error.NONE));
+                                }
                             }
                         },
                         failure -> {
@@ -339,7 +355,11 @@ public final class LabelViewModel extends ViewModel {
                                 if (requestSessionGeneration != sessionGeneration) return;
                                 labels = previous;
                                 labelsMutating = false;
-                                setError(errorFor(failure));
+                                LabelUiState.Error reason = errorFor(failure);
+                                setError(reason);
+                                if (completion != null) {
+                                    dispatchToOwnerThread(() -> completion.accept(reason));
+                                }
                             }
                         }));
         return LabelUiState.Error.NONE;
@@ -348,6 +368,13 @@ public final class LabelViewModel extends ViewModel {
     /** See {@link #createLabel} for the return contract. */
     public synchronized LabelUiState.Error updateLabel(
             @NonNull String labelId, @Nullable String name, @NonNull LabelColor color) {
+        return updateLabel(labelId, name, color, null);
+    }
+
+    /** See {@link #createLabel(String, LabelColor, java.util.function.Consumer)}. */
+    public synchronized LabelUiState.Error updateLabel(
+            @NonNull String labelId, @Nullable String name, @NonNull LabelColor color,
+            @Nullable java.util.function.Consumer<LabelUiState.Error> completion) {
         if (!labelsLoaded && !labelsLoading) {
             loadLabelsLocked();
         }
@@ -382,6 +409,10 @@ public final class LabelViewModel extends ViewModel {
                                 labelsMutating = false;
                                 clearError();
                                 publish();
+                                if (completion != null) {
+                                    dispatchToOwnerThread(
+                                            () -> completion.accept(LabelUiState.Error.NONE));
+                                }
                             }
                         },
                         failure -> {
@@ -389,7 +420,11 @@ public final class LabelViewModel extends ViewModel {
                                 if (requestSessionGeneration != sessionGeneration) return;
                                 labels = previous;
                                 labelsMutating = false;
-                                setError(errorFor(failure));
+                                LabelUiState.Error reason = errorFor(failure);
+                                setError(reason);
+                                if (completion != null) {
+                                    dispatchToOwnerThread(() -> completion.accept(reason));
+                                }
                             }
                         }));
         return LabelUiState.Error.NONE;

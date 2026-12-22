@@ -147,6 +147,24 @@ public final class MessageListDiffCallbackTest {
         assertContentsDiffer(before.build(), after.build());
     }
 
+    @Test
+    public void encryptedAndExpiryFlipsAreDetected() {
+        Spec plain = spec();
+        Spec encrypted = spec();
+        encrypted.encrypted = true;
+        assertContentsDiffer(plain.build(), encrypted.build());
+
+        Spec noExpiry = spec();
+        Spec expiring = spec();
+        expiring.expiresAt = 9_000L;
+        assertContentsDiffer(noExpiry.build(), expiring.build());
+        expiring.expiresAt = 12_000L;
+        Spec expiringLater = expiring;
+        Spec expiringEarlier = new Spec();
+        expiringEarlier.expiresAt = 9_000L;
+        assertContentsDiffer(expiringEarlier.build(), expiringLater.build());
+    }
+
     private void assertContentsSame(ChatMessage before, ChatMessage after) {
         MessageListItem left = messageItem(before);
         MessageListItem right = messageItem(after);
@@ -191,6 +209,8 @@ public final class MessageListDiffCallbackTest {
         List<AttachmentDto> attachments = List.of();
         List<MessageMention> mentions = List.of();
         boolean mentionAll;
+        boolean encrypted;
+        Long expiresAt;
         boolean replyToEncrypted;
         boolean decryptFailed;
         boolean pausedRefusal;
@@ -218,11 +238,11 @@ public final class MessageListDiffCallbackTest {
                     null,
                     mentions,
                     mentionAll,
-                    false,
+                    encrypted,
                     decryptFailed,
                     replyToEncrypted,
                     pausedRefusal,
-                    null,
+                    expiresAt,
                     attachmentRejection
             );
         }

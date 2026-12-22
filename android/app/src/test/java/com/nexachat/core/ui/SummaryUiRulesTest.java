@@ -42,6 +42,26 @@ public class SummaryUiRulesTest {
     }
 
     @Test
+    public void chatFragmentStoresDismissalWatermarkAcrossInboxEmissionsAndRecreation() throws Exception {
+        java.nio.file.Path path = null;
+        for (String prefix : new String[] {"", "android/app/", "app/"}) {
+            java.nio.file.Path candidate = java.nio.file.Path.of(
+                    prefix + "src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+            if (java.nio.file.Files.isRegularFile(candidate)) {
+                path = candidate;
+                break;
+            }
+        }
+        assertTrue("ChatFragment source located", path != null);
+        String source = new String(java.nio.file.Files.readAllBytes(path),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(source.contains("dismissedUnreadForSeq = lastSeq;"));
+        assertTrue(source.contains("SummaryUiRules.shouldShowBanner(unread, dismissedUnreadForSeq, lastSeq)"));
+        assertTrue(source.contains("outState.putLong(SAVED_UNREAD_DISMISSED_SEQ, dismissedUnreadForSeq)"));
+        assertTrue(source.contains("dismissedUnreadForSeq = savedInstanceState.getLong(SAVED_UNREAD_DISMISSED_SEQ)"));
+    }
+
+    @Test
     public void isLlmGenerated_identifiesLlmCorrectly() {
         assertTrue(SummaryUiRules.isLlmGenerated("LLM"));
         assertTrue(SummaryUiRules.isLlmGenerated("llm"));

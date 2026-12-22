@@ -146,6 +146,9 @@ public final class VoiceBubbleBinder {
     static void renderSpeed(@NonNull TextView speedButton, float speed) {
         String label = speed < 1.25f ? "1x" : speed < 1.75f ? "1.5x" : "2x";
         speedButton.setText(label);
+        // XML contentDescription would otherwise mask the visible speed text from TalkBack.
+        speedButton.setContentDescription(
+                speedButton.getContext().getString(R.string.voice_playback_speed) + " " + label);
     }
 
     static long durationMsOf(@Nullable AttachmentDto attachment) {
