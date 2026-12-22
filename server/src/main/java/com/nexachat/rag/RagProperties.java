@@ -288,6 +288,11 @@ public class RagProperties {
         private int cacheMaxVectors = 4_096;
         private boolean backfillEnabled = true;
         private long backfillIntervalMs = 60_000;
+        /**
+         * How often the resumable full sweep wraps around to catch edits,
+         * opt-out changes, and older rows that incremental scans cannot see.
+         */
+        private long backfillSweepIntervalMs = 3_600_000L;
 
         public int getLazyLimit() {
             return lazyLimit;
@@ -338,6 +343,17 @@ public class RagProperties {
 
         public void setBackfillIntervalMs(long backfillIntervalMs) {
             this.backfillIntervalMs = backfillIntervalMs;
+        }
+
+        public long getBackfillSweepIntervalMs() {
+            return backfillSweepIntervalMs;
+        }
+
+        public void setBackfillSweepIntervalMs(long backfillSweepIntervalMs) {
+            if (backfillSweepIntervalMs < 0) {
+                throw new IllegalArgumentException("backfillSweepIntervalMs must not be negative");
+            }
+            this.backfillSweepIntervalMs = backfillSweepIntervalMs;
         }
     }
 

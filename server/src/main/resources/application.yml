@@ -507,6 +507,7 @@ nexachat:
       cache-max-vectors: ${NEXACHAT_RAG_CACHE_MAX_VECTORS:4096}
       backfill-enabled: ${NEXACHAT_RAG_BACKFILL_ENABLED:true}
       backfill-interval-ms: ${NEXACHAT_RAG_BACKFILL_INTERVAL_MS:60000}
+      backfill-sweep-interval-ms: ${NEXACHAT_RAG_BACKFILL_SWEEP_INTERVAL_MS:3600000}
     ask:
       rate-limit-per-minute: ${NEXACHAT_RAG_ASK_RATE_LIMIT_PER_MINUTE:20}
       rate-limit-per-day: ${NEXACHAT_RAG_ASK_RATE_LIMIT_PER_DAY:200}
