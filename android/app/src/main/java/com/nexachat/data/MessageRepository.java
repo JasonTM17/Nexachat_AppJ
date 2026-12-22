@@ -554,25 +554,38 @@ public final class MessageRepository {
      * history still appear as id-only stubs so the banner count matches server state.
      */
     public Flowable<List<ChatMessage>> pinsFlow(String conversationId) {
-        return Flowable.combineLatest(
-                Flowable.combineLatest(pinDao.pinnedFor(conversationId),
-                        messageDao.messagesForConversation(conversationId), PinSnapshot::new),
-                tokenStore.observeLocallyHiddenMessageIds(),
-                PinSnapshot::withHiddenIds)
-                .switchMap(this::withPinExpiryTicks)
-                .concatMapSingle(snapshot -> currentUserId().map(Optional::of)
-                        .defaultIfEmpty(Optional.empty()).map(myId -> {
-                    Map<String, MessageEntity> byId = new java.util.HashMap<>();
-                    for (MessageEntity message : snapshot.messages) byId.put(message.getId(), message);
-                    List<ChatMessage> result = new ArrayList<>(snapshot.pins.size());
-                    for (PinnedMessageEntity pin : snapshot.pins) {
-                        if (snapshot.hiddenIds.contains(pin.getMessageId())) continue;
-                        MessageEntity stored = byId.get(pin.getMessageId());
-                        result.add(stored == null ? messageMapper.pinStub(pin) : messageMapper.toChatMessage(stored, myId.orElse(null),
-                                Collections.emptyList()));
+        return pinDao.pinnedFor(conversationId)
+                .switchMap(pins -> {
+                    if (pins.isEmpty()) {
+                        // Most conversations have no pins: skip the full conversation
+                        // query, hidden-id read and owner lookup entirely.
+                        return Flowable.just(Collections.<ChatMessage>emptyList());
                     }
-                    return result;
-                })).subscribeOn(Schedulers.io());
+                    // Resolve the owner once per pin-set change, not on every
+                    // message/hidden-id/expiry emission.
+                    return currentUserId().map(Optional::of).defaultIfEmpty(Optional.empty())
+                            .toFlowable()
+                            .switchMap(myId -> Flowable.combineLatest(
+                                    messageDao.messagesForConversation(conversationId),
+                                    tokenStore.observeLocallyHiddenMessageIds(),
+                                    (messages, hiddenIds) -> new PinSnapshot(pins, messages, hiddenIds))
+                                    .switchMap(this::withPinExpiryTicks)
+                                    .map(snapshot -> mapPinned(snapshot, myId)));
+                })
+                .subscribeOn(Schedulers.io());
+    }
+
+    private List<ChatMessage> mapPinned(PinSnapshot snapshot, Optional<String> myId) {
+        Map<String, MessageEntity> byId = new java.util.HashMap<>();
+        for (MessageEntity message : snapshot.messages) byId.put(message.getId(), message);
+        List<ChatMessage> result = new ArrayList<>(snapshot.pins.size());
+        for (PinnedMessageEntity pin : snapshot.pins) {
+            if (snapshot.hiddenIds.contains(pin.getMessageId())) continue;
+            MessageEntity stored = byId.get(pin.getMessageId());
+            result.add(stored == null ? messageMapper.pinStub(pin) : messageMapper.toChatMessage(stored, myId.orElse(null),
+                    Collections.emptyList()));
+        }
+        return result;
     }
 
     /** Expiry re-evaluation source for the pinned banner; replaced in tests. */

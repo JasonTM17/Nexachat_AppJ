@@ -35,6 +35,11 @@ public final class ChatBubbleActivity extends AppCompatActivity {
 
     @Inject NotificationAdmission admission;
     @Nullable private Disposable admissionDisposable;
+    /**
+     * Conversation whose admitted mount had to wait because state was saved
+     * while the async check was in flight; replayed on the next start/resume.
+     */
+    @Nullable private String pendingConversationId;
 
     /**
      * The bubble runs in its own task with the system locale, so the stored app
@@ -107,19 +112,28 @@ public final class ChatBubbleActivity extends AppCompatActivity {
                     // The FragmentTransaction happens here, on the main thread and
                     // outside every admission lock.
                     if (Boolean.TRUE.equals(admitted)) {
-                        mountChat(request.getConversationId());
+                        if (!mountChat(request.getConversationId())
+                                && !isFinishing() && !isDestroyed()) {
+                            // State was saved while the check was in flight: keep the
+                            // target and mount it when the bubble is started again.
+                            pendingConversationId = request.getConversationId();
+                        }
                     } else {
                         finish();
                     }
                 }, ignored -> finish());
     }
 
-    private void mountChat(@NonNull String conversationId) {
+    /**
+     * @return true when the chat is mounted or already present; false when the
+     * transaction is deferred because state is saved or the activity is leaving.
+     */
+    private boolean mountChat(@NonNull String conversationId) {
         if (isFinishing() || isDestroyed()) {
-            return;
+            return false;
         }
         if (getSupportFragmentManager().isStateSaved()) {
-            return;
+            return false;
         }
         if (getSupportFragmentManager().findFragmentById(R.id.bubbleFragmentContainer) == null) {
             getSupportFragmentManager()
@@ -129,10 +143,43 @@ public final class ChatBubbleActivity extends AppCompatActivity {
                             ChatFragment.newBubbleInstance(conversationId))
                     .commit();
         }
+        pendingConversationId = null;
+        return true;
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        retryPendingMount();
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
+        retryPendingMount();
+    }
+
+    private void retryPendingMount() {
+        String pending = pendingConversationId;
+        if (pending == null) {
+            return;
+        }
+        if (isFinishing() || isDestroyed()) {
+            pendingConversationId = null;
+            return;
+        }
+        if (getSupportFragmentManager().isStateSaved()) {
+            return;
+        }
+        pendingConversationId = null;
+        if (!mountChat(pending) && !isFinishing() && !isDestroyed()) {
+            pendingConversationId = pending;
+        }
     }
 
     @Override
     protected void onDestroy() {
+        pendingConversationId = null;
         if (admissionDisposable != null) {
             admissionDisposable.dispose();
         }
