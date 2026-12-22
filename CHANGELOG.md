@@ -68,6 +68,8 @@ All notable changes to NexaChat are documented here. The format follows
   - Admin Web (`/admin`): Reports page with deep links; content-signal
     Open author/Hide actions; audit target-type/from/to filters + IP column;
     Overview 7/30/90-day selector + per-window cache + content-safety queue;
+    per-user session revocation, rate-limited user notices with history,
+    and report triage workflow controls;
     full 27-counter RAG panel; System health app version, provider-aware
     storage, alert/content-safety queue panels; deleted-account activity
     history, optional revoke/unsuspend reasons, admin-demotion danger confirm,
