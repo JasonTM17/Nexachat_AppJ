@@ -15,13 +15,14 @@ import java.util.concurrent.TimeUnit;
 public final class AppUpdateManager {
 
     public static final int DEFAULT_GRACE_PERIOD_DAYS = 15;
-    static final long CHECK_COOLDOWN_MS = TimeUnit.HOURS.toMillis(6);
+    static final long CHECK_COOLDOWN_MS = TimeUnit.MINUTES.toMillis(1);
     static final long SNOOZE_DURATION_MS = TimeUnit.HOURS.toMillis(24);
     private static final long DAY_MS = TimeUnit.DAYS.toMillis(1);
 
     private static final String KEY_LAST_CHECK_MS = "last_check_ms";
     private static final String KEY_SNOOZE_VERSION = "snooze_version";
     private static final String KEY_SNOOZE_UNTIL_MS = "snooze_until_ms";
+    private static final String KEY_LAST_NOTIFIED_VERSION = "last_notified_version_code";
     private static final String KEY_CACHED_LATEST_CODE = "cached_latest_code";
     private static final String KEY_CACHED_LATEST_NAME = "cached_latest_name";
     private static final String KEY_CACHED_MIN_SUPPORTED = "cached_min_supported";
@@ -157,6 +158,22 @@ public final class AppUpdateManager {
 
     public AppUpdateManager(@NonNull SharedPreferences prefs) {
         this.prefs = prefs;
+    }
+
+    public void invalidateCheckCooldown() {
+        prefs.edit().remove(KEY_LAST_CHECK_MS).apply();
+    }
+
+    public boolean shouldNotifyPush(int targetVersionCode, int currentVersionCode) {
+        return targetVersionCode > 0
+                && targetVersionCode > currentVersionCode
+                && targetVersionCode > prefs.getInt(KEY_LAST_NOTIFIED_VERSION, 0);
+    }
+
+    public void markPushNotified(int targetVersionCode) {
+        if (targetVersionCode > prefs.getInt(KEY_LAST_NOTIFIED_VERSION, 0)) {
+            prefs.edit().putInt(KEY_LAST_NOTIFIED_VERSION, targetVersionCode).apply();
+        }
     }
 
     public boolean shouldPollRemote(long localNowMs, int currentVersionCode) {

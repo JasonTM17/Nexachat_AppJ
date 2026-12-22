@@ -7,6 +7,15 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.anyLong;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import android.content.SharedPreferences;
+import java.util.HashMap;
+import java.util.Map;
 
 public final class AppUpdateManagerTest {
 
@@ -97,5 +106,70 @@ public final class AppUpdateManagerTest {
 
         assertEquals(AppUpdateManager.Status.UP_TO_DATE, decision.status());
         assertFalse(AppUpdateManager.shouldShowGraceBanner(decision, -1, 0L, RELEASED_MS));
+    }
+
+    @Test
+    public void cooldownIsOneMinuteAndCanBeInvalidatedByPush() {
+        assertEquals(TimeUnit.MINUTES.toMillis(1), AppUpdateManager.CHECK_COOLDOWN_MS);
+        AppUpdateManager manager = new AppUpdateManager(inMemoryPrefs());
+        long now = RELEASED_MS;
+        manager.saveRemoteResult(metadata(100, 0), now, now);
+
+        assertFalse(manager.shouldPollRemote(now + TimeUnit.SECONDS.toMillis(30), 100));
+        assertTrue(manager.shouldPollRemote(now + TimeUnit.MINUTES.toMillis(1), 100));
+
+        manager.invalidateCheckCooldown();
+        assertTrue(manager.shouldPollRemote(now + 1000L, 100));
+    }
+
+    @Test
+    public void pushNotificationDeduplicatesPerVersionAndAdvancesOnNewRelease() {
+        AppUpdateManager manager = new AppUpdateManager(inMemoryPrefs());
+
+        assertFalse(manager.shouldNotifyPush(100, 100));
+        assertFalse(manager.shouldNotifyPush(99, 100));
+        assertTrue(manager.shouldNotifyPush(101, 100));
+
+        manager.markPushNotified(101);
+        assertFalse(manager.shouldNotifyPush(101, 100));
+        assertTrue(manager.shouldNotifyPush(102, 100));
+    }
+
+    private static SharedPreferences inMemoryPrefs() {
+        Map<String, Object> store = new HashMap<>();
+        SharedPreferences prefs = mock(SharedPreferences.class);
+        SharedPreferences.Editor editor = mock(SharedPreferences.Editor.class);
+        when(prefs.edit()).thenReturn(editor);
+        when(prefs.getInt(anyString(), anyInt())).thenAnswer(inv -> {
+            Object val = store.get(inv.getArgument(0));
+            return val instanceof Integer i ? i : inv.getArgument(1);
+        });
+        when(prefs.getLong(anyString(), anyLong())).thenAnswer(inv -> {
+            Object val = store.get(inv.getArgument(0));
+            return val instanceof Long l ? l : inv.getArgument(1);
+        });
+        when(prefs.getString(anyString(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenAnswer(inv -> {
+                    Object val = store.get(inv.getArgument(0));
+                    return val instanceof String s ? s : inv.getArgument(1);
+                });
+        when(editor.putInt(anyString(), anyInt())).thenAnswer(inv -> {
+            store.put(inv.getArgument(0), inv.getArgument(1));
+            return editor;
+        });
+        when(editor.putLong(anyString(), anyLong())).thenAnswer(inv -> {
+            store.put(inv.getArgument(0), inv.getArgument(1));
+            return editor;
+        });
+        when(editor.putString(anyString(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenAnswer(inv -> {
+                    store.put(inv.getArgument(0), inv.getArgument(1));
+                    return editor;
+                });
+        when(editor.remove(anyString())).thenAnswer(inv -> {
+            store.remove(inv.getArgument(0));
+            return editor;
+        });
+        return prefs;
     }
 }

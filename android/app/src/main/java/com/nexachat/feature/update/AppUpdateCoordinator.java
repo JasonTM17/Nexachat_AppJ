@@ -8,8 +8,12 @@ import com.nexachat.core.network.UploadOkHttpClient;
 import com.nexachat.feature.feed.FeedApi;
 import com.nexachat.feature.feed.dto.FeedSocialConfigDto;
 import dagger.hilt.android.qualifiers.ApplicationContext;
+import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import io.reactivex.rxjava3.subjects.PublishSubject;
+import io.reactivex.rxjava3.subjects.Subject;
 import java.io.File;
 import java.io.IOException;
 import java.time.Instant;
@@ -32,6 +36,8 @@ public final class AppUpdateCoordinator {
     private final FeedApi feedApi;
     private final AppUpdateManager manager;
     private final ApkDownloader downloader;
+    private final Subject<AppUpdateManager.Decision> liveDecisions =
+            PublishSubject.<AppUpdateManager.Decision>create().toSerialized();
 
     @Inject
     public AppUpdateCoordinator(
@@ -59,6 +65,29 @@ public final class AppUpdateCoordinator {
 
     public void snoozeGraceBanner(@NonNull AppUpdateManager.Metadata metadata) {
         manager.snoozeGraceBanner(metadata.latestVersionCode(), System.currentTimeMillis());
+    }
+
+    public @NonNull Observable<AppUpdateManager.Decision> liveDecisions() {
+        return liveDecisions.hide();
+    }
+
+    public boolean shouldNotifyPush(int latestVersionCode) {
+        return manager.shouldNotifyPush(latestVersionCode, BuildConfig.VERSION_CODE);
+    }
+
+    public void markPushNotified(int latestVersionCode) {
+        manager.markPushNotified(latestVersionCode);
+    }
+
+    public @NonNull Single<AppUpdateManager.Decision> forceCheckForUpdate() {
+        manager.invalidateCheckCooldown();
+        return checkForUpdate().doOnSuccess(liveDecisions::onNext);
+    }
+
+    public @NonNull Completable onRemoteUpdateAvailable() {
+        return forceCheckForUpdate()
+                .ignoreElement()
+                .onErrorComplete();
     }
 
     public @NonNull Single<AppUpdateManager.Decision> checkForUpdate() {

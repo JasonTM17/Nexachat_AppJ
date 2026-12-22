@@ -89,8 +89,7 @@
             android:layout_height="match_parent"
             android:layout_weight="2"
             android:minHeight="@dimen/min_touch_target"
-            android:paddingHorizontal="@dimen/space_sm"
-            app:cornerRadius="@dimen/corner_xl" />
+            android:paddingHorizontal="@dimen/space_sm" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/personSecondaryAction"
@@ -100,7 +99,6 @@
             android:layout_marginStart="@dimen/space_sm"
             android:layout_weight="1"
             android:minHeight="@dimen/min_touch_target"
-            android:paddingHorizontal="@dimen/space_sm"
-            app:cornerRadius="@dimen/corner_xl" />
+            android:paddingHorizontal="@dimen/space_sm" />
     </LinearLayout>
 </LinearLayout>

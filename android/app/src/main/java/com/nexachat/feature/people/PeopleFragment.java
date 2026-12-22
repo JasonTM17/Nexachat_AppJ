@@ -117,6 +117,10 @@ public final class PeopleFragment extends Fragment implements PeopleAdapter.List
 
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         viewModel.getEvents().observe(getViewLifecycleOwner(), ignored -> handleEvent());
+        getChildFragmentManager().setFragmentResultListener(
+                AuthorProfileSheetFragment.RESULT_FRIEND_REQUESTED,
+                getViewLifecycleOwner(),
+                (requestKey, result) -> viewModel.refresh());
 
         Bundle args = getArguments();
         PeopleTab initialTab = PeopleTab.fromKey(

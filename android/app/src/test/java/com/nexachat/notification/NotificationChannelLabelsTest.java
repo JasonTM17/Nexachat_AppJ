@@ -35,7 +35,8 @@ public final class NotificationChannelLabelsTest {
                 CallNotifications.MISSED_CHANNEL_ID,
                 GroupCallNotifications.CHANNEL_ID,
                 GroupCallNotifications.INCOMING_CHANNEL_ID,
-                LiveLocationNotifications.CHANNEL_ID
+                LiveLocationNotifications.CHANNEL_ID,
+                AppUpdateNotifications.CHANNEL_ID
         };
         for (String id : ids) {
             assertTrue("missing label mapping for " + id,
@@ -67,6 +68,10 @@ public final class NotificationChannelLabelsTest {
                 NotificationChannelLabels.descriptionResFor(GroupCallNotifications.INCOMING_CHANNEL_ID));
         assertEquals(R.string.live_location_channel,
                 NotificationChannelLabels.nameResFor(LiveLocationNotifications.CHANNEL_ID));
+        assertEquals(R.string.app_update_notification_channel,
+                NotificationChannelLabels.nameResFor(AppUpdateNotifications.CHANNEL_ID));
+        assertEquals(R.string.app_update_notification_channel_description,
+                NotificationChannelLabels.descriptionResFor(AppUpdateNotifications.CHANNEL_ID));
     }
 
     @Test

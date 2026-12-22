@@ -18,6 +18,7 @@ import com.nexachat.core.ui.ThemeMapper;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.feature.groupcall.GroupCallWebViewWarmup;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
+import com.nexachat.notification.AppUpdateNotifications;
 import com.nexachat.notification.NotificationAppVisibility;
 import com.nexachat.notification.NotificationChannelLabels;
 import dagger.hilt.android.HiltAndroidApp;
@@ -110,6 +111,7 @@ public final class NexaChatApp extends Application implements Configuration.Prov
                     realtimeSession.onAppForeground();
                     ephemeralStateRouter.onAppForeground();
                     streakCheckIn.get().onAppForeground();
+                    AppUpdateNotifications.ensureSubscribedToTopicAsync(NexaChatApp.this);
                 });
             }
 

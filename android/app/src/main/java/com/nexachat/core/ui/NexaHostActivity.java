@@ -58,6 +58,7 @@ import com.nexachat.feature.groupcall.GroupCallWebViewWarmup;
 import com.nexachat.feature.profile.AppSettingsViewModel;
 import com.nexachat.feature.update.AppUpdateCoordinator;
 import com.nexachat.feature.update.AppUpdateDialogHost;
+import com.nexachat.notification.AppUpdateNotifications;
 import dagger.hilt.android.AndroidEntryPoint;
 import dagger.hilt.android.EntryPointAccessors;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -426,11 +427,13 @@ public class NexaHostActivity extends AppCompatActivity {
         String clipPostId = intent.getStringExtra(EXTRA_OPEN_CLIP_POST_ID);
         String conversationId = intent.getStringExtra(EXTRA_OPEN_CONVERSATION_ID);
         String nonce = intent.getStringExtra(InternalLaunchHandoff.EXTRA_NONCE);
+        boolean openAppUpdate = intent.getBooleanExtra(AppUpdateNotifications.EXTRA_OPEN_APP_UPDATE, false);
         // Strip every navigation extra before any branch so a rejected external intent
         // cannot leave state behind; targets come only from the in-process handoff.
         intent.removeExtra(EXTRA_OPEN_CLIP_POST_ID);
         intent.removeExtra(EXTRA_OPEN_CONVERSATION_ID);
         intent.removeExtra(InternalLaunchHandoff.EXTRA_NONCE);
+        intent.removeExtra(AppUpdateNotifications.EXTRA_OPEN_APP_UPDATE);
         intent.removeExtra(EXTRA_OPEN_ACTIVITY_CENTER);
         intent.removeExtra(EXTRA_ACTIVITY_NOTIFICATION_ID);
         intent.removeExtra(EXTRA_ACTIVITY_KIND);
@@ -438,6 +441,10 @@ public class NexaHostActivity extends AppCompatActivity {
         intent.removeExtra(EXTRA_ACTIVITY_ACTOR_ID);
         intent.removeExtra(EXTRA_ACTIVITY_ACTOR_NAME);
         intent.removeExtra(EXTRA_ACTIVITY_SESSION_EPOCH);
+        if (openAppUpdate && appUpdateDialogHost != null) {
+            appUpdateDialogHost.openFromNotification();
+            return;
+        }
         // Activity is exported for launcher/deep links; only an in-app handoff
         // with a matching one-shot nonce may force an Activity Center, conversation or clip open.
         var activity = InternalLaunchHandoff.takeActivity(nonce);

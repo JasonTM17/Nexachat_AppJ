@@ -107,6 +107,18 @@ public final class PeopleLayoutContractTest {
     }
 
     @Test
+    public void peopleRefreshesAfterFriendRequestFromProfileSheet() throws Exception {
+        String sheet = read("java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        assertTrue(sheet.contains("RESULT_FRIEND_REQUESTED"));
+        assertTrue(sheet.contains("setFragmentResult(\n                                RESULT_FRIEND_REQUESTED"));
+        assertTrue(sheet.contains("Friendship.OUTGOING_PENDING"));
+        String fragment = read("java/com/nexachat/feature/people/PeopleFragment.java");
+        assertTrue(fragment.contains("getChildFragmentManager().setFragmentResultListener("));
+        assertTrue(fragment.contains("AuthorProfileSheetFragment.RESULT_FRIEND_REQUESTED"));
+        assertTrue(fragment.contains("viewModel.refresh()"));
+    }
+
+    @Test
     public void peopleScreenKeepsLayeringAndSessionBoundaries() throws Exception {
         String fragment = read("java/com/nexachat/feature/people/PeopleFragment.java");
         assertFalse(fragment.contains("@Inject"));

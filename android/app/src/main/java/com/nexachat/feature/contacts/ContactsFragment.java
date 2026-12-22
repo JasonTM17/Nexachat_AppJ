@@ -47,6 +47,7 @@ public final class ContactsFragment extends Fragment {
     private ContactsViewModel viewModel;
     private ContactListAdapter adapter;
     @Nullable private androidx.appcompat.app.AlertDialog addDialog;
+    @Nullable private ScrollView addScrollView;
     @Nullable private TextInputEditText addPhoneInput;
     @Nullable private TextView addErrorText;
     @Nullable private TextView addResultText;
@@ -289,6 +290,7 @@ public final class ContactsFragment extends Fragment {
         LinearLayout root = new LinearLayout(requireContext());
         ScrollView scroll = new ScrollView(requireContext());
         scroll.setFillViewport(true);
+        addScrollView = scroll;
         scroll.addView(root);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = getResources().getDimensionPixelSize(R.dimen.space_lg);
@@ -387,6 +389,7 @@ public final class ContactsFragment extends Fragment {
 
     private void clearAddDialogRefs() {
         addDialog = null;
+        addScrollView = null;
         addPhoneInput = null;
         addErrorText = null;
         addResultText = null;
@@ -404,8 +407,13 @@ public final class ContactsFragment extends Fragment {
         ApiError err = state.getAddError();
         if (addErrorText != null) {
             if (err != null) {
+                boolean newlyVisible = addErrorText.getVisibility() != View.VISIBLE;
                 addErrorText.setVisibility(View.VISIBLE);
                 addErrorText.setText(getString(ContactErrorIds.messageId(err)));
+                ScrollView dialogScroll = addScrollView;
+                if (newlyVisible && dialogScroll != null) {
+                    dialogScroll.post(() -> dialogScroll.fullScroll(View.FOCUS_DOWN));
+                }
             } else {
                 addErrorText.setVisibility(View.GONE);
             }

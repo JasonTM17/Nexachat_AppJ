@@ -5,6 +5,7 @@ import android.content.Intent;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
+import com.nexachat.BuildConfig;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallMediaType;
 import com.nexachat.call.core.CallSession;
@@ -21,6 +22,7 @@ import com.nexachat.feature.groupcall.GroupCallAlertLedger;
 import com.nexachat.feature.groupcall.GroupCallNotifications;
 import com.nexachat.feature.groupcall.GroupCallEvents;
 import com.nexachat.feature.reminder.ReminderPushEvents;
+import com.nexachat.feature.update.AppUpdateCoordinator;
 import com.squareup.moshi.Moshi;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Completable;
@@ -57,6 +59,8 @@ public final class FcmMessageProcessor {
     public static final String TYPE_SOCIAL_ACTIVITY = "SOCIAL_ACTIVITY";
     public static final String TYPE_GROUP_CALL_STARTED = "GROUP_CALL_STARTED";
     public static final String TYPE_GROUP_CALL_ENDED = "GROUP_CALL_ENDED";
+    public static final String TYPE_APP_UPDATE_AVAILABLE = "APP_UPDATE_AVAILABLE";
+    private static final int MAX_VERSION_NAME_LENGTH = 32;
 
     @FunctionalInterface
     public interface IncomingCallLauncher {
@@ -87,6 +91,9 @@ public final class FcmMessageProcessor {
     @Nullable private final SocialActivityNotifications socialActivityNotifications;
     @Nullable private final GroupCallEvents groupCallEvents;
     @Nullable private final GroupCallAlertLedger groupCallAlertLedger;
+    @Nullable private final AppUpdateCoordinator appUpdateCoordinator;
+    @Nullable private final AppUpdateNotifications appUpdateNotifications;
+    private final int currentVersionCode;
     private final Scheduler ioScheduler;
     private final LongSupplier clock;
     private final CompositeDisposable subscriptions = new CompositeDisposable();
@@ -106,12 +113,15 @@ public final class FcmMessageProcessor {
             @NonNull StreakNotifications streakNotifications,
             @NonNull SocialActivityNotifications socialActivityNotifications,
             @NonNull GroupCallEvents groupCallEvents,
-            @NonNull GroupCallAlertLedger groupCallAlertLedger) {
+            @NonNull GroupCallAlertLedger groupCallAlertLedger,
+            @NonNull AppUpdateCoordinator appUpdateCoordinator,
+            @NonNull AppUpdateNotifications appUpdateNotifications) {
         this(callManager, context, defaultLauncher(context), reminderPushEvents,
                 tokenRefresher, tokenStore, moshi, notificationAdmission,
                 notificationWorkScheduler, foregroundConversationTracker, appVisibility,
                 streakNotifications, socialActivityNotifications, groupCallEvents,
-                groupCallAlertLedger, Schedulers.io(), System::currentTimeMillis);
+                groupCallAlertLedger, appUpdateCoordinator, appUpdateNotifications,
+                BuildConfig.VERSION_CODE, Schedulers.io(), System::currentTimeMillis);
     }
 
     @VisibleForTesting
@@ -175,6 +185,33 @@ public final class FcmMessageProcessor {
             @Nullable GroupCallAlertLedger groupCallAlertLedger,
             @NonNull Scheduler ioScheduler,
             @NonNull LongSupplier clock) {
+        this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
+                moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
+                appVisibility, streakNotifications, socialActivityNotifications, groupCallEvents,
+                groupCallAlertLedger, null, null, BuildConfig.VERSION_CODE, ioScheduler, clock);
+    }
+
+    FcmMessageProcessor(
+            @NonNull CallManager callManager,
+            @NonNull Context context,
+            @NonNull IncomingCallLauncher callLauncher,
+            @NonNull ReminderPushEvents reminderPushEvents,
+            @NonNull TokenRefresher tokenRefresher,
+            @NonNull TokenStore tokenStore,
+            @NonNull Moshi moshi,
+            @NonNull NotificationAdmission notificationAdmission,
+            @NonNull NotificationWorkScheduler notificationWorkScheduler,
+            @NonNull ForegroundConversationTracker foregroundConversationTracker,
+            @NonNull NotificationAppVisibility appVisibility,
+            @NonNull StreakNotifications streakNotifications,
+            @Nullable SocialActivityNotifications socialActivityNotifications,
+            @Nullable GroupCallEvents groupCallEvents,
+            @Nullable GroupCallAlertLedger groupCallAlertLedger,
+            @Nullable AppUpdateCoordinator appUpdateCoordinator,
+            @Nullable AppUpdateNotifications appUpdateNotifications,
+            int currentVersionCode,
+            @NonNull Scheduler ioScheduler,
+            @NonNull LongSupplier clock) {
         this.callManager = callManager;
         this.context = context.getApplicationContext();
         this.callLauncher = callLauncher;
@@ -190,6 +227,9 @@ public final class FcmMessageProcessor {
         this.socialActivityNotifications = socialActivityNotifications;
         this.groupCallEvents = groupCallEvents;
         this.groupCallAlertLedger = groupCallAlertLedger;
+        this.appUpdateCoordinator = appUpdateCoordinator;
+        this.appUpdateNotifications = appUpdateNotifications;
+        this.currentVersionCode = currentVersionCode;
         this.ioScheduler = ioScheduler;
         this.clock = clock;
         subscriptions.add(this.tokenRefresher.sessionSignals().subscribe(signal -> {
@@ -265,8 +305,64 @@ public final class FcmMessageProcessor {
             return handleGroupCallStarted(data).onErrorComplete();
         } else if (TYPE_GROUP_CALL_ENDED.equalsIgnoreCase(type)) {
             return handleGroupCallEnded(data).onErrorComplete();
+        } else if (TYPE_APP_UPDATE_AVAILABLE.equalsIgnoreCase(type)) {
+            return handleAppUpdateAvailable(data).onErrorComplete();
         }
         return Completable.complete();
+    }
+
+    private Completable handleAppUpdateAvailable(@NonNull Map<String, String> data) {
+        if (appUpdateCoordinator == null && appUpdateNotifications == null) {
+            return Completable.complete();
+        }
+        int latestVersionCode;
+        try {
+            latestVersionCode = Integer.parseInt(String.valueOf(data.get("latestVersionCode")).trim());
+        } catch (RuntimeException malformed) {
+            return Completable.complete();
+        }
+        if (latestVersionCode <= 0 || latestVersionCode <= currentVersionCode) {
+            return Completable.complete();
+        }
+        int minSupportedVersionCode = 0;
+        String rawMinSupported = data.get("minSupportedVersionCode");
+        if (hasText(rawMinSupported)) {
+            try {
+                minSupportedVersionCode = Math.max(0, Integer.parseInt(rawMinSupported.trim()));
+            } catch (NumberFormatException ignored) {
+                minSupportedVersionCode = 0;
+            }
+        }
+        String displayVersion = sanitizeVersionName(data.get("latestVersionName"), latestVersionCode);
+        boolean required = minSupportedVersionCode > currentVersionCode;
+
+        Completable refresh = appUpdateCoordinator != null
+                ? appUpdateCoordinator.onRemoteUpdateAvailable()
+                : Completable.complete();
+        Completable notify = Completable.fromAction(() -> {
+            if (appUpdateNotifications == null) {
+                return;
+            }
+            if (appUpdateCoordinator == null || appUpdateCoordinator.shouldNotifyPush(latestVersionCode)) {
+                boolean shown = appUpdateNotifications.show(latestVersionCode, displayVersion, required);
+                if (shown && appUpdateCoordinator != null) {
+                    appUpdateCoordinator.markPushNotified(latestVersionCode);
+                }
+            }
+        });
+        return notify.andThen(refresh);
+    }
+
+    private static String sanitizeVersionName(@Nullable String raw, int fallbackVersionCode) {
+        if (raw == null) {
+            return String.valueOf(fallbackVersionCode);
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.length() > MAX_VERSION_NAME_LENGTH
+                || !trimmed.matches("[A-Za-z0-9._+-]+")) {
+            return String.valueOf(fallbackVersionCode);
+        }
+        return trimmed;
     }
 
     private static boolean exceedsPayloadLimit(
