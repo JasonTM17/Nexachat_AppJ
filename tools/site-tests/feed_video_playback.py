@@ -100,7 +100,8 @@ def exercise(browser, width, output=None):
           return video && video.currentTime > 0 && video.muted && !video.paused
             && [...document.querySelectorAll('.post-video')].filter(v => !v.paused).length === 1;
         }""", arg=index)
-    expect(page.locator(".video-load-button")).to_have_count(0)
+        assert wraps.nth(index).locator(".video-load-button").count() == 0, f"wrap {index} auto-loaded"
+        expect(wraps.nth(index).locator("video.post-video")).to_have_count(1)
     first = wraps.first.locator("video")
     expect(wraps.first.locator("canvas.video-backdrop")).to_have_count(1)
     row = page.locator(".post-actions-row").first

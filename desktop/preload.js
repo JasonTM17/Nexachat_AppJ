@@ -23,4 +23,10 @@ contextBridge.exposeInMainWorld('nexachatDesktop', Object.freeze({
   retryOnline: () => {
     ipcRenderer.send('nexachat:retry-online');
   },
+  setLanguage: (language) => {
+    ipcRenderer.send('nexachat:language', String(language || ''));
+  },
+  setTheme: (theme) => {
+    ipcRenderer.send('nexachat:theme', String(theme || ''));
+  },
 }));

@@ -31,6 +31,8 @@
       "security.js",
       "google-oauth.js",
       "menu-labels.js",
+      "window-state.js",
+      "preferences.js",
       "offline.html",
       "offline.css",
       "offline.js",

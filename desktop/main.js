@@ -1,6 +1,7 @@
 const path = require('node:path');
+const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, screen, shell, dialog } = require('electron');
 const {
   handleWillRedirect,
   isAllowedOrigin,
@@ -13,11 +14,27 @@ const {
 } = require('./security');
 const { menuLabels } = require('./menu-labels');
 const { createDesktopGoogleOAuthManager } = require('./google-oauth');
+const {
+  MIN_HEIGHT,
+  MIN_WIDTH,
+  clampWindowStateToDisplays,
+  loadWindowState,
+  sanitizeWindowBounds,
+  saveWindowState,
+} = require('./window-state');
+const {
+  loadPreferences,
+  normalizeLanguage,
+  normalizeTheme,
+  savePreferences,
+} = require('./preferences');
 
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 let googleOAuth = null;
+let preferences = { language: null, theme: null };
+let windowStateSaveTimer = null;
 
 function securityOptions() {
   return { isPackaged: app.isPackaged };
@@ -52,6 +69,69 @@ let unresponsivePromptOpen = false;
 let retryingFromOffline = false;
 let offlineLoadPending = false;
 
+function currentDisplays() {
+  try {
+    if (typeof screen?.getAllDisplays === 'function') {
+      const displays = screen.getAllDisplays();
+      return Array.isArray(displays) ? displays : [];
+    }
+  } catch {
+    // Display queries can fail during shutdown or in tests.
+  }
+  return [];
+}
+
+function currentPrimaryDisplay() {
+  try {
+    if (typeof screen?.getPrimaryDisplay === 'function') return screen.getPrimaryDisplay() || null;
+  } catch {
+    // Fall through to the first available display.
+  }
+  return null;
+}
+
+function windowBackgroundColor() {
+  const dark = preferences.theme === 'dark'
+    || (preferences.theme !== 'light' && nativeTheme.shouldUseDarkColors);
+  return dark ? '#151316' : '#f5f1f3';
+}
+
+function captureWindowState(win) {
+  if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return null;
+  try {
+    const maximized = typeof win.isMaximized === 'function' && win.isMaximized() === true;
+    const raw = typeof win.getNormalBounds === 'function'
+      ? win.getNormalBounds()
+      : (typeof win.getBounds === 'function' ? win.getBounds() : null);
+    const bounds = sanitizeWindowBounds(raw);
+    return bounds ? { bounds, maximized } : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistWindowState(win) {
+  const state = captureWindowState(win);
+  if (!state) return false;
+  return saveWindowState({ app, fs, state });
+}
+
+function cancelWindowStateSave() {
+  if (windowStateSaveTimer === null) return;
+  clearTimeout(windowStateSaveTimer);
+  windowStateSaveTimer = null;
+}
+
+function scheduleWindowStateSave(win) {
+  cancelWindowStateSave();
+  const timer = setTimeout(() => {
+    if (windowStateSaveTimer === timer) windowStateSaveTimer = null;
+    persistWindowState(win);
+  }, 400);
+  if (typeof timer.unref === 'function') timer.unref();
+  windowStateSaveTimer = timer;
+}
+
 function createUnreadOverlayIcon() {
   const size = 16;
   const buf = Buffer.alloc(size * size * 4, 0);
@@ -77,9 +157,16 @@ function createUnreadOverlayIcon() {
 
 function loadOfflinePage(query) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  const fullQuery = {
+    ...(preferences.language ? { lang: preferences.language } : {}),
+    ...(query || {}),
+  };
   offlineLoadPending = true;
   void Promise.resolve(
-    mainWindow.loadFile(OFFLINE_HTML, query ? { query } : undefined),
+    mainWindow.loadFile(
+      OFFLINE_HTML,
+      Object.keys(fullQuery).length > 0 ? { query: fullQuery } : undefined,
+    ),
   ).catch((err) => {
     console.error('[nexachat] failed to load offline recovery page:', err);
   }).finally(() => {
@@ -288,14 +375,18 @@ function attachNavigationGuards(contents) {
 
 function createMainWindow() {
   const startUrl = resolveStartUrl(process.env, securityOptions());
+  const restored = clampWindowStateToDisplays(
+    loadWindowState({ app, fs }),
+    currentDisplays(),
+    currentPrimaryDisplay(),
+  );
   mainWindow = new BrowserWindow({
-    width: 1220,
-    height: 820,
-    minWidth: 420,
-    minHeight: 600,
+    ...(restored.bounds || { width: 1220, height: 820 }),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     title: 'NexaChat',
     icon: ICON_PATH,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151316' : '#f5f1f3',
+    backgroundColor: windowBackgroundColor(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -308,6 +399,12 @@ function createMainWindow() {
       additionalArguments: [`--nexachat-version=${app.getVersion()}`],
     },
   });
+  if (restored.maximized && typeof mainWindow.maximize === 'function') {
+    mainWindow.maximize();
+  }
+  for (const eventName of ['resize', 'move', 'maximize', 'unmaximize']) {
+    mainWindow.on(eventName, () => scheduleWindowStateSave(mainWindow));
+  }
 
   const ses = mainWindow.webContents.session;
   ses.setPermissionRequestHandler((_webContents, permission, callback, details) => {
@@ -391,6 +488,8 @@ function createMainWindow() {
   });
 
   mainWindow.on('close', (event) => {
+    cancelWindowStateSave();
+    persistWindowState(mainWindow);
     if (process.platform === 'darwin' && !isQuitting) {
       event.preventDefault();
       mainWindow.hide();
@@ -398,6 +497,7 @@ function createMainWindow() {
   });
 
   mainWindow.on('closed', () => {
+    cancelWindowStateSave();
     mainWindow = null;
   });
 
@@ -438,6 +538,7 @@ if (!singleLock) {
   });
 
   app.whenReady().then(() => {
+    preferences = loadPreferences({ app, fs });
     createApplicationMenu();
     googleOAuth = createDesktopGoogleOAuthManager({
       openExternal: (targetUrl) => {
@@ -454,6 +555,23 @@ if (!singleLock) {
     ipcMain.on('nexachat:unread', (event, count) => {
       if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return;
       applyUnreadBadge(count);
+    });
+    ipcMain.on('nexachat:language', (event, value) => {
+      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return;
+      const language = normalizeLanguage(value);
+      if (!language || language === preferences.language) return;
+      preferences = { ...preferences, language };
+      savePreferences({ app, fs, preferences });
+    });
+    ipcMain.on('nexachat:theme', (event, value) => {
+      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return;
+      const theme = normalizeTheme(value);
+      if (!theme || theme === preferences.theme) return;
+      preferences = { ...preferences, theme };
+      savePreferences({ app, fs, preferences });
+      if (mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setBackgroundColor === 'function') {
+        mainWindow.setBackgroundColor(windowBackgroundColor());
+      }
     });
     ipcMain.handle('nexachat:open-external', async (event, targetUrl) => {
       if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return false;

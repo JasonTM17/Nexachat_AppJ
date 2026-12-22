@@ -4,6 +4,7 @@ import {
   addVideoBackdrop, avatarVariantPath, canonicalImageRequestPath, canonicalVideoRequestPath, safeAvatarFilePath,
 } from '../social-media.js';
 import { createMediaCache } from './media-cache.js';
+import { readFeedVideoPolicy } from '../media-data-policy.js';
 
 const MAX_FEED_IMAGES = 10;
 
@@ -104,6 +105,13 @@ export function createFeedMedia({
   // outside the preload margin and the decoder node is later recreated.
   const manuallyPaused = new WeakSet();
 
+  function currentVideoPolicy() {
+    return readFeedVideoPolicy({
+      navigator: env.navigator || env.window?.navigator,
+      matchMedia: typeof env.window?.matchMedia === 'function' ? (query) => env.window.matchMedia(query) : null,
+    });
+  }
+
   function suspendPlayback() {
     if (!activeVideo) return;
     if (activeVideo.paused && activeVideo.parentElement) manuallyPaused.add(activeVideo.parentElement);
@@ -118,10 +126,15 @@ export function createFeedMedia({
       if (!post || !wrap.isConnected) continue;
       if (entry.isIntersecting) {
         near.add(wrap);
-        if (!wrap.firstElementChild && !wrap.dataset.videoLoading) void loadVideo(post, wrap);
+        // The poster card stays mounted until the clip is attached, so
+        // constrained or reduced-motion visitors keep an explicit Load control.
+        if (wrap.querySelector('.video-poster-card') && !wrap.dataset.videoLoading
+            && currentVideoPolicy().autoLoad) {
+          void loadVideo(post, wrap);
+        }
       } else if (near.delete(wrap)) {
-        // Bound retained blobs on long feeds. Preserve the reserved space and retry UI.
-        if (!wrap.querySelector('.video-error')) releaseVideo(wrap);
+        // Bound retained blobs on long feeds. Restore the poster and retry UI.
+        if (!wrap.querySelector('.video-error')) releaseVideo(wrap, post);
       }
     }
   }, { rootMargin: '360px 0px' });
@@ -150,13 +163,13 @@ export function createFeedMedia({
     if (activeVideo === next) return;
     suspendPlayback();
     activeVideo = next;
-    if (next && !manuallyPaused.has(next.parentElement)) {
+    if (next && !manuallyPaused.has(next.parentElement) && currentVideoPolicy().autoPlay) {
       next.muted = true;
       void next.play().catch(() => { /* Native controls remain available. */ });
     }
   }
 
-  function releaseVideo(wrap) {
+  function releaseVideo(wrap, post = null, { restorePoster = true } = {}) {
     visible.delete(wrap);
     loadTokens.delete(wrap);
     const video = wrap.querySelector('video.post-video');
@@ -166,14 +179,17 @@ export function createFeedMedia({
     if (id && ![...near].some(other => other.dataset.mediaUrl === wrap.dataset.mediaUrl)) videos.evict(id);
     wrap.dataset.videoLoading = '';
     wrap.replaceChildren();
+    wrap.style.aspectRatio = '';
+    if (restorePoster && post) renderVideoPoster(post, wrap);
   }
 
   function forgetVideo(wrap) {
+    const post = observed.get(wrap);
     if (!observed.delete(wrap)) return;
     preload.unobserve(wrap);
     playback.unobserve(wrap);
     near.delete(wrap);
-    releaseVideo(wrap);
+    releaseVideo(wrap, post, { restorePoster: false });
     manuallyPaused.delete(wrap);
   }
 
@@ -688,22 +704,7 @@ export function createFeedMedia({
     }
   }
 
-  function renderVideoArea(post, container) {
-    container.replaceChildren();
-    container.dataset.videoLoading = '';
-    container.style.aspectRatio = '';
-    const id = canonicalVideoRequestPath(post.video && post.video.url);
-    if (preload && id) {
-      observed.set(container, post);
-      preload.observe(container);
-      playback.observe(container);
-      return;
-    }
-    const cached = videos.peek(id);
-    if (cached) {
-      appendVideoElement(container, cached, post);
-      return;
-    }
+  function renderVideoPoster(post, container) {
     const stage = el('div', 'video-poster-card');
     const badge = el('span', 'video-poster-badge', t('videoBadge'));
     const playGlyph = el('span', 'video-poster-play');
@@ -722,6 +723,25 @@ export function createFeedMedia({
     });
     stage.append(badge, playGlyph, loadButton);
     container.append(stage);
+  }
+
+  function renderVideoArea(post, container) {
+    container.replaceChildren();
+    container.dataset.videoLoading = '';
+    container.style.aspectRatio = '';
+    const id = canonicalVideoRequestPath(post.video && post.video.url);
+    // Always keep a visible poster/Load control, including when automatic
+    // loading is skipped by the connection/motion policy.
+    renderVideoPoster(post, container);
+    if (preload && id) {
+      observed.set(container, post);
+      preload.observe(container);
+      playback.observe(container);
+    }
+    const cached = id ? videos.peek(id) : null;
+    if (cached) {
+      appendVideoElement(container, cached, post);
+    }
   }
 
   function appendVideoElement(container, objectUrl, post) {
