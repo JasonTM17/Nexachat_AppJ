@@ -123,6 +123,8 @@ public class MessageService {
     private final org.springframework.beans.factory.ObjectProvider<E2eeDeviceService> e2eeDeviceService;
     /** Optional: absent in database-less test profiles and legacy unit-test wiring. */
     private StreakService streakService;
+    /** Optional for existing isolated constructor tests; production uses the transactional built-in registry. */
+    private com.nexachat.bot.BotService botService;
 
     @Autowired
     public MessageService(MessageRepository messageRepository,
@@ -273,6 +275,11 @@ public class MessageService {
         this.streakService = streakService;
     }
 
+    @Autowired(required = false)
+    void setBotService(com.nexachat.bot.BotService botService) {
+        this.botService = botService;
+    }
+
     /** Result of {@link #send}: the stored message plus whether this call created it. */
     public record SendResult(MessageResponse message, boolean created) {
     }
@@ -292,6 +299,9 @@ public class MessageService {
      */
     @Transactional
     public SendResult send(UUID senderId, UUID conversationId, SendMessageRequest request) {
+        if (com.nexachat.bot.BotCatalog.isBot(senderId)) {
+            throw ApiException.of(ApiErrorCode.ACCOUNT_SUSPENDED, "Built-in bot identities cannot send as a caller");
+        }
         requireMember(conversationId, senderId);
         // Belt-and-braces: the JWT filter and the STOMP fence already reject a
         // suspended account, but send is a state-changing path and must not
@@ -329,7 +339,15 @@ public class MessageService {
                 && isDirectConversation(conversationId)) {
             lockMemberDeviceOwners(conversationId);
         } else {
-            lockUserParent(senderId);
+            if (botService != null && userRepository != null && type == Message.Type.TEXT
+                    && content != null && content.startsWith("/") && attachmentIds.isEmpty()) {
+                List<UUID> parents = new ArrayList<>();
+                parents.add(senderId);
+                com.nexachat.bot.BotCatalog.all().forEach(bot -> parents.add(bot.id()));
+                userRepository.lockForKeyShareSorted(parents);
+            } else {
+                lockUserParent(senderId);
+            }
         }
         messageRepository.lockIdempotencyKey(senderId, request.clientMessageId());
         Conversation conversation = lockConversationForWrite(conversationId);
@@ -422,7 +440,27 @@ public class MessageService {
         // flag keeps push fan-out to the one dispatch the stored row already had.
         eventPublisher.publishEvent(new MessageCreatedEvent(
                 conversationId, broadcast, null, !created));
+        if (created && botService != null && !peerSuppressed && envelopesJson == null
+                && !conversation.isE2eeEnabled() && type == Message.Type.TEXT && attachmentIds.isEmpty()
+                && row.deletedAt() == null && (row.expiresAt() == null || row.expiresAt().isAfter(clock.instant()))) {
+            botService.replyFor(conversation, row).ifPresent(reply -> postBotReply(conversationId, row, reply));
+        }
         return new SendResult(scopeReplyPreviewToViewer(broadcast, row.senderId()), created);
+    }
+
+    /** The source send transaction owns all parents; this bypass is private and never credits a human read/streak. */
+    private void postBotReply(UUID conversationId, MessageRow source, com.nexachat.bot.BotCommands.Reply reply) {
+        UUID replyKey = UUID.nameUUIDFromBytes(("nexachat:bot:" + source.id() + ":" + reply.bot().id())
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (messageRepository.findRowBySenderAndClientMessageId(reply.bot().id(), replyKey).isPresent()) return;
+        allocateChangeVersion(conversationId);
+        int inserted = messageRepository.insertIgnoringDuplicateKey(conversationId, reply.bot().id(), replyKey,
+                Message.Type.TEXT.name(), reply.content(), source.id(), false);
+        if (inserted != 1) return;
+        MessageRow row = messageRepository.findRowBySenderAndClientMessageId(reply.bot().id(), replyKey)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Bot reply insert/read-back inconsistency"));
+        conversationRepository.advanceLastMessage(conversationId, row.id(), row.seq());
+        eventPublisher.publishEvent(new MessageCreatedEvent(conversationId, toBroadcastResponse(row)));
     }
 
     /**

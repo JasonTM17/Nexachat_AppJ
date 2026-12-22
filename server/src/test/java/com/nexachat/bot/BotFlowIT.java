@@ -60,4 +60,45 @@ class BotFlowIT extends BotTestSupport {
             mockMvc.perform(get("/api/v1/bots").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
         }
     }
+    @Test void newCommandPersistsAttributedReplyAndRetryDoesNotDuplicate() throws Exception {
+        Actor alice = newUser("Alice"), bob = newUser("Bob");
+        UUID chat = openDirect(alice, bob);
+        putAs(alice, botsPath(chat) + "/helper_bot").andExpect(status().isOk());
+        UUID key = UUID.randomUUID();
+        var sent = json(sendText(chat, alice, key, "/echo Xin chào 🙂").andExpect(status().isCreated()));
+        UUID source = UUID.fromString(sent.get("id").asText());
+        var reply = jdbcTemplate.queryForMap("SELECT id,seq,sender_id,content,reply_to_id,change_version FROM messages WHERE reply_to_id=?", source);
+        assertThat(reply.get("sender_id")).isEqualTo(BotCatalog.all().getFirst().id());
+        assertThat(reply.get("content")).isEqualTo("Helper Bot (@helper_bot)\nXin chào 🙂");
+        assertThat(((Number) reply.get("change_version")).longValue()).isEqualTo(sent.get("changeVersion").asLong() + 1);
+        assertThat(jdbcTemplate.queryForObject("SELECT last_message_id FROM conversations WHERE id=?", UUID.class, chat)).isEqualTo(reply.get("id"));
+        assertThat(jdbcTemplate.queryForObject("SELECT last_read_seq FROM conversation_members WHERE conversation_id=? AND user_id=?", Long.class, chat, alice.id()))
+            .isEqualTo(sent.get("seq").asLong()).isLessThan(((Number)reply.get("seq")).longValue());
+        sendText(chat, alice, key, "/echo Xin chào 🙂").andExpect(status().isOk());
+        assertThat(countRows("SELECT count(*) FROM messages WHERE conversation_id=?", chat)).isEqualTo(2);
+        getAs(bob, "/api/v1/conversations/" + chat + "/messages").andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].senderDisplayName").value("Helper Bot"));
+    }
+    @Test void ordinaryAndUninstalledTextsDoNotDispatchAndAmbiguityProducesOneGuidance() throws Exception {
+        Actor owner = newUser("Owner"), member = newUser("Member");
+        UUID chat = createGroup(owner, "Bots", member);
+        sendText(chat, member, "/help").andExpect(status().isCreated());
+        assertThat(countRows("SELECT count(*) FROM messages WHERE conversation_id=? AND reply_to_id IS NOT NULL", chat)).isZero();
+        putAs(owner, botsPath(chat) + "/helper_bot").andExpect(status().isOk());
+        putAs(owner, botsPath(chat) + "/dice_bot").andExpect(status().isOk());
+        sendText(chat, member, "hello /help").andExpect(status().isCreated());
+        var source = json(sendText(chat, member, "/help").andExpect(status().isCreated()));
+        assertThat(countRows("SELECT count(*) FROM messages WHERE reply_to_id=?", UUID.fromString(source.get("id").asText()))).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT content FROM messages WHERE reply_to_id=?", String.class, UUID.fromString(source.get("id").asText())))
+            .contains("/help@helper_bot", "/help@dice_bot");
+    }
+    @Test void peerSuppressedCommandDoesNotCreateReplyOrLeakInbox() throws Exception {
+        Actor alice = newUser("Alice"), bob = newUser("Bob");
+        UUID chat = openDirect(alice, bob);
+        putAs(alice, botsPath(chat) + "/helper_bot").andExpect(status().isOk());
+        jdbcTemplate.update("INSERT INTO user_blocks (blocker_id,blocked_id) VALUES (?,?)", bob.id(), alice.id());
+        sendText(chat, alice, "/echo hidden").andExpect(status().isCreated());
+        assertThat(countRows("SELECT count(*) FROM messages WHERE conversation_id=? AND reply_to_id IS NOT NULL", chat)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT last_message_id FROM conversations WHERE id=?", UUID.class, chat)).isNull();
+    }
 }
