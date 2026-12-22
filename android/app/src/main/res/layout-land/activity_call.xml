@@ -2,10 +2,10 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/call_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_call_gradient"
-    android:fitsSystemWindows="true">
+    android:background="@drawable/bg_call_gradient">
 
     <!-- Full-screen remote video (voice calls keep it hidden) -->
     <org.webrtc.SurfaceViewRenderer
@@ -16,8 +16,10 @@
         android:visibility="gone" />
 
     <ScrollView
+        android:id="@+id/call_scroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipToPadding="false"
         android:fillViewport="true">
 
     <LinearLayout

@@ -1,5 +1,6 @@
 package com.nexachat.feature.feed;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
@@ -233,13 +234,17 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
 
     private void triggerHeartReaction(@NonNull ImageView heart, @NonNull FeedRepository.Post post) {
         heart.animate().cancel();
-        heart.setScaleX(0.4f);
-        heart.setScaleY(0.4f);
-        heart.setAlpha(0f);
-        heart.animate().alpha(0.95f).scaleX(1.15f).scaleY(1.15f).setDuration(180L)
-                .withEndAction(() -> heart.animate().alpha(0f).scaleX(1.35f)
-                        .scaleY(1.35f).setStartDelay(220L).setDuration(220L).start())
-                .start();
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            heart.setScaleX(0.4f);
+            heart.setScaleY(0.4f);
+            heart.setAlpha(0f);
+            heart.animate().alpha(0.95f).scaleX(1.15f).scaleY(1.15f).setDuration(180L)
+                    .withEndAction(() -> heart.animate().alpha(0f).scaleX(1.35f)
+                            .scaleY(1.35f).setStartDelay(220L).setDuration(220L).start())
+                    .start();
+        } else {
+            heart.setAlpha(0f);
+        }
         if (!FeedRules.hasReaction(post.reactions(), "❤️")) {
             listener.onReactionTap(post, "❤️");
         }

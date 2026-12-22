@@ -253,17 +253,22 @@
         android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
 
-    <TextView
-        android:id="@+id/askLiveAnnouncement"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:accessibilityLiveRegion="polite"
-        android:alpha="0"
-        android:clickable="false"
-        android:focusable="false"
-        android:importantForAccessibility="yes"
-        android:includeFontPadding="false"
-        android:textSize="1sp" />
+        android:layout_height="1dp">
+
+        <TextView
+            android:id="@+id/askLiveAnnouncement"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:alpha="0"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="yes"
+            android:includeFontPadding="false"
+            android:textAppearance="?attr/textAppearanceLabelSmall" />
+    </FrameLayout>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/askCancel"

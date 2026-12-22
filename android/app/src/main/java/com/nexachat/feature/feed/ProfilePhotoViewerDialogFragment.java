@@ -90,6 +90,7 @@ public final class ProfilePhotoViewerDialogFragment extends DialogFragment {
         setStyle(STYLE_NORMAL, R.style.Theme_NexaChat_ProfilePhotoViewer);
     }
 
+    @SuppressWarnings("deprecation") // Android 14 and earlier use explicit bar colors.
     @NonNull
     @Override
     public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
@@ -111,8 +112,10 @@ public final class ProfilePhotoViewerDialogFragment extends DialogFragment {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
                 window.setAttributes(attrs);
             }
-            window.setStatusBarColor(backdrop);
-            window.setNavigationBarColor(backdrop);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                window.setStatusBarColor(backdrop);
+                window.setNavigationBarColor(backdrop);
+            }
         }
         return dialog;
     }

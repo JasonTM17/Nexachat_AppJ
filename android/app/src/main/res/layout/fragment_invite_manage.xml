@@ -128,21 +128,17 @@
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:visibility="gone" />
 
-                    <LinearLayout
+                    <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/shareActions"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal"
                         android:visibility="gone">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/copyButton"
                             style="@style/Widget.NexaChat.Button.Tonal"
-                            android:layout_width="0dp"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="@dimen/space_xs"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
                             android:maxLines="2"
                             android:minHeight="@dimen/min_touch_target"
                             android:text="@string/invite_copy" />
@@ -150,15 +146,24 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/shareButton"
                             style="@style/Widget.NexaChat.Button.Tonal"
-                            android:layout_width="0dp"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="@dimen/space_xs"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
                             android:maxLines="2"
                             android:minHeight="@dimen/min_touch_target"
                             android:text="@string/invite_share" />
-                    </LinearLayout>
+
+                        <androidx.constraintlayout.helper.widget.Flow
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            app:constraint_referenced_ids="copyButton,shareButton"
+                            app:flow_horizontalGap="@dimen/space_sm"
+                            app:flow_horizontalStyle="spread"
+                            app:flow_verticalGap="@dimen/space_xs"
+                            app:flow_wrapMode="chain"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent" />
+                    </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/revokeButton"

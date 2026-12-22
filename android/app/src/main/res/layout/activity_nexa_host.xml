@@ -21,43 +21,7 @@
         android:textColor="?attr/colorOnErrorContainer"
         android:visibility="gone" />
 
-    <LinearLayout
-        android:id="@+id/updateBanner"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:accessibilityLiveRegion="polite"
-        android:background="?attr/colorPrimaryContainer"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/space_md"
-        android:paddingEnd="@dimen/space_xs"
-        android:paddingVertical="@dimen/space_xxs"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/updateBannerText"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textAppearance="?attr/textAppearanceLabelLarge"
-            android:textColor="?attr/colorOnPrimaryContainer" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/updateBannerAction"
-            style="@style/Widget.NexaChat.Button.Text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="@dimen/min_touch_target"
-            android:text="@string/app_update_banner_action" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/updateBannerLater"
-            style="@style/Widget.NexaChat.Button.Text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="@dimen/min_touch_target"
-            android:text="@string/app_update_banner_later" />
-    </LinearLayout>
+    <include layout="@layout/view_update_banner" />
 
     <!-- Snackbars attach inside this viewport, above the five navigation targets. -->
     <androidx.coordinatorlayout.widget.CoordinatorLayout

@@ -212,6 +212,12 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 if (binding == null || adapter == null) {
                     return;
                 }
+                if (dy > 12 && binding.feedCompose.isShown()) {
+                    binding.feedCompose.hide();
+                } else if ((dy < -12 || !recyclerView.canScrollVertically(-1))
+                        && !binding.feedCompose.isShown()) {
+                    binding.feedCompose.show();
+                }
                 LinearLayoutManager layout =
                         (LinearLayoutManager) recyclerView.getLayoutManager();
                 if (layout != null && layout.findLastVisibleItemPosition()
@@ -393,8 +399,13 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 binding.feedList.scrollToPosition(0);
             }
             binding.feedAppBar.setExpanded(true, false);
+            binding.feedCompose.show();
         });
         boolean empty = state.getItems().isEmpty();
+        if ((empty || !binding.feedList.canScrollVertically(-1))
+                && !binding.feedCompose.isShown()) {
+            binding.feedCompose.show();
+        }
         binding.feedList.setVisibility(empty ? View.GONE : View.VISIBLE);
         binding.feedLoading.setVisibility(state.isLoading() && empty ? View.VISIBLE : View.GONE);
         if (state.hasActiveFilter()) {
@@ -619,19 +630,23 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         if (binding == null) {
             return;
         }
-        Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_SHORT)
-                .setAnchorView(binding.feedCompose)
-                .show();
+        Snackbar bar = Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_SHORT);
+        if (binding.feedCompose.isShown()) {
+            bar.setAnchorView(binding.feedCompose);
+        }
+        bar.show();
     }
 
     private void snackbar(int message, int actionLabel, @NonNull Runnable action) {
         if (binding == null) {
             return;
         }
-        Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG)
-                .setAnchorView(binding.feedCompose)
-                .setAction(actionLabel, ignored -> action.run())
-                .show();
+        Snackbar bar = Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG)
+                .setAction(actionLabel, ignored -> action.run());
+        if (binding.feedCompose.isShown()) {
+            bar.setAnchorView(binding.feedCompose);
+        }
+        bar.show();
     }
 
     @Override
