@@ -37,10 +37,13 @@ All notable changes to NexaChat are documented here. The format follows
 - Desktop dependency hygiene: npm overrides pin `plist` 5.0.1 and
   `app-builder-lib`'s `semver` 7.8.6 so `npm audit --audit-level=high` reports
   zero vulnerabilities and CI dependency-audit stays green.
+- Server dependency hygiene: Spring Boot 4.0.11 upgrades embedded Tomcat to
+  11.0.30 (fixes GHSA-hjgg-fgrg-v37h), Spring Framework 7.0.12 and Spring
+  Security 7.0.10; the dependency CVE gate reports no un-reviewed advisories.
 - Verified with new People repository/ViewModel/search/layout tests, UI/UX
-  regression contracts, Android unit/lint gates and CI release checks; emulator
-  runtime verification of the Android wave was attempted on an isolated AVD but
-  blocked by host emulator resource contention (see plan report).
+  regression contracts, Android unit/lint gates, server dependency scan, CI
+  release checks, and emulator runtime verification on an isolated AVD with
+  disposable synthetic accounts cleaned up (see plan report).
 
 See [the release notes](docs/release-notes/v1.2.98.md).
 
