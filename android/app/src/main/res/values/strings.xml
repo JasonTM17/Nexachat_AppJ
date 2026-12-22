@@ -41,6 +41,7 @@
     <string name="error_network">No connection. Check your network</string>
     <string name="server_starting">Server is starting, please wait…</string>
     <string name="error_generic">Something went wrong. Try again</string>
+    <string name="error_account_suspended">This account is suspended.</string>
     <string name="error_not_member">You are no longer in this conversation</string>
 
     <!-- Inbox -->

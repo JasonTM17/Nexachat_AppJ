@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiException } from '../api';
 import { useI18n } from '../i18n';
 import { timeLocale } from '../lib/locale';
@@ -195,6 +196,50 @@ function useModalLayer(
     };
     document.addEventListener('keydown', onKey, true);
 
+    // Make the rest of the document inert and prevent the page behind the
+    // modal from scrolling. Works for stacked layers because each layer
+    // records the exact prior state it restores on unmount.
+    const inertRecords: { node: HTMLElement; hadInert: boolean; prevAria: string | null }[] = [];
+    let prevBodyOverflow = '';
+    const background = (on: boolean) => {
+      if (on) {
+        prevBodyOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        let node: HTMLElement | null = layerElement;
+        while (node && node !== document.body) {
+          const parent: HTMLElement | null = node.parentElement;
+          if (!parent) break;
+          for (const sibling of Array.from(parent.children)) {
+            if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+            const tag = sibling.tagName;
+            if (['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE', 'NOSCRIPT'].includes(tag)) continue;
+            if (sibling.classList.contains('drawer-backdrop')) continue;
+            inertRecords.push({
+              node: sibling,
+              hadInert: sibling.inert === true || sibling.hasAttribute('inert'),
+              prevAria: sibling.getAttribute('aria-hidden'),
+            });
+            sibling.inert = true;
+            sibling.setAttribute('inert', '');
+            sibling.setAttribute('aria-hidden', 'true');
+          }
+          node = parent;
+        }
+      } else {
+        for (let j = inertRecords.length - 1; j >= 0; j -= 1) {
+          const record = inertRecords[j];
+          record.node.inert = record.hadInert;
+          if (record.hadInert) record.node.setAttribute('inert', '');
+          else record.node.removeAttribute('inert');
+          if (record.prevAria === null) record.node.removeAttribute('aria-hidden');
+          else record.node.setAttribute('aria-hidden', record.prevAria);
+        }
+        inertRecords.length = 0;
+        document.body.style.overflow = prevBodyOverflow;
+      }
+    };
+    background(true);
+
     const target = initialFocus?.current;
     if (target && !target.matches(':disabled')) target.focus();
     else layerElement.focus();
@@ -204,6 +249,7 @@ function useModalLayer(
       const wasTop = isTop();
       const i = modalStack.indexOf(layer);
       if (i !== -1) modalStack.splice(i, 1);
+      background(false);
       // The browser can already have moved focus to body when a focused node
       // is removed. Respect deliberate focus moves to another live control.
       const active = document.activeElement;
@@ -232,7 +278,7 @@ export function Drawer({
   const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   useModalLayer(onClose, ref);
-  return (
+  return createPortal(
     <>
       <div className="drawer-backdrop" onClick={onClose} />
       <div
@@ -256,7 +302,8 @@ export function Drawer({
         {sub && <div className="sub">{sub}</div>}
         {children}
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 
@@ -312,7 +359,7 @@ export function ConfirmDialog({
     dialogRef,
     reasonRef,
   );
-  return (
+  return createPortal(
     <div className="dialog-backdrop">
       <div
         className="dialog"
@@ -363,7 +410,8 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

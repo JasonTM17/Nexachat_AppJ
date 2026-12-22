@@ -39,6 +39,7 @@
     <string name="error_network">Không có kết nối. Hãy kiểm tra mạng và thử lại.</string>
     <string name="server_starting">Máy chủ đang khởi động, vui lòng chờ…</string>
     <string name="error_generic">Có lỗi xảy ra. Hãy thử lại.</string>
+    <string name="error_account_suspended">Tài khoản này đã bị tạm khóa.</string>
     <string name="error_not_member">Bạn không còn trong cuộc trò chuyện này</string>
 
     <!-- Inbox -->

@@ -259,6 +259,7 @@ const TEXT = {
     daysAgo: '{count} ngày trước',
     messageAuthor: 'Nhắn tin',
     chatInboxHeading: 'Tin nhắn',
+    chatUnreadLabel: '{n} tin chưa đọc',
     chatNewChat: 'Nhắn mới',
     chatNewGroup: 'Nhóm mới',
     chatNewGroupTitle: 'Nhóm mới',
@@ -532,6 +533,7 @@ const TEXT = {
     daysAgo: '{count}d ago',
     messageAuthor: 'Message',
     chatInboxHeading: 'Messages',
+    chatUnreadLabel: '{n} unread messages',
     chatNewChat: 'New chat',
     chatNewGroup: 'New group',
     chatNewGroupTitle: 'New group',
@@ -791,6 +793,8 @@ function updateChatUnreadChrome(count) {
   if (els.chatUnreadBadge) {
     els.chatUnreadBadge.textContent = label;
     els.chatUnreadBadge.hidden = !hasUnread;
+    if (hasUnread) els.chatUnreadBadge.setAttribute('aria-label', t('chatUnreadLabel', { n: chatUnreadCount }));
+    else els.chatUnreadBadge.removeAttribute('aria-label');
   }
   if (env?.document) {
     env.document.title = hasUnread ? `(${label}) ${t('title')}` : t('title');
@@ -883,7 +887,8 @@ function revealLinkedPost(postId) {
   }
   card.classList.add('is-linked-post');
   if (typeof card.scrollIntoView === 'function') {
-    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const reduceMotion = env.window?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+    card.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
   }
   return true;
 }
@@ -999,6 +1004,7 @@ function applySurfaceState() {
   if (!member) activityBanner?.clear?.();
   notesPanel?.setEnabled(member);
   shortVideos?.setEnabled(member && featureConfig?.shortVideosVisible !== false);
+  openPendingClipDeepLink();
   socialChat?.setEnabled(member);
   els.welcome.hidden = member || startupSkeleton;
   els.welcomeLoading.hidden = !loading || startupSkeleton;
@@ -3173,6 +3179,7 @@ function ensureNotes() {
       sessionExpired: expireSession,
       socialDisabled: (error) => void handleError(error),
       reportNote: (id, version, onSent) => openReportDialog('NOTE', id, version, onSent),
+      confirmAction,
     });
     notesPanel.setLanguage(lang);
     if (env.document.hidden) notesPanel.setForeground(false);
@@ -3230,6 +3237,24 @@ function ensureShorts() {
     shortVideos.setEnabled(isMember() && featureConfig?.shortVideosVisible !== false);
     return shortVideos;
   });
+}
+
+let pendingClipDeepLinkOpened = false;
+
+function pendingClipIdFromPath() {
+  const path = String(env.window?.location?.pathname || '');
+  const match = path.match(/^\/social\/clip\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function openPendingClipDeepLink() {
+  if (pendingClipDeepLinkOpened || !isMember() || featureConfig?.shortVideosVisible === false) return;
+  const postId = pendingClipIdFromPath();
+  if (!postId) return;
+  // Shared /social/clip/<id> links must open explicitly after sign-in or
+  // restore; idle prefetch is disabled on save-data/2G/low-memory devices.
+  pendingClipDeepLinkOpened = true;
+  openShortsDialog(postId, null);
 }
 
 function openShortsDialog(postId = null, trigger = null) {

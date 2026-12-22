@@ -182,9 +182,22 @@
       });
     }
 
-    function setFlowBusy(nextBusy) {
+    function setButtonBusy(button, active) {
+      if (!button) return;
+      var busyLabel = button.getAttribute && button.getAttribute('data-busy-label');
+      if (!busyLabel) return;
+      if (!button.dataset) button.dataset = {};
+      if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent;
+      button.textContent = active ? busyLabel : button.dataset.idleLabel;
+    }
+
+    function setFlowBusy(nextBusy, action) {
       busy = nextBusy;
-      views.forEach(function (view) { setBusy(view.form, busy); });
+      views.forEach(function (view) {
+        setBusy(view.form, busy);
+        if (action === 'send') setButtonBusy(view.btnSend, busy);
+        if (action === 'delete') setButtonBusy(view.btnDelete, busy);
+      });
       updateDeleteEnabled();
     }
 
@@ -251,7 +264,7 @@
         return;
       }
       setFieldError('phone', false);
-      setFlowBusy(true);
+      setFlowBusy(true, 'send');
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
       var target = 'sendError';
@@ -273,7 +286,7 @@
         showStatus('sendError');
       } finally {
         clearTimeout(timeout);
-        setFlowBusy(false);
+        setFlowBusy(false, 'send');
         focusVisible(view, target);
       }
     }
@@ -296,7 +309,7 @@
       if (!view.confirm.checked) return;
       setFieldError('phone', false);
       setFieldError('code', false);
-      setFlowBusy(true);
+      setFlowBusy(true, 'delete');
       var controller = new AbortController();
       var timeout = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
       var target = 'formError';
@@ -324,7 +337,7 @@
       } finally {
         clearTimeout(timeout);
         if (target === 'formError') syncInput('confirm', 'checked', false);
-        setFlowBusy(false);
+        setFlowBusy(false, 'delete');
         focusVisible(view, target);
       }
     }

@@ -78,6 +78,10 @@ function applyDocumentLanguage(language) {
   const resolved = language === 'en' ? 'en' : 'vi';
   document.documentElement.dataset.lang = resolved;
   document.documentElement.lang = resolved;
+  for (const link of document.querySelectorAll?.('.language-switch a[href^="#lang-"]') || []) {
+    if (languageFromHash(link.getAttribute?.('href')) === resolved) link.setAttribute('aria-current', 'true');
+    else link.removeAttribute('aria-current');
+  }
   if (isLandingPage()) {
     hydrateHeroImage(resolved);
     const toggle = document.getElementById('home-theme');
@@ -129,7 +133,8 @@ if (typeof document !== 'undefined') {
     const preferred = preferredLanguage(stored, (language) => Boolean(paneFor(language)));
     const pane = preferred && paneFor(preferred);
     if (!location.hash && pane) {
-      if (!isLandingPage()) history.replaceState(history.state, '', '#lang-' + preferred);
+      // Apply through data-lang without writing #lang-* to the URL: replacing
+      // the hash here makes Chrome scroll past the header and focus the pane.
       applyDocumentLanguage(preferred);
     } else {
       applyDocumentLanguage(resolveActiveLanguage());

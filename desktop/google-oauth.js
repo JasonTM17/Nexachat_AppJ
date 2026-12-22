@@ -20,12 +20,18 @@ function buildCallbackHtml(nonce, locale) {
   const isVi = String(locale || '').toLowerCase().startsWith('vi');
   const title = isVi ? 'Đăng nhập Google — NexaChat Desktop' : 'Google Sign-In — NexaChat Desktop';
   const heading = isVi ? 'Đang hoàn tất đăng nhập…' : 'Completing sign-in…';
+  const doneHeading = isVi ? 'Đăng nhập hoàn tất' : 'Sign-in complete';
+  const failHeading = isVi ? 'Chưa hoàn tất đăng nhập' : 'Sign-in not completed';
+  const cancelledHeading = isVi ? 'Đăng nhập đã bị hủy' : 'Sign-in cancelled';
   const doneMsg = isVi
     ? 'Đã chuyển kết quả về NexaChat Desktop. Bạn có thể đóng tab trình duyệt này.'
     : 'Sign-in handed back to NexaChat Desktop. You can close this browser tab.';
   const failMsg = isVi
     ? 'Không thể chuyển kết quả về NexaChat Desktop. Vui lòng đóng tab này và thử lại trong ứng dụng.'
     : 'Could not complete handoff to NexaChat Desktop. Please close this tab and try again in the app.';
+  const cancelledMsg = isVi
+    ? 'Bạn đã hủy đăng nhập Google. Hãy quay lại NexaChat Desktop và thử lại.'
+    : 'Google sign-in was cancelled. Return to NexaChat Desktop and try again.';
 
   return `<!DOCTYPE html>
 <html lang="${isVi ? 'vi' : 'en'}">
@@ -38,18 +44,33 @@ function buildCallbackHtml(nonce, locale) {
     main{max-width:440px;padding:28px;border:1px solid rgba(255,255,255,.14);border-radius:16px;background:#1f1c21;text-align:center}
     h1{font-size:1.15rem;margin:0 0 10px}
     p{font-size:.95rem;line-height:1.5;margin:0;color:#d6cfd4}
+    @media (prefers-color-scheme: light) {
+      body{background:#f5f1f3;color:#1d1b1e}
+      main{border-color:rgba(29,27,30,.14);background:#ffffff}
+      p{color:#5c5058}
+    }
   </style>
 </head>
 <body>
   <main>
     <h1 id="title">${heading}</h1>
-    <p id="status"></p>
+    <p id="status" role="status" aria-live="polite"></p>
   </main>
   <script nonce="${nonce}">
     (function () {
-      const doneText = ${JSON.stringify(doneMsg)};
-      const failText = ${JSON.stringify(failMsg)};
+      const results = {
+        done: { heading: ${JSON.stringify(doneHeading)}, text: ${JSON.stringify(doneMsg)} },
+        cancelled: { heading: ${JSON.stringify(cancelledHeading)}, text: ${JSON.stringify(cancelledMsg)} },
+        failed: { heading: ${JSON.stringify(failHeading)}, text: ${JSON.stringify(failMsg)} },
+      };
+      const titleEl = document.getElementById('title');
       const statusEl = document.getElementById('status');
+      function showResult(kind) {
+        const result = results[kind] || results.failed;
+        if (titleEl) titleEl.textContent = result.heading;
+        if (statusEl) statusEl.textContent = result.text;
+        document.title = result.heading + ' — NexaChat Desktop';
+      }
       try {
         const rawHash = window.location.hash || '';
         const params = new URLSearchParams(rawHash.startsWith('#') ? rawHash.slice(1) : rawHash);
@@ -66,13 +87,19 @@ function buildCallbackHtml(nonce, locale) {
           cache: 'no-store',
         }).then((res) => {
           if (!res.ok) throw new Error('HTTP ' + res.status);
-          if (statusEl) statusEl.textContent = doneText;
+          return res.json();
+        }).then((data) => {
+          if (!data || data.accepted !== true) {
+            showResult(data && data.error === 'cancelled' ? 'cancelled' : 'failed');
+            return;
+          }
+          showResult('done');
           try { window.close(); } catch {}
         }).catch(() => {
-          if (statusEl) statusEl.textContent = failText;
+          showResult('failed');
         });
       } catch {
-        if (statusEl) statusEl.textContent = failText;
+        showResult('failed');
       }
     })();
   </script>
@@ -217,12 +244,17 @@ function createDesktopGoogleOAuthManager({
             }
             const idToken = String(payload?.idToken || '').trim();
             const error = String(payload?.error || '').trim();
+            const accepted = Boolean(idToken);
             res.writeHead(200, {
               'Content-Type': 'application/json',
               'Cache-Control': 'no-store',
               'Connection': 'close',
             });
-            res.end(JSON.stringify({ ok: true }), () => {
+            res.end(JSON.stringify({
+              ok: true,
+              accepted,
+              error: accepted ? null : (error ? 'cancelled' : 'failed'),
+            }), () => {
               try {
                 onFocusWindow();
               } catch {

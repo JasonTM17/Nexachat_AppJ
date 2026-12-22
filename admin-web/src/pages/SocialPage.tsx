@@ -55,12 +55,18 @@ export default function SocialPage() {
 
   const refreshRequest = useRef(0);
   const conflictBaseline = useRef<SocialAdminState | null>(null);
+  const stateRef = useRef<SocialAdminState | null>(null);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const updateSettings = useCallback((next: SocialAdminState) => {
     setState(next);
     setWebEnabled(next.webEnabled);
     setVideoEnabled(next.videoUploadsEnabled);
     setShortVideosVisible(next.shortVideosVisible ?? true);
+    stateRef.current = next;
   }, []);
 
   const adopt = useCallback((next: SocialAdminState) => {
@@ -75,7 +81,9 @@ export default function SocialPage() {
   // adopt the authoritative server value so the console never drifts stale.
   const load = useCallback(() => {
     const request = ++refreshRequest.current;
-    const before = conflictBaseline.current;
+    // Merge against the last rendered server state too, so a manual Refresh
+    // keeps unsaved draft text and switch flips instead of discarding them.
+    const before = conflictBaseline.current || stateRef.current;
     setLoadError(null);
     setRefreshing(true);
     api<SocialAdminState>('/api/v1/admin/social/settings')
@@ -86,6 +94,7 @@ export default function SocialPage() {
           return;
         }
         setState(next);
+        stateRef.current = next;
         setWebEnabled((latest) => latest === before.webEnabled ? next.webEnabled : latest);
         setVideoEnabled((latest) => latest === before.videoUploadsEnabled ? next.videoUploadsEnabled : latest);
         setShortVideosVisible((latest) => latest === (before.shortVideosVisible ?? true)
@@ -229,12 +238,12 @@ export default function SocialPage() {
   );
   const previewTitle = previewLang === 'vi' ? draftForm.titleVi : draftForm.titleEn;
   const previewBody = previewLang === 'vi' ? draftForm.bodyVi : draftForm.bodyEn;
-  const savedDraft = state.draft;
-  const draftDirty = Boolean(savedDraft) && (
-    draftForm.titleVi.trim() !== savedDraft!.titleVi.trim()
-    || draftForm.bodyVi.trim() !== savedDraft!.bodyVi.trim()
-    || draftForm.titleEn.trim() !== savedDraft!.titleEn.trim()
-    || draftForm.bodyEn.trim() !== savedDraft!.bodyEn.trim()
+  const savedDraft = state.draft ?? EMPTY_DRAFT;
+  const draftDirty = (
+    draftForm.titleVi.trim() !== savedDraft.titleVi.trim()
+    || draftForm.bodyVi.trim() !== savedDraft.bodyVi.trim()
+    || draftForm.titleEn.trim() !== savedDraft.titleEn.trim()
+    || draftForm.bodyEn.trim() !== savedDraft.bodyEn.trim()
   );
 
   return (
@@ -452,7 +461,7 @@ export default function SocialPage() {
             </button>
             <button
               className="btn primary"
-              disabled={!state.draft || settingsBusy}
+              disabled={!state.draft || settingsBusy || draftDirty}
               onClick={() => setPending({ kind: 'publish' })}
             >
               {t('social.cms.publish')}

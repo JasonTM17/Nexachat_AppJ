@@ -678,7 +678,7 @@
           <div class="chat-inbox-header">
             <div class="chat-inbox-title-row">
               <h1 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h1>
-              <span class="chat-sync-pill" id="chat-sync-status" data-sync-state="connecting">Đang kết nối…</span>
+              <span class="chat-sync-pill" id="chat-sync-status" data-sync-state="connecting" role="status" aria-live="polite">Đang kết nối…</span>
             </div>
             <div class="chat-inbox-actions">
               <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" aria-controls="chat-new-panel" aria-expanded="false" data-i18n="chatNewChat">Nhắn mới</button>
@@ -949,7 +949,7 @@
                   <button type="button" class="chat-attach-menu-item" id="chat-attach-menu-location" role="menuitem" data-i18n="chatAttachMenuLocation">Vị trí</button>
                 </div>
               </div>
-              <input class="chat-file-input-hidden" id="chat-file-input" type="file" aria-describedby="chat-attachment-status">
+              <input class="chat-file-input-hidden" id="chat-file-input" type="file" tabindex="-1" aria-describedby="chat-attachment-status">
               <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 4 18 8-18 8 2-8zM5 12h9"/></svg>
                 <span class="sr-only" data-i18n="chatSend">Gửi</span>

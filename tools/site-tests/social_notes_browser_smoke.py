@@ -427,8 +427,9 @@ def main():
 
         owner.locator("#notes-compose").click()
         expect(owner.locator("#note-audience")).to_have_value("CLOSE_FRIENDS")
-        owner.once("dialog", lambda dialog: dialog.accept())
         owner.locator("#note-remove").click()
+        expect(owner.locator("#confirm-dialog")).to_be_visible()
+        owner.locator("#confirm-dialog-ok").click()
         expect(owner.locator("#notes-list button")).to_have_count(0)
         assert fixture.note is None
 

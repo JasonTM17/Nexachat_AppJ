@@ -341,6 +341,10 @@ html[data-lang='en'] noscript [lang='vi'] {
 }
 
 .install-hint a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: 0.125rem;
   color: var(--primary);
   text-decoration: underline;
   text-underline-offset: 2px;

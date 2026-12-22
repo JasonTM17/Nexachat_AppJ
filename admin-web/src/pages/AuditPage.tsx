@@ -21,6 +21,7 @@ export default function AuditPage() {
   const [target, setTarget] = useState('');
   const [tab, setTab] = useState<'audit' | 'history'>('audit');
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
+  const [dataParams, setDataParams] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -63,6 +64,7 @@ export default function AuditPage() {
         setRefreshing(false);
         if (res) {
           setData(res);
+          setDataParams(params);
           setLoadError(null);
           if (res.items.length === 0 && requestedPage > 0) {
             setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
@@ -80,6 +82,7 @@ export default function AuditPage() {
   }, [load]);
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const staleData = Boolean(data && dataParams !== params);
   const historySeed = UUID_RE.test(target.trim()) ? target.trim() : undefined;
 
   const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -189,7 +192,7 @@ export default function AuditPage() {
         </button>
       </div>
 
-      {failed && !data ? (
+      {failed && (!data || staleData) ? (
         <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
       ) : !data ? (
         <Loading />

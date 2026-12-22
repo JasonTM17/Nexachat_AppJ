@@ -33,15 +33,21 @@ let retryPending = false;
 let navigationPending = false;
 
 document.documentElement.lang = language;
-document.getElementById('offline-heading').textContent = isCrash
-  ? copy[language].crashHeading
-  : copy[language].heading;
+const heading = isCrash ? copy[language].crashHeading : copy[language].heading;
+document.getElementById('offline-heading').textContent = heading;
+document.title = `${heading} · NexaChat`;
 document.getElementById('offline-instruction').textContent = isCrash
   ? copy[language].crashInstruction
   : copy[language].instruction;
 retryButton.textContent = copy[language].action;
 if (retryFailed && status) {
   status.textContent = copy[language].stillOffline;
+}
+
+function setRetryBusy(busy) {
+  retryPending = busy;
+  retryButton.setAttribute('aria-disabled', busy ? 'true' : 'false');
+  retryButton.setAttribute('aria-busy', busy ? 'true' : 'false');
 }
 
 function clearRetryTimer() {
@@ -61,11 +67,10 @@ if (typeof window.addEventListener === 'function') {
   window.addEventListener('beforeunload', markNavigationPending);
   window.addEventListener('pageshow', (event) => {
     // Restoring this page from the back/forward cache must not leave Retry
-    // stuck disabled from a previous attempt.
+    // stuck busy from a previous attempt.
     if (!event?.persisted || !retryPending) return;
-    retryPending = false;
+    setRetryBusy(false);
     navigationPending = false;
-    retryButton.disabled = false;
     if (status) status.textContent = '';
   });
 }
@@ -77,15 +82,13 @@ function handleRetryTimeout() {
   // page with ?retryFailed=1. We cannot tell a slow reload from a stalled one,
   // so never claim the app is unreachable while the navigation may still be
   // in flight; restore Retry with honest slow-connection guidance instead.
-  retryPending = false;
-  retryButton.disabled = false;
+  setRetryBusy(false);
   if (status) status.textContent = copy[language].retrySlow;
 }
 
 function triggerRetry() {
-  if (retryButton.disabled) return;
-  retryButton.disabled = true;
-  retryPending = true;
+  if (retryPending) return;
+  setRetryBusy(true);
   navigationPending = false;
   if (status) status.textContent = copy[language].retrying;
   clearRetryTimer();
@@ -98,8 +101,7 @@ function triggerRetry() {
       return;
     } catch {
       clearRetryTimer();
-      retryPending = false;
-      retryButton.disabled = false;
+      setRetryBusy(false);
       if (status) status.textContent = copy[language].stillOffline;
       return;
     }

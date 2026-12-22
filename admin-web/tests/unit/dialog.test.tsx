@@ -115,4 +115,39 @@ describe('ConfirmDialog focus', () => {
       rectsSpy.mockRestore();
     }
   });
+
+  it('makes the page behind a drawer inert and restores it on close', async () => {
+    function Example() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <main>
+            <button onClick={() => setOpen(true)}>Open user</button>
+            <p>Page content</p>
+          </main>
+          {open && (
+            <Drawer title="User details" onClose={() => setOpen(false)}>
+              <p>Drawer content</p>
+            </Drawer>
+          )}
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    const { container } = render(<I18nProvider><Example /></I18nProvider>);
+    const main = container.querySelector('main')!;
+    const background = main.parentElement!;
+    expect(background.inert).toBeFalsy();
+    await user.click(screen.getByRole('button', { name: 'Open user' }));
+    expect(background.inert).toBe(true);
+    expect(main.closest('[inert]')).toBe(background);
+    expect(background).toHaveAttribute('aria-hidden', 'true');
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(screen.getByRole('dialog', { name: 'User details' }).inert).toBeFalsy();
+    await user.keyboard('{Escape}');
+    expect(background.inert).toBe(false);
+    expect(main.closest('[inert]')).toBeNull();
+    expect(background).not.toHaveAttribute('aria-hidden');
+    expect(document.body.style.overflow).toBe('');
+  });
 });
