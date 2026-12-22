@@ -1,0 +1,63 @@
+package com.nexachat.bot;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import java.util.UUID;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class BotFlowIT extends BotTestSupport {
+    @Test void catalogIsAuthenticatedAndMetadataMatchesRouting() throws Exception {
+        mockMvc.perform(get("/api/v1/bots")).andExpect(status().isUnauthorized());
+        Actor owner = newUser("Owner");
+        getAs(owner, "/api/v1/bots").andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].username").value("helper_bot"))
+            .andExpect(jsonPath("$[0].commands[2].usage").value("/echo@helper_bot <text>"))
+            .andExpect(jsonPath("$[1].username").value("dice_bot"));
+    }
+    @Test void groupManagementRequiresCurrentAdminAndMembership() throws Exception {
+        Actor owner = newUser("Owner"), member = newUser("Member"), outsider = newUser("Outside");
+        UUID chat = createGroup(owner, "Bots", member);
+        getAs(member, botsPath(chat)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.canManage").value(false)).andExpect(jsonPath("$.available").value(true));
+        putAs(member, botsPath(chat) + "/helper_bot").andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("NOT_ADMIN"));
+        getAs(outsider, botsPath(chat)).andExpect(status().isForbidden());
+        putAs(outsider, botsPath(chat) + "/helper_bot").andExpect(status().isForbidden());
+        deleteAs(outsider, botsPath(chat) + "/helper_bot").andExpect(status().isForbidden());
+        putAs(owner, botsPath(chat) + "/unknown_bot").andExpect(status().isBadRequest());
+        putAs(owner, botsPath(chat) + "/helper_bot").andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE conversation_members SET role='MEMBER' WHERE conversation_id=? AND user_id=?", chat, owner.id());
+        deleteAs(owner, botsPath(chat) + "/helper_bot").andExpect(status().isForbidden());
+    }
+    @Test void installationAndRemovalAreIdempotentWithoutChangingDirectRoster() throws Exception {
+        Actor alice = newUser("Alice"), bob = newUser("Bob");
+        UUID chat = openDirect(alice, bob);
+        for (int i = 0; i < 2; i++) putAs(alice, botsPath(chat) + "/helper_bot").andExpect(status().isOk())
+            .andExpect(jsonPath("$.bots[0].installed").value(true));
+        assertThat(countRows("SELECT count(*) FROM conversation_bots WHERE conversation_id=?", chat)).isEqualTo(1);
+        assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", chat)).isEqualTo(2);
+        for (int i = 0; i < 2; i++) deleteAs(bob, botsPath(chat) + "/helper_bot").andExpect(status().isOk())
+            .andExpect(jsonPath("$.bots[0].installed").value(false));
+        assertThat(countRows("SELECT count(*) FROM conversation_bots WHERE conversation_id=?", chat)).isZero();
+    }
+    @Test void encryptedAndBlockedChatsAreUnavailable() throws Exception {
+        Actor alice = newUser("Alice"), bob = newUser("Bob");
+        UUID chat = openDirect(alice, bob);
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled=true WHERE id=?", chat);
+        getAs(alice, botsPath(chat)).andExpect(status().isOk()).andExpect(jsonPath("$.unavailableReason").value("E2EE"));
+        putAs(alice, botsPath(chat) + "/helper_bot").andExpect(status().isConflict());
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled=false WHERE id=?", chat);
+        jdbcTemplate.update("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", alice.id(), bob.id());
+        getAs(alice, botsPath(chat)).andExpect(status().isOk()).andExpect(jsonPath("$.unavailableReason").value("BLOCKED"));
+        putAs(alice, botsPath(chat) + "/helper_bot").andExpect(status().isForbidden());
+    }
+    @Test void botIdentitiesHaveNoCredentialsAndCannotAuthenticate() throws Exception {
+        for (var bot : BotCatalog.all()) {
+            assertThat(countRows("SELECT count(*) FROM users WHERE id=? AND phone IS NULL AND email IS NULL AND password_hash IS NULL AND suspended_at IS NOT NULL", bot.id())).isEqualTo(1);
+            String token = jwtService.generateAccessToken(userRepository.findById(bot.id()).orElseThrow());
+            mockMvc.perform(get("/api/v1/bots").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        }
+    }
+}
