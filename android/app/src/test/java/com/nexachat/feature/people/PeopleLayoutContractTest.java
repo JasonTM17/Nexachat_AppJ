@@ -48,7 +48,7 @@ public final class PeopleLayoutContractTest {
                 "peopleTabSuggestions", "peopleTabIncoming", "peopleTabOutgoing", "peopleTabFriends"}) {
             Element chip = findById(doc, id);
             assertEquals("com.google.android.material.chip.Chip", chip.getTagName());
-            assertEquals("@style/Widget.NexaChat.Chip.Filter", attr(chip, "style"));
+            assertEquals("@style/Widget.NexaChat.Chip.PeopleFilter", attr(chip, "style"));
         }
 
         findById(doc, "peopleRefresh");
@@ -144,6 +144,70 @@ public final class PeopleLayoutContractTest {
         String viewModel = read("java/com/nexachat/feature/contacts/ContactsViewModel.java");
         assertTrue(viewModel.contains("requestSelectedFriend()"));
         assertTrue(viewModel.contains("FriendsRepository.Action.REQUEST"));
+    }
+
+    @Test
+    public void peoplePolishKeepsFiltersVisibleAndCompletesActionsAndContext() throws Exception {
+        Document portrait = parse("layout/fragment_people.xml");
+        Element portraitFilters = findById(portrait, "peopleFilterScroll");
+        assertEquals("LinearLayout", portraitFilters.getTagName());
+        Element portraitChips = findById(portrait, "peopleFilterChips");
+        assertEquals("false", attr(portraitChips, APP, "singleLine"));
+        assertEquals("match_parent", attr(portraitChips, ANDROID, "layout_width"));
+
+        Document landscape = parse("layout-land/fragment_people.xml");
+        Element landscapeFilters = findById(landscape, "peopleFilterScroll");
+        assertEquals("LinearLayout", landscapeFilters.getTagName());
+        Element rail = findById(landscape, "peopleFilterRail");
+        assertEquals("HorizontalScrollView", rail.getTagName());
+        Element landscapeChips = findById(landscape, "peopleFilterChips");
+        assertEquals("true", attr(landscapeChips, APP, "singleLine"));
+        assertEquals("wrap_content", attr(landscapeChips, ANDROID, "layout_width"));
+
+        String peopleLayout = readRes("values/people_layout.xml");
+        assertTrue(peopleLayout.contains("Widget.NexaChat.Chip.PeopleFilter"));
+        assertTrue(peopleLayout.contains("checkedIconVisible\">false"));
+
+        Document person = parse("layout/item_person.xml");
+        assertEquals("FrameLayout", findById(person, "personAvatarFrame").getTagName());
+        assertEquals("ImageView", findById(person, "personBadge").getTagName());
+        assertEquals("TextView", findById(person, "personTag").getTagName());
+        assertEquals("gone", attr(findById(person, "personTag"), ANDROID, "visibility"));
+        assertEquals("2", attr(findById(person, "personPrimaryAction"), ANDROID, "layout_weight"));
+        assertEquals("1", attr(findById(person, "personSecondaryAction"), ANDROID, "layout_weight"));
+        assertEquals("@dimen/space_sm", attr(findById(person, "personPrimaryAction"), ANDROID, "paddingHorizontal"));
+        assertEquals("@dimen/space_sm", attr(findById(person, "personSecondaryAction"), ANDROID, "paddingHorizontal"));
+
+        Document menu = parse("menu/menu_people.xml");
+        findById(menu, "action_people_info");
+        findById(menu, "action_people_qr");
+
+        String fragment = read("java/com/nexachat/feature/people/PeopleFragment.java");
+        for (String required : new String[] {
+                "inflateMenu(R.menu.menu_people)", "showInfoDialog()", "openQrScanner()",
+                "QrFriendSheetFragment.newInstance(null, null, true)",
+                "scrollSelectedFilterIntoView(selected)", "peopleFilterRail",
+                "people_empty_suggestions_hint", "people_refresh", "state.getHighlightedUserId()"}) {
+            assertTrue("Missing " + required, fragment.contains(required));
+        }
+        String adapter = read("java/com/nexachat/feature/people/adapter/PeopleAdapter.java");
+        for (String required : new String[] {
+                "people_view_profile_status", "people_status_new", "people_status_suggestions",
+                "ic_person_add", "ic_check_circle", "highlightedUserId", "setActionWeights"}) {
+            assertTrue("Missing " + required, adapter.contains(required));
+        }
+
+        String english = readRes("values/strings.xml");
+        String vietnamese = readRes("values-vi/strings.xml");
+        for (String key : new String[] {
+                "people_info_title", "people_view_profile_status", "people_status_suggestions",
+                "people_status_incoming", "people_status_outgoing", "people_status_friends",
+                "people_status_new", "people_empty_suggestions_hint", "people_empty_incoming_hint",
+                "people_empty_outgoing_hint", "people_empty_friends_hint", "people_see_incoming",
+                "people_see_friends", "people_refresh"}) {
+            assertTrue("Missing EN " + key, english.contains("name=\"" + key + "\""));
+            assertTrue("Missing VI " + key, vietnamese.contains("name=\"" + key + "\""));
+        }
     }
 
     private static Document parse(String relative) throws Exception {

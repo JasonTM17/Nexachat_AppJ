@@ -1194,6 +1194,20 @@
     <string name="people_done_decline">Đã từ chối lời mời.</string>
     <string name="people_done_cancel">Đã thu hồi lời mời.</string>
     <string name="people_done_hide">Đã ẩn gợi ý.</string>
+    <string name="people_info_title">Về kết bạn</string>
+    <string name="people_view_profile_status">%1$s, %2$s. Xem hồ sơ.</string>
+    <string name="people_status_suggestions">Gợi ý kết bạn</string>
+    <string name="people_status_incoming">Muốn kết bạn với bạn</string>
+    <string name="people_status_outgoing">Đã gửi lời mời</string>
+    <string name="people_status_friends">Bạn bè</string>
+    <string name="people_status_new">Bạn mới</string>
+    <string name="people_empty_suggestions_hint">Hiện chưa có gợi ý mới. Kéo xuống để làm mới.</string>
+    <string name="people_empty_incoming_hint">Lời mời mới sẽ xuất hiện ở đây.</string>
+    <string name="people_empty_outgoing_hint">Lời mời bạn gửi sẽ ở đây cho đến khi có phản hồi.</string>
+    <string name="people_empty_friends_hint">Kết bạn từ gợi ý để bắt đầu trò chuyện.</string>
+    <string name="people_see_incoming">Xem lời mời</string>
+    <string name="people_see_friends">Xem bạn bè</string>
+    <string name="people_refresh">Làm mới</string>
     <string name="group_info_on">Bật</string>
     <string name="action_ok">Được</string>
 </resources>

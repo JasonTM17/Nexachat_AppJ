@@ -78,31 +78,29 @@
         </LinearLayout>
     </LinearLayout>
 
-    <HorizontalScrollView
+    <!-- Portrait wraps every filter so all four tabs stay visible without hidden horizontal scrolling. -->
+    <LinearLayout
         android:id="@+id/peopleFilterScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_xs"
-        android:clipToPadding="false"
         android:contentDescription="@string/cd_people_filters"
-        android:fadingEdgeLength="8dp"
-        android:paddingHorizontal="@dimen/space_md"
-        android:requiresFadingEdge="horizontal"
-        android:scrollbars="none"
-        tools:ignore="UnusedAttribute">
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_md">
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/peopleFilterChips"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:chipSpacingHorizontal="@dimen/space_xs"
+            app:chipSpacingVertical="@dimen/space_xs"
             app:selectionRequired="true"
-            app:singleLine="true"
+            app:singleLine="false"
             app:singleSelection="true">
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/peopleTabSuggestions"
-                style="@style/Widget.NexaChat.Chip.Filter"
+                style="@style/Widget.NexaChat.Chip.PeopleFilter"
                 app:chipMinHeight="@dimen/people_filter_height"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -111,7 +109,7 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/peopleTabIncoming"
-                style="@style/Widget.NexaChat.Chip.Filter"
+                style="@style/Widget.NexaChat.Chip.PeopleFilter"
                 app:chipMinHeight="@dimen/people_filter_height"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -119,7 +117,7 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/peopleTabOutgoing"
-                style="@style/Widget.NexaChat.Chip.Filter"
+                style="@style/Widget.NexaChat.Chip.PeopleFilter"
                 app:chipMinHeight="@dimen/people_filter_height"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -127,19 +125,20 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/peopleTabFriends"
-                style="@style/Widget.NexaChat.Chip.Filter"
+                style="@style/Widget.NexaChat.Chip.PeopleFilter"
                 app:chipMinHeight="@dimen/people_filter_height"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/people_tab_friends" />
         </com.google.android.material.chip.ChipGroup>
-    </HorizontalScrollView>
+    </LinearLayout>
 
     <TextView
         android:id="@+id/peopleSearchResults"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/space_md"
+        android:layout_marginTop="@dimen/space_xs"
         android:accessibilityLiveRegion="polite"
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?attr/colorPrimary"

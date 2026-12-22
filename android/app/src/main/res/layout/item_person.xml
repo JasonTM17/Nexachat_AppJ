@@ -25,11 +25,28 @@
         android:minHeight="@dimen/min_touch_target"
         android:orientation="horizontal">
 
-        <com.nexachat.core.ui.components.AvatarView
-            android:id="@+id/personAvatar"
+        <FrameLayout
+            android:id="@+id/personAvatarFrame"
             android:layout_width="@dimen/avatar_md"
-            android:layout_height="@dimen/avatar_md"
-            android:importantForAccessibility="no" />
+            android:layout_height="@dimen/avatar_md">
+
+            <com.nexachat.core.ui.components.AvatarView
+                android:id="@+id/personAvatar"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no" />
+
+            <ImageView
+                android:id="@+id/personBadge"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="bottom|end"
+                android:background="@drawable/bg_people_badge"
+                android:importantForAccessibility="no"
+                android:padding="3dp"
+                android:src="@drawable/ic_person_add"
+                app:tint="?attr/colorOnPrimaryContainer" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/personName"
@@ -40,6 +57,22 @@
             android:importantForAccessibility="no"
             android:textAppearance="@style/TextAppearance.NexaChat.TitleMedium"
             android:textColor="?attr/colorOnSurface" />
+
+        <TextView
+            android:id="@+id/personTag"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_sm"
+            android:background="@drawable/bg_people_tag"
+            android:ellipsize="end"
+            android:importantForAccessibility="no"
+            android:maxLines="1"
+            android:paddingHorizontal="@dimen/space_sm"
+            android:paddingVertical="@dimen/space_xxs"
+            android:text="@string/people_status_new"
+            android:textAppearance="@style/TextAppearance.NexaChat.LabelMedium"
+            android:textColor="?attr/colorOnPrimaryContainer"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout
@@ -54,9 +87,9 @@
             style="@style/Widget.NexaChat.Button"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1"
+            android:layout_weight="2"
             android:minHeight="@dimen/min_touch_target"
-            android:paddingHorizontal="@dimen/space_inset"
+            android:paddingHorizontal="@dimen/space_sm"
             app:cornerRadius="@dimen/corner_xl" />
 
         <com.google.android.material.button.MaterialButton
@@ -67,7 +100,7 @@
             android:layout_marginStart="@dimen/space_sm"
             android:layout_weight="1"
             android:minHeight="@dimen/min_touch_target"
-            android:paddingHorizontal="@dimen/space_inset"
+            android:paddingHorizontal="@dimen/space_sm"
             app:cornerRadius="@dimen/corner_xl" />
     </LinearLayout>
 </LinearLayout>
