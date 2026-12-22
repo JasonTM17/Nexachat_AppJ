@@ -101,4 +101,22 @@ class BotFlowIT extends BotTestSupport {
         assertThat(countRows("SELECT count(*) FROM messages WHERE conversation_id=? AND reply_to_id IS NOT NULL", chat)).isZero();
         assertThat(jdbcTemplate.queryForObject("SELECT last_message_id FROM conversations WHERE id=?", UUID.class, chat)).isNull();
     }
+    @Test void peerBlockDoesNotChangeOutwardBotStateOrManagementResponses() throws Exception {
+        Actor alice = newUser("Alice"), bob = newUser("Bob");
+        UUID chat = openDirect(alice, bob);
+        String path = botsPath(chat), helper = path + "/helper_bot";
+        var initial = json(getAs(alice, path).andExpect(status().isOk()));
+        var initialPut = json(putAs(alice, helper).andExpect(status().isOk()));
+        var initialDelete = json(deleteAs(alice, helper).andExpect(status().isOk()));
+        jdbcTemplate.update("INSERT INTO user_blocks (blocker_id,blocked_id) VALUES (?,?)", bob.id(), alice.id());
+        assertThat(json(getAs(alice, path).andExpect(status().isOk()))).isEqualTo(initial);
+        assertThat(json(putAs(alice, helper).andExpect(status().isOk()))).isEqualTo(initialPut);
+        assertThat(json(deleteAs(alice, helper).andExpect(status().isOk()))).isEqualTo(initialDelete);
+        putAs(alice, helper).andExpect(status().isOk());
+        sendText(chat, alice, "/echo hidden").andExpect(status().isCreated());
+        assertThat(countRows("SELECT count(*) FROM messages WHERE conversation_id=? AND reply_to_id IS NOT NULL", chat)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT last_message_id FROM conversations WHERE id=?", UUID.class, chat)).isNull();
+        getAs(bob, path).andExpect(status().isOk()).andExpect(jsonPath("$.unavailableReason").value("BLOCKED"));
+        deleteAs(bob, helper).andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("BLOCKED"));
+    }
 }

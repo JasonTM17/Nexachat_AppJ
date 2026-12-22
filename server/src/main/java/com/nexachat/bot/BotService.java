@@ -38,7 +38,7 @@ public class BotService {
     public BotCatalog.ConversationBotsDto list(UUID caller, UUID conversationId) {
         Conversation conversation = conversations.findById(conversationId)
             .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND));
-        return state(conversation, requireRole(caller, conversationId));
+        return state(conversation, requireRole(caller, conversationId), caller);
     }
     @Transactional
     public BotCatalog.ConversationBotsDto setInstalled(UUID caller, UUID conversationId, String username, boolean install) {
@@ -50,7 +50,7 @@ public class BotService {
         if (conversation.getType() == Conversation.Type.GROUP && role != ConversationMember.Role.ADMIN) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Group admin role required");
         }
-        String unavailable = unavailable(conversation);
+        String unavailable = unavailableToCaller(conversation, caller);
         if (unavailable != null) {
             throw ApiException.of("E2EE".equals(unavailable) ? ApiErrorCode.E2EE_AI_UNAVAILABLE : ApiErrorCode.BLOCKED,
                 "Bots are unavailable in this conversation");
@@ -62,14 +62,14 @@ public class BotService {
         } else {
             jdbc.update("DELETE FROM conversation_bots WHERE conversation_id=? AND bot_id=?", conversationId, bot.id());
         }
-        return state(conversation, role);
+        return state(conversation, role, caller);
     }
     private ConversationMember.Role requireRole(UUID caller, UUID conversationId) {
         return members.findCurrentRole(conversationId, caller)
             .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
     }
-    private BotCatalog.ConversationBotsDto state(Conversation conversation, ConversationMember.Role role) {
-        String unavailable = unavailable(conversation);
+    private BotCatalog.ConversationBotsDto state(Conversation conversation, ConversationMember.Role role, UUID caller) {
+        String unavailable = unavailableToCaller(conversation, caller);
         return new BotCatalog.ConversationBotsDto(BotCatalog.dtos(installed(conversation.getId())),
             unavailable == null && (conversation.getType() == Conversation.Type.DIRECT || role == ConversationMember.Role.ADMIN),
             unavailable == null, unavailable);
@@ -77,7 +77,19 @@ public class BotService {
     private Set<UUID> installed(UUID conversationId) {
         return new HashSet<>(jdbc.queryForList("SELECT bot_id FROM conversation_bots WHERE conversation_id=?", UUID.class, conversationId));
     }
-    private String unavailable(Conversation conversation) {
+    /** Outward state reveals only a block created by this caller, matching ordinary chat privacy. */
+    private String unavailableToCaller(Conversation conversation, UUID caller) {
+        if (conversation.isE2eeEnabled()) return "E2EE";
+        if (conversation.getType() == Conversation.Type.DIRECT) {
+            String[] peers = conversation.getDirectKey().split(":", -1);
+            UUID first = UUID.fromString(peers[0]), second = UUID.fromString(peers[1]);
+            UUID peer = caller.equals(first) ? second : first;
+            if (blocks.existsByBlocker_IdAndBlocked_Id(caller, peer)) return "BLOCKED";
+        }
+        return null;
+    }
+    /** Internal processing must remain disabled for either block direction without exposing that edge. */
+    private String unavailableForDispatch(Conversation conversation) {
         if (conversation.isE2eeEnabled()) return "E2EE";
         if (conversation.getType() == Conversation.Type.DIRECT) {
             String[] peers = conversation.getDirectKey().split(":", -1);
@@ -89,7 +101,7 @@ public class BotService {
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<BotCommands.Reply> replyFor(Conversation conversation, MessageRow source) {
         if (BotCatalog.isBot(source.senderId()) || source.type() != Message.Type.TEXT || source.deletedAt() != null
-                || source.content() == null || !source.content().startsWith("/") || unavailable(conversation) != null) {
+                || source.content() == null || !source.content().startsWith("/") || unavailableForDispatch(conversation) != null) {
             return Optional.empty();
         }
         requireRole(source.senderId(), conversation.getId());
