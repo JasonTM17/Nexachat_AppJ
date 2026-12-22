@@ -6,6 +6,42 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.98] - 2026-12-22
+
+- Android gains web parity for people suggestions: a new Friends/People screen
+  (`feature/people`) backed by `GET /api/v1/friends/overview` with Suggestions,
+  Requests (count badge), Sent and Friends tabs; Add friend, Hide, Accept,
+  Decline, Cancel request and Message actions; local diacritic-folded name
+  search; loading, empty, retry, stale (404/409) and cooldown (429) states;
+  session-epoch-bound requests; EN/VI copy; and a11y-labelled rows. It is
+  reachable from a new Contacts "Friend suggestions" entry and an Activity
+  "Find friends on NexaChat" button.
+- Android user details now offer a `Kết bạn` / Add friend request action next
+  to Message and Add contact, with inline sent/error/cooldown feedback; the
+  add-contact dialog validates phone/email input with a specific format error.
+- UI/UX fixes from static and emulator audits: voice-recording cancel hint no
+  longer clips; bottom navigation gets a distinct high-contrast selected pill
+  and icon tint; Inbox and Contacts keep usable list viewports in landscape
+  (compact Inbox header, scrollable Contacts side pane); Inbox unread counts no
+  longer double during initial history replay; Inbox search hint stays
+  single-line; Inbox title avoids trailing badges at large fonts; chat header
+  keeps more room for short names below 400dp (video call in overflow) and
+  announces title + subtitle to TalkBack; long failed-message metadata wraps;
+  Activity rows merge body, time and unread state for a11y; friend-request
+  dialog uses binary Accept/Decline without a duplicate Cancel; My QR sheet
+  buttons stack so labels never truncate; QR/profile edit/posting/camera
+  dialogs and controls get IME, insets, permission-settings, state-restoration,
+  disabled-state and localized framework-copy fixes; group add-member sheet
+  shows inline loading/error; create-group empty state offers Find people;
+  feed skeleton announces loading; group info uses "On" instead of "All".
+- Verified with new People repository/ViewModel/search/layout tests, UI/UX
+  regression contracts, emulator verification (including landscape Inbox and
+  Contacts, avatar-opened Profile -> Feed -> Chats, and People suggestion/friend
+  flow with disposable synthetic accounts cleaned up), Android unit/lint gates
+  and CI release checks.
+
+See [the release notes](docs/release-notes/v1.2.98.md).
+
 ## [1.2.97] - 2026-12-21
 
 - Android chat bubbles are redesigned with a polished Messenger-style
