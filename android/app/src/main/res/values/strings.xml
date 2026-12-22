@@ -840,7 +840,9 @@
     <string name="bot_error_membership">You no longer have access to this conversation.</string>
     <string name="bot_error_session">Your session changed. Close this sheet and sign in again.</string>
     <string name="bot_error_rate_limit">Too many requests. Wait a moment and retry.</string>
-    <string name="bot_error_generic">Could not load or update bots. Retry to try again.</string>
+    <string name="bot_error_generic">Could not load or update bots. Try again.</string>
     <string name="bot_insert_failed">Could not insert this command. Check the message length and try again.</string>
     <string name="bot_suggestion_description">Command %1$s. %2$s. Bot %3$s</string>
+    <string name="bot_catalog_empty">No bots are available right now. Try again later.</string>
+    <string name="bot_close_accessibility">Close Bots</string>
 </resources>

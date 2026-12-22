@@ -835,4 +835,6 @@
     <string name="bot_error_generic">Không thể tải hoặc cập nhật bot. Hãy thử lại.</string>
     <string name="bot_insert_failed">Không thể chèn lệnh này. Kiểm tra độ dài tin nhắn rồi thử lại.</string>
     <string name="bot_suggestion_description">Lệnh %1$s. %2$s. Bot %3$s</string>
+    <string name="bot_catalog_empty">Hiện chưa có bot khả dụng. Hãy thử lại sau.</string>
+    <string name="bot_close_accessibility">Đóng Bot</string>
 </resources>

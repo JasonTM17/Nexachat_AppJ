@@ -1,6 +1,7 @@
 package com.nexachat.feature.bot;
 
 import android.os.Bundle;
+import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -34,6 +35,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
     @Nullable private TextView status;
     @Nullable private ProgressBar progress;
     @Nullable private MaterialButton retry;
+    @Nullable private BotsViewModel.State previousState;
 
     public static BotsBottomSheetFragment create(String conversationId, long sessionEpoch) {
         BotsBottomSheetFragment sheet = new BotsBottomSheetFragment();
@@ -53,19 +55,22 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         viewModel = new ViewModelProvider(requireParentFragment()).get(BotsViewModel.class);
         LinearLayout root = new LinearLayout(requireContext());
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(px(R.dimen.space_md), px(R.dimen.space_sm),
-                px(R.dimen.space_md), px(R.dimen.space_sm));
+        root.setPadding(px(R.dimen.space_lg), px(R.dimen.space_lg),
+                px(R.dimen.space_lg), px(R.dimen.space_lg));
         root.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 Math.round(getResources().getDisplayMetrics().heightPixels * .75f)));
         LinearLayout header = new LinearLayout(requireContext());
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text(getString(R.string.bot_title), R.style.TextAppearance_NexaChat_TitleLarge);
+        TextView title = text(getString(R.string.bot_title), R.style.TextAppearance_NexaChat_HeadlineSmall);
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         MaterialButton close = button(R.string.bot_close, true);
+        close.setContentDescription(getString(R.string.bot_close_accessibility));
         close.setOnClickListener(v -> dismiss());
         header.addView(close);
         root.addView(header, matchWrap());
+        root.addView(text(getString(R.string.bot_catalog_hint),
+                R.style.TextAppearance_NexaChat_BodyMedium), matchWrap());
         status = text("", R.style.TextAppearance_NexaChat_BodyMedium);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         root.addView(status, matchWrap());
@@ -104,9 +109,15 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         retry.setVisibility(current && state.getError() != null ? View.VISIBLE : View.GONE);
         retry.setEnabled(!state.isLoading() && !state.isMutating());
         int message = !current ? R.string.bot_error_session : statusMessage(state);
-        status.setText(message);
+        status.setText(message == 0 ? "" : getString(message));
+        status.setVisibility(message == 0 ? View.GONE : View.VISIBLE);
+        status.setTextColor(MaterialColors.getColor(status, !current || state.getError() != null
+                ? com.google.android.material.R.attr.colorError
+                : com.google.android.material.R.attr.colorOnSurfaceVariant));
         rows.removeAllViews();
         ConversationBotsDto data = current ? state.getConfirmed() : null;
+        BotsViewModel.State prior = previousState;
+        previousState = current ? state : null;
         if (data == null) return;
         for (BotDto bot : data.getBots()) {
             LinearLayout card = new LinearLayout(requireContext());
@@ -117,7 +128,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
             card.addView(name, matchWrap());
             card.addView(text("@" + bot.getUsername() + " · " + getString(bot.isInstalled()
                     ? R.string.bot_installed : R.string.bot_not_installed), R.style.TextAppearance_NexaChat_BodyMedium));
-            card.addView(text(bot.getDescription(), R.style.TextAppearance_NexaChat_BodyLarge));
+            card.addView(text(bot.getDescription(), R.style.TextAppearance_NexaChat_BodyMedium));
             MaterialButton toggle = button(bot.isInstalled() ? R.string.bot_disable : R.string.bot_enable,
                     bot.isInstalled());
             toggle.setContentDescription(getString(bot.isInstalled() ? R.string.bot_disable_named
@@ -143,7 +154,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
                         ? R.string.bot_commands_unavailable : R.string.bot_enable_to_use), R.style.TextAppearance_NexaChat_BodyMedium));
                 for (BotDto.Command command : bot.getCommands()) {
                     card.addView(text(command.getUsage(), R.style.TextAppearance_NexaChat_TitleMedium));
-                    card.addView(text(command.getDescription(), R.style.TextAppearance_NexaChat_BodyLarge));
+                    card.addView(text(command.getDescription(), R.style.TextAppearance_NexaChat_BodyMedium));
                     MaterialButton use = button(R.string.bot_use_command, true);
                     use.setContentDescription(getString(R.string.bot_use_named, "/" + command.getCommand() + "@" + bot.getUsername()));
                     use.setEnabled(useEnabled);
@@ -152,6 +163,14 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
                 }
             }
             rows.addView(card, matchWrap());
+        }
+        if (prior != null && prior.isMutating() && !state.isMutating() && !state.isLoading()
+                && state.getError() == null && state.isAvailable() && currentScope(prior)) {
+            BotDto changed = data.findBot(prior.getPendingUsername());
+            if (changed != null && changed.isInstalled() == prior.isPendingInstalled()) {
+                rows.announceForAccessibility(changed.getDisplayName() + " · " + getString(
+                        changed.isInstalled() ? R.string.bot_installed : R.string.bot_not_installed));
+            }
         }
     }
 
@@ -178,9 +197,10 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         if (!state.isAvailable()) return "E2EE".equals(state.getConfirmed().getUnavailableReason())
                 ? R.string.bot_unavailable_e2ee : R.string.bot_unavailable_blocked;
         if (state.isMutating() || state.isLoading()) return R.string.bot_loading;
+        if (state.getConfirmed().getBots().isEmpty()) return R.string.bot_catalog_empty;
         if (!state.getConfirmed().canManage()) return R.string.bot_read_only;
         return state.getConfirmed().getBots().stream().noneMatch(BotDto::isInstalled)
-                ? R.string.bot_none_installed : R.string.bot_catalog_hint;
+                ? R.string.bot_none_installed : 0;
     }
 
     public static int errorMessage(BotRepository.Failure error) {
@@ -200,7 +220,11 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         TextView text = new TextView(requireContext());
         text.setText(value);
         text.setTextAppearance(appearance);
-        text.setTextColor(MaterialColors.getColor(text, com.google.android.material.R.attr.colorOnSurface));
+        boolean primary = appearance == R.style.TextAppearance_NexaChat_HeadlineSmall
+                || appearance == R.style.TextAppearance_NexaChat_TitleMedium;
+        text.setTextColor(MaterialColors.getColor(text, primary
+                ? com.google.android.material.R.attr.colorOnSurface
+                : com.google.android.material.R.attr.colorOnSurfaceVariant));
         text.setPadding(0, px(R.dimen.space_xs), 0, px(R.dimen.space_xs));
         return text;
     }
@@ -212,6 +236,12 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         button.setText(text);
         button.setMinHeight(px(R.dimen.min_touch_target));
         button.setMinimumHeight(px(R.dimen.min_touch_target));
+        if (neutral) {
+            int foreground = MaterialColors.getColor(button, com.google.android.material.R.attr.colorOnSurface);
+            int background = MaterialColors.getColor(button, com.google.android.material.R.attr.colorSurface);
+            button.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled}, {}},
+                    new int[]{MaterialColors.layer(background, foreground, .38f), foreground}));
+        }
         return button;
     }
 
@@ -225,6 +255,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
     }
     @Override public void onDestroyView() {
         rows = null; status = null; progress = null; retry = null;
+        previousState = null;
         super.onDestroyView();
     }
 }
