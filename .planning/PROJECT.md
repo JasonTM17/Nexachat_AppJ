@@ -27,12 +27,14 @@ Every AI query returns an answer grounded in the caller's current conversation c
 
 ### Active
 
+Phase 3 user upgrade: BotFather registration/owner tokens and lifecycle, persistent slash commands, external webhook/polling updates and normal durable bot replies, with Android owner management and runnable examples. Use autonomous GSD research/planning/execution.
+
 Two Android device acceptance groups remain pending: Bots/help/slash rotation/restoration and runtime layout/accessibility. Independent Phase 2 verification is `human_needed`, 11/12 truths, with no source/wiring blocker. Per gsd-execute-phase, keep Phase 2 pending until device UAT and re-verification pass.
 
 ### Out of Scope
 
 - New AI frameworks, deployment and paid provider smoke tests.
-- Arbitrary third-party webhooks, external bot hosting and a public Telegram-compatible Bot API are deferred; this phase delivers useful built-in bots with an extension contract.
+- Hosting bot developers' application code inside NexaChat and claiming full wire compatibility with every Telegram method remain outside scope. External webhook/polling/token/command support is explicitly requested and included in Phase 3.
 
 ## Context
 
@@ -58,3 +60,7 @@ Initial checkout: main, clean worktree. No existing .planning or AGENTS.md found
 
 ---
 Last updated: 2026-12-22
+
+## Phase 3 user request
+
+The user explicitly requested bot registration/token issuance, configurable slash commands and webhook/polling so externally hosted bots can receive commands and reply. This supersedes the prior external-bot deferral. Preserve Phase 2's pending device UAT and all existing user edits while implementing the upgrade.

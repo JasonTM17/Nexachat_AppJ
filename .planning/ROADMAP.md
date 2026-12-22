@@ -8,6 +8,7 @@ One milestone on the existing NexaChat application: verified AI query coordinati
 
 - [x] **Phase 1: AI query lifecycle and race condition hardening** - Complete RAG and summary flows with safe per-query coordination and deterministic evidence. (completed 2026-11-21)
 - [ ] **Phase 2: Bots and Slash Commands** - Built-in bots, installation, slash suggestions and durable replies implemented; device UAT pending.
+- [ ] **Phase 3: BotFather and external bot delivery** - Registration/tokens, configurable commands and external webhook/polling/replies.
 
 ## Phase Details
 
@@ -60,7 +61,26 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
 | 2. Bots and Slash Commands | 4/4 | Awaiting device UAT | — |
+| 3. BotFather and external bot delivery | 0/0 | Researching | — |
 
 ## Phase 2 acceptance gate
 
-Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria verified. No source/wiring blocker. Two runtime test groups are persisted in `02-UAT.md`; keep the phase checkbox open until verification reruns as `passed`. Plan execution is complete (8/8 across both phases); verified phases remain 1/2.
+Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria verified. No source/wiring blocker. Two runtime test groups are persisted in `02-UAT.md`; keep the phase checkbox open until verification reruns as `passed`. Phase 1/2 plan execution is complete (8/8); Phase 2 acceptance remains pending while the requested Phase 3 upgrade proceeds.
+
+### Phase 3: BotFather and external bot delivery
+
+**Goal:** Owners can register and manage bots/commands/tokens, and external bots receive installed-chat commands through reliable webhook or polling and send correctly attributed durable replies.
+**Requirements**: BF-01, BF-02, BF-03, BF-04, BF-05, BF-06, BF-07, BF-08, BF-09
+**Depends on:** Phase 2 implementation (its device UAT remains tracked separately)
+**Success Criteria:**
+1. Owner registration, profile/command management, token rotation/revocation/deletion and owner/token security boundaries work end to end.
+2. Dynamic catalog/installation/help/slash routing preserve built-ins and deliver exactly one durable external update per eligible source/bot.
+3. Bounded exclusive polling with offset acknowledgement and secure retryable leased webhooks preserve queue/mode semantics through concurrent requests and failures.
+4. Bot-API sendMessage uses existing message history/inbox/realtime ordering and idempotency, with current installation/privacy/encryption and credential guards.
+5. Android My Bots and conversation discovery support the new workflows with confirmed scoped state, safe fresh-token handling and EN/VI copy.
+6. Focused real-DB/transport/webhook/Android regression gates, runnable external bot examples and GSD/doc evidence cover the requested upgrade.
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd-plan-phase 3 to break down)

@@ -2,12 +2,12 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: verifying
-stopped_at: All phase 2 plans executed; two device UAT groups remain pending.
-last_updated: "2026-12-22T12:13:40.036Z"
-last_activity: Independent verification confirmed 176 passing scoped tests and six roadmap criteria; device acceptance remains pending.
+status: planning
+stopped_at: Researching Phase 3 BotFather and external bot delivery; Phase 2 UAT retained.
+last_updated: "2026-12-22T15:17:13.122Z"
+last_activity: User requested registration/tokens, configurable commands and external webhook/polling/replies; Phase 3 added.
 progress:
-  total_phases: 2
+  total_phases: 3
   completed_phases: 1
   total_plans: 8
   completed_plans: 8
@@ -21,17 +21,17 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-22)
 
 **Core value:** Correct current-query results from conversation-grounded AI under concurrency.
-**Current focus:** Phase 2 - Bots and Slash Commands device acceptance. Phase 1 remains complete.
+**Current focus:** Phase 3 - BotFather and external bot delivery research/planning. Phase 1 is complete; Phase 2 implementation is complete with device UAT pending.
 
 ## Current Position
 
-Phase: 2 of 2
-Plan: 4 of 4 executed
-Status: Awaiting device UAT; independent verification `human_needed`, 11/12 truths.
+Phase: 3 of 3
+Plan: Not planned yet
+Status: Researching the requested external-bot upgrade; Phase 2 `human_needed` acceptance is preserved.
 Last activity: Backend/Android implementation, fixes, independent reviews, documentation and scoped gates complete. Six roadmap criteria verified; runtime layout/restoration/accessibility needs acceptance.
 
 Plan execution: [==========] 100% (8/8 milestone plans).
-Phase acceptance: 1/2 verified; Phase 2 is pending, not complete.
+Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 researching.
 
 ## Accumulated Context
 
@@ -47,7 +47,11 @@ Phase acceptance: 1/2 verified; Phase 2 is pending, not complete.
 - Keep bots credential-free and outside human membership; persist deterministic source/reply pairs through the normal chat transaction/events.
 - Preserve caller-block visibility without disclosing peer blocks through Bots APIs.
 - Use confirmed conversation/session state for Android management, suggestions and insertion; selection never auto-sends.
-- External webhooks/hosting/public Telegram Bot API remain outside the built-in phase scope.
+- Phase 3 explicitly adds owner registration/tokens, command configuration and external webhook/polling/replies; full Telegram wire compatibility and hosted third-party execution are not assumed.
+
+### Roadmap Evolution
+
+- Phase 3 added: BotFather and external bot delivery (user-authorized upgrade).
 
 ### Pending Todos
 
@@ -64,5 +68,5 @@ Run the two device acceptance groups in `.planning/phases/02-bots-slash-commands
 ## Session Continuity
 
 Last session: 2026-12-22 (UTC)
-Stopped at: Device UAT pending; feature implementation and automated verification complete.
-Resume file: .planning/phases/02-bots-slash-commands/02-UAT.md
+Stopped at: Phase 3 research/planning; preserve Phase 2 device UAT.
+Resume file: .planning/phases/03-botfather-and-external-bot-delivery/03-CONTEXT.md

@@ -51,3 +51,27 @@
 | BOT-07 | Phase 2 | Complete (verified) |
 
 Phase 2 implementation and automated evidence are complete. Independent verification satisfies six requirements; BOT-05 runtime acceptance remains pending in `02-UAT.md`. The phase is not marked complete.
+
+## BotFather and external bot delivery
+
+- [ ] **BF-01**: Human owners register uniquely named dynamic bots with persistent profiles and receive high-entropy one-time bot credentials; owner access is isolated.
+- [ ] **BF-02**: Bot tokens are hashed, bot-API-only and non-cacheable; owners rotate/revoke tokens and remove bots with current-credential and lifecycle enforcement.
+- [ ] **BF-03**: Owners configure validated persistent slash commands; dynamic catalog/help/suggestions/routing use the same current definitions and preserve built-ins.
+- [ ] **BF-04**: Eligible installed-bot commands atomically enqueue durable ordered updates with source messages; retries/recursion/visibility changes are enforced.
+- [ ] **BF-05**: External bots poll with bounded timeout/limits, monotonic IDs, offset acknowledgement and exclusive-consumer/mode semantics.
+- [ ] **BF-06**: Webhook configuration/status/removal and optional queue cleanup work; durable fenced leases, retries/backoff and bounded secure public HTTPS delivery handle failures/restarts.
+- [ ] **BF-07**: Bot sendMessage creates attributed durable normal chat replies with idempotency, valid references, current installation/privacy/E2EE guards and no human roster/read/streak privileges.
+- [ ] **BF-08**: Android My Bots manages registration, fresh token handling, commands and delivery; conversation discovery/help/slash uses dynamic metadata with EN/VI and lifecycle fences.
+- [ ] **BF-09**: Focused unit/PostgreSQL/webhook/Android regression gates, runnable external polling/webhook examples, API/configuration/testing docs and complete GSD evidence are delivered.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| BF-01 | Phase 3 | Pending |
+| BF-02 | Phase 3 | Pending |
+| BF-03 | Phase 3 | Pending |
+| BF-04 | Phase 3 | Pending |
+| BF-05 | Phase 3 | Pending |
+| BF-06 | Phase 3 | Pending |
+| BF-07 | Phase 3 | Pending |
+| BF-08 | Phase 3 | Pending |
+| BF-09 | Phase 3 | Pending |
