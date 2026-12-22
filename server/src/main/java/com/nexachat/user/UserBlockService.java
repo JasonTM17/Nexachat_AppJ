@@ -63,11 +63,10 @@ public class UserBlockService {
         if (userId.equals(targetId)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Cannot block yourself");
         }
+        ActiveUserSupport.requireHumanAccount(userRepository, userId);
         User target = userRepository.findById(targetId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        if (target.getDeletedAt() != null) {
-            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
-        }
+        ActiveUserSupport.assertActiveHuman(target);
         // The user_blocks FK checks take key-share on both user parents; take
         // them explicitly in UUID order so a concurrent block in the reverse
         // direction cannot complete a lock cycle (user -> user order).
@@ -81,6 +80,8 @@ public class UserBlockService {
     /** Removes the block edge; idempotent on a missing edge. */
     @Transactional
     public void unblock(UUID userId, UUID targetId) {
+        ActiveUserSupport.requireHumanAccount(userRepository, userId);
+        ActiveUserSupport.requireHumanAccount(userRepository, targetId);
         int removed = blockRepository.deleteOne(userId, targetId);
         if (removed == 1) {
             log.info("User {} unblocked {}", userId, targetId);

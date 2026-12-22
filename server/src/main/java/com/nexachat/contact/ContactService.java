@@ -5,6 +5,7 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.ConstraintNames;
 import com.nexachat.contact.dto.ContactResponse;
 import com.nexachat.recovery.EmailOtpService;
+import com.nexachat.user.ActiveUserSupport;
 import com.nexachat.user.PhoneService;
 import com.nexachat.user.User;
 import com.nexachat.user.UserBlockRepository;
@@ -61,6 +62,7 @@ public class ContactService {
 
     @Transactional
     public ContactResponse addByPhone(UUID ownerId, String rawPhone) {
+        ActiveUserSupport.requireHumanAccount(userRepository, ownerId);
         final String phone = normalizePhone(rawPhone);
         User target = userRepository.findByPhoneAndDeletedAtIsNull(phone)
                 .orElseThrow(() -> lookupNotFound());
@@ -69,6 +71,7 @@ public class ContactService {
 
     @Transactional
     public ContactResponse addByEmail(UUID ownerId, String rawEmail) {
+        ActiveUserSupport.requireHumanAccount(userRepository, ownerId);
         final String email = EmailOtpService.normalizeEmail(rawEmail);
         User target = userRepository.findActiveByVerifiedEmail(email)
                 .orElseThrow(() -> lookupNotFound());
@@ -107,8 +110,12 @@ public class ContactService {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "aliasName must not be blank");
             }
         }
+        ActiveUserSupport.requireHumanAccount(userRepository, ownerId);
+        ActiveUserSupport.requireHumanAccount(userRepository, contactUserId);
         Contact contact = contactRepository.findById(new ContactId(ownerId, contactUserId))
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "Contact not found"));
+        ActiveUserSupport.assertActiveHuman(contact.getOwner());
+        ActiveUserSupport.assertActiveHuman(contact.getContactUser());
         contact.changeAlias(normalized);
         contactRepository.save(contact);
         User target = contact.getContactUser();
@@ -120,17 +127,24 @@ public class ContactService {
     /** Idempotent by contract: deleting a non-contact is still 204. */
     @Transactional
     public void delete(UUID ownerId, UUID contactUserId) {
+        ActiveUserSupport.requireHumanAccount(userRepository, ownerId);
+        ActiveUserSupport.requireHumanAccount(userRepository, contactUserId);
         contactRepository.findById(new ContactId(ownerId, contactUserId))
-                .ifPresent(contactRepository::delete);
+                .ifPresent(contact -> {
+                    ActiveUserSupport.assertActiveHuman(contact.getOwner());
+                    ActiveUserSupport.assertActiveHuman(contact.getContactUser());
+                    contactRepository.delete(contact);
+                });
     }
 
     private ContactResponse persistNewContact(UUID ownerId, User target) {
         if (target.getId().equals(ownerId)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Cannot add yourself as a contact");
         }
-
+        ActiveUserSupport.assertActiveHuman(target);
         User owner = userRepository.findById(ownerId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        ActiveUserSupport.assertActiveHuman(owner);
         Contact contact = Contact.add(owner, target);
         try {
             contact = contactRepository.saveAndFlush(contact);
