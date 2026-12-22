@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiException, api, login, revokeSession, tokenStore } from '../../src/api';
+import {
+  ApiException,
+  api,
+  auditExportPath,
+  exportAuditCsv,
+  login,
+  revokeSession,
+  tokenStore,
+} from '../../src/api';
 import { SESSION_SYNC_STORAGE_KEY } from '../../src/lib/sessionSync';
 
 const jsonResponse = (status: number, body: unknown) =>
@@ -30,6 +38,33 @@ describe('api', () => {
     await api('/api/v1/admin/me');
     const headers = (fetchMock.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer acc');
+  });
+
+  it('exports audit CSV with bearer auth, no-store fetch options and no token in the URL', async () => {
+    tokenStore.set('acc', 'ref');
+    const fetchMock = vi.fn().mockResolvedValue(new Response('id,createdAt\r\n', {
+      status: 200,
+      headers: { 'Content-Type': 'text/csv; charset=utf-8' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(auditExportPath('')).toBe('/api/v1/admin/audit/export');
+    const filters = new URLSearchParams({ action: 'AUDIT_EXPORT', targetType: 'USER' });
+    expect(auditExportPath(filters)).toBe(
+      '/api/v1/admin/audit/export?action=AUDIT_EXPORT&targetType=USER',
+    );
+
+    const blob = await exportAuditCsv(filters);
+    expect(blob).toBeInstanceOf(Blob);
+    expect(await blob.text()).toBe('id,createdAt\r\n');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/v1/admin/audit/export?action=AUDIT_EXPORT&targetType=USER');
+    expect(url).not.toContain('acc');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer acc');
+    expect(init.cache).toBe('no-store');
+    expect(init.credentials).toBe('omit');
+    expect(init.redirect).toBe('error');
+    expect(init.method).toBe('GET');
   });
 
   it('throws ApiException with the envelope code on error', async () => {

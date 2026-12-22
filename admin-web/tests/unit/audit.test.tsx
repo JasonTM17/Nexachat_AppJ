@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AuditPage from '../../src/pages/AuditPage';
 import { I18nProvider } from '../../src/i18n';
@@ -7,12 +7,13 @@ import { type AuditEntry, type Page, ApiException } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/api')>();
-  return { ...actual, api: vi.fn() };
+  return { ...actual, api: vi.fn(), exportAuditCsv: vi.fn() };
 });
 
-import { api } from '../../src/api';
+import { api, exportAuditCsv } from '../../src/api';
 
 const apiMock = api as ReturnType<typeof vi.fn>;
+const exportMock = exportAuditCsv as ReturnType<typeof vi.fn>;
 
 const entry = (over: Partial<AuditEntry> = {}): AuditEntry => ({
   id: 1,
@@ -43,9 +44,66 @@ const renderPage = () =>
     </I18nProvider>,
   );
 
+let originalCreateObjectURL: typeof URL.createObjectURL | undefined;
+let originalRevokeObjectURL: typeof URL.revokeObjectURL | undefined;
+let createObjectURLMock: ReturnType<typeof vi.fn>;
+let revokeObjectURLMock: ReturnType<typeof vi.fn>;
+let clickedDownload = '';
+let clickedHref = '';
+let anchorClicks = 0;
+let anchorClickMock: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
   apiMock.mockReset();
+  exportMock.mockReset();
   localStorage.clear();
+  clickedDownload = '';
+  clickedHref = '';
+  anchorClicks = 0;
+  originalCreateObjectURL = URL.createObjectURL;
+  originalRevokeObjectURL = URL.revokeObjectURL;
+  createObjectURLMock = vi.fn().mockReturnValue('blob:https://admin.test/audit-export');
+  revokeObjectURLMock = vi.fn();
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    writable: true,
+    value: createObjectURLMock,
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    writable: true,
+    value: revokeObjectURLMock,
+  });
+  anchorClickMock = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      anchorClicks += 1;
+      clickedDownload = this.download;
+      clickedHref = this.href;
+    });
+});
+
+afterEach(() => {
+  cleanup();
+  anchorClickMock.mockRestore();
+  if (originalCreateObjectURL) {
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: originalCreateObjectURL,
+    });
+  } else {
+    delete (URL as unknown as Record<string, unknown>).createObjectURL;
+  }
+  if (originalRevokeObjectURL) {
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: originalRevokeObjectURL,
+    });
+  } else {
+    delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+  }
 });
 
 describe('AuditPage', () => {
@@ -99,6 +157,7 @@ describe('AuditPage', () => {
     await waitFor(() => expect(apiMock.mock.calls.length).toBe(initialCalls));
     expect(apiMock).not.toHaveBeenLastCalledWith(expect.stringContaining('actorId'));
     expect(screen.getByText('Enter the full 36-character UUID')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
   });
 
   it('debounces a complete actor UUID into the query', async () => {
@@ -311,6 +370,7 @@ describe('AuditPage', () => {
     expect(presetValues).not.toContain('USER_ROLE_CHANGE');
     expect(presetValues).toContain('SAFETY_REPORT_ASSIGN');
     expect(presetValues).toContain('USER_SESSION_REVOKE');
+    expect(presetValues).toContain('AUDIT_EXPORT');
 
     const targetValues = Array.from(
       (screen.getByLabelText('Target type') as HTMLSelectElement).options,
@@ -318,5 +378,65 @@ describe('AuditPage', () => {
     expect(targetValues).toContain('E2EE_SETTINGS');
     expect(targetValues).toContain('SOCIAL_SETTINGS');
     expect(targetValues).toContain('ALERT_RULE');
+    expect(targetValues).toContain('AUDIT');
+  });
+
+  it('exports CSV with current filters (no page/size) and triggers an authenticated download', async () => {
+    const user = userEvent.setup();
+    const blob = new Blob(['id,createdAt\r\n'], { type: 'text/csv;charset=utf-8' });
+    exportMock.mockResolvedValue(blob);
+    apiMock.mockResolvedValue(page([entry()]));
+    renderPage();
+    await screen.findByText('u-admin');
+
+    await user.selectOptions(screen.getByLabelText('Target type'), 'USER');
+    await user.type(screen.getByLabelText('Action'), 'AUDIT_EXPORT');
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenLastCalledWith(
+        '/api/v1/admin/audit?action=AUDIT_EXPORT&targetType=USER&page=0&size=25',
+      ),
+      { timeout: 2000 },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() => expect(exportMock).toHaveBeenCalledTimes(1));
+    const filters = exportMock.mock.calls[0][0] as URLSearchParams;
+    expect(filters.toString()).toBe('action=AUDIT_EXPORT&targetType=USER');
+    expect(filters.has('page')).toBe(false);
+    expect(filters.has('size')).toBe(false);
+    expect(filters.toString()).not.toContain('token');
+    await waitFor(() => expect(createObjectURLMock).toHaveBeenCalledWith(blob));
+    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:https://admin.test/audit-export');
+    expect(anchorClicks).toBe(1);
+    expect(clickedHref).toBe('blob:https://admin.test/audit-export');
+    expect(clickedDownload).toMatch(/^admin-audit-\d{8}T\d{6}Z\.csv$/);
+  });
+
+  it('shows busy state while exporting and a localized error when the export fails', async () => {
+    const user = userEvent.setup();
+    let rejectExport!: (error: unknown) => void;
+    exportMock.mockImplementation(() => new Promise((_resolve, reject) => {
+      rejectExport = reject;
+    }));
+    apiMock.mockResolvedValue(page([entry()]));
+    renderPage();
+    await screen.findByText('u-admin');
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    const busy = await screen.findByRole('button', { name: 'Exporting…' });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    await user.click(busy);
+    expect(exportMock).toHaveBeenCalledTimes(1);
+
+    rejectExport(new ApiException(403, 'NOT_ADMIN', 'Admin role required'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'You do not have permission for this action. Contact an administrator if you need access.',
+    );
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+    expect(createObjectURLMock).not.toHaveBeenCalled();
+    expect(anchorClicks).toBe(0);
   });
 });

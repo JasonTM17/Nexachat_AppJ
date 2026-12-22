@@ -492,7 +492,14 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   and report resolution each write one `admin_audit_log` row in the same
   transaction, so an action that cannot be audited does not commit; a hide needs a
   reason of at most 500 characters, and repeating a hide or unhide writes no
-  second row (`AdminFeedService.java`).
+  second row (`AdminFeedService.java`). Audit detail serialization fails closed
+  (`AdminAuditService.toJson` throws on serialization failure instead of storing
+  `{}`). `GET /api/v1/admin/audit/export` is ADMIN-only with a live DB role check,
+  limited to 10 exports/minute per actor, bounded to 5000 newest filtered rows,
+  returns `text/csv; charset=utf-8` as an attachment with `Cache-Control:
+  no-store`, neutralizes spreadsheet formulas (`= + - @`, tab, CR) with a leading
+  apostrophe and RFC 4180 quoting, and appends one `AUDIT_EXPORT` row (filters and
+  row count) before the response is released; the CSV never includes that row.
 - **Retention and deletion.** Author delete is a soft delete. Account deletion
   soft-deletes the account's posts and comments, removes its reactions and its
   unattached uploads (`AccountDeletionJdbcSupport.java`). Hard purge is the

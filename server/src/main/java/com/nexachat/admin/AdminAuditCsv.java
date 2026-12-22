@@ -1,0 +1,103 @@
+package com.nexachat.admin;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * RFC 4180 CSV rendering for the append-only audit log export.
+ *
+ * <p>Only fields already exposed by the audit list are written; detail is the
+ * stored JSON object. String cells starting with a spreadsheet formula trigger
+ * ({@code =}, {@code +}, {@code -}, {@code @}, tab or carriage return) are
+ * prefixed with an apostrophe so spreadsheet apps treat them as inert text.
+ */
+public final class AdminAuditCsv {
+
+    static final List<String> HEADERS = List.of(
+            "id", "createdAt", "actorId", "actorName", "actorRole", "action",
+            "targetType", "targetId", "reason", "ip", "detail");
+
+    private static final String LINE_END = "\r\n";
+
+    private AdminAuditCsv() {
+    }
+
+    public static String render(List<AdminAuditService.Entry> entries, ObjectMapper objectMapper) {
+        StringBuilder out = new StringBuilder();
+        appendRow(out, HEADERS, false);
+        for (AdminAuditService.Entry entry : entries) {
+            appendRow(out, List.of(
+                    Long.toString(entry.id()),
+                    instant(entry.createdAt()),
+                    entry.actorId() == null ? "" : entry.actorId().toString(),
+                    nullToEmpty(entry.actorName()),
+                    nullToEmpty(entry.actorRole()),
+                    nullToEmpty(entry.action()),
+                    nullToEmpty(entry.targetType()),
+                    nullToEmpty(entry.targetId()),
+                    nullToEmpty(entry.reason()),
+                    nullToEmpty(entry.ip()),
+                    detailJson(entry.detail(), objectMapper)), true);
+        }
+        return out.toString();
+    }
+
+    private static void appendRow(StringBuilder out, List<String> cells, boolean neutralize) {
+        for (int i = 0; i < cells.size(); i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            String value = cells.get(i);
+            if (neutralize) {
+                value = neutralizeFormula(value);
+            }
+            out.append(escape(value));
+        }
+        out.append(LINE_END);
+    }
+
+    private static String instant(Instant value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    /** Prefix an apostrophe when a spreadsheet would interpret the cell as a formula. */
+    static String neutralizeFormula(String value) {
+        if (value.isEmpty()) {
+            return value;
+        }
+        char first = value.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@'
+                || first == '\t' || first == '\r') {
+            return "'" + value;
+        }
+        return value;
+    }
+
+    /** RFC 4180 quoting: wrap fields containing comma, quote, CR or LF and double quotes. */
+    static String escape(String value) {
+        if (value.indexOf(',') < 0 && value.indexOf('"') < 0
+                && value.indexOf('\n') < 0 && value.indexOf('\r') < 0) {
+            return value;
+        }
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+
+    private static String detailJson(Map<String, Object> detail, ObjectMapper objectMapper) {
+        if (detail == null) {
+            return "";
+        }
+        try {
+            return objectMapper.writeValueAsString(detail);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize audit detail", e);
+        }
+    }
+}

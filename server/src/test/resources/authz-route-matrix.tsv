@@ -138,6 +138,7 @@ GET	/api/v1/admin/me	ADMIN_STAFF	admin_staff	rest-113
 GET	/api/v1/admin/overview	ADMIN_STAFF	admin_staff	rest-114
 GET	/api/v1/admin/system/health	ADMIN_STAFF	admin_staff	rest-115
 GET	/api/v1/admin/audit	ADMIN_STAFF	admin_staff	rest-116
+GET	/api/v1/admin/audit/export	ADMIN_STAFF	admin_audit_export	rest-327
 GET	/api/v1/admin/users	ADMIN_STAFF	admin_staff	rest-117
 GET	/api/v1/admin/users/deleted	ADMIN_STAFF	admin_staff	rest-118
 GET	/api/v1/admin/users/{userId}	ADMIN_STAFF	admin_staff	rest-119

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { api, type AuditEntry, type Page } from '../api';
+import { api, exportAuditCsv, type AuditEntry, type Page } from '../api';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import { expectPage } from '../lib/shape';
@@ -28,6 +28,7 @@ export const AUDIT_ACTION_PRESETS = [
   'USER_ACTIVITY_VIEW',
   'LOGIN_HISTORY_VIEW',
   'LOGIN_IP_COMPARE',
+  'AUDIT_EXPORT',
   'MESSAGE_TIMELINE',
   'MESSAGE_REVEAL',
   'MESSAGE_TIMELINE_DENIED',
@@ -71,6 +72,7 @@ export const AUDIT_TARGET_TYPES = [
   'E2EE_SETTINGS',
   'E2EE_DEVICE',
   'SOCIAL_SETTINGS',
+  'AUDIT',
 ] as const;
 
 function toIso(value: string): string | null {
@@ -100,6 +102,8 @@ export default function AuditPage() {
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<unknown>(null);
   const [expandedDetailIds, setExpandedDetailIds] = useState<Set<number>>(() => new Set());
   const actorInput = useDebouncedValue(actor, SEARCH_DEBOUNCE_MS);
   const actionInput = useDebouncedValue(action, SEARCH_DEBOUNCE_MS);
@@ -120,7 +124,7 @@ export default function AuditPage() {
     [filterKey],
   );
 
-  const params = useMemo(() => {
+  const filterParams = useMemo(() => {
     const q = new URLSearchParams();
     const actorId = actorInput.trim();
     if (UUID_RE.test(actorId)) q.set('actorId', actorId);
@@ -130,10 +134,44 @@ export default function AuditPage() {
     if (ipInput.trim()) q.set('ip', ipInput.trim());
     if (fromIso) q.set('from', fromIso);
     if (toIsoValue) q.set('to', toIsoValue);
+    return q;
+  }, [actorInput, actionInput, targetInput, targetType, ipInput, fromIso, toIsoValue]);
+
+  const params = useMemo(() => {
+    const q = new URLSearchParams(filterParams);
     q.set('page', String(effectivePage));
     q.set('size', String(PAGE_SIZE));
     return q.toString();
-  }, [actorInput, actionInput, targetInput, targetType, ipInput, fromIso, toIsoValue, effectivePage]);
+  }, [filterParams, effectivePage]);
+
+  useEffect(() => {
+    setExportError(null);
+  }, [filterKey]);
+
+  const exportCsv = useCallback(async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      const blob = await exportAuditCsv(filterParams);
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement('a');
+        const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+        link.href = url;
+        link.download = `admin-audit-${stamp}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      setExportError(err);
+    } finally {
+      setExporting(false);
+    }
+  }, [exporting, filterParams]);
 
   const load = useCallback(() => {
     const requestedPage = effectivePage;
@@ -334,7 +372,22 @@ export default function AuditPage() {
         >
           {t('common.refresh')}
         </button>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => void exportCsv()}
+          disabled={exporting || actorInvalid}
+          aria-busy={exporting || undefined}
+        >
+          {t(exporting ? 'audit.export.busy' : 'audit.export.action')}
+        </button>
       </div>
+
+      {exportError !== null && (
+        <div className="form-error" role="alert">
+          {formatError(exportError)}
+        </div>
+      )}
 
       {failed && (!data || staleData) ? (
         <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />

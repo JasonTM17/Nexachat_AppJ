@@ -38,6 +38,9 @@ import java.util.UUID;
 @Service
 public class AdminAuditService {
 
+    /** Hard ceiling for one CSV export; newest rows win. */
+    public static final int EXPORT_MAX_ROWS = 5000;
+
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
 
@@ -112,6 +115,54 @@ public class AdminAuditService {
     @Transactional(readOnly = true)
     public Page<Entry> search(UUID actorId, String action, String targetType, String targetId,
                               String ip, Instant from, Instant to, int page, int size) {
+        Filter filter = filter(actorId, action, targetType, targetId, ip, from, to);
+        Long total = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM admin_audit_log a" + filter.where(), Long.class,
+                filter.params().toArray());
+        List<Object> pageParams = new ArrayList<>(filter.params());
+        pageParams.add(size);
+        pageParams.add((long) page * size);
+        List<Entry> items = jdbcTemplate.query("""
+                        SELECT a.id, a.actor_id, u.display_name AS actor_name, a.actor_role,
+                               a.action, a.target_type, a.target_id, a.reason,
+                               a.detail::text AS detail, a.ip, a.created_at
+                        FROM admin_audit_log a
+                        LEFT JOIN users u ON u.id = a.actor_id""" + filter.where() + """
+                         ORDER BY a.id DESC LIMIT ? OFFSET ?
+                        """,
+                this::mapEntry, pageParams.toArray());
+        long totalCount = total == null ? 0 : total;
+        return new Page<>(items, page, size, totalCount, (long) (page + 1) * size < totalCount);
+    }
+
+    /**
+     * Filtered newest-first slice for CSV export, clamped to
+     * {@link #EXPORT_MAX_ROWS}. No count query is issued because the export
+     * only needs the bounded rows themselves.
+     */
+    @Transactional(readOnly = true)
+    public List<Entry> newest(UUID actorId, String action, String targetType, String targetId,
+                              String ip, Instant from, Instant to, int limit) {
+        Filter filter = filter(actorId, action, targetType, targetId, ip, from, to);
+        int safeLimit = Math.max(1, Math.min(limit, EXPORT_MAX_ROWS));
+        List<Object> params = new ArrayList<>(filter.params());
+        params.add(safeLimit);
+        return jdbcTemplate.query("""
+                        SELECT a.id, a.actor_id, u.display_name AS actor_name, a.actor_role,
+                               a.action, a.target_type, a.target_id, a.reason,
+                               a.detail::text AS detail, a.ip, a.created_at
+                        FROM admin_audit_log a
+                        LEFT JOIN users u ON u.id = a.actor_id""" + filter.where() + """
+                         ORDER BY a.id DESC LIMIT ?
+                        """,
+                this::mapEntry, params.toArray());
+    }
+
+    private record Filter(String where, List<Object> params) {
+    }
+
+    private static Filter filter(UUID actorId, String action, String targetType, String targetId,
+                                 String ip, Instant from, Instant to) {
         StringBuilder where = new StringBuilder(" WHERE TRUE");
         List<Object> params = new ArrayList<>();
         if (actorId != null) {
@@ -144,22 +195,7 @@ public class AdminAuditService {
             where.append(" AND a.created_at <= ?");
             params.add(OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
         }
-        Long total = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM admin_audit_log a" + where, Long.class, params.toArray());
-        List<Object> pageParams = new ArrayList<>(params);
-        pageParams.add(size);
-        pageParams.add((long) page * size);
-        List<Entry> items = jdbcTemplate.query("""
-                        SELECT a.id, a.actor_id, u.display_name AS actor_name, a.actor_role,
-                               a.action, a.target_type, a.target_id, a.reason,
-                               a.detail::text AS detail, a.ip, a.created_at
-                        FROM admin_audit_log a
-                        LEFT JOIN users u ON u.id = a.actor_id""" + where + """
-                         ORDER BY a.id DESC LIMIT ? OFFSET ?
-                        """,
-                this::mapEntry, pageParams.toArray());
-        long totalCount = total == null ? 0 : total;
-        return new Page<>(items, page, size, totalCount, (long) (page + 1) * size < totalCount);
+        return new Filter(where.toString(), params);
     }
 
     private Entry mapEntry(ResultSet rs, int rowNum) throws SQLException {
@@ -189,7 +225,9 @@ public class AdminAuditService {
         try {
             return objectMapper.writeValueAsString(detail);
         } catch (JsonProcessingException e) {
-            return "{}";
+            // Fail closed: silently writing "{}" would lose the audit evidence
+            // while still letting the audited mutation commit.
+            throw new IllegalStateException("Failed to serialize audit detail", e);
         }
     }
 }

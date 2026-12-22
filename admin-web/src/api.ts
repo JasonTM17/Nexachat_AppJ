@@ -890,3 +890,13 @@ export function feedModerationPath(report: FeedReport, action: 'hide' | 'unhide'
     ? `/api/v1/admin/feed/reports/${encodeURIComponent(report.id)}/note/${action}`
     : feedTargetPath(report.targetType, report.targetId, action);
 }
+
+export function auditExportPath(filters: URLSearchParams | string): string {
+  const query = typeof filters === 'string' ? filters : filters.toString();
+  return query ? `/api/v1/admin/audit/export?${query}` : '/api/v1/admin/audit/export';
+}
+
+/** Download the filtered audit log as CSV via the authenticated API layer. */
+export function exportAuditCsv(filters: URLSearchParams | string): Promise<Blob> {
+  return api<Blob>(auditExportPath(filters), { asBlob: true });
+}

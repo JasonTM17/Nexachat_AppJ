@@ -681,6 +681,8 @@ export const STRINGS = {
     'overview.e2ee.detail': '{devices} active devices · {chats} encrypted chats',
     'audit.filter.preset': 'Quick action',
     'audit.filter.presetAll': 'Any action',
+    'audit.export.action': 'Export CSV',
+    'audit.export.busy': 'Exporting…',
   },
   vi: {
     'app.name': 'NexaChat Admin',
@@ -1350,6 +1352,8 @@ export const STRINGS = {
     'overview.e2ee.detail': '{devices} thiết bị hoạt động · {chats} hội thoại mã hóa',
     'audit.filter.preset': 'Lọc nhanh hành động',
     'audit.filter.presetAll': 'Mọi hành động',
+    'audit.export.action': 'Xuất CSV',
+    'audit.export.busy': 'Đang xuất…',
   },
 } as const;
 
