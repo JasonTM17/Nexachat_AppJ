@@ -118,6 +118,39 @@ encrypted. Device registration stays available. On Android, the compiled
 `debug`/`localSmoke` via `-Pe2eeV1ActivationEnabled=true`, and stays
 `false` in release even when the property is passed.
 
+### Runtime admin control plane (zero backdoor)
+
+Admins can manage E2EE rollout without restarting the server via `/e2ee` in
+`admin-web` (backed by Flyway `V84__e2ee_admin_settings.sql`, singleton
+`e2ee_settings` row):
+
+- **Policy (`PATCH /api/v1/admin/e2ee/settings`):** optimistic-concurrency
+  updates with mandatory audit reason (`E2EE_SETTINGS_UPDATE`, conflicts return
+  `E2EE_SETTINGS_CONFLICT` 409 and record an audit attempt):
+  - `activationEnabled` (`null` = inherit env `nexachat.e2ee.v1-activation-enabled`,
+    `true` = force ON, `false` = force OFF).
+  - `requireV2` (blocks legacy v1 fallback on new activations with
+    `E2EE_V2_REQUIRED` 409).
+  - `settingsUiEnabled` (`null` = inherit client default, `true` = show UI,
+    `false` = hide UI; read by clients via `GET /api/v1/e2ee/policy`).
+  - `maxActiveDevices` (`1..20`, default `10`).
+- **Visibility & emergency controls:** aggregate device/conversation counts
+  (`GET /api/v1/admin/e2ee`), encrypted conversation metadata and emergency
+  disablement (`GET /api/v1/admin/e2ee/conversations`,
+  `POST /api/v1/admin/e2ee/conversations/{conversationId}/disable` — audited as
+  `E2EE_CONVERSATION_DISABLE`, historical ciphertext remains encrypted), and
+  public key SHA-256 fingerprints / device revocation
+  (`GET /api/v1/admin/e2ee/users/{userId}/devices`,
+  `POST /api/v1/admin/e2ee/devices/{deviceId}/revoke` — audited as
+  `E2EE_DEVICE_REVOKE`).
+- **No private keys or decryption:** the server and admin console never store,
+  expose, or decrypt message content or device private keys.
+- **Release build compatibility:** `BuildConfig.E2EE_V1_ACTIVATION_ALLOWED` and
+  `BuildConfig.E2EE_SETTINGS_UI_ENABLED` stay `false` in release builds
+  (preserving `EncryptionReleasePolicyTest`). Compatible apps read
+  `GET /api/v1/e2ee/policy` and honor explicit server-managed activation
+  overrides (`serverManagedActivation=true`) and UI visibility flags.
+
 - `PUT /api/v1/e2ee/devices/{deviceId}` — idempotent registration of a
   base64url 32-byte public key and optional `signingPublicKey` (base64url
   32-byte Ed25519 public key); response and roster carry `signingPublicKey`

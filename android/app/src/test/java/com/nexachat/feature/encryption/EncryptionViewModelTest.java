@@ -103,6 +103,37 @@ public final class EncryptionViewModelTest {
     }
 
     @Test
+    public void serverManagedActivationOverridesCompiledClientFlagAndExposesV2Policy() {
+        EncryptionViewModel vm = viewModel(false);
+        ConversationE2eeDto managed = new ConversationE2eeDto(
+                true, List.of(), true, 2, true, true, true);
+        stubLoad(managed);
+
+        vm.load("c1");
+
+        EncryptionViewModel.UiState ui = vm.getUiState().getValue();
+        assertNotNull(ui);
+        assertTrue(ui.activationAllowed);
+        assertEquals(2, ui.protocolVersion);
+        assertTrue(ui.requireV2);
+        assertTrue(ui.settingsUiEnabled);
+    }
+
+    @Test
+    public void serverManagedActivationStillRequiresServerAllowance() {
+        EncryptionViewModel vm = viewModel(false);
+        ConversationE2eeDto denied = new ConversationE2eeDto(
+                false, List.of(), false, 1, false, true, true);
+        stubLoad(denied);
+
+        vm.load("c1");
+
+        EncryptionViewModel.UiState ui = vm.getUiState().getValue();
+        assertNotNull(ui);
+        assertFalse(ui.activationAllowed);
+    }
+
+    @Test
     public void revokeOtherOwnDeviceCallsServerAndRefreshesRoster() {
         MemberDeviceDto mine = device("me-1", "dev-a");
         MemberDeviceDto other = device("me-1", "dev-b");

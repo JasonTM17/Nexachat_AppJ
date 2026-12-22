@@ -89,6 +89,12 @@ final class ChatMenuPolicy {
 
     static List<Item> items(Flags flags, Controls controls, boolean videoInOverflow,
             boolean hasAccount, LocalInbox localInbox) {
+        return items(flags, controls, videoInOverflow, hasAccount, localInbox,
+                BuildConfig.E2EE_SETTINGS_UI_ENABLED);
+    }
+
+    static List<Item> items(Flags flags, Controls controls, boolean videoInOverflow,
+            boolean hasAccount, LocalInbox localInbox, boolean e2eeSettingsUiAllowed) {
         List<Item> items = new ArrayList<>();
         if (videoInOverflow) {
             items.add(new Item(R.string.cd_video_call, Action.VIDEO_CALL));
@@ -109,7 +115,7 @@ final class ChatMenuPolicy {
         if (ChatToolbarPolicy.searchAvailable()) {
             items.add(new Item(R.string.cd_search_in_chat, Action.SEARCH));
         }
-        if (!flags.group && BuildConfig.E2EE_SETTINGS_UI_ENABLED) {
+        if (!flags.group && e2eeSettingsUiAllowed) {
             items.add(new Item(R.string.e2ee_menu_title, Action.ENCRYPTION));
         }
         if (ChatToolbarPolicy.infoAvailable(flags.group)) {

@@ -9,6 +9,7 @@ import com.nexachat.e2ee.dto.E2eeDeviceView;
 import com.nexachat.user.User;
 import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -50,22 +51,40 @@ public class E2eeDeviceService {
     private final UserRepository userRepository;
     private final RateLimitService rateLimitService;
     private final Clock clock;
+    private final E2eeSettingsService settingsService;
 
     @Autowired
     public E2eeDeviceService(E2eeDeviceRepository deviceRepository,
                              UserRepository userRepository,
+                             RateLimitService rateLimitService,
+                             ObjectProvider<E2eeSettingsService> settingsServiceProvider) {
+        this(deviceRepository, userRepository, rateLimitService, Clock.systemUTC(),
+                settingsServiceProvider != null ? settingsServiceProvider.getIfAvailable() : null);
+    }
+
+    public E2eeDeviceService(E2eeDeviceRepository deviceRepository,
+                             UserRepository userRepository,
                              RateLimitService rateLimitService) {
-        this(deviceRepository, userRepository, rateLimitService, Clock.systemUTC());
+        this(deviceRepository, userRepository, rateLimitService, Clock.systemUTC(), null);
     }
 
     E2eeDeviceService(E2eeDeviceRepository deviceRepository,
                       UserRepository userRepository,
                       RateLimitService rateLimitService,
                       Clock clock) {
+        this(deviceRepository, userRepository, rateLimitService, clock, null);
+    }
+
+    E2eeDeviceService(E2eeDeviceRepository deviceRepository,
+                      UserRepository userRepository,
+                      RateLimitService rateLimitService,
+                      Clock clock,
+                      E2eeSettingsService settingsService) {
         this.deviceRepository = deviceRepository;
         this.userRepository = userRepository;
         this.rateLimitService = rateLimitService;
         this.clock = clock;
+        this.settingsService = settingsService;
     }
 
     /** Compatibility overload for v1-only callers/tests without a signing key. */
@@ -122,9 +141,12 @@ public class E2eeDeviceService {
             }
             return toResponse(device);
         }
-        if (deviceRepository.countByUser_IdAndRevokedAtIsNull(userId) >= MAX_ACTIVE_DEVICES) {
+        int maxActiveDevices = settingsService != null
+                ? settingsService.effectivePolicy().maxActiveDevices()
+                : MAX_ACTIVE_DEVICES;
+        if (deviceRepository.countByUser_IdAndRevokedAtIsNull(userId) >= maxActiveDevices) {
             throw ApiException.of(ApiErrorCode.E2EE_DEVICE_LIMIT,
-                    "At most " + MAX_ACTIVE_DEVICES + " active devices per user");
+                    "At most " + maxActiveDevices + " active devices per user");
         }
         try {
             E2eeDevice saved = deviceRepository.saveAndFlush(

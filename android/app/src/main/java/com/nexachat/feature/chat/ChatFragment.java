@@ -112,6 +112,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Inject ContactsRepository contactsRepository;
     @Inject ConversationRepository conversationRepository;
     @Inject SettingsRepository settingsRepository;
+    @Inject com.nexachat.core.crypto.E2eeSession e2eeSession;
+    @Nullable private Disposable e2eePolicySub;
     @Inject com.nexachat.feature.chat.link.LinkPreviewRepository linkPreviewRepository;
     private static final String ARG_CONVERSATION_ID = "conversationId";
     private static final String ARG_BUBBLE_MODE = "bubbleMode";
@@ -919,10 +921,27 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
      * hint, and dimmed media buttons (their tap handlers show the unsupported
      * snackbar instead of launching pickers).
      */
+    private boolean e2eeSettingsUiAllowed() {
+        return BuildConfig.E2EE_SETTINGS_UI_ENABLED
+                || (e2eeSession != null && e2eeSession.isSettingsUiAllowed());
+    }
+
+    private void refreshE2eePolicy() {
+        if (e2eeSession == null) return;
+        if (e2eePolicySub != null) e2eePolicySub.dispose();
+        e2eePolicySub = e2eeSession.policy()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(policy -> {
+                    if (binding != null && state != null) {
+                        applyE2eeChrome();
+                    }
+                }, ignored -> { });
+    }
+
     private void applyE2eeChrome() {
         boolean e2ee = state.isE2eeEnabled();
         binding.e2eeLock.setVisibility(
-                e2ee && BuildConfig.E2EE_SETTINGS_UI_ENABLED ? View.VISIBLE : View.GONE);
+                e2ee && e2eeSettingsUiAllowed() ? View.VISIBLE : View.GONE);
         binding.composerBar.messageInput.setHint(
                 e2ee ? R.string.chat_input_hint_encrypted : R.string.chat_input_hint);
         float alpha = e2ee ? 0.38f : 1f;
@@ -1230,7 +1249,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 state == null ? null : state.getOtherUserId(), peerBlocked);
         List<ChatMenuPolicy.Item> items = ChatMenuPolicy.items(flags, controls,
                 ChatToolbarPolicy.videoCallInOverflow(windowWidthDp(), fontScale),
-                accountId != null, localInbox);
+                accountId != null, localInbox, e2eeSettingsUiAllowed());
         CharSequence[] labels = new CharSequence[items.size()];
         for (int i = 0; i < items.size(); i++) {
             labels[i] = getString(items.get(i).label());
@@ -1383,7 +1402,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void openEncryption() {
-        if (!BuildConfig.E2EE_SETTINGS_UI_ENABLED || conversationId.isBlank()) {
+        if (!e2eeSettingsUiAllowed() || conversationId.isBlank()) {
             return;
         }
         Bundle args = new Bundle();
@@ -2014,6 +2033,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         viewModel.refreshKeysetNotice();
         viewModel.refreshPeerBlocked();
+        refreshE2eePolicy();
         // Return to the chat: re-sync the conversation row (peer avatar/name) through Room.
         if (inboxViewModel != null) {
             inboxViewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
@@ -2036,6 +2056,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Override public void onPause() {
         avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
         stopGroupCallPolling();
+        if (e2eePolicySub != null) {
+            e2eePolicySub.dispose();
+            e2eePolicySub = null;
+        }
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (viewModel != null) viewModel.flushComposerDraft();
         if (streakViewModel != null) streakViewModel.onScreenHidden();
@@ -2046,6 +2070,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Override public void onDestroyView() {
         avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
         stopGroupCallPolling();
+        if (e2eePolicySub != null) {
+            e2eePolicySub.dispose();
+            e2eePolicySub = null;
+        }
         groupCallStatus = null;
         groupCallBannerText = null;
         if (viewModel != null && !requireActivity().isChangingConfigurations()) {

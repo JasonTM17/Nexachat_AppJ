@@ -73,6 +73,9 @@ const stubRoutes = ({
       return Promise.reject(new ApiException(500, 'X', 'boom'));
     }
     if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/e2ee/users/') && path.endsWith('/devices')) {
+      return Promise.resolve([]);
+    }
     if (path === '/api/v1/admin/users/deleted?limit=50') {
       return Promise.resolve(deleted);
     }
@@ -215,6 +218,9 @@ describe('UsersPage', () => {
     let resolveDetail: (d: UserDetail) => void = () => {};
     apiMock.mockImplementation((path: string) => {
       if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/e2ee/users/') && path.endsWith('/devices')) {
+      return Promise.resolve([]);
+    }
       if (path === '/api/v1/admin/users/deleted?limit=50') return Promise.resolve([]);
       if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(page([user()]));
       if (path === '/api/v1/admin/users/u1') {
@@ -279,6 +285,9 @@ describe('UsersPage', () => {
     const resolvers = new Map<string, (d: UserDetail) => void>();
     apiMock.mockImplementation((path: string) => {
       if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/e2ee/users/') && path.endsWith('/devices')) {
+      return Promise.resolve([]);
+    }
       if (path === '/api/v1/admin/users/deleted?limit=50') return Promise.resolve([]);
       if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(page([user()]));
       const match = /^\/api\/v1\/admin\/users\/([^/]+)$/.exec(path);

@@ -469,6 +469,7 @@ export interface UserSummary {
 export interface UserDetail {
   user: UserSummary;
   deviceCount: number;
+  e2eeDeviceCount?: number;
   sessionCount: number;
   conversationCount: number;
   alertCount: number;
@@ -647,6 +648,59 @@ export interface SocialAdminState {
   draft: SocialAnnouncement | null;
   published: SocialAnnouncement | null;
   publishedAt: string | null;
+}
+
+export interface E2eePolicy {
+  revision: number;
+  activationEnabled: boolean;
+  activationOverride: boolean | null;
+  envActivationDefault: boolean;
+  requireV2: boolean;
+  settingsUiEnabled: boolean;
+  settingsUiOverride: boolean | null;
+  maxActiveDevices: number;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface E2eeOverviewStats {
+  activeDevices: number;
+  v2CapableDevices: number;
+  revokedDevices: number;
+  usersWithActiveDevice: number;
+  enabledConversations: number;
+  v2Conversations: number;
+  v1Conversations: number;
+}
+
+export interface E2eeAdminSnapshot {
+  settings: E2eePolicy;
+  overview: E2eeOverviewStats;
+}
+
+export interface E2eeDeviceMetadata {
+  id: string;
+  userId: string;
+  fingerprint: string;
+  signingKeyFingerprint: string | null;
+  supportsV2: boolean;
+  createdAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface E2eeMemberSummary {
+  id: string;
+  displayName: string | null;
+}
+
+export interface E2eeConversationSummary {
+  conversationId: string;
+  members: E2eeMemberSummary[];
+  e2eeEnabled: boolean;
+  e2eeVersion: number;
+  encryptedMessageCount: number;
+  createdAt: string | null;
+  lastMessageAt: string | null;
 }
 
 export function feedReportsPath(

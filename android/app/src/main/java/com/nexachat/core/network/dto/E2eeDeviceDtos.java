@@ -88,15 +88,61 @@ public final class E2eeDeviceDtos {
         }
     }
 
+    /** {@code GET /api/v1/e2ee/policy} response for runtime client UI gating. */
+    public static final class PolicyDto {
+        private final boolean activationEnabled;
+        private final boolean requireV2;
+        private final boolean settingsUiEnabled;
+        private final int maxActiveDevices;
+        private final boolean serverManagedActivation;
+
+        public PolicyDto() {
+            this(false, false, false, 10, false);
+        }
+
+        public PolicyDto(boolean activationEnabled, boolean requireV2,
+                boolean settingsUiEnabled, int maxActiveDevices,
+                boolean serverManagedActivation) {
+            this.activationEnabled = activationEnabled;
+            this.requireV2 = requireV2;
+            this.settingsUiEnabled = settingsUiEnabled;
+            this.maxActiveDevices = maxActiveDevices;
+            this.serverManagedActivation = serverManagedActivation;
+        }
+
+        public boolean isActivationEnabled() {
+            return activationEnabled;
+        }
+
+        public boolean isRequireV2() {
+            return requireV2;
+        }
+
+        public boolean isSettingsUiEnabled() {
+            return settingsUiEnabled;
+        }
+
+        public int getMaxActiveDevices() {
+            return maxActiveDevices > 0 ? maxActiveDevices : 10;
+        }
+
+        public boolean isServerManagedActivation() {
+            return serverManagedActivation;
+        }
+    }
+
     /** {@code GET|PUT /conversations/{id}/e2ee} response. */
     public static final class ConversationE2eeDto {
         private final boolean enabled;
         @Nullable private final List<MemberDeviceDto> devices;
         @Nullable private final Boolean experimentalV1ActivationAllowed;
         private final int version;
+        @Nullable private final Boolean requireV2;
+        @Nullable private final Boolean settingsUiEnabled;
+        @Nullable private final Boolean serverManagedActivation;
 
         public ConversationE2eeDto() {
-            this(false, List.of(), null, 1);
+            this(false, List.of(), null, 1, null, null, null);
         }
 
         /**
@@ -104,20 +150,30 @@ public final class E2eeDeviceDtos {
          * capability field; an absent capability means activation is not allowed.
          */
         public ConversationE2eeDto(boolean enabled, @Nullable List<MemberDeviceDto> devices) {
-            this(enabled, devices, null, 1);
+            this(enabled, devices, null, 1, null, null, null);
         }
 
         public ConversationE2eeDto(boolean enabled, @Nullable List<MemberDeviceDto> devices,
                 @Nullable Boolean experimentalV1ActivationAllowed) {
-            this(enabled, devices, experimentalV1ActivationAllowed, 1);
+            this(enabled, devices, experimentalV1ActivationAllowed, 1, null, null, null);
         }
 
         public ConversationE2eeDto(boolean enabled, @Nullable List<MemberDeviceDto> devices,
                 @Nullable Boolean experimentalV1ActivationAllowed, int version) {
+            this(enabled, devices, experimentalV1ActivationAllowed, version, null, null, null);
+        }
+
+        public ConversationE2eeDto(boolean enabled, @Nullable List<MemberDeviceDto> devices,
+                @Nullable Boolean experimentalV1ActivationAllowed, int version,
+                @Nullable Boolean requireV2, @Nullable Boolean settingsUiEnabled,
+                @Nullable Boolean serverManagedActivation) {
             this.enabled = enabled;
             this.devices = devices;
             this.experimentalV1ActivationAllowed = experimentalV1ActivationAllowed;
             this.version = version;
+            this.requireV2 = requireV2;
+            this.settingsUiEnabled = settingsUiEnabled;
+            this.serverManagedActivation = serverManagedActivation;
         }
 
         public boolean isEnabled() {
@@ -139,6 +195,18 @@ public final class E2eeDeviceDtos {
         /** Wire protocol for new sends: 2 when every device has a signing key, else 1. */
         public int getVersion() {
             return version == 2 ? 2 : 1;
+        }
+
+        public boolean isRequireV2() {
+            return Boolean.TRUE.equals(requireV2);
+        }
+
+        public boolean isSettingsUiEnabled() {
+            return Boolean.TRUE.equals(settingsUiEnabled);
+        }
+
+        public boolean isServerManagedActivation() {
+            return Boolean.TRUE.equals(serverManagedActivation);
         }
     }
 

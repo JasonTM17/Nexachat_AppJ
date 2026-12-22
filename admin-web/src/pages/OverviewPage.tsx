@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type Overview } from '../api';
+import { api, type E2eeAdminSnapshot, type Overview } from '../api';
+import { useSession } from '../auth';
 import { useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { timeLocale } from '../lib/locale';
@@ -136,7 +137,9 @@ function fmtPercent(rate: number): string {
 
 export default function OverviewPage() {
   const { t } = useI18n();
+  const { isAdmin } = useSession();
   const [data, setData] = useState<Overview | null>(null);
+  const [e2eeStats, setE2eeStats] = useState<E2eeAdminSnapshot | null>(null);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [stale, setStale] = useState(false);
@@ -174,6 +177,21 @@ export default function OverviewPage() {
     load();
   }, [load]);
   useVisiblePolling(load, POLL_MS);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    api<E2eeAdminSnapshot>('/api/v1/admin/e2ee')
+      .then((snap) => {
+        if (active) setE2eeStats(snap);
+      })
+      .catch(() => {
+        if (active) setE2eeStats(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin]);
 
   if (failed) return <ErrorBlock onRetry={load} error={error} retrying={refreshing} />;
   if (!data) return <Loading />;
@@ -268,6 +286,26 @@ export default function OverviewPage() {
           );
         })}
       </div>
+      {isAdmin && e2eeStats && (
+        <Link
+          to="/e2ee"
+          className="card kpi kpi-link"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}
+        >
+          <div>
+            <div className="label">{t('overview.e2ee.title')} →</div>
+            <div className="sub">
+              {t('overview.e2ee.detail', {
+                devices: fmtNum(e2eeStats.overview.activeDevices),
+                chats: fmtNum(e2eeStats.overview.enabledConversations),
+              })}
+            </div>
+          </div>
+          <Chip tone={e2eeStats.settings.activationEnabled ? 'success' : undefined}>
+            {e2eeStats.settings.activationEnabled ? t('common.on') : t('common.off')}
+          </Chip>
+        </Link>
+      )}
       {data.series.length > 0 && (
         <div className="chart-row">
           <div className="card">

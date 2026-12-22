@@ -12,12 +12,28 @@ const SEARCH_DEBOUNCE_MS = 300;
 // wipe the table. The input stays free-form (a user types the id gradually),
 // but only a complete UUID is sent.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ACTION_PRESETS = [
+  'E2EE_SETTINGS_UPDATE',
+  'E2EE_DEVICE_REVOKE',
+  'E2EE_CONVERSATION_DISABLE',
+  'USER_SUSPEND',
+  'USER_UNSUSPEND',
+  'USER_REVOKE_SESSIONS',
+  'USER_ROLE_CHANGE',
+  'SOCIAL_FLAGS_UPDATE',
+  'SOCIAL_CMS_PUBLISH',
+] as const;
+
+function initialActionFromLocation(): string {
+  if (typeof window === 'undefined') return '';
+  return new URLSearchParams(window.location.search).get('action') ?? '';
+}
 
 export default function AuditPage() {
   const { t } = useI18n();
   const formatError = useApiErrorMessage();
   const [actor, setActor] = useState('');
-  const [action, setAction] = useState('');
+  const [action, setAction] = useState(initialActionFromLocation);
   const [target, setTarget] = useState('');
   const [tab, setTab] = useState<'audit' | 'history'>('audit');
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
@@ -156,6 +172,23 @@ export default function AuditPage() {
           <span className="filter-field-hint" id="audit-actor-hint">
             {t('audit.filter.actorHint')}
           </span>
+        </label>
+        <label className="filter-field">
+          <span>{t('audit.filter.preset')}</span>
+          <select
+            className="select"
+            aria-label={t('audit.filter.preset')}
+            value={ACTION_PRESETS.includes(action as (typeof ACTION_PRESETS)[number]) ? action : ''}
+            onChange={(e) => {
+              setAction(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">{t('audit.filter.presetAll')}</option>
+            {ACTION_PRESETS.map((preset) => (
+              <option key={preset} value={preset}>{preset}</option>
+            ))}
+          </select>
         </label>
         <label className="filter-field">
           <span>{t('audit.filter.action')}</span>

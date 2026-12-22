@@ -70,7 +70,7 @@ public final class EncryptionFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        if (!BuildConfig.E2EE_SETTINGS_UI_ENABLED) {
+        if (!BuildConfig.E2EE_SETTINGS_UI_ENABLED && !viewModel.isSettingsUiAllowed()) {
             NavHostFragment.findNavController(this).navigateUp();
             return;
         }
@@ -261,6 +261,17 @@ public final class EncryptionFragment extends Fragment {
             status.setTextColor(MaterialColors.getColor(
                     status, StatusRules.statusTextColorAttr(state)));
             status.setText(R.string.e2ee_activation_unavailable);
+        } else if (!state.loading && state.enabled) {
+            status.setVisibility(View.VISIBLE);
+            status.setTextColor(MaterialColors.getColor(
+                    status, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            status.setText(state.protocolVersion == 2
+                    ? R.string.e2ee_protocol_v2 : R.string.e2ee_protocol_v1);
+        } else if (!state.loading && state.requireV2) {
+            status.setVisibility(View.VISIBLE);
+            status.setTextColor(MaterialColors.getColor(
+                    status, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            status.setText(R.string.e2ee_v2_required_hint);
         } else {
             status.setVisibility(View.GONE);
         }
@@ -307,6 +318,14 @@ public final class EncryptionFragment extends Fragment {
                 label = getString(R.string.e2ee_device_row_owner, peerName, shortId);
             } else {
                 label = getString(R.string.e2ee_device_row, shortId);
+            }
+            boolean supportsV2 = d.getSigningPublicKey() != null
+                    && !d.getSigningPublicKey().isBlank();
+            label += " · " + getString(supportsV2
+                    ? R.string.e2ee_device_badge_v2 : R.string.e2ee_device_badge_v1);
+            String fp = EncryptionDeviceLabels.shortFingerprint(d.getPublicKey());
+            if (!fp.isEmpty()) {
+                label += "\n" + fp;
             }
             row.setText(label);
             row.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
@@ -405,6 +424,8 @@ public final class EncryptionFragment extends Fragment {
                 return getString(R.string.e2ee_code_changed_refresh);
             case "E2EE_V1_ACTIVATION_DISABLED":
                 return getString(R.string.e2ee_activation_unavailable);
+            case "E2EE_V2_REQUIRED":
+                return getString(R.string.e2ee_error_v2_required);
             default:
                 return getString(R.string.error_generic);
         }

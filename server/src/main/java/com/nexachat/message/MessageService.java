@@ -894,7 +894,26 @@ public class MessageService {
         // membership query or auto-flushing write.
         lockConversationForWrite(conversationId);
         requireMember(conversationId, actingUserId);
+        return insertAndBroadcastSystemMessage(actingUserId, conversationId, content, subjectUserId, true);
+    }
 
+    /**
+     * Posts a server-authored {@code SYSTEM} line triggered by an ADMIN-only
+     * control action (such as emergency E2EE disablement) where the acting
+     * administrator is not a conversation member and holds no read watermark.
+     */
+    public MessageResponse postAdminSystemMessage(UUID actingAdminId, UUID conversationId, String content) {
+        if (content == null || content.isBlank()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "System message content must not be blank");
+        }
+        lockConversationForWrite(conversationId);
+        return insertAndBroadcastSystemMessage(actingAdminId, conversationId, content, null, false);
+    }
+
+    private MessageResponse insertAndBroadcastSystemMessage(UUID actingUserId, UUID conversationId,
+                                                            String content, UUID subjectUserId,
+                                                            boolean advanceWatermark) {
         UUID clientMessageId = UUID.randomUUID();
         allocateChangeVersion(conversationId);
         messageRepository.insertIgnoringDuplicateKey(
@@ -906,7 +925,9 @@ public class MessageService {
                         ApiErrorCode.INTERNAL_ERROR, "System message insert/read-back inconsistency"));
 
         conversationRepository.advanceLastMessage(conversationId, row.id(), row.seq());
-        memberRepository.advanceReadWatermark(conversationId, actingUserId, row.seq());
+        if (advanceWatermark) {
+            memberRepository.advanceReadWatermark(conversationId, actingUserId, row.seq());
+        }
         log.info("System message {} (seq={}) stored in {} by {}", row.id(), row.seq(), conversationId, actingUserId);
 
         MessageResponse broadcast = toBroadcastResponse(row);
