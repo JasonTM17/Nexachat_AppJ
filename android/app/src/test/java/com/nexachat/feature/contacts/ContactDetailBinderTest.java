@@ -74,8 +74,38 @@ public final class ContactDetailBinderTest {
         ContactDetailBinder.Content content = ContactDetailBinder.contentFor(state);
 
         assertTrue(content.isFriendRequested());
+        assertTrue(content.isFriendActionVisible());
         assertFalse(content.isFriendActionEnabled());
+        assertEquals(R.string.people_action_request_sent, content.getFriendActionTextRes());
         assertEquals(R.string.people_done_request, content.getFriendNoticeRes());
+        assertFalse(content.isFriendNoticeError());
+    }
+
+    @Test
+    public void incomingFriendRequestHidesAddActionAndExplainsRespondInActivity() {
+        ContactsViewModel.UiState state = detailState(user(), null, "")
+                .withDetailFriendState(ContactsViewModel.DetailFriendState.INCOMING);
+
+        ContactDetailBinder.Content content = ContactDetailBinder.contentFor(state);
+
+        assertFalse(content.isFriendActionVisible());
+        assertFalse(content.isFriendActionEnabled());
+        assertFalse(content.isFriendRequested());
+        assertEquals(R.string.contact_detail_friend_incoming, content.getFriendNoticeRes());
+        assertFalse(content.isFriendNoticeError());
+    }
+
+    @Test
+    public void alreadyFriendsHidesAddActionAndShowsFriendsNotice() {
+        ContactsViewModel.UiState state = detailState(user(), null, "")
+                .withDetailFriendState(ContactsViewModel.DetailFriendState.FRIENDS);
+
+        ContactDetailBinder.Content content = ContactDetailBinder.contentFor(state);
+
+        assertFalse(content.isFriendActionVisible());
+        assertFalse(content.isFriendActionEnabled());
+        assertEquals(R.string.contact_detail_friend_already, content.getFriendNoticeRes());
+        assertFalse(content.isFriendNoticeError());
     }
 
     @Test

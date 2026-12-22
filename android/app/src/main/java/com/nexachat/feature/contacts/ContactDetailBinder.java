@@ -29,6 +29,7 @@ import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.Contact;
 import com.nexachat.databinding.DialogContactDetailBinding;
 import com.nexachat.feature.ui.FormDialogs;
+import java.util.Objects;
 
 /**
  * One contact-detail dialog shared by the contacts list and user search.
@@ -331,18 +332,18 @@ final class ContactDetailBinder {
         ui.detailAddContact.setEnabled(content.isActionEnabled());
         ui.detailMessage.setVisibility(View.VISIBLE);
         ui.detailMessage.setEnabled(content.isMessageEnabled());
-        ui.detailFriendAction.setVisibility(View.VISIBLE);
+        ui.detailFriendAction.setVisibility(
+                content.isFriendActionVisible() ? View.VISIBLE : View.GONE);
         ui.detailFriendAction.setEnabled(content.isFriendActionEnabled());
-        ui.detailFriendAction.setText(content.isFriendRequested()
-                ? R.string.people_action_request_sent : R.string.people_action_request);
+        ui.detailFriendAction.setText(content.getFriendActionTextRes());
         int noticeRes = content.getFriendNoticeRes();
         ui.detailFriendNotice.setVisibility(noticeRes == 0 ? View.GONE : View.VISIBLE);
         if (noticeRes != 0) {
             ui.detailFriendNotice.setText(noticeRes);
             ui.detailFriendNotice.setTextColor(MaterialColors.getColor(ui.detailFriendNotice,
-                    content.isFriendRequested()
-                            ? androidx.appcompat.R.attr.colorPrimary
-                            : androidx.appcompat.R.attr.colorError));
+                    content.isFriendNoticeError()
+                            ? androidx.appcompat.R.attr.colorError
+                            : androidx.appcompat.R.attr.colorPrimary));
         }
         if (progress != null) {
             progress.setVisibility(content.showsProgress() ? View.VISIBLE : View.GONE);
@@ -382,7 +383,7 @@ final class ContactDetailBinder {
                 savedAlias,
                 state.isDetailBusy(),
                 state.getDetailError(),
-                state.isDetailFriendSent(),
+                state.getDetailFriendState(),
                 state.getDetailFriendErrorRes());
     }
 
@@ -415,7 +416,7 @@ final class ContactDetailBinder {
         private final String savedAlias;
         private final boolean busy;
         @Nullable private final ApiError error;
-        private final boolean friendRequested;
+        private final ContactsViewModel.DetailFriendState friendState;
         private final int friendErrorRes;
 
         Content(
@@ -430,7 +431,7 @@ final class ContactDetailBinder {
                 String savedAlias,
                 boolean busy,
                 @Nullable ApiError error,
-                boolean friendRequested,
+                ContactsViewModel.DetailFriendState friendState,
                 int friendErrorRes) {
             this.userId = userId;
             this.contact = contact;
@@ -443,7 +444,7 @@ final class ContactDetailBinder {
             this.savedAlias = savedAlias;
             this.busy = busy;
             this.error = error;
-            this.friendRequested = friendRequested;
+            this.friendState = Objects.requireNonNull(friendState);
             this.friendErrorRes = friendErrorRes;
         }
 
@@ -527,22 +528,47 @@ final class ContactDetailBinder {
         }
 
         boolean isFriendRequested() {
-            return friendRequested;
+            return friendState == ContactsViewModel.DetailFriendState.OUTGOING;
+        }
+
+        ContactsViewModel.DetailFriendState getFriendState() {
+            return friendState;
+        }
+
+        boolean isFriendActionVisible() {
+            return !contact
+                    && friendState != ContactsViewModel.DetailFriendState.INCOMING
+                    && friendState != ContactsViewModel.DetailFriendState.FRIENDS;
         }
 
         boolean isFriendActionEnabled() {
-            return !contact && !busy && !friendRequested;
+            return !contact && !busy && friendState == ContactsViewModel.DetailFriendState.NONE;
+        }
+
+        @StringRes
+        int getFriendActionTextRes() {
+            return isFriendRequested()
+                    ? R.string.people_action_request_sent : R.string.people_action_request;
         }
 
         int getFriendErrorRes() {
             return friendErrorRes;
         }
 
+        boolean isFriendNoticeError() {
+            return friendErrorRes != 0;
+        }
+
         int getFriendNoticeRes() {
-            if (friendRequested) {
-                return R.string.people_done_request;
+            if (friendErrorRes != 0) {
+                return friendErrorRes;
             }
-            return friendErrorRes;
+            return switch (friendState) {
+                case OUTGOING -> R.string.people_done_request;
+                case INCOMING -> R.string.contact_detail_friend_incoming;
+                case FRIENDS -> R.string.contact_detail_friend_already;
+                case NONE -> 0;
+            };
         }
 
         boolean showsProgress() {

@@ -1248,4 +1248,6 @@
     <string name="people_refresh">Refresh</string>
     <string name="group_info_on">On</string>
     <string name="action_ok">OK</string>
+    <string name="contact_detail_friend_incoming">They sent you a friend request. Respond in Activity.</string>
+    <string name="contact_detail_friend_already">You are already friends.</string>
 </resources>

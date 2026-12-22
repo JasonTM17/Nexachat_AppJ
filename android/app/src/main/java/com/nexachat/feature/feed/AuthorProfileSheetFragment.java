@@ -275,7 +275,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         if (friendship != FeedRepository.Friendship.UNKNOWN) {
             renderFriendship(friendship);
         }
-        binding.authorProfileAddFriend.setOnClickListener(button -> requestFriend());
+        binding.authorProfileAddFriend.setOnClickListener(button -> onAddFriendClicked());
         disposables.add(contactsRepository.getContactsFlow()
                 .firstElement()
                 .subscribe(contacts -> {
@@ -364,6 +364,30 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         return R.string.error_generic;
     }
 
+    private void onAddFriendClicked() {
+        if (friendship == FeedRepository.Friendship.INCOMING_PENDING) {
+            openActivity();
+            return;
+        }
+        requestFriend();
+    }
+
+    /** "Respond in Activity" opens the Activity destination instead of being a dead-end button. */
+    private void openActivity() {
+        NavController nav;
+        try {
+            nav = NavHostFragment.findNavController(this);
+        } catch (IllegalStateException noNavHost) {
+            return;
+        }
+        NavDestination current = nav.getCurrentDestination();
+        int currentId = current == null ? 0 : current.getId();
+        dismissAllowingStateLoss();
+        if (currentId != R.id.activityFragment) {
+            nav.navigate(R.id.activityFragment);
+        }
+    }
+
     private void requestFriend() {
         if (binding == null || friendRequestInFlight || authorId.isBlank()
                 || !FeedFriendRules.canRequest(friendship)) {
@@ -422,7 +446,8 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         }
         binding.authorProfileAddFriend.setVisibility(View.VISIBLE);
         binding.authorProfileAddFriend.setEnabled(
-                buttonState == FeedFriendRules.ButtonState.ADD && !friendRequestInFlight);
+                (buttonState == FeedFriendRules.ButtonState.ADD && !friendRequestInFlight)
+                        || buttonState == FeedFriendRules.ButtonState.RESPOND_IN_ACTIVITY);
         switch (buttonState) {
             case ADD -> binding.authorProfileAddFriend.setText(R.string.feed_author_add_friend);
             case REQUEST_SENT ->

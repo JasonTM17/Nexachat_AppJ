@@ -43,6 +43,11 @@ public final class AuthorProfileFriendContractTest {
         assertTrue(source.contains("FeedFriendRules.buttonFor(state)"));
         assertTrue(source.contains("R.string.feed_author_request_sent"));
         assertTrue(source.contains("R.string.feed_author_request_respond"));
+        assertTrue("incoming pending state must open Activity",
+                source.contains("onAddFriendClicked"));
+        assertTrue(source.contains("R.id.activityFragment"));
+        assertTrue(source.contains(
+                "buttonState == FeedFriendRules.ButtonState.RESPOND_IN_ACTIVITY"));
         String rules = read("src/main/java/com/nexachat/feature/feed/FeedFriendRules.java");
         assertTrue(rules.contains("OUTGOING_PENDING"));
         assertTrue(rules.contains("INCOMING_PENDING"));

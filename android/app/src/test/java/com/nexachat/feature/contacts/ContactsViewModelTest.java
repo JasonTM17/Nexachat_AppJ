@@ -447,9 +447,18 @@ public final class ContactsViewModelTest {
         assertEquals(user.getId(), viewModel.getUiState().getValue().getDetailUser().getId());
     }
 
+    private static FriendsRepository.Overview emptyOverview() {
+        return new FriendsRepository.Overview(List.of(), List.of(), List.of(), List.of());
+    }
+
+    private static Result<FriendsRepository.Overview> overviewSuccess(FriendsRepository.Overview o) {
+        return new Result.Success<>(o);
+    }
+
     @Test
     public void requestSelectedFriendSendsRequestForNonContactAndShowsSentState() {
         FriendsRepository friends = mock(FriendsRepository.class);
+        when(friends.overview()).thenReturn(Single.just(overviewSuccess(emptyOverview())));
         when(friends.act(FriendsRepository.Action.REQUEST, "u-1"))
                 .thenReturn(Single.just(new Result.Success<>(null)));
         ContactsViewModel withFriends = new ContactsViewModel(
@@ -461,6 +470,7 @@ public final class ContactsViewModelTest {
         verify(friends, times(1)).act(FriendsRepository.Action.REQUEST, "u-1");
         ContactsViewModel.UiState state = withFriends.getUiState().getValue();
         assertTrue(state.isDetailFriendSent());
+        assertEquals(ContactsViewModel.DetailFriendState.OUTGOING, state.getDetailFriendState());
         assertFalse(state.isDetailBusy());
         assertEquals(0, state.getDetailFriendErrorRes());
         // A sent request cannot be fired again from the same detail session.
@@ -469,8 +479,39 @@ public final class ContactsViewModelTest {
     }
 
     @Test
+    public void openUserDetailLoadsIncomingOutgoingAndMutualStatesFromOverview() {
+        FriendsRepository.Person outgoing = new FriendsRepository.Person("u-out", "Out", null);
+        FriendsRepository.Person incoming = new FriendsRepository.Person("u-in", "In", null);
+        FriendsRepository.Person mutual = new FriendsRepository.Person("u-friend", "Friend", null);
+        FriendsRepository friends = mock(FriendsRepository.class);
+        when(friends.overview()).thenReturn(Single.just(overviewSuccess(
+                new FriendsRepository.Overview(List.of(), List.of(incoming), List.of(outgoing),
+                        List.of(mutual)))));
+        ContactsViewModel vm = new ContactsViewModel(new SavedStateHandle(), repository, friends);
+
+        vm.openUserDetail(new UserDto("u-out", null, "Out", null));
+        assertEquals(ContactsViewModel.DetailFriendState.OUTGOING,
+                vm.getUiState().getValue().getDetailFriendState());
+        vm.requestSelectedFriend();
+        verify(friends, never()).act(any(), anyString());
+
+        vm.openUserDetail(new UserDto("u-in", null, "In", null));
+        assertEquals(ContactsViewModel.DetailFriendState.INCOMING,
+                vm.getUiState().getValue().getDetailFriendState());
+
+        vm.openUserDetail(new UserDto("u-friend", null, "Friend", null));
+        assertEquals(ContactsViewModel.DetailFriendState.FRIENDS,
+                vm.getUiState().getValue().getDetailFriendState());
+
+        vm.openUserDetail(new UserDto("u-none", null, "None", null));
+        assertEquals(ContactsViewModel.DetailFriendState.NONE,
+                vm.getUiState().getValue().getDetailFriendState());
+    }
+
+    @Test
     public void requestSelectedFriendIgnoresContactsAndMapsCooldownStaleAndGeneric() {
         FriendsRepository friends = mock(FriendsRepository.class);
+        when(friends.overview()).thenReturn(Single.just(overviewSuccess(emptyOverview())));
         ContactsViewModel withFriends = new ContactsViewModel(
                 new SavedStateHandle(), repository, friends);
         withFriends.openContactDetail(contact);
@@ -480,6 +521,8 @@ public final class ContactsViewModelTest {
         when(friends.act(FriendsRepository.Action.REQUEST, "u-1")).thenReturn(
                 Single.just(Result.failure(ApiError.RateLimited.INSTANCE)),
                 Single.just(Result.failure(new ApiError.Unknown("FRIEND_REQUEST_PENDING", 409))),
+                Single.just(Result.failure(new ApiError.Unknown("ALREADY_CONTACT", 409))),
+                Single.just(Result.failure(new ApiError.Unknown("USER_NOT_FOUND", 404))),
                 Single.just(Result.failure(new ApiError.Network("offline"))));
 
         withFriends.openUserDetail(user);
@@ -488,6 +531,18 @@ public final class ContactsViewModelTest {
                 withFriends.getUiState().getValue().getDetailFriendErrorRes());
         assertFalse(withFriends.getUiState().getValue().isDetailFriendSent());
         assertFalse(withFriends.getUiState().getValue().isDetailBusy());
+
+        withFriends.openUserDetail(user);
+        withFriends.requestSelectedFriend();
+        assertEquals(ContactsViewModel.DetailFriendState.INCOMING,
+                withFriends.getUiState().getValue().getDetailFriendState());
+        assertEquals(0, withFriends.getUiState().getValue().getDetailFriendErrorRes());
+
+        withFriends.openUserDetail(user);
+        withFriends.requestSelectedFriend();
+        assertEquals(ContactsViewModel.DetailFriendState.FRIENDS,
+                withFriends.getUiState().getValue().getDetailFriendState());
+        assertEquals(0, withFriends.getUiState().getValue().getDetailFriendErrorRes());
 
         withFriends.openUserDetail(user);
         withFriends.requestSelectedFriend();
@@ -501,8 +556,31 @@ public final class ContactsViewModelTest {
     }
 
     @Test
+    public void delayedFriendRequestResultDoesNotLeakIntoNextDetail() {
+        FriendsRepository friends = mock(FriendsRepository.class);
+        when(friends.overview()).thenReturn(Single.just(overviewSuccess(emptyOverview())));
+        SingleSubject<Result<Void>> pending = SingleSubject.create();
+        when(friends.act(FriendsRepository.Action.REQUEST, "u-1")).thenReturn(pending);
+        ContactsViewModel vm = new ContactsViewModel(new SavedStateHandle(), repository, friends);
+        UserDto other = new UserDto("u-2", null, "Mai", null);
+
+        vm.openUserDetail(user);
+        vm.requestSelectedFriend();
+        vm.closeDetail();
+        vm.openUserDetail(other);
+        pending.onSuccess(new Result.Success<>(null));
+
+        ContactsViewModel.UiState state = vm.getUiState().getValue();
+        assertEquals("u-2", state.getDetailUser().getId());
+        assertEquals(ContactsViewModel.DetailFriendState.NONE, state.getDetailFriendState());
+        assertFalse(state.isDetailFriendSent());
+        assertFalse(state.isDetailBusy());
+    }
+
+    @Test
     public void requestSelectedFriendIgnoresSessionExpiredWithoutNotice() {
         FriendsRepository friends = mock(FriendsRepository.class);
+        when(friends.overview()).thenReturn(Single.just(overviewSuccess(emptyOverview())));
         when(friends.act(FriendsRepository.Action.REQUEST, "u-1"))
                 .thenReturn(Single.just(Result.failure(ApiError.SessionExpired.INSTANCE)));
         ContactsViewModel withFriends = new ContactsViewModel(

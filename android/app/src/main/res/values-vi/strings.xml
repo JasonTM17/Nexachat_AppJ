@@ -1218,4 +1218,6 @@
     <string name="people_refresh">Làm mới</string>
     <string name="group_info_on">Bật</string>
     <string name="action_ok">Được</string>
+    <string name="contact_detail_friend_incoming">Họ đã gửi lời mời kết bạn. Hãy phản hồi trong Hoạt động.</string>
+    <string name="contact_detail_friend_already">Hai bạn đã là bạn bè.</string>
 </resources>
