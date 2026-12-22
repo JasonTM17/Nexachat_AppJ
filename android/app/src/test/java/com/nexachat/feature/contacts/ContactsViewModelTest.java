@@ -45,12 +45,22 @@ public final class ContactsViewModelTest {
 
     @Rule public final InstantTaskExecutorRule taskExecutorRule = new InstantTaskExecutorRule();
 
+    private static final String PRIMARY_NAME = "Primary Contact";
+    private static final String SECONDARY_NAME = "Secondary Contact";
+    private static final String SECONDARY_EMAIL = "secondary@example.test";
+    private static final String INITIAL_QUERY = "Pri";
+    private static final String REPLACEMENT_QUERY = "Sec";
+
     private ContactsRepository repository;
     private BehaviorProcessor<List<Contact>> contactsFlow;
     private ContactsViewModel viewModel;
-    private final UserDto user = new UserDto("u-1", "+84912345678", "Lan", null);
+    private final UserDto secondaryUser = new UserDto(
+            "u-2", null, SECONDARY_NAME, null, SECONDARY_EMAIL, true);
+    private final Contact secondaryContact = new Contact(
+            "u-2", null, SECONDARY_NAME, null, null, null, SECONDARY_EMAIL, true);
+    private final UserDto user = new UserDto("u-1", "+84912345678", PRIMARY_NAME, null);
     private final Contact contact = new Contact(
-            "u-1", "+84912345678", "Lan", null, null, null);
+            "u-1", "+84912345678", PRIMARY_NAME, null, null, null);
 
     @Before
     public void setUp() {
@@ -133,12 +143,12 @@ public final class ContactsViewModelTest {
     public void nameShapedQueryRunsPrefixSearch() {
         when(repository.searchByName(anyString()))
                 .thenReturn(Single.just(new Result.Success<>(List.of(user))));
-        viewModel.onQueryChange("Lan");
+        viewModel.onQueryChange(INITIAL_QUERY);
 
         viewModel.search();
 
         assertEquals(List.of(user), viewModel.getUiState().getValue().getSearchResults());
-        verify(repository, times(1)).searchByName("Lan");
+        verify(repository, times(1)).searchByName(INITIAL_QUERY);
         verify(repository, never()).searchByPhone(anyString());
     }
 
@@ -184,11 +194,11 @@ public final class ContactsViewModelTest {
     public void editingQueryAfterSubmitMarksItUnsubmitted() {
         when(repository.searchByName(anyString()))
                 .thenReturn(Single.just(new Result.Success<>(List.of(user))));
-        viewModel.onQueryChange("Lan");
+        viewModel.onQueryChange(INITIAL_QUERY);
         viewModel.search();
         assertTrue(viewModel.getUiState().getValue().isSearched());
 
-        viewModel.onQueryChange("Lang");
+        viewModel.onQueryChange(INITIAL_QUERY + "m");
 
         assertFalse(viewModel.getUiState().getValue().isSearched());
         assertTrue(viewModel.getUiState().getValue().getSearchResults().isEmpty());
@@ -198,10 +208,10 @@ public final class ContactsViewModelTest {
     public void searchWhileContactsLoadSurvivesLateRefreshFailure() {
         SingleSubject<Result<List<Contact>>> refresh = SingleSubject.create();
         when(repository.contacts()).thenReturn(refresh);
-        when(repository.searchByName("Lan"))
+        when(repository.searchByName(INITIAL_QUERY))
                 .thenReturn(Single.just(new Result.Success<>(List.of(user))));
         viewModel.loadContacts();
-        viewModel.onQueryChange("Lan");
+        viewModel.onQueryChange(INITIAL_QUERY);
         viewModel.search();
         assertFalse(viewModel.currentState().isLoading());
         refresh.onError(new IllegalStateException("offline"));
@@ -213,14 +223,14 @@ public final class ContactsViewModelTest {
     public void replacementSearchDoesNotWaitForPreviousQuery() {
         SingleSubject<Result<List<UserDto>>> first = SingleSubject.create();
         SingleSubject<Result<List<UserDto>>> second = SingleSubject.create();
-        when(repository.searchByName("Lan")).thenReturn(first);
-        when(repository.searchByName("Minh")).thenReturn(second);
-        viewModel.onQueryChange("Lan");
+        when(repository.searchByName(INITIAL_QUERY)).thenReturn(first);
+        when(repository.searchByName(REPLACEMENT_QUERY)).thenReturn(second);
+        viewModel.onQueryChange(INITIAL_QUERY);
         viewModel.search();
-        viewModel.onQueryChange("Lan");
+        viewModel.onQueryChange(INITIAL_QUERY);
         assertTrue(first.hasObservers());
 
-        viewModel.onQueryChange("Minh");
+        viewModel.onQueryChange(REPLACEMENT_QUERY);
         assertFalse(first.hasObservers());
         assertFalse(viewModel.currentState().isLoading());
         viewModel.search();
@@ -234,9 +244,9 @@ public final class ContactsViewModelTest {
 
     @Test
     public void typingWithoutSubmitNeverCallsServerSearch() {
-        viewModel.onQueryChange("L");
-        viewModel.onQueryChange("La");
-        viewModel.onQueryChange("Lan");
+        viewModel.onQueryChange("P");
+        viewModel.onQueryChange("Pr");
+        viewModel.onQueryChange(INITIAL_QUERY);
 
         verify(repository, never()).searchByName(anyString());
         verify(repository, never()).searchByPhone(anyString());
@@ -259,28 +269,25 @@ public final class ContactsViewModelTest {
     @Test
     public void changingAddQueryWhileLookingUpKeepsOnlyTheNewPersonsResult() {
         String firstPhone = "0912345678";
-        String secondEmail = "minh@example.test";
-        UserDto nextUser = new UserDto("u-2", null, "Minh", null, secondEmail, true);
-        Contact nextContact = new Contact("u-2", null, "Minh", null, null, null, secondEmail, true);
         SingleSubject<Result<List<UserDto>>> first = SingleSubject.create();
         SingleSubject<Result<List<UserDto>>> second = SingleSubject.create();
         when(repository.searchByPhone(firstPhone)).thenReturn(first);
-        when(repository.searchByEmail(secondEmail)).thenReturn(second);
-        when(repository.addContactByUserId("u-2")).thenReturn(Single.just(new Result.Success<>(nextContact)));
+        when(repository.searchByEmail(SECONDARY_EMAIL)).thenReturn(second);
+        when(repository.addContactByUserId("u-2")).thenReturn(Single.just(new Result.Success<>(secondaryContact)));
 
         viewModel.onAddPhoneChange(firstPhone);
         viewModel.findUserForAdd();
-        viewModel.onAddPhoneChange(secondEmail);
+        viewModel.onAddPhoneChange(SECONDARY_EMAIL);
         viewModel.findUserForAdd();
         first.onSuccess(new Result.Success<>(List.of(user)));
 
-        assertEquals(secondEmail, viewModel.getUiState().getValue().getAddPhone());
+        assertEquals(SECONDARY_EMAIL, viewModel.getUiState().getValue().getAddPhone());
         assertNull(viewModel.getUiState().getValue().getAddResult());
         assertTrue(viewModel.getUiState().getValue().isAddSearching());
         verify(repository, never()).addContact(anyString());
 
-        second.onSuccess(new Result.Success<>(List.of(nextUser)));
-        assertEquals(nextUser, viewModel.getUiState().getValue().getAddResult());
+        second.onSuccess(new Result.Success<>(List.of(secondaryUser)));
+        assertEquals(secondaryUser, viewModel.getUiState().getValue().getAddResult());
         viewModel.confirmAdd();
         verify(repository).addContactByUserId("u-2");
         verify(repository, never()).addContact(anyString());
@@ -312,42 +319,36 @@ public final class ContactsViewModelTest {
     @Test
     public void dialogConfirmsOnlyDisplayedCurrentResultAndLetsThatAddFinish() {
         String phone = "0912345678";
-        String nextEmail = "minh@example.test";
-        UserDto nextUser = new UserDto("u-2", null, "Minh", null, nextEmail, true);
-        Contact nextContact = new Contact("u-2", null, "Minh", null, null, null, nextEmail, true);
         SingleSubject<Result<Contact>> addition = SingleSubject.create();
         when(repository.searchByPhone(phone)).thenReturn(Single.just(new Result.Success<>(List.of(user))));
-        when(repository.searchByEmail(nextEmail)).thenReturn(Single.just(new Result.Success<>(List.of(nextUser))));
+        when(repository.searchByEmail(SECONDARY_EMAIL)).thenReturn(Single.just(new Result.Success<>(List.of(secondaryUser))));
         when(repository.addContactByUserId("u-2")).thenReturn(addition);
 
         viewModel.onAddPhoneChange(phone);
         viewModel.findUserForAdd();
         UserDto displayed = viewModel.getUiState().getValue().getAddResult();
-        viewModel.onAddPhoneChange(nextEmail);
+        viewModel.onAddPhoneChange(SECONDARY_EMAIL);
         viewModel.findUserForAdd();
         viewModel.confirmDisplayedAdd(displayed);
         verify(repository, never()).addContact(anyString());
         verify(repository, never()).addContactByUserId(anyString());
 
-        viewModel.confirmDisplayedAdd(nextUser);
+        viewModel.confirmDisplayedAdd(secondaryUser);
         verify(repository).addContactByUserId("u-2");
         assertTrue(viewModel.getUiState().getValue().isAdding());
         viewModel.onAddPhoneChange(phone);
-        assertEquals(nextEmail, viewModel.getUiState().getValue().getAddPhone());
-        addition.onSuccess(new Result.Success<>(nextContact));
+        assertEquals(SECONDARY_EMAIL, viewModel.getUiState().getValue().getAddPhone());
+        addition.onSuccess(new Result.Success<>(secondaryContact));
         assertTrue(viewModel.getUiState().getValue().isAddDone());
     }
 
     @Test
     public void completedAddFromDismissedDialogUpdatesContactsWithoutCompletingNewDialog() {
         String firstPhone = user.getPhone();
-        String secondEmail = "minh@example.test";
-        UserDto nextUser = new UserDto("u-2", null, "Minh", null, secondEmail, true);
-        Contact nextContact = new Contact("u-2", null, "Minh", null, null, null, secondEmail, true);
         SingleSubject<Result<Contact>> firstAdd = SingleSubject.create();
         SingleSubject<Result<Contact>> secondAdd = SingleSubject.create();
         when(repository.searchByPhone(firstPhone)).thenReturn(Single.just(new Result.Success<>(List.of(user))));
-        when(repository.searchByEmail(secondEmail)).thenReturn(Single.just(new Result.Success<>(List.of(nextUser))));
+        when(repository.searchByEmail(SECONDARY_EMAIL)).thenReturn(Single.just(new Result.Success<>(List.of(secondaryUser))));
         when(repository.addContactByUserId("u-1")).thenReturn(firstAdd);
         when(repository.addContactByUserId("u-2")).thenReturn(secondAdd);
 
@@ -355,9 +356,9 @@ public final class ContactsViewModelTest {
         viewModel.findUserForAdd();
         viewModel.confirmDisplayedAdd(user);
         viewModel.resetAddFlow();
-        viewModel.onAddPhoneChange(secondEmail);
+        viewModel.onAddPhoneChange(SECONDARY_EMAIL);
         viewModel.findUserForAdd();
-        viewModel.confirmDisplayedAdd(nextUser);
+        viewModel.confirmDisplayedAdd(secondaryUser);
         verify(repository).addContactByUserId("u-1");
         verify(repository).addContactByUserId("u-2");
 
@@ -365,23 +366,22 @@ public final class ContactsViewModelTest {
         firstAdd.onSuccess(new Result.Success<>(contact));
         ContactsViewModel.UiState current = viewModel.getUiState().getValue();
         assertEquals(List.of(contact), current.getContacts());
-        assertEquals(secondEmail, current.getAddPhone());
-        assertEquals(nextUser, current.getAddResult());
+        assertEquals(SECONDARY_EMAIL, current.getAddPhone());
+        assertEquals(secondaryUser, current.getAddResult());
         assertTrue(current.isAdding());
         assertFalse(current.isAddDone());
         assertNull(current.getAddError());
 
-        contactsFlow.onNext(List.of(contact, nextContact));
-        secondAdd.onSuccess(new Result.Success<>(nextContact));
+        contactsFlow.onNext(List.of(contact, secondaryContact));
+        secondAdd.onSuccess(new Result.Success<>(secondaryContact));
         assertFalse(viewModel.getUiState().getValue().isAdding());
         assertTrue(viewModel.getUiState().getValue().isAddDone());
-        assertEquals(List.of(contact, nextContact), viewModel.getUiState().getValue().getContacts());
+        assertEquals(List.of(contact, secondaryContact), viewModel.getUiState().getValue().getContacts());
     }
 
     @Test
     public void reopeningDialogCanReadResetStateBeforeOldCompletionIsReplacedInLiveData() {
         String phone = user.getPhone();
-        String nextEmail = "minh@example.test";
         when(repository.searchByPhone(phone)).thenReturn(Single.just(new Result.Success<>(List.of(user))));
         when(repository.addContactByUserId("u-1")).thenReturn(Single.just(new Result.Success<>(contact)));
         viewModel.onAddPhoneChange(phone);
@@ -397,18 +397,18 @@ public final class ContactsViewModelTest {
         });
         try {
             viewModel.resetAddFlow();
-            viewModel.onAddPhoneChange(nextEmail);
+            viewModel.onAddPhoneChange(SECONDARY_EMAIL);
 
             assertTrue(viewModel.getUiState().getValue().isAddDone());
             assertFalse(viewModel.currentState().isAddDone());
-            assertEquals(nextEmail, viewModel.currentState().getAddPhone());
+            assertEquals(SECONDARY_EMAIL, viewModel.currentState().getAddPhone());
             assertNull(viewModel.currentState().getAddResult());
         } finally {
             while (!mainQueue.isEmpty()) {
                 mainQueue.removeFirst().run();
             }
         }
-        assertEquals(nextEmail, viewModel.getUiState().getValue().getAddPhone());
+        assertEquals(SECONDARY_EMAIL, viewModel.getUiState().getValue().getAddPhone());
         assertFalse(viewModel.getUiState().getValue().isAddDone());
     }
 
@@ -601,7 +601,7 @@ public final class ContactsViewModelTest {
         SingleSubject<Result<Void>> pending = SingleSubject.create();
         when(friends.act(FriendsRepository.Action.REQUEST, "u-1")).thenReturn(pending);
         ContactsViewModel vm = new ContactsViewModel(new SavedStateHandle(), repository, friends);
-        UserDto other = new UserDto("u-2", null, "Mai", null);
+        UserDto other = new UserDto("u-2", null, SECONDARY_NAME, null);
 
         vm.openUserDetail(user);
         vm.requestSelectedFriend();
@@ -673,20 +673,16 @@ public final class ContactsViewModelTest {
 
     @Test
     public void emailLookupUsesSearchByEmailAndAddsConfirmedUserById() {
-        UserDto byEmail = new UserDto(
-                "u-2", null, "Gmail User", null, "friend@gmail.com", true);
         when(repository.searchByEmail(anyString()))
-                .thenReturn(Single.just(new Result.Success<>(List.of(byEmail))));
+                .thenReturn(Single.just(new Result.Success<>(List.of(secondaryUser))));
         when(repository.addContactByUserId("u-2"))
-                .thenReturn(Single.just(new Result.Success<>(
-                        new Contact("u-2", null, "Gmail User", null, null, null,
-                                "friend@gmail.com", true))));
-        viewModel.onAddPhoneChange("friend@gmail.com");
+                .thenReturn(Single.just(new Result.Success<>(secondaryContact)));
+        viewModel.onAddPhoneChange(SECONDARY_EMAIL);
 
         viewModel.findUserForAdd();
         viewModel.confirmAdd();
 
-        verify(repository, times(1)).searchByEmail("friend@gmail.com");
+        verify(repository, times(1)).searchByEmail(SECONDARY_EMAIL);
         verify(repository, times(1)).addContactByUserId("u-2");
         assertTrue(viewModel.getUiState().getValue().isAddDone());
     }
@@ -709,10 +705,10 @@ public final class ContactsViewModelTest {
     public void unifiedSearchFiltersConversationsAndGroupsByNameOrSnippet() {
         ConversationRepository convRepo = mock(ConversationRepository.class);
         ConversationSummary direct = new ConversationSummary(
-                "c-1", "DIRECT", null, "Meet at the library", "Lan",
-                200L, 5L, 0, "Lan", null, null, 0L, 0L, null, "u-1", false, null);
+                "c-1", "DIRECT", null, "Meet at the library", PRIMARY_NAME,
+                200L, 5L, 0, PRIMARY_NAME, null, null, 0L, 0L, null, "u-1", false, null);
         ConversationSummary group = new ConversationSummary(
-                "c-2", "GROUP", "Weekend Hiking", "Trailhead 7am", "Minh",
+                "c-2", "GROUP", "Weekend Hiking", "Trailhead 7am", SECONDARY_NAME,
                 150L, 3L, 1, null, null, null, 0L, 0L, "MEMBER", null, false, null);
         when(convRepo.inboxFlow()).thenReturn(Flowable.just(List.of(direct, group)));
 
