@@ -234,6 +234,7 @@ public final class UiUxRegressionContractTest {
         assertTrue(contacts.contains(".setPositiveButton(R.string.action_search, null)"));
         assertTrue(contacts.contains("addActionButton = addDialog.getButton"));
         assertFalse(contacts.contains("root.addView(addActionButton"));
+        assertTrue(contacts.contains("dialogScroll.fullScroll(View.FOCUS_DOWN)"));
         String errorIds = read("java/com/nexachat/feature/contacts/ContactErrorIds.java");
         assertTrue(errorIds.contains("INVALID_CONTACT_INPUT"));
         assertTrue(errorIds.contains("R.string.add_contact_invalid_input"));

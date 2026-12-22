@@ -36,6 +36,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
 
     public static final String TAG = "author_profile_sheet";
     public static final String RESULT_FILTER_AUTHOR = "feed_filter_author";
+    public static final String RESULT_FRIEND_REQUESTED = "author_friend_requested";
     public static final String EXTRA_AUTHOR_ID = "authorId";
     public static final String EXTRA_AUTHOR_NAME = "authorName";
 
@@ -261,6 +262,11 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
                         return;
                     }
                     applyFriendship(result);
+                    if (result == FeedRepository.Friendship.OUTGOING_PENDING
+                            || result == FeedRepository.Friendship.FRIENDS) {
+                        getParentFragmentManager().setFragmentResult(
+                                RESULT_FRIEND_REQUESTED, new Bundle());
+                    }
                 }, error -> {
                     friendRequestInFlight = false;
                     if (binding == null) {
