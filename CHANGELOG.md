@@ -6,6 +6,50 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.102] - 2026-12-22
+
+- Android friend-making, chat bubble and accessibility polish:
+  - Chat bubbles and menus: incoming-only mention highlight (own `@all`
+    bubbles keep normal outgoing fill), framed `[Sticker]` fallback for
+    unknown stickers with borderless valid stickers preserved across partial
+    binds, wider `matchConstraintMaxWidth` bubble cap for large system font
+    sizes, wrapping message-action captions without truncation, diff updates
+    for encryption/disappearing changes, bubble-mode menu filtering and a
+    `Schedule send` action placed above the fold for non-E2EE chats, and
+    unread-summary dismissal watermark persisted across recreation.
+  - Friends, contacts, labels and invites: 48dp letter-rail cells, per-name
+    TalkBack labels on invite join Approve/Reject rows with unknown-name
+    fallback, invite status/error region above the link card, safe dismissal
+    of expiry/max-uses/revoke dialogs on rotation and post-show destructive
+    styling, label creation/edit dialogs kept open on async server rejection
+    (duplicate name) with field error and typed name retained until success,
+    in-place checkbox assignment updates that preserve focus, wallpaper preset
+    selection state descriptions, fading edge and working `Dim` slider on
+    non-default presets, and clean My QR / Scan QR sheets.
+  - Share sheet and accessibility: Share-to-chat sheet capped at 80% screen
+    height with flex list above IME and no double-lift keyboard padding;
+    bottom-nav unread badge announces count without literal `"null"`, voice
+    speed button announces its current speed, waveform supports TalkBack
+    click/scroll/progress actions, send button exposes tooltip and
+    long-click action, locale-aware relative timestamps, Back consumed while
+    an incoming call is ringing, clearer `ACCOUNT_SUSPENDED` handling without
+    forced token-refresh logout loops, and snackbars anchored above the
+    create-group FAB.
+- Full-product UX, server, admin and web hardening:
+  - Admin safety report triage queue (`GET /api/v1/admin/reports` and
+    `POST /api/v1/admin/reports/{reportId}/resolve` for staff, `no-store`)
+    with Admin Web Reports page, richer Audit/IP filters, alert legacy
+    reveal capability, Overview 7/30/90-day range and User drawer fixes.
+  - Server hardening: Flyway `V85__admin_investigation_indexes.sql` additive
+    indexes, envelope size cap, `HandlerMethodValidationException` handling,
+    `CallException` `Retry-After`, RAG metrics counters, translation cache
+    and translation limit retention jobs, route-authz matrix and
+    `RetentionJobsIT` coverage registration, plus cross-client UI/UX fixes on
+    Web Social, delete-account/download/join pages, Admin dialogs and
+    Desktop Google OAuth/offline lifecycle.
+
+See [the release notes](docs/release-notes/v1.2.102.md).
+
 ## [1.2.101] - 2026-12-22
 
 - Runtime E2EE (v1 & Ed25519-signed v2) and ADMIN-only control plane:
