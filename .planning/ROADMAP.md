@@ -49,7 +49,7 @@ Plans:
 
 **Plans**: 4 sequential plans
 
-- [ ] 02-01-PLAN.md - Backend catalog, permissions, migration and transactional replies.
+- [x] 02-01-PLAN.md - Backend catalog, permissions, migration and transactional replies.
 - [ ] 02-02-PLAN.md - Android API, lifecycle state and slash command rules.
 - [ ] 02-03-PLAN.md - Bots sheet, composer suggestions and bilingual UI.
 - [ ] 02-04-PLAN.md - Integrated race regressions, documentation and evidence.
@@ -59,4 +59,4 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
-| 2. Bots and Slash Commands | 0/4 | Planned | — |
+| 2. Bots and Slash Commands | 1/4 | In Progress|  |
