@@ -128,6 +128,9 @@
     <string name="search_no_results">Không tìm thấy người dùng</string>
     <string name="contact_added">Đã thêm vào danh bạ</string>
     <string name="contact_alias_label">Biệt danh</string>
+    <string name="contact_alias_helper">Chỉ bạn thấy · Để trống để xóa biệt danh</string>
+    <string name="contact_alias_saved">Đã lưu biệt danh</string>
+    <string name="contact_alias_saving">Đang lưu…</string>
     <string name="action_search">Tìm người</string>
     <string name="action_add_contact">Thêm liên hệ</string>
     <string name="action_add">Thêm</string>

@@ -66,7 +66,11 @@ public final class FormDialogs {
         }
         Window window = dialog.getWindow();
         if (window != null) {
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            // Never let a dialog window opt out of the IME: a field inside a
+            // non-IME-focusable dialog shows no keyboard when tapped.
+            window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED);
         }
     }
 

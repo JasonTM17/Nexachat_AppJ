@@ -201,14 +201,22 @@ public final class ContactListAdapter extends ListAdapter<ContactSections.Row, R
         /**
          * Secondary line from data the model already carries and the detail
          * sheet already shows: the phone when present, else the verified email.
+         * While an alias replaces the real name as the row title, the real name
+         * leads the secondary line so the contact stays recognizable.
          */
         @Nullable
         private static String secondaryLine(@NonNull Contact contact) {
             String contactPhone = contact.getPhone();
-            if (contactPhone != null && !contactPhone.isBlank()) {
-                return contactPhone.trim();
+            String detail = contactPhone != null && !contactPhone.isBlank()
+                    ? contactPhone.trim() : PersonContactSubtitle.subtitle(contact);
+            String alias = contact.getAliasName();
+            String displayName = contact.getDisplayName().trim();
+            boolean aliasShown = alias != null && !alias.isBlank()
+                    && !alias.trim().equals(displayName);
+            if (!aliasShown) {
+                return detail;
             }
-            return PersonContactSubtitle.subtitle(contact);
+            return detail == null || detail.isBlank() ? displayName : displayName + " · " + detail;
         }
     }
 }
