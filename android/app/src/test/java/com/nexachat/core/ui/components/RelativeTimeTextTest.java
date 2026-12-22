@@ -25,6 +25,15 @@ public final class RelativeTimeTextTest {
     }
 
     @Test
+    public void futureSkewIsBoundedSoLargerFutureOffsetsReachNextLabels() {
+        assertTrue(RelativeTimeText.isJustNow(NOW + 30_000L, NOW));
+        assertFalse(RelativeTimeText.isJustNow(NOW + 30_001L, NOW));
+        assertFalse("minutes/hours ahead must not collapse to just now",
+                RelativeTimeText.isJustNow(NOW + 3_600_000L, NOW));
+        assertNull(RelativeTimeText.justNowLabel(NOW + 3_600_000L, NOW, "Just now"));
+    }
+
+    @Test
     public void atAMinuteOrInvalidFallsBack() {
         assertFalse(RelativeTimeText.isJustNow(NOW - 60_000L, NOW));
         assertFalse("missing/malformed instants never read just now",
@@ -63,6 +72,8 @@ public final class RelativeTimeTextTest {
         assertTrue("older timestamps must format with the context locale via ICU",
                 helper.contains("RelativeDateTimeFormatter.getInstance(locale)")
                         && helper.contains("getConfiguration().getLocales()"));
+        assertTrue("future instants beyond clock skew must use ICU Direction.NEXT",
+                helper.contains("Direction.NEXT") && helper.contains("FUTURE_SKEW_TOLERANCE_MS"));
         assertFalse("non-context DateUtils.getRelativeTimeSpanString mixes default locale",
                 helper.contains("DateUtils.getRelativeTimeSpanString("));
         String en = read("src/main/res/values/strings.xml");

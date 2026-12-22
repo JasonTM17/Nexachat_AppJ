@@ -1262,7 +1262,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 state == null ? null : state.getOtherUserId(), peerBlocked);
         List<ChatMenuPolicy.Item> items = ChatMenuPolicy.items(flags, controls,
                 ChatToolbarPolicy.videoCallInOverflow(windowWidthDp(), fontScale),
-                accountId != null, localInbox, e2eeSettingsUiAllowed(), bubbleMode);
+                accountId != null, localInbox, e2eeSettingsUiAllowed(), bubbleMode,
+                viewModel != null && viewModel.isEditing());
         CharSequence[] labels = new CharSequence[items.size()];
         for (int i = 0; i < items.size(); i++) {
             labels[i] = getString(items.get(i).label());

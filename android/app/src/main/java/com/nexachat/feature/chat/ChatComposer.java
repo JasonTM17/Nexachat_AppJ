@@ -531,7 +531,7 @@ final class ChatComposer {
     }
 
     private void openScheduleSend() {
-        if (binding == null || viewModel == null) {
+        if (binding == null || viewModel == null || viewModel.isEditing()) {
             return;
         }
         ChatViewModel.UiState state = currentState.get();
