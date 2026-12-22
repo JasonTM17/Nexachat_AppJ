@@ -233,6 +233,12 @@ public class AuthService {
         }
         // The unlocked read above may already have placed a pre-lock snapshot in this persistence context.
         entityManager.refresh(user, LockModeType.PESSIMISTIC_WRITE);
+        if (user.isBot()) {
+            // BOT rows are credential-free and never human sign-in targets. Pay
+            // the dummy compare so the response stays uniform.
+            passwordEncoder.matches(request.password(), dummyHash);
+            throw invalidCredentials();
+        }
         // One shared failure budget per ACCOUNT (the locked row's canonical phone,
         // or its verified email when no phone exists), charged after the row is
         // locked and before the bcrypt compare: email- and phone-path attempts
@@ -300,7 +306,7 @@ public class AuthService {
         var ownerState = new TransactionTemplate(
                 transactionManagerProvider.getObject()).execute(status ->
                 userRepository.findByIdForUpdate(rotation.userId())
-                        .map(user -> user.getDeletedAt() != null
+                        .map(user -> user.getDeletedAt() != null || user.isBot()
                                 ? OwnerState.DELETED
                                 : user.isSuspended() ? OwnerState.SUSPENDED : OwnerState.ACTIVE)
                         .orElse(OwnerState.DELETED));
@@ -347,6 +353,9 @@ public class AuthService {
         if (user.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
+        if (user.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
 
         String existingHash = user.getPasswordHash();
         if (existingHash == null || existingHash.isBlank()) {
@@ -380,6 +389,9 @@ public class AuthService {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (user.isBot()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         user.changePasswordHash(passwordEncoder.encode(newPassword));

@@ -137,6 +137,9 @@ public class GoogleSignInService {
         if (user.getDeletedAt() != null) {
             throw notLinked();
         }
+        if (user.isBot()) {
+            throw notLinked();
+        }
         if (user.isSuspended()) {
             throw ApiException.of(ApiErrorCode.ACCOUNT_SUSPENDED, "Account is suspended");
         }
@@ -202,6 +205,9 @@ public class GoogleSignInService {
         enforceAccountRateLimit(userId, "google-link");
         User initialUser = userRepository.findById(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (initialUser.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         if (!hasPassword(initialUser) || !passwordEncoder.matches(request.password(), initialUser.getPasswordHash())) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
@@ -218,6 +224,9 @@ public class GoogleSignInService {
     private void linkInTransaction(UUID userId, GoogleLinkRequest request, GoogleIdTokenClaims claims) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (user.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         if (!hasPassword(user) || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
@@ -253,6 +262,9 @@ public class GoogleSignInService {
         enforceAccountRateLimit(userId, "google-unlink");
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (user.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
             throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
                     "The last sign-in method cannot be removed");
@@ -286,6 +298,9 @@ public class GoogleSignInService {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (user.isBot()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         enforceAccountRateLimit(userId, "google-link-nonce");

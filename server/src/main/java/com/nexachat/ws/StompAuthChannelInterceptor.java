@@ -7,6 +7,7 @@ import com.nexachat.auth.JwtService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.dto.WsErrorResponse;
 import io.jsonwebtoken.JwtException;
@@ -424,6 +425,10 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             log.warn("STOMP CONNECT rejected: invalid access token");
             return false;
         }
+        if (isBotAccount(principal.userId())) {
+            log.warn("STOMP CONNECT rejected: BOT accounts cannot open human sessions");
+            return false;
+        }
         if (!userRepository.existsById(principal.userId())) {
             log.warn("STOMP CONNECT rejected: authenticated account no longer exists");
             return false;
@@ -446,16 +451,24 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
     private boolean isAccessTokenRevoked(UUID userId, Instant issuedAt) {
         // CONNECT is a cold path (once per socket), so the authoritative value
         // is read straight from the database instead of the REST hot-path cache.
-        // A suspended account fails this check the same way a revoked one does.
+        // BOT accounts never qualify for a human session, and a suspended
+        // account fails this check the same way a revoked one does.
         return userRepository.findAuthValidityById(userId)
                 .map(found -> {
-                    if (found.suspended()) {
+                    if (isBotAccount(userId) || found.suspended()) {
                         return true;
                     }
                     Instant cutoff = found.tokensValidAfter();
                     return cutoff != null && !issuedAt.isAfter(cutoff);
                 })
                 .orElse(true);
+    }
+
+    /** Current account classification: BOT rows are outside every human session boundary. */
+    private boolean isBotAccount(UUID userId) {
+        return userRepository.findAccountKindById(userId)
+                .filter(kind -> kind == User.AccountKind.BOT)
+                .isPresent();
     }
 
     // ---------------------------------------------------------- SUBSCRIBE authZ
