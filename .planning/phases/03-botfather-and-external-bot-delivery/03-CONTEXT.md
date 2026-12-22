@@ -11,6 +11,10 @@
 - User authorization covers routine architecture/dependency choices, reversible local implementation, synthetic tests and disposable test infrastructure. No deployment, publishing, PR/push or messages to real third parties are requested.
 - Phase 2's two device-UAT groups remain pending and must be retained. Their pending acceptance does not cancel this newly requested upgrade; Phase 3 depends on its implemented source/API, not a fabricated UAT pass.
 
+## API compatibility resolution
+
+Keep GET /api/v1/bots as BotDto[] and the ConversationBotsDto shape; retain uninstalled built-in profiles plus complete installed dynamic metadata. Add bounded paginated /api/v1/bots/discover for the new UI. Installed suggestions must never depend on a first discovery page.
+
 ## Required behavior
 
 1. Human authenticated owners register uniquely named bots and receive a high-entropy bot token once. Tokens authorize only the bot API; they cannot become human JWTs or access arbitrary user APIs. Hash stored tokens, prevent response/log/cache leaks, isolate owners, and support immediate future-request revocation/rotation and bot lifecycle cleanup.

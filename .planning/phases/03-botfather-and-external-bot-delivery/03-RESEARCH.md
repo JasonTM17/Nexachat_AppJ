@@ -51,6 +51,10 @@ Nguồn nguyên văn: [VERIFIED: 03-CONTEXT.md]. CONTEXT không có các heading
 - Deliver runnable polling and webhook examples, API/configuration/extension/testing docs, research, checked plans, atomic commits, summaries, independent reviews and goal verification. Stop optional test expansion after meaningful scoped gates pass.
 </user_constraints>
 
+## Orchestrator resolution — API compatibility
+
+Preserve the existing GET /api/v1/bots array and ConversationBotsDto fields. Add paginated discovery at /api/v1/bots/discover. Conversation state retains all installed dynamic bots plus builtin profiles, so legacy clients can still enable builtins. New UI filters installed items for suggestions and merges discover pages by UUID. This supersedes the original page-on-/bots recommendation; UI-SPEC uses the resolved route.
+
 ## Summary
 
 Phase 2 có source/reply transaction và normal chat transport, nhưng BotCatalog, V47/V48 và human relationship writers nhận diện đúng hai UUID. Phase 3 cần registry bền vững và loại tài khoản bot ở cả DB/auth/public writers trước khi mở registration. Giữ Spring Boot 3.5.16, target Java 21 / runtime 23, PostgreSQL/Flyway/JdbcTemplate và Android Java/Retrofit/LiveData hiện có. [VERIFIED: server/pom.xml; BotCatalog; V47/V48; Android version catalog]
@@ -241,11 +245,12 @@ OwnerBotDto={id, username, displayName, description, enabled, commands, metadata
 
 | Route | Contract |
 |---|---|
-| GET /api/v1/bots?q=&limit=20&cursor= |BotPage {items, nextCursor}; username-prefix q 0–32/escaped LIKE, limit 1–50, stable(username, id), cursor bound to q |
-| GET /api/v1/conversations/{id}/bots |Existing ConversationBotsDto fields {bots, canManage, available, unavailableReason}; **complete installed set**, max 32 |
+| GET /api/v1/bots |Preserve BotDto[] response; bounded first50 profiles, built-ins guaranteed, deterministic order. |
+| GET /api/v1/bots/discover?q=&limit=20&cursor= |New BotPage {items, nextCursor}; username-prefix q 0–32/escaped LIKE, limit 1–50, stable(username, id), cursor bound to q |
+| GET /api/v1/conversations/{id}/bots |Existing ConversationBotsDto fields {bots, canManage, available, unavailableReason}; **complete installed set plus built-in profiles**, max 32 installations; uninstalled built-ins remain enableable for legacy UI |
 | PUT/DELETE /conversations/{id}/bots/{username} |Existing direct/group management guards; return confirmed complete installed set |
 
-BotDto retains id/username/displayName/description/installed/commands and adds kind/enabled/metadataVersion. Public catalog only available owner/bot profiles; installed DTO retains unavailable removable item. First discovery page is never installed state. UI merges by UUID, suggestions local from installed commands; no network per keystroke. Caller own block outward only; peer-private block remains dispatch-only. [ĐỀ XUẤT; VERIFIED: BotDto/ConversationBotsDto/SlashCommandRules; BotService outward/internal availability]
+BotDto retains id/username/displayName/description/installed/commands and adds kind/enabled/metadataVersion. Public catalog only available owner/bot profiles; installed DTO retains unavailable removable item. The new /bots/discover page is never installed state; retain the existing /bots array and uninstalled built-in conversation metadata for compatible clients. UI merges by UUID, suggestions local from installed commands; no network per keystroke. Caller own block outward only; peer-private block remains dispatch-only. [ĐỀ XUẤT; VERIFIED: BotDto/ConversationBotsDto/SlashCommandRules; BotService outward/internal availability]
 
 ### Isolated Bot API / DTO / Errors
 
