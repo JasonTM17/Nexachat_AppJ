@@ -270,11 +270,11 @@ Threats: unauthorized installation/removal (role/membership locks), command priv
 
 No unverified external package or compatibility claims are required. Product choices are explicitly labeled decisions authorized by CONTEXT. Build/runtime availability not observed is explicitly marked unverified above and must be resolved through executable gates.
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. PostgreSQL and Android build runtimes must be discovered by the executor; Docker daemon was absent during research. This is an environment gate, not an architecture change.
-2. Android DIRECT bot attribution must be checked in the actual existing bubble presentation; prefer visible bot name in text/header over a broad new message schema.
-3. `/roll` numeric limits and feedback copy are executor choices within the bounded contract; tests must assert the chosen behavior.
+1. RESOLVED: Plan 01 must locate/start a disposable PostgreSQL instance and run V47 Flyway/API tests; plan 02 must locate a compatible task-local Android JDK/SDK and compile. Missing runtimes are failed executable gates, never passing assumptions. Docker was unavailable during research; device checks remain explicitly unverified without a device.
+2. RESOLVED: Plan 01 prefixes every reply with the bot display name and @username, so DIRECT chat attribution is visible with existing message/bubble schemas.
+3. RESOLVED: `/roll` defaults to six sides and accepts integer sides 2–100. Invalid input produces usage guidance. The source ID determines the repeatable result; tests assert these limits.
 
 ## Sources
 

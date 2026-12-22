@@ -33,8 +33,6 @@ Plans:
 - [x] 01-04-PLAN.md - Cached external Summary consent and current opt-out replay guards.
 - [x] 01-03-PLAN.md - Integrated AI flow verification, documentation and GSD evidence.
 
-## Progress
-
 ### Phase 2: Bots and Slash Commands
 
 **Goal**: Members can discover and enable useful bots in a conversation, choose or type slash commands, and receive correctly attributed durable replies through the existing chat transport.
@@ -49,9 +47,16 @@ Plans:
 5. Membership, group management roles, blocks, encrypted conversations, disabled bots and concurrent retries are enforced with regression evidence and Vietnamese/English strings.
 6. Backend tests, disposable PostgreSQL integration tests and Android build/JVM tests pass; usage and extension documentation and GSD summaries are recorded.
 
-**Plans**: To be determined after research.
+**Plans**: 4 sequential plans
+
+- [ ] 02-01-PLAN.md - Backend catalog, permissions, migration and transactional replies.
+- [ ] 02-02-PLAN.md - Android API, lifecycle state and slash command rules.
+- [ ] 02-03-PLAN.md - Bots sheet, composer suggestions and bilingual UI.
+- [ ] 02-04-PLAN.md - Integrated race regressions, documentation and evidence.
+
+## Progress
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
-| 2. Bots and Slash Commands | 0/0 | Researching | — |
+| 2. Bots and Slash Commands | 0/4 | Planned | — |
