@@ -128,8 +128,12 @@ public final class GroupDetailFragment extends Fragment {
         binding.memberList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.memberList.setAdapter(memberAdapter);
         android.content.res.Configuration config = getResources().getConfiguration();
-        binding.quickActionsFlow.setMaxElementsWrap(
-                config.fontScale >= 1.5f || config.screenWidthDp < 360 ? 2 : 4);
+        applyQuickActionLayout(
+                binding.quickActionsRow1,
+                binding.quickActionsRow2,
+                binding.addMemberButton,
+                binding.searchTile,
+                config.fontScale >= 1.5f || config.screenWidthDp < 360);
         binding.memberSearchClear.setOnClickListener(v -> binding.memberSearch.setText(""));
         binding.memberSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -228,10 +232,31 @@ public final class GroupDetailFragment extends Fragment {
         return false;
     }
 
+    public static void applyQuickActionLayout(
+            @NonNull android.widget.LinearLayout row1,
+            @NonNull android.widget.LinearLayout row2,
+            @NonNull View addMember,
+            @NonNull View search,
+            boolean twoRows) {
+        android.widget.LinearLayout target = twoRows ? row2 : row1;
+        for (View tile : new View[] { addMember, search }) {
+            if (tile.getParent() != target) {
+                if (tile.getParent() instanceof ViewGroup oldParent) {
+                    oldParent.removeView(tile);
+                }
+                target.addView(tile);
+            }
+        }
+        row2.setVisibility(twoRows ? View.VISIBLE : View.GONE);
+    }
+
     private void filterMembers(GroupDetailUiState state) {
         String query = Objects.toString(binding.memberSearch.getText(), "").trim().toLowerCase(java.util.Locale.ROOT);
         boolean show = state.getMembers().size() >= 6 || !query.isEmpty();
         binding.memberSearchBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        CharSequence rawQuery = binding.memberSearch.getText();
+        binding.memberSearchClear.setVisibility(
+                rawQuery == null || rawQuery.length() == 0 ? View.GONE : View.VISIBLE);
         java.util.List<GroupMember> matches = new java.util.ArrayList<>();
         for (GroupMember member : state.getMembers()) {
             if (member.getDisplayName().toLowerCase(java.util.Locale.ROOT).contains(query)) matches.add(member);

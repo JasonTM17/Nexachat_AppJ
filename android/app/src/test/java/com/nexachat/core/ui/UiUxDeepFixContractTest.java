@@ -18,7 +18,6 @@ import org.w3c.dom.NodeList;
 public final class UiUxDeepFixContractTest {
 
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";
-    private static final String APP_NS = "http://schemas.android.com/apk/res-auto";
 
     @Test
     public void hostActivityIncludesDisplayCutoutInsets() throws Exception {
@@ -68,6 +67,9 @@ public final class UiUxDeepFixContractTest {
         String call = read("src/main/java/com/nexachat/call/ui/CallActivity.java");
         assertTrue(call.contains("setDecorFitsSystemWindows(getWindow(), false)"));
         assertTrue(call.contains("WindowInsetsCompat.Type.displayCutout()"));
+        assertTrue(call.contains("headerStart + (rtl ? safe.right : safe.left)"));
+        assertTrue(call.contains("headerEnd + (rtl ? safe.left : safe.right)"));
+        assertTrue(call.contains("rtl ? safe.left : safe.right"));
         String incoming = read("src/main/java/com/nexachat/call/ui/IncomingCallActivity.java");
         assertTrue(incoming.contains("setDecorFitsSystemWindows(getWindow(), false)"));
         assertTrue(incoming.contains("WindowInsetsCompat.Type.displayCutout()"));
@@ -86,7 +88,9 @@ public final class UiUxDeepFixContractTest {
         assertTrue(update.contains("androidx.constraintlayout.helper.widget.Flow"));
 
         String host = read("src/main/res/layout/activity_nexa_host.xml");
-        assertTrue(host.contains("updateBannerLater,updateBannerAction"));
+        assertTrue(host.contains("@layout/view_update_banner"));
+        String banner = read("src/main/res/layout/view_update_banner.xml");
+        assertTrue(banner.contains("updateBannerLater,updateBannerAction"));
 
         String lang = read("src/main/res/layout/dialog_language_picker.xml");
         assertFalse(lang.contains("android:maxHeight="));
@@ -128,15 +132,23 @@ public final class UiUxDeepFixContractTest {
 
     @Test
     public void visualPolishAndSnackbarConsistencyAreWired() throws Exception {
-        Element detailFlow = findById(parse("src/main/res/layout/fragment_group_detail.xml"), "quickActionsFlow");
-        assertNotNull(detailFlow);
-        assertEquals("aligned", detailFlow.getAttributeNS(APP_NS, "flow_wrapMode"));
-        assertNotNull(findById(parse("src/main/res/layout/fragment_group_detail.xml"), "memberSearchBar"));
-        assertNotNull(findById(parse("src/main/res/layout/fragment_group_detail.xml"), "memberSearchClear"));
+        Document detailDoc = parse("src/main/res/layout/fragment_group_detail.xml");
+        assertNotNull(findById(detailDoc, "quickActionsRow1"));
+        assertNotNull(findById(detailDoc, "quickActionsRow2"));
+        assertNotNull(findById(detailDoc, "memberSearchBar"));
+        assertNotNull(findById(detailDoc, "memberSearchClear"));
 
         String feed = read("src/main/java/com/nexachat/feature/feed/PublicFeedFragment.java");
         assertTrue(feed.contains("binding.feedCompose.hide()"));
         assertTrue(feed.contains("binding.feedCompose.show()"));
+        assertTrue(feed.contains("if (binding.feedCompose.isShown())"));
+
+        String groupDetail = read("src/main/java/com/nexachat/feature/group/GroupDetailFragment.java");
+        int filterStart = groupDetail.indexOf("private void filterMembers(");
+        int filterEnd = groupDetail.indexOf("private void render(", filterStart);
+        assertTrue(filterStart >= 0 && filterEnd > filterStart);
+        assertTrue(groupDetail.substring(filterStart, filterEnd)
+                .contains("binding.memberSearchClear.setVisibility("));
 
         String activity = read("src/main/java/com/nexachat/feature/activity/ActivityFragment.java");
         assertTrue(activity.contains("Snackbar.make("));

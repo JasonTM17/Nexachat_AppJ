@@ -91,14 +91,18 @@
                 android:layout_marginTop="@dimen/space_md"
                 android:orientation="vertical">
 
-                <androidx.constraintlayout.widget.ConstraintLayout
+                <LinearLayout
+                    android:id="@+id/quickActionsRow1"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="false"
+                    android:divider="@drawable/bg_quick_action_gap"
+                    android:orientation="horizontal"
+                    android:showDividers="middle">
 
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/audioTile"
                         style="@style/GroupInfoAction"
-                        android:layout_height="wrap_content"
                         android:clickable="true"
                         android:contentDescription="@string/cd_call"
                         android:minHeight="@dimen/min_touch_target">
@@ -140,7 +144,6 @@
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/videoTile"
                         style="@style/GroupInfoAction"
-                        android:layout_height="wrap_content"
                         android:clickable="true"
                         android:contentDescription="@string/cd_video_call"
                         android:minHeight="@dimen/min_touch_target">
@@ -178,11 +181,22 @@
                                 android:textColor="?attr/colorOnSurface" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/quickActionsRow2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:baselineAligned="false"
+                    android:divider="@drawable/bg_quick_action_gap"
+                    android:orientation="horizontal"
+                    android:showDividers="middle"
+                    android:visibility="gone">
 
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/addMemberButton"
                         style="@style/GroupInfoAction"
-                        android:layout_height="wrap_content"
                         android:visibility="gone"
                         android:clickable="true"
                         android:contentDescription="@string/action_add_member"
@@ -225,7 +239,6 @@
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/searchTile"
                         style="@style/GroupInfoAction"
-                        android:layout_height="wrap_content"
                         android:clickable="true"
                         android:contentDescription="@string/action_search"
                         android:minHeight="@dimen/min_touch_target">
@@ -263,21 +276,7 @@
                                 android:textColor="?attr/colorOnSurface" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
-
-                    <androidx.constraintlayout.helper.widget.Flow
-                        android:id="@+id/quickActionsFlow"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        app:constraint_referenced_ids="audioTile,videoTile,addMemberButton,searchTile"
-                        app:flow_horizontalGap="@dimen/space_sm"
-                        app:flow_horizontalStyle="spread"
-                        app:flow_maxElementsWrap="4"
-                        app:flow_verticalGap="@dimen/space_sm"
-                        app:flow_wrapMode="aligned"
-                        app:layout_constraintEnd_toEndOf="parent"
-                        app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toTopOf="parent" />
-                </androidx.constraintlayout.widget.ConstraintLayout>
+                </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/joinCall"

@@ -498,14 +498,15 @@ public class CallActivity extends ComponentActivity {
             if (scroll != null) {
                 scroll.setPadding(safe.left, safe.top, safe.right, safe.bottom);
             }
+            boolean rtl = ViewCompat.getLayoutDirection(root) == ViewCompat.LAYOUT_DIRECTION_RTL;
             videoHeader.setPaddingRelative(
-                    headerStart + safe.left,
+                    headerStart + (rtl ? safe.right : safe.left),
                     headerTop + safe.top,
-                    headerEnd + safe.right,
+                    headerEnd + (rtl ? safe.left : safe.right),
                     headerBottom);
             if (previewLp != null) {
                 previewLp.topMargin = previewTop + safe.top;
-                previewLp.setMarginEnd(previewEnd + safe.right);
+                previewLp.setMarginEnd(previewEnd + (rtl ? safe.left : safe.right));
                 localPreviewCard.setLayoutParams(previewLp);
             }
             return windowInsets;
