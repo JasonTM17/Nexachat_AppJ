@@ -31,6 +31,7 @@ public final class SyncEngineV2Test {
     private final Map<String, List<MessageReactionEntity>> reactionRows = new LinkedHashMap<>();
     private final Set<String> queued = new HashSet<>();
     private final Map<String, Integer> unreadCounts = new LinkedHashMap<>();
+    private long conversationLastSeq = 1L;
     private AppDatabase db;
     private MessageDao messages;
     private ConversationDao inbox;
@@ -698,18 +699,42 @@ public final class SyncEngineV2Test {
         assertTrue(moshi.adapter(SyncRequest.Watermark.class).toJson(watermark).contains(Long.toString(value)));
     }
 
+    @Test public void initialReplayDoesNotDoubleCountUnreadCoveredByTheInboxSnapshot() {
+        conversationLastSeq = 3L;
+        conversations.add(new ConversationWatermark("c0", 3));
+        unreadCounts.put("c0", 3);
+        String first = message("c0", 1).replace("\"id\":\"m-c0\"", "\"id\":\"m-1\"")
+                .replace("\"seq\":1,", "\"seq\":1,");
+        String second = message("c0", 2).replace("\"id\":\"m-c0\"", "\"id\":\"m-2\"")
+                .replace("\"seq\":1,", "\"seq\":2,");
+        String third = message("c0", 3).replace("\"id\":\"m-c0\"", "\"id\":\"m-3\"")
+                .replace("\"seq\":1,", "\"seq\":3,");
+        server = request -> envelope(List.of(page("c0", 3, 3, false, false, 1,
+                first + "," + second + "," + third)), 3);
+
+        engine.sync().blockingAwait();
+
+        assertEquals("history already reflected by the inbox snapshot must not be counted twice",
+                Integer.valueOf(3), unreadCounts.get("c0"));
+        assertEquals(3, rows.size());
+    }
+
     @Test public void syncedPageCountsANewIncomingMessageAndDropsTheMatchingOutboxRow() {
         conversations.add(new ConversationWatermark("c0", 900));
         cursors.put("A:c0", new SyncCursorEntity("A", "c0", 1, 0,
                 "2026-11-12T00:00:00Z", null, null, false));
         queued.add("A:mine-client");
         queued.add("B:mine-client");
-        String incoming = message("c0", 1).replace("\"id\":\"m-c0\"", "\"id\":\"m-in\"");
+        String incoming = message("c0", 1).replace("\"id\":\"m-c0\"", "\"id\":\"m-in\"")
+                .replace("\"seq\":1,", "\"seq\":10,");
         String own = message("c0", 2).replace("\"id\":\"m-c0\"", "\"id\":\"m-own\"")
+                .replace("\"seq\":1,", "\"seq\":11,")
                 .replace("\"senderId\":\"peer\"", "\"senderId\":\"A\",\"clientMessageId\":\"mine-client\"");
         String deleted = message("c0", 3).replace("\"id\":\"m-c0\"", "\"id\":\"m-gone\"")
+                .replace("\"seq\":1,", "\"seq\":12,")
                 .replace("\"content\":\"v3\"", "\"content\":\"x\",\"deletedAt\":\"2026-11-12T00:00:03Z\"");
         String edit = message("c0", 4).replace("\"id\":\"m-c0\"", "\"id\":\"m-in\"")
+                .replace("\"seq\":1,", "\"seq\":10,")
                 .replace("\"content\":\"v4\"", "\"content\":\"edited\"");
         server = request -> {
             long at = cursor(request.getWatermarks().get(0));
@@ -925,8 +950,8 @@ public final class SyncEngineV2Test {
                 refresher, tracker);
     }
 
-    private static ConversationEntity conversation(String id) {
-        return new ConversationEntity(id, "DIRECT", null, 1L, "before", "peer", 0L,
+    private ConversationEntity conversation(String id) {
+        return new ConversationEntity(id, "DIRECT", null, conversationLastSeq, "before", "peer", 0L,
                 0, "peer", null, null, 0L, null, "peer", false,
                 0L, false, null, false, false, false, null);
     }

@@ -39,7 +39,7 @@ and do not add a third one.
    `ComposerDraftRepository`, `PersonalWallpaperRepository`, `RecoveryEmailRepository`,
    `PasswordResetRepository`) and feature-root singles such as `ActivityRepository`,
    `NotesRepository`, `GroupInfoRepository`, `AskRepository`, `LinkPreviewRepository`,
-   `SummaryRepository`, `AiConsentRepository`, `CallRepository` are `@Singleton` classes
+   `SummaryRepository`, `AiConsentRepository`, `CallRepository`, `FriendsRepository` are `@Singleton` classes
    injected directly. Do not add ceremonial interfaces across all repositories; extract a
    narrow interface only when a real fake, second implementation, or separate consumer needs it.
 

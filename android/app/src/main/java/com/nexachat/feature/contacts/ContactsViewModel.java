@@ -6,6 +6,8 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
+import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.RefreshThrottle;
 import com.nexachat.core.common.Result;
@@ -14,6 +16,7 @@ import com.nexachat.data.Contact;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.feature.people.FriendsRepository;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -43,6 +46,7 @@ public final class ContactsViewModel extends ViewModel {
     private final SavedStateHandle savedStateHandle;
     private final ContactsRepository contactsRepository;
     @Nullable private final ConversationRepository conversationRepository;
+    @Nullable private final FriendsRepository friendsRepository;
     private final RefreshThrottle refreshThrottle;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> mutableUiState;
@@ -60,15 +64,35 @@ public final class ContactsViewModel extends ViewModel {
     public ContactsViewModel(
             SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository,
-            ConversationRepository conversationRepository) {
-        this(savedStateHandle, contactsRepository, conversationRepository, false);
+            ConversationRepository conversationRepository,
+            FriendsRepository friendsRepository) {
+        this(savedStateHandle, contactsRepository, conversationRepository,
+                friendsRepository, System::currentTimeMillis);
     }
 
     /** Test seam without conversation repository. */
     public ContactsViewModel(
             SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository) {
-        this(savedStateHandle, contactsRepository, null, false);
+        this(savedStateHandle, contactsRepository, null, null, System::currentTimeMillis);
+    }
+
+    /** Test seam with friend requests and no conversation repository. */
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            FriendsRepository friendsRepository) {
+        this(savedStateHandle, contactsRepository, null,
+                friendsRepository, System::currentTimeMillis);
+    }
+
+    /** Test seam with the conversation repository for unified search tests. */
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            @Nullable ConversationRepository conversationRepository) {
+        this(savedStateHandle, contactsRepository, conversationRepository,
+                null, System::currentTimeMillis);
     }
 
     /** Test seam with an injectable clock for resume-refresh throttling. */
@@ -76,29 +100,21 @@ public final class ContactsViewModel extends ViewModel {
             SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository,
             java.util.function.LongSupplier clock) {
-        this(savedStateHandle, contactsRepository, null, false, clock);
+        this(savedStateHandle, contactsRepository, null, null, clock);
     }
 
     private ContactsViewModel(
             SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository,
             @Nullable ConversationRepository conversationRepository,
-            boolean unused) {
-        this(savedStateHandle, contactsRepository, conversationRepository, unused,
-                System::currentTimeMillis);
-    }
-
-    private ContactsViewModel(
-            SavedStateHandle savedStateHandle,
-            ContactsRepository contactsRepository,
-            @Nullable ConversationRepository conversationRepository,
-            boolean unused,
+            @Nullable FriendsRepository friendsRepository,
             @NonNull java.util.function.LongSupplier clock) {
         this.savedStateHandle =
                 Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.contactsRepository =
                 Objects.requireNonNull(contactsRepository, "contactsRepository");
         this.conversationRepository = conversationRepository;
+        this.friendsRepository = friendsRepository;
         this.refreshThrottle = new RefreshThrottle(clock);
         String restoredQuery = savedStateHandle.get(KEY_SEARCH_QUERY);
         UiState initialState = new UiState().withQuery(restoredQuery == null ? "" : restoredQuery);
@@ -315,10 +331,7 @@ public final class ContactsViewModel extends ViewModel {
         }
         AddContactInputDetector.Kind kind = AddContactInputDetector.classify(raw);
         if (kind == AddContactInputDetector.Kind.INVALID) {
-            updateState(current -> current.withAddError(
-                    AddContactInputDetector.containsEmailHint(raw)
-                            ? ApiError.RecoveryEmailInvalid.INSTANCE
-                            : new ApiError.Unknown("USER_NOT_FOUND")));
+            updateState(current -> current.withAddError(invalidInputError(raw)));
             return;
         }
         long generation = ++addLookupGeneration;
@@ -376,10 +389,7 @@ public final class ContactsViewModel extends ViewModel {
         }
         AddContactInputDetector.Kind kind = AddContactInputDetector.classify(raw);
         if (kind == AddContactInputDetector.Kind.INVALID) {
-            updateState(current -> current.withAddError(
-                    AddContactInputDetector.containsEmailHint(raw)
-                            ? ApiError.RecoveryEmailInvalid.INSTANCE
-                            : new ApiError.Unknown("USER_NOT_FOUND")));
+            updateState(current -> current.withAddError(invalidInputError(raw)));
             return;
         }
         updateState(current -> current.withAdding(true).withAddError(null));
@@ -419,7 +429,9 @@ public final class ContactsViewModel extends ViewModel {
                 .withAliasInput(selected == null || selected.getAliasName() == null
                         ? ""
                         : selected.getAliasName())
-                .withDetailError(null));
+                .withDetailError(null)
+                .withDetailFriendSent(false)
+                .withDetailFriendErrorRes(0));
     }
 
     public void openContactDetail(Contact contact) {
@@ -435,7 +447,9 @@ public final class ContactsViewModel extends ViewModel {
                 .withDetailUser(user)
                 .withDetailContact(contact)
                 .withAliasInput(contact.getAliasName() == null ? "" : contact.getAliasName())
-                .withDetailError(null));
+                .withDetailError(null)
+                .withDetailFriendSent(false)
+                .withDetailFriendErrorRes(0));
     }
 
     public void closeDetail() {
@@ -444,7 +458,9 @@ public final class ContactsViewModel extends ViewModel {
                 .withDetailContact(null)
                 .withAliasInput("")
                 .withDetailBusy(false)
-                .withDetailError(null));
+                .withDetailError(null)
+                .withDetailFriendSent(false)
+                .withDetailFriendErrorRes(0));
     }
 
     public void onAliasChange(String value) {
@@ -507,6 +523,60 @@ public final class ContactsViewModel extends ViewModel {
         }
         updateState(current -> current.withDetailBusy(true).withDetailError(null));
         submitAddForUser(user, true);
+    }
+
+    /** Sends a friend request from a non-contact detail; add-contact remains separate. */
+    public void requestSelectedFriend() {
+        UiState state = currentState();
+        UserDto user = state.getDetailUser();
+        if (user == null || state.getDetailContact() != null || state.isDetailBusy()
+                || state.isDetailFriendSent() || friendsRepository == null) {
+            return;
+        }
+        String userId = user.getId();
+        if (userId == null || userId.isBlank()) {
+            return;
+        }
+        updateState(current -> current.withDetailBusy(true).withDetailError(null)
+                .withDetailFriendErrorRes(0));
+        disposables.add(friendsRepository.act(FriendsRepository.Action.REQUEST, userId)
+                .subscribeOn(Schedulers.io())
+                .subscribe(
+                        result -> updateState(current -> {
+                            if (result instanceof Result.Success<?>) {
+                                return current.withDetailBusy(false)
+                                        .withDetailFriendSent(true)
+                                        .withDetailFriendErrorRes(0);
+                            }
+                            ApiError error = ((Result.Failure<?>) result).getError();
+                            if (error instanceof ApiError.SessionExpired) {
+                                return current.withDetailBusy(false);
+                            }
+                            return current.withDetailBusy(false)
+                                    .withDetailFriendErrorRes(friendErrorRes(error));
+                        }),
+                        error -> updateState(current -> current.withDetailBusy(false)
+                                .withDetailFriendErrorRes(R.string.people_action_failed))));
+    }
+
+    private static ApiError invalidInputError(String raw) {
+        return AddContactInputDetector.containsEmailHint(raw)
+                ? ApiError.RecoveryEmailInvalid.INSTANCE
+                : new ApiError.Unknown("INVALID_CONTACT_INPUT");
+    }
+
+    @StringRes
+    private static int friendErrorRes(ApiError error) {
+        if (error instanceof ApiError.RateLimited) {
+            return R.string.people_action_cooldown;
+        }
+        if (error instanceof ApiError.Unknown unknown) {
+            int status = unknown.getHttpStatus();
+            if (status == 404 || status == 409) {
+                return R.string.people_stale;
+            }
+        }
+        return R.string.people_action_failed;
     }
 
     /** Opens the selected user's direct conversation and emits navigation. */
@@ -695,6 +765,8 @@ public final class ContactsViewModel extends ViewModel {
         private final String aliasInput;
         private final boolean detailBusy;
         @Nullable private final ApiError detailError;
+        private final boolean detailFriendSent;
+        @StringRes private final int detailFriendErrorRes;
 
         public UiState() {
             this(new Builder());
@@ -719,6 +791,8 @@ public final class ContactsViewModel extends ViewModel {
             aliasInput = Objects.requireNonNull(builder.aliasInput, "aliasInput");
             detailBusy = builder.detailBusy;
             detailError = builder.detailError;
+            detailFriendSent = builder.detailFriendSent;
+            detailFriendErrorRes = builder.detailFriendErrorRes;
         }
 
         private UiState change(Consumer<Builder> update) {
@@ -752,6 +826,8 @@ public final class ContactsViewModel extends ViewModel {
         public boolean isDetailBusy() { return detailBusy; }
         public boolean getDetailBusy() { return detailBusy; }
         @Nullable public ApiError getDetailError() { return detailError; }
+        public boolean isDetailFriendSent() { return detailFriendSent; }
+        @StringRes public int getDetailFriendErrorRes() { return detailFriendErrorRes; }
 
         public UiState withQuery(String value) {
             return change(builder -> builder.query = value);
@@ -825,6 +901,14 @@ public final class ContactsViewModel extends ViewModel {
             return change(builder -> builder.detailError = value);
         }
 
+        public UiState withDetailFriendSent(boolean value) {
+            return change(builder -> builder.detailFriendSent = value);
+        }
+
+        public UiState withDetailFriendErrorRes(@StringRes int value) {
+            return change(builder -> builder.detailFriendErrorRes = value);
+        }
+
         @Override
         public boolean equals(Object other) {
             if (!(other instanceof UiState that)) {
@@ -837,6 +921,8 @@ public final class ContactsViewModel extends ViewModel {
                     && adding == that.adding
                     && addDone == that.addDone
                     && detailBusy == that.detailBusy
+                    && detailFriendSent == that.detailFriendSent
+                    && detailFriendErrorRes == that.detailFriendErrorRes
                     && query.equals(that.query)
                     && searchResults.equals(that.searchResults)
                     && contacts.equals(that.contacts)
@@ -870,7 +956,9 @@ public final class ContactsViewModel extends ViewModel {
                     detailContact,
                     aliasInput,
                     detailBusy,
-                    detailError);
+                    detailError,
+                    detailFriendSent,
+                    detailFriendErrorRes);
         }
 
         @Override
@@ -892,7 +980,9 @@ public final class ContactsViewModel extends ViewModel {
                     + ", detailContact=" + detailContact
                     + ", aliasInput=" + aliasInput
                     + ", detailBusy=" + detailBusy
-                    + ", detailError=" + detailError + ")";
+                    + ", detailError=" + detailError
+                    + ", detailFriendSent=" + detailFriendSent
+                    + ", detailFriendErrorRes=" + detailFriendErrorRes + ")";
         }
 
         private static final class Builder {
@@ -914,6 +1004,8 @@ public final class ContactsViewModel extends ViewModel {
             private String aliasInput = "";
             private boolean detailBusy;
             private ApiError detailError;
+            private boolean detailFriendSent;
+            private int detailFriendErrorRes;
 
             private Builder() {}
 
@@ -936,6 +1028,8 @@ public final class ContactsViewModel extends ViewModel {
                 aliasInput = source.aliasInput;
                 detailBusy = source.detailBusy;
                 detailError = source.detailError;
+                detailFriendSent = source.detailFriendSent;
+                detailFriendErrorRes = source.detailFriendErrorRes;
             }
         }
     }

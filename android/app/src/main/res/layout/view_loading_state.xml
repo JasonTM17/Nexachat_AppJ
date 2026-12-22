@@ -5,6 +5,8 @@
         android:id="@+id/loadingSkeletonContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:contentDescription="@string/loading_status"
         android:orientation="vertical"
         android:padding="@dimen/space_md"
         android:visibility="gone">

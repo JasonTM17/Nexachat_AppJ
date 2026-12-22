@@ -235,8 +235,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         fitInboxToolbar();
         binding.inboxUserAvatar.setContentDescription(getString(R.string.profile_title));
         binding.inboxUserAvatar.setOnlineStatus(null);
-        binding.inboxUserAvatar.setOnClickListener(
-                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.profileFragment));
+        binding.inboxUserAvatar.setOnClickListener(v -> openProfileTab());
         profileViewModel.getUiState().observe(getViewLifecycleOwner(), this::renderInboxIdentity);
         ensureSessionIdentity();
         streakViewModel = new ViewModelProvider(this).get(StreakViewModel.class);
@@ -756,7 +755,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         syncFilterChip(state.getSelectedFilter());
         updateFilterChipsUi(state.getTotalUnread());
         boolean showSocialRails = InboxOverlayViewportRules.showSocialRails(
-                state.getSelectedFilter(), labelFiltering);
+                state.getSelectedFilter(), labelFiltering) && !isLandscape();
         binding.inboxNotes.setVisibility(showSocialRails ? View.VISIBLE : View.GONE);
         renderActiveNowStrip(rows, showSocialRails);
         boolean showList = !visibleRows.isEmpty();
@@ -1267,9 +1266,31 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         return width;
     }
 
+    /**
+     * Opens Profile as the top-level tab through the host dock, so returning
+     * to Chats restores the Inbox rather than a Profile pushed onto its stack.
+     */
+    private void openProfileTab() {
+        if (!isAdded()) {
+            return;
+        }
+        android.app.Activity activity = getActivity();
+        if (activity instanceof com.nexachat.core.ui.NexaHostActivity host
+                && host.selectBottomNavDestination(R.id.profileFragment)) {
+            return;
+        }
+        SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.profileFragment, null,
+                com.nexachat.core.ui.BottomNavPolicy.buildTabSwitchNavOptions());
+    }
+
+    private boolean isLandscape() {
+        return getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+
     private void renderActiveNowStrip(@NonNull List<ConversationSummary> rows) {
-        boolean showSocialRails = lastState == null || InboxOverlayViewportRules.showSocialRails(
-                lastState.getSelectedFilter(), isLabelFilterSelected());
+        boolean showSocialRails = (lastState == null || InboxOverlayViewportRules.showSocialRails(
+                lastState.getSelectedFilter(), isLabelFilterSelected())) && !isLandscape();
         renderActiveNowStrip(rows, showSocialRails);
     }
 
@@ -1293,7 +1314,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         activeNowStripBinder.bind(
                 boundInboxUser,
                 rows,
-                () -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.profileFragment),
+                () -> openProfileTab(),
                 row -> openConversation(row.getId()),
                 fontScale);
     }

@@ -78,8 +78,8 @@ public final class AuthAndFriendRequestPolishContractTest {
                 source.contains(".setPositiveButton(R.string.activity_friend_accept"));
         assertTrue("Decline stays the negative action",
                 source.contains(".setNegativeButton(R.string.activity_friend_decline"));
-        assertTrue("Cancel stays a neutral secondary action",
-                source.contains(".setNeutralButton(android.R.string.cancel"));
+        assertFalse("No duplicate Cancel beside Decline; outside/back dismisses",
+                source.contains(".setNeutralButton("));
     }
 
     @Test

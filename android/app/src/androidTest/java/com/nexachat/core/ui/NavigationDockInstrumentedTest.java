@@ -44,8 +44,18 @@ public final class NavigationDockInstrumentedTest {
                 assertEquals(5, dock.getMenu().size());
                 int selected = dock.getItemIconTintList().getColorForState(
                         new int[] {android.R.attr.state_enabled, android.R.attr.state_checked}, 0);
-                int surface = dock.getBackgroundTintList().getDefaultColor();
-                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(selected, surface) >= 3);
+                int unselected = dock.getItemIconTintList().getColorForState(
+                        new int[] {android.R.attr.state_enabled}, 0);
+                int pill = androidx.core.content.ContextCompat.getColorStateList(
+                        activity, R.color.dock_tab_surface).getColorForState(
+                        new int[] {android.R.attr.state_checked}, 0);
+                int surface = com.google.android.material.color.MaterialColors.getColor(
+                        dock, com.google.android.material.R.attr.colorSurface);
+                assertTrue("selected and unselected dock icons must differ", selected != unselected);
+                assertTrue("selected dock icon must contrast with the pill",
+                        androidx.core.graphics.ColorUtils.calculateContrast(selected, pill) >= 3);
+                assertTrue("selected dock pill must contrast with the dock surface",
+                        androidx.core.graphics.ColorUtils.calculateContrast(pill, surface) >= 3);
                 float density = dock.getResources().getDisplayMetrics().density;
                 int height = Math.round(64 * density);
                 assertEquals(height, dock.getLayoutParams().height);

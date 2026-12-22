@@ -9,12 +9,12 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.ViewModelProvider;
 
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.nexachat.R;
 import com.nexachat.databinding.SheetProfileEditBinding;
+import com.nexachat.feature.ui.NexaBottomSheetFragment;
 
 /** Keep actions in one place. The parent owns both activity-result launchers. */
-public final class ProfileEditSheet extends BottomSheetDialogFragment {
+public final class ProfileEditSheet extends NexaBottomSheetFragment {
     static final String TAG = "profile-edit";
     static final String PICK_PHOTO = "profile-pick-photo";
     static final String AVATAR = "avatar";
@@ -28,6 +28,7 @@ public final class ProfileEditSheet extends BottomSheetDialogFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         SheetProfileEditBinding binding = SheetProfileEditBinding.bind(view);
+        applySheetInsets(view);
         ProfileViewModel model = new ViewModelProvider(requireActivity()).get(ProfileViewModel.class);
         binding.editName.setOnClickListener(v -> {
             dismiss();

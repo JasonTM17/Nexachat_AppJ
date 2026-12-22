@@ -64,14 +64,32 @@ final class ActivityAdapter extends ListAdapter<ActivityRow, ActivityAdapter.Hol
         // The row is one tap target: the avatar's own label would repeat the
         // actor name already read from the body text.
         holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        holder.text.setText(formatBody(holder.itemView, item, actor));
-        holder.time.setText(RelativeTimeText.formatIso(
-                holder.itemView.getContext(), item.createdAt()));
+        String body = formatBody(holder.itemView, item, actor);
+        holder.text.setText(body);
+        CharSequence time = RelativeTimeText.formatIso(
+                holder.itemView.getContext(), item.createdAt());
+        holder.time.setText(time);
         holder.unreadDot.setVisibility(item.read() ? View.GONE : View.VISIBLE);
+        String unreadLabel = item.read() ? null
+                : holder.itemView.getContext().getString(R.string.inbox_filter_unread);
+        String description = rowDescription(
+                body, time == null ? "" : time.toString(), unreadLabel);
+        holder.itemView.setContentDescription(description);
         // The unread dot is color-only; expose the same state to TalkBack.
-        ViewCompat.setStateDescription(holder.itemView,
-                item.read() ? null : holder.itemView.getContext().getString(R.string.inbox_filter_unread));
+        ViewCompat.setStateDescription(holder.itemView, unreadLabel);
         holder.itemView.setOnClickListener(ignored -> listener.onActivityClick(item));
+    }
+
+    static String rowDescription(
+            @NonNull String body, @NonNull String time, @Nullable String unreadLabel) {
+        StringBuilder description = new StringBuilder(body);
+        if (!time.isEmpty()) {
+            description.append(", ").append(time);
+        }
+        if (unreadLabel != null && !unreadLabel.isEmpty()) {
+            description.append(", ").append(unreadLabel);
+        }
+        return description.toString();
     }
 
     private static String formatBody(

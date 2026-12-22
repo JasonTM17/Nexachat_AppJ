@@ -541,7 +541,9 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
         if (binding == null) return;
         PostDetailViewModel.UiState state = viewModel.getUiState().getValue();
         boolean sending = state != null && state.isSending();
-        binding.commentsSend.setEnabled(!sending && FeedRules.canSubmitComment(composerText()));
+        boolean enabled = !sending && FeedRules.canSubmitComment(composerText());
+        binding.commentsSend.setEnabled(enabled);
+        binding.commentsSend.setAlpha(enabled ? 1f : 0.38f);
     }
 
     private void focusComposer(boolean showKeyboard) {

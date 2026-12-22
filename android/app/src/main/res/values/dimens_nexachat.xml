@@ -55,6 +55,7 @@
     <dimen name="icon_size_sm">20dp</dimen>
     <dimen name="icon_tile_size">40dp</dimen>
     <dimen name="metadata_icon_size">14dp</dimen>
+    <dimen name="bubble_meta_status_max_width">184dp</dimen>
     <dimen name="bubble_content_inset">12dp</dimen>
     <dimen name="bubble_group_gap">2dp</dimen>
     <dimen name="composer_min_height">64dp</dimen>
@@ -87,7 +88,7 @@
     <dimen name="short_video_avatar_size">56dp</dimen>
     <dimen name="short_video_avatar_compact_size">48dp</dimen>
     <dimen name="short_video_avatar_ring_inset">4dp</dimen>
-    <dimen name="short_video_count_min_height">28dp</dimen>
+    <dimen name="short_video_count_min_height">@dimen/min_touch_target</dimen>
     <dimen name="short_video_scrubber_clearance">48dp</dimen>
     <dimen name="short_video_top_bar_min_height">60dp</dimen>
     <dimen name="short_video_tab_horizontal_padding">10dp</dimen>

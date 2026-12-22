@@ -933,6 +933,7 @@
     <string name="cd_sign_in_method_google">Google sign-in method</string>
     <string name="add_contact_title">Add contact</string>
     <string name="add_contact_field_label">Phone or email</string>
+    <string name="add_contact_invalid_input">Enter a valid phone number or email.</string>
     <!-- chat recovery -->
     <string name="action_open_app_settings">Open settings</string>
     <!-- group leave -->
@@ -1181,4 +1182,48 @@
     <string name="social_activity_alert_friend_accepted_title">New friend</string>
     <string name="social_activity_alert_view_request">View request</string>
     <string name="social_activity_alert_view_friends">View friends</string>
+    <string name="people_title">Friends</string>
+    <string name="people_entry_title">Friend suggestions</string>
+    <string name="people_find_friends">Find friends on NexaChat</string>
+    <string name="people_search_hint">Search by name</string>
+    <plurals name="people_search_results">
+        <item quantity="one">%d result</item>
+        <item quantity="other">%d results</item>
+    </plurals>
+    <string name="people_no_match">No matching names.</string>
+    <string name="people_tab_suggestions">Suggestions</string>
+    <string name="people_tab_incoming">Requests</string>
+    <string name="people_tab_incoming_count">Requests (%1$d)</string>
+    <string name="people_tab_outgoing">Sent</string>
+    <string name="people_tab_friends">Friends</string>
+    <string name="people_hint_suggestions">People on NexaChat. Once you become friends, you will be in each other’s contacts and may see each other’s phone numbers.</string>
+    <string name="people_hint_incoming">Accepting adds you to each other’s contacts and may reveal your phone numbers to each other.</string>
+    <string name="people_hint_outgoing">Requests awaiting a reply. After cancelling, wait 24 hours before sending again.</string>
+    <string name="people_hint_friends">Choose a friend to start chatting.</string>
+    <string name="people_empty_suggestions">No new suggestions.</string>
+    <string name="people_empty_incoming">No requests.</string>
+    <string name="people_empty_outgoing">No pending requests.</string>
+    <string name="people_empty_friends">No friends yet.</string>
+    <string name="people_see_suggestions">See friend suggestions</string>
+    <string name="people_loading">Loading…</string>
+    <string name="people_error_load">Could not load friends.</string>
+    <string name="people_action_failed">Unable to finish. Please try again.</string>
+    <string name="people_stale">Details changed. Reload the list.</string>
+    <string name="people_action_cooldown">You have reached the request limit. Try again later.</string>
+    <string name="people_action_request">Add friend</string>
+    <string name="people_action_request_sent">Request sent</string>
+    <string name="people_action_accept">Accept</string>
+    <string name="people_action_decline">Decline</string>
+    <string name="people_action_cancel">Cancel request</string>
+    <string name="people_action_hide">Hide</string>
+    <string name="people_view_profile">View %1$s’s profile</string>
+    <string name="people_action_for">%1$s for %2$s</string>
+    <string name="cd_people_filters">Friend filters</string>
+    <string name="people_done_request">Friend request sent.</string>
+    <string name="people_done_accept">You are now friends. Send a message to start chatting.</string>
+    <string name="people_done_decline">Request declined.</string>
+    <string name="people_done_cancel">Request cancelled.</string>
+    <string name="people_done_hide">Suggestion hidden.</string>
+    <string name="group_info_on">On</string>
+    <string name="action_ok">OK</string>
 </resources>

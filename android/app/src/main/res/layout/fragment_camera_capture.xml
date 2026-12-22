@@ -72,22 +72,40 @@
             app:tint="@color/nexa_on_media_meta" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/cameraPermissionPrompt"
+    <LinearLayout
+        android:id="@+id/cameraPermissionPanel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_margin="@dimen/space_lg"
         android:background="@drawable/bg_short_video_stage"
         android:gravity="center"
+        android:orientation="vertical"
         android:padding="@dimen/space_md"
-        android:text="@string/camera_permission_needed"
-        android:textAppearance="?attr/textAppearanceBodyMedium"
-        android:textColor="@color/nexa_on_media_meta"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/cameraControls"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/cameraTopBar" />
+        app:layout_constraintTop_toBottomOf="@id/cameraTopBar">
+
+        <TextView
+            android:id="@+id/cameraPermissionPrompt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/camera_permission_needed"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="@color/nexa_on_media_meta" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/cameraPermissionSettings"
+            style="@style/Widget.NexaChat.Button.Tonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/action_open_app_settings"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/cameraControls"

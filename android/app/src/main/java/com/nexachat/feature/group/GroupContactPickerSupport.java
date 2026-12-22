@@ -67,11 +67,7 @@ public final class GroupContactPickerSupport {
         checkBox.setOnCheckedChangeListener(null);
         checkBox.setChecked(selected);
 
-        View focus = row.findViewById(R.id.rowContent);
-        if (focus == null) {
-            focus = row;
-        }
-        ViewCompat.setAccessibilityDelegate(focus, new androidx.core.view.AccessibilityDelegateCompat() {
+        ViewCompat.setAccessibilityDelegate(row, new androidx.core.view.AccessibilityDelegateCompat() {
             @Override
             public void onInitializeAccessibilityNodeInfo(
                     @NonNull View host, @NonNull AccessibilityNodeInfoCompat info) {

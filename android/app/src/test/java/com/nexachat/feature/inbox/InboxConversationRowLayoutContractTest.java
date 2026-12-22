@@ -32,6 +32,18 @@ public final class InboxConversationRowLayoutContractTest {
     }
 
     @Test
+    public void inboxTitleIsConstrainedToTheTimeAndBadgesBarrier() throws Exception {
+        Element title = requireId("item_inbox_conversation.xml", "title");
+        assertEquals("@id/titleEndBarrier",
+                title.getAttributeNS(APP, "layout_constraintEnd_toStartOf"));
+        Element barrier = requireId("item_inbox_conversation.xml", "titleEndBarrier");
+        assertEquals("androidx.constraintlayout.widget.Barrier", barrier.getTagName());
+        assertEquals("start", barrier.getAttributeNS(APP, "barrierDirection"));
+        assertEquals("time,trailingBadges",
+                barrier.getAttributeNS(APP, "constraint_referenced_ids"));
+    }
+
+    @Test
     public void trailingBadgesStayBelowTimestampToAvoidOverlapWhenPreviewGone() throws Exception {
         Element badges = requireId("item_inbox_conversation.xml", "trailingBadges");
         assertEquals("@id/time", badges.getAttributeNS(APP, "layout_constraintTop_toBottomOf"));

@@ -581,7 +581,11 @@ public final class ProfileFragment extends Fragment {
         String bio = user == null ? null : user.getBio();
         binding.profileBio.setVisibility(!editingBio && bio != null ? View.VISIBLE : View.GONE);
         if (bio != null) binding.profileBio.setText(bio);
-        ApiError error = state.getSaveError() != null ? state.getSaveError() : state.getPasswordError();
+        CharSequence saveErrorText = state.getSaveError() == null ? null
+                : ApiErrorText.text(requireContext(), state.getSaveError());
+        binding.nameLayout.setError(state.isEditingName() ? saveErrorText : null);
+        binding.bioLayout.setError(editingBio ? saveErrorText : null);
+        ApiError error = state.getPasswordError();
         binding.profileError.setVisibility(error == null ? View.GONE : View.VISIBLE);
         if (error != null) binding.profileError.setText(ApiErrorText.text(requireContext(), error));
         if (state.getAvatarError() != null) {
@@ -644,7 +648,7 @@ public final class ProfileFragment extends Fragment {
                 removeButton.setEnabled(!state.isPhoneSaving());
             }
         }
-        if (state.isPasswordChanged()) { viewModel.consumePasswordChanged(); dialogTracker.track(new MaterialAlertDialogBuilder(requireContext()).setMessage(R.string.profile_password_changed).setPositiveButton(android.R.string.ok, null).show()); }
+        if (state.isPasswordChanged()) { viewModel.consumePasswordChanged(); dialogTracker.track(new MaterialAlertDialogBuilder(requireContext()).setMessage(R.string.profile_password_changed).setPositiveButton(R.string.action_ok, null).show()); }
         // Sign-in rows combine linked-account config with the loaded profile; re-render
         // so the phone row appears when the user arrives after the linked-accounts state.
         LinkedAccountsViewModel.UiState linked = linkedAccountsViewModel.getUiState().getValue();

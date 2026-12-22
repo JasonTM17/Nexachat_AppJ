@@ -5,6 +5,7 @@ import androidx.arch.core.executor.TaskExecutor;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.SavedStateHandle;
+import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.UserDto;
@@ -12,6 +13,7 @@ import com.nexachat.data.Contact;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.feature.people.FriendsRepository;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
@@ -446,6 +448,76 @@ public final class ContactsViewModelTest {
     }
 
     @Test
+    public void requestSelectedFriendSendsRequestForNonContactAndShowsSentState() {
+        FriendsRepository friends = mock(FriendsRepository.class);
+        when(friends.act(FriendsRepository.Action.REQUEST, "u-1"))
+                .thenReturn(Single.just(new Result.Success<>(null)));
+        ContactsViewModel withFriends = new ContactsViewModel(
+                new SavedStateHandle(), repository, friends);
+        withFriends.openUserDetail(user);
+
+        withFriends.requestSelectedFriend();
+
+        verify(friends, times(1)).act(FriendsRepository.Action.REQUEST, "u-1");
+        ContactsViewModel.UiState state = withFriends.getUiState().getValue();
+        assertTrue(state.isDetailFriendSent());
+        assertFalse(state.isDetailBusy());
+        assertEquals(0, state.getDetailFriendErrorRes());
+        // A sent request cannot be fired again from the same detail session.
+        withFriends.requestSelectedFriend();
+        verify(friends, times(1)).act(FriendsRepository.Action.REQUEST, "u-1");
+    }
+
+    @Test
+    public void requestSelectedFriendIgnoresContactsAndMapsCooldownStaleAndGeneric() {
+        FriendsRepository friends = mock(FriendsRepository.class);
+        ContactsViewModel withFriends = new ContactsViewModel(
+                new SavedStateHandle(), repository, friends);
+        withFriends.openContactDetail(contact);
+        withFriends.requestSelectedFriend();
+        verify(friends, never()).act(any(), anyString());
+
+        when(friends.act(FriendsRepository.Action.REQUEST, "u-1")).thenReturn(
+                Single.just(Result.failure(ApiError.RateLimited.INSTANCE)),
+                Single.just(Result.failure(new ApiError.Unknown("FRIEND_REQUEST_PENDING", 409))),
+                Single.just(Result.failure(new ApiError.Network("offline"))));
+
+        withFriends.openUserDetail(user);
+        withFriends.requestSelectedFriend();
+        assertEquals(R.string.people_action_cooldown,
+                withFriends.getUiState().getValue().getDetailFriendErrorRes());
+        assertFalse(withFriends.getUiState().getValue().isDetailFriendSent());
+        assertFalse(withFriends.getUiState().getValue().isDetailBusy());
+
+        withFriends.openUserDetail(user);
+        withFriends.requestSelectedFriend();
+        assertEquals(R.string.people_stale,
+                withFriends.getUiState().getValue().getDetailFriendErrorRes());
+
+        withFriends.openUserDetail(user);
+        withFriends.requestSelectedFriend();
+        assertEquals(R.string.people_action_failed,
+                withFriends.getUiState().getValue().getDetailFriendErrorRes());
+    }
+
+    @Test
+    public void requestSelectedFriendIgnoresSessionExpiredWithoutNotice() {
+        FriendsRepository friends = mock(FriendsRepository.class);
+        when(friends.act(FriendsRepository.Action.REQUEST, "u-1"))
+                .thenReturn(Single.just(Result.failure(ApiError.SessionExpired.INSTANCE)));
+        ContactsViewModel withFriends = new ContactsViewModel(
+                new SavedStateHandle(), repository, friends);
+        withFriends.openUserDetail(user);
+
+        withFriends.requestSelectedFriend();
+
+        ContactsViewModel.UiState state = withFriends.getUiState().getValue();
+        assertFalse(state.isDetailBusy());
+        assertFalse(state.isDetailFriendSent());
+        assertEquals(0, state.getDetailFriendErrorRes());
+    }
+
+    @Test
     public void messageSelectedEmitsOpenConversationWithReturnedId() {
         when(repository.openDirectConversation(any(), any()))
                 .thenReturn(Single.just(new Result.Success<>("conv-42")));
@@ -469,6 +541,17 @@ public final class ContactsViewModelTest {
 
         assertTrue(events.isEmpty());
         assertEquals(new ApiError.Network(null), viewModel.getUiState().getValue().getDetailError());
+    }
+
+    @Test
+    public void invalidAddPhoneShowsSpecificFormatErrorInsteadOfGenericFailure() {
+        viewModel.onAddPhoneChange("not-a-phone");
+
+        viewModel.findUserForAdd();
+
+        assertEquals(new ApiError.Unknown("INVALID_CONTACT_INPUT"),
+                viewModel.getUiState().getValue().getAddError());
+        verify(repository, never()).searchByPhone(anyString());
     }
 
     @Test

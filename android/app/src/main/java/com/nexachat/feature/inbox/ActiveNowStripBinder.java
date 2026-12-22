@@ -94,6 +94,7 @@ public final class ActiveNowStripBinder {
             yourAvatar.setAvatarUrl(inboxUser.getAvatarUrl());
         } else {
             yourAvatar.setName(InboxIdentityRules.ownAvatarName(null));
+            yourAvatar.setAvatarUrl(null);
         }
         yourAvatar.setOnlineStatus(null);
         yourAvatar.setShowStoryRing(false);
