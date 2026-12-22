@@ -271,8 +271,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                         .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
                         .build());
             } catch (android.content.ActivityNotFoundException ignored) {
-                Snackbar.make(binding.getRoot(), R.string.error_attachment_open,
-                        Snackbar.LENGTH_SHORT).show();
+                inboxSnackbar(getText(R.string.error_attachment_open)).show();
             }
         });
         notesRail = notes;
