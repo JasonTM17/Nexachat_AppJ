@@ -928,7 +928,7 @@ export function initShortVideos({
         queuedDirection = 0;
         const existingIndex = clipIds.indexOf(normalized);
         if (existingIndex !== -1) {
-          show(existingIndex);
+          if (existingIndex !== index) show(existingIndex);
         } else {
           deepLinkAnchor = normalized;
           alignedBuffer = [];

@@ -140,7 +140,11 @@ function Reveal({ url, purpose, close }: { url: string; purpose: string; close: 
   const [pending, setPending] = useState(false);
   const latest = useLatestRequest();
   const timer = useRef<number>();
+  const resultRef = useRef<HTMLDivElement>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (content !== undefined) resultRef.current?.focus();
+  }, [content]);
   function reveal() {
     if (pending || !reason.trim()) return;
     setPending(true);
@@ -166,8 +170,10 @@ function Reveal({ url, purpose, close }: { url: string; purpose: string; close: 
         {t('monitor.reveal')}
       </button>
     </> : <>
-      <small>{t('monitor.timeout')}</small>
-      <p className="monitor-body" dir="auto">{content}</p>
+      <div ref={resultRef} role="status" aria-live="polite" tabIndex={-1}>
+        <small>{t('monitor.timeout')}</small>
+        <p className="monitor-body" dir="auto">{content}</p>
+      </div>
     </>}
     <button className="btn ghost sm" onClick={close}>
       {t(content === undefined ? 'common.cancel' : 'common.close')}

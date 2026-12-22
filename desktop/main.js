@@ -110,6 +110,38 @@ function applyUnreadBadge(count) {
   }
 }
 
+function buildContextMenuTemplate(params, labels, webContents) {
+  const template = [];
+  const suggestions = Array.isArray(params?.dictionarySuggestions) ? params.dictionarySuggestions : [];
+  if (params?.misspelledWord && suggestions.length > 0) {
+    for (const suggestion of suggestions.slice(0, 5)) {
+      template.push({
+        label: suggestion,
+        click: () => webContents?.replaceMisspelling?.(suggestion),
+      });
+    }
+  }
+  if (params?.misspelledWord && typeof webContents?.session?.addWordToSpellCheckerDictionary === 'function') {
+    template.push({
+      label: labels.addToDictionary,
+      click: () => webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
+    });
+  }
+  if (template.length > 0) template.push({ type: 'separator' });
+  const flags = params?.editFlags || {};
+  if (params?.isEditable) {
+    template.push(
+      { label: labels.cut, role: 'cut', enabled: flags.canCut !== false },
+      { label: labels.copy, role: 'copy', enabled: flags.canCopy !== false },
+      { label: labels.paste, role: 'paste', enabled: flags.canPaste !== false },
+      { label: labels.selectAll, role: 'selectAll', enabled: flags.canSelectAll !== false },
+    );
+  } else if (params?.selectionText) {
+    template.push({ label: labels.copy, role: 'copy', enabled: flags.canCopy !== false });
+  }
+  return template;
+}
+
 function createApplicationMenu() {
   const isMac = process.platform === 'darwin';
   const labels = menuLabels(app.getLocale());
@@ -244,9 +276,8 @@ function attachNavigationGuards(contents) {
   });
 
   contents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedOrigin(url, process.env, securityOptions())) {
-      return { action: 'allow' };
-    }
+    // Auxiliary pages (for example /privacy.html with target="_blank") belong
+    // in the system browser, not in an unmanaged second Electron window.
     const safeExternal = sanitizeExternalUrl(url);
     if (safeExternal) {
       void shell.openExternal(safeExternal).catch(() => {});
@@ -315,6 +346,15 @@ function createMainWindow() {
     if (!isOfflinePageUrl(mainWindow.webContents.getURL())) {
       retryingFromOffline = false;
     }
+  });
+
+  // Electron has no default context menu; provide native cut/copy/paste and
+  // spellcheck suggestions for text fields, messages and selections.
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const template = buildContextMenuTemplate(params || {}, menuLabels(app.getLocale()), mainWindow.webContents);
+    if (template.length === 0) return;
+    Menu.buildFromTemplate(template).popup({ window: mainWindow });
   });
 
   // A crashed or killed renderer would otherwise leave a blank window. Route every

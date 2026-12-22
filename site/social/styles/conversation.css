@@ -489,7 +489,9 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   z-index: 950;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgb(14 10 18 / 0.92);
   backdrop-filter: blur(12px);
 }
@@ -508,7 +510,8 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   position: relative;
   width: min(100%, 760px);
   height: min(86vh, 620px);
-  min-height: 420px;
+  height: min(calc(100dvh - 32px), 620px);
+  min-height: 0;
   border-radius: 24px;
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 0.14);
@@ -581,6 +584,13 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 @keyframes chat-call-pulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.06); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-call-overlay[data-call-state="OUTGOING_RINGING"] .chat-call-avatar-ring,
+  .chat-call-overlay[data-call-state="INCOMING_RINGING"] .chat-call-avatar-ring {
+    animation: none;
+  }
 }
 
 .chat-call-peer-name {
@@ -801,6 +811,7 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 @media (max-width: 540px) {
   .chat-call-stage {
     height: min(92vh, 580px);
+    height: min(calc(100dvh - 24px), 580px);
     border-radius: 18px;
   }
 
@@ -813,6 +824,57 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   .chat-call-circle-btn {
     width: 48px;
     height: 48px;
+  }
+}
+
+/* Short landscape phones must keep mute/camera/end reachable. */
+@media (max-height: 480px) {
+  .chat-call-overlay {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .chat-call-stage {
+    height: min(calc(100dvh - 16px), 620px);
+    border-radius: 16px;
+  }
+
+  .chat-call-peer-card {
+    gap: 4px;
+    padding: 8px 16px;
+  }
+
+  .chat-call-avatar-ring .avatar-lg,
+  .chat-call-avatar-ring .avatar-initial {
+    width: 56px;
+    height: 56px;
+    font-size: 1.25rem;
+    box-shadow: 0 0 0 4px rgb(255 255 255 / 0.12);
+  }
+
+  .chat-call-peer-name { font-size: 1.05rem; }
+  .chat-call-status,
+  .chat-call-timer { font-size: 0.85rem; }
+
+  .chat-call-controls {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    inset-inline: 8px;
+  }
+
+  .chat-call-active-actions,
+  .chat-call-incoming-actions {
+    gap: 8px;
+    padding: 6px 10px;
+  }
+
+  .chat-call-circle-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .chat-call-local-wrap {
+    width: 72px;
+    top: 8px;
+    inset-inline-end: 8px;
   }
 }
 

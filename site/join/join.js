@@ -73,6 +73,7 @@
         setTimeout(function () {
           if (!document.hidden && document.visibilityState === 'visible') {
             fallback.removeAttribute('hidden');
+            if (typeof fallback.focus === 'function') fallback.focus();
           }
         }, 2500);
       });

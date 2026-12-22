@@ -5,19 +5,31 @@ import test from 'node:test';
 
 const pageScript = readFileSync(new URL('../offline.js', import.meta.url), 'utf8');
 
+function createButton() {
+  const attributes = {};
+  return {
+    textContent: '',
+    disabled: false,
+    attributes,
+    addEventListener(name, callback) {
+      if (name === 'click') this.click = callback;
+    },
+    setAttribute(name, value) {
+      attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return attributes[name] ?? null;
+    },
+  };
+}
+
 function load(language, retryOnline) {
   const nodes = {
     'offline-heading': { textContent: '' },
     'offline-instruction': { textContent: '' },
-    'retry-btn': {
-      textContent: '',
-      addEventListener(name, callback) {
-        assert.equal(name, 'click');
-        this.click = callback;
-      },
-    },
+    'retry-btn': createButton(),
   };
-  const document = { documentElement: {}, getElementById: (id) => nodes[id] };
+  const document = { documentElement: {}, title: '', getElementById: (id) => nodes[id] };
   const window = { location: { href: 'file:///offline.html' }, nexachatDesktop: { retryOnline } };
   runInNewContext(pageScript, { document, navigator: { language }, window });
   return { nodes, document, window };
@@ -34,6 +46,7 @@ test('the offline screen sets one language for the instruction and retry action'
     assert.equal(nodes['retry-btn'].textContent, action);
     assert.ok(nodes['offline-heading'].textContent.includes('NexaChat'));
     assert.ok(nodes['offline-instruction'].textContent.includes(action));
+    assert.equal(document.title, `${nodes['offline-heading'].textContent} · NexaChat`);
   }
 });
 
@@ -54,15 +67,17 @@ test('the offline screen distinguishes crash recovery and retry failures cleanly
     'offline-heading': { textContent: '' },
     'offline-instruction': { textContent: '' },
     'offline-status': { textContent: '' },
-    'retry-btn': { textContent: '', disabled: false, addEventListener() {} },
+    'retry-btn': createButton(),
   };
+  const crashDocument = { documentElement: {}, title: '', getElementById: (id) => crashNodes[id] };
   runInNewContext(pageScript, {
-    document: { documentElement: {}, getElementById: (id) => crashNodes[id] },
+    document: crashDocument,
     navigator: { language: 'en-US' },
     window: { location: { href: 'file:///offline.html', search: '?reason=crash&retryFailed=1' } },
   });
   assert.ok(crashNodes['offline-heading'].textContent.includes('stopped unexpectedly'));
   assert.ok(crashNodes['offline-status'].textContent.includes('Still offline'));
+  assert.equal(crashDocument.title, 'NexaChat stopped unexpectedly · NexaChat');
 });
 
 function loadWithTimers(language, { retryOnline, search = '' } = {}) {
@@ -70,13 +85,7 @@ function loadWithTimers(language, { retryOnline, search = '' } = {}) {
     'offline-heading': { textContent: '' },
     'offline-instruction': { textContent: '' },
     'offline-status': { textContent: '' },
-    'retry-btn': {
-      textContent: '',
-      disabled: false,
-      addEventListener(name, callback) {
-        if (name === 'click') this.click = callback;
-      },
-    },
+    'retry-btn': createButton(),
   };
   const listeners = new Map();
   const timers = new Map();
@@ -118,8 +127,11 @@ test('a slow retry stays busy and the watchdog never reports still offline', () 
   let retries = 0;
   const page = loadWithTimers('en-US', { retryOnline: () => retries++ });
   page.nodes['retry-btn'].click();
+  page.nodes['retry-btn'].click();
   assert.equal(retries, 1);
-  assert.equal(page.nodes['retry-btn'].disabled, true);
+  assert.equal(page.nodes['retry-btn'].disabled, false);
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-disabled'), 'true');
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-busy'), 'true');
   assert.equal(page.nodes['offline-status'].textContent, 'Trying to reconnect…');
   assert.equal(page.timers.size, 1);
   const [watchdog] = [...page.timers.values()];
@@ -128,7 +140,8 @@ test('a slow retry stays busy and the watchdog never reports still offline', () 
   watchdog.fn();
   assert.doesNotMatch(page.nodes['offline-status'].textContent, /Still offline/);
   assert.match(page.nodes['offline-status'].textContent, /taking longer than expected/);
-  assert.equal(page.nodes['retry-btn'].disabled, false);
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-disabled'), 'false');
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-busy'), 'false');
 });
 
 test('navigation start cancels the watchdog and keeps the busy state honest', () => {
@@ -143,12 +156,12 @@ test('navigation start cancels the watchdog and keeps the busy state honest', ()
 
   // Even a captured callback cannot overwrite the state once unloading began.
   watchdog.fn();
-  assert.equal(page.nodes['retry-btn'].disabled, true);
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-disabled'), 'true');
   assert.equal(page.nodes['offline-status'].textContent, 'Đang thử kết nối lại…');
 
   // Restoring from the back/forward cache re-enables Retry cleanly.
   page.dispatch('pageshow', { persisted: true });
-  assert.equal(page.nodes['retry-btn'].disabled, false);
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-disabled'), 'false');
   assert.equal(page.nodes['offline-status'].textContent, '');
 });
 
@@ -159,7 +172,7 @@ test('a failing retry bridge reports still offline immediately and restores Retr
     },
   });
   page.nodes['retry-btn'].click();
-  assert.equal(page.nodes['retry-btn'].disabled, false);
+  assert.equal(page.nodes['retry-btn'].getAttribute('aria-disabled'), 'false');
   assert.equal(
     page.nodes['offline-status'].textContent,
     'Still offline. Check your connection and try again.',

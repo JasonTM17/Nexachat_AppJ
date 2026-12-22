@@ -256,7 +256,9 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   width: 100%;
   min-height: 58px;
   padding: 6px var(--gutter);
+  padding-block-start: calc(6px + env(safe-area-inset-top, 0px));
   padding-inline-start: max(16px, env(safe-area-inset-left, 0px));
+  padding-inline-end: max(var(--gutter), env(safe-area-inset-right, 0px));
 }
 
 .brand {
@@ -693,6 +695,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   width: min(100%, var(--site-width));
   margin: 0 auto;
   padding: clamp(16px, 4vw, 40px) var(--gutter) 48px;
+  padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px));
 }
 
 /* Pre-paint signed-in hint (set by social-boot.js): keep the welcome shell

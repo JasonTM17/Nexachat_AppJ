@@ -293,7 +293,40 @@ test('successful 200 OK completion is fully readable and announces Connection: c
   });
   assert.equal(res.status, 200);
   assert.equal(res.headers.connection, 'close');
-  assert.deepEqual(JSON.parse(res.body), { ok: true });
+  assert.deepEqual(JSON.parse(res.body), { ok: true, accepted: true, error: null });
   assert.equal(await flow, 'token-abc');
+  assert.equal(manager.hasActive(), false);
+});
+
+test('callback page handoff reports a cancelled Google consent instead of success', async () => {
+  let openedUrl = '';
+  const manager = createDesktopGoogleOAuthManager({
+    openExternal: async (url) => {
+      openedUrl = url;
+    },
+    isAllowedRedirectUri: (uri) => uri === 'https://nexachat.io.vn/social/',
+    getLocale: () => 'en',
+    timeoutMs: 5000,
+  });
+  const flow = manager.acquireGoogleOidcToken({
+    clientId: '12345.apps.googleusercontent.com',
+    nonce: 'f'.repeat(64),
+    redirectUri: 'https://nexachat.io.vn/social/',
+  });
+  const rejected = assert.rejects(flow, /GOOGLE_CANCELLED/);
+  for (let i = 0; i < 40 && !openedUrl; i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const state = openedGoogleAuthUrl(openedUrl).searchParams.get('state');
+  const port = Number(STATE_PATTERN.exec(state)[1]);
+  const origin = `http://127.0.0.1:${port}`;
+  const res = await requestJsonOrText(`${origin}/oauth/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ state, idToken: '', error: 'access_denied' }),
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { ok: true, accepted: false, error: 'cancelled' });
+  await rejected;
   assert.equal(manager.hasActive(), false);
 });

@@ -56,6 +56,8 @@ public final class ApiErrorTextTest {
                 new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_NOT_AVAILABLE)));
         assertEquals(R.string.error_google_developer_error, ApiErrorText.resource(
                 new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_DEVELOPER_ERROR)));
+        assertEquals(R.string.error_account_suspended, ApiErrorText.resource(
+                new ApiError.Unknown("ACCOUNT_SUSPENDED", 403)));
     }
 
     @Test
@@ -82,6 +84,7 @@ public final class ApiErrorTextTest {
             new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_UNAVAILABLE),
             new ApiError.Unknown("LAST_SIGN_IN_METHOD"),
             new ApiError.Unknown("NO_PASSWORD_SET"),
+            new ApiError.Unknown("ACCOUNT_SUSPENDED", 403),
             new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_NO_ACCOUNT),
             new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_NOT_AVAILABLE),
             new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_DEVELOPER_ERROR),

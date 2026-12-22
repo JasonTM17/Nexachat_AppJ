@@ -350,7 +350,7 @@ const LABELS = {
     groupSubtitle: '{count} members',
     syncLive: 'Live',
     syncConnecting: 'Connecting…',
-    syncFallback: 'Sync fallback',
+    syncFallback: 'Reconnecting…',
     e2eeBadge: 'E2EE',
     e2eeNotice: 'This conversation uses end-to-end encryption (E2EE). Web Messenger stays read-only to protect your device keys; send encrypted messages from the Android app.',
     e2eeSnippet: 'End-to-end encrypted message',

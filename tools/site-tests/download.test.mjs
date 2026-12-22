@@ -468,3 +468,23 @@ test('download page resolves -linux-x86_64.AppImage desktop link when x86_64 ass
   assert.equal(desktopLinks.linux.hidden, false);
   assert.equal(desktopLinks.linux.href, `${RELEASES}/download/${tag}/NexaChat-2.2.0-linux-x86_64.AppImage`);
 });
+
+test('ChromeOS and Android desktop-mode are not misdetected as Linux desktop', async () => {
+  const release = stableRelease('v1.2.3', [APK, CHECKSUM]);
+  for (const navigator of [
+    { userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)', platform: 'Linux x86_64', maxTouchPoints: 10 },
+    {
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+      platform: 'Linux x86_64',
+      maxTouchPoints: 5,
+      userAgentData: { platform: 'Android' },
+    },
+  ]) {
+    const { locales } = await runDownloadPage(async () => response(release), setTimeout, navigator);
+    for (const locale of locales) {
+      assert.equal(locale.links[0].hidden, false, 'official APK link stays visible');
+      assert.equal(locale.desktopOptionsLink.hidden, true, 'Linux desktop chooser stays hidden');
+      assert.equal(locale.webAppLink.hidden, true, 'iOS web app link stays hidden');
+    }
+  }
+});

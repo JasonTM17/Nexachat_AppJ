@@ -12,7 +12,8 @@
   .settings-trigger,
   .activity-trigger,
   .header-signout {
-    min-width: 40px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 6px;
     justify-content: center;
   }
@@ -165,7 +166,16 @@
     z-index: 45;
   }
 
+  .social-header:has(.activity-disclosure[open]) {
+    z-index: 45;
+  }
+
   .settings-panel {
+    max-block-size: min(46rem, calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px)));
+    padding-block-end: calc(30px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .activity-panel {
     max-block-size: min(46rem, calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px)));
     padding-block-end: calc(30px + env(safe-area-inset-bottom, 0px));
   }

@@ -434,6 +434,17 @@ export function initSocialCall({
     }
   }
 
+  function closeBlockingDialogs() {
+    if (typeof doc?.querySelectorAll !== 'function') return;
+    for (const dialog of Array.from(doc.querySelectorAll('dialog[open]') || [])) {
+      try {
+        if (typeof dialog.close === 'function') dialog.close();
+      } catch {
+        // A dialog that is already closing must not block call presentation.
+      }
+    }
+  }
+
   function setBackgroundInert(on) {
     if (on) {
       if (inertBackground.size > 0) return;
@@ -1314,6 +1325,10 @@ export function initSocialCall({
         minimized: false,
         connectedAtMs: 0,
       };
+      // A native modal dialog paints in the top layer above this overlay and
+      // makes the rest of the document inert; close it so Accept/Decline stay
+      // visible, focusable and reachable when a call arrives.
+      closeBlockingDialogs();
       call = incoming;
       renderUi();
       startRingAudio('incoming');

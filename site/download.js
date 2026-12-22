@@ -19,21 +19,26 @@
   function detectClientPlatform(nav) {
     const ua = String(nav?.userAgent || '').toLowerCase();
     const platform = String(nav?.platform || '').toLowerCase();
+    const uaDataPlatform = String(nav?.userAgentData?.platform || '').toLowerCase();
     const maxTouchPoints = Number(nav?.maxTouchPoints || 0);
 
     if (/iphone|ipad|ipod/.test(ua) || (platform === 'macintel' && maxTouchPoints > 1)) {
       return 'ios';
     }
-    if (/android/.test(ua)) {
+    if (uaDataPlatform === 'android' || /android/.test(ua)) {
       return 'android';
     }
-    if (/mac os x|macintosh/.test(ua) || platform.includes('mac')) {
+    if (/cros|chrome os/.test(ua) || uaDataPlatform.includes('chrome os')) {
+      // Chromebooks present a Linux-like UA; don't steer them to a Linux installer.
+      return 'unknown';
+    }
+    if (uaDataPlatform === 'macos' || /mac os x|macintosh/.test(ua) || platform.includes('mac')) {
       return 'macos';
     }
-    if (/windows|win32|win64/.test(ua) || platform.includes('win')) {
+    if (uaDataPlatform === 'windows' || /windows|win32|win64/.test(ua) || platform.includes('win')) {
       return 'windows';
     }
-    if (/linux|x11/.test(ua) || platform.includes('linux')) {
+    if (uaDataPlatform === 'linux' || /linux|x11/.test(ua) || platform.includes('linux')) {
       return 'linux';
     }
     return 'unknown';

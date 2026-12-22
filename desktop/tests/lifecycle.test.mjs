@@ -12,6 +12,7 @@ function createElectronHarness() {
   const appEmitter = new EventEmitter();
   const createdWindows = [];
   const ipcListeners = new Map();
+  const menuPopups = [];
   let whenReadyPromise = null;
 
   class FakeWebContents extends EventEmitter {
@@ -106,7 +107,11 @@ function createElectronHarness() {
     }),
     BrowserWindow: FakeBrowserWindow,
     Menu: {
-      buildFromTemplate: (t) => t,
+      buildFromTemplate: (t) => Object.assign(t, {
+        popup(options) {
+          menuPopups.push({ template: t, options });
+        },
+      }),
       setApplicationMenu() {},
     },
     Tray: FakeTray,
@@ -145,6 +150,7 @@ function createElectronHarness() {
     app: fakeElectron.app,
     createdWindows,
     ipcListeners,
+    menuPopups,
     waitReady: () => whenReadyPromise.then(() => new Promise((r) => setImmediate(r))),
   };
 }
@@ -214,4 +220,39 @@ test('cold offline did-fail-load omits retryFailed and explicit retry-online fai
   assert.deepEqual(win.loadFileCalls[1].options, {
     query: { reason: 'offline', retryFailed: '1' },
   });
+});
+
+test('editable context menu offers spelling suggestions and clipboard roles', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  const replaced = [];
+  const added = [];
+  win.webContents.replaceMisspelling = (word) => replaced.push(word);
+  win.webContents.session.addWordToSpellCheckerDictionary = (word) => added.push(word);
+  win.webContents.emit('context-menu', {}, {
+    isEditable: true,
+    misspelledWord: 'helo',
+    dictionarySuggestions: ['hello', 'help'],
+    selectionText: 'helo',
+    editFlags: { canCut: true, canCopy: true, canPaste: false, canSelectAll: true },
+  });
+  assert.equal(harness.menuPopups.length, 1);
+  const items = harness.menuPopups[0].template;
+  const labels = items.map((item) => item.label || item.type);
+  assert.deepEqual(labels, ['hello', 'help', 'Add to Dictionary', 'separator', 'Cut', 'Copy', 'Paste', 'Select All']);
+  assert.deepEqual(items.slice(4, 7).map((item) => item.role), ['cut', 'copy', 'paste']);
+  items[0].click();
+  items[2].click();
+  assert.deepEqual(replaced, ['hello']);
+  assert.deepEqual(added, ['helo']);
+  assert.equal(items.find((item) => item.role === 'paste').enabled, false);
+
+  // Non-editable text selection gets Copy only; empty areas pop nothing.
+  win.webContents.emit('context-menu', {}, { isEditable: false, selectionText: 'hello', editFlags: {} });
+  win.webContents.emit('context-menu', {}, { isEditable: false, selectionText: '', editFlags: {} });
+  assert.equal(harness.menuPopups.length, 2);
+  const copyItem = harness.menuPopups[1].template[0];
+  assert.equal(copyItem.role, 'copy');
+  assert.equal(copyItem.label, 'Copy');
 });

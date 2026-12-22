@@ -366,8 +366,19 @@ describe('SocialPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Another admin saved changes first/);
     expect(viTitle).toHaveValue('Unsaved local edit');
 
-    // Publish 409 preserves draft, then happy-path publish succeeds
+    // Publish stays disabled until the visible edits are saved.
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
+    const editedDraft = announcement({ titleVi: 'Unsaved local edit' });
     setState(socialState({ revision: 3, webEnabled: true, draft }));
+    apiMock.mockResolvedValueOnce(
+      socialState({ revision: 3, webEnabled: true, draft: editedDraft }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled());
+    expect(viTitle).toHaveValue('Unsaved local edit');
+
+    // Publish 409 reloads the saved draft, then happy-path publish succeeds.
+    setState(socialState({ revision: 4, webEnabled: true, draft: editedDraft }));
     await user.click(screen.getByRole('button', { name: 'Publish' }));
     apiMock.mockRejectedValueOnce(new ApiException(409, 'SOCIAL_SETTINGS_CONFLICT', 'stale'));
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm' }));
@@ -376,10 +387,10 @@ describe('SocialPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Publish' }));
     apiMock.mockResolvedValueOnce(
-      socialState({ revision: 4, webEnabled: true, draft, published: draft }),
+      socialState({ revision: 5, webEnabled: true, draft: editedDraft, published: editedDraft }),
     );
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByText(/Tiêu đề VI — Nội dung VI/)).toBeInTheDocument();
+    expect(await screen.findByText(/Unsaved local edit — Nội dung VI/)).toBeInTheDocument();
     expect(viTitle).toHaveValue('Unsaved local edit');
 
     // Take down (unpublish) opens danger confirm and succeeds
@@ -388,10 +399,26 @@ describe('SocialPage', () => {
     const unpublishConfirm = within(unpublishDialog).getByRole('button', { name: 'Confirm' });
     expect(unpublishConfirm).toHaveClass('btn danger');
     apiMock.mockResolvedValueOnce(
-      socialState({ revision: 5, webEnabled: true, draft, published: null }),
+      socialState({ revision: 6, webEnabled: true, draft: editedDraft, published: null }),
     );
     await user.click(unpublishConfirm);
     expect(await screen.findByText('Nothing is live right now.')).toBeInTheDocument();
+  });
+
+  it('keeps unsaved draft text across Refresh and blocks publishing stale text', async () => {
+    const user = userEvent.setup();
+    stubRoutes({ state: socialState({ revision: 1, draft: announcement() }) });
+    renderPage();
+
+    await screen.findByRole('heading', { name: 'Live announcement' });
+    const viTitle = screen.getByRole('group', { name: 'Tiếng Việt' }).querySelector('input') as HTMLInputElement;
+    await user.clear(viTitle);
+    await user.type(viTitle, 'My unsaved edit');
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+    expect(viTitle).toHaveValue('My unsaved edit');
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
   });
 
   it('shows non-409 mutation errors without reloading settings or emitting raw i18n keys', async () => {

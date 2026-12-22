@@ -249,6 +249,7 @@ export function createMediaView({
       const audio = el('audio', 'chat-msg-audio');
       audio.controls = true;
       audio.preload = 'metadata';
+      audio.setAttribute('aria-label', att.originalName || tr('audioLabel'));
       wrap.append(audio);
       bindMediaBlob(path, audio, wrap, '120px 0px');
       return wrap;
@@ -258,6 +259,7 @@ export function createMediaView({
       video.controls = true;
       video.playsInline = true;
       video.preload = 'metadata';
+      video.setAttribute('aria-label', att.originalName || tr('videoLabel'));
       wrap.append(video);
       bindMediaBlob(path, video, wrap, '120px 0px');
       return wrap;
