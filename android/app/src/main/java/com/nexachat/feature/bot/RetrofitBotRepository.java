@@ -93,7 +93,7 @@ public final class RetrofitBotRepository implements BotRepository {
         if (status == 429 || "RATE_LIMITED".equals(code)) return Failure.RATE_LIMITED;
         if ("NOT_ADMIN".equals(code)) return Failure.NOT_ADMIN;
         if ("BLOCKED".equals(code)) return Failure.BLOCKED;
-        if ("E2EE_ENABLED".equals(code) || "E2EE_REQUIRED".equals(code)
+        if ("E2EE_AI_UNAVAILABLE".equals(code) || "E2EE_ENABLED".equals(code) || "E2EE_REQUIRED".equals(code)
                 || "E2EE_NOT_SUPPORTED".equals(code)) return Failure.E2EE;
         if ("NOT_MEMBER".equals(code) || status == 403) return Failure.NOT_MEMBER;
         if (status == 401) return Failure.UNAUTHORIZED;

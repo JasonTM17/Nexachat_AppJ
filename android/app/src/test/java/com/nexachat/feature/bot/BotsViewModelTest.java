@@ -160,6 +160,26 @@ public final class BotsViewModelTest {
         assertFalse(f.vm.setInstalled("helper_bot", true));
     }
 
+    @Test public void demotionRejectsFurtherManagementButKeepsInstalledBotUseAvailable() {
+        Fixture f = loaded();
+        f.vm.setInstalled("helper_bot", true);
+        f.repo.requests.get(1).fail(BotRepository.Failure.NOT_ADMIN);
+        assertTrue(f.state().isAvailable());
+        assertFalse(f.state().canManage());
+        assertFalse(f.vm.setInstalled("helper_bot", true));
+        assertEquals(2, f.repo.requests.size());
+    }
+
+    @Test public void actualBackendEncryptionAndRoleErrorsHaveStableFailureTypes() {
+        assertEquals(BotRepository.Failure.E2EE, RetrofitBotRepository.mapFailure(409,
+                okhttp3.ResponseBody.create(okhttp3.MediaType.get("application/json"),
+                        "{\"error\":{\"code\":\"E2EE_AI_UNAVAILABLE\"}}")));
+        assertEquals(BotRepository.Failure.NOT_ADMIN, RetrofitBotRepository.mapFailure(403,
+                okhttp3.ResponseBody.create(okhttp3.MediaType.get("application/json"),
+                        "{\"error\":{\"code\":\"NOT_ADMIN\"}}")));
+        assertEquals(BotRepository.Failure.RATE_LIMITED, RetrofitBotRepository.mapFailure(429, null));
+    }
+
     private static Fixture loaded() {
         Fixture f = new Fixture(Runnable::run);
         f.vm.initialize("chat-a");
