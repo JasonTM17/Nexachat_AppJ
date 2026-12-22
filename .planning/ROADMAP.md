@@ -2,12 +2,12 @@
 
 ## Overview
 
-One scoped milestone on the existing NexaChat application: investigate actual gaps, implement query coordination and UI lifecycle fixes, then verify the complete AI flows.
+One milestone on the existing NexaChat application: verified AI query coordination and lifecycle fixes, followed by built-in Bots and Slash Commands. Phase 2 implementation is complete; device acceptance remains pending.
 
 ## Phases
 
 - [x] **Phase 1: AI query lifecycle and race condition hardening** - Complete RAG and summary flows with safe per-query coordination and deterministic evidence. (completed 2026-11-21)
-- [ ] **Phase 2: Bots and Slash Commands** - Deliver discoverable built-in bots, conversation installation, slash suggestions and durable command replies on Android and backend.
+- [ ] **Phase 2: Bots and Slash Commands** - Built-in bots, installation, slash suggestions and durable replies implemented; device UAT pending.
 
 ## Phase Details
 
@@ -52,11 +52,15 @@ Plans:
 - [x] 02-01-PLAN.md - Backend catalog, permissions, migration and transactional replies.
 - [x] 02-02-PLAN.md - Android API, lifecycle state and slash command rules.
 - [x] 02-03-PLAN.md - Bots sheet, composer suggestions and bilingual UI.
-- [ ] 02-04-PLAN.md - Integrated race regressions, documentation and evidence.
+- [x] 02-04-PLAN.md - Integrated race regressions, documentation and evidence.
 
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
-| 2. Bots and Slash Commands | 3/4 | In Progress|  |
+| 2. Bots and Slash Commands | 4/4 | Awaiting device UAT | — |
+
+## Phase 2 acceptance gate
+
+Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria verified. No source/wiring blocker. Two runtime test groups are persisted in `02-UAT.md`; keep the phase checkbox open until verification reruns as `passed`. Plan execution is complete (8/8 across both phases); verified phases remain 1/2.

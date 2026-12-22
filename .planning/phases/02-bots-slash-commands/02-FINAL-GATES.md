@@ -57,7 +57,7 @@ mvn -B '-Dtest=AskServiceStampedeTest,SummaryCacheWinnerOptOutTest' `
 
 Phase 2 earlier backend gates establish 137 distinct passing tests: command rules 7, dispatch 3, MessageService 33, broadcast 8, BotFlowIT 13, relationship suites 64, BotConcurrencyIT 4, transport idempotency 5. Plan summaries and backend review reports preserve their source/gate evidence. The final integration subset is 32 of these tests.
 
-Thus **173 distinct Bots/chat tests** (137 backend + 36 Android), plus **67 current prior-phase AI regression tests** (26 backend + 41 Android), yield **240 distinct scoped passing tests**. This excludes reruns and does not claim the entire repository suite passed.
+The executor/review records report **173 distinct Bots/chat tests** (137 backend + 36 Android), plus **67 current prior-phase AI regression tests** (26 backend + 41 Android), totaling **240**. The independent goal verifier confirmed original XML/log evidence for **176** (73 backend feature + 26 backend AI + 77 Android); original evidence for the additional 64 relationship tests is no longer present in the inspected task directories. Those 64 retain prior reported status and are not included in the independent total. Reruns are excluded; the entire repository suite is not claimed green.
 
 ## Fast repository gates
 
@@ -75,4 +75,7 @@ Thus **173 distinct Bots/chat tests** (137 backend + 36 Android), plus **67 curr
 - The earlier combined Maven verify attempt hit native-memory exhaustion starting its third Spring context. Documented bounded recovery passed the interrupted concurrency/transport suites; this final AI gate also passed within the same bounds.
 - External bot webhooks/hosting/public Telegram Bot API remain outside the approved built-in scope. Forwarded/copied slash text resent as a new message is processed as a new command because forwarding-origin metadata does not exist.
 - Review-fix code is integrated. Windows long-path cleanup failed; automatic approval review rejected recursive deletion twice with `blocked by policy`. The deregistered temporary directory and `gsd-reviewfix/02-73bf6fb4` recovery branch remain, tracked by the uncommitted recovery sentinel. No rejected deletion was retried through another mechanism.
-- The root owns final GSD completion metadata, test-container cleanup and user-change preservation checks.
+- Final goal verification: `human_needed`, 11/12 truths, six roadmap criteria verified, no source/wiring blocker. Two device UAT groups are persisted in `02-UAT.md`; phase completion remains pending per `gsd-execute-phase`.
+- Root verified the exact test-container ID/name and `codex.task=01a29cc3-bots` label, then removed only that container. Exact-name inspection confirms it is absent; unrelated services/worktrees remain.
+- Baseline comparisons confirm all 11 preexisting user file changes are preserved: four full-content comparisons after removing only bot additions, plus seven unchanged user patch sections. The two preexisting untracked E2EE test/guide files remain uncommitted.
+- Progress records distinguish all eight milestone plans executed from one of two phases verified; Phase 2 awaits device UAT. The recovery sentinel and temporary review-fix branch/directory remain outside feature commits.

@@ -25,13 +25,13 @@
 
 ## Bots + Slash Commands
 
-- [ ] **BOT-01**: Authenticated users discover built-in bot profiles, descriptions and supported command definitions.
-- [ ] **BOT-02**: Conversation members can list installed bots; authorized managers install/remove bots idempotently, with membership and E2EE enforcement.
-- [ ] **BOT-03**: Plain-text commands support `/command` and `/command@bot arguments`, deterministic routing, bounded input and clear unknown/ambiguous command guidance.
-- [ ] **BOT-04**: Correctly attributed bot replies are durable normal chat messages with ordering, history, realtime/inbox delivery and no duplicate replies on transport retries.
+- [x] **BOT-01**: Authenticated users discover built-in bot profiles, descriptions and supported command definitions.
+- [x] **BOT-02**: Conversation members can list installed bots; authorized managers install/remove bots idempotently, with membership and E2EE enforcement.
+- [x] **BOT-03**: Plain-text commands support `/command` and `/command@bot arguments`, deterministic routing, bounded input and clear unknown/ambiguous command guidance.
+- [x] **BOT-04**: Correctly attributed bot replies are durable normal chat messages with ordering, history, realtime/inbox delivery and no duplicate replies on transport retries.
 - [ ] **BOT-05**: Android offers Bots management/help and filtered slash suggestions, inserts a selected command into the composer, and handles loading, empty, error and lifecycle states.
-- [ ] **BOT-06**: Permission, encryption, recursion, block and concurrency boundaries are covered with meaningful backend/PostgreSQL/Android regressions.
-- [ ] **BOT-07**: English/Vietnamese UI and usage/API/extension docs are delivered; GSD plans, summaries, review and verification evidence are complete.
+- [x] **BOT-06**: Permission, encryption, recursion, block and concurrency boundaries are covered with meaningful backend/PostgreSQL/Android regressions.
+- [x] **BOT-07**: English/Vietnamese UI and usage/API/extension docs are delivered; GSD plans, summaries, review and verification evidence are complete.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
@@ -42,10 +42,12 @@
 | AI-05 | Phase 1 | Complete |
 | AI-06 | Phase 1 | Complete |
 | AI-07 | Phase 1 | Complete |
-| BOT-01 | Phase 2 | Pending |
-| BOT-02 | Phase 2 | Pending |
-| BOT-03 | Phase 2 | Pending |
-| BOT-04 | Phase 2 | Pending |
-| BOT-05 | Phase 2 | Pending |
-| BOT-06 | Phase 2 | Pending |
-| BOT-07 | Phase 2 | Pending |
+| BOT-01 | Phase 2 | Complete (verified) |
+| BOT-02 | Phase 2 | Complete (verified) |
+| BOT-03 | Phase 2 | Complete (verified) |
+| BOT-04 | Phase 2 | Complete (verified) |
+| BOT-05 | Phase 2 | Implemented; device UAT pending |
+| BOT-06 | Phase 2 | Complete (verified) |
+| BOT-07 | Phase 2 | Complete (verified) |
+
+Phase 2 implementation and automated evidence are complete. Independent verification satisfies six requirements; BOT-05 runtime acceptance remains pending in `02-UAT.md`. The phase is not marked complete.
