@@ -45,6 +45,32 @@ public final class ChatBubbleActivityContractTest {
                 mainBlock.contains("finish()"));
     }
 
+    @Test
+    public void stateSavedAdmissionDefersMountAndRetriesOnStart() throws Exception {
+        String src = read();
+        assertTrue("ChatBubbleActivity must remember the admitted conversation while state is saved",
+                src.contains("pendingConversationId"));
+        assertTrue("mountChat must report whether the transaction was deferred",
+                src.contains("private boolean mountChat("));
+        int callback = src.indexOf(".subscribe(admitted ->");
+        int mount = src.indexOf("private boolean mountChat(", callback);
+        assertTrue("admitted callback must precede mountChat helper", callback >= 0 && mount > callback);
+        String mainBlock = src.substring(callback, mount);
+        assertTrue("a deferred admitted mount must be stored for retry",
+                mainBlock.contains("pendingConversationId = request.getConversationId();"));
+        assertTrue("ChatBubbleActivity must retry a deferred mount on start",
+                src.contains("protected void onStart()")
+                        && src.contains("retryPendingMount();"));
+        int retry = src.indexOf("private void retryPendingMount()");
+        int destroy = src.indexOf("protected void onDestroy()", retry);
+        assertTrue("retry helper must exist before onDestroy", retry >= 0 && destroy > retry);
+        String retryBlock = src.substring(retry, destroy);
+        assertTrue("retry must re-check state-saved before committing",
+                retryBlock.contains("getSupportFragmentManager().isStateSaved()"));
+        assertTrue("retry must mount the remembered conversation",
+                retryBlock.contains("mountChat(pending)"));
+    }
+
     private static String read() throws Exception {
         for (Path candidate : new Path[]{
                 Path.of("src/main/java/com/nexachat/notification/ChatBubbleActivity.java"),

@@ -22,8 +22,10 @@ const copy = {
 };
 
 const RETRY_TIMEOUT_MS = 8000;
-const language = navigator.language.toLowerCase().split('-')[0] === 'vi' ? 'vi' : 'en';
 const search = window.location?.search || '';
+const languageFromQuery = /[?&]lang=(vi|en)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
+const language = languageFromQuery
+  || (navigator.language.toLowerCase().split('-')[0] === 'vi' ? 'vi' : 'en');
 const isCrash = /[?&]reason=crash(?:&|$)/.test(search);
 const retryFailed = /[?&]retryFailed=1(?:&|$)/.test(search);
 const retryButton = document.getElementById('retry-btn');

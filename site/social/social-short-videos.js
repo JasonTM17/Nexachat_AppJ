@@ -2,6 +2,7 @@ import { createClipComments } from './clip-comments.js';
 import { bindReactionTray } from './reaction-tray.js';
 import { addVideoBackdrop } from './social-media.js';
 import { clipShareUrl, shortVideo } from './short-video-meta.js';
+import { readClipPrefetchPolicy } from './media-data-policy.js';
 
 export { clipShareUrl, shortVideo };
 
@@ -546,10 +547,18 @@ export function initShortVideos({
     entry.usedAt = ++cacheClock;
   }
 
+  function clipPrefetchPolicy() {
+    return readClipPrefetchPolicy({
+      navigator: window.navigator,
+      matchMedia: typeof window.matchMedia === 'function' ? (query) => window.matchMedia(query) : null,
+    });
+  }
+
   function prefetchTargets() {
     if (!visibleClip || index < 0) return [];
-    // Data saver loads clips only when the viewer lands on them.
-    if (window.navigator?.connection?.saveData) return [];
+    // Constrained networks, low-memory devices and reduced-motion visitors
+    // load clips only when the viewer lands on them.
+    if (!clipPrefetchPolicy().allow) return [];
     const targets = [];
     for (const direction of [1, -1]) {
       const position = index + direction;
@@ -603,6 +612,7 @@ export function initShortVideos({
 
   function warmAdjacentClips() {
     if (!active || !visibleClip || pending || document.hidden) return;
+    if (!clipPrefetchPolicy().allow) return;
     pruneClipCache();
     for (const id of prefetchTargets()) {
       if (clipCache.has(id) || clipCache.size >= maxClipCacheEntries) continue;
@@ -618,7 +628,7 @@ export function initShortVideos({
   function schedulePrefetch() {
     if (prefetchTimer !== null || !prefetchReady) return;
     if (!active || !visibleClip || pending || document.hidden) return;
-    if (window.navigator?.connection?.saveData) return;
+    if (!clipPrefetchPolicy().allow) return;
     const timer = setPrefetchTimer(() => {
       if (prefetchTimer !== timer) return;
       prefetchTimer = null;

@@ -28,10 +28,62 @@ export function serviceStatus(status: string): { tone: string; key: StringKey } 
   if (s === 'DEGRADED' || s === 'WARN' || s === 'WARNING') {
     return { tone: 'high', key: 'system.degraded' };
   }
+  if (s === 'UNPROBED') {
+    return { tone: 'medium', key: 'system.unprobed' };
+  }
   if (s === 'DOWN' || s === 'OUTAGE' || s === 'ERROR') {
     return { tone: 'critical', key: 'system.down' };
   }
   return { tone: 'critical', key: 'system.unknown' };
+}
+
+function QueueCard({
+  title,
+  enabled,
+  dryRun,
+  rows,
+}: {
+  title: string;
+  enabled: boolean;
+  dryRun: boolean;
+  rows: { label: StringKey; value: number; alert?: boolean }[];
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="card">
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ fontWeight: 600 }}>{title}</div>
+        <div className="action-row">
+          <Chip tone={enabled ? 'success' : 'medium'}>
+            {enabled ? t('common.on') : t('common.off')}
+          </Chip>
+          {dryRun && <Chip tone="medium">{t('alerts.dryRun')}</Chip>}
+        </div>
+      </div>
+      <dl style={{ margin: '8px 0 0' }}>
+        {rows.map((row) => (
+          <div className="rag-stat" key={row.label}>
+            <dt>{t(row.label)}</dt>
+            <dd>
+              {row.alert && row.value > 0 ? (
+                <Chip tone="critical">{fmtMetric(row.value)}</Chip>
+              ) : (
+                fmtMetric(row.value)
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
 }
 
 function fmtUptime(
@@ -326,7 +378,97 @@ export default function SystemPage() {
           <div className="label">{t('system.uptime')}</div>
           <div className="value">{fmtUptime(health.uptimeSeconds, t)}</div>
         </div>
+        <div className="card kpi">
+          <div className="label">{t('system.version')}</div>
+          <div className="value" style={{ overflowWrap: 'anywhere' }}>
+            {health.app?.version || '—'}
+          </div>
+          {health.app?.name && <div className="sub">{health.app.name}</div>}
+        </div>
+        <div className="card kpi">
+          <div className="label">{t('system.build')}</div>
+          <div className="value" style={{ overflowWrap: 'anywhere' }}>
+            {health.app?.build || '—'}
+          </div>
+        </div>
       </div>
+      {health.storage && (
+        <section className="card" aria-labelledby="system-storage-title">
+          <h2 id="system-storage-title" style={{ marginTop: 0, fontSize: '1rem' }}>
+            {t('system.storage.title')}
+          </h2>
+          <div className="status-grid">
+            <div className="card status-item">
+              <div>
+                <div style={{ fontWeight: 600 }}>
+                  {t('system.storage.provider')}: {health.storage.provider}
+                </div>
+                {health.storage.usableMiB != null ? (
+                  <div className="muted meta-copy">
+                    {t('system.storage.usable')}: {fmtMetric(health.storage.usableMiB)} MiB
+                  </div>
+                ) : (
+                  health.storage.detail && (
+                    <div className="muted meta-copy">{health.storage.detail}</div>
+                  )
+                )}
+              </div>
+              <Chip tone={serviceStatus(health.storage.status).tone}>
+                {t(serviceStatus(health.storage.status).key)}
+              </Chip>
+            </div>
+          </div>
+        </section>
+      )}
+      {(health.alertQueue || health.contentSafetyQueue) && (
+        <section className="card" aria-labelledby="system-queues-title">
+          <h2 id="system-queues-title" style={{ marginTop: 0, fontSize: '1rem' }}>
+            {t('system.queue.title')}
+          </h2>
+          <div className="status-grid">
+            {health.alertQueue && (
+              <QueueCard
+                title={t('system.queue.alert')}
+                enabled={health.alertQueue.enabled}
+                dryRun={health.alertQueue.dryRun}
+                rows={[
+                  { label: 'system.queue.depth', value: health.alertQueue.depth },
+                  { label: 'system.queue.dropped', value: health.alertQueue.dropped, alert: true },
+                  { label: 'system.queue.scanned', value: health.alertQueue.scanned },
+                  { label: 'system.queue.alertsCreated', value: health.alertQueue.alertsCreated },
+                  { label: 'system.queue.optOutSkips', value: health.alertQueue.optOutSkips },
+                  { label: 'system.queue.failures', value: health.alertQueue.failures, alert: true },
+                ]}
+              />
+            )}
+            {health.contentSafetyQueue && (
+              <QueueCard
+                title={t('system.queue.content')}
+                enabled={health.contentSafetyQueue.enabled}
+                dryRun={health.contentSafetyQueue.dryRun}
+                rows={[
+                  { label: 'system.queue.depth', value: health.contentSafetyQueue.depth },
+                  {
+                    label: 'system.queue.dropped',
+                    value: health.contentSafetyQueue.dropped,
+                    alert: true,
+                  },
+                  { label: 'system.queue.scanned', value: health.contentSafetyQueue.scanned },
+                  {
+                    label: 'system.queue.signalsChanged',
+                    value: health.contentSafetyQueue.signalsChanged,
+                  },
+                  {
+                    label: 'system.queue.failures',
+                    value: health.contentSafetyQueue.failures,
+                    alert: true,
+                  },
+                ]}
+              />
+            )}
+          </div>
+        </section>
+      )}
       <RagStatsSection />
       <section className="card" aria-labelledby="system-services-title">
         <h2 id="system-services-title" style={{ marginTop: 0, fontSize: '1rem' }}>{t('system.services')}</h2>

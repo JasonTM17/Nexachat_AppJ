@@ -26,6 +26,7 @@ import {
 export { avatarPaletteIndex };
 
 const THEME_KEY = 'social.theme.v2';
+const LEGACY_THEME_KEY = 'nexa.homeTheme';
 const LANGUAGE_KEY = 'social.language';
 const SITE_LANGUAGE_KEY = 'nexachat-lang';
 // Boolean-only display hint ("1"): never an account id, name, token, or other
@@ -1143,10 +1144,39 @@ function forgetSignedInHint() {
 
 function readStoredTheme() {
   try {
-    const stored = env.localStorage && env.localStorage.getItem(THEME_KEY);
-    return stored === 'dark' || stored === 'light' ? stored : null;
+    const canonical = env.localStorage && env.localStorage.getItem(THEME_KEY);
+    if (canonical === 'dark' || canonical === 'light') return canonical;
+    const legacy = env.localStorage && env.localStorage.getItem(LEGACY_THEME_KEY);
+    if (legacy === 'dark' || legacy === 'light') {
+      try { env.localStorage.setItem(THEME_KEY, legacy); } catch { /* Read-only storage still restores. */ }
+      return legacy;
+    }
   } catch {
-    return null;
+    // Storage can be unavailable in privacy mode.
+  }
+  return null;
+}
+
+function systemTheme() {
+  try {
+    if (env.window?.matchMedia?.('(prefers-color-scheme: dark)')?.matches === true) {
+      return 'dark';
+    }
+  } catch {
+    // Unsupported media queries fall back to light.
+  }
+  return 'light';
+}
+
+function resolveTheme() {
+  return readStoredTheme() || systemTheme();
+}
+
+function reportDesktopPreference(channel, value) {
+  try {
+    env.window?.nexachatDesktop?.[channel]?.(value);
+  } catch {
+    // The Desktop bridge is optional and must never block the UI.
   }
 }
 
@@ -1204,7 +1234,8 @@ function updateThemeToggleUi() {
 }
 
 function applyInitialTheme() {
-  env.document.documentElement.setAttribute('data-theme', readStoredTheme() || 'light');
+  env.document.documentElement.setAttribute('data-theme', resolveTheme());
+  reportDesktopPreference('setTheme', isDarkActive() ? 'dark' : 'light');
   updateThemeToggleUi();
 }
 
@@ -1218,6 +1249,7 @@ function toggleTheme() {
     // Ignore storage quota/privacy-mode errors; still update current view.
   }
   env.document.documentElement.setAttribute('data-theme', next);
+  reportDesktopPreference('setTheme', next);
   updateThemeToggleUi();
 }
 
@@ -1354,6 +1386,7 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
 function applyLanguage() {
   dismissReactions(env.document);
   env.document.documentElement.lang = lang;
+  reportDesktopPreference('setLanguage', lang);
   notesPanel?.setLanguage(lang);
   shortVideos?.setLanguage(lang);
   socialAuth?.applyLanguage(lang);
@@ -3604,8 +3637,15 @@ export function initSocialApp(overrides = {}) {
   if (els.themeToggle) {
     els.themeToggle.addEventListener('click', toggleTheme);
     env.window?.addEventListener?.('storage', (event) => {
-      if (event.key === THEME_KEY || event.key === null) applyInitialTheme();
+      if (event.key === THEME_KEY || event.key === LEGACY_THEME_KEY || event.key === null) applyInitialTheme();
     });
+    try {
+      env.window?.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change', () => {
+        if (!readStoredTheme()) applyInitialTheme();
+      });
+    } catch {
+      // Live OS theme updates are optional.
+    }
   }
   if (els.settingsDisclosure && typeof els.settingsDisclosure.addEventListener === 'function') {
     els.settingsDisclosure.addEventListener('keydown', (event) => {

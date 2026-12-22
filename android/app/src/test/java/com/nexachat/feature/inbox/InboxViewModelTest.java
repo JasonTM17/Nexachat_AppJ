@@ -6,6 +6,8 @@ import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.SettingsRepository;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
@@ -623,7 +625,7 @@ public final class InboxViewModelTest {
                 .thenReturn(io.reactivex.rxjava3.core.Completable.complete());
 
         viewModel = new InboxViewModel(savedStateHandle, repository,
-                tokenStore, moshi, null, shortcuts);
+                tokenStore, moshi, null, shortcuts, org.mockito.Mockito.mock(SettingsRepository.class));
         inboxFlow.onNext(List.of(conversation("stale-a", 4)));
 
         tokens.onSuccess(new com.nexachat.core.storage.Tokens(
@@ -636,6 +638,43 @@ public final class InboxViewModelTest {
         // Same-id re-resolution must not clear the repopulated list.
         inboxFlow.onNext(List.of(conversation("b-row", 1)));
         assertEquals(1, viewModel.getUiState().getValue().getConversations().size());
+    }
+
+    @Test
+    public void localInboxHidingIsAppliedInStateAndHideUpdatesRenderedRows() {
+        SettingsRepository settings = mock(SettingsRepository.class);
+        com.nexachat.core.storage.TokenStore tokenStore =
+                mock(com.nexachat.core.storage.TokenStore.class);
+        com.nexachat.feature.shortcut.ConversationShortcuts shortcuts =
+                mock(com.nexachat.feature.shortcut.ConversationShortcuts.class);
+        com.squareup.moshi.Moshi moshi = new com.squareup.moshi.Moshi.Builder().build();
+        io.reactivex.rxjava3.subjects.MaybeSubject<com.nexachat.core.storage.Tokens> tokens =
+                io.reactivex.rxjava3.subjects.MaybeSubject.create();
+        when(tokenStore.readTokens()).thenReturn(tokens);
+        when(tokenStore.readInboxOwnerUserId()).thenReturn(
+                io.reactivex.rxjava3.core.Maybe.just("user-a"));
+        when(tokenStore.writeInboxOwnerUserId(any())).thenReturn(Completable.complete());
+        when(settings.hiddenFromLocalInbox(eq("user-a"), eq("hidden"),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn(true);
+        when(settings.hiddenFromLocalInbox(eq("user-a"), eq("visible"),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn(false);
+
+        InboxViewModel hiding = new InboxViewModel(savedStateHandle, repository,
+                tokenStore, moshi, null, shortcuts, settings);
+        tokens.onSuccess(new com.nexachat.core.storage.Tokens(
+                jwt("user-a"), System.currentTimeMillis() + 60_000L, "refresh"));
+        inboxFlow.onNext(List.of(conversation("hidden", 1), conversation("visible", 2)));
+
+        assertEquals(List.of("visible"),
+                hiding.getUiState().getValue().getConversations().stream()
+                        .map(ConversationSummary::getId).toList());
+
+        when(settings.hiddenFromLocalInbox(eq("user-a"), eq("visible"),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn(true);
+        hiding.hideConversationFromLocalInbox("visible", 42L);
+
+        verify(settings).removeFromLocalInbox("user-a", "visible", 42L);
+        assertTrue(hiding.getUiState().getValue().getConversations().isEmpty());
     }
 
     private static String jwt(String userId) {

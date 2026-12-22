@@ -667,10 +667,8 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                                 .setPositiveButton(R.string.chat_remove_confirm, (dialog, which) -> {
                                     if (binding == null || !operations.isCurrent(session)
                                             || !account.equals(signedInUserId())) return;
-                                    settingsRepository.removeFromLocalInbox(account, conversation.getId(),
-                                            conversation.getLastMessageSeq());
-                                    InboxUiState current = viewModel.getUiState().getValue();
-                                    if (current != null) render(current);
+                                    viewModel.hideConversationFromLocalInbox(
+                                            conversation.getId(), conversation.getLastMessageSeq());
                                 }).show());
                     }
 
@@ -725,12 +723,9 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
 
     private void render(@NonNull InboxUiState source) {
         if (binding == null) return;
-        // Filter this list only. Search can still recover a hidden chat from Room.
-        String accountId = source.getCurrentUserId();
-        InboxUiState state = source.withConversations(source.getConversations().stream()
-                .filter(row -> !settingsRepository.hiddenFromLocalInbox(
-                        accountId, row.getId(), row.getLastMessageSeq()))
-                .toList(), source.isLoading());
+        // InboxViewModel already applies local-inbox hiding (and its one-time restore
+        // side effect) when building state, so render never touches SharedPreferences.
+        InboxUiState state = source;
         String previousUserId = lastState == null ? null : lastState.getCurrentUserId();
         lastState = state;
         ensureAdapter(state.getCurrentUserId());

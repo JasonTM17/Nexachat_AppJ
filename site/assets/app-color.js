@@ -4,19 +4,50 @@
   const colors = new Set(['plum', 'indigo', 'blue', 'teal', 'green', 'amber', 'rose', 'slate']);
   const root = document.documentElement;
   const landing = root.hasAttribute?.('data-landing');
-  const themeKey = landing ? 'nexa.homeTheme' : 'social.theme.v2';
+  // One canonical theme key is shared by the landing and Social pages; the old
+  // landing-only key is still read and migrated so existing choices survive.
+  const themeKey = 'social.theme.v2';
+  const legacyThemeKey = 'nexa.homeTheme';
   let theme = 'light';
+  function storedTheme() {
+    try {
+      const canonical = localStorage.getItem(themeKey);
+      if (canonical === 'dark' || canonical === 'light') return canonical;
+      const legacy = localStorage.getItem(legacyThemeKey);
+      if (legacy === 'dark' || legacy === 'light') {
+        try { localStorage.setItem(themeKey, legacy); } catch { /* Read-only storage still restores. */ }
+        return legacy;
+      }
+    } catch { /* Storage can be unavailable in privacy mode. */ }
+    return null;
+  }
+  function systemTheme() {
+    try {
+      if (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)')?.matches) return 'dark';
+    } catch { /* Unsupported media query. */ }
+    return 'light';
+  }
+  function resolvedTheme() {
+    return storedTheme() || systemTheme();
+  }
+  function reportTheme() {
+    try {
+      if (typeof window !== 'undefined') window.nexachatDesktop?.setTheme?.(theme);
+    } catch { /* Desktop bridge is optional. */ }
+  }
   function applyTheme(value) {
     theme = value === 'dark' ? 'dark' : 'light';
     root.setAttribute('data-theme', theme);
-    if (!landing) return;
-    document.getElementById('home-theme')?.setAttribute('aria-pressed', String(theme === 'dark'));
-    for (const source of document.querySelectorAll('.hero__social-preview source')) {
-      source.media = theme === 'dark' ? 'all' : 'not all';
+    if (landing) {
+      document.getElementById('home-theme')?.setAttribute('aria-pressed', String(theme === 'dark'));
+      for (const source of document.querySelectorAll('.hero__social-preview source')) {
+        source.media = theme === 'dark' ? 'all' : 'not all';
+      }
     }
+    reportTheme();
   }
   try {
-    applyTheme(localStorage.getItem(themeKey));
+    applyTheme(resolvedTheme());
   } catch { applyTheme('light'); }
   const defaultColor = 'plum';
   let selected = defaultColor;
@@ -53,7 +84,16 @@
     });
   });
   window.addEventListener('storage', (event) => {
-    if (event.key === themeKey || event.key === null) applyTheme(event.newValue);
+    if (event.key === themeKey || event.key === legacyThemeKey || event.key === null) {
+      applyTheme(resolvedTheme());
+    }
     if (event.key === key || event.key === null) apply(event.newValue);
   });
+  try {
+    if (typeof matchMedia === 'function') {
+      matchMedia('(prefers-color-scheme: dark)')?.addEventListener?.('change', () => {
+        if (!storedTheme()) applyTheme(systemTheme());
+      });
+    }
+  } catch { /* Live OS theme updates are optional. */ }
 })();

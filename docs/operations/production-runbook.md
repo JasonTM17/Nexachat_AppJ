@@ -1,29 +1,57 @@
 # Production Runbook
 
-Operational runbook for the NexaChat production deployment on free-tier infrastructure.
+Operational runbook for the NexaChat production deployment. The primary API is
+an always-on Azure VM behind Caddy; Render Free is the manual backup/failover
+target, and the database, Azure Blob container and Vercel site are shared.
+Primary rollout steps live in [deploy-azure.md](deploy-azure.md); backup
+deployment lives in [deploy-render.md](deploy-render.md).
 
 ## 1. Production Topology
 
 | Component | Provider / Tier | Region | Coordinates / Endpoints | Notes |
 |---|---|---|---|---|
-| **Web Service** | Render Free Tier (512 MB RAM, 0.1 vCPU) | Singapore (`singapore`) | `https://api.nexachat.io.vn` | Linux/amd64 container built from `server/Dockerfile`. TLS terminated by Render reverse proxy. |
-| **Database** | Neon Serverless Postgres (PostgreSQL 18) | Singapore (`ap-southeast-1`) | `ep-....ap-southeast-1.neon.tech:5432` | SSL mode `require`. Must use direct endpoint (not the `-pooler` endpoint; PgBouncer transaction mode conflicts with session advisory locks used by Flyway and ScheduledAdvisoryLock; see `render.yaml:57-59` and `docs/operations/deploy-render.md:30-34`). |
+| **Primary API** | Azure Linux VM `nexachat-vm` (resource group `NEXACHAT-PROD-RG`) | Operator-managed VM | `104.208.81.127` (SSH user `azureuser`), app directory `/opt/nexachat`, service `nexachat-app` | Always-on primary. Caddy terminates TLS for `https://api.nexachat.io.vn`; image `ghcr.io/jasontm17/nexachat_appj/nexachat-server:sha-<7>` with revision label checked before rollout. Compose/env files on the VM are not tracked in the repository. Rollout and rollback: [deploy-azure.md](deploy-azure.md). |
+| **Backup Web Service** | Render Free Tier (512 MB RAM, 0.1 vCPU) | Singapore (`singapore`) | `https://nexachat-api-rl1v.onrender.com` (service `srv-dbq87hon74is73cdqhkg`) | Manual-deploy backup/failover only; not kept warm. TLS terminated by Render reverse proxy. The older `nexachat-api.onrender.com` hostname is not the NexaChat API. See [deploy-render.md](deploy-render.md). |
+| **Database** | Neon Serverless Postgres (PostgreSQL 18), shared by primary and backup; plan tier not verified in the repository | Singapore (`ap-southeast-1`) | `ep-....ap-southeast-1.neon.tech:5432` | SSL mode `require`. Must use direct endpoint (not the `-pooler` endpoint; PgBouncer transaction mode conflicts with session advisory locks used by Flyway and ScheduledAdvisoryLock; see `render.yaml:57-59` and `docs/operations/deploy-render.md:30-34`). Confirm the actual plan in Neon: if it is Free, the always-on primary, 10-minute readiness canary and default 60-second jobs can prevent compute suspend and exhaust the 100 CU-hour monthly budget (see §3 and §8). |
 | **Object Storage** | Azure Blob Storage (shared private container with the primary Azure API); legacy Supabase Storage S3 bucket | Shared with the primary Azure API | Azure Blob endpoint (`NEXACHAT_STORAGE_PROVIDER=azure`) | New uploads: user avatars (`avatars/`), message attachments (`attachments/`) and feed media; max file size 25 MB. The former Supabase S3 bucket retains historical files only. |
 | **Push Notifications** | Firebase Cloud Messaging (FCM v1) | Global / Google Cloud | `fcm.googleapis.com` | OAuth2 service-account authentication via `FCM_SERVICE_ACCOUNT_JSON`. |
 | **Realtime Bridge (Opt-in)** | Firebase Realtime Database (RTDB) | Singapore / Asia-SE1 | `https://<project>-default-rtdb.asia-southeast1.firebasedatabase.app` | Ephemeral presence, typing, and call-status projection. Security rules in `tools/firebase-rules/database.rules.json`. |
-| **Static Web Site** | Vercel (Hobby Free tier) | Global Edge | `https://nexachat.io.vn` | Serves `site/` static landing page, `/.well-known/assetlinks.json`, `/join/*` fallback, `/delete-account.html`. |
+| **Static Web Site** | Vercel (Hobby Free tier), project `prj_eanbAYRy8PomolDiKMnfT1NLOpPh` | Global Edge | `https://nexachat.io.vn` | Serves `site/` static landing page, `/admin/` bundle, `/.well-known/assetlinks.json`, `/join/*` fallback, `/delete-account.html`, and the `/api/social/*` rewrite to the API. |
 | **Client Distribution** | GitHub Releases | Global CDN | `github.com/JasonTM17/Nexachat_AppJ/releases/latest` | Signed release APK (`nexachat-vX.Y.Z.apk`) and Play bundle (`.aab`) published directly on tag release. |
 
 ---
 
 ## 2. Deploy and Rollback Procedures
 
-### Deployment Process
+### Primary API (Azure VM)
 
-1. **Trigger**: Push to production deployment branch or trigger manual deploy in Render Dashboard.
+The primary release is an immutable-image rollout on `nexachat-vm`; follow
+[deploy-azure.md](deploy-azure.md). In short:
+
+1. **Verify the SHA**: the target 40-character SHA on `main` has a green CI run
+   including `publish-container`, which pushes
+   `ghcr.io/jasontm17/nexachat_appj/nexachat-server:sha-<7>` with
+   `org.opencontainers.image.revision=<full-sha>`.
+2. **Rollout**: pull that `sha-<7>` tag, verify its revision label, tag the
+   previous image for rollback, retag `nexachat-app:azure-prod`, run
+   `docker compose up -d --pull never --no-build --no-deps nexachat-app`, wait
+   for `running`/`healthy` with zero restarts, and confirm the `.env`/compose
+   config hash is unchanged.
+3. **Post-deploy**: check `/actuator/health`, `/actuator/health/readiness`,
+   `tools/ops/prod-smoke.sh` and the site/admin smoke, and verify
+   `NEXACHAT_TRUSTED_PROXY_CIDRS` / `NEXACHAT_VERCEL_ORIGIN_SECRET` behavior
+   when the edge changes.
+4. **Rollback**: retag the saved previous image ID as `nexachat-app:azure-prod`
+   and recreate `nexachat-app`; see the migration constraint below.
+
+### Backup API (Render)
+
+1. **Trigger**: manual deploy of the exact commit SHA via the Render API or
+   Dashboard ([deploy-render.md](deploy-render.md)). Pushing to `main` does
+   not deploy the backup service.
 2. **Build**: Render builds the container using `server/Dockerfile` (multi-stage Maven build with Eclipse Temurin 21 JRE noble runtime).
 3. **Startup & Migrations**:
-   - JVM flags configure cgroup memory allocation: the `render.yaml` `JAVA_OPTS` block (`render.yaml:46-56`) is the source of truth for production (`-XX:MaxRAMPercentage=50.0`, `-XX:+UseSerialGC`, `-Xss512k`, `-XX:MaxMetaspaceSize=192m`, `-XX:TieredStopAtLevel=1`, `-XX:+ExitOnOutOfMemoryError`, and AppCDS archive `-XX:SharedArchiveFile=/app/application.jsa`), overriding the container image default at `server/Dockerfile:99`. Readiness is locally measured at 120–185 s with the archive and 167–328 s without, at 0.1 CPU / 512 MB (readiness on Render not yet measured).
+   - JVM flags configure cgroup memory allocation: the `render.yaml` `JAVA_OPTS` block (`render.yaml:46-56`) is the source of truth for the Render backup service (`-XX:MaxRAMPercentage=50.0`, `-XX:+UseSerialGC`, `-Xss512k`, `-XX:MaxMetaspaceSize=192m`, `-XX:TieredStopAtLevel=1`, `-XX:+ExitOnOutOfMemoryError`, and AppCDS archive `-XX:SharedArchiveFile=/app/application.jsa`), overriding the container image default at `server/Dockerfile:99`. Readiness is locally measured at 120–185 s with the archive and 167–328 s without, at 0.1 CPU / 512 MB (readiness on Render not yet measured).
    - `ProductionDataSourceConfiguration` validates that required credentials (`spring.datasource.url`, `spring.datasource.username`, `spring.datasource.password`, and `STORAGE_ROOT` when provider is `local`) are present and non-empty (`server/src/main/java/com/nexachat/config/ProductionDataSourceConfiguration.java:18-30`).
    - `ProductionJwtSecretGuard` validates that `JWT_SECRET` is not the development default and has at least 8 distinct characters (`server/src/main/java/com/nexachat/config/ProductionJwtSecretGuard.java:48`).
    - Flyway executes forward migrations (`V1`–`V20`, `V22`, and `V24`–`V82`; `V21` and `V23` are reserved and have no files) with validation enabled (`validate-on-migrate: true`, `server/src/main/resources/application-prod.yml:47`).
@@ -32,19 +60,25 @@ Operational runbook for the NexaChat production deployment on free-tier infrastr
 
 ### Rollback Strategy
 
-1. **Render Redeployment**:
-   - Open the Render Dashboard -> Select `nexachat-api` Web Service -> Navigate to **Deploys**.
+1. **Primary Azure VM Rollback**:
+   - Retag the saved previous image ID (or `nexachat-app:pre-<short>`) as
+     `nexachat-app:azure-prod`, recreate `nexachat-app` with
+     `docker compose up -d --pull never --no-build --no-deps nexachat-app`, and
+     wait for the previous revision label to report healthy. Full steps and
+     failure handling: [deploy-azure.md](deploy-azure.md).
+2. **Render Backup Redeployment**:
+   - Open the Render Dashboard -> Select the backup Web Service -> Navigate to **Deploys**.
    - Locate the previous successful deploy commit and click **Rollback to this deploy**.
-2. **Forward-Only Flyway Constraint**:
+3. **Forward-Only Flyway Constraint**:
    - **Critical Rule**: Database migrations are strictly forward-only.
    - If the rolled-back release applied a new Flyway migration (e.g. `V31`), rolling back the application container to an older commit will cause Spring Boot to fail startup because `validate-on-migrate: true` detects applied migrations unknown to the older codebase.
    - **Rollback via Forward Fix**: When a new migration has already run against Neon Postgres, rollback of application logic must be executed as a **forward fix**:
      1. Create a new commit on `main` that keeps database schema compatibility (or applies a compensating migration `V{N+1}`).
-     2. Deploy this new commit to Render.
+     2. Deploy this new commit to the primary Azure VM (and to the Render backup if it is being kept in sync).
      3. Never manually delete rows from `flyway_schema_history` in production without explicit schema reconciliation.
-3. **Backup Topology and Paired Recovery Scope**:
+4. **Backup Topology and Paired Recovery Scope**:
    - **Demo Script Limitation**: `demo/backup.sh` is strictly scoped to local Docker Compose (`docker compose ps -q db`). It cannot connect to hosted Neon Postgres and cannot back up production object storage (Azure Blob Storage or the legacy Supabase S3 bucket). Running it on production either fails or dumps an unintended local container.
-   - **Paired Database and Object Storage Recovery**: Production chat history and media span Neon Postgres (relational metadata, messages, users), Azure Blob Storage (new uploads: avatars, attachments, feed media) and the legacy Supabase Storage S3 bucket (historical files). Backups and restores must be coordinated as a consistent pair across the database and both object stores. Restoring database state without corresponding object storage recovery causes dangling attachment references or unrecoverable media loss. **Paired backup tooling:** run `tools/backup/backup.py` with `NEXACHAT_STORAGE_PROVIDER=azure`, the Azure account/container settings, `BACKUP_LEGACY_S3_FALLBACK=1` and the legacy Supabase S3 credentials so one database snapshot captures new Azure uploads and historical Supabase objects (fallback only when Azure returns 404; keys missing from both stores fail closed; see [backup-recovery.md](backup-recovery.md)). Restore remains local-fixture only; retain separate Azure/Supabase-native exports as a backstop for hosted recovery.
+   - **Paired Database and Object Storage Recovery**: Production chat history and media span Neon Postgres (relational metadata, messages, users), Azure Blob Storage (new uploads: avatars, attachments, feed media) and the legacy Supabase Storage S3 bucket (historical files). Backups and restores must be coordinated as a consistent pair across the database and both object stores. Restoring database state without corresponding object storage recovery causes dangling attachment references or unrecoverable media loss. **Paired backup tooling:** run `tools/backup/backup.py` with `NEXACHAT_STORAGE_PROVIDER=azure`, the Azure account/container settings, `BACKUP_LEGACY_S3_FALLBACK=1` and the legacy Supabase S3 credentials so one database snapshot captures new Azure uploads and historical Supabase objects (fallback only when Azure returns 404; keys missing from both stores fail closed; see [backup-recovery.md](backup-recovery.md)). Restore remains local-fixture only; retain separate Azure/Supabase-native exports as a backstop for hosted recovery. **No scheduler is included in the repository**: the owner must run scheduled offsite backups (or enable Neon PITR/Azure Blob protection) and record restore drills using the checklist in [backup-recovery.md](backup-recovery.md); RPO/RTO are not yet proven.
 
 ---
 
@@ -52,10 +86,10 @@ Operational runbook for the NexaChat production deployment on free-tier infrastr
 
 ### Free-Tier Sleep Cycle
 
-- **Render Web Service (backup/failover)**: Spins down after 15 minutes of zero HTTP traffic because the primary production API is the always-on Azure VM and Render Free is no longer kept warm. The former Supabase `pg_cron` job `nexachat-keep-warm` is retired and inactive. The `prod-keep-warm` GitHub workflow (`.github/workflows/keep-warm.yml`, cron every 10 minutes) remains as a readiness canary for the primary Azure API: it probes `https://api.nexachat.io.vn/actuator/health/readiness` and files a `prod liveness failing (keep-warm)` issue when the probe fails, closing it on recovery. Expect Render cold starts when failing over to the backup after idle.
-- **Neon Serverless Postgres**: Automatically suspends compute after 5 minutes of idle connection inactivity. Because the liveness endpoint only checks `ping` (`server/src/main/resources/application.yml:73-74`) and never queries the database, Neon can suspend even while Render stays awake.
+- **Render Web Service (backup/failover)**: Spins down after 15 minutes of zero HTTP traffic because the primary production API is the always-on Azure VM and Render Free is no longer kept warm. The former Supabase `pg_cron` job `nexachat-keep-warm` is retired and inactive. The `prod-keep-warm` GitHub workflow (`.github/workflows/keep-warm.yml`, cron every 10 minutes) remains as a readiness canary for the primary Azure API: it probes `https://api.nexachat.io.vn/actuator/health/readiness` (which includes `db` and `flyway`) and files a `prod liveness failing (keep-warm)` issue when the probe fails, closing it on recovery. Expect Render cold starts when failing over to the backup after idle; the backup is not warmed by the primary canary.
+- **Neon Serverless Postgres**: Compute auto-suspends after 5 minutes of idle when connections and jobs allow it. The Render backup's `render` profile is tuned for that (`minimum-idle: 0`, 30-minute job cadence), but the always-on primary runs default `prod` Hikari settings (`minimum-idle: 2`), default 60-second background jobs and the 10-minute readiness canary that queries the database. If the shared database is actually on Neon Free, compute may never suspend and the monthly compute allowance can be exhausted in about 16 days; confirm the Neon plan and either upgrade or tune the primary profile/canary. See §8 and [known-limitations.md](../quality/known-limitations.md).
 - **Wake-up Duration**:
-  - Total cold start: In local benchmarking capped at 512 MB / 0.1 CPU, Spring Boot reached readiness in 120–185 s with the AppCDS archive and 167–328 s without (readiness on Render not yet measured; the first live Render deploy without AppCDS measured 123 s from container start to a healthy check, with Spring Boot starting in 106.6 s, including the first Flyway run on Neon). The Android client waits up to 150 s for health before an auth request.
+  - Total cold start: In local benchmarking capped at 512 MB / 0.1 CPU, Spring Boot reached readiness in 120–185 s with the AppCDS archive and 167–328 s without (readiness on Render not yet measured; the first live Render deploy without AppCDS measured 123 s from container start to a healthy check, with Spring Boot starting in 106.6 s, including the first Flyway run on Neon). The Android client waits up to 150 s for health before an auth request, so some cold starts can exceed the client wait.
   - Neon Postgres compute resume: ~1–3 seconds added to the first database query when compute has suspended.
 
 ### Upstream and Client Behavior
@@ -75,7 +109,7 @@ Operational runbook for the NexaChat production deployment on free-tier infrastr
     - `validation-timeout: 3000` (`application-render.yml:32`)
     - `max-lifetime: 1200000` (`application-render.yml:33`)
     - `leak-detection-threshold: 60000` (`application-render.yml:34`)
-  - Setting `minimum-idle: 0` and `idle-timeout: 60000` releases idle database connections after 1 minute, allowing Neon Free compute to auto-suspend after 5 idle minutes while the Render service remains awake via liveness pings. Capping `maximum-pool-size: 5` prevents connection thundering herds against Neon's compute endpoint during cold wake-up.
+  - Setting `minimum-idle: 0` and `idle-timeout: 60000` releases idle database connections after 1 minute on the Render backup, allowing Neon compute to auto-suspend when nothing else wakes it. Capping `maximum-pool-size: 5` prevents connection thundering herds against Neon's compute endpoint during Render cold wake-up. These overrides do not apply to the primary VM unless its env opts into the `render` profile; the VM runs `prod,json-logs`-style settings with default Hikari sizing unless configured otherwise (not verifiable from the repository).
 
 ---
 
@@ -83,8 +117,10 @@ Operational runbook for the NexaChat production deployment on free-tier infrastr
 
 | Log Stream | Location / Access | Format & Content |
 |---|---|---|
-| **API Application Logs** | Render Dashboard -> Web Service -> **Logs** tab | Single-line JSON emitted by `RedactingJsonLayout`. Includes timestamp, thread, log level, correlation `traceId`, logger class, and message. Sensitive credentials, JWTs, and message bodies are scrubbed by `Redactor.java`. |
-| **Ingress / HTTP Access** | Render Dashboard -> Web Service -> **Metrics** & **Events** tabs | HTTP method, path, response code, request latency, bandwidth egress, and container lifecycle events (spin-down, wake, deploy). |
+| **Primary API Application Logs (Azure VM)** | SSH as `azureuser` to `nexachat-vm`, then `docker logs nexachat-app` (or `docker compose logs` in `/opt/nexachat`) | JSON with redaction (`RedactingJsonLayout`, sensitive values scrubbed by `Redactor`) only when the VM profile includes `json-logs`; otherwise the default console pattern has no redaction filter. Not shipped to a central store by the repository; container replacement loses unsaved logs. |
+| **Primary Ingress / TLS** | Caddy on the VM (host logs; not versioned in the repository) | Access/TLS termination for `api.nexachat.io.vn`. |
+| **Backup API Application Logs (Render)** | Render Dashboard -> Web Service -> **Logs** tab | Single-line JSON emitted by `RedactingJsonLayout` (`SPRING_PROFILES_ACTIVE=prod,render,json-logs`). Includes timestamp, thread, log level, correlation `traceId`, logger class, and message. Sensitive credentials, JWTs, and message bodies are scrubbed by `Redactor.java`. |
+| **Backup Ingress / HTTP Access** | Render Dashboard -> Web Service -> **Metrics** & **Events** tabs | HTTP method, path, response code, request latency, bandwidth egress, and container lifecycle events (spin-down, wake, deploy). |
 | **Neon Postgres Logs** | Neon Console -> Project -> **Monitoring** & **Logs** | Active connection counts, compute hours consumed, slow query logs (>500 ms), auto-suspend and resume events. |
 | **Vercel Site Logs** | Vercel Dashboard -> Project -> **Deployments** -> Function/Edge logs | Static asset requests, cache hit/miss rates, and edge middleware logs. |
 | **Android Client Logs** | Physical device or emulator: `adb logcat -s NexaChat:*` | Release builds disable `HttpLoggingInterceptor` and debug logging; tokens and chat messages are never logged (`docs/operations/operations.md:1116`). |
@@ -159,8 +195,7 @@ If client abuse, leaked credentials, or an RTDB loop occurs:
      -d 'false' "$RTDB_URL/control/enabled.json"
    ```
 3. **Disable Server Bridge**:
-   - In Render Dashboard -> Environment Variables -> set `FIREBASE_REALTIME_ENABLED=false`.
-   - Trigger a restart/redeploy of the API service.
+   - Set `FIREBASE_REALTIME_ENABLED=false` in `/opt/nexachat/.env` on the primary Azure VM and recreate `nexachat-app` (`docker compose up -d --no-build --no-deps --force-recreate nexachat-app`), and update the Render backup environment variable and redeploy it.
    - Android clients automatically fall back to STOMP over WebSocket.
 
 ### Recovery and Re-enabling
@@ -172,6 +207,13 @@ If client abuse, leaked credentials, or an RTDB loop occurs:
 ---
 
 ## 7. Secret Rotation Checklist
+
+Primary secrets live in `/opt/nexachat/.env` on the Azure VM (not tracked in
+the repository); the backup copies live in the Render service environment.
+Apply each rotation to the primary VM env file and recreate `nexachat-app`
+(per [deploy-azure.md](deploy-azure.md)), and apply the same value to the
+Render backup where it is kept in sync. The table's Render instructions
+describe the backup path; never print secret values or commit the env file.
 
 | Secret | Where It Lives | Impact of Rotation | Step-by-Step Rotation Procedure |
 |---|---|---|---|
@@ -189,9 +231,27 @@ If client abuse, leaked credentials, or an RTDB loop occurs:
 
 ---
 
-## 8. Free-Tier Limits, Monitoring, and Upgrade Paths
+## 8. Limits, Monitoring, and Upgrade Paths
 
-### 1. Render Free Web Service
+### 0. Primary Azure VM
+
+- **Topology**: always-on `nexachat-vm` in `NEXACHAT-PROD-RG` behind Caddy; app
+  image deployed by immutable `sha-<7>` tag ([deploy-azure.md](deploy-azure.md)).
+- **Sizing is not recorded in the repository**: confirm VM size, JVM heap
+  options, `NEXACHAT_UPLOADS_MAX_CONCURRENT`, Hikari pool and log profiles from
+  the VM env/config. Uploads buffer up to 25 MB per in-flight request and the
+  default concurrency outside the `render` profile is 16, so size the heap or
+  lower concurrency before heavy attachment use.
+- **Monitoring gaps**: no Prometheus/Grafana/log-shipping configuration is
+  versioned for the VM; the GitHub Actions readiness canary opens a GitHub
+  issue (not a page) on failure. See
+  [free-tier-observability.md](free-tier-observability.md) for the scraping
+  path requirement and manual checks.
+
+### 1. Render Free Web Service (backup/failover)
+
+- **Role**: backup/failover API only; the primary is the Azure VM. Render is
+  not kept warm, so the first request after 15 idle minutes pays a cold start.
 
 - **Limits**:
   - Memory: 512 MB RAM.
@@ -209,15 +269,25 @@ If client abuse, leaked credentials, or an RTDB loop occurs:
 - **Upgrade Path**:
   - Render **Starter** plan ($7/month): Dedicated 512 MB RAM, no sleeping (zero cold start), persistent uptime.
 
-### 2. Neon Serverless Postgres Free Tier
+### 2. Neon Serverless Postgres (plan tier unverified)
 
-- **Limits**:
+The repository historically documented Neon Free; confirm the actual plan in
+the Neon console. The shared database serves the always-on Azure primary and
+the Render backup.
+
+- **Limits** (if Free tier):
   - Engine: PostgreSQL 18.
   - Compute: 100 compute hours per month.
   - Auto-suspend: Compute suspends after 5 minutes of inactivity.
   - Storage: 0.5 GiB (512 MB) shared disk storage.
   - Connections: Max 100 concurrent connections.
 - **What to Watch**:
+  - **Free-tier compute budget contradiction**: the always-on primary, the
+    10-minute `prod-keep-warm` readiness canary (which queries `db`/`flyway`)
+    and default 60-second background jobs / Hikari `minimum-idle: 2` can keep
+    Neon awake, exhausting 100 CU-hours in about 16 days at 0.25 CU. Either
+    confirm a paid plan and update these docs, or tune the primary profile and
+    canary (see [known-limitations.md](../quality/known-limitations.md)).
   - Disk storage approaching 512 MB (Neon dashboard metrics).
   - Compute hours approaching 100 hours.
   - HikariCP pool exhaustion: Ensure configured pool sizes (`maximum-pool-size: 5` on Render via `application-render.yml:26`, `10` in default prod via `application-prod.yml:60`) remain intact and `leak-detection-threshold: 60000` catches leaked connections.

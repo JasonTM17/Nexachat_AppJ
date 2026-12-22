@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -627,6 +628,163 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                 """;
         return List.copyOf(jdbcTemplate.query(sql, MESSAGE_MAPPER, model,
                 OffsetDateTime.ofInstant(cursorCreatedAt, ZoneOffset.UTC), cursorId, Math.max(1, limit)));
+    }
+
+    @Override
+    public List<RagMessage> findUnindexedSince(
+            String model, Instant floorCreatedAt, Instant cursorCreatedAt, UUID cursorId, int limit) {
+        if (floorCreatedAt == null) {
+            return List.of();
+        }
+        boolean hasCursor = cursorCreatedAt != null && cursorId != null;
+        String sql = """
+                SELECT m.id, m.conversation_id, m.seq, m.sender_id,
+                       u.display_name AS sender_name, m.type, m.content,
+                       m.created_at, m.edited_at, m.reply_to_id, att.att_names
+                FROM messages m
+                JOIN conversations c ON c.id = m.conversation_id
+                JOIN users u ON u.id = m.sender_id
+                LEFT JOIN message_embeddings e ON e.message_id = m.id AND e.model = ?
+                """ + ATTACHMENT_LATERAL + """
+                WHERE u.deleted_at IS NULL
+                  AND NOT c.e2ee_enabled
+                """ + ELIGIBLE_TYPE_AND_PAYLOAD + """
+                  AND e.message_id IS NULL
+                  AND m.created_at >= ?
+                """ + (hasCursor ? "  AND (m.created_at, m.id) < (?, ?)\n" : "") + """
+                  AND NOT EXISTS (
+                      SELECT 1 FROM conversation_ai_opt_outs o
+                      WHERE o.conversation_id = m.conversation_id
+                        AND o.user_id = m.sender_id
+                  )
+                ORDER BY m.created_at DESC, m.id DESC
+                LIMIT ?
+                """;
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(model);
+        parameters.add(OffsetDateTime.ofInstant(floorCreatedAt, ZoneOffset.UTC));
+        if (hasCursor) {
+            parameters.add(OffsetDateTime.ofInstant(cursorCreatedAt, ZoneOffset.UTC));
+            parameters.add(cursorId);
+        }
+        parameters.add(Math.max(1, limit));
+        return List.copyOf(jdbcTemplate.query(sql, MESSAGE_MAPPER, parameters.toArray()));
+    }
+
+    @Override
+    public List<RagMessage> findUnindexedEditedSince(
+            String model, Instant floorEditedAt, Instant cursorEditedAt, UUID cursorId, int limit) {
+        if (floorEditedAt == null) {
+            return List.of();
+        }
+        boolean hasCursor = cursorEditedAt != null && cursorId != null;
+        String sql = """
+                SELECT m.id, m.conversation_id, m.seq, m.sender_id,
+                       u.display_name AS sender_name, m.type, m.content,
+                       m.created_at, m.edited_at, m.reply_to_id, att.att_names
+                FROM messages m
+                JOIN conversations c ON c.id = m.conversation_id
+                JOIN users u ON u.id = m.sender_id
+                LEFT JOIN message_embeddings e ON e.message_id = m.id AND e.model = ?
+                """ + ATTACHMENT_LATERAL + """
+                WHERE u.deleted_at IS NULL
+                  AND NOT c.e2ee_enabled
+                """ + ELIGIBLE_TYPE_AND_PAYLOAD + """
+                  AND e.message_id IS NULL
+                  AND m.edited_at IS NOT NULL
+                  AND m.edited_at >= ?
+                """ + (hasCursor ? "  AND (m.edited_at, m.id) < (?, ?)\n" : "") + """
+                  AND NOT EXISTS (
+                      SELECT 1 FROM conversation_ai_opt_outs o
+                      WHERE o.conversation_id = m.conversation_id
+                        AND o.user_id = m.sender_id
+                  )
+                ORDER BY m.edited_at DESC, m.id DESC
+                LIMIT ?
+                """;
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(model);
+        parameters.add(OffsetDateTime.ofInstant(floorEditedAt, ZoneOffset.UTC));
+        if (hasCursor) {
+            parameters.add(OffsetDateTime.ofInstant(cursorEditedAt, ZoneOffset.UTC));
+            parameters.add(cursorId);
+        }
+        parameters.add(Math.max(1, limit));
+        return List.copyOf(jdbcTemplate.query(sql, MESSAGE_MAPPER, parameters.toArray()));
+    }
+
+    @Override
+    public RagBackfillState loadBackfillState(String model) {
+        List<RagBackfillState> rows = jdbcTemplate.query("""
+                SELECT active_kind, active_started_at, active_floor_at,
+                       active_cursor_at, active_cursor_id,
+                       high_water_at, edit_high_water_at, last_sweep_completed_at
+                FROM rag_backfill_state
+                WHERE model = ?
+                """, (rs, rowNum) -> {
+            String kind = rs.getString("active_kind");
+            return new RagBackfillState(
+                    kind == null ? null : RagBackfillState.Pass.valueOf(kind),
+                    instantOrNull(rs.getTimestamp("active_started_at")),
+                    instantOrNull(rs.getTimestamp("active_floor_at")),
+                    instantOrNull(rs.getTimestamp("active_cursor_at")),
+                    rs.getObject("active_cursor_id", UUID.class),
+                    instantOrNull(rs.getTimestamp("high_water_at")),
+                    instantOrNull(rs.getTimestamp("edit_high_water_at")),
+                    instantOrNull(rs.getTimestamp("last_sweep_completed_at")));
+        }, model);
+        return rows.isEmpty() ? RagBackfillState.empty() : rows.getFirst();
+    }
+
+    @Override
+    public void saveBackfillState(String model, RagBackfillState state) {
+        RagBackfillState saved = state == null ? RagBackfillState.empty() : state;
+        String sql = """
+                INSERT INTO rag_backfill_state
+                    (model, active_kind, active_started_at, active_floor_at,
+                     active_cursor_at, active_cursor_id, high_water_at,
+                     edit_high_water_at, last_sweep_completed_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+                ON CONFLICT (model) DO UPDATE SET
+                    active_kind = EXCLUDED.active_kind,
+                    active_started_at = EXCLUDED.active_started_at,
+                    active_floor_at = EXCLUDED.active_floor_at,
+                    active_cursor_at = EXCLUDED.active_cursor_at,
+                    active_cursor_id = EXCLUDED.active_cursor_id,
+                    high_water_at = EXCLUDED.high_water_at,
+                    edit_high_water_at = EXCLUDED.edit_high_water_at,
+                    last_sweep_completed_at = EXCLUDED.last_sweep_completed_at,
+                    updated_at = now()
+                """;
+        jdbcTemplate.update(sql, statement -> {
+            statement.setString(1, model);
+            statement.setString(2, saved.activePass() == null ? null : saved.activePass().name());
+            setInstant(statement, 3, saved.activeStartedAt());
+            setInstant(statement, 4, saved.activeFloorAt());
+            setInstant(statement, 5, saved.activeCursorAt());
+            setUuid(statement, 6, saved.activeCursorId());
+            setInstant(statement, 7, saved.highWaterAt());
+            setInstant(statement, 8, saved.editHighWaterAt());
+            setInstant(statement, 9, saved.lastSweepCompletedAt());
+        });
+    }
+
+    private static void setInstant(PreparedStatement statement, int index, Instant instant)
+            throws SQLException {
+        if (instant == null) {
+            statement.setNull(index, Types.TIMESTAMP_WITH_TIMEZONE);
+        } else {
+            statement.setObject(index, OffsetDateTime.ofInstant(instant, ZoneOffset.UTC));
+        }
+    }
+
+    private static void setUuid(PreparedStatement statement, int index, UUID value)
+            throws SQLException {
+        if (value == null) {
+            statement.setNull(index, Types.OTHER);
+        } else {
+            statement.setObject(index, value);
+        }
     }
 
     @Override

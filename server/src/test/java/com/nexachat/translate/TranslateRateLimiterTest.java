@@ -120,6 +120,54 @@ class TranslateRateLimiterTest {
     }
 
     @Test
+    void consumeOneRefundsTheMinuteTokenWhenTheDailyWindowRefuses() {
+        TranslateRequestLimitRepository repository = mock(TranslateRequestLimitRepository.class);
+        UUID userId = UUID.randomUUID();
+        when(repository.tryConsume(eq(userId), eq("MINUTE"), any(), anyInt(), eq(1))).thenReturn(true);
+        when(repository.tryConsume(eq(userId), eq("DAY"), any(), anyInt(), eq(1))).thenReturn(false);
+
+        assertThatThrownBy(() -> new TranslateRateLimiter(repository, properties,
+                        Clock.fixed(Instant.parse("2026-11-16T12:00:30Z"), ZoneOffset.UTC))
+                .consumeOne(userId))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+                    assertThat(exception.getDetails()).containsEntry("retryAfterSeconds", 43_170L);
+                });
+        verify(repository).refund(userId, "MINUTE", Instant.parse("2026-11-16T12:00:00Z"), 1);
+        verify(repository, never()).refund(eq(userId), eq("DAY"), any(), anyInt());
+    }
+
+    @Test
+    void tryConsumeOneReturnsNullAndRefundsTheMinuteTokenOnDailyRefusal() {
+        TranslateRequestLimitRepository repository = mock(TranslateRequestLimitRepository.class);
+        UUID userId = UUID.randomUUID();
+        when(repository.tryConsume(eq(userId), eq("MINUTE"), any(), anyInt(), eq(1))).thenReturn(true);
+        when(repository.tryConsume(eq(userId), eq("DAY"), any(), anyInt(), eq(1))).thenReturn(false);
+
+        TranslateRateLimiter.Charge charge = new TranslateRateLimiter(repository, properties,
+                Clock.fixed(Instant.parse("2026-11-16T12:00:30Z"), ZoneOffset.UTC)).tryConsumeOne(userId);
+
+        assertThat(charge).isNull();
+        verify(repository).refund(userId, "MINUTE", Instant.parse("2026-11-16T12:00:00Z"), 1);
+        verify(repository, never()).refund(eq(userId), eq("DAY"), any(), anyInt());
+    }
+
+    @Test
+    void consumeRefundsTheFullMinuteCountWhenTheDailyWindowRefuses() {
+        TranslateRequestLimitRepository repository = mock(TranslateRequestLimitRepository.class);
+        UUID userId = UUID.randomUUID();
+        when(repository.tryConsume(eq(userId), eq("MINUTE"), any(), anyInt(), eq(3))).thenReturn(true);
+        when(repository.tryConsume(eq(userId), eq("DAY"), any(), anyInt(), eq(3))).thenReturn(false);
+
+        assertThatThrownBy(() -> new TranslateRateLimiter(repository, properties,
+                        Clock.fixed(Instant.parse("2026-11-16T12:00:30Z"), ZoneOffset.UTC))
+                .consume(userId, 3))
+                .isInstanceOfSatisfying(ApiException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED));
+        verify(repository).refund(userId, "MINUTE", Instant.parse("2026-11-16T12:00:00Z"), 3);
+    }
+
+    @Test
     void rateLimitedExceptionsIncludeRetryAfterSecondsForMinuteAndDayWindows() {
         TranslateRequestLimitRepository repository = mock(TranslateRequestLimitRepository.class);
         UUID userId = UUID.randomUUID();

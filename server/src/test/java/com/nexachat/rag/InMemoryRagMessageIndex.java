@@ -19,9 +19,27 @@ public class InMemoryRagMessageIndex implements RagMessageIndex {
     private final Map<String, Map<UUID, float[]>> vectors = new HashMap<>();
     private final Map<String, Map<UUID, String>> hashes = new HashMap<>();
     private final java.util.Set<UUID> optedOutMessages = new java.util.HashSet<>();
+    private final Map<String, RagBackfillState> backfillStates = new HashMap<>();
 
     public void add(RagMessage message) {
         messages.add(message);
+    }
+
+    public List<RagMessage> snapshotMessages() {
+        return List.copyOf(messages);
+    }
+
+    /** Replaces a message's content and edited_at, mirroring a message edit. */
+    public void editMessage(UUID messageId, String content, Instant editedAt) {
+        for (int index = 0; index < messages.size(); index++) {
+            RagMessage existing = messages.get(index);
+            if (existing.id().equals(messageId)) {
+                messages.set(index, new RagMessage(existing.id(), existing.conversationId(),
+                        existing.seq(), existing.senderId(), existing.senderName(), content,
+                        existing.createdAt(), editedAt, existing.replyToId()));
+                return;
+            }
+        }
     }
 
     /** Marks a message as authored by a member who opted out of AI processing. */
@@ -34,6 +52,7 @@ public class InMemoryRagMessageIndex implements RagMessageIndex {
         vectors.clear();
         hashes.clear();
         optedOutMessages.clear();
+        backfillStates.clear();
     }
 
     @Override
@@ -194,20 +213,88 @@ public class InMemoryRagMessageIndex implements RagMessageIndex {
         Map<UUID, float[]> modelVectors = vectors.getOrDefault(model, Map.of());
         List<RagMessage> missing = new ArrayList<>();
         for (RagMessage message : messages) {
-            if (!modelVectors.containsKey(message.id())
-                    && !optedOutMessages.contains(message.id())) {
-                if (cursorCreatedAt != null && cursorId != null) {
-                    int timeCmp = message.createdAt().compareTo(cursorCreatedAt);
-                    if (timeCmp > 0 || (timeCmp == 0 && message.id().compareTo(cursorId) >= 0)) {
-                        continue;
-                    }
-                }
-                missing.add(message);
+            if (!isUnindexed(modelVectors, message)) {
+                continue;
             }
+            if (cursorCreatedAt != null && cursorId != null) {
+                int timeCmp = message.createdAt().compareTo(cursorCreatedAt);
+                if (timeCmp > 0 || (timeCmp == 0 && message.id().compareTo(cursorId) >= 0)) {
+                    continue;
+                }
+            }
+            missing.add(message);
         }
         missing.sort(Comparator.comparing(RagMessage::createdAt, Comparator.reverseOrder())
                 .thenComparing(RagMessage::id, Comparator.reverseOrder()));
-        return List.copyOf(missing.subList(0, Math.min(limit, missing.size())));
+        return List.copyOf(missing.subList(0, Math.min(Math.max(1, limit), missing.size())));
+    }
+
+    private boolean isUnindexed(Map<UUID, float[]> modelVectors, RagMessage message) {
+        return !modelVectors.containsKey(message.id())
+                && !optedOutMessages.contains(message.id());
+    }
+
+    @Override
+    public List<RagMessage> findUnindexedSince(
+            String model, Instant floorCreatedAt, Instant cursorCreatedAt, UUID cursorId, int limit) {
+        if (floorCreatedAt == null) {
+            return List.of();
+        }
+        Map<UUID, float[]> modelVectors = vectors.getOrDefault(model, Map.of());
+        List<RagMessage> missing = new ArrayList<>();
+        for (RagMessage message : messages) {
+            if (!isUnindexed(modelVectors, message)
+                    || message.createdAt().isBefore(floorCreatedAt)) {
+                continue;
+            }
+            if (cursorCreatedAt != null && cursorId != null) {
+                int timeCmp = message.createdAt().compareTo(cursorCreatedAt);
+                if (timeCmp > 0 || (timeCmp == 0 && message.id().compareTo(cursorId) >= 0)) {
+                    continue;
+                }
+            }
+            missing.add(message);
+        }
+        missing.sort(Comparator.comparing(RagMessage::createdAt, Comparator.reverseOrder())
+                .thenComparing(RagMessage::id, Comparator.reverseOrder()));
+        return List.copyOf(missing.subList(0, Math.min(Math.max(1, limit), missing.size())));
+    }
+
+    @Override
+    public List<RagMessage> findUnindexedEditedSince(
+            String model, Instant floorEditedAt, Instant cursorEditedAt, UUID cursorId, int limit) {
+        if (floorEditedAt == null) {
+            return List.of();
+        }
+        Map<UUID, float[]> modelVectors = vectors.getOrDefault(model, Map.of());
+        List<RagMessage> missing = new ArrayList<>();
+        for (RagMessage message : messages) {
+            if (!isUnindexed(modelVectors, message)
+                    || message.editedAt() == null
+                    || message.editedAt().isBefore(floorEditedAt)) {
+                continue;
+            }
+            if (cursorEditedAt != null && cursorId != null) {
+                int timeCmp = message.editedAt().compareTo(cursorEditedAt);
+                if (timeCmp > 0 || (timeCmp == 0 && message.id().compareTo(cursorId) >= 0)) {
+                    continue;
+                }
+            }
+            missing.add(message);
+        }
+        missing.sort(Comparator.comparing(RagMessage::editedAt, Comparator.reverseOrder())
+                .thenComparing(RagMessage::id, Comparator.reverseOrder()));
+        return List.copyOf(missing.subList(0, Math.min(Math.max(1, limit), missing.size())));
+    }
+
+    @Override
+    public RagBackfillState loadBackfillState(String model) {
+        return backfillStates.getOrDefault(model, RagBackfillState.empty());
+    }
+
+    @Override
+    public void saveBackfillState(String model, RagBackfillState state) {
+        backfillStates.put(model, state == null ? RagBackfillState.empty() : state);
     }
 
     @Override

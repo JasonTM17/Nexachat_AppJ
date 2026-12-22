@@ -44,6 +44,20 @@ class SummaryOptOutRulesTest {
     }
 
     @Test
+    void cachedExternalSummaryListingAnOptedOutParticipantIsNotReplayable() {
+        SummaryCacheEntry entry = entry("LLM", List.of(safeMessage), List.of(safeSender, optedOutSender));
+
+        assertThat(SummaryService.replayAllowed(entry, window, Set.of(optedOutSender))).isFalse();
+    }
+
+    @Test
+    void cachedExternalSummaryCitingAnUnknownMessageIsNotReplayable() {
+        SummaryCacheEntry entry = entry("LLM", List.of(UUID.randomUUID()), List.of(safeSender));
+
+        assertThat(SummaryService.replayAllowed(entry, window, Set.of(optedOutSender))).isFalse();
+    }
+
+    @Test
     void externalSummaryFlagsOmittedContextWhileLocalDoesNot() {
         assertThat(SummaryService.contextOmitted(
                 generation("LLM"), window, Set.of(optedOutSender))).isTrue();

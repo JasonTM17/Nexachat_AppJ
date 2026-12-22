@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SystemPage from '../../src/pages/SystemPage';
 import { I18nProvider } from '../../src/i18n';
@@ -18,6 +18,27 @@ const health = (over: Partial<SystemHealth> = {}): SystemHealth => ({
   status: 'UP',
   checkedAt: '2026-11-17T08:00:00Z',
   uptimeSeconds: 190_000, // 2d 4h
+  app: { name: 'nexachat', version: 'v1.2.101', build: 'abc1234def5' },
+  storage: { provider: 'local', status: 'UP', detail: 'usable=63MiB', usableMiB: 63 },
+  alertQueue: {
+    depth: 1,
+    dropped: 0,
+    scanned: 300,
+    alertsCreated: 7,
+    optOutSkips: 2,
+    failures: 0,
+    enabled: true,
+    dryRun: false,
+  },
+  contentSafetyQueue: {
+    depth: 4,
+    dropped: 1,
+    scanned: 40,
+    signalsChanged: 5,
+    failures: 2,
+    enabled: true,
+    dryRun: true,
+  },
   services: [
     { name: 'postgres', status: 'UP', detail: '12ms' },
     { name: 'redis', status: 'DEGRADED', detail: 'slow pings' },
@@ -106,6 +127,48 @@ describe('SystemPage', () => {
     expect(screen.getByText('Prompt tokens')).toBeInTheDocument();
     expect(screen.getByText('Prompt-injection blocked')).toBeInTheDocument();
     expect(screen.getByText('Provider-first requests')).toBeInTheDocument();
+  });
+
+  it('renders app version, build, provider-aware storage and scan queues', async () => {
+    mockSuccess(
+      health({
+        storage: {
+          provider: 's3',
+          status: 'UNPROBED',
+          detail: 'provider=s3 probe=skipped',
+          usableMiB: null,
+        },
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByText('Version')).toBeInTheDocument();
+    expect(screen.getByText('Build')).toBeInTheDocument();
+    expect(screen.getByText('v1.2.101')).toBeInTheDocument();
+    expect(screen.getByText('abc1234def5')).toBeInTheDocument();
+    expect(screen.getByText('Provider: s3')).toBeInTheDocument();
+    const storageSection = screen
+      .getByRole('heading', { name: 'Storage' })
+      .closest('section') as HTMLElement;
+    expect(within(storageSection).getByText('Not probed')).toBeInTheDocument();
+    expect(within(storageSection).getByText('provider=s3 probe=skipped')).toBeInTheDocument();
+
+    const queueSection = screen
+      .getByRole('heading', { name: 'Scan queues' })
+      .closest('section') as HTMLElement;
+    expect(within(queueSection).getByText('Alert scan queue')).toBeInTheDocument();
+    expect(within(queueSection).getByText('Content safety queue')).toBeInTheDocument();
+    expect(within(queueSection).getByText('Alerts created')).toBeInTheDocument();
+    expect(within(queueSection).getByText('Opt-out skips')).toBeInTheDocument();
+    expect(within(queueSection).getByText('Signals changed')).toBeInTheDocument();
+    expect(within(queueSection).getByText('Dry run')).toBeInTheDocument();
+    expect(within(queueSection).getAllByText('Failures')).toHaveLength(2);
+    // Dropped work and failures are flagged, not buried as plain numbers.
+    const contentCard = within(queueSection)
+      .getByText('Content safety queue')
+      .closest('.card') as HTMLElement;
+    expect(within(contentCard).getAllByText('1')[0].closest('.chip.critical')).not.toBeNull();
+    expect(within(contentCard).getByText('2').closest('.chip.critical')).not.toBeNull();
   });
 
   it('renders a DOWN overall status with the localized label', async () => {

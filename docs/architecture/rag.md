@@ -423,7 +423,7 @@ out of shared answer caches and inherit earlier expirations. The legacy
 | Context budget | 3,000 characters (broad aggregation: up to 12,000 characters) |
 | Query expansion | Only long conversations (recent text over the context budget) or same-language prefilter misses, not broad aggregation or rewritten follow-ups; one consent-gated LLM call, 5 s / 400 output-token cap, term limit 8→16 |
 | Lazy indexing per request | 500 candidate messages; at most 32 new external vectors per ask |
-| Background backfill | 200 messages/minute (1,800,000 ms tick on `render` profile) |
+| Background backfill | 200 messages/minute; steady-state ticks use persisted checkpoints (created/edited high-water marks) with a periodic full wrap-around sweep (1 h default, 6 h on `render`). V86 stores `rag_backfill_state` and adds a partial `messages(edited_at DESC, id DESC)` index. |
 | Ask rate limit | 20/minute, 200/day per user |
 
 The background backfill always indexes with the local `lexical` provider, even
@@ -486,6 +486,7 @@ same question cache as a primary call; a cache hit never calls either provider.
 | `nexachat.rag.index.external-lazy-limit` | `NEXACHAT_RAG_INDEX_EXTERNAL_LAZY_LIMIT` | `32` |
 | `nexachat.rag.index.backfill-rate-per-minute` | `NEXACHAT_RAG_BACKFILL_RATE_PER_MINUTE` | `200` |
 | `nexachat.rag.index.backfill-interval-ms` | `NEXACHAT_RAG_BACKFILL_INTERVAL_MS` | `60000` (`1800000` on `render`) |
+| `nexachat.rag.index.backfill-sweep-interval-ms` | `NEXACHAT_RAG_BACKFILL_SWEEP_INTERVAL_MS` | `3600000` (`21600000` on `render`) |
 | `nexachat.rag.ask.rate-limit-per-minute` | `NEXACHAT_RAG_ASK_RATE_LIMIT_PER_MINUTE` | `20` |
 | `nexachat.rag.ask.rate-limit-per-day` | `NEXACHAT_RAG_ASK_RATE_LIMIT_PER_DAY` | `200` |
 | `nexachat.rag.ask.cache-ttl-hours` | `NEXACHAT_RAG_ASK_CACHE_TTL_HOURS` | `24` |

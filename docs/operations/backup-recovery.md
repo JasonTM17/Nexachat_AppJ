@@ -10,7 +10,8 @@ the optional legacy S3 fallback described below.
 
 This is **not** a production backup scheduler. There is no `--production` flag.
 Operators must name a protected destination and maintenance window before any hosted
-run (see release checklist §demo backup scope).
+run (see release checklist §demo backup scope and the owner-action checklist
+below). No unattended schedule or offsite upload exists in the repository.
 
 ## Storage kinds
 
@@ -28,7 +29,7 @@ the paired backup tool supports all three:
 
 - Production new uploads go to the shared private **Azure Blob Storage**
   container (`NEXACHAT_STORAGE_PROVIDER=azure` in `render.yaml`; see
-  [deploy-render.md](deploy-render.md)).
+  [deploy-azure.md](deploy-azure.md) and [deploy-render.md](deploy-render.md)).
 - The former **Supabase Storage** S3-compatible bucket retains historical
   files only; Azure receives new uploads.
 - `tools/backup/backup.py` supports `azure` directly. To capture both stores
@@ -71,6 +72,166 @@ export NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY=<legacy-secret>
 export NEXACHAT_STORAGE_S3_REGION=ap-southeast-1   # optional; defaults to AWS_REGION/auto
 python tools/backup/backup.py --target prod-snapshot --output /protected/empty/dir --quiesced
 ```
+
+## Production backup schedule and restore drill (owner action required)
+
+### Current status
+
+The repository ships `tools/backup/backup.py` and `tools/backup/restore.py` with
+unit tests, but **no unattended backup scheduler exists**: there is no GitHub
+Actions backup workflow, no cron/systemd unit, and no upload or replication
+step. A run writes a complete bundle only to a local `--output` directory. The
+tool requires `--quiesced` and fails when any non-idle database session exists
+(`pg_stat_activity` check); it copies referenced objects before running
+`pg_dump`, so live writes between the object copy and the dump are outside a
+single consistent snapshot; and `manifest.json` is unsigned. Restore targets
+only an empty local fixture database matching `nexachat_restore_*` and an empty
+local storage directory. No production restore has been verified or is
+supported by the tool.
+
+**Owner action:** choose and operate a scheduled offsite backup path (external
+scheduler/cloud job or provider-native protection) with failure alerting, and
+record a restore drill. Until that exists, RPO/RTO are unproven.
+
+### Recommended targets (not yet guaranteed)
+
+| Measure | Recommendation | Notes |
+|---|---|---|
+| RPO | ≤ 24 h for a full paired bundle; ≤ 5–15 min only if Neon point-in-time recovery/branching is enabled on a paid plan | The free-tier and current repository tooling provide no PITR evidence. |
+| RTO | ≤ 4 h to a working staging/hosted replacement during a drill | Depends on database size, media size and operator availability; measure in the drill. |
+| Retention | 7 daily, 4 weekly, 3 monthly offsite copies (or the owner's policy) | Keep at least one copy in a separate account/region with immutability/object lock where available. |
+| Drill cadence | After every schema-changing release that affects backup/restore, and at least quarterly | Record date, bundle `created_at`, bytes, restore duration and gaps. |
+
+### Scheduled offsite backup checklist
+
+- [ ] **Name the owner and scheduler.** The scheduler runs outside this
+      repository (operator host, cloud job or CI with protected secrets), runs
+      at the chosen cadence, and alerts on non-zero exit or a missed run
+      (dead-man switch). Do not add a workflow that silently stores secrets or
+      dumps in the repository.
+- [ ] **Enable provider-native protection as a backstop.**
+      - Neon: enable PITR/history retention or scheduled branches if the plan
+        supports it; record the retention window.
+      - Azure Blob Storage: enable versioning, soft delete and (if available)
+        immutability for the shared private container, or schedule a separate
+        export/copy of the container.
+      - Legacy Supabase Storage S3 bucket: enable object versioning or schedule
+        an export; it is not covered by Azure-side protection.
+- [ ] **Quiesce writers or use a snapshot.** Because `backup.py` fails on any
+      non-idle DB session and copies objects before the dump, run it in a
+      drained/maintenance window (stop or drain every writer: the primary
+      `nexachat-app`, any awake Render backup, and scheduled jobs), or use a
+      provider snapshot as the consistency point. Do not schedule it against
+      live traffic and ignore failures.
+- [ ] **Capture the paired bundle** to a new, empty, owner-only directory
+      outside any repository or synced folder (secrets only via environment or
+      `*_FILE`, never argv):
+
+      ```bash
+      export NEXACHAT_STORAGE_PROVIDER=azure
+      export NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME=<storage-account>
+      export NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY_FILE=<path-to-key-file>
+      export NEXACHAT_STORAGE_AZURE_CONTAINER=<private-container>
+      export BACKUP_LEGACY_S3_FALLBACK=1
+      export NEXACHAT_STORAGE_S3_ENDPOINT=<legacy-s3-endpoint>
+      export NEXACHAT_STORAGE_S3_BUCKET=<legacy-bucket>
+      export NEXACHAT_STORAGE_S3_ACCESS_KEY_ID=<legacy-key-id>
+      export NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY=<legacy-secret>
+      export BACKUP_DB_URL=<direct-neon-jdbc-url>
+      export BACKUP_DB_USER=<role>
+      export BACKUP_DB_PASSWORD_FILE=<path-to-db-password-file>
+      umask 077
+      python tools/backup/backup.py --target prod-<UTC-date> \
+        --output <new-empty-bundle-dir> --quiesced
+      ```
+
+      A non-zero exit, missing `complete.marker`, non-empty
+      `reconciliation.missing`, or a missing key fails the run; do not upload a
+      partial bundle.
+- [ ] **Verify bundle integrity before upload** (hashes match the manifest):
+
+      ```bash
+      python - "<bundle-dir>" <<'PY'
+      import hashlib, json, pathlib, sys
+      bundle = pathlib.Path(sys.argv[1])
+      manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+      assert (bundle / "complete.marker").exists(), "missing complete.marker"
+      def sha(path):
+          h = hashlib.sha256()
+          with path.open("rb") as f:
+              for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                  h.update(chunk)
+          return h.hexdigest()
+      assert sha(bundle / manifest["database"]["dump_file"]) == manifest["database"]["sha256"]
+      for entry in manifest["objects"].values():
+          assert sha(bundle / "objects" / entry["backup_name"]) == entry["sha256"]
+      assert not manifest["reconciliation"]["missing"]
+      print("PASS", manifest["created_at"], manifest["reconciliation"])
+      PY
+      ```
+- [ ] **Encrypt and store offsite.** A bundle contains the full database dump
+      and private media. Encrypt it with an operator-controlled key (for example
+      `age`/GPG/KMS) or upload only to encrypted object storage with a
+      least-privilege write-only role, versioning and object lock; store the
+      encryption key separately from the backups. Remember `manifest.json` is
+      not signed or MACed: treat the destination as a trust boundary, sign/HMAC
+      the manifest with an operator key, or keep the bucket immutable and
+      access-controlled. Record the bundle checksum, timestamp and destination
+      in an operations log outside the repository.
+- [ ] **Prune and test access.** Prune copies older than the retention policy
+      only after the new copy is verified offsite; confirm you can list and
+      download a copy with the restore credentials (not just the backup
+      credentials).
+- [ ] **Never commit bundles or dumps.** Keep `database.sql`, `objects/`,
+      `manifest.json`, temp directories and any real data out of git and out of
+      the workspace; do not paste dumps or bundle contents into issues or PRs.
+
+### Restore drill checklist
+
+Run in a disposable, isolated environment (never against production, and do
+not point `RESTORE_PG_CONTAINER` at a production host or remote Docker
+context). Real production bundles contain private user data; limit access and
+delete disposable copies after recording the result.
+
+- [ ] **Prepare the bundle.** Copy the chosen offsite bundle to an isolated
+      temp directory outside the repository, decrypt it, and re-run the
+      hash-verification snippet above. Confirm authenticity (signature/HMAC or
+      trusted destination).
+- [ ] **Prepare an empty local target.** Start a disposable local Postgres
+      container (for example the Compose `db` service), create an empty
+      database named `nexachat_restore_drill`, and create an empty storage
+      directory. `restore.py` refuses non-empty targets and target names
+      outside `nexachat_restore_*`.
+- [ ] **Restore with verification:**
+
+      ```bash
+      export RESTORE_DB_USER=<local-role>
+      export RESTORE_PG_CONTAINER=<disposable-local-container>
+      export RESTORE_STORAGE_ROOT=<empty-local-storage-dir>
+      python tools/backup/restore.py \
+        --manifest <bundle-dir>/manifest.json \
+        --target nexachat_restore_drill \
+        --verify
+      ```
+
+      Confirm exit 0 and that `--verify` checks every object hash.
+- [ ] **Validate the restored application.** Boot the current server JAR
+      against the restored database and storage on a private loopback port;
+      confirm Flyway validates the schema, `/actuator/health` is `UP`, a known
+      historical message/attachment can be read, and a sampled attachment's
+      SHA-256 matches `manifest.json`. Do not expose the restored stack to the
+      public internet.
+- [ ] **Record results and clean up.** Log the drill date, bundle timestamp,
+      total bytes, restore wall time, Flyway/health result and any mismatch in
+      the operator record. Destroy the disposable database, storage directory,
+      decrypted copies and downloaded bundle per the retention policy.
+- [ ] **Hosted recovery (manual, not automated).** `restore.py` does not target
+      Azure, S3, Neon or any remote host. For real recovery, the owner must use
+      a Neon branch/PITR or import the dump into a new hosted database, restore
+      objects into the Azure Blob container (and legacy S3 where applicable),
+      point `DATABASE_URL` and storage settings at the recovered targets, and
+      run health + `prod-smoke.sh`. Rehearse that path in a non-production
+      project before relying on it.
 
 ## Reference discovery
 

@@ -46,6 +46,16 @@ spring:
     open-in-view: false
   flyway:
     validate-on-migrate: true
+    # Migrations run on a dedicated direct connection with session timeouts
+    # disabled: schema DDL can legitimately outlive the request-path timeout,
+    # and keeping it off the Hikari pool prevents SET session values from
+    # leaking into pooled application connections.
+    url: ${DATABASE_URL}
+    user: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    init-sqls:
+      - "SET statement_timeout = 0"
+      - "SET lock_timeout = 0"
   jackson2:
     deserialization:
       fail-on-unknown-properties: false
@@ -64,6 +74,11 @@ spring:
       validation-timeout: 5000
       max-lifetime: 1800000
       leak-detection-threshold: 60000
+      # Bound runaway statements and lock waits on every pooled connection so
+      # one pathological query cannot pin the small pool. Retention jobs set a
+      # longer SET LOCAL statement_timeout explicitly; Flyway runs on its own
+      # connection with timeouts disabled (see spring.flyway above).
+      connection-init-sql: "SET statement_timeout = ${NEXACHAT_DB_STATEMENT_TIMEOUT_MS:10000}; SET lock_timeout = ${NEXACHAT_DB_LOCK_TIMEOUT_MS:3000}"
   servlet:
     multipart:
       max-file-size: 25MB

@@ -14,6 +14,7 @@ import com.nexachat.core.storage.TokenStore;
 import com.nexachat.data.ComposerDraftRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.TimeAndJwt;
 import com.nexachat.feature.shortcut.ConversationShortcuts;
 import com.squareup.moshi.Moshi;
@@ -23,6 +24,8 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -47,6 +50,10 @@ public final class InboxViewModel extends ViewModel {
     @Nullable private final ComposerDraftRepository composerDraftRepository;
     /** Null under the package-private test constructors. */
     @Nullable private final ConversationShortcuts conversationShortcuts;
+    /** Null under the package-private test constructors; hides local-inbox rows off render. */
+    @Nullable private SettingsRepository settingsRepository;
+    /** Unfiltered Room rows; local-inbox hiding is applied before they reach render(). */
+    private List<ConversationSummary> rawConversations = List.of();
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<InboxUiState> mutableUiState =
             new MutableLiveData<>(new InboxUiState());
@@ -69,12 +76,26 @@ public final class InboxViewModel extends ViewModel {
             @Nullable TokenStore tokenStore,
             @Nullable Moshi moshi,
             ComposerDraftRepository composerDraftRepository,
-            ConversationShortcuts conversationShortcuts) {
+            ConversationShortcuts conversationShortcuts,
+            SettingsRepository settingsRepository) {
         this(savedStateHandle, conversationRepository, composerDraftRepository,
                 conversationShortcuts);
+        this.settingsRepository = settingsRepository;
         this.startTokenStore = tokenStore;
         this.startMoshi = moshi;
         start(tokenStore, moshi);
+    }
+
+    /** Test constructor without local-inbox preference filtering. */
+    public InboxViewModel(
+            SavedStateHandle savedStateHandle,
+            ConversationRepository conversationRepository,
+            @Nullable TokenStore tokenStore,
+            @Nullable Moshi moshi,
+            ComposerDraftRepository composerDraftRepository,
+            ConversationShortcuts conversationShortcuts) {
+        this(savedStateHandle, conversationRepository, tokenStore, moshi,
+                composerDraftRepository, conversationShortcuts, null);
     }
 
     /** Test constructor — no token/JWT resolution. */
@@ -451,10 +472,14 @@ public final class InboxViewModel extends ViewModel {
                                     // rows when the persisted owner claim matches).
                                     if (mustDropRowsForIdentity(state.getCurrentUserId(),
                                             next, identity.persistedInboxOwnerId)) {
+                                        rawConversations = List.of();
                                         state = state.withConversations(
-                                                java.util.List.of(), true);
+                                                List.of(), true);
                                     }
-                                    return state.withCurrentUserId(next);
+                                    state = state.withCurrentUserId(next);
+                                    return state.withConversations(
+                                            filterHiddenForAccount(rawConversations, next),
+                                            state.isLoading());
                                 });
                                 if (identity.resolvedUserId != null) {
                                     disposables.add(tokenStore
@@ -472,9 +497,13 @@ public final class InboxViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         conversations -> {
-                            updateState(state ->
-                                    state.withConversations(conversations,
-                                            state.isLoading() && refreshInFlight));
+                            updateState(state -> {
+                                rawConversations = List.copyOf(conversations);
+                                return state.withConversations(
+                                        filterHiddenForAccount(rawConversations,
+                                                state.getCurrentUserId()),
+                                        state.isLoading() && refreshInFlight);
+                            });
                             publishShortcuts();
                         },
                         error -> updateState(state -> state.withError(
@@ -496,6 +525,43 @@ public final class InboxViewModel extends ViewModel {
     private synchronized void updateState(UnaryOperator<InboxUiState> reducer) {
         currentState = Objects.requireNonNull(reducer.apply(currentState), "state");
         mutableUiState.postValue(currentState);
+    }
+
+    /**
+     * Applies local-inbox hiding once per inbox snapshot (and identity change)
+     * so render() never reads SharedPreferences per row. Keeps the unfiltered
+     * rows so a chat restored by newer activity can reappear on the next emit.
+     */
+    private List<ConversationSummary> filterHiddenForAccount(
+            @NonNull List<ConversationSummary> conversations, @Nullable String accountId) {
+        SettingsRepository settings = settingsRepository;
+        if (settings == null || accountId == null || accountId.isBlank()
+                || conversations.isEmpty()) {
+            return conversations;
+        }
+        List<ConversationSummary> visible = new ArrayList<>(conversations.size());
+        for (ConversationSummary row : conversations) {
+            if (!settings.hiddenFromLocalInbox(accountId, row.getId(), row.getLastMessageSeq())) {
+                visible.add(row);
+            }
+        }
+        return visible;
+    }
+
+    /** Hides the conversation's observed history from the local inbox in rendered state. */
+    public void hideConversationFromLocalInbox(
+            @NonNull String conversationId, long lastMessageSeq) {
+        synchronized (this) {
+            SettingsRepository settings = settingsRepository;
+            String accountId = currentState.getCurrentUserId();
+            if (settings == null || accountId == null || accountId.isBlank()) {
+                return;
+            }
+            settings.removeFromLocalInbox(accountId, conversationId, lastMessageSeq);
+            updateState(state -> state.withConversations(
+                    filterHiddenForAccount(rawConversations, state.getCurrentUserId()),
+                    state.isLoading()));
+        }
     }
 
     /**

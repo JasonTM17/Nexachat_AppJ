@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import AlertsPage from '../../src/pages/AlertsPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
@@ -93,9 +94,11 @@ const renderPage = () => {
   sessionStorage.setItem('admin.accessToken', 'tok');
   return render(
     <I18nProvider>
-      <SessionProvider>
-        <AlertsPage />
-      </SessionProvider>
+      <MemoryRouter>
+        <SessionProvider>
+          <AlertsPage />
+        </SessionProvider>
+      </MemoryRouter>
     </I18nProvider>,
   );
 };
@@ -707,8 +710,127 @@ describe('AlertsPage', () => {
     expect(within(second).getByText('Comment')).toBeInTheDocument();
     expect(within(second).getByText('Threats & violence')).toBeInTheDocument();
     expect(within(second).getAllByText(/content-ref-2/).length).toBe(1);
+    // Content signals link to the author and offer the matching hide action.
+    expect(within(first).getByRole('link', { name: 'Open author' })).toHaveAttribute(
+      'href',
+      '/users?userId=user-9',
+    );
+    expect(within(first).getByRole('button', { name: 'Hide post' })).toBeInTheDocument();
+    expect(within(second).getByRole('link', { name: 'Open author' })).toHaveAttribute(
+      'href',
+      '/users?userId=user-7',
+    );
+    expect(within(second).getByRole('button', { name: 'Hide comment' })).toBeInTheDocument();
     // Message safety signals stay reference-only.
     expect(screen.queryByRole('heading', { name: 'High-risk signals' })).toBeNull();
+  });
+
+  it('hides a post from a content signal with a required reason and reloads', async () => {
+    const user = userEvent.setup();
+    const signal = {
+      reference: 'content-ref-1',
+      category: 'SCAM_PHISHING',
+      createdAt: '2026-12-18T09:30:00Z',
+      sourceType: 'POST' as const,
+      sourceId: 'post-9',
+      userId: 'user-9',
+      userName: 'Mai',
+      snippet: 'buy crypto now',
+    };
+    let hidden = false;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path === '/api/v1/admin/feed/posts/post-9/hide') {
+        hidden = true;
+        return Promise.resolve(undefined);
+      }
+      if (path.startsWith('/api/v1/admin/alerts?')) {
+        return Promise.resolve({
+          ...page([alert()]),
+          contentSignals: hidden ? [] : [signal],
+        });
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    const section = (
+      await screen.findByRole('heading', { name: 'Content safety signals' })
+    ).closest('section') as HTMLElement;
+    await user.click(within(section).getByRole('button', { name: 'Hide post' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Hide post' });
+
+    // Hiding content requires an audit reason.
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('A reason is required');
+
+    await user.type(within(dialog).getByLabelText(/Reason/), 'spam post');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/posts/post-9/hide', {
+        method: 'POST',
+        body: { reason: 'spam post' },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await screen.findByText('Content hidden')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Content safety signals' })).toBeNull(),
+    );
+    const listCalls = apiMock.mock.calls.filter(([path]) =>
+      String(path).startsWith('/api/v1/admin/alerts?'),
+    );
+    expect(listCalls).toHaveLength(2);
+  });
+
+  it('shows a not-found banner and reloads when hiding a stale comment signal fails', async () => {
+    const user = userEvent.setup();
+    const signal = {
+      reference: 'content-ref-2',
+      category: 'THREAT_VIOLENCE',
+      createdAt: '2026-12-18T09:31:00Z',
+      sourceType: 'COMMENT' as const,
+      sourceId: 'comment-7',
+      userId: 'user-7',
+      userName: 'Minh',
+      snippet: 'stale comment',
+    };
+    let listCalls = 0;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path === '/api/v1/admin/feed/comments/comment-7/hide') {
+        return Promise.reject(new ApiException(404, 'NOT_FOUND', 'gone'));
+      }
+      if (path.startsWith('/api/v1/admin/alerts?')) {
+        listCalls += 1;
+        return Promise.resolve({
+          ...page([alert()]),
+          contentSignals: listCalls > 1 ? [] : [signal],
+        });
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    const section = (
+      await screen.findByRole('heading', { name: 'Content safety signals' })
+    ).closest('section') as HTMLElement;
+    await user.click(within(section).getByRole('button', { name: 'Hide comment' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Hide comment' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'stale row');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The item is no longer available. Refresh and try again.',
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Content safety signals' })).toBeNull(),
+    );
+    expect(
+      apiMock.mock.calls.filter(([path]) => path === '/api/v1/admin/feed/comments/comment-7/hide'),
+    ).toHaveLength(1);
+    expect(listCalls).toBe(2);
   });
 
   it('keeps content signals absent for older servers without breaking the list', async () => {

@@ -9,12 +9,15 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -29,6 +32,8 @@ import java.util.function.Supplier;
 @Profile("!test")
 public class RagEmbeddingService {
 
+    private static final Duration BACKFILL_WATERMARK_OVERLAP = Duration.ofSeconds(60);
+
     private final RagEmbeddingProviders providers;
     private final RagMessageIndex index;
     private final VectorCache cache;
@@ -37,6 +42,7 @@ public class RagEmbeddingService {
     private final Redactor redactor;
     private final CircuitBreaker circuitBreaker;
     private final SummaryConsentRepository consentRepository;
+    private final Clock clock;
 
     public RagEmbeddingService(
             RagEmbeddingProviders providers,
@@ -46,7 +52,7 @@ public class RagEmbeddingService {
             RagStats stats,
             Redactor redactor) {
         this(providers, index, cache, properties, stats, redactor,
-                new CircuitBreaker(Clock.systemUTC()), null);
+                new CircuitBreaker(Clock.systemUTC()), null, Clock.systemUTC());
     }
 
     public RagEmbeddingService(
@@ -57,7 +63,7 @@ public class RagEmbeddingService {
             RagStats stats,
             Redactor redactor,
             @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker) {
-        this(providers, index, cache, properties, stats, redactor, circuitBreaker, null);
+        this(providers, index, cache, properties, stats, redactor, circuitBreaker, null, Clock.systemUTC());
     }
 
     @Autowired
@@ -70,6 +76,20 @@ public class RagEmbeddingService {
             Redactor redactor,
             @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker,
             @Autowired(required = false) SummaryConsentRepository consentRepository) {
+        this(providers, index, cache, properties, stats, redactor, circuitBreaker, consentRepository,
+                Clock.systemUTC());
+    }
+
+    RagEmbeddingService(
+            RagEmbeddingProviders providers,
+            RagMessageIndex index,
+            VectorCache cache,
+            RagProperties properties,
+            RagStats stats,
+            Redactor redactor,
+            CircuitBreaker circuitBreaker,
+            SummaryConsentRepository consentRepository,
+            Clock clock) {
         this.providers = providers;
         this.index = index;
         this.cache = cache;
@@ -78,6 +98,7 @@ public class RagEmbeddingService {
         this.redactor = redactor;
         this.circuitBreaker = circuitBreaker;
         this.consentRepository = consentRepository;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
     public EmbeddingOutcome embedQuestion(String question, boolean consented) {
@@ -153,6 +174,14 @@ public class RagEmbeddingService {
      * Background backfill: returns the number of messages indexed this run.
      * Always indexes with the local provider so scheduled work never sends
      * message text to an external provider.
+     *
+     * <p>Each tick resumes a persisted pass instead of re-running the
+     * newest-first full-table anti-join from scratch: a completed sweep is
+     * followed by cheap bounded incremental scans for newly created messages
+     * and edited messages, and a full sweep wraps around only at the
+     * configured interval. A batch's cursor is persisted only after its
+     * vectors were stored, so a provider/database failure mid-batch resumes
+     * from the same place on the next tick.</p>
      */
     public int backfill() {
         if (!properties.isEnabled() || !properties.getIndex().isBackfillEnabled()) {
@@ -165,37 +194,97 @@ public class RagEmbeddingService {
         int indexed = 0;
         int iterations = 0;
         int maxIterations = Math.max(4, budget * 2);
-        Instant cursorCreatedAt = null;
-        UUID cursorId = null;
+        RagBackfillState state = index.loadBackfillState(model);
+        if (state == null) {
+            state = RagBackfillState.empty();
+        }
+        EnumSet<RagBackfillState.Pass> completedThisTick =
+                EnumSet.noneOf(RagBackfillState.Pass.class);
         while (indexed < budget && iterations < maxIterations) {
             iterations++;
+            Instant now = clock.instant();
+            if (state.activePass() == null) {
+                RagBackfillState started = startNextPass(state, now, completedThisTick);
+                if (started == null) {
+                    break;
+                }
+                state = started;
+                index.saveBackfillState(model, state);
+            }
+            RagBackfillState.Pass pass = state.activePass();
             int limit = Math.min(batchSize, budget - indexed);
-            List<RagMessage> batch = cursorCreatedAt == null
-                    ? index.findUnindexed(model, limit)
-                    : index.findUnindexedNext(model, cursorCreatedAt, cursorId, limit);
-            if (batch.isEmpty()) {
-                break;
+            List<RagMessage> batch = fetchBackfillBatch(model, state, limit);
+            if (batch == null || batch.isEmpty()) {
+                state = state.complete(now);
+                completedThisTick.add(pass);
+                index.saveBackfillState(model, state);
+                continue;
             }
             RagMessage last = batch.getLast();
-            boolean sameCursor = cursorCreatedAt != null
-                    && cursorCreatedAt.equals(last.createdAt())
-                    && cursorId.equals(last.id());
-            if (sameCursor) {
+            Instant lastCursorAt = pass == RagBackfillState.Pass.EDITS
+                    ? last.editedAt() : last.createdAt();
+            if (lastCursorAt == null) {
                 break;
             }
-            cursorCreatedAt = last.createdAt();
-            cursorId = last.id();
+            if (lastCursorAt.equals(state.activeCursorAt())
+                    && Objects.equals(last.id(), state.activeCursorId())) {
+                break;
+            }
             try {
                 VectorOutcome outcome = ensureVectorsWith(null, provider, batch, batch.size(), true);
                 indexed += outcome.vectors().size();
             } catch (EmbeddingProviderException exception) {
                 break;
             }
-            if (batch.size() < limit) {
-                break;
+            boolean passFinished = batch.size() < limit;
+            state = state.withCursor(lastCursorAt, last.id());
+            if (passFinished) {
+                state = state.complete(clock.instant());
+                completedThisTick.add(pass);
             }
+            index.saveBackfillState(model, state);
         }
         return indexed;
+    }
+
+    private RagBackfillState startNextPass(
+            RagBackfillState state, Instant now, EnumSet<RagBackfillState.Pass> completedThisTick) {
+        long sweepIntervalMs = Math.max(0L, properties.getIndex().getBackfillSweepIntervalMs());
+        boolean sweepDue = state.lastSweepCompletedAt() == null
+                || state.highWaterAt() == null
+                || !now.isBefore(state.lastSweepCompletedAt().plusMillis(sweepIntervalMs));
+        if (sweepDue && !completedThisTick.contains(RagBackfillState.Pass.SWEEP)) {
+            return state.start(RagBackfillState.Pass.SWEEP, now, null);
+        }
+        if (state.highWaterAt() != null
+                && !completedThisTick.contains(RagBackfillState.Pass.INCREMENTAL)) {
+            return state.start(RagBackfillState.Pass.INCREMENTAL, now,
+                    overlapFloor(state.highWaterAt()));
+        }
+        if (state.editHighWaterAt() != null
+                && !completedThisTick.contains(RagBackfillState.Pass.EDITS)) {
+            return state.start(RagBackfillState.Pass.EDITS, now,
+                    overlapFloor(state.editHighWaterAt()));
+        }
+        return null;
+    }
+
+    private List<RagMessage> fetchBackfillBatch(String model, RagBackfillState state, int limit) {
+        return switch (state.activePass()) {
+            case SWEEP -> state.activeCursorAt() == null || state.activeCursorId() == null
+                    ? index.findUnindexed(model, limit)
+                    : index.findUnindexedNext(
+                            model, state.activeCursorAt(), state.activeCursorId(), limit);
+            case INCREMENTAL -> index.findUnindexedSince(
+                    model, state.activeFloorAt(), state.activeCursorAt(), state.activeCursorId(), limit);
+            case EDITS -> index.findUnindexedEditedSince(
+                    model, state.activeFloorAt(), state.activeCursorAt(), state.activeCursorId(), limit);
+        };
+    }
+
+    private static Instant overlapFloor(Instant watermark) {
+        Instant floor = watermark.minus(BACKFILL_WATERMARK_OVERLAP);
+        return floor.isBefore(Instant.EPOCH) ? Instant.EPOCH : floor;
     }
 
     /**

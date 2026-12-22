@@ -73,7 +73,7 @@ def exercise(browser, width, height, output):
     page.route("**/chat/conversations/*/messages*", messages)
     errors, _, _, _ = prepare_chat(context, page)
     page.evaluate("document.fonts.ready")
-    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     expect(page.locator(".chat-msg-avatar img").first).to_be_visible()
     if width > 860:
         assert page.evaluate("""() => {

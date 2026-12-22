@@ -69,6 +69,7 @@ final class ChatComposer {
      * those locks appears while it is open.
      */
     @Nullable private OnBackPressedCallback stickerBackCallback;
+    @Nullable private String lastMentionSpanKey;
     /**
      * Zalo-style emoji text shortcuts: a compact suggestion chip above the
      * input row shows the emoji for an exact shortcut ending at the caret,
@@ -103,6 +104,7 @@ final class ChatComposer {
         emojiShortcutSuggestionRow = null;
         emojiShortcutSuggestion = null;
         lastChangeStart = -1;
+        lastMentionSpanKey = null;
         binding = null;
     }
 
@@ -127,6 +129,7 @@ final class ChatComposer {
         String input = editing == null ? state.getInput() : editing.getDraft().getContent();
         if (!String.valueOf(binding.composerBar.messageInput.getText()).contentEquals(input)) {
             binding.composerBar.messageInput.setText(input);
+            lastMentionSpanKey = null;
         }
         settingDraft = false;
         MentionDraft visibleDraft = editing == null
@@ -465,6 +468,7 @@ final class ChatComposer {
         binding.composerBar.messageInput.setText(nextText);
         binding.composerBar.messageInput.setSelection(Math.min(cursor, nextText.length()));
         settingDraft = false;
+        lastMentionSpanKey = null;
         binding.composerBar.messageInput.requestFocus();
         if (!viewModel.isEditing()) {
             composerMentionDraft = next;
@@ -479,9 +483,16 @@ final class ChatComposer {
     }
 
     private void applyMentionSpans(EditText input, MentionDraft draft) {
-        ChatMentionPicker.highlight(input, draft,
-                themeColor.applyAsInt(com.google.android.material.R.attr.colorSecondaryContainer),
-                themeColor.applyAsInt(com.google.android.material.R.attr.colorOnSecondaryContainer));
+        int background = themeColor.applyAsInt(
+                com.google.android.material.R.attr.colorSecondaryContainer);
+        int foreground = themeColor.applyAsInt(
+                com.google.android.material.R.attr.colorOnSecondaryContainer);
+        String key = ChatMentionPicker.spanKey(draft, background, foreground);
+        if (key.equals(lastMentionSpanKey)) {
+            return;
+        }
+        ChatMentionPicker.highlight(input, draft, background, foreground);
+        lastMentionSpanKey = key;
     }
 
     /** Keep the input stable as the draft grows. All shortcuts also live under Add. */

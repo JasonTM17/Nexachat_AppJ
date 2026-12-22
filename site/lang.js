@@ -83,6 +83,9 @@ function applyDocumentLanguage(language) {
   const resolved = language === 'en' ? 'en' : 'vi';
   document.documentElement.dataset.lang = resolved;
   document.documentElement.lang = resolved;
+  try {
+    if (typeof window !== 'undefined') window.nexachatDesktop?.setLanguage?.(resolved);
+  } catch { /* Desktop bridge is optional. */ }
   for (const link of document.querySelectorAll?.('.language-switch a[href^="#lang-"]') || []) {
     if (languageFromHash(link.getAttribute?.('href')) === resolved) link.setAttribute('aria-current', 'true');
     else link.removeAttribute('aria-current');
