@@ -44,6 +44,7 @@ public class EmailRecoveryService {
     }
 
     public void requestVerification(UUID userId, String email) {
+        otpService.requireHumanAccount(userId);
         requireMailAvailable();
         String normalizedEmail = EmailOtpService.normalizeEmail(email);
         otpService.requireEmailVerificationCooldown(userId);
@@ -60,6 +61,7 @@ public class EmailRecoveryService {
 
     @Transactional
     public String verify(UUID userId, String code) {
+        otpService.requireHumanAccount(userId);
         enforceLimit("recovery-email-confirm|account|" + userId, ACCOUNT_CONFIRM_CAPACITY);
         boolean addressAllowed = otpService.activeVerificationEmail(userId)
                 .map(email -> consumeLimit("recovery-email-confirm|address|" + sha256Hex(email),
@@ -73,6 +75,7 @@ public class EmailRecoveryService {
     }
 
     public void remove(UUID userId) {
+        otpService.requireHumanAccount(userId);
         otpService.removeEmail(userId);
     }
 
@@ -81,6 +84,7 @@ public class EmailRecoveryService {
      * Password accounts are refused before any limit or mail work.
      */
     public void requestDeletionCode(UUID userId) {
+        otpService.requireHumanAccount(userId);
         String email = otpService.passwordlessVerifiedEmail(userId);
         requireMailAvailable();
         otpService.requireSendCooldown(userId, OtpPurpose.DELETE_ACCOUNT);

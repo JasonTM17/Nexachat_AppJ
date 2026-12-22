@@ -115,6 +115,9 @@ public class AccountDeletionService {
         if (user.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
+        if (user.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         if (user.hasPassword()) {
             if (password == null || password.isBlank()
                     || !passwordEncoder.matches(password, user.getPasswordHash())) {
@@ -134,7 +137,7 @@ public class AccountDeletionService {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE,
                         "Code is invalid or expired"));
-        if (user.getDeletedAt() != null || !user.hasVerifiedEmail()) {
+        if (user.getDeletedAt() != null || user.isBot() || !user.hasVerifiedEmail()) {
             throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
         }
         deleteLockedAccount(user);

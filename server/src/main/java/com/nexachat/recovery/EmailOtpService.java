@@ -70,7 +70,7 @@ public class EmailOtpService {
     @Transactional
     public Optional<OtpMail> issueForPublicRequest(UUID userId, OtpPurpose purpose) {
         User user = userRepository.findByIdForUpdate(userId).orElse(null);
-        if (user == null || user.getDeletedAt() != null || !user.hasVerifiedEmail()) {
+        if (user == null || user.getDeletedAt() != null || user.isBot() || !user.hasVerifiedEmail()) {
             return Optional.empty();
         }
         Instant now = clock.instant();
@@ -93,6 +93,9 @@ public class EmailOtpService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (user.isBot()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         if (user.hasPassword()) {
@@ -167,6 +170,10 @@ public class EmailOtpService {
 
     @Transactional
     public boolean consume(User user, OtpPurpose purpose, String code) {
+        if (user == null || user.isBot()) {
+            codeHasher.dummyCompare(purpose, code);
+            return false;
+        }
         String email = switch (purpose) {
             case VERIFY_EMAIL, REGISTER_EMAIL -> null;
             case DELETE_ACCOUNT, RESET_PASSWORD -> user.hasVerifiedEmail() ? user.getEmail() : null;
@@ -209,6 +216,19 @@ public class EmailOtpService {
 
     public void dummyCompare(OtpPurpose purpose, String submittedCode) {
         codeHasher.dummyCompare(purpose, submittedCode);
+    }
+
+    /**
+     * Rejects a BOT target before an authenticated recovery flow performs any
+     * OTP, mail or rate-limit effect. Unknown/deleted HUMAN ids keep each
+     * caller's existing behavior.
+     */
+    public void requireHumanAccount(UUID userId) {
+        if (userRepository.findAccountKindById(userId)
+                .filter(User.AccountKind.BOT::equals)
+                .isPresent()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
     }
 
     public static String normalizeEmail(String rawEmail) {
@@ -255,6 +275,9 @@ public class EmailOtpService {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (user.isBot()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         return user;
