@@ -25,10 +25,10 @@ status: all_fixed
 
 ### WR-01: Pending bot changes are presented as missing admin permission
 
-**Status:** fixed: requires human verification
+**Status:** fixed: independently verified in the clean 02-REVIEW.md re-review
 **Files modified:** `android/app/src/main/java/com/nexachat/feature/bot/BotsBottomSheetFragment.java`
 **Commit:** da5da350
-**Applied fix:** After the existing error, missing-catalog and availability checks, pending mutation or loading returns the existing `bot_loading` message. Read-only copy now uses `state.getConfirmed().canManage()`; `State.canManage()` continues to govern controls and mutation admission. No resources, frameworks or tests were added. Independent logic review is still required because compilation and existing state tests do not exercise the sheet's private status selector.
+**Applied fix:** After the existing error, missing-catalog and availability checks, pending mutation or loading returns the existing `bot_loading` message. Read-only copy now uses `state.getConfirmed().canManage()`; `State.canManage()` continues to govern controls and mutation admission. No resources, frameworks or tests were added by this fix. Independent source re-review confirmed the sheet's private status selector; compilation and existing state tests provide additional evidence.
 
 ## Verification
 

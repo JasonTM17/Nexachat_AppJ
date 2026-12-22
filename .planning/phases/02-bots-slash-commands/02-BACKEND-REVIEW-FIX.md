@@ -21,7 +21,7 @@ Both backend blockers are fixed with current-source Java compilation and actual 
 
 **Commit:** `ccfdde07c`.
 
-**Fixer logic status:** fixed: requires human verification. Automated behavior evidence is recorded below for independent review.
+**Fixer logic status:** fixed: independently verified in the clean 02-BACKEND-REVIEW.md re-review. Automated behavior evidence is recorded below.
 
 The outward GET/PUT/DELETE availability check receives the caller and reports BLOCKED only for a block the caller created. Internal command processing continues to check either direction, and MessageService's peer-suppressed gate remains intact. A regression compares the exact GET, PUT and DELETE response DTOs before/after the peer blocks the caller, checks caller-created block rejection, and verifies a suppressed command creates neither reply nor shared inbox pointer.
 
@@ -33,7 +33,7 @@ The outward GET/PUT/DELETE availability check receives the caller and reports BL
 
 **Commit:** `f88b1c2bf`.
 
-**Fixer logic status:** fixed: requires human verification. Automated behavior evidence is recorded below for independent review.
+**Fixer logic status:** fixed: independently verified in the clean 02-BACKEND-REVIEW.md re-review. Automated behavior evidence is recorded below.
 
 Shared DIRECT/GROUP relationship validation rejects known built-in bot identities with existing USER_NOT_FOUND errors. Group validation covers creation, direct admin add and the shared invite writer. Additive V48 excludes both catalog bot IDs from `conversation_members` at the database boundary; applied V47 is unchanged. API cases exercise both bots through DIRECT creation, GROUP creation and member-add, assert no bot roster or ghost conversation rows, prove the SQL CHECK rejects a bypass insert, and retain the existing suspended-human relationship policy.
 
