@@ -1021,7 +1021,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
      */
     private void openPeerProfile() {
         String peerId = state == null ? null : state.getOtherUserId();
-        if (peerId == null || peerId.isBlank() || !isAdded()) {
+        if (peerId == null || peerId.isBlank() || !isAdded()
+                || getParentFragmentManager().isStateSaved()
+                || getParentFragmentManager().findFragmentByTag(
+                        com.nexachat.feature.feed.AuthorProfileSheetFragment.TAG) != null) {
             return;
         }
         com.nexachat.feature.feed.AuthorProfileSheetFragment.forDirectChatPeer(

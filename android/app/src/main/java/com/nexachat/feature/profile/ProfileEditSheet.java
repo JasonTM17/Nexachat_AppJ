@@ -27,15 +27,17 @@ public final class ProfileEditSheet extends NexaBottomSheetFragment {
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        applySheetInsets(view);
         SheetProfileEditBinding binding = SheetProfileEditBinding.bind(view);
         applySheetInsets(view);
         ProfileViewModel model = new ViewModelProvider(requireActivity()).get(ProfileViewModel.class);
         binding.editName.setOnClickListener(v -> {
-            dismiss();
+            if (isAdded()) dismissAllowingStateLoss();
             model.startEditName();
         });
         binding.editBio.setOnClickListener(v -> {
-            dismiss();
+            if (isAdded()) dismissAllowingStateLoss();
             model.startEditBio();
         });
         binding.editAvatar.setOnClickListener(v -> choosePhoto(true));
@@ -43,7 +45,7 @@ public final class ProfileEditSheet extends NexaBottomSheetFragment {
         model.getUiState().observe(getViewLifecycleOwner(), state -> {
             var user = state.getUser();
             if (user == null) {
-                dismissAllowingStateLoss();
+                if (isAdded()) dismissAllowingStateLoss();
                 return;
             }
             boolean photoSaving = state.isPhotoSaving();
@@ -51,14 +53,16 @@ public final class ProfileEditSheet extends NexaBottomSheetFragment {
             binding.editCover.setEnabled(!photoSaving);
             binding.editCover.setText(state.isCoverSaving() ? R.string.profile_cover_saving
                     : user.getCoverUrl() != null ? R.string.profile_cover_change : R.string.profile_cover_add);
-            binding.editBio.setText(user.getBio() == null ? R.string.profile_bio_empty : R.string.cd_edit_bio);
+            String bio = user.getBio();
+            binding.editBio.setText(bio == null || bio.isBlank()
+                    ? R.string.profile_bio_empty : R.string.cd_edit_bio);
         });
     }
 
     private void choosePhoto(boolean avatar) {
         Bundle result = new Bundle();
         result.putBoolean(AVATAR, avatar);
-        dismiss();
+        if (isAdded()) dismissAllowingStateLoss();
         getParentFragmentManager().setFragmentResult(PICK_PHOTO, result);
     }
 }

@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The group cards need their contrasting container surface behind them. -->
+<!-- The group cards need their contrasting container surface behind them.
+     Non-recycled detail screen holding grouped tiles, settings rows and member search. -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    tools:ignore="Overdraw"
+    tools:ignore="Overdraw,TooManyViews"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?attr/colorSurfaceContainerLow">
@@ -91,15 +92,17 @@
                 android:orientation="vertical">
 
                 <LinearLayout
+                    android:id="@+id/quickActionsRow1"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:baselineAligned="false"
-                    android:orientation="horizontal">
+                    android:divider="@drawable/bg_quick_action_gap"
+                    android:orientation="horizontal"
+                    android:showDividers="middle">
 
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/audioTile"
                         style="@style/GroupInfoAction"
-                        android:layout_marginEnd="@dimen/space_sm"
                         android:clickable="true"
                         android:contentDescription="@string/cd_call"
                         android:minHeight="@dimen/min_touch_target">
@@ -141,7 +144,6 @@
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/videoTile"
                         style="@style/GroupInfoAction"
-                        android:layout_marginEnd="@dimen/space_sm"
                         android:clickable="true"
                         android:contentDescription="@string/cd_video_call"
                         android:minHeight="@dimen/min_touch_target">
@@ -179,11 +181,22 @@
                                 android:textColor="?attr/colorOnSurface" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/quickActionsRow2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:baselineAligned="false"
+                    android:divider="@drawable/bg_quick_action_gap"
+                    android:orientation="horizontal"
+                    android:showDividers="middle"
+                    android:visibility="gone">
 
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/addMemberButton"
                         style="@style/GroupInfoAction"
-                        android:layout_marginEnd="@dimen/space_sm"
                         android:visibility="gone"
                         android:clickable="true"
                         android:contentDescription="@string/action_add_member"
@@ -531,17 +544,54 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content" />
 
-                    <androidx.appcompat.widget.AppCompatEditText
-                        android:id="@+id/memberSearch"
+                    <LinearLayout
+                        android:id="@+id/memberSearchBar"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginHorizontal="@dimen/space_inset"
+                        android:layout_marginBottom="@dimen/space_xs"
+                        android:background="@drawable/bg_search_pill"
+                        android:gravity="center_vertical"
                         android:minHeight="@dimen/min_touch_target"
-                        android:inputType="textPersonName"
-                        android:imeOptions="actionDone"
-                        android:maxLength="100"
-                        android:hint="@string/group_member_search"
-                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+                        android:orientation="horizontal"
+                        android:paddingStart="@dimen/space_md"
+                        android:paddingEnd="@dimen/space_xs"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:layout_width="@dimen/icon_size_sm"
+                            android:layout_height="@dimen/icon_size_sm"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_search"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+
+                        <androidx.appcompat.widget.AppCompatEditText
+                            android:id="@+id/memberSearch"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/space_sm"
+                            android:layout_weight="1"
+                            android:background="@android:color/transparent"
+                            android:hint="@string/group_member_search"
+                            android:imeOptions="actionDone"
+                            android:inputType="textPersonName"
+                            android:maxLength="100"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:singleLine="true"
+                            android:textAppearance="?attr/textAppearanceBodyMedium"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textColorHint="?attr/colorOnSurfaceVariant" />
+
+                        <ImageButton
+                            android:id="@+id/memberSearchClear"
+                            android:layout_width="@dimen/min_touch_target"
+                            android:layout_height="@dimen/min_touch_target"
+                            android:background="?attr/selectableItemBackground"
+                            android:contentDescription="@string/cd_clear_search"
+                            android:src="@drawable/ic_close"
+                            android:visibility="gone"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/noMembersFound"

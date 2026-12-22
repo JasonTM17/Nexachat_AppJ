@@ -402,6 +402,10 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             setSkeletonAlpha(1f);
             return;
         }
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            setSkeletonAlpha(0.65f);
+            return;
+        }
         setSkeletonAlpha(0.35f);
         View[] lines = {
                 binding.askSkeletonLine1, binding.askSkeletonLine2, binding.askSkeletonLine3};

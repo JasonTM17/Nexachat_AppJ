@@ -94,4 +94,6 @@
     <dimen name="short_video_tab_horizontal_padding">10dp</dimen>
     <dimen name="short_video_tab_track_inset">4dp</dimen>
     <dimen name="corner_2xl">24dp</dimen>
+    <dimen name="qr_image_size">220dp</dimen>
+    <dimen name="qr_preview_height">260dp</dimen>
 </resources>

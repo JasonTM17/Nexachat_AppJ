@@ -4,7 +4,6 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
@@ -31,6 +30,7 @@ import javax.inject.Inject;
 public final class ReportSheetFragment extends NexaBottomSheetFragment {
 
     public static final String TAG = "report_sheet";
+    public static final String RESULT_NOTE_REPORTED = "note_report_sent";
 
     private static final String ARG_TARGET_TYPE = "targetType";
     private static final String ARG_TARGET_ID = "targetId";
@@ -168,9 +168,10 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         () -> {
-                            if (note && getContext() != null) {
-                                Toast.makeText(getContext(), R.string.report_sent_snackbar, Toast.LENGTH_SHORT).show();
-                            } else if (!note) {
+                            if (note) {
+                                getParentFragmentManager().setFragmentResult(
+                                        RESULT_NOTE_REPORTED, Bundle.EMPTY);
+                            } else {
                                 notifySent();
                             }
                             dismissAllowingStateLoss();

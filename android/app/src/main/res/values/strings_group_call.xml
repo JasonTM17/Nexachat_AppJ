@@ -37,4 +37,6 @@
         <item quantity="other">Video call in progress, %1$d people</item>
     </plurals>
     <string name="group_call_alert_dismiss">Dismiss</string>
+    <string name="group_call_leave_confirm_title">Leave group call?</string>
+    <string name="group_call_leave_confirm_message">You will be disconnected from the current group call.</string>
 </resources>

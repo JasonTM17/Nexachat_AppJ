@@ -299,12 +299,10 @@
                     app:icon="@drawable/ic_arrow_forward"
                     app:iconGravity="textEnd" />
 
-                <LinearLayout
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:id="@+id/codeActions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:orientation="horizontal"
                     android:visibility="gone">
 
                     <com.google.android.material.button.MaterialButton
@@ -322,7 +320,19 @@
                         android:layout_height="wrap_content"
                         android:minHeight="@dimen/min_touch_target"
                         android:text="@string/signup_change_email" />
-                </LinearLayout>
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="resendCodeButton,changeEmailButton"
+                        app:flow_horizontalGap="@dimen/space_sm"
+                        app:flow_horizontalStyle="packed"
+                        app:flow_verticalGap="@dimen/space_xs"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
             </LinearLayout>
         </androidx.constraintlayout.widget.ConstraintLayout>
     </ScrollView>
