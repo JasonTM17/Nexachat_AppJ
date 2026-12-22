@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   api,
   ApiException,
@@ -226,6 +227,30 @@ export default function FeedPage() {
     setExpanded(next);
   };
 
+  const copyTargetId = async (targetId: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(targetId);
+      } else {
+        // Clipboard API needs a secure context; plain-HTTP LAN consoles use
+        // the selection fallback so the ID is still copyable.
+        const area = document.createElement('textarea');
+        area.value = targetId;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const copied = document.execCommand?.('copy');
+        document.body.removeChild(area);
+        if (!copied) throw new Error('copy failed');
+      }
+      toast.show(t('feed.target.copied'));
+    } catch {
+      toast.show(t('feed.target.copyFailed'));
+    }
+  };
+
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   const filtered = status !== 'OPEN' || content !== 'ALL' || assigneeFilter !== '';
 
@@ -320,6 +345,8 @@ export default function FeedPage() {
                   <th scope="col">{t('feed.col.content')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.reason')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.author')}</th>
+                  <th scope="col" className="col-lo">{t('feed.col.reporter')}</th>
+                  <th scope="col" className="col-lo">{t('feed.col.target')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.state')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.reported')}</th>
                   <th scope="col" className="col-actions">{t('feed.col.actions')}</th>
@@ -385,7 +412,33 @@ export default function FeedPage() {
                       <td data-label={t('feed.col.reason')} className="col-lo">
                         <Chip>{labelFromMap(FEED_REASON_KEYS, r.reason, t)}</Chip>
                       </td>
-                      <td data-label={t('feed.col.author')} className="col-lo">{r.authorName ?? r.authorId ?? '—'}</td>
+                      <td data-label={t('feed.col.author')} className="col-lo">
+                        {r.authorId ? (
+                          <Link to={`/users?userId=${encodeURIComponent(r.authorId)}`}>
+                            {r.authorName ?? r.authorId}
+                          </Link>
+                        ) : (
+                          r.authorName ?? r.authorId ?? '—'
+                        )}
+                      </td>
+                      <td data-label={t('feed.col.reporter')} className="col-lo">
+                        <Link to={`/users?userId=${encodeURIComponent(r.reporterId)}`}>
+                          {r.reporterName || r.reporterId}
+                        </Link>
+                      </td>
+                      <td data-label={t('feed.col.target')} className="col-lo">
+                        <div className="feed-target-id">
+                          <span className="mono">{r.targetId}</span>
+                          <button
+                            type="button"
+                            className="btn ghost sm"
+                            aria-label={`${t('feed.target.copy')} ${r.targetId}`}
+                            onClick={() => void copyTargetId(r.targetId)}
+                          >
+                            {t('feed.target.copy')}
+                          </button>
+                        </div>
+                      </td>
                       <td data-label={t('feed.col.state')} className="col-lo">
                         <Chip tone={STATE_TONE[targetState]}>
                           {t(STATE_KEY[targetState])}
@@ -486,6 +539,7 @@ export default function FeedPage() {
             resolving.next === 'DISMISSED' ? 'feed.action.dismiss' : 'feed.action.review',
           )}
           requireReason={resolving.report.targetType === 'NOTE'}
+          allowReason={resolving.report.targetType !== 'NOTE'}
           maxReasonLength={MAX_REASON}
           confirmDanger={resolving.next === 'DISMISSED'}
           busy={busyIds.has(resolving.report.id)}

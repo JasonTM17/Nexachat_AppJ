@@ -22,6 +22,8 @@ public class AlertRuleService {
 
     /** Stored in {@code pattern} for CARD rules — the column is NOT NULL and the detector ignores it. */
     private static final String CARD_PATTERN_SENTINEL = "card-detector";
+    private static final int MAX_LOCALE_CHARS = 8;
+    private static final int MAX_DESCRIPTION_CHARS = 500;
 
     private final AlertRuleRepository repository;
     private final SensitiveMessageScanner scanner;
@@ -53,8 +55,9 @@ public class AlertRuleService {
         UUID id = UUID.randomUUID();
         boolean newEnabled = enabled == null || enabled;
         repository.insert(id, requireText(name, "name", 200), cat.name(), sev.name(), type,
-                "CARD".equals(type) ? CARD_PATTERN_SENTINEL : pattern.trim(), locale,
-                false, newEnabled, description, actorId);
+                "CARD".equals(type) ? CARD_PATTERN_SENTINEL : pattern.trim(),
+                normalizeLocale(locale), false, newEnabled, normalizeDescription(description),
+                actorId);
         // Rule creation is a safety-routing mutation just like update/delete;
         // keep the operator's confirmation reason on the audit row. Older
         // clients can omit the field and still audit null exactly as before.
@@ -64,28 +67,44 @@ public class AlertRuleService {
     }
 
     @Transactional
-    public AlertRuleRow update(UUID ruleId, String name, String severity, String pattern,
+    public AlertRuleRow update(UUID ruleId, String name, String category, String severity,
+                               String patternType, String pattern, String locale,
                                String description, Boolean enabled, String reason,
                                UUID actorId, User.Role actorRole, String ip) {
         requireAdmin(actorRole);
         AlertRuleRow existing = requireRule(ruleId);
-        if (existing.builtIn() && (name != null || pattern != null || description != null)) {
+        if (existing.builtIn() && (name != null || category != null || patternType != null
+                || pattern != null || locale != null || description != null)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Built-in rules can only change severity or be enabled and disabled");
         }
         String newSeverity = severity == null || severity.isBlank()
                 ? existing.severity() : AlertSeverity.parse(severity).name();
-        String newPattern = "CARD".equals(existing.patternType())
-                ? CARD_PATTERN_SENTINEL
-                : (pattern == null ? existing.pattern() : pattern);
-        if (!"CARD".equals(existing.patternType())) {
-            scanner.validatePattern(existing.patternType(), newPattern);
+        String newType = patternType == null ? existing.patternType() : normalizeType(patternType);
+        final String newPattern;
+        if ("CARD".equals(newType)) {
+            newPattern = CARD_PATTERN_SENTINEL;
+        } else {
+            if (pattern == null && "CARD".equals(existing.patternType())) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "pattern is required when changing away from the card detector");
+            }
+            newPattern = pattern == null ? existing.pattern() : pattern.trim();
+            // Re-validate the effective (type, pattern) pair so a regex or
+            // keyword rule can never be saved with an invalid shape after an
+            // edit, including when only the pattern type changed.
+            scanner.validatePattern(newType, newPattern);
         }
+        String newCategory = category == null
+                ? existing.category() : AlertCategory.parse(category).name();
         String newName = name == null || name.isBlank() ? existing.name()
                 : requireText(name, "name", 200);
+        String newLocale = locale == null ? existing.locale() : normalizeLocale(locale);
+        String newDescription = description == null
+                ? existing.description() : normalizeDescription(description);
         boolean newEnabled = enabled == null ? existing.enabled() : enabled;
-        repository.update(ruleId, newName, newSeverity, newPattern, description == null
-                ? existing.description() : description, newEnabled);
+        repository.update(ruleId, newName, newCategory, newSeverity, newType, newPattern,
+                newLocale, newDescription, newEnabled);
         // C5-03: the rule editor's optional justification lands on the audit
         // row instead of the fixed null: old clients that send no reason keep
         // auditing exactly as before.
@@ -163,5 +182,38 @@ public class AlertRuleService {
                     field + " must be 1-" + max + " characters");
         }
         return value.trim();
+    }
+
+    /**
+     * Locales are short metadata tags ({@code any}, {@code en}, {@code vi});
+     * null or blank means the catch-all {@code any}. Normalized to lower case
+     * so filtering and display stay predictable.
+     */
+    private static String normalizeLocale(String locale) {
+        if (locale == null) {
+            return "any";
+        }
+        String normalized = locale.trim().toLowerCase(java.util.Locale.ROOT);
+        if (normalized.isEmpty()) {
+            return "any";
+        }
+        if (normalized.length() > MAX_LOCALE_CHARS || !normalized.matches("[a-z0-9_-]+")) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "locale must be 1-" + MAX_LOCALE_CHARS + " characters");
+        }
+        return normalized;
+    }
+
+    /** Blank descriptions clear to null; longer than the column bound is rejected. */
+    private static String normalizeDescription(String description) {
+        if (description == null) {
+            return null;
+        }
+        String trimmed = description.trim();
+        if (trimmed.length() > MAX_DESCRIPTION_CHARS) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "description must be at most " + MAX_DESCRIPTION_CHARS + " characters");
+        }
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

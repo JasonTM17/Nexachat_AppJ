@@ -1,5 +1,7 @@
 package com.nexachat.admin;
 
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,9 +15,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,8 +50,9 @@ class AlertRuleServiceTest {
         AlertRuleRow rule = customRule();
         when(repository.findById(ruleId)).thenReturn(Optional.of(rule), Optional.of(rule));
 
-        AlertRuleRow updated = service.update(ruleId, null, null, null, null, true,
-                "disabling during the payments migration", actorId, User.Role.ADMIN, "203.0.113.7");
+        AlertRuleRow updated = service.update(ruleId, null, null, null, null, null, null, null,
+                true, "disabling during the payments migration", actorId, User.Role.ADMIN,
+                "203.0.113.7");
 
         assertThat(updated).isSameAs(rule);
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_UPDATE"),
@@ -59,7 +65,7 @@ class AlertRuleServiceTest {
         AlertRuleRow rule = customRule();
         when(repository.findById(ruleId)).thenReturn(Optional.of(rule), Optional.of(rule));
 
-        service.update(ruleId, null, null, null, null, false, null,
+        service.update(ruleId, null, null, null, null, null, null, null, false, null,
                 actorId, User.Role.ADMIN, "203.0.113.7");
 
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_UPDATE"),
@@ -137,6 +143,164 @@ class AlertRuleServiceTest {
                 eq("alert_rule"), any(), isNull(),
                 eq(Map.of("name", "Payments keyword", "category", "CUSTOM", "enabled", false)),
                 eq("203.0.113.7"));
+    }
+
+    @Test
+    void customRuleUpdatePersistsAllEditableFieldsAndRevalidatesThePattern() {
+        AlertRuleRow rule = customRule();
+        when(repository.findById(ruleId)).thenReturn(Optional.of(rule), Optional.of(rule));
+
+        service.update(ruleId, "Renamed", "SCAM_PHISHING", "HIGH", "REGEX",
+                "  zebra\\s+unicorn  ", "VI", "  updated description  ", false, "retune",
+                actorId, User.Role.ADMIN, "203.0.113.7");
+
+        verify(scanner).validatePattern("REGEX", "zebra\\s+unicorn");
+        verify(repository).update(ruleId, "Renamed", "SCAM_PHISHING", "HIGH", "REGEX",
+                "zebra\\s+unicorn", "vi", "updated description", false);
+        verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_UPDATE"),
+                eq("alert_rule"), eq(ruleId.toString()), eq("retune"),
+                eq(Map.of("enabled", false, "severity", "HIGH")), eq("203.0.113.7"));
+    }
+
+    @Test
+    void customRuleBlankLocaleAndDescriptionResetToDefaults() {
+        AlertRuleRow rule = new AlertRuleRow(ruleId, "Payments keyword", "CUSTOM", "MEDIUM",
+                "KEYWORD", "invoice", "vi", false, true, "old description", actorId,
+                Instant.EPOCH, Instant.EPOCH);
+        when(repository.findById(ruleId)).thenReturn(Optional.of(rule), Optional.of(rule));
+
+        service.update(ruleId, null, null, null, null, null, "  ", "   ", true, null,
+                actorId, User.Role.ADMIN, "203.0.113.7");
+
+        verify(repository).update(ruleId, rule.name(), rule.category(), rule.severity(),
+                rule.patternType(), rule.pattern(), "any", null, true);
+    }
+
+    @Test
+    void customRuleTypeChangeToCardStoresSentinelWithoutValidatingPattern() {
+        AlertRuleRow rule = customRule();
+        when(repository.findById(ruleId)).thenReturn(Optional.of(rule), Optional.of(rule));
+
+        service.update(ruleId, null, null, null, "card", "ignored", null, null, null, null,
+                actorId, User.Role.ADMIN, "203.0.113.7");
+
+        verify(scanner, never()).validatePattern(any(), any());
+        verify(repository).update(ruleId, rule.name(), rule.category(), rule.severity(),
+                "CARD", "card-detector", rule.locale(), rule.description(), true);
+    }
+
+    @Test
+    void customRuleTypeChangeFromCardRequiresAPattern() {
+        AlertRuleRow cardRule = new AlertRuleRow(ruleId, "Card detector", "CUSTOM", "MEDIUM",
+                "CARD", "card-detector", "any", false, true, null, actorId,
+                Instant.EPOCH, Instant.EPOCH);
+        when(repository.findById(ruleId)).thenReturn(Optional.of(cardRule));
+
+        assertThatThrownBy(() -> service.update(ruleId, null, null, null, "KEYWORD", null,
+                null, null, null, null, actorId, User.Role.ADMIN, "203.0.113.7"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(repository, never()).update(any(), any(), any(), any(), any(), any(), any(),
+                any(), anyBoolean());
+    }
+
+    @Test
+    void customRuleTypeChangeFromCardWithPatternValidatesTheNewType() {
+        AlertRuleRow cardRule = new AlertRuleRow(ruleId, "Card detector", "CUSTOM", "MEDIUM",
+                "CARD", "card-detector", "any", false, true, null, actorId,
+                Instant.EPOCH, Instant.EPOCH);
+        when(repository.findById(ruleId)).thenReturn(Optional.of(cardRule), Optional.of(cardRule));
+
+        service.update(ruleId, null, null, null, "KEYWORD", "new keyword", null, null, null,
+                null, actorId, User.Role.ADMIN, "203.0.113.7");
+
+        verify(scanner).validatePattern("KEYWORD", "new keyword");
+        verify(repository).update(ruleId, cardRule.name(), cardRule.category(),
+                cardRule.severity(), "KEYWORD", "new keyword", cardRule.locale(),
+                cardRule.description(), true);
+    }
+
+    @Test
+    void builtInRuleRejectsEveryFieldOutsideSeverityAndEnabled() {
+        AlertRuleRow builtIn = new AlertRuleRow(ruleId, "Built-in scanner", "SELF_HARM", "MEDIUM",
+                "KEYWORD", "pattern", "en", true, true, "built-in description", null,
+                Instant.EPOCH, Instant.EPOCH);
+        when(repository.findById(ruleId)).thenReturn(Optional.of(builtIn));
+
+        record Attempt(String name, String category, String severity, String patternType,
+                       String pattern, String locale, String description, Boolean enabled) {
+        }
+        var attempts = java.util.List.of(
+                new Attempt("renamed", null, null, null, null, null, null, null),
+                new Attempt(null, "CUSTOM", null, null, null, null, null, null),
+                new Attempt(null, null, null, "REGEX", null, null, null, null),
+                new Attempt(null, null, null, null, "other", null, null, null),
+                new Attempt(null, null, null, null, null, "vi", null, null),
+                new Attempt(null, null, null, null, null, null, "edited", null));
+        for (Attempt attempt : attempts) {
+            assertThatThrownBy(() -> service.update(ruleId, attempt.name(), attempt.category(),
+                    attempt.severity(), attempt.patternType(), attempt.pattern(),
+                    attempt.locale(), attempt.description(), attempt.enabled(), "probe",
+                    actorId, User.Role.ADMIN, "203.0.113.7"))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getCode())
+                    .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        }
+        verify(repository, never()).update(any(), any(), any(), any(), any(), any(), any(),
+                any(), anyBoolean());
+    }
+
+    @Test
+    void builtInRuleStillAcceptsSeverityAndEnabledChanges() {
+        AlertRuleRow builtIn = new AlertRuleRow(ruleId, "Built-in scanner", "SELF_HARM", "MEDIUM",
+                "KEYWORD", "pattern", "en", true, true, "built-in description", null,
+                Instant.EPOCH, Instant.EPOCH);
+        when(repository.findById(ruleId)).thenReturn(Optional.of(builtIn), Optional.of(builtIn));
+
+        service.update(ruleId, null, null, "HIGH", null, null, null, null, false, "tune",
+                actorId, User.Role.ADMIN, "203.0.113.7");
+
+        verify(repository).update(ruleId, "Built-in scanner", "SELF_HARM", "HIGH", "KEYWORD",
+                "pattern", "en", "built-in description", false);
+    }
+
+    @Test
+    void customRuleUpdateRejectsUnknownCategoryOrPatternType() {
+        AlertRuleRow rule = customRule();
+        when(repository.findById(ruleId)).thenReturn(Optional.of(rule));
+
+        assertThatThrownBy(() -> service.update(ruleId, null, "BOGUS", null, null, null,
+                null, null, null, null, actorId, User.Role.ADMIN, "203.0.113.7"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> service.update(ruleId, null, null, null, "BOGUS", null,
+                null, null, null, null, actorId, User.Role.ADMIN, "203.0.113.7"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThatThrownBy(() -> service.update(ruleId, null, null, null, null, null,
+                "toolonglocale", null, null, null, actorId, User.Role.ADMIN, "203.0.113.7"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(repository, never()).update(any(), any(), any(), any(), any(), any(), any(),
+                any(), anyBoolean());
+    }
+
+    @Test
+    void createNormalizesLocalePatternAndDescription() {
+        AlertRuleRow rule = customRule();
+        when(repository.findById(any())).thenReturn(Optional.of(rule));
+
+        service.create("  Payments keyword  ", "CUSTOM", "MEDIUM", "KEYWORD",
+                "  invoice  ", "  ", "  new description  ", true, "create",
+                actorId, User.Role.ADMIN, "203.0.113.7");
+
+        verify(repository).insert(any(UUID.class), eq("Payments keyword"), eq("CUSTOM"),
+                eq("MEDIUM"), eq("KEYWORD"), eq("invoice"), eq("any"), eq(false), eq(true),
+                eq("new description"), eq(actorId));
     }
 
     private AlertRuleRow customRule() {

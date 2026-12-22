@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, type AlertRule } from '../api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, ApiException, type AlertRule } from '../api';
 import {
   ALERT_CATEGORY_KEYS,
   RULE_TYPE_KEYS,
@@ -24,6 +24,24 @@ const CATEGORIES = [
   'CUSTOM',
 ];
 const TYPES = ['KEYWORD', 'REGEX', 'CARD'];
+const LOCALES = ['any', 'en', 'vi'];
+
+const LOCALE_KEYS: Partial<Record<string, StringKey>> = {
+  any: 'rules.locale.any',
+  en: 'rules.locale.en',
+  vi: 'rules.locale.vi',
+};
+
+const FIELD_LABEL_KEYS: Record<string, StringKey> = {
+  name: 'rules.field.name',
+  category: 'rules.col.category',
+  severity: 'rules.col.severity',
+  patternType: 'rules.col.type',
+  pattern: 'rules.field.pattern',
+  locale: 'rules.field.locale',
+  description: 'rules.field.description',
+  reason: 'common.reason',
+};
 
 function categoryLabel(
   category: string,
@@ -39,6 +57,37 @@ interface TestHit {
   snippet: string;
 }
 
+interface RuleFormState {
+  name: string;
+  category: string;
+  severity: string;
+  patternType: string;
+  pattern: string;
+  locale: string;
+  description: string;
+}
+
+function buildEditBody(rule: AlertRule, form: RuleFormState): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const name = form.name.trim();
+  if (name && name !== rule.name) body.name = name;
+  if (form.category !== rule.category) body.category = form.category;
+  if (form.severity !== rule.severity) body.severity = form.severity;
+  if (form.patternType !== rule.patternType) body.patternType = form.patternType;
+  if (form.patternType !== 'CARD') {
+    const pattern = form.pattern.trim();
+    const originalPattern = rule.patternType === 'CARD' ? '' : (rule.pattern ?? '');
+    if (form.patternType !== rule.patternType || pattern !== originalPattern) {
+      body.pattern = pattern;
+    }
+  }
+  const locale = form.locale || 'any';
+  if (locale !== (rule.locale || 'any')) body.locale = locale;
+  const description = form.description.trim();
+  if (description !== (rule.description ?? '')) body.description = description;
+  return body;
+}
+
 export default function RulesPage() {
   const { t } = useI18n();
   const { isAdmin } = useSession();
@@ -49,7 +98,7 @@ export default function RulesPage() {
   const [actionError, setActionError] = useState<unknown>(null);
   const [confirmCreate, setConfirmCreate] = useState(false);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<RuleFormState>({
     name: '',
     category: 'CUSTOM',
     severity: 'MEDIUM',
@@ -61,6 +110,20 @@ export default function RulesPage() {
   const [formError, setFormError] = useState<unknown>(null);
   const [createBusy, setCreateBusy] = useState(false);
 
+  const [editing, setEditing] = useState<AlertRule | null>(null);
+  const [editForm, setEditForm] = useState<RuleFormState | null>(null);
+  const [editError, setEditError] = useState<unknown>(null);
+  const [pendingEdit, setPendingEdit] = useState<{
+    rule: AlertRule;
+    body: Record<string, unknown>;
+  } | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [enabledFilter, setEnabledFilter] = useState('');
+
   const [testType, setTestType] = useState('KEYWORD');
   const [testPattern, setTestPattern] = useState('');
   const [testSample, setTestSample] = useState('');
@@ -69,8 +132,24 @@ export default function RulesPage() {
   );
   const [testError, setTestError] = useState<unknown>(null);
   const [testBusy, setTestBusy] = useState(false);
+  const testCardRef = useRef<HTMLElement>(null);
   const latest = useLatestRequest();
   const formatError = useApiErrorMessage();
+  const ruleErrorText = useCallback(
+    (error: unknown) => {
+      const base = formatError(error);
+      if (error instanceof ApiException && error.code === 'VALIDATION_FAILED' && error.details) {
+        const fields = Object.keys(error.details)
+          .filter((key) => key in FIELD_LABEL_KEYS)
+          .map((key) => t(FIELD_LABEL_KEYS[key]));
+        if (fields.length > 0) {
+          return `${base} ${t('rules.error.fields', { fields: fields.join(', ') })}`;
+        }
+      }
+      return base;
+    },
+    [formatError, t],
+  );
   const toast = useToast();
   const [pendingPatch, setPendingPatch] = useState<{
     rule: AlertRule;
@@ -132,6 +211,55 @@ export default function RulesPage() {
     });
   };
 
+  const closeEdit = () => {
+    setEditing(null);
+    setEditForm(null);
+    setEditError(null);
+    setPendingEdit(null);
+  };
+
+  const openEdit = (rule: AlertRule) => {
+    setShowNew(false);
+    setFormError(null);
+    setEditError(null);
+    setActionError(null);
+    setEditing(rule);
+    setEditForm({
+      name: rule.name,
+      category: rule.category,
+      severity: rule.severity,
+      patternType: rule.patternType,
+      pattern: rule.patternType === 'CARD' ? '' : (rule.pattern ?? ''),
+      locale: rule.locale || 'any',
+      description: rule.description ?? '',
+    });
+  };
+
+  const applyEdit = async (reason: string) => {
+    if (!pendingEdit || editBusy) return;
+    setEditBusy(true);
+    setActionError(null);
+    try {
+      await api(`/api/v1/admin/rules/${pendingEdit.rule.id}`, {
+        method: 'PATCH',
+        body: { ...pendingEdit.body, reason: reason || undefined },
+      });
+      setPendingEdit(null);
+      setEditing(null);
+      setEditForm(null);
+      setEditError(null);
+      toast.show(t('rules.success.updated'));
+      load();
+    } catch (err) {
+      // Keep the edit form open with the operator's values so the failure can
+      // be corrected without retyping; surface it inside the form card.
+      setPendingEdit(null);
+      setEditError(err);
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
   const create = async (reason: string) => {
     if (createBusy) return;
     setCreateBusy(true);
@@ -146,7 +274,7 @@ export default function RulesPage() {
           patternType: form.patternType,
           pattern: form.patternType === 'CARD' ? undefined : form.pattern.trim(),
           locale: form.locale || undefined,
-          description: form.description || undefined,
+          description: form.description.trim() || undefined,
           reason,
         },
       });
@@ -174,6 +302,7 @@ export default function RulesPage() {
         method: 'DELETE',
         body: { reason: reason || undefined },
       });
+      if (editing?.id === confirmDelete.id) closeEdit();
       setConfirmDelete(null);
       toast.show(t('rules.success.deleted'));
       load();
@@ -206,8 +335,47 @@ export default function RulesPage() {
     });
   };
 
+  const prefillTest = (rule: AlertRule) => {
+    setTestType(rule.patternType);
+    setTestPattern(rule.patternType === 'CARD' ? '' : (rule.pattern ?? ''));
+    setTestResult(null);
+    setTestError(null);
+    testCardRef.current?.scrollIntoView?.({ block: 'center' });
+    testCardRef.current?.focus?.({ preventScroll: true });
+  };
+
+  const clearFilters = () => {
+    setSearch('');
+    setCategoryFilter('');
+    setTypeFilter('');
+    setEnabledFilter('');
+  };
+
   if (loadError !== null && !rules) return <ErrorBlock onRetry={load} error={loadError} />;
   if (!rules) return <Loading />;
+
+  const query = search.trim().toLowerCase();
+  const filteredRules = rules.filter((rule) => {
+    if (query) {
+      const haystack = `${rule.name} ${rule.pattern ?? ''} ${rule.description ?? ''}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    if (categoryFilter && rule.category !== categoryFilter) return false;
+    if (typeFilter && rule.patternType !== typeFilter) return false;
+    if (enabledFilter === 'on' && !rule.enabled) return false;
+    if (enabledFilter === 'off' && rule.enabled) return false;
+    return true;
+  });
+  const filtersActive = query !== '' || categoryFilter !== '' || typeFilter !== '' || enabledFilter !== '';
+  const editBody = editing && editForm ? buildEditBody(editing, editForm) : null;
+  const hasEditChanges = editBody !== null && Object.keys(editBody).length > 0;
+  const localeOptions = (current: string) =>
+    LOCALES.includes(current) ? LOCALES : [...LOCALES, current];
+
+  const renderLocaleOptions = (current: string) =>
+    localeOptions(current).map((locale) => (
+      <option key={locale} value={locale}>{labelFromMap(LOCALE_KEYS, locale, t)}</option>
+    ));
 
   return (
     <>
@@ -225,6 +393,7 @@ export default function RulesPage() {
             className="btn primary"
             onClick={() => {
               setFormError(null);
+              closeEdit();
               setShowNew((v) => !v);
             }}
           >
@@ -241,7 +410,7 @@ export default function RulesPage() {
 
       {showNew && (
         <div className="card" style={{ marginBottom: 16 }}>
-          {formError !== null && <div className="form-error" role="alert">{formatError(formError)}</div>}
+          {formError !== null && <div className="form-error" role="alert">{ruleErrorText(formError)}</div>}
           <div className="filters">
             <div className="field" style={{ minWidth: 200 }}>
               <label htmlFor="rule-name">{t('rules.field.name')}</label>
@@ -292,6 +461,17 @@ export default function RulesPage() {
                 ))}
               </select>
             </div>
+            <div className="field">
+              <label htmlFor="rule-locale">{t('rules.field.locale')}</label>
+              <select
+                id="rule-locale"
+                className="select"
+                value={form.locale}
+                onChange={(e) => setForm({ ...form, locale: e.target.value })}
+              >
+                {renderLocaleOptions(form.locale)}
+              </select>
+            </div>
           </div>
           {form.patternType !== 'CARD' && (
             <div className="field">
@@ -305,6 +485,16 @@ export default function RulesPage() {
               />
             </div>
           )}
+          <div className="field">
+            <label htmlFor="rule-description">{t('rules.field.description')}</label>
+            <input
+              id="rule-description"
+              className="input"
+              maxLength={500}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+            />
+          </div>
           <div className="dialog-actions">
             <button
               className="btn ghost"
@@ -331,8 +521,183 @@ export default function RulesPage() {
         </div>
       )}
 
+      {editing && editForm && (
+        <div
+          className="card"
+          role="region"
+          aria-label={`${t('rules.edit')} ${editing.name}`}
+          style={{ marginBottom: 16 }}
+        >
+          {editError !== null && (
+            <div className="form-error" role="alert">{ruleErrorText(editError)}</div>
+          )}
+          <div className="filters">
+            <div className="field" style={{ minWidth: 200 }}>
+              <label htmlFor="rule-edit-name">{t('rules.field.name')}</label>
+              <input
+                id="rule-edit-name"
+                className="input"
+                maxLength={200}
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="rule-edit-cat">{t('rules.col.category')}</label>
+              <select
+                id="rule-edit-cat"
+                className="select"
+                value={editForm.category}
+                onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{categoryLabel(c, t)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="rule-edit-sev">{t('rules.col.severity')}</label>
+              <select
+                id="rule-edit-sev"
+                className="select"
+                value={editForm.severity}
+                onChange={(e) => setEditForm({ ...editForm, severity: e.target.value })}
+              >
+                {SEVERITIES.map((s) => (
+                  <option key={s} value={s}>{labelFromMap(SEVERITY_KEYS, s, t)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="rule-edit-type">{t('rules.col.type')}</label>
+              <select
+                id="rule-edit-type"
+                className="select"
+                value={editForm.patternType}
+                onChange={(e) => setEditForm({ ...editForm, patternType: e.target.value })}
+              >
+                {TYPES.map((tp) => (
+                  <option key={tp} value={tp}>{labelFromMap(RULE_TYPE_KEYS, tp, t)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="rule-edit-locale">{t('rules.field.locale')}</label>
+              <select
+                id="rule-edit-locale"
+                className="select"
+                value={editForm.locale}
+                onChange={(e) => setEditForm({ ...editForm, locale: e.target.value })}
+              >
+                {renderLocaleOptions(editForm.locale)}
+              </select>
+            </div>
+          </div>
+          {editForm.patternType !== 'CARD' && (
+            <div className="field">
+              <label htmlFor="rule-edit-pattern">{t('rules.field.pattern')}</label>
+              <input
+                id="rule-edit-pattern"
+                className="input mono"
+                maxLength={200}
+                value={editForm.pattern}
+                onChange={(e) => setEditForm({ ...editForm, pattern: e.target.value })}
+              />
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="rule-edit-description">{t('rules.field.description')}</label>
+            <input
+              id="rule-edit-description"
+              className="input"
+              maxLength={500}
+              value={editForm.description}
+              onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+            />
+          </div>
+          <div className="dialog-actions">
+            <button className="btn ghost" onClick={closeEdit} disabled={editBusy}>
+              {t('common.cancel')}
+            </button>
+            <button
+              className="btn primary"
+              onClick={() => {
+                const body = buildEditBody(editing, editForm);
+                if (Object.keys(body).length > 0) setPendingEdit({ rule: editing, body });
+              }}
+              disabled={
+                editBusy ||
+                !editForm.name.trim() ||
+                (editForm.patternType !== 'CARD' && !editForm.pattern.trim()) ||
+                !hasEditChanges
+              }
+            >
+              {editBusy ? t('common.loading') : t('common.save')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="filters" role="search" aria-label={t('rules.filter.search')}>
+        <label className="filter-field">
+          <span>{t('rules.filter.search')}</span>
+          <input
+            type="search"
+            className="input"
+            placeholder={t('rules.filter.search')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <label className="filter-field">
+          <span>{t('rules.col.category')}</span>
+          <select
+            className="select"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+          >
+            <option value="">{t('rules.filter.categoryAll')}</option>
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c}>{categoryLabel(c, t)}</option>
+            ))}
+          </select>
+        </label>
+        <label className="filter-field">
+          <span>{t('rules.col.type')}</span>
+          <select
+            className="select"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+          >
+            <option value="">{t('rules.filter.typeAll')}</option>
+            {TYPES.map((tp) => (
+              <option key={tp} value={tp}>{labelFromMap(RULE_TYPE_KEYS, tp, t)}</option>
+            ))}
+          </select>
+        </label>
+        <label className="filter-field">
+          <span>{t('rules.col.enabled')}</span>
+          <select
+            className="select"
+            value={enabledFilter}
+            onChange={(e) => setEnabledFilter(e.target.value)}
+          >
+            <option value="">{t('rules.filter.enabledAll')}</option>
+            <option value="on">{t('rules.filter.enabledOn')}</option>
+            <option value="off">{t('rules.filter.enabledOff')}</option>
+          </select>
+        </label>
+        {filtersActive && filteredRules.length > 0 && (
+          <button type="button" className="btn ghost sm" onClick={clearFilters}>
+            {t('common.filters.clear')}
+          </button>
+        )}
+      </div>
+
       {rules.length === 0 ? (
         <Empty title={t('rules.empty.title')} hint={t('rules.empty.hint')} />
+      ) : filteredRules.length === 0 ? (
+        <Empty hint={t('common.empty.filtered')} onClearFilters={clearFilters} />
       ) : (
         <div className="table-wrap responsive-cards" style={{ marginBottom: 20 }}>
           <table>
@@ -344,15 +709,18 @@ export default function RulesPage() {
                 <th scope="col" className="col-lo">{t('rules.col.type')}</th>
                 <th scope="col" className="col-lo">{t('rules.col.pattern')}</th>
                 <th scope="col">{t('rules.col.enabled')}</th>
-                {isAdmin && <th scope="col" className="col-actions" aria-label={t('common.actions')} />}
+                <th scope="col" className="col-actions" aria-label={t('common.actions')} />
               </tr>
             </thead>
             <tbody>
-              {rules.map((r) => (
+              {filteredRules.map((r) => (
                 <tr className="plain" key={r.id}>
                   <td data-label={t('rules.col.name')}>
                     <div>{r.name}</div>
                     {r.builtIn && <Chip tone="low">{t('rules.builtIn')}</Chip>}
+                    {r.description && (
+                      <div className="muted micro-copy">{r.description}</div>
+                    )}
                   </td>
                   <td data-label={t('rules.col.category')} className="col-lo">{categoryLabel(r.category, t)}</td>
                   <td data-label={t('rules.col.severity')} className="col-lo">
@@ -372,7 +740,10 @@ export default function RulesPage() {
                       <Chip tone={r.severity.toLowerCase()}>{labelFromMap(SEVERITY_KEYS, r.severity, t)}</Chip>
                     )}
                   </td>
-                  <td data-label={t('rules.col.type')} className="col-lo">{labelFromMap(RULE_TYPE_KEYS, r.patternType, t)}</td>
+                  <td data-label={t('rules.col.type')} className="col-lo">
+                    <div>{labelFromMap(RULE_TYPE_KEYS, r.patternType, t)}</div>
+                    <div className="muted micro-copy">{labelFromMap(LOCALE_KEYS, r.locale, t)}</div>
+                  </td>
                   <td data-label={t('rules.col.pattern')} className="mono truncate col-lo" title={r.pattern ?? undefined}>
                     {r.pattern ?? '—'}
                   </td>
@@ -388,15 +759,37 @@ export default function RulesPage() {
                       />
                     </label>
                   </td>
-                  {isAdmin && (
-                    <td data-label={t('common.actions')} className="col-actions">
-                      {!r.builtIn && (
-                        <button className="btn danger sm" onClick={() => setConfirmDelete(r)}>
-                          {t('common.delete')}
-                        </button>
+                  <td data-label={t('common.actions')} className="col-actions">
+                    <div className="action-row">
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        aria-label={`${t('rules.action.test')} ${r.name}`}
+                        onClick={() => prefillTest(r)}
+                      >
+                        {t('rules.action.test')}
+                      </button>
+                      {isAdmin && !r.builtIn && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn ghost sm"
+                            aria-label={`${t('rules.action.edit')} ${r.name}`}
+                            onClick={() => openEdit(r)}
+                          >
+                            {t('rules.action.edit')}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn danger sm"
+                            onClick={() => setConfirmDelete(r)}
+                          >
+                            {t('common.delete')}
+                          </button>
+                        </>
                       )}
-                    </td>
-                  )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -404,7 +797,12 @@ export default function RulesPage() {
         </div>
       )}
 
-      <section className="card" aria-labelledby="rules-test-title">
+      <section
+        ref={testCardRef}
+        tabIndex={-1}
+        className="card"
+        aria-labelledby="rules-test-title"
+      >
         <h2 id="rules-test-title" style={{ marginTop: 0, fontSize: '1rem' }}>{t('rules.test')}</h2>
         <div className="filters">
           <select
@@ -490,6 +888,17 @@ export default function RulesPage() {
           busy={createBusy}
           onConfirm={(reason) => void create(reason)}
           onCancel={() => setConfirmCreate(false)}
+        />
+      )}
+
+      {pendingEdit && (
+        <ConfirmDialog
+          title={`${t('rules.edit')} ${pendingEdit.rule.name}`}
+          requireReason
+          maxReasonLength={500}
+          busy={editBusy}
+          onConfirm={(reason) => void applyEdit(reason)}
+          onCancel={() => setPendingEdit(null)}
         />
       )}
 

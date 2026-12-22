@@ -16,6 +16,7 @@ export class ApiException extends Error implements ApiError {
     public code: string,
     message: string,
     public readonly retryAfterSeconds?: number,
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -183,7 +184,16 @@ async function parseError(res: Response): Promise<ApiException> {
     const body = await res.json();
     const err = body?.error;
     const retryDelay = res.status === 429 ? readRetryDelay(err?.details?.retryAfterSeconds) : undefined;
-    return new ApiException(res.status, err?.code ?? 'UNKNOWN', err?.message ?? res.statusText, retryDelay ?? retryHeader);
+    const details = err?.details && typeof err.details === 'object' && !Array.isArray(err.details)
+      ? (err.details as Record<string, unknown>)
+      : undefined;
+    return new ApiException(
+      res.status,
+      err?.code ?? 'UNKNOWN',
+      err?.message ?? res.statusText,
+      retryDelay ?? retryHeader,
+      details,
+    );
   } catch {
     return new ApiException(res.status, 'UNKNOWN', res.statusText, retryHeader);
   }

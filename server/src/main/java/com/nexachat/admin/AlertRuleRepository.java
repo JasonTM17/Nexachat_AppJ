@@ -109,14 +109,16 @@ public class AlertRuleRepository {
         evictEnabledCache();
     }
 
-    public void update(UUID id, String name, String severity, String pattern,
+    public void update(UUID id, String name, String category, String severity,
+                       String patternType, String pattern, String locale,
                        String description, boolean enabled) {
         jdbcTemplate.update("""
                 UPDATE alert_rules
-                SET name = ?, severity = ?, pattern = ?, description = ?,
-                    enabled = ?, updated_at = now()
+                SET name = ?, category = ?, severity = ?, pattern_type = ?, pattern = ?,
+                    locale = ?, description = ?, enabled = ?, updated_at = now()
                 WHERE id = ?
-                """, name, severity, pattern, description, enabled, id);
+                """, name, category, severity, patternType, pattern, locale, description,
+                enabled, id);
         evictEnabledCache();
     }
 

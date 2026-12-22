@@ -507,6 +507,84 @@ class AlertPipelineIT {
     }
 
     @Test
+    void customRuleEditorUpdatesLocaleDescriptionCategoryAndPattern() throws Exception {
+        String token = token(admin);
+        var created = mockMvc.perform(post("/api/v1/admin/rules")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "probe custom", "category", "CUSTOM",
+                                "severity", "LOW", "patternType", "KEYWORD",
+                                "pattern", "zebra unicorn", "locale", "en",
+                                "description", "old description"))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID ruleId = UUID.fromString(objectMapper
+                .readTree(created.getResponse().getContentAsString()).path("id").asText());
+        String path = "/api/v1/admin/rules/" + ruleId;
+
+        mockMvc.perform(patch(path)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "probe regex", "category", "SCAM_PHISHING",
+                                "severity", "HIGH", "patternType", "REGEX",
+                                "pattern", "zebra\\s+unicorn", "locale", "VI",
+                                "description", "Updated description"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("probe regex"))
+                .andExpect(jsonPath("$.category").value("SCAM_PHISHING"))
+                .andExpect(jsonPath("$.severity").value("HIGH"))
+                .andExpect(jsonPath("$.patternType").value("REGEX"))
+                .andExpect(jsonPath("$.pattern").value("zebra\\s+unicorn"))
+                .andExpect(jsonPath("$.locale").value("vi"))
+                .andExpect(jsonPath("$.description").value("Updated description"));
+
+        Map<String, Object> stored = jdbcTemplate.queryForMap("""
+                SELECT name, category, severity, pattern_type, pattern, locale, description
+                FROM alert_rules WHERE id = ?
+                """, ruleId);
+        assertThat(stored.get("name")).isEqualTo("probe regex");
+        assertThat(stored.get("category")).isEqualTo("SCAM_PHISHING");
+        assertThat(stored.get("severity")).isEqualTo("HIGH");
+        assertThat(stored.get("pattern_type")).isEqualTo("REGEX");
+        assertThat(stored.get("pattern")).isEqualTo("zebra\\s+unicorn");
+        assertThat(stored.get("locale")).isEqualTo("vi");
+        assertThat(stored.get("description")).isEqualTo("Updated description");
+
+        // A regex edit still goes through the ReDoS-shape validation.
+        mockMvc.perform(patch(path)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("pattern", "(a+)+"))))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT pattern FROM alert_rules WHERE id = ?", String.class, ruleId))
+                .isEqualTo("zebra\\s+unicorn");
+
+        // Blank locale/description reset to the stored defaults on custom rules.
+        mockMvc.perform(patch(path)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "locale", " ", "description", " "))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locale").value("any"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT description FROM alert_rules WHERE id = ?", String.class, ruleId))
+                .isNull();
+
+        // Built-in rules stay limited to severity and enabled.
+        UUID builtInId = jdbcTemplate.queryForObject(
+                "SELECT id FROM alert_rules WHERE built_in = TRUE ORDER BY id LIMIT 1", UUID.class);
+        mockMvc.perform(patch("/api/v1/admin/rules/" + builtInId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locale\":\"vi\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void redosShapedAndInvalidPatternsAreRejectedAtWriteTime() throws Exception {
         String token = token(admin);
         for (String bad : List.of("(a+)+", "(x*)*y", "(\\w+)\\1")) {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import FeedPage from '../../src/pages/FeedPage';
 import { I18nProvider } from '../../src/i18n';
 import {
@@ -51,9 +52,11 @@ const page = (items: FeedReport[]): Page<FeedReport> => ({
 
 const renderPage = () =>
   render(
-    <I18nProvider>
-      <FeedPage />
-    </I18nProvider>,
+    <MemoryRouter>
+      <I18nProvider>
+        <FeedPage />
+      </I18nProvider>
+    </MemoryRouter>,
   );
 
 beforeEach(() => {
@@ -96,6 +99,39 @@ describe('FeedPage', () => {
     apiMock.mockResolvedValue(page([report({ authorName: null })]));
     renderPage();
     expect(await screen.findByText('u-author')).toBeInTheDocument();
+  });
+
+  it('links author and reporter to the user page and exposes a copyable target id', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    apiMock.mockResolvedValue(page([report()]));
+    renderPage();
+
+    const author = await screen.findByRole('link', { name: 'Mai' });
+    expect(author).toHaveAttribute('href', '/users?userId=u-author');
+    const reporter = screen.getByRole('link', { name: 'Quân' });
+    expect(reporter).toHaveAttribute('href', '/users?userId=u-reporter');
+    expect(screen.getByText('p1')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Copy p1' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('p1'));
+    expect(await screen.findByRole('status')).toHaveTextContent('Target ID copied');
+  });
+
+  it('uses the reporter id when there is no reporter display name and renders an unlinked author without id', async () => {
+    apiMock.mockResolvedValue(
+      page([report({ reporterName: null, authorId: null, authorName: 'Guest' })]),
+    );
+    renderPage();
+
+    const reporter = await screen.findByRole('link', { name: 'u-reporter' });
+    expect(reporter).toHaveAttribute('href', '/users?userId=u-reporter');
+    expect(screen.getByText('Guest')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Guest' })).toBeNull();
   });
 
   it('falls back to the target body when the snapshot is missing', async () => {
@@ -232,6 +268,43 @@ describe('FeedPage', () => {
         method: 'POST',
         body: { status: 'DISMISSED' },
       }),
+    );
+  });
+
+  it('allows an optional audit reason when resolving a post or comment', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([report({ targetType: 'COMMENT', targetId: 'c1', id: 'r-comment' })]));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Dismiss' });
+    const reason = within(dialog).getByLabelText('Reason');
+    expect(reason).not.toBeRequired();
+    await user.type(reason, 'duplicate of another report');
+    apiMock.mockResolvedValueOnce(undefined);
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports/r-comment/resolve', {
+        method: 'POST',
+        body: { status: 'DISMISSED', reason: 'duplicate of another report' },
+      }),
+    );
+  });
+
+  it('still requires a reason when resolving a note report', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(
+      page([report({ id: 'r-note', targetType: 'NOTE', targetId: 'n1', status: 'OPEN' })]),
+    );
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Mark reviewed' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Mark reviewed' });
+    const reason = within(dialog).getByLabelText(/Reason/);
+    expect(reason).toBeRequired();
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(within(dialog).getByText('A reason is required')).toBeInTheDocument();
+    expect(apiMock).not.toHaveBeenCalledWith(
+      '/api/v1/admin/feed/reports/r-note/resolve',
+      expect.anything(),
     );
   });
 

@@ -305,6 +305,218 @@ describe('RulesPage', () => {
     expect(screen.getByRole('checkbox', { name: 'Enabled phish-en' })).toBeDisabled();
     expect(screen.queryByLabelText('Severity phish-en')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit phish-en' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test phish-en' })).toBeInTheDocument();
+  });
+
+  it('creates a rule with locale and description', async () => {
+    const user = userEvent.setup();
+    stubRoutes();
+    renderPage();
+    await screen.findByText('phish-en');
+
+    await user.click(screen.getByRole('button', { name: 'New rule' }));
+    const formCard = screen.getByLabelText('Name').closest('.card') as HTMLElement;
+    await user.type(within(formCard).getByLabelText('Name'), 'vn-rule');
+    await user.type(within(formCard).getByLabelText('Pattern'), 'mã otp');
+    await user.selectOptions(within(formCard).getByLabelText('Locale'), 'vi');
+    const description = within(formCard).getByLabelText('Description');
+    expect(description).toHaveAttribute('maxLength', '500');
+    await user.type(description, '  catches OTP sharing  ');
+
+    apiMock.mockResolvedValueOnce(rule({ id: 'r9', name: 'vn-rule' }));
+    await user.click(within(formCard).getByRole('button', { name: 'Save' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'New rule' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'add vn coverage');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        '/api/v1/admin/rules',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.objectContaining({
+            name: 'vn-rule',
+            locale: 'vi',
+            description: 'catches OTP sharing',
+            reason: 'add vn coverage',
+          }),
+        }),
+      ),
+    );
+  });
+
+  it('edits a custom rule and only patches the changed fields', async () => {
+    const user = userEvent.setup();
+    stubRoutes();
+    renderPage();
+    const row = (await screen.findByText('phish-en')).closest('tr') as HTMLElement;
+
+    await user.click(within(row).getByRole('button', { name: 'Edit phish-en' }));
+    const card = screen.getByRole('region', { name: 'Edit rule phish-en' });
+    expect(within(card).getByLabelText('Name')).toHaveValue('phish-en');
+    expect(within(card).getByLabelText('Category')).toHaveValue('SCAM_PHISHING');
+    expect(within(card).getByLabelText('Locale')).toHaveValue('en');
+    expect(within(card).getByLabelText('Description')).toHaveValue('catches phishing');
+    expect(within(card).getByLabelText('Pattern')).toHaveValue('password');
+    const save = within(card).getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+
+    const name = within(card).getByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'phish-vn');
+    await user.selectOptions(within(card).getByLabelText('Category'), 'CUSTOM');
+    await user.selectOptions(within(card).getByLabelText('Type'), 'REGEX');
+    const pattern = within(card).getByLabelText('Pattern');
+    await user.clear(pattern);
+    await user.type(pattern, 'pass(word)?');
+    await user.selectOptions(within(card).getByLabelText('Locale'), 'vi');
+    const description = within(card).getByLabelText('Description');
+    await user.clear(description);
+    await user.type(description, '  updated description  ');
+    expect(save).toBeEnabled();
+
+    await user.click(save);
+    const dialog = screen.getByRole('alertdialog', { name: 'Edit rule phish-en' });
+    apiMock.mockResolvedValueOnce(undefined);
+    await user.type(within(dialog).getByLabelText(/Reason/), 'retune');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/rules/r1', {
+        method: 'PATCH',
+        body: {
+          name: 'phish-vn',
+          category: 'CUSTOM',
+          patternType: 'REGEX',
+          pattern: 'pass(word)?',
+          locale: 'vi',
+          description: 'updated description',
+          reason: 'retune',
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Edit rule phish-en' })).toBeNull(),
+    );
+  });
+
+  it('keeps the edit form on failure and maps field validation details without raw server text', async () => {
+    const user = userEvent.setup();
+    stubRoutes();
+    renderPage();
+    const row = (await screen.findByText('phish-en')).closest('tr') as HTMLElement;
+
+    await user.click(within(row).getByRole('button', { name: 'Edit phish-en' }));
+    const card = screen.getByRole('region', { name: 'Edit rule phish-en' });
+    const description = within(card).getByLabelText('Description');
+    await user.clear(description);
+    await user.type(description, 'valid local edit');
+    await user.click(within(card).getByRole('button', { name: 'Save' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Edit rule phish-en' });
+    apiMock.mockRejectedValueOnce(
+      new ApiException(400, 'VALIDATION_FAILED', 'Internal regex detail', undefined, {
+        description: 'size must be between 0 and 500',
+      }),
+    );
+    await user.type(within(dialog).getByLabelText(/Reason/), 'test');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    const alert = await within(card).findByRole('alert');
+    expect(alert).toHaveTextContent('Check the information you entered and try again.');
+    expect(alert).toHaveTextContent('Check: Description.');
+    expect(alert).not.toHaveTextContent(
+      /VALIDATION_FAILED|Internal regex detail|size must be/,
+    );
+    expect(within(card).getByLabelText('Description')).toHaveValue('valid local edit');
+  });
+
+  it('hides Edit for built-in rules while keeping the per-row Test action', async () => {
+    stubRoutes([rule({ id: 'b1', name: 'built-in-rule', builtIn: true })]);
+    renderPage();
+    const row = (await screen.findByText('built-in-rule')).closest('tr') as HTMLElement;
+    expect(within(row).getByRole('button', { name: 'Test built-in-rule' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Edit built-in-rule' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('pre-fills and focuses the test card from a rule row', async () => {
+    const user = userEvent.setup();
+    stubRoutes([rule({ patternType: 'REGEX', pattern: 'pass(word)?', locale: 'vi' })]);
+    renderPage();
+    await screen.findByText('phish-en');
+
+    await user.click(screen.getByRole('button', { name: 'Test phish-en' }));
+    const card = screen.getByRole('region', { name: 'Test pattern' });
+    expect(card).toHaveFocus();
+    expect(within(card).getByLabelText('Type')).toHaveValue('REGEX');
+    expect(within(card).getByLabelText('Pattern')).toHaveValue('pass(word)?');
+
+    const row = screen.getByText('phish-en').closest('tr') as HTMLElement;
+    expect(within(row).getByText('Vietnamese')).toBeInTheDocument();
+    expect(within(row).getByText('catches phishing')).toBeInTheDocument();
+  });
+
+  it('pre-fills a CARD rule without showing a pattern input in the test card', async () => {
+    const user = userEvent.setup();
+    stubRoutes([rule({ patternType: 'CARD', pattern: 'card-detector' })]);
+    renderPage();
+    await screen.findByText('phish-en');
+
+    await user.click(screen.getByRole('button', { name: 'Test phish-en' }));
+    const card = screen.getByRole('region', { name: 'Test pattern' });
+    expect(within(card).getByLabelText('Type')).toHaveValue('CARD');
+    expect(within(card).queryByLabelText('Pattern')).toBeNull();
+  });
+
+  it('filters rules by search, category, type and enabled state', async () => {
+    const user = userEvent.setup();
+    stubRoutes([
+      rule(),
+      rule({
+        id: 'r2',
+        name: 'self-harm-vi',
+        category: 'SELF_HARM',
+        patternType: 'REGEX',
+        pattern: 'tu.*sat',
+        locale: 'vi',
+        description: 'vi rule',
+        enabled: false,
+        builtIn: true,
+      }),
+    ]);
+    renderPage();
+    await screen.findByText('phish-en');
+    const filters = screen.getByRole('search', { name: 'Search rules' });
+
+    await user.type(within(filters).getByLabelText('Search rules'), 'self-harm');
+    expect(screen.getByText('self-harm-vi')).toBeInTheDocument();
+    expect(screen.queryByText('phish-en')).toBeNull();
+
+    await user.selectOptions(within(filters).getByLabelText('Category'), 'SCAM_PHISHING');
+    expect(screen.getByText('No results match the current filters.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('phish-en')).toBeInTheDocument();
+    expect(screen.getByText('self-harm-vi')).toBeInTheDocument();
+    expect(within(filters).getByLabelText('Search rules')).toHaveValue('');
+
+    await user.selectOptions(within(filters).getByLabelText('Type'), 'REGEX');
+    expect(screen.queryByText('phish-en')).toBeNull();
+    expect(screen.getByText('self-harm-vi')).toBeInTheDocument();
+
+    await user.selectOptions(within(filters).getByLabelText('Type'), '');
+    await user.selectOptions(within(filters).getByLabelText('Enabled'), 'off');
+    expect(screen.getByText('self-harm-vi')).toBeInTheDocument();
+    expect(screen.queryByText('phish-en')).toBeNull();
+
+    await user.selectOptions(within(filters).getByLabelText('Enabled'), 'on');
+    expect(screen.getByText('phish-en')).toBeInTheDocument();
+    expect(screen.queryByText('self-harm-vi')).toBeNull();
+
+    await user.selectOptions(within(filters).getByLabelText('Enabled'), '');
+    await user.selectOptions(within(filters).getByLabelText('Category'), 'SELF_HARM');
+    expect(screen.getByText('self-harm-vi')).toBeInTheDocument();
+    expect(screen.queryByText('phish-en')).toBeNull();
   });
 
   it('renders formatted API error when pattern test fails and enforces maxLength bounds', async () => {

@@ -784,6 +784,8 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 .feed-report-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .feed-report-details { font-size: 0.75rem; margin-top: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .feed-expand-btn { margin-top: 8px; }
+.feed-target-id { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.feed-target-id .mono { overflow-wrap: anywhere; }
 .report-video { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .report-video video {
   max-width: min(100%, 360px);

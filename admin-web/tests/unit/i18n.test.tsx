@@ -72,6 +72,21 @@ describe('i18n', () => {
     );
   });
 
+  it('has the rule editor and feed moderation context strings in both locales', () => {
+    const { result } = renderHook(() => useI18n(), { wrapper });
+    expect(result.current.t('rules.field.locale')).toBe('Locale');
+    expect(result.current.t('rules.field.description')).toBe('Description');
+    expect(result.current.t('rules.action.test')).toBe('Test');
+    expect(result.current.t('feed.col.reporter')).toBe('Reporter');
+    expect(result.current.t('feed.col.target')).toBe('Target ID');
+    act(() => result.current.setLang('vi'));
+    expect(result.current.t('rules.field.locale')).toBe('Ngôn ngữ');
+    expect(result.current.t('rules.field.description')).toBe('Mô tả');
+    expect(result.current.t('rules.action.test')).toBe('Thử');
+    expect(result.current.t('feed.col.reporter')).toBe('Người báo cáo');
+    expect(result.current.t('feed.col.target')).toBe('ID đối tượng');
+  });
+
   it('falls back to the key for missing strings', () => {
     const { result } = renderHook(() => useI18n(), { wrapper });
     expect(result.current.t('nonexistent.key' as never)).toBe('nonexistent.key');

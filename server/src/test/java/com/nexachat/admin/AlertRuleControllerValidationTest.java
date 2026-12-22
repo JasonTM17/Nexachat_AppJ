@@ -27,6 +27,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -107,6 +108,63 @@ class AlertRuleControllerValidationTest {
         verify(service).create(eq("Payments keyword"), eq("CUSTOM"), eq("MEDIUM"), eq("KEYWORD"),
                 eq("invoice"), isNull(), isNull(), eq(false), isNull(), any(),
                 eq(User.Role.ADMIN), any());
+    }
+
+    @Test
+    void patchPassesEditableCustomRuleFieldsToTheService() throws Exception {
+        signInAsAdmin();
+
+        mockMvc.perform(patch(RULE_PATH, ruleId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{"
+                                + "\"name\":\"Renamed rule\","
+                                + "\"category\":\"SCAM_PHISHING\","
+                                + "\"severity\":\"HIGH\","
+                                + "\"patternType\":\"REGEX\","
+                                + "\"pattern\":\"zebra\\\\s+unicorn\","
+                                + "\"locale\":\"vi\","
+                                + "\"description\":\"Updated description\","
+                                + "\"enabled\":false,"
+                                + "\"reason\":\"retune coverage\""
+                                + "}"))
+                .andExpect(status().isOk());
+
+        verify(service).update(eq(ruleId), eq("Renamed rule"), eq("SCAM_PHISHING"), eq("HIGH"),
+                eq("REGEX"), eq("zebra\\s+unicorn"), eq("vi"), eq("Updated description"),
+                eq(false), eq("retune coverage"), any(), eq(User.Role.ADMIN), any());
+    }
+
+    @Test
+    void patchKeepsOmittedFieldsNull() throws Exception {
+        signInAsAdmin();
+
+        mockMvc.perform(patch(RULE_PATH, ruleId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true}"))
+                .andExpect(status().isOk());
+
+        verify(service).update(eq(ruleId), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), eq(true), isNull(), any(), eq(User.Role.ADMIN), any());
+    }
+
+    @Test
+    void patchRejectsOverlongDescriptionAndLocaleWith400() throws Exception {
+        signInAsAdmin();
+
+        mockMvc.perform(patch(RULE_PATH, ruleId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"description\":\"" + "x".repeat(501) + "\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch(RULE_PATH, ruleId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locale\":\"toolonglocale\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch(RULE_PATH, ruleId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + "x".repeat(201) + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
     }
 
     @Test
