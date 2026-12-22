@@ -25,7 +25,11 @@ public class MockFcmGateway implements FcmGateway {
     public record SentPush(String token, Map<String, String> data, String priority, long ttlSeconds) {
     }
 
+    public record SentTopicPush(String topic, Map<String, String> data, String priority, long ttlSeconds) {
+    }
+
     private final ConcurrentLinkedQueue<SentPush> sentPushes = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<SentTopicPush> sentTopicPushes = new ConcurrentLinkedQueue<>();
     private volatile boolean simulateUnregistered = false;
 
     @Override
@@ -41,12 +45,26 @@ public class MockFcmGateway implements FcmGateway {
         return CompletableFuture.completedFuture(PushResult.success("mock-msg-" + UUID.randomUUID()));
     }
 
+    @Override
+    public CompletableFuture<PushResult> sendTopicDataPush(String topic, Map<String, String> data,
+                                                           String priority, long ttlSeconds) {
+        SentTopicPush record = new SentTopicPush(topic, Map.copyOf(data), priority, ttlSeconds);
+        sentTopicPushes.add(record);
+        log.info("MockFcmGateway: Recorded topic data push {} of type {}", topic, data.get("type"));
+        return CompletableFuture.completedFuture(PushResult.success("mock-topic-" + UUID.randomUUID()));
+    }
+
     public List<SentPush> getSentPushes() {
         return new ArrayList<>(sentPushes);
     }
 
+    public List<SentTopicPush> getSentTopicPushes() {
+        return new ArrayList<>(sentTopicPushes);
+    }
+
     public void clear() {
         sentPushes.clear();
+        sentTopicPushes.clear();
         simulateUnregistered = false;
     }
 

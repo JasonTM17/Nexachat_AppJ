@@ -52,6 +52,7 @@ public final class AppUpdateDialogHost {
     private boolean downloadInFlight;
     private int currentDialogVersion = -1;
     private boolean currentDialogRequired;
+    private boolean pendingOpenFromNotification;
     /** Latest destination seen by the host; async update callbacks must read this, not a captured parameter. */
     private int latestDestinationId;
 
@@ -62,6 +63,12 @@ public final class AppUpdateDialogHost {
         this.activity = activity;
         this.coordinator = coordinator;
         this.unknownSourcesLauncher = unknownSourcesLauncher;
+        disposables.add(
+                coordinator.liveDecisions()
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                decision -> renderDecision(decision, this.latestDestinationId),
+                                ignored -> { }));
     }
 
     public void bindBanner(
@@ -83,6 +90,9 @@ public final class AppUpdateDialogHost {
 
     public void checkAndRender(int currentDestinationId) {
         this.latestDestinationId = currentDestinationId;
+        if (pendingOpenFromNotification) {
+            return;
+        }
         AppUpdateManager.Decision cached = coordinator.cachedDecision();
         if (cached != null) {
             renderDecision(cached, currentDestinationId);
@@ -100,6 +110,23 @@ public final class AppUpdateDialogHost {
                                 // latest destination the host actually knows about.
                                 decision -> renderDecision(decision, this.latestDestinationId),
                                 ignored -> { }));
+    }
+
+    public void openFromNotification() {
+        pendingOpenFromNotification = true;
+        disposables.add(
+                coordinator.forceCheckForUpdate()
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(
+                                ignored -> { },
+                                ignored -> {
+                                    AppUpdateManager.Decision cached = coordinator.cachedDecision();
+                                    if (cached != null) {
+                                        renderDecision(cached, this.latestDestinationId);
+                                    } else {
+                                        pendingOpenFromNotification = false;
+                                    }
+                                }));
     }
 
     public void onDestinationChanged(int currentDestinationId) {
@@ -149,6 +176,7 @@ public final class AppUpdateDialogHost {
         activeDownload = null;
         pendingPermissionMetadata = null;
         downloadInFlight = false;
+        pendingOpenFromNotification = false;
         dismissDialog();
     }
 
@@ -160,15 +188,25 @@ public final class AppUpdateDialogHost {
         }
         if (decision.status() == AppUpdateManager.Status.UP_TO_DATE
                 || decision.metadata() == null) {
+            pendingOpenFromNotification = false;
             hideBanner();
             dismissDialog();
             return;
         }
         if (decision.status() == AppUpdateManager.Status.REQUIRED_BLOCKED) {
             hideBanner();
-            if (currentDestinationId != R.id.splashFragment) {
+            if (currentDestinationId != 0 && currentDestinationId != R.id.splashFragment) {
+                pendingOpenFromNotification = false;
                 showOrUpdateDialog(decision, true);
             }
+            return;
+        }
+        if (pendingOpenFromNotification
+                && currentDestinationId != 0
+                && currentDestinationId != R.id.splashFragment) {
+            pendingOpenFromNotification = false;
+            hideBanner();
+            showOrUpdateDialog(decision, false);
             return;
         }
         // Grace period

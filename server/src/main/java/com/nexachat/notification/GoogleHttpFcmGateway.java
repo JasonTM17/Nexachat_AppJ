@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
  * FCM v1 gateway that authenticates with a Google service-account OAuth2 access
@@ -47,6 +48,9 @@ public class GoogleHttpFcmGateway implements FcmGateway {
     private static final long MAX_RETRY_MILLIS = 5_000L;
     private static final long MAX_RETRY_AFTER_MILLIS = 300_000L;
     private static final long NO_RETRY_AFTER = -1L;
+
+    /** FCM v1 topic name pattern documented by Firebase Cloud Messaging. */
+    private static final Pattern TOPIC_PATTERN = Pattern.compile("^[a-zA-Z0-9-_.~%]{1,900}$");
 
     private final FcmTokenProvider tokenProvider;
     private final URI apiUri;
@@ -85,7 +89,7 @@ public class GoogleHttpFcmGateway implements FcmGateway {
 
         String payload;
         try {
-            payload = buildPayload(targetToken, data, priority, ttlSeconds);
+            payload = buildPayload("token", targetToken, data, priority, ttlSeconds);
         } catch (Exception ex) {
             log.warn("FCM send failed: request payload could not be built");
             return CompletableFuture.completedFuture(PushResult.failure("SERIALIZATION_ERROR", false));
@@ -93,10 +97,28 @@ public class GoogleHttpFcmGateway implements FcmGateway {
         return sendWithToken(payload, 0, false);
     }
 
-    private String buildPayload(String targetToken, Map<String, String> data,
+    @Override
+    public CompletableFuture<PushResult> sendTopicDataPush(String topic, Map<String, String> data,
+                                                           String priority, long ttlSeconds) {
+        if (topic == null || !TOPIC_PATTERN.matcher(topic).matches()) {
+            log.warn("FCM topic send ignored: topic name is invalid");
+            return CompletableFuture.completedFuture(PushResult.failure("INVALID_TARGET", false));
+        }
+
+        String payload;
+        try {
+            payload = buildPayload("topic", topic, data, priority, ttlSeconds);
+        } catch (Exception ex) {
+            log.warn("FCM topic send failed: request payload could not be built");
+            return CompletableFuture.completedFuture(PushResult.failure("SERIALIZATION_ERROR", false));
+        }
+        return sendWithToken(payload, 0, false);
+    }
+
+    private String buildPayload(String targetField, String targetValue, Map<String, String> data,
                                 String priority, long ttlSeconds) throws Exception {
         Map<String, Object> messageBody = new LinkedHashMap<>();
-        messageBody.put("token", targetToken);
+        messageBody.put(targetField, targetValue);
         messageBody.put("data", data);
 
         Map<String, Object> androidConfig = new LinkedHashMap<>();

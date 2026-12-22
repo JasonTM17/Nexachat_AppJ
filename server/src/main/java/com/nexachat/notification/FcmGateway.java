@@ -11,4 +11,13 @@ public interface FcmGateway {
             String priority,
             long ttlSeconds
     );
+
+    default CompletableFuture<PushResult> sendTopicDataPush(
+            String topic,
+            Map<String, String> data,
+            String priority,
+            long ttlSeconds
+    ) {
+        return CompletableFuture.completedFuture(PushResult.failure("TOPICS_UNSUPPORTED", false));
+    }
 }

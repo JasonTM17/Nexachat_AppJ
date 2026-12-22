@@ -42,7 +42,10 @@ public final class NotificationChannelLabels {
                     R.string.group_call_incoming_channel,
                     R.string.group_call_incoming_channel_description),
             new Entry("live_location", R.string.live_location_channel,
-                    R.string.live_location_channel_description)
+                    R.string.live_location_channel_description),
+            new Entry(AppUpdateNotifications.CHANNEL_ID,
+                    R.string.app_update_notification_channel,
+                    R.string.app_update_notification_channel_description)
     };
 
     private NotificationChannelLabels() {
