@@ -98,7 +98,7 @@ Only `ADMIN` receives `contentSignals` on `GET /api/v1/admin/alerts`: latest 50 
 
 ## Schema
 
-V86 adds `rag_backfill_state` (persisted RAG backfill checkpoints) and a partial `messages(edited_at DESC, id DESC)` index. V85 adds investigation indexes: `messages (sender_id, seq DESC)` (partial on non-SYSTEM rows), `messages (sender_id, created_at DESC, id DESC)`, `reports (target_type, status, created_at DESC, id DESC)`, `reports (target_type, target_id, created_at DESC, id DESC)`, `users (LOWER(display_name) text_pattern_ops)`, `users (last_seen_at) WHERE deleted_at IS NULL`, and `conversation_members (user_id, archived, pinned DESC)`.
+V86 adds `rag_backfill_state` (persisted RAG backfill checkpoints); V87 scopes the partial `messages(edited_at DESC, id DESC)` index to eligible non-deleted message types. V85 adds investigation indexes: `messages (sender_id, seq DESC)` (partial on non-SYSTEM rows), `messages (sender_id, created_at DESC, id DESC)`, `reports (target_type, status, created_at DESC, id DESC)`, `reports (target_type, target_id, created_at DESC, id DESC)`, `users (LOWER(display_name) text_pattern_ops)`, `users (last_seen_at) WHERE deleted_at IS NULL`, and `conversation_members (user_id, archived, pinned DESC)`.
 
 V69 adds `safety_signals`. An internal message key and edit timestamp allow deduplication and stale revision checks. Retries cannot extend visibility. The table stores no message text. An hourly cleanup removes signals aged seven days or more.
 
