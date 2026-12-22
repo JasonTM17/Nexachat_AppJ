@@ -83,7 +83,7 @@ class ProductionConfigurationTest {
             assertThat(flyway.getUser()).isEqualTo("compose-user");
             assertThat(flyway.getPassword()).isEqualTo("compose-password");
             assertThat(flyway.getInitSqls())
-                    .containsExactly("SET statement_timeout = 0", "SET lock_timeout = 0");
+                    .containsExactly("SET statement_timeout = 0; SET lock_timeout = 0");
         });
     }
 

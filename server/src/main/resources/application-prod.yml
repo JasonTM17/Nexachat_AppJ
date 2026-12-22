@@ -53,9 +53,10 @@ spring:
     url: ${DATABASE_URL}
     user: ${DATABASE_USER}
     password: ${DATABASE_PASSWORD}
+    # Spring Boot joins init-sqls into one Flyway initSql string separated by
+    # spaces, so both SET statements must share one semicolon-terminated entry.
     init-sqls:
-      - "SET statement_timeout = 0"
-      - "SET lock_timeout = 0"
+      - "SET statement_timeout = 0; SET lock_timeout = 0"
   jackson2:
     deserialization:
       fail-on-unknown-properties: false
