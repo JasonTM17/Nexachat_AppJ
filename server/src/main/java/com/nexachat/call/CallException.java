@@ -1,5 +1,7 @@
 package com.nexachat.call;
 
+import org.springframework.lang.Nullable;
+
 public class CallException extends RuntimeException {
 
     public enum Code {
@@ -12,14 +14,27 @@ public class CallException extends RuntimeException {
     }
 
     private final Code code;
+    @Nullable
+    private final Long retryAfterSeconds;
 
     public CallException(Code code, String message) {
+        this(code, message, null);
+    }
+
+    public CallException(Code code, String message, Long retryAfterSeconds) {
         super(message);
         this.code = code;
+        this.retryAfterSeconds = retryAfterSeconds;
     }
 
     public Code getCode() {
         return code;
+    }
+
+    /** Backoff advertised on RATE_LIMITED responses, or {@code null} when unknown. */
+    @Nullable
+    public Long getRetryAfterSeconds() {
+        return retryAfterSeconds;
     }
 
     public static CallException notFound() {
@@ -39,7 +54,11 @@ public class CallException extends RuntimeException {
     }
 
     public static CallException rateLimited() {
-        return new CallException(Code.RATE_LIMITED, "Call rate limit exceeded");
+        return rateLimited(null);
+    }
+
+    public static CallException rateLimited(Long retryAfterSeconds) {
+        return new CallException(Code.RATE_LIMITED, "Call rate limit exceeded", retryAfterSeconds);
     }
 
     /** The caller blocked the callee — a typed refusal (the caller created the block). */

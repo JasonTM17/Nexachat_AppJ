@@ -259,6 +259,7 @@ const TEXT = {
     daysAgo: '{count} ngày trước',
     messageAuthor: 'Nhắn tin',
     chatInboxHeading: 'Tin nhắn',
+    chatThreadHeading: 'Trò chuyện',
     chatNewChat: 'Nhắn mới',
     chatNewGroup: 'Nhóm mới',
     chatNewGroupTitle: 'Nhóm mới',
@@ -296,6 +297,7 @@ const TEXT = {
     chatCancel: 'Hủy',
     chatRemoveAttachment: 'Gỡ tệp',
     chatAttachMenuFile: 'Tệp',
+    chatAttachFile: 'Đính kèm tệp',
     chatAttachMenuLocation: 'Vị trí',
     locationDialogTitle: 'Gửi vị trí hiện tại',
     locationLabelHint: 'Nhãn (tùy chọn)',
@@ -532,6 +534,7 @@ const TEXT = {
     daysAgo: '{count}d ago',
     messageAuthor: 'Message',
     chatInboxHeading: 'Messages',
+    chatThreadHeading: 'Chat',
     chatNewChat: 'New chat',
     chatNewGroup: 'New group',
     chatNewGroupTitle: 'New group',
@@ -569,6 +572,7 @@ const TEXT = {
     chatCancel: 'Cancel',
     chatRemoveAttachment: 'Remove file',
     chatAttachMenuFile: 'File',
+    chatAttachFile: 'Attach file',
     chatAttachMenuLocation: 'Location',
     locationDialogTitle: 'Send current location',
     locationLabelHint: 'Label (optional)',
@@ -1953,11 +1957,12 @@ function buildAuthorHeader(author, createdAt, editedAt, includeMoreMenu = false)
   if (fullTime) {
     time.title = fullTime;
     time.setAttribute('title', fullTime);
-    time.setAttribute('aria-label', fullTime);
   }
   const audience = el('span', 'post-audience-label');
   audience.hidden = true;
-  metaLine.append(time, audience);
+  metaLine.append(time);
+  if (fullTime) metaLine.append(el('span', 'sr-only post-time-full', fullTime));
+  metaLine.append(audience);
   const edited = el('span', 'edited-badge', t('edited'));
   edited.hidden = !editedAt;
   if (editedAt) {
@@ -2124,14 +2129,19 @@ function syncPostCard(article, post) {
     timeEl.textContent = formatRelativeTime(post.createdAt, lang);
     timeEl.dateTime = post.createdAt || '';
     timeEl.setAttribute('datetime', post.createdAt || '');
+    const fullEl = article.querySelector('.post-header .post-time-full');
     if (fullTime) {
       timeEl.title = fullTime;
       timeEl.setAttribute('title', fullTime);
-      timeEl.setAttribute('aria-label', fullTime);
+      if (fullEl) {
+        fullEl.textContent = fullTime;
+      } else if (timeEl.parentElement) {
+        timeEl.parentElement.append(el('span', 'sr-only post-time-full', fullTime));
+      }
     } else {
       timeEl.title = '';
       timeEl.removeAttribute('title');
-      timeEl.removeAttribute('aria-label');
+      if (fullEl) fullEl.textContent = '';
     }
   }
   const editedEl = article.querySelector('.post-header .edited-badge');

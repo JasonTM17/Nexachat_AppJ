@@ -200,6 +200,11 @@ numeric grounding accepts faithful conversions (thousands separators,
 Vietnamese number words, `k`/`tr`/`nghìn`/`triệu`, 12h↔24h clocks, `19h30`↔
 `19:30`) while still rejecting invented maximal digit runs.
 
+Provider-first answer routing is gated by
+`nexachat.rag.ask.provider-first-enabled` (default `false`). With the default
+false the legacy extractive-first route runs; the provider-first behavior
+below applies when the switch is enabled.
+
 Provider-first questions need at least one salient term in the admitted pool,
 with up to two absent. A clear majority overlap (at least four present and two
 more present than absent) also admits a paraphrase such as "Cuộc họp dự án Hoa
@@ -416,7 +421,7 @@ out of shared answer caches and inherit earlier expirations. The legacy
 | Answerability gate | lookup-like questions require raw lexical or vector evidence, then fused score < 0.18 → `NOT_FOUND` |
 | Extractive gate | lookup-like question and fused score ≥ 0.62 |
 | Context budget | 3,000 characters (broad aggregation: up to 12,000 characters) |
-| Query expansion | Only long conversations (recent text over the context budget) or same-language prefilter misses, not broad aggregation or rewritten follow-ups; one consent-gated LLM call, 8 s / 400 output-token cap, term limit 8→16 |
+| Query expansion | Only long conversations (recent text over the context budget) or same-language prefilter misses, not broad aggregation or rewritten follow-ups; one consent-gated LLM call, 5 s / 400 output-token cap, term limit 8→16 |
 | Lazy indexing per request | 500 candidate messages; at most 32 new external vectors per ask |
 | Background backfill | 200 messages/minute (1,800,000 ms tick on `render` profile) |
 | Ask rate limit | 20/minute, 200/day per user |
@@ -485,12 +490,17 @@ same question cache as a primary call; a cache hit never calls either provider.
 | `nexachat.rag.ask.rate-limit-per-day` | `NEXACHAT_RAG_ASK_RATE_LIMIT_PER_DAY` | `200` |
 | `nexachat.rag.ask.cache-ttl-hours` | `NEXACHAT_RAG_ASK_CACHE_TTL_HOURS` | `24` |
 | `nexachat.rag.ask.negative-cache-ttl-minutes` | `NEXACHAT_RAG_ASK_NEGATIVE_CACHE_TTL_MINUTES` | `10` |
+| `nexachat.rag.ask.single-flight-wait-ms` | `NEXACHAT_RAG_ASK_SINGLE_FLIGHT_WAIT_MS` | `110000` (clamped 1..110000; model default 100000) |
+| `nexachat.rag.ask.deadline-ms` | `NEXACHAT_RAG_ASK_DEADLINE_MS` | `110000` |
+| `nexachat.rag.ask.max-inline-embedding-computations` | `NEXACHAT_RAG_ASK_MAX_INLINE_EMBEDDING_COMPUTATIONS` | `500` |
+| `nexachat.rag.ask.provider-first-enabled` | `NEXACHAT_RAG_PROVIDER_FIRST_ENABLED` | `false` |
 | `nexachat.rag.llm.max-concurrent` | `NEXACHAT_RAG_LLM_MAX_CONCURRENT` | `8` |
 | `nexachat.rag.llm.bulkhead-wait-ms` | `NEXACHAT_RAG_LLM_BULKHEAD_WAIT_MS` | `500` |
+| `nexachat.hardening.p6.single-flight-follower-wait-ms` | `NEXACHAT_HARDENING_P6_SINGLE_FLIGHT_FOLLOWER_WAIT_MS` | `15000` (cap for duplicate-ask followers) |
 | `nexachat.security.admin-phones` | `NEXACHAT_ADMIN_PHONES` | — (empty ⇒ stats endpoint denied to all) |
 | `nexachat.summary.llm-fallback.enabled` | `NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED` | `false` |
 | `nexachat.summary.llm-fallback.base-url` | `NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL` | `https://api.deepseek.com` |
-| `nexachat.summary.llm-fallback.model` | `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | `deepseek-flash` |
+| `nexachat.summary.llm-fallback.model` | `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | `deepseek-chat` |
 | `nexachat.summary.llm-fallback.api-key` | `NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY` | — (absent ⇒ fallback unavailable) |
 | `nexachat.summary.llm-fallback.timeout-ms` | `NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS` | `30000` |
 

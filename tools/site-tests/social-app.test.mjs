@@ -4759,7 +4759,8 @@ test('feed posts and comments show localized relative times with absolute toolti
   assert.equal(postTime.getAttribute('datetime'), postCreatedAt);
   assert.equal(postTime.title, formatAbsoluteTime(postCreatedAt, 'vi'));
   assert.equal(postTime.getAttribute('title'), formatAbsoluteTime(postCreatedAt, 'vi'));
-  assert.equal(postTime.getAttribute('aria-label'), formatAbsoluteTime(postCreatedAt, 'vi'));
+  assert.equal(postTime.getAttribute('aria-label'), null);
+  assert.equal(postTime.parentElement.querySelector('.post-time-full').textContent, formatAbsoluteTime(postCreatedAt, 'vi'));
 
   card.querySelector('[data-action="comments"]').click();
   await flush();
@@ -4768,19 +4769,22 @@ test('feed posts and comments show localized relative times with absolute toolti
   assert.ok(commentTime);
   assert.equal(commentTime.textContent, '2 giờ trước');
   assert.equal(commentTime.title, formatAbsoluteTime(commentCreatedAt, 'vi'));
-  assert.equal(commentTime.getAttribute('aria-label'), formatAbsoluteTime(commentCreatedAt, 'vi'));
+  assert.equal(commentTime.getAttribute('aria-label'), null);
+  assert.equal(commentTime.parentElement.querySelector('.post-time-full').textContent, formatAbsoluteTime(commentCreatedAt, 'vi'));
   assert.equal(commentTime.getAttribute('datetime'), commentCreatedAt);
 
   h.doc.getElementById('lang-en-button').click();
   await flush();
   assert.equal(postTime.textContent, '5m ago');
   assert.equal(postTime.title, formatAbsoluteTime(postCreatedAt, 'en'));
-  assert.equal(postTime.getAttribute('aria-label'), formatAbsoluteTime(postCreatedAt, 'en'));
+  assert.equal(postTime.getAttribute('aria-label'), null);
+  assert.equal(postTime.parentElement.querySelector('.post-time-full').textContent, formatAbsoluteTime(postCreatedAt, 'en'));
   assert.equal(postTime.getAttribute('datetime'), postCreatedAt);
   const commentTimeEn = card.querySelector('.comment-card .post-time');
   assert.equal(commentTimeEn.textContent, '2h ago');
   assert.equal(commentTimeEn.title, formatAbsoluteTime(commentCreatedAt, 'en'));
-  assert.equal(commentTimeEn.getAttribute('aria-label'), formatAbsoluteTime(commentCreatedAt, 'en'));
+  assert.equal(commentTimeEn.getAttribute('aria-label'), null);
+  assert.equal(commentTimeEn.parentElement.querySelector('.post-time-full').textContent, formatAbsoluteTime(commentCreatedAt, 'en'));
 });
 
 test('sign-out from the header and the Account dialog asks for confirmation, keeps the session on cancel, and signs out only when confirmed', async () => {

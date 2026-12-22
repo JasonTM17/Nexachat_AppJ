@@ -40,6 +40,21 @@ const ragStats = (over: Partial<RagStatsSnapshot> = {}): RagStatsSnapshot => ({
   embeddingCalls: 7,
   embeddingFailures: 0,
   indexedMessages: 42,
+  promptTokens: 1200,
+  completionTokens: 300,
+  totalTokens: 1500,
+  totalLatencyMs: 2500,
+  meanLatencyMs: 500,
+  totalChunksRetrieved: 12,
+  meanChunksRetrieved: 2.4,
+  providerFirstRequests: 3,
+  providerFirstRejected: 1,
+  providerFirstAbstained: 1,
+  providerFirstGroundingRejected: 0,
+  providerFirstDegraded: 1,
+  promptInjectionBlocked: 2,
+  queryExpansionCalls: 4,
+  queryExpansionFailures: 1,
   ...over,
 });
 
@@ -87,6 +102,10 @@ describe('SystemPage', () => {
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(screen.getByText('slow pings')).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\b(system|common)\.[a-z]/);
+    expect(await screen.findByText('Tokens & latency')).toBeInTheDocument();
+    expect(screen.getByText('Prompt tokens')).toBeInTheDocument();
+    expect(screen.getByText('Prompt-injection blocked')).toBeInTheDocument();
+    expect(screen.getByText('Provider-first requests')).toBeInTheDocument();
   });
 
   it('renders a DOWN overall status with the localized label', async () => {

@@ -754,6 +754,36 @@ describe('AlertsPage', () => {
   });
 });
 
+it('gates legacy reveal on the server capability flag, not signal presence', async () => {
+  const user = userEvent.setup();
+  const list = {
+    ...page([alert()]),
+    safetySignals: [],
+    contentSignals: [],
+    legacyRevealEnabled: true,
+  };
+  stubRoutes({ list });
+  renderPage();
+  await user.click(await screen.findByText('send me your password'));
+  const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+  expect(within(drawer).getByRole('button', { name: 'Reveal context' })).toBeInTheDocument();
+});
+
+it('hides legacy reveal when the server reports reference-only mode', async () => {
+  const user = userEvent.setup();
+  const list = {
+    ...page([alert()]),
+    safetySignals: [{ reference: 'msg-ref-1', category: 'SCAM_PHISHING' }],
+    contentSignals: [],
+    legacyRevealEnabled: false,
+  };
+  stubRoutes({ list });
+  renderPage();
+  await user.click(await screen.findByText('send me your password'));
+  const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+  expect(within(drawer).queryByRole('button', { name: 'Reveal context' })).toBeNull();
+});
+
 it('keeps private signals separate from the details and reveal workflow', async () => {
   const reference = 'bac91a6c-64f7-43ee-87bc-054ddd2e3605';
   const list = { ...page([]), safetySignals: [{ reference, category: 'SCAM_PHISHING' }] };

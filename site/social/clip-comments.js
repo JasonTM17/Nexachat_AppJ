@@ -395,7 +395,6 @@ export function createClipComments({
         if (fullTime) {
           time.title = fullTime;
           time.setAttribute('title', fullTime);
-          time.setAttribute('aria-label', fullTime);
         }
         footer.append(time);
       }

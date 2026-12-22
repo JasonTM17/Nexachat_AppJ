@@ -1,6 +1,6 @@
 # Admin console
 
-The server and `admin-web` support legacy alert triage (V36), private safety signals (V69), public-content safety signals (V81) and per-account activity history.
+The server and `admin-web` support legacy alert triage (V36), private safety signals (V69), public-content safety signals (V81), a staff queue for account/message/conversation abuse reports and per-account activity history.
 
 ## What it does
 
@@ -8,9 +8,10 @@ A separate staff console for system and account management:
 
 - **Accounts** — list/search/filter users, detail counters, suspend/unsuspend (suspension revokes access and refresh tokens and locks REST + WebSocket use), revoke sessions, role changes, staff warnings delivered as in-app notices.
 - **Alerts** — high-risk signals for administrators, plus a separate staff queue for historical alerts with assignment, resolution, bulk dismissal and notes. ADMIN also sees reference-only message signals and public-feed content signals (author, category, source and bounded snippet).
+- **Reports** — staff queue for `USER`, `MESSAGE` and `CONVERSATION` abuse reports (`/api/v1/admin/reports`) with status/target-type filters, E2EE reporter-provided snapshot labelling, deep links to user investigation and audited resolution (`SAFETY_REPORT_RESOLVE`; dismissing requires a reason). Feed targets stay on the **Feed** queue. Responses are `no-store` because message reports may carry evidence text.
 - **Rules** — built-in and custom detection rules (KEYWORD, REGEX, payment-CARD detector), enable/severity editing, live pattern test.
-- **Audit** — append-only `admin_audit_log` browsable by actor, action, target, time.
-- **System** — KPIs (signups, DAU/WAU, messages, calls, DB/uploads size, 5xx rate), 7, 30 or 90 day series, service health, scan-queue depth.
+- **Audit** — append-only `admin_audit_log` browsable by actor, action, target type, target id, time range (from/to) and actor IP; target type matches case-insensitively across legacy `user`/`USER` rows.
+- **System** — KPIs (signups, DAU/WAU, messages, calls, DB/uploads size, 5xx rate), 7/30/90-day series selected in the UI, service health, scan-queue depth, and the full RAG counter snapshot (tokens, latency, chunks, guardrails, provider-first outcomes).
 
 Two staff roles: `ADMIN` (all mutations) and `MODERATOR` (reads, triage, and suspend, revoke sessions or warn on plain accounts). Operator-seeded accounts holding a configured `nexachat.security.admin-phones` number are promoted to `ADMIN` at startup (`AdminRoleBootstrap`); unverified self-registration and phone linking refuse configured operator numbers, and configured verified emails promote at session issue. Promotion is never auto-revoked by config removal.
 
@@ -65,7 +66,7 @@ Web and Android check drafts and displayed text locally. The clients combine mat
 
 After a send or edit commits, the server checks eligible text on a bounded, best-effort queue. A full queue drops work. Dry runs write no signal. `SafetyRagService` ranks matching examples with local lexical embeddings. The advice comes from approved text, with no external model call. Generic built-in scam, credential or identity keywords alone do not qualify. Combined evidence, a validated card pattern or a qualifying high or critical rule can trigger a signal. Warnings can miss risks or flag legitimate messages.
 
-The visible Alerts page polls every 60 seconds. Only `ADMIN` sees the latest 50 eligible signals from the past seven days. Each exposes a category and a random reference. The reference cannot open a detail view or reveal a message. This list is independent of legacy filters and pagination.
+The visible Alerts page polls every 60 seconds. Only `ADMIN` sees the latest 50 eligible signals from the past seven days. Each exposes a category and a random reference. The reference cannot open a detail view or reveal a message. This list is independent of legacy filters and pagination. The alert page response carries an explicit `legacyRevealEnabled` flag (`!nexachat.admin.alerts.reference-only`); the console gates the legacy reveal action on that capability, not on whether the signals list is present.
 
 ## Public content safety signals (V81)
 
@@ -83,7 +84,7 @@ Only `ADMIN` receives `contentSignals` on `GET /api/v1/admin/alerts`: latest 50 
 - **E2EE** — the server skips messages carrying an `encryption` payload. The signal repository also excludes E2EE conversations. Public feed content is plaintext by design and scanned only on its own tables; it never joins message tables.
 - **AI opt-out** — the server checks sender opt-out before scanning, writing and listing. Opt-out removes the sender’s signals in that conversation. Reads exclude outdated edits, recalled, suppressed and expired messages.
 - **Comment reactions** — V81 drops the six-emoji comment-reaction check so post and comment reactions share `ReactionEmoji.normalize` (trimmed, NFC, 1–16 code points).
-- **Alert reveal** — `nexachat.admin.alerts.reference-only` defaults to true. The alert API refuses content reveal even for historical alerts. Existing redacted snippets may remain in the legacy queue. Disabling this setting restores the legacy scan and audited reveal workflow and changes the privacy contract.
+- **Alert reveal** — `nexachat.admin.alerts.reference-only` defaults to true. The alert API refuses content reveal even for historical alerts. Existing redacted snippets may remain in the legacy queue. The list response sets `legacyRevealEnabled=false` in this mode so the console hides the reveal action. Disabling this setting restores the legacy scan and audited reveal workflow (`legacyRevealEnabled=true`) and changes the privacy contract.
 - **Audit** — successful mutations record inside the same transaction, so a failed audit write rolls the action back with it; denied attempts record via `REQUIRES_NEW`; DB triggers make the table append-only. Bulk dismiss stores the comma-joined alert id list in `target_id`.
 
 ## Frontend
@@ -91,6 +92,8 @@ Only `ADMIN` receives `contentSignals` on `GET /api/v1/admin/alerts`: latest 50 
 `admin-web/` — Vite + React + TypeScript, hand-written CSS (Tonal Plum tokens, seed `#733F68`), light/dark themes, EN/VI strings, session tokens in `sessionStorage` with single-flight refresh on 401. React's default escaping renders all user-controlled content (snippets, names, patterns) as text. The committed production bundle lives in `site/admin/`. Rebuild it from `admin-web/` with `npm ci` and `bash scripts/build-site-bundle.sh`.
 
 ## Schema
+
+V85 adds investigation indexes: `messages (sender_id, seq DESC)` (partial on non-SYSTEM rows), `messages (sender_id, created_at DESC, id DESC)`, `reports (target_type, status, created_at DESC, id DESC)`, `reports (target_type, target_id, created_at DESC, id DESC)`, `users (LOWER(display_name) text_pattern_ops)`, `users (last_seen_at) WHERE deleted_at IS NULL`, and `conversation_members (user_id, archived, pinned DESC)`.
 
 V69 adds `safety_signals`. An internal message key and edit timestamp allow deduplication and stale revision checks. Retries cannot extend visibility. The table stores no message text. An hourly cleanup removes signals aged seven days or more.
 

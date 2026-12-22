@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import UsersPage from '../../src/pages/UsersPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
@@ -84,13 +85,18 @@ const stubRoutes = ({
     return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
   });
 
-const renderPage = ({ withSession = true } = {}) => {
+const renderPage = ({
+  withSession = true,
+  initialEntry = '/users',
+}: { withSession?: boolean; initialEntry?: string } = {}) => {
   if (withSession) sessionStorage.setItem('admin.accessToken', 'tok');
   return render(
     <I18nProvider>
-      <SessionProvider>
-        <UsersPage />
-      </SessionProvider>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <SessionProvider>
+          <UsersPage />
+        </SessionProvider>
+      </MemoryRouter>
     </I18nProvider>,
   );
 };
@@ -185,7 +191,7 @@ describe('UsersPage', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
-  it('revokes sessions without requiring a reason', async () => {
+  it('allows an optional reason when revoking sessions', async () => {
     const userEvt = userEvent.setup();
     stubRoutes();
     renderPage();
@@ -194,12 +200,14 @@ describe('UsersPage', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Mai' });
     await userEvt.click(within(drawer).getByRole('button', { name: 'Revoke sessions' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Revoke sessions' });
-    expect(within(dialog).queryByLabelText(/Reason/)).toBeNull();
+    const reason = within(dialog).getByLabelText(/Reason/);
+    expect(reason).not.toBeRequired();
+    await userEvt.type(reason, 'shared device');
     await userEvt.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
         '/api/v1/admin/users/u1/revoke-sessions',
-        expect.objectContaining({ method: 'POST' }),
+        expect.objectContaining({ method: 'POST', body: { reason: 'shared device' } }),
       ),
     );
   });
@@ -360,6 +368,9 @@ describe('UsersPage', () => {
     expect(within(drawer).queryByRole('button', { name: 'Revoke sessions' })).toBeNull();
     expect(within(drawer).queryByLabelText('Change role')).toBeNull();
     expect(within(drawer).queryByRole('button', { name: 'Warn user' })).toBeNull();
+    // Soft-deleted accounts remain investigable through the read-only activity history.
+    expect(within(drawer).getByRole('heading', { name: 'User history' })).toBeInTheDocument();
+    expect(within(drawer).queryByRole('heading', { name: 'Login history' })).toBeNull();
   });
 
   it('hides moderation buttons when viewing own user account', async () => {

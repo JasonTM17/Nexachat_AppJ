@@ -76,6 +76,7 @@ function categoryLabel(
 type AlertPage = Page<AlertSummary> & {
   safetySignals?: { reference: string; category: string }[];
   contentSignals?: ContentSignal[];
+  legacyRevealEnabled?: boolean;
 };
 
 type SafetySignal = { reference: string; category: string };
@@ -148,10 +149,15 @@ function normalizeAlertPage(value: unknown): AlertPage {
   const rawContent = rawValue.contentSignals;
   const contentSignals =
     rawContent === undefined ? undefined : normalizeContentSignals(rawContent);
+  const legacyRevealEnabled =
+    typeof rawValue.legacyRevealEnabled === 'boolean'
+      ? rawValue.legacyRevealEnabled
+      : undefined;
   return {
     ...page,
     ...(safetySignals !== undefined ? { safetySignals } : {}),
     ...(contentSignals !== undefined ? { contentSignals } : {}),
+    ...(legacyRevealEnabled !== undefined ? { legacyRevealEnabled } : {}),
   };
 }
 
@@ -736,7 +742,7 @@ export default function AlertsPage() {
                 >
                   {t('alerts.action.warnUser')}
                 </button>
-                {data?.safetySignals === undefined && (
+                {(data?.legacyRevealEnabled ?? data?.safetySignals === undefined) && (
                   <button
                     className="btn ghost sm"
                     onClick={() => setPending({ kind: 'reveal' })}

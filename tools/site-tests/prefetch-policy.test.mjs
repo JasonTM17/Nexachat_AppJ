@@ -73,6 +73,15 @@ test('constrained connections warm the lightweight priority set without the Chat
   }
 });
 
+test('unknown coarse-pointer mobile browsers stay on the priority tier', () => {
+  const policy = resolvePrefetchPolicy({ coarsePointer: true });
+  assert.equal(policy.tier, 'priority');
+  assert.equal(policy.reason, 'unknown-mobile');
+  assert.deepEqual(policy.features, PREFETCH_PRIORITY_FEATURES);
+  const knownCapable = resolvePrefetchPolicy({ coarsePointer: true, effectiveType: '4g', deviceMemory: 8 });
+  assert.equal(knownCapable.tier, 'full');
+});
+
 test('hidden documents defer the idle wave without disabling intent loading', () => {
   const hidden = resolvePrefetchPolicy({ hidden: true, effectiveType: '4g' });
   assert.equal(hidden.tier, 'full');
@@ -100,9 +109,9 @@ test('readPrefetchSignals safely reads connection, memory, visibility and reduce
     },
   });
   assert.deepEqual(signals, {
-    saveData: true, effectiveType: '3g', deviceMemory: 2, onLine: true, hidden: true, reducedData: true,
+    saveData: true, effectiveType: '3g', deviceMemory: 2, onLine: true, hidden: true, reducedData: true, coarsePointer: false,
   });
-  assert.deepEqual(matches, ['(prefers-reduced-data: reduce)']);
+  assert.deepEqual(matches, ['(prefers-reduced-data: reduce)', '(pointer: coarse)']);
   const policy = resolvePrefetchPolicy(signals);
   assert.equal(policy.tier, 'off');
   assert.equal(policy.reason, 'save-data');
@@ -120,7 +129,7 @@ test('readPrefetchSignals safely reads connection, memory, visibility and reduce
     matchMedia: () => { throw new Error('unsupported query'); },
   });
   assert.deepEqual(malformed, {
-    saveData: false, effectiveType: '', deviceMemory: null, onLine: true, hidden: false, reducedData: false,
+    saveData: false, effectiveType: '', deviceMemory: null, onLine: true, hidden: false, reducedData: false, coarsePointer: false,
   });
   assert.equal(resolvePrefetchPolicy(malformed).tier, 'full');
   assert.equal(resolvePrefetchPolicy(null).tier, 'full');

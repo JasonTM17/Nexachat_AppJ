@@ -265,10 +265,16 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         };
         binding.conversationList.addOnScrollListener(paginationScrollListener);
         NotesRail notes = new NotesRail(this, binding.inboxNotes, notesRepository, R.id.inboxFragment);
-        notes.setPhotoPickerLauncher(() -> notePhotoPicker.launch(
-                new PickVisualMediaRequest.Builder()
+        notes.setPhotoPickerLauncher(() -> {
+            try {
+                notePhotoPicker.launch(new PickVisualMediaRequest.Builder()
                         .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                        .build()));
+                        .build());
+            } catch (android.content.ActivityNotFoundException ignored) {
+                Snackbar.make(binding.getRoot(), R.string.error_attachment_open,
+                        Snackbar.LENGTH_SHORT).show();
+            }
+        });
         notesRail = notes;
         binding.swipeRefresh.setOnRefreshListener(() -> {
             binding.swipeRefresh.setRefreshing(false);

@@ -799,7 +799,7 @@ Encrypted sends additionally obey: TEXT only (`E2EE_MEDIA_UNSUPPORTED`);
 `encryption` must match the conversation version — `E2EE_V1`/`e2ee1:` for v1,
 `E2EE_V2`/`e2ee2:` for v2 (`E2EE_REQUIRED` when absent in an enabled chat,
 `E2EE_NOT_ENABLED` in a plaintext chat, `VALIDATION_FAILED` for a mismatched
-prefix/scheme or any other scheme); no mentions; 1–20 unique envelopes. Every
+prefix/scheme or any other scheme); no mentions; 1-40 unique envelopes (two direct-chat members × the configurable per-user device cap of up to 20). Every
 current member must own at least one active E2EE device: a new send while any
 member has zero active devices fails with `409 E2EE_PEER_NOT_READY` before the
 row is stored, the change version is allocated, or any push is emitted. The
@@ -879,7 +879,7 @@ and BCP-47 forms are normalized).
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `POST /messages/{messageId}/translate` | Bearer member | `{targetLang}` | `200` `{text, sourceLang, targetLang, cached, model}`; `cached: true` on cache hits | `VALIDATION_FAILED` 400 · `TRANSLATION_UNSUPPORTED` 400 · `UNAUTHORIZED` 401 · `AI_OPTED_OUT` 403 · `AI_CONSENT_REQUIRED` 403 · `MESSAGE_NOT_FOUND` 404 (unknown message, or caller outside the conversation - probe-safe) · `MESSAGE_DELETED` 409 · `E2EE_AI_UNAVAILABLE` 409 · `RATE_LIMITED` 429 · `TRANSLATION_UNAVAILABLE` 503 |
-| `POST /conversations/{conversationId}/translate-batch` | Bearer member | `{messageIds, targetLang}` - ≤20 ids | `200` `{results: [{messageId, text?, sourceLang?, targetLang, cached?, model?, error?}], partial}` - one item per requested id in request order; per-item refusals and failures carry a stable error code in `error` instead of failing the batch. `partial: true` when the deadline cut processing short; ids not processed are returned with `error: "TRANSLATION_UNAVAILABLE"` and no provider call | `VALIDATION_FAILED` 400 · `TRANSLATION_UNSUPPORTED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_AI_UNAVAILABLE` 409 |
+| `POST /conversations/{conversationId}/translate-batch` | Bearer member | `{messageIds, targetLang}` - ≤20 ids | `200` `{results: [{messageId, text?, sourceLang?, targetLang, cached?, model?, error?}], partial}` - one item per distinct requested id in first-seen request order (duplicate ids are deduplicated); per-item refusals and failures carry a stable error code in `error` instead of failing the batch. `partial: true` when the deadline cut processing short; ids not processed are returned with `error: "TRANSLATION_UNAVAILABLE"` and no provider call | `VALIDATION_FAILED` 400 · `TRANSLATION_UNSUPPORTED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_AI_UNAVAILABLE` 409 |
 | `GET /conversations/{conversationId}/translation-glossary` | Bearer member | — | `200` `{conversationId, terms: [{term, replacement?}]}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `PUT /conversations/{conversationId}/translation-glossary` | Bearer member | `{terms: [{term, replacement?}]}` — ≤50 terms, each ≤100 chars; `replacement` absent means "keep verbatim"; case-insensitive dedupe, last wins | `200` stored glossary | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `GET /conversations/{conversationId}/translate-prefs` | Bearer member | — | `200` `{conversationId, autoTranslate, targetLang}` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
@@ -2117,7 +2117,9 @@ senders who opted out of AI in that conversation.
 | `PATCH /api/v1/admin/rules/{ruleId}` | ADMIN | partial update; built-in rules accept only `severity` and `enabled` | `200` rule | 401/403 · 404 |
 | `DELETE /api/v1/admin/rules/{ruleId}` | ADMIN | optional `{"reason"}` (≤500 chars, JSON; kept with no body or `"reason": null`). The reason is audited into both the `RULE_DELETE` record and the implicit `RULE_UPDATE` record of a built-in toggle | `204`; built-ins disable instead | 401/403 · 404 · `VALIDATION_FAILED` 400 (over-long reason) · malformed JSON 400 · body present with non-JSON content type `UNSUPPORTED_MEDIA_TYPE` 415 |
 | `POST /api/v1/admin/rules/test` | staff | `{patternType, pattern, sampleText}` | `200` `{matched, matches[]}` | 401/403 · 400 |
-| `GET /api/v1/admin/audit` | staff | `?actor=&action=&target=&from=&to=&page=` | `200` audit page | 401/403 |
+| `GET /api/v1/admin/audit` | staff | `?actorId=&action=&targetType=&targetId=&from=&to=&page=&size=` (`from`/`to` ISO-8601 instants; size clamped 1-100; `targetType` matched case-insensitively) | `200` audit page | 400 `VALIDATION_FAILED` · 401/403 |
+| `GET /api/v1/admin/reports` | staff | `?status=&targetType=&page=&size=` - safety targets only (`USER`, `MESSAGE`, `CONVERSATION`); size clamped 1-100; `Cache-Control: no-store` | `200` page of `AdminSafetyReportResponse` (includes `snapshotReporterProvided`, target state, optional assignment) | 400 `VALIDATION_FAILED` · 401/403 |
+| `POST /api/v1/admin/reports/{reportId}/resolve` | staff | `{status: REVIEWED\|DISMISSED, reason?}`, reason required for `DISMISSED`; audited `SAFETY_REPORT_RESOLVE` | `204` empty | 400 `VALIDATION_FAILED` · 401/403 · 404 |
 | `GET /api/v1/admin/feed/reports` | staff | `?status=&content=&assignee=&page=&size=` | `200` page of `AdminFeedReportResponse` | 400 · 401/403 |
 | `GET /api/v1/admin/feed/assignees` | staff | — | `200` `[{userId, displayName, role}]`, active staff | 401/403 |
 | `PATCH /api/v1/admin/feed/reports/{reportId}/assignment` | staff | `{assigneeId, expectedRevision}`, explicit `null` releases | `204` empty | 400 · 401/403 · 404 · `REPORT_ASSIGNMENT_CONFLICT` 409 |

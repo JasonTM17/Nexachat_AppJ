@@ -582,9 +582,10 @@ public class CallService {
     }
 
     private void consume(UUID userId, String action, long capacity) {
-        if (!rateLimitService.tryConsume("call:" + action + ":" + userId,
-                capacity, Duration.ofMinutes(1)).allowed()) {
-            throw CallException.rateLimited();
+        RateLimitService.Consumption consumption = rateLimitService.tryConsume(
+                "call:" + action + ":" + userId, capacity, Duration.ofMinutes(1));
+        if (!consumption.allowed()) {
+            throw CallException.rateLimited(consumption.retryAfterSeconds());
         }
     }
 

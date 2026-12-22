@@ -73,6 +73,11 @@ Batch translate and the prefs/glossary routes check membership first and return
 - The prompt requires preservation of names, mentions, URLs, emoji,
   numbers, code, and line breaks, and asks for conversational register and
   code-switching rather than formal prose.
+- The message text being translated and the caller's glossary are sent to the
+  configured provider unredacted (masking them would corrupt the translation).
+  Only neighboring `recent_context` messages pass through the shared `Redactor`.
+  Do not translate messages containing secrets you do not want sent to that
+  provider.
 - `TranslationOutputValidator` rejects markdown fences, empty/oversized
   output, delimiter or payload replay, invalid `source_lang` hints, and
   implausible script for distinctive targets (CJK, Thai, Cyrillic, Arabic,
@@ -97,7 +102,10 @@ Batch translate and the prefs/glossary routes check membership first and return
 ## Cache and invalidation
 
 `message_translations` keys on `(message_id, change_version, target_lang,
-glossary_hash)` with a TTL (default 720h). The hash is versioned and binds
+glossary_hash)` with a TTL (default 720h). Expired cache rows and stale
+`translate_request_limits` windows are removed by opt-in retention jobs
+`nexachat.retention.jobs.translation-cache` and `translation-limits`
+(disabled by default; see `docs/operations/operations.md`). The hash is versioned and binds
 the viewer, time of admission and exact provider prompt, including its
 context and glossary. Rows written under the previous cache policy are
 ignored. An edit bumps `change_version`, and a listener deletes rows on
@@ -125,7 +133,8 @@ Retry with a timeout-specific notice.
 
 Per-user token buckets: `rate-limit-per-minute` (30) and
 `rate-limit-per-day` (300), counting provider generations only. The batch
-endpoint accepts ≤20 ids, returns one item per requested id, and encodes
+endpoint accepts ≤20 ids (duplicate ids are deduplicated, so the response
+returns one item per distinct id in first-seen request order), and encodes
 per-item refusals as `{messageId, error: <code>}` instead of failing the
 whole batch; tokens are charged per attempted generation, not per request. If
 the batch deadline elapses between items, the remaining requested ids are

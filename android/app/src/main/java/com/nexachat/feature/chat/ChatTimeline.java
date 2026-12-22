@@ -324,41 +324,45 @@ final class ChatTimeline {
     }
 
     private void jumpToLoadedMessage(String messageId) {
-        jumpToLoadedMessage(messageId, 0);
+        if (binding == null || adapter == null) return;
+        // Submit once, then wait for the asynchronous diff to commit. Re-submitting on
+        // every retry bumped diffGeneration and cancelled the previous diff forever.
+        pulsingMessageId = messageId;
+        submitMessages(currentState.get().getMessages());
+        awaitLoadedMessage(messageId, 0);
     }
 
-    private void jumpToLoadedMessage(String messageId, int attempt) {
+    private void awaitLoadedMessage(String messageId, int attempt) {
         if (binding == null || adapter == null) return;
-        if (attempt > 5) {
+        if (attempt > 8) {
             clearMessagePulse(messageId);
             return;
         }
-        List<MessageListItem> items = new ArrayList<>();
-        for (int i = 0; i < adapter.getItemCount(); i++) items.add(adapter.getCurrentList().get(i));
-        for (int i = 0; i < items.size(); i++) {
-            ChatMessage item = items.get(i).getMessage();
-            if (item != null && item.getId().equals(messageId)) {
-                pulsingMessageId = messageId;
-                submitMessages(currentState.get().getMessages());
-                binding.messageList.post(() -> {
-                    if (binding == null || adapter == null) return;
-                    for (int index = 0; index < adapter.getItemCount(); index++) {
-                        ChatMessage candidate = adapter.getCurrentList().get(index).getMessage();
-                        if (candidate != null && candidate.getId().equals(messageId)) {
-                            binding.messageList.smoothScrollToPosition(index);
-                            break;
-                        }
-                    }
-                });
-                binding.messageList.postDelayed(() -> {
-                    clearMessagePulse(messageId);
-                }, 1200L);
-                return;
+        int index = loadedMessageIndex(messageId);
+        if (index >= 0) {
+            binding.messageList.post(() -> {
+                if (binding == null || adapter == null) return;
+                int committedIndex = loadedMessageIndex(messageId);
+                if (committedIndex >= 0) {
+                    binding.messageList.smoothScrollToPosition(committedIndex);
+                }
+            });
+            binding.messageList.postDelayed(() -> clearMessagePulse(messageId), 1200L);
+            return;
+        }
+        binding.messageList.postDelayed(
+                () -> awaitLoadedMessage(messageId, attempt + 1), 60L);
+    }
+
+    private int loadedMessageIndex(@NonNull String messageId) {
+        if (adapter == null) return -1;
+        for (int index = 0; index < adapter.getItemCount(); index++) {
+            ChatMessage candidate = adapter.getCurrentList().get(index).getMessage();
+            if (candidate != null && messageId.equals(candidate.getId())) {
+                return index;
             }
         }
-        pulsingMessageId = messageId;
-        submitMessages(currentState.get().getMessages());
-        binding.messageList.post(() -> jumpToLoadedMessage(messageId, attempt + 1));
+        return -1;
     }
 
     void renderCitationJump(@NonNull ChatViewModel.CitationJumpResult jump) {

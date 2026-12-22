@@ -533,17 +533,17 @@
 }
 
 .reaction-pill.active[data-reaction-tone="like"] {
-  color: #1877f2;
+  color: #0b5fd0;
 }
 
 .reaction-pill.active[data-reaction-tone="love"] {
-  color: #e41e3f;
+  color: #c4122f;
 }
 
 .reaction-pill.active[data-reaction-tone="haha"],
 .reaction-pill.active[data-reaction-tone="wow"],
 .reaction-pill.active[data-reaction-tone="sad"] {
-  color: #b4690e;
+  color: #8a4d06;
 }
 
 .reaction-pill.active[data-reaction-tone="thanks"] {

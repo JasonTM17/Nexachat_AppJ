@@ -36,17 +36,20 @@ public class AlertController {
 
     private final AlertService alertService;
     private final ClientIpResolver clientIpResolver;
+    private final AdminProperties properties;
 
     private final SafetySignalRepository signals;
     private final ContentSafetySignalRepository contentSignals;
 
     public AlertController(AlertService alertService, ClientIpResolver clientIpResolver,
                            SafetySignalRepository signals,
-                           ContentSafetySignalRepository contentSignals) {
+                           ContentSafetySignalRepository contentSignals,
+                           AdminProperties properties) {
         this.signals = signals;
         this.contentSignals = contentSignals;
         this.alertService = alertService;
         this.clientIpResolver = clientIpResolver;
+        this.properties = properties;
     }
 
     public record UpdateRequest(String status, UUID assigneeId,
@@ -69,7 +72,8 @@ public class AlertController {
 
     public record AlertPage(List<AlertService.AlertSummary> items, int page, int size, long total,
                             boolean hasMore, List<SafetySignalRepository.Signal> safetySignals,
-                            List<ContentSafetySignalRepository.ContentSignal> contentSignals) {}
+                            List<ContentSafetySignalRepository.ContentSignal> contentSignals,
+                            boolean legacyRevealEnabled) {}
 
     @GetMapping
     public AlertPage list(
@@ -85,7 +89,8 @@ public class AlertController {
         boolean admin = AdminGuard.role() == com.nexachat.user.User.Role.ADMIN;
         return new AlertPage(history.items(), history.page(), history.size(), history.total(),
                 history.hasMore(), admin ? signals.recent() : List.of(),
-                admin ? contentSignals.recent() : List.of());
+                admin ? contentSignals.recent() : List.of(),
+                !properties.alerts().referenceOnly());
     }
 
     @GetMapping("/{alertId}")

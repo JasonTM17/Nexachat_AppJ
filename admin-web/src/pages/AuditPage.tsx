@@ -20,9 +20,39 @@ const ACTION_PRESETS = [
   'USER_UNSUSPEND',
   'USER_REVOKE_SESSIONS',
   'USER_ROLE_CHANGE',
+  'USER_WARN',
+  'SAFETY_REPORT_RESOLVE',
+  'FEED_REPORT_RESOLVE',
+  'FEED_POST_HIDE',
+  'ALERT_UPDATE',
+  'RULE_CREATE',
+  'MESSAGE_TIMELINE',
+  'MESSAGE_REVEAL',
+  'LOGIN_HISTORY_VIEW',
+  'USER_ACTIVITY_VIEW',
   'SOCIAL_FLAGS_UPDATE',
   'SOCIAL_CMS_PUBLISH',
 ] as const;
+
+const TARGET_TYPES = [
+  'USER',
+  'MESSAGE',
+  'CONVERSATION',
+  'REPORT',
+  'POST',
+  'COMMENT',
+  'NOTE',
+  'ALERT',
+  'RULE',
+  'E2EE',
+  'SOCIAL',
+] as const;
+
+function toIso(value: string): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
 
 function initialActionFromLocation(): string {
   if (typeof window === 'undefined') return '';
@@ -35,6 +65,9 @@ export default function AuditPage() {
   const [actor, setActor] = useState('');
   const [action, setAction] = useState(initialActionFromLocation);
   const [target, setTarget] = useState('');
+  const [targetType, setTargetType] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [tab, setTab] = useState<'audit' | 'history'>('audit');
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
   const [failed, setFailed] = useState(false);
@@ -49,7 +82,9 @@ export default function AuditPage() {
   const actorInvalid = actorTrimmed.length > 0 && !UUID_RE.test(actorTrimmed);
   const actorApplied = UUID_RE.test(actorInput.trim());
 
-  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}`;
+  const fromIso = toIso(from);
+  const toIsoValue = toIso(to);
+  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}\0${targetType}\0${from}\0${to}`;
   const [pagination, setPagination] = useState(() => ({ key: filterKey, page: 0 }));
   const effectivePage = pagination.key === filterKey ? pagination.page : 0;
   const setPage = useCallback(
@@ -62,11 +97,14 @@ export default function AuditPage() {
     const actorId = actorInput.trim();
     if (UUID_RE.test(actorId)) q.set('actorId', actorId);
     if (actionInput.trim()) q.set('action', actionInput.trim());
+    if (targetType) q.set('targetType', targetType);
     if (targetInput.trim()) q.set('targetId', targetInput.trim());
+    if (fromIso) q.set('from', fromIso);
+    if (toIsoValue) q.set('to', toIsoValue);
     q.set('page', String(effectivePage));
     q.set('size', String(PAGE_SIZE));
     return q.toString();
-  }, [actorInput, actionInput, targetInput, effectivePage]);
+  }, [actorInput, actionInput, targetInput, targetType, fromIso, toIsoValue, effectivePage]);
 
   const load = useCallback(() => {
     const requestedPage = effectivePage;
@@ -202,6 +240,20 @@ export default function AuditPage() {
           />
         </label>
         <label className="filter-field">
+          <span>{t('audit.filter.targetType')}</span>
+          <select
+            className="select"
+            aria-label={t('audit.filter.targetType')}
+            value={targetType}
+            onChange={(e) => setTargetType(e.target.value)}
+          >
+            <option value="">{t('audit.filter.targetTypeAll')}</option>
+            {TARGET_TYPES.map((value) => (
+              <option key={value} value={value}>{value}</option>
+            ))}
+          </select>
+        </label>
+        <label className="filter-field">
           <span>{t('audit.filter.target')}</span>
           <input
             className="input"
@@ -210,6 +262,26 @@ export default function AuditPage() {
             aria-label={t('audit.filter.target')}
             value={target}
             onChange={(e) => setTarget(e.target.value)}
+          />
+        </label>
+        <label className="filter-field">
+          <span>{t('audit.filter.from')}</span>
+          <input
+            className="input"
+            type="datetime-local"
+            aria-label={t('audit.filter.from')}
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+        <label className="filter-field">
+          <span>{t('audit.filter.to')}</span>
+          <input
+            className="input"
+            type="datetime-local"
+            aria-label={t('audit.filter.to')}
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
           />
         </label>
         <button
@@ -243,14 +315,17 @@ export default function AuditPage() {
           )}
           {data.items.length === 0 ? (
             <Empty
-              title={!(actorApplied || action || target) ? t('audit.empty.title') : undefined}
-              hint={actorApplied || action || target ? t('common.empty.filtered') : t('audit.empty.hint')}
+              title={!(actorApplied || action || target || targetType || from || to) ? t('audit.empty.title') : undefined}
+              hint={actorApplied || action || target || targetType || from || to ? t('common.empty.filtered') : t('audit.empty.hint')}
               onClearFilters={
-                actor || action || target
+                actor || action || target || targetType || from || to
                   ? () => {
                       setActor('');
                       setAction('');
                       setTarget('');
+                      setTargetType('');
+                      setFrom('');
+                      setTo('');
                       setPage(0);
                     }
                   : undefined
@@ -267,6 +342,7 @@ export default function AuditPage() {
                       <th scope="col">{t('audit.col.action')}</th>
                       <th scope="col" className="col-lo">{t('audit.col.target')}</th>
                       <th scope="col" className="col-lo">{t('audit.col.reason')}</th>
+                      <th scope="col" className="col-lo">{t('audit.col.ip')}</th>
                       <th scope="col" className="col-lo">{t('audit.col.detail')}</th>
                     </tr>
                   </thead>
@@ -291,6 +367,9 @@ export default function AuditPage() {
                         </td>
                         <td data-label={t('audit.col.reason')} className="truncate col-lo" title={e.reason ?? undefined}>
                           {e.reason ?? '—'}
+                        </td>
+                        <td data-label={t('audit.col.ip')} className="col-lo mono micro-copy">
+                          {e.ip ?? '-'}
                         </td>
                         <td
                           className="muted mono micro-copy col-lo"

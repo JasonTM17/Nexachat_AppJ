@@ -69,7 +69,7 @@
     <string name="summary_loading_content_desc">Generating summary…</string>
     <string name="settings_ai_summary_consent_title">External AI features</string>
     <string name="dialog_ai_consent_title">Enable external AI features?</string>
-    <string name="dialog_ai_consent_message">NexaChat may send your Ask questions, verified recent questions and answers, message excerpts for summaries, and the full text of messages you translate to an external AI service. NexaChat masks some details, such as email addresses and phone numbers, before sending.</string>
+    <string name="dialog_ai_consent_message">NexaChat may send your Ask questions, verified recent questions and answers, message excerpts for summaries, and the full text of messages you translate to an external AI service. NexaChat masks some details, such as email addresses and phone numbers, in questions, excerpts and summary context; the message you ask to translate and your glossary are sent unredacted.</string>
     <string name="dialog_ai_consent_confirm">Agree</string>
     <string name="dialog_ai_consent_dismiss">Cancel</string>
     <string name="settings_consent_update_failed">Could not update AI settings. Try again.</string>

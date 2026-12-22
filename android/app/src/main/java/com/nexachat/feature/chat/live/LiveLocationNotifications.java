@@ -117,7 +117,8 @@ public final class LiveLocationNotifications {
         }
         return PendingIntent.getActivity(context, NOTIFICATION_ID,
                 new Intent(context, MainActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                | Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 pendingIntentFlags());
     }
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import OverviewPage from '../../src/pages/OverviewPage';
@@ -94,6 +94,24 @@ describe('OverviewPage', () => {
     expect(link).toHaveTextContent('7');
     // other tiles stay plain cards
     expect(tile('Signups today').closest('a')).toBeNull();
+  });
+
+  it('switches the series window between 7, 30 and 90 days', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(overview({ days: 30 }));
+    renderPage();
+    await screen.findByText('Signups today');
+
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: '30 days' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/overview?days=30'),
+    );
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: '90 days' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/overview?days=90'),
+    );
   });
 
   it('renders the two series charts', async () => {

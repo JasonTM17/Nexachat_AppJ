@@ -133,7 +133,7 @@ test('signed-in hint pre-paint guard and static workspace skeleton carry no priv
   assert.match(previewTag, /src="\/assets\/social-preview-vi-light\.webp"/);
   assert.match(previewTag, /srcset="\/assets\/social-preview-vi-light-640\.webp 640w, \/assets\/social-preview-vi-light-960\.webp 960w, \/assets\/social-preview-vi-light\.webp 1600w"/);
   assert.match(previewTag, /sizes="\(max-width: 720px\) 90vw, \(max-width: 1080px\) 55vw, 768px"/);
-  assert.match(previewTag, /width="1600" height="1080" loading="lazy" decoding="async"/);
+  assert.match(previewTag, /width="1600" height="1080" fetchpriority="high" decoding="async"/);
 });
 
 test('social-boot.js sets the pre-paint hint only from the boolean "1" flag and tolerates missing storage', () => {

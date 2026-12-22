@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   api,
   type Page,
@@ -129,7 +130,7 @@ export default function UsersPage() {
   // not surface only in a banner above the (possibly scrolled-away) table,
   // where the click would read as dead. `latestDetail` drops responses for
   // anything but the newest click.
-  const openDetail = (id: string) => {
+  const openDetail = (id: string, bannerOnFailure = false) => {
     setActionError(null);
     setDetailFailed(null);
     setAction(null);
@@ -141,7 +142,7 @@ export default function UsersPage() {
         if (res) {
           setAction(null);
           setSelected(res);
-        } else if (selectedIdRef.current) {
+        } else if (selectedIdRef.current || bannerOnFailure) {
           setActionError(err);
         } else {
           setDetailError(err);
@@ -150,6 +151,21 @@ export default function UsersPage() {
       },
     );
   };
+
+  // Reports and alert queues deep-link here with ?userId=<uuid>. Open the
+  // drawer once per id so a failed lookup surfaces as a banner while a closing
+  // drawer does not immediately reopen.
+  const [searchParams] = useSearchParams();
+  const deepUserId = searchParams.get('userId');
+  const deepLinkOpenedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deepUserId || !/^[0-9a-fA-F-]{36}$/.test(deepUserId)) return;
+    if (deepLinkOpenedRef.current === deepUserId || selectedIdRef.current === deepUserId) return;
+    deepLinkOpenedRef.current = deepUserId;
+    openDetail(deepUserId, true);
+    // openDetail is recreated per render; the effect is keyed on the URL id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepUserId]);
 
   const runAction = async (reason: string) => {
     if (!selected || !action || detailBusy) return;
@@ -390,7 +406,7 @@ export default function UsersPage() {
                     <td data-label={t('users.col.status')}>
                       <Chip
                         tone={
-                          u.suspendedAt ? 'high' : u.deletedAt ? 'low' : 'success'
+                          u.deletedAt ? 'low' : u.suspendedAt ? 'high' : 'success'
                         }
                       >
                         {t(statusOf(u))}
@@ -485,7 +501,7 @@ export default function UsersPage() {
           <section>
             <h3>{t('users.col.status')}</h3>
             <div>
-              <Chip tone={selected.user.suspendedAt ? 'high' : selected.user.deletedAt ? 'low' : 'success'}>
+              <Chip tone={selected.user.deletedAt ? 'low' : selected.user.suspendedAt ? 'high' : 'success'}>
                 {t(statusOf(selected.user))}
               </Chip>{' '}
               <Chip>{labelFromMap(ROLE_KEYS, selected.user.role, t)}</Chip>
@@ -494,16 +510,22 @@ export default function UsersPage() {
               <div className="snippet">{selected.user.suspendedReason}</div>
             )}
           </section>
-          {!detailBusy && isAdmin && !selected.user.deletedAt && (
+          {!detailBusy && isAdmin && (
             <>
-              <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
-              <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
+              {!selected.user.deletedAt && (
+                <>
+                  <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
+                  <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
+                </>
+              )}
               <UserActivityHistory key={'activity-' + selected.user.id} userId={selected.user.id} />
-              <UserE2eeDevices
-                key={'e2ee-' + selected.user.id}
-                userId={selected.user.id}
-                onChanged={() => openDetail(selected.user.id)}
-              />
+              {!selected.user.deletedAt && (
+                <UserE2eeDevices
+                  key={'e2ee-' + selected.user.id}
+                  userId={selected.user.id}
+                  onChanged={() => openDetail(selected.user.id)}
+                />
+              )}
             </>
           )}
           <section>
@@ -563,11 +585,13 @@ export default function UsersPage() {
                     : t('users.action.role.to', { role: labelFromMap(ROLE_KEYS, action.role, t) })
           }
           requireReason={action.kind !== 'revoke' && action.kind !== 'unsuspend'}
+          allowReason={action.kind === 'revoke' || action.kind === 'unsuspend'}
           maxReasonLength={500}
           confirmDanger={
             action.kind === 'suspend' ||
             action.kind === 'revoke' ||
-            (action.kind === 'role' && action.role === 'ADMIN')
+            (action.kind === 'role'
+              && (action.role === 'ADMIN' || selected?.user.role === 'ADMIN'))
           }
           busy={busy}
           onConfirm={(reason) => void runAction(reason)}
