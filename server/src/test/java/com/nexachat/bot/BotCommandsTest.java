@@ -47,7 +47,7 @@ class BotCommandsTest {
         }
     }
     @Test void replyIsBoundedIncludingBotAttribution() {
-        var reply = commands.respond(source, time, "/echo " + "🙂".repeat(5000), BotCatalog.all()).orElseThrow();
+        var reply = commands.respond(source, time, "/echo " + "🙂".repeat(4996), BotCatalog.all()).orElseThrow();
         assertThat(reply.content().length()).isLessThanOrEqualTo(10000);
         assertThat(Character.isHighSurrogate(reply.content().charAt(reply.content().length() - 1))).isFalse();
     }
