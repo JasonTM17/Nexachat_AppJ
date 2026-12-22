@@ -40,4 +40,15 @@ public final class EncryptionDeviceLabelsTest {
     public void nullDeviceIsNotOwn() {
         assertFalse(EncryptionDeviceLabels.isOwnDevice(null, "user-1", "dev-a"));
     }
+
+    @Test
+    public void shortFingerprintFormatsDeterministicSha256Groups() {
+        String key = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        String fp1 = EncryptionDeviceLabels.shortFingerprint(key);
+        String fp2 = EncryptionDeviceLabels.shortFingerprint(key);
+        assertTrue(fp1.equals(fp2));
+        assertTrue(fp1.matches("([0-9A-F]{4}:){2}[0-9A-F]{4}"));
+        assertTrue(EncryptionDeviceLabels.shortFingerprint(null).isEmpty());
+        assertTrue(EncryptionDeviceLabels.shortFingerprint("!!!invalid!!!").isEmpty());
+    }
 }

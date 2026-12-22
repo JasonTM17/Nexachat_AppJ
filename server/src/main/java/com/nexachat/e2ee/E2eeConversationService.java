@@ -46,6 +46,7 @@ public class E2eeConversationService {
     private final E2eeProperties e2eeProperties;
     private final JdbcTemplate jdbcTemplate;
     private final VectorCache vectorCache;
+    private final E2eeSettingsService settingsService;
 
     public E2eeConversationService(ConversationRepository conversationRepository,
                                    ConversationMemberRepository memberRepository,
@@ -80,11 +81,13 @@ public class E2eeConversationService {
                                    ApplicationEventPublisher eventPublisher,
                                    E2eeProperties e2eeProperties,
                                    ObjectProvider<JdbcTemplate> jdbcTemplateProvider,
-                                   ObjectProvider<VectorCache> vectorCacheProvider) {
+                                   ObjectProvider<VectorCache> vectorCacheProvider,
+                                   ObjectProvider<E2eeSettingsService> settingsServiceProvider) {
         this(conversationRepository, memberRepository, userRepository, blockRepository,
                 deviceService, messageService, eventPublisher, e2eeProperties,
                 jdbcTemplateProvider != null ? jdbcTemplateProvider.getIfAvailable() : null,
-                vectorCacheProvider != null ? vectorCacheProvider.getIfAvailable() : null);
+                vectorCacheProvider != null ? vectorCacheProvider.getIfAvailable() : null,
+                settingsServiceProvider != null ? settingsServiceProvider.getIfAvailable() : null);
     }
 
     public E2eeConversationService(ConversationRepository conversationRepository,
@@ -97,6 +100,22 @@ public class E2eeConversationService {
                                    E2eeProperties e2eeProperties,
                                    JdbcTemplate jdbcTemplate,
                                    VectorCache vectorCache) {
+        this(conversationRepository, memberRepository, userRepository, blockRepository,
+                deviceService, messageService, eventPublisher, e2eeProperties,
+                jdbcTemplate, vectorCache, null);
+    }
+
+    public E2eeConversationService(ConversationRepository conversationRepository,
+                                   ConversationMemberRepository memberRepository,
+                                   UserRepository userRepository,
+                                   UserBlockRepository blockRepository,
+                                   E2eeDeviceService deviceService,
+                                   MessageService messageService,
+                                   ApplicationEventPublisher eventPublisher,
+                                   E2eeProperties e2eeProperties,
+                                   JdbcTemplate jdbcTemplate,
+                                   VectorCache vectorCache,
+                                   E2eeSettingsService settingsService) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
@@ -107,6 +126,7 @@ public class E2eeConversationService {
         this.e2eeProperties = e2eeProperties;
         this.jdbcTemplate = jdbcTemplate;
         this.vectorCache = vectorCache;
+        this.settingsService = settingsService;
     }
 
     @Transactional(readOnly = true)
@@ -164,12 +184,13 @@ public class E2eeConversationService {
         if (conversation.isE2eeEnabled() == enabled) {
             return state(conversation, userId);
         }
-        // Experimental v1 is off by default: a false->true activation is denied
-        // before any device-readiness work or state write. Idempotent calls and
-        // explicit disable never consult the gate.
-        if (enabled && !e2eeProperties.isV1ActivationEnabled()) {
+        // Activation gate: a false->true activation is denied before any
+        // device-readiness work or state write. Idempotent calls and explicit
+        // disable never consult the gate. Runtime admin policy overrides the env default.
+        E2eeSettingsService.EffectivePolicy policy = effectivePolicy();
+        if (enabled && !policy.activationEnabled()) {
             throw ApiException.of(ApiErrorCode.E2EE_V1_ACTIVATION_DISABLED,
-                    "Experimental E2EE v1 activation is disabled on this server");
+                    "End-to-end encryption activation is currently disabled by server policy");
         }
         List<UUID> memberIds = List.of();
         if (enabled) {
@@ -185,12 +206,14 @@ public class E2eeConversationService {
             // v2 (sender-signed) only when every active member device has
             // published an Ed25519 signing key AND the conversation has no
             // legacy E2EE_V1 rows (those must stay decryptable in v1 chats).
-            // An already-enabled conversation is a no-op above, so upgrades
-            // happen by turning E2EE off and on again; a conversation with v1
-            // history stays on v1 (start a fresh chat for v2).
-            conversation.setE2eeVersion(
-                    !messageService.hasLegacyEncryptedMessages(conversationId)
-                            && deviceService.allMembersHaveSigningKeys(memberIds) ? 2 : 1);
+            // When admin sets requireV2=true, refuse v1 fallback explicitly.
+            boolean canUseV2 = !messageService.hasLegacyEncryptedMessages(conversationId)
+                    && deviceService.allMembersHaveSigningKeys(memberIds);
+            if (policy.requireV2() && !canUseV2) {
+                throw ApiException.of(ApiErrorCode.E2EE_V2_REQUIRED,
+                        "Server policy requires signed E2EE v2 for new activations");
+            }
+            conversation.setE2eeVersion(canUseV2 ? 2 : 1);
         }
         conversationRepository.save(conversation);
         if (enabled) {
@@ -221,9 +244,21 @@ public class E2eeConversationService {
         if (isDirectBlockedEitherDirection(conversation.getId(), viewerId)) {
             memberIds = List.of(viewerId);
         }
+        E2eeSettingsService.EffectivePolicy policy = effectivePolicy();
         return new ConversationE2eeStateResponse(
                 conversation.isE2eeEnabled(), deviceService.activeDevicesForMembers(memberIds),
-                e2eeProperties.isV1ActivationEnabled(), conversation.getE2eeVersion());
+                policy.activationEnabled(), conversation.getE2eeVersion(),
+                policy.requireV2(), policy.settingsUiEnabled(), policy.serverManagedActivation());
+    }
+
+    private E2eeSettingsService.EffectivePolicy effectivePolicy() {
+        if (settingsService != null) {
+            return settingsService.effectivePolicy();
+        }
+        boolean envDefault = e2eeProperties != null && e2eeProperties.isV1ActivationEnabled();
+        return new E2eeSettingsService.EffectivePolicy(
+                0L, envDefault, null, envDefault, false, false, null,
+                E2eeDeviceService.MAX_ACTIVE_DEVICES, null, null);
     }
 
     private void enforceDirectBlockPolicyOnSet(UUID conversationId, UUID userId, boolean enabled) {

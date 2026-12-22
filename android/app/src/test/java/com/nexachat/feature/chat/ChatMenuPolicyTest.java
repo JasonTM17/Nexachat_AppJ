@@ -194,6 +194,22 @@ public final class ChatMenuPolicyTest {
         assertFalse(has(pending, Action.GROUP_AVATAR));
     }
 
+    @Test
+    public void encryptionMenuItemFollowsRuntimePolicyForDirectChatsOnly() {
+        ChatMenuPolicy.Flags direct = ChatMenuPolicy.resolve(
+                conversation("DIRECT", false, false, false, false, null), false, false, false, NOW);
+        ChatMenuPolicy.Flags group = ChatMenuPolicy.resolve(
+                conversation("GROUP", false, false, false, false, null), true, false, false, NOW);
+        ChatMenuPolicy.Controls controls = new ChatMenuPolicy.Controls(false, false, "peer", false);
+
+        assertTrue(has(ChatMenuPolicy.items(direct, controls, false, true, LocalInbox.VISIBLE, true),
+                Action.ENCRYPTION));
+        assertFalse(has(ChatMenuPolicy.items(direct, controls, false, true, LocalInbox.VISIBLE, false),
+                Action.ENCRYPTION));
+        assertFalse(has(ChatMenuPolicy.items(group, controls, false, true, LocalInbox.VISIBLE, true),
+                Action.ENCRYPTION));
+    }
+
     private static boolean has(List<ChatMenuPolicy.Item> items, Action... actions) {
         return items.stream().anyMatch(item -> List.of(actions).contains(item.action()));
     }

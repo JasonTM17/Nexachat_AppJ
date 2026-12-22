@@ -1,0 +1,124 @@
+package com.nexachat.e2ee;
+
+import com.nexachat.admin.AdminAuditService;
+import com.nexachat.admin.AdminGuard;
+import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.config.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * ADMIN-only control plane for end-to-end encryption policy, aggregate stats,
+ * public device-key metadata/revocation, and emergency conversation disablement.
+ * Every route — reads included — requires {@code ADMIN}; message content and
+ * private keys are never exposed.
+ */
+@RestController
+@Profile("!test")
+@Validated
+@RequestMapping("/api/v1/admin/e2ee")
+public class AdminE2eeController {
+
+    public record UpdateSettingsRequest(
+            @NotNull Long expectedRevision,
+            Boolean activationEnabled,
+            @NotNull Boolean requireV2,
+            Boolean settingsUiEnabled,
+            @NotNull @Min(1) @Max(20) Integer maxActiveDevices,
+            @NotBlank @Size(max = 500) String reason) {
+    }
+
+    public record ReasonRequest(@NotBlank @Size(max = 500) String reason) {
+    }
+
+    private final E2eeSettingsService settingsService;
+    private final ClientIpResolver clientIpResolver;
+
+    public AdminE2eeController(E2eeSettingsService settingsService, ClientIpResolver clientIpResolver) {
+        this.settingsService = settingsService;
+        this.clientIpResolver = clientIpResolver;
+    }
+
+    @GetMapping
+    public E2eeSettingsService.AdminSnapshot snapshot() {
+        AdminGuard.requireAdmin();
+        return settingsService.adminSnapshot();
+    }
+
+    @PatchMapping("/settings")
+    public E2eeSettingsService.AdminSnapshot updateSettings(
+            @Valid @RequestBody UpdateSettingsRequest body,
+            HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        return settingsService.updatePolicy(
+                body.expectedRevision(),
+                body.activationEnabled(),
+                body.requireV2(),
+                body.settingsUiEnabled(),
+                body.maxActiveDevices(),
+                body.reason(),
+                actor.userId(),
+                AdminGuard.role(),
+                clientIp(request));
+    }
+
+    @GetMapping("/conversations")
+    public AdminAuditService.Page<E2eeSettingsService.ConversationSummary> conversations(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        AdminGuard.requireAdmin();
+        return settingsService.listEncryptedConversations(page, size);
+    }
+
+    @PostMapping("/conversations/{conversationId}/disable")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void disableConversation(
+            @PathVariable UUID conversationId,
+            @Valid @RequestBody ReasonRequest body,
+            HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.adminDisableConversationE2ee(
+                conversationId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
+    }
+
+    @GetMapping("/users/{userId}/devices")
+    public List<E2eeSettingsService.DeviceMetadata> userDevices(@PathVariable UUID userId) {
+        AdminGuard.requireAdmin();
+        return settingsService.listUserDevices(userId);
+    }
+
+    @PostMapping("/devices/{deviceId}/revoke")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeDevice(
+            @PathVariable UUID deviceId,
+            @Valid @RequestBody ReasonRequest body,
+            HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.adminRevokeDevice(
+                deviceId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
+    }
+
+    private String clientIp(HttpServletRequest request) {
+        return clientIpResolver.rateLimitClientIp(request);
+    }
+}

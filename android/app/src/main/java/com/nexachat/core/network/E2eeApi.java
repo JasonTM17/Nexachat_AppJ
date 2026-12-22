@@ -2,6 +2,7 @@ package com.nexachat.core.network;
 
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.DeviceDto;
+import com.nexachat.core.network.dto.E2eeDeviceDtos.PolicyDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.RegisterDeviceRequest;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.SetE2eeRequest;
 import retrofit2.Call;
@@ -14,6 +15,10 @@ import retrofit2.http.Tag;
 
 /** E2EE device registry and direct-conversation toggle endpoints. */
 public interface E2eeApi {
+
+    /** Current runtime E2EE rollout policy for client UI gating. */
+    @GET("api/v1/e2ee/policy")
+    Call<PolicyDto> getPolicy();
 
     /** Registers or re-confirms this installation's X25519 public key. */
     @PUT("api/v1/e2ee/devices/{deviceId}")

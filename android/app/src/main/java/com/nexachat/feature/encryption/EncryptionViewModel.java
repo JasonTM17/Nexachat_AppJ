@@ -53,7 +53,7 @@ public final class EncryptionViewModel extends ViewModel {
         public final boolean loading;
         public final boolean enabled;
         public final boolean busy;
-        /** Effective allowance: compiled client flag AND server capability. */
+        /** Effective allowance: server policy AND (compiled client flag OR admin override). */
         public final boolean activationAllowed;
         @Nullable public final String errorCode;
         @NonNull public final List<MemberDeviceDto> devices;
@@ -61,10 +61,22 @@ public final class EncryptionViewModel extends ViewModel {
         @Nullable public final String verificationCode;
         @NonNull public final Trust trust;
         public final boolean verifyBusy;
+        /** Wire protocol version (2 = Ed25519 signed, 1 = legacy). */
+        public final int protocolVersion;
+        public final boolean requireV2;
+        public final boolean settingsUiEnabled;
 
         UiState(boolean loading, boolean enabled, boolean busy, boolean activationAllowed,
                 @Nullable String errorCode, @NonNull List<MemberDeviceDto> devices,
                 @Nullable String verificationCode, @NonNull Trust trust, boolean verifyBusy) {
+            this(loading, enabled, busy, activationAllowed, errorCode, devices,
+                    verificationCode, trust, verifyBusy, 1, false, false);
+        }
+
+        UiState(boolean loading, boolean enabled, boolean busy, boolean activationAllowed,
+                @Nullable String errorCode, @NonNull List<MemberDeviceDto> devices,
+                @Nullable String verificationCode, @NonNull Trust trust, boolean verifyBusy,
+                int protocolVersion, boolean requireV2, boolean settingsUiEnabled) {
             this.loading = loading;
             this.enabled = enabled;
             this.busy = busy;
@@ -74,16 +86,19 @@ public final class EncryptionViewModel extends ViewModel {
             this.verificationCode = verificationCode;
             this.trust = trust;
             this.verifyBusy = verifyBusy;
+            this.protocolVersion = protocolVersion == 2 ? 2 : 1;
+            this.requireV2 = requireV2;
+            this.settingsUiEnabled = settingsUiEnabled;
         }
 
         static UiState loading() {
             return new UiState(true, false, false, false, null, List.of(), null,
-                    Trust.NOT_VERIFIED, false);
+                    Trust.NOT_VERIFIED, false, 1, false, false);
         }
 
         UiState withError(@Nullable String code) {
             return new UiState(false, enabled, false, activationAllowed, code, devices,
-                    verificationCode, trust, verifyBusy);
+                    verificationCode, trust, verifyBusy, protocolVersion, requireV2, settingsUiEnabled);
         }
 
         UiState withState(@NonNull ConversationE2eeDto dto, boolean activationAllowed) {
@@ -93,28 +108,29 @@ public final class EncryptionViewModel extends ViewModel {
             boolean verify = dto.isEnabled();
             return new UiState(false, dto.isEnabled(), false, activationAllowed, null,
                     display, verify ? verificationCode : null,
-                    verify ? trust : Trust.NOT_VERIFIED, verifyBusy);
+                    verify ? trust : Trust.NOT_VERIFIED, verifyBusy,
+                    dto.getVersion(), dto.isRequireV2(), dto.isSettingsUiEnabled());
         }
 
         UiState busy(boolean value) {
             return new UiState(false, enabled, value, activationAllowed, errorCode, devices,
-                    verificationCode, trust, verifyBusy);
+                    verificationCode, trust, verifyBusy, protocolVersion, requireV2, settingsUiEnabled);
         }
 
         /** A server policy denial retires the cached capability for this session. */
         UiState withActivationDisallowed() {
             return new UiState(loading, enabled, busy, false, errorCode, devices,
-                    verificationCode, trust, verifyBusy);
+                    verificationCode, trust, verifyBusy, protocolVersion, requireV2, settingsUiEnabled);
         }
 
         UiState withVerification(@Nullable String code, @NonNull Trust nextTrust) {
             return new UiState(loading, enabled, busy, activationAllowed, errorCode, devices,
-                    code, nextTrust, verifyBusy);
+                    code, nextTrust, verifyBusy, protocolVersion, requireV2, settingsUiEnabled);
         }
 
         UiState withVerifyBusy(boolean value) {
             return new UiState(loading, enabled, busy, activationAllowed, errorCode, devices,
-                    verificationCode, trust, value);
+                    verificationCode, trust, value, protocolVersion, requireV2, settingsUiEnabled);
         }
     }
 
@@ -165,6 +181,10 @@ public final class EncryptionViewModel extends ViewModel {
 
     @Nullable public String currentUserId() {
         return session.currentUserId();
+    }
+
+    public boolean isSettingsUiAllowed() {
+        return session.isSettingsUiAllowed();
     }
 
     public void load(@NonNull String conversationId) {
@@ -424,7 +444,8 @@ public final class EncryptionViewModel extends ViewModel {
     }
 
     private boolean effectiveAllowed(@NonNull ConversationE2eeDto dto) {
-        return clientActivationAllowed && dto.isExperimentalV1ActivationAllowed()
+        return (clientActivationAllowed || dto.isServerManagedActivation())
+                && dto.isExperimentalV1ActivationAllowed()
                 && !activationDenied;
     }
 

@@ -192,6 +192,12 @@
     <string name="e2ee_error_unsupported">Mã hóa chỉ khả dụng trong trò chuyện trực tiếp.</string>
     <string name="e2ee_error_limit">Đã đạt giới hạn thiết bị. Hãy xóa một thiết bị trước.</string>
     <string name="e2ee_error_conflict">ID thiết bị này đã được đăng ký trên tài khoản khác.</string>
+    <string name="e2ee_error_v2_required">Chính sách máy chủ bắt buộc E2EE v2 có chữ ký. Hãy nhờ người liên hệ cập nhật NexaChat rồi thử lại.</string>
+    <string name="e2ee_protocol_v2">Giao thức: E2EE v2 (ký số Ed25519)</string>
+    <string name="e2ee_protocol_v1">Giao thức: E2EE v1 (cũ)</string>
+    <string name="e2ee_v2_required_hint">Chính sách máy chủ bắt buộc E2EE v2 có chữ ký khi bật mới.</string>
+    <string name="e2ee_device_badge_v2">v2 ký số</string>
+    <string name="e2ee_device_badge_v1">v1 cũ</string>
     <string name="e2ee_send_disabled_retry">Mã hóa đầu cuối đã tắt. Kiểm tra rồi gửi lại.</string>
     <string name="e2ee_composer_unsupported">Tính năng đa phương tiện chưa khả dụng trong trò chuyện mã hóa</string>
     <string name="cd_e2ee_lock">Đã mã hóa đầu-cuối</string>

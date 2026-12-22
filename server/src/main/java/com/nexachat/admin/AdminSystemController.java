@@ -1,6 +1,9 @@
 package com.nexachat.admin;
 
 import com.nexachat.call.CallRegistry;
+import com.nexachat.e2ee.E2eeSettingsService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,14 +28,31 @@ public class AdminSystemController {
     private final CallRegistry callRegistry;
     private final AlertScanQueue scanQueue;
     private final Path storageRoot;
+    private final E2eeSettingsService e2eeSettingsService;
 
     public AdminSystemController(JdbcTemplate jdbcTemplate, CallRegistry callRegistry,
                                  AlertScanQueue scanQueue,
                                  @Value("${nexachat.storage.root:./data/uploads}") String storageRoot) {
+        this(jdbcTemplate, callRegistry, scanQueue, storageRoot, (E2eeSettingsService) null);
+    }
+
+    @Autowired
+    public AdminSystemController(JdbcTemplate jdbcTemplate, CallRegistry callRegistry,
+                                 AlertScanQueue scanQueue,
+                                 @Value("${nexachat.storage.root:./data/uploads}") String storageRoot,
+                                 ObjectProvider<E2eeSettingsService> e2eeSettingsProvider) {
+        this(jdbcTemplate, callRegistry, scanQueue, storageRoot,
+                e2eeSettingsProvider != null ? e2eeSettingsProvider.getIfAvailable() : null);
+    }
+
+    private AdminSystemController(JdbcTemplate jdbcTemplate, CallRegistry callRegistry,
+                                  AlertScanQueue scanQueue, String storageRoot,
+                                  E2eeSettingsService e2eeSettingsService) {
         this.jdbcTemplate = jdbcTemplate;
         this.callRegistry = callRegistry;
         this.scanQueue = scanQueue;
         this.storageRoot = Path.of(storageRoot);
+        this.e2eeSettingsService = e2eeSettingsService;
     }
 
     public record ServiceStatus(String name, String status, String detail) {
@@ -51,6 +71,7 @@ public class AdminSystemController {
         services.add(storageStatus());
         services.add(callStatus());
         services.add(scanStatus());
+        services.add(e2eeStatus());
         boolean allUp = services.stream().allMatch(s -> "UP".equals(s.status()));
         long uptime = ManagementFactory.getRuntimeMXBean().getUptime() / 1000;
         return new SystemHealth(allUp ? "UP" : "DEGRADED", Instant.now(), uptime,
@@ -112,5 +133,21 @@ public class AdminSystemController {
         }
         return new ServiceStatus("alert-pipeline", "UP",
                 "depth=" + scanQueue.depth() + " dropped=" + scanQueue.dropped());
+    }
+
+    private ServiceStatus e2eeStatus() {
+        if (e2eeSettingsService == null) {
+            return new ServiceStatus("e2ee", "UP", "policy=env-default");
+        }
+        try {
+            E2eeSettingsService.EffectivePolicy p = e2eeSettingsService.effectivePolicy();
+            return new ServiceStatus("e2ee", "UP",
+                    "activation=" + (p.activationEnabled() ? "on" : "off")
+                            + " ui=" + (p.settingsUiEnabled() ? "on" : "off")
+                            + " requireV2=" + p.requireV2()
+                            + " maxDevices=" + p.maxActiveDevices());
+        } catch (RuntimeException e) {
+            return new ServiceStatus("e2ee", "DEGRADED", "policy unreadable");
+        }
     }
 }
