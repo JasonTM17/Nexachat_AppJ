@@ -13,7 +13,7 @@
 
 ## API compatibility resolution
 
-Keep GET /api/v1/bots as BotDto[] and the ConversationBotsDto shape; retain uninstalled built-in profiles plus complete installed dynamic metadata. Add bounded paginated /api/v1/bots/discover for the new UI. Installed suggestions must never depend on a first discovery page.
+Keep GET /api/v1/bots as BotDto[] and the ConversationBotsDto shape; retain uninstalled built-in profiles plus complete installed dynamic metadata. Add bounded paginated /api/v1/bots/discover for the new UI. Installed suggestions must never depend on a first discovery page. Owner bot display names use 1–60 characters, matching the existing users.display_name column; no human-profile schema widening is needed.
 
 ## Required behavior
 

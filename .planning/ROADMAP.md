@@ -61,7 +61,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
 | 2. Bots and Slash Commands | 4/4 | Awaiting device UAT | — |
-| 3. BotFather and external bot delivery | 0/0 | Researching | — |
+| 3. BotFather and external bot delivery | 0/0 | Planning | — |
 
 ## Phase 2 acceptance gate
 
