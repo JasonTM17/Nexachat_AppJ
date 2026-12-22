@@ -197,10 +197,15 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
 
         binding.copyQrLinkButton.setOnClickListener(v -> copyOwnProfileLink());
         binding.shareQrLinkButton.setOnClickListener(v -> shareOwnProfileLink());
-        binding.qrPickGalleryButton.setOnClickListener(v -> galleryPicker.launch(
-                new PickVisualMediaRequest.Builder()
+        binding.qrPickGalleryButton.setOnClickListener(v -> {
+            try {
+                galleryPicker.launch(new PickVisualMediaRequest.Builder()
                         .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                        .build()));
+                        .build());
+            } catch (ActivityNotFoundException ignored) {
+                showStatus(getString(R.string.error_attachment_open), true, false);
+            }
+        });
         binding.qrOpenChatButton.setOnClickListener(v -> openFriendChat());
 
         binding.qrCameraPreview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {

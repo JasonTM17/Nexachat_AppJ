@@ -159,7 +159,7 @@ Identical requests are served by one generation per node: callers that arrive wh
 | `nexachat.summary.llm.max-output-tokens` | `NEXACHAT_SUMMARY_LLM_MAX_OUTPUT_TOKENS` | `4000` |
 | `nexachat.summary.llm-fallback.enabled` | `NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED` | `false` |
 | `nexachat.summary.llm-fallback.base-url` | `NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL` | `https://api.deepseek.com` |
-| `nexachat.summary.llm-fallback.model` | `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | `deepseek-flash` |
+| `nexachat.summary.llm-fallback.model` | `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | `deepseek-chat` |
 | `nexachat.summary.llm-fallback.api-key` | `NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY` | — (absent ⇒ fallback unavailable) |
 | `nexachat.summary.llm-fallback.timeout-ms` | `NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS` | `30000` |
 | `nexachat.summary.llm.local-enabled` | `NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED` | `false` |
@@ -171,9 +171,9 @@ Identical requests are served by one generation per node: callers that arrive wh
 The tier timeouts are spent sequentially within one request, so
 `llm.timeout-ms` + `llm-fallback.timeout-ms` + `llm.local-timeout-ms` must sum
 below the Android AI read timeout of 130 s (`AiRequestTimeoutInterceptor`); the
-defaults (30 + 30 + 60 s) leave headroom. The `deepseek-flash` fallback model
-may default to a reasoning mode that consumes the 4000-token output budget
-(live behavior unverified).
+defaults (30 + 30 + 60 s) leave headroom. The verified default fallback model is
+`deepseek-chat`; `deepseek-flash` is a reasoning-mode alias that can consume the
+4000-token output budget and should not be used for strict JSON summaries.
 
 `provider` is `auto` (LLM only with a usable cloud key or local-server model, and user consent), `local`, or `llm`. The base
 URL is an OpenAI-compatible root; `/chat/completions` is appended. Plain `http://`

@@ -2096,6 +2096,7 @@ test('Shorts comments use the shared relative time with an absolute tooltip inst
   assert.equal(timeEl.getAttribute('datetime'), createdAt);
   assert.doesNotMatch(timeEl.textContent, /\d{1,2}\/\d{1,2}\/\d{2}/, 'no 2-digit-year short date');
   assert.ok(timeEl.title, 'full absolute timestamp is available on hover');
-  assert.equal(timeEl.getAttribute('aria-label'), timeEl.title);
+  assert.equal(timeEl.getAttribute('aria-label'), null);
+  assert.ok(timeEl.title);
   assert.doesNotMatch(timeEl.title, /\d{1,2}\/\d{1,2}\/\d{2}/, 'tooltip uses medium localized date');
 });

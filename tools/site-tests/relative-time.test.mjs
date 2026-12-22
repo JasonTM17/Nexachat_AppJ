@@ -103,7 +103,8 @@ test('social surfaces wire the shared relative-time helper without short 2-digit
   const app = read('social-app.js');
   assert.match(app, /import \{ formatAbsoluteTime, formatRelativeTime \} from '\.\/relative-time\.js';/);
   assert.match(app, /timeEl\.textContent = formatRelativeTime\(post\.createdAt, lang\);/);
-  assert.match(app, /time\.setAttribute\('aria-label', fullTime\);/);
+  assert.doesNotMatch(app, /time\.setAttribute\('aria-label', fullTime\);/);
+  assert.match(app, /post-time-full/);
 
   const comments = read('feed/comments.js');
   assert.match(comments, /import \{ formatAbsoluteTime, formatRelativeTime \} from '\.\.\/relative-time\.js';/);

@@ -53,6 +53,8 @@ public class RetentionProperties {
             case SUMMARY_LIMITS -> jobs.summaryLimits.isEnabled();
             case RAG_CACHE -> jobs.ragCache.isEnabled();
             case RAG_LIMITS -> jobs.ragLimits.isEnabled();
+            case TRANSLATION_CACHE -> jobs.translationCache.isEnabled();
+            case TRANSLATION_LIMITS -> jobs.translationLimits.isEnabled();
             case PUBLIC_FEED -> jobs.publicFeed.isEnabled();
             case PRESIGNED_UPLOADS -> jobs.presignedUploads.isEnabled();
         };
@@ -131,6 +133,8 @@ public class RetentionProperties {
         @Valid @NotNull private Limits summaryLimits = new Limits();
         @Valid @NotNull private SwitchJob ragCache = new SwitchJob();
         @Valid @NotNull private Limits ragLimits = new Limits();
+        @Valid @NotNull private SwitchJob translationCache = new SwitchJob();
+        @Valid @NotNull private Limits translationLimits = new Limits();
         @Valid @NotNull private PublicFeed publicFeed = new PublicFeed();
         @Valid @NotNull private PresignedUploads presignedUploads = new PresignedUploads();
 
@@ -166,6 +170,10 @@ public class RetentionProperties {
         public void setRagCache(SwitchJob value) { ragCache = value; }
         public Limits getRagLimits() { return ragLimits; }
         public void setRagLimits(Limits value) { ragLimits = value; }
+        public SwitchJob getTranslationCache() { return translationCache; }
+        public void setTranslationCache(SwitchJob value) { translationCache = value; }
+        public Limits getTranslationLimits() { return translationLimits; }
+        public void setTranslationLimits(Limits value) { translationLimits = value; }
         public PublicFeed getPublicFeed() { return publicFeed; }
         public void setPublicFeed(PublicFeed value) { publicFeed = value; }
         public PresignedUploads getPresignedUploads() { return presignedUploads; }

@@ -48,14 +48,20 @@ export function readPrefetchSignals(input = {}) {
     ? document.visibilityState === 'hidden'
     : document?.hidden === true;
   let reducedData = false;
+  let coarsePointer = false;
   if (typeof matchMedia === 'function') {
     try {
       reducedData = Boolean(matchMedia('(prefers-reduced-data: reduce)')?.matches);
     } catch {
       reducedData = false;
     }
+    try {
+      coarsePointer = Boolean(matchMedia('(pointer: coarse)')?.matches);
+    } catch {
+      coarsePointer = false;
+    }
   }
-  return { saveData, effectiveType, deviceMemory, onLine, hidden, reducedData };
+  return { saveData, effectiveType, deviceMemory, onLine, hidden, reducedData, coarsePointer };
 }
 
 export function resolvePrefetchPolicy(signals = {}) {
@@ -66,6 +72,7 @@ export function resolvePrefetchPolicy(signals = {}) {
   const effectiveType = normalizeEffectiveType(source.effectiveType);
   const deviceMemory = finitePositive(source.deviceMemory);
   const hidden = source.hidden === true;
+  const coarsePointer = source.coarsePointer === true;
 
   let tier = 'full';
   let reason = 'capable';
@@ -90,6 +97,11 @@ export function resolvePrefetchPolicy(signals = {}) {
   } else if (deviceMemory !== null && deviceMemory <= 2) {
     tier = 'priority';
     reason = 'low-memory';
+  } else if (effectiveType === '' && deviceMemory === null && coarsePointer) {
+    // iOS Safari/Firefox expose neither Network Information nor deviceMemory;
+    // treat a coarse-pointer device with unknown capabilities conservatively.
+    tier = 'priority';
+    reason = 'unknown-mobile';
   }
 
   const features = tier === 'full'

@@ -1221,6 +1221,10 @@ below. Every job-level `enabled` switch defaults to `false`.
 | `nexachat.retention.jobs.rag-limits.enabled` | `NEXACHAT_RETENTION_RAG_LIMITS_ENABLED` | `false` | Remove expired RAG request windows. |
 | `nexachat.retention.jobs.rag-limits.minute-retention-days` | `NEXACHAT_RETENTION_RAG_LIMITS_MINUTE_DAYS` | `1` | Keep minute windows for 1–30 days. |
 | `nexachat.retention.jobs.rag-limits.day-retention-days` | `NEXACHAT_RETENTION_RAG_LIMITS_DAY_DAYS` | `2` | Keep day windows for 1–365 days. |
+| `nexachat.retention.jobs.translation-cache.enabled` | `NEXACHAT_RETENTION_TRANSLATION_CACHE_ENABLED` | `false` | Remove expired translation cache rows (`message_translations.expires_at`). |
+| `nexachat.retention.jobs.translation-limits.enabled` | `NEXACHAT_RETENTION_TRANSLATION_LIMITS_ENABLED` | `false` | Remove stale translation request windows. |
+| `nexachat.retention.jobs.translation-limits.minute-retention-days` | `NEXACHAT_RETENTION_TRANSLATION_LIMITS_MINUTE_DAYS` | `1` | Keep minute windows for 1-30 days. |
+| `nexachat.retention.jobs.translation-limits.day-retention-days` | `NEXACHAT_RETENTION_TRANSLATION_LIMITS_DAY_DAYS` | `2` | Keep day windows for 1-365 days. |
 
 The scheduler reports Micrometer counters `nexachat.retention.job.runs`
 (tagged by job and outcome), `nexachat.retention.rows.observed`,

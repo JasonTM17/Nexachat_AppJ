@@ -26,6 +26,22 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void callRateLimitCarriesRetryAfterHeaderAndDetail() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler();
+        ResponseEntity<com.nexachat.common.dto.ErrorResponse> response =
+                handler.handleCall(CallException.rateLimited(7L));
+        assertThat(response.getStatusCode().value()).isEqualTo(429);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("7");
+        assertThat(response.getBody().error().code()).isEqualTo(ApiErrorCode.RATE_LIMITED.getCode());
+        assertThat(response.getBody().error().details()).containsEntry("retryAfterSeconds", 7L);
+
+        ResponseEntity<com.nexachat.common.dto.ErrorResponse> legacy =
+                handler.handleCall(CallException.rateLimited());
+        assertThat(legacy.getHeaders().getFirst("Retry-After")).isNull();
+        assertThat(legacy.getBody().error().details()).isNull();
+    }
+
+    @Test
     void rangeNotSatisfiableKeeps416ContentRangeAndEnvelope() {
         ResponseEntity<com.nexachat.common.dto.ErrorResponse> response =
                 new GlobalExceptionHandler().handleRangeNotSatisfiable(

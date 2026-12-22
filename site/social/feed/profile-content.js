@@ -68,9 +68,9 @@ export function renderProfileContent({
       if (fullTime) {
         timeEl.title = fullTime;
         timeEl.setAttribute('title', fullTime);
-        timeEl.setAttribute('aria-label', fullTime);
       }
       head.append(kindBadge, timeEl);
+      if (fullTime) head.append(el('span', 'sr-only', fullTime));
       itemBtn.append(head);
       if (post.body) {
         itemBtn.append(el('p', 'author-post-card-body', post.body));

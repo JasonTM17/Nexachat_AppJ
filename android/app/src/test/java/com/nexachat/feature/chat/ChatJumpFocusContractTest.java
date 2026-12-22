@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
@@ -68,6 +69,29 @@ public final class ChatJumpFocusContractTest {
         int removed = dismissal.indexOf("super.onDismiss(dialog)", close);
         int delivered = dismissal.indexOf("listener.onDismissed(source)", removed);
         assertTrue(close >= 0 && removed > close && delivered > removed);
+    }
+
+    @Test
+    public void pagedMessageJumpSubmitsOnceAndWaitsForTheAsyncDiffCommit() throws IOException {
+        String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
+        int start = timeline.indexOf("private void jumpToLoadedMessage(String messageId)");
+        int end = timeline.indexOf("void renderCitationJump");
+        assertTrue(start >= 0 && end > start);
+        String jump = timeline.substring(start, end);
+        assertEquals(1, count(jump, "submitMessages("));
+        assertTrue(jump.contains("awaitLoadedMessage(messageId, attempt + 1)"));
+        assertTrue(jump.contains("loadedMessageIndex(messageId)"));
+        assertTrue(jump.indexOf("submitMessages(") < jump.indexOf("awaitLoadedMessage("));
+    }
+
+    private static int count(String text, String needle) {
+        int count = 0;
+        int from = 0;
+        while ((from = text.indexOf(needle, from)) >= 0) {
+            count++;
+            from += needle.length();
+        }
+        return count;
     }
 
     @Test

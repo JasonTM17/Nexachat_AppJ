@@ -1313,8 +1313,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             case ASK -> showAsk(R.id.moreButton);
             case COLOR -> showConversationColorPicker();
             case WALLPAPER -> showWallpaperSettings();
-            case GROUP_AVATAR -> groupAvatarPicker.launch(new PickVisualMediaRequest.Builder()
-                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+            case GROUP_AVATAR -> launchImagePickerSafely(groupAvatarPicker);
             case REMOVE_LOCAL -> confirmRemoveFromInbox();
             case RESTORE_LOCAL -> {
                 String accountId = chatAccountId();
@@ -1508,8 +1507,21 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private androidx.lifecycle.Observer<ChatViewModel.WallpaperState> bindWallpaperSettings(View content) {
         return ChatWallpaperBinder.bindSettings(this, content, viewModel, this::themeColor,
-                () -> wallpaperPhotoPicker.launch(new PickVisualMediaRequest.Builder()
-                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build()));
+                () -> launchImagePickerSafely(wallpaperPhotoPicker));
+    }
+
+    /** Launches a single-image picker, degrading to a Snackbar when no handler exists. */
+    private void launchImagePickerSafely(
+            @NonNull ActivityResultLauncher<PickVisualMediaRequest> launcher) {
+        if (!isAdded()) {
+            return;
+        }
+        try {
+            launcher.launch(new PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE).build());
+        } catch (ActivityNotFoundException ignored) {
+            feedback.showComposerSnackbar(R.string.error_attachment_open);
+        }
     }
 
     private void showConversationSettings() {

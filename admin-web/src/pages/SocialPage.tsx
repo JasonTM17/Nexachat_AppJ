@@ -229,12 +229,12 @@ export default function SocialPage() {
   );
   const previewTitle = previewLang === 'vi' ? draftForm.titleVi : draftForm.titleEn;
   const previewBody = previewLang === 'vi' ? draftForm.bodyVi : draftForm.bodyEn;
-  const savedDraft = state.draft;
-  const draftDirty = Boolean(savedDraft) && (
-    draftForm.titleVi.trim() !== savedDraft!.titleVi.trim()
-    || draftForm.bodyVi.trim() !== savedDraft!.bodyVi.trim()
-    || draftForm.titleEn.trim() !== savedDraft!.titleEn.trim()
-    || draftForm.bodyEn.trim() !== savedDraft!.bodyEn.trim()
+  const savedDraft = state.draft ?? EMPTY_DRAFT;
+  const draftDirty = (
+    draftForm.titleVi.trim() !== savedDraft.titleVi.trim()
+    || draftForm.bodyVi.trim() !== savedDraft.bodyVi.trim()
+    || draftForm.titleEn.trim() !== savedDraft.titleEn.trim()
+    || draftForm.bodyEn.trim() !== savedDraft.bodyEn.trim()
   );
 
   return (

@@ -138,6 +138,7 @@ function fmtPercent(rate: number): string {
 export default function OverviewPage() {
   const { t } = useI18n();
   const { isAdmin } = useSession();
+  const [days, setDays] = useState<7 | 30 | 90>(7);
   const [data, setData] = useState<Overview | null>(null);
   const [e2eeStats, setE2eeStats] = useState<E2eeAdminSnapshot | null>(null);
   const [failed, setFailed] = useState(false);
@@ -154,7 +155,8 @@ export default function OverviewPage() {
 
   const load = useCallback(() => {
     setRefreshing(true);
-    latest(api<Overview>('/api/v1/admin/overview'), (d, err) => {
+    const path = days === 7 ? '/api/v1/admin/overview' : `/api/v1/admin/overview?days=${days}`;
+    latest(api<Overview>(path), (d, err) => {
       setRefreshing(false);
       if (!d) {
         // A failed poll must not wipe the last good data: keep it and flag the
@@ -171,7 +173,7 @@ export default function OverviewPage() {
       setFailed(false);
       setStale(false);
     });
-  }, [latest]);
+  }, [latest, days]);
 
   useEffect(() => {
     load();
@@ -249,6 +251,19 @@ export default function OverviewPage() {
         refreshing={refreshing}
         stale={stale}
       />
+      <div className="filters" role="group" aria-label={t('overview.range.label')}>
+        {([7, 30, 90] as const).map((n) => (
+          <button
+            key={n}
+            type="button"
+            className={`btn sm ${days === n ? 'primary' : 'ghost'}`}
+            aria-pressed={days === n}
+            onClick={() => setDays(n)}
+          >
+            {t(`overview.range.${n}` as 'overview.range.7')}
+          </button>
+        ))}
+      </div>
       <div className="kpi-grid overview-metrics">
         {tiles.map((tile) => {
           const body = (

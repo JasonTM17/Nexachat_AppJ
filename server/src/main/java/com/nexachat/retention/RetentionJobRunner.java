@@ -200,6 +200,10 @@ public class RetentionJobRunner {
                     "candidate.expires_at <= ?", "candidate.expires_at, candidate.id", now(), dryRun);
             case RAG_LIMITS -> deleteLimits("rag_ask_request_limits",
                     properties.getJobs().getRagLimits(), dryRun);
+            case TRANSLATION_CACHE -> deleteBatch("message_translations",
+                    "candidate.expires_at <= ?", "candidate.expires_at, candidate.message_id", now(), dryRun);
+            case TRANSLATION_LIMITS -> deleteLimits("translate_request_limits",
+                    properties.getJobs().getTranslationLimits(), dryRun);
             case PUBLIC_FEED -> feedCleaner.run(dryRun);
             case PRESIGNED_UPLOADS -> purgeExpiredPresignedUploads(dryRun);
         };
@@ -463,6 +467,8 @@ public class RetentionJobRunner {
         SUMMARY_LIMITS("summary-limits"),
         RAG_CACHE("rag-cache"),
         RAG_LIMITS("rag-limits"),
+        TRANSLATION_CACHE("translation-cache"),
+        TRANSLATION_LIMITS("translation-limits"),
         PUBLIC_FEED("public-feed"),
         PRESIGNED_UPLOADS("presigned-uploads");
 

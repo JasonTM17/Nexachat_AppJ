@@ -237,6 +237,33 @@ describe('AuditPage', () => {
     expect(await screen.findByText('u-admin')).toBeInTheDocument();
   });
 
+  it('sends target type and time range filters and renders the actor IP column', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([entry()]));
+    const { container } = renderPage();
+    await screen.findByText('u-admin');
+
+    expect(screen.getByRole('columnheader', { name: 'IP' })).toBeInTheDocument();
+    expect(screen.getByText('203.0.113.7')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Target type'), 'USER');
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenLastCalledWith(
+        '/api/v1/admin/audit?targetType=USER&page=0&size=25',
+      ),
+    );
+
+    const fromInput = screen.getByLabelText('From');
+    await user.type(fromInput, '2026-11-17T08:00');
+    const expectedIso = new Date('2026-11-17T08:00').toISOString();
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenLastCalledWith(
+        `/api/v1/admin/audit?targetType=USER&from=${encodeURIComponent(expectedIso)}&page=0&size=25`,
+      ),
+    );
+    expect(container.querySelector('td.mono.micro-copy')).not.toBeNull();
+  });
+
   it('does not prefill user history with a non-UUID target filter', async () => {
     const user = userEvent.setup();
     apiMock.mockResolvedValue(page([entry()]));

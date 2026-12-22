@@ -588,6 +588,21 @@ export interface RagStatsSnapshot {
   embeddingCalls: number;
   embeddingFailures: number;
   indexedMessages: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  totalLatencyMs: number;
+  meanLatencyMs: number;
+  totalChunksRetrieved: number;
+  meanChunksRetrieved: number;
+  providerFirstRequests: number;
+  providerFirstRejected: number;
+  providerFirstAbstained: number;
+  providerFirstGroundingRejected: number;
+  providerFirstDegraded: number;
+  promptInjectionBlocked: number;
+  queryExpansionCalls: number;
+  queryExpansionFailures: number;
 }
 
 export interface MeResponse {
@@ -723,6 +738,54 @@ export function feedTargetPath(
 ): string {
   const kind = type === 'POST' ? 'posts' : 'comments';
   return `/api/v1/admin/feed/${kind}/${encodeURIComponent(id)}/${action}`;
+}
+
+export type SafetyReportTargetType = 'USER' | 'MESSAGE' | 'CONVERSATION';
+
+export interface SafetyReport {
+  id: string;
+  targetType: SafetyReportTargetType;
+  targetId: string;
+  reason: string;
+  details: string | null;
+  messageSnapshot: string | null;
+  snapshotReporterProvided: boolean;
+  status: FeedReportStatus;
+  createdAt: string;
+  reporterId: string;
+  reporterName: string | null;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  assignmentRevision: number;
+  targetUserId: string | null;
+  targetUserName: string | null;
+  targetUserDeleted: boolean;
+  targetUserSuspended: boolean;
+  conversationId: string | null;
+  conversationType: string | null;
+  conversationName: string | null;
+  senderId: string | null;
+  senderName: string | null;
+  messageType: string | null;
+  messageSeq: number | null;
+  targetCreatedAt: string | null;
+  targetDeleted: boolean;
+  targetExpired: boolean;
+}
+
+export function safetyReportsPath(
+  status: FeedReportStatus,
+  targetType: SafetyReportTargetType | '',
+  page: number,
+  size: number,
+): string {
+  const q = new URLSearchParams({ status, page: String(page), size: String(size) });
+  if (targetType) q.set('targetType', targetType);
+  return `/api/v1/admin/reports?${q.toString()}`;
+}
+
+export function safetyResolvePath(reportId: string): string {
+  return `/api/v1/admin/reports/${encodeURIComponent(reportId)}/resolve`;
 }
 
 export function feedResolvePath(reportId: string): string {

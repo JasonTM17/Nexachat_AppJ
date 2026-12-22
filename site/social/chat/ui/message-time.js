@@ -30,7 +30,7 @@ export function messageTimeline(lang, messages, offset, el) {
       marker = el('time', newDay ? 'chat-time-marker chat-day' : 'chat-time-marker',
         newDay && day !== today ? label : clock);
       marker.dateTime = iso;
-      marker.setAttribute('aria-label', label);
+      marker.title = label;
     }
     const adjacent = previous > 0 && ms >= previous && ms - previous < 5 * 60_000;
     previous = ms;

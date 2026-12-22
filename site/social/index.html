@@ -266,7 +266,7 @@
             <span class="welcome-preview-url">nexachat.io.vn/social</span>
             <span class="welcome-preview-spacer"></span>
           </div>
-          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-light.webp" srcset="/assets/social-preview-vi-light-640.webp 640w, /assets/social-preview-vi-light-960.webp 960w, /assets/social-preview-vi-light.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px" width="1600" height="1080" loading="lazy" decoding="async" alt="Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn">
+          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-light.webp" srcset="/assets/social-preview-vi-light-640.webp 640w, /assets/social-preview-vi-light-960.webp 960w, /assets/social-preview-vi-light.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px" width="1600" height="1080" fetchpriority="high" decoding="async" alt="Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn">
         </div>
       </section>
 
@@ -342,7 +342,7 @@
                       <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
                     </button>
                   </div>
-                  <p class="muted field-hint" data-auth-i18n="passwordRule">Từ 8 ký tự trở lên, tối đa 72 ký tự không dấu.</p>
+                  <p class="muted field-hint" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
 
                   <button class="button button-primary" id="reg-email-send" type="button" data-auth-i18n="sendCode">Gửi mã xác minh</button>
                   <p class="status-message" id="reg-email-status" role="alert"></p>
@@ -389,7 +389,7 @@
                     <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
                   </button>
                 </div>
-                <p class="muted field-hint" data-auth-i18n="passwordRule">Từ 8 ký tự trở lên, tối đa 72 ký tự không dấu.</p>
+                <p class="muted field-hint" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
 
                 <button class="button button-primary" id="reg-phone-submit" type="submit" data-auth-i18n="createAccountPhone">Tạo tài khoản</button>
                 <p class="status-message" id="reg-phone-status" role="alert"></p>
@@ -674,7 +674,7 @@
       </div>
 
       <section class="messenger-workspace" id="messenger-workspace" data-chat-view="inbox" data-inbox-empty="false" data-new-chat="false" aria-label="Tin nhắn" data-i18n-aria-label="chatWorkspaceLabel" hidden>
-        <aside class="chat-inbox-pane" id="chat-inbox-pane" data-panel="inbox" aria-label="Danh sách cuộc trò chuyện" data-i18n-aria-label="chatInboxPaneLabel">
+        <div class="chat-inbox-pane" id="chat-inbox-pane" data-panel="inbox" role="region" aria-label="Danh sách cuộc trò chuyện" data-i18n-aria-label="chatInboxPaneLabel">
           <div class="chat-inbox-header">
             <div class="chat-inbox-title-row">
               <h1 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h1>
@@ -720,9 +720,10 @@
           <p class="status-message" id="chat-inbox-status" aria-live="polite" hidden></p>
           <button class="button button-secondary chat-load-older" id="chat-inbox-retry" type="button" hidden>Thử lại</button>
           <div class="chat-inbox-list" id="chat-inbox-list"></div>
-        </aside>
+        </div>
 
         <div class="chat-thread-pane" id="chat-thread-pane">
+          <h1 class="sr-only" data-i18n="chatThreadHeading">Trò chuyện</h1>
           <div class="chat-thread-empty" id="chat-thread-empty">
             <span class="chat-empty-icon" aria-hidden="true"></span>
             <h3 data-i18n="chatEmptyHeading">Chọn một cuộc trò chuyện</h3>
@@ -737,7 +738,7 @@
               </button>
               <div class="chat-thread-avatar" id="chat-thread-avatar"></div>
               <div class="chat-thread-identity" id="chat-thread-identity">
-                <h3 class="chat-thread-title" id="chat-thread-title">NexaChat</h3>
+                <h2 class="chat-thread-title" id="chat-thread-title">NexaChat</h2>
                 <p class="chat-thread-status" id="chat-thread-status"></p>
               </div>
               <span class="chat-e2ee-badge" id="chat-e2ee-badge" hidden>E2EE</span>
@@ -949,7 +950,7 @@
                   <button type="button" class="chat-attach-menu-item" id="chat-attach-menu-location" role="menuitem" data-i18n="chatAttachMenuLocation">Vị trí</button>
                 </div>
               </div>
-              <input class="chat-file-input-hidden" id="chat-file-input" type="file" aria-describedby="chat-attachment-status">
+              <input class="chat-file-input-hidden" id="chat-file-input" type="file" aria-label="Đính kèm tệp" data-i18n-aria-label="chatAttachFile" aria-describedby="chat-attachment-status">
               <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 4 18 8-18 8 2-8zM5 12h9"/></svg>
                 <span class="sr-only" data-i18n="chatSend">Gửi</span>
@@ -1269,7 +1270,7 @@
           </button>
         </div>
       </header>
-      <div class="shorts-stage" id="shorts-stage" data-paused="false">
+      <div class="shorts-stage" id="shorts-stage" role="group" aria-label="Trình phát video ngắn" data-paused="false">
         <video id="shorts-player" muted playsinline loop preload="none" hidden></video>
         <span class="shorts-reactions" id="shorts-reactions" hidden></span>
         <span class="shorts-burst" id="shorts-burst" aria-hidden="true" hidden>❤️</span>

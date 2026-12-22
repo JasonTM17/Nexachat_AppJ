@@ -12,6 +12,7 @@ import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.e2ee.E2eeDeviceService;
 import com.nexachat.e2ee.E2eeEnvelopes;
+import com.nexachat.e2ee.E2eeSettingsService;
 import com.nexachat.e2ee.dto.E2eeDeviceView;
 import com.nexachat.e2ee.dto.E2eeEnvelopeRequest;
 import com.nexachat.message.dto.EditMessageRequest;
@@ -535,9 +536,12 @@ public class MessageService {
         }
         List<E2eeEnvelopeRequest> envelopes = request.e2eeEnvelopes() == null
                 ? List.of() : request.e2eeEnvelopes();
-        if (envelopes.isEmpty() || envelopes.size() > 20) {
+        // E2EE is direct-chat only: two members can each enroll up to the
+        // configurable per-user device cap, so the combined roster can exceed 20.
+        int maxEnvelopes = 2 * E2eeSettingsService.MAX_CONFIGURABLE_DEVICES;
+        if (envelopes.isEmpty() || envelopes.size() > maxEnvelopes) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "e2eeEnvelopes must contain 1 to 20 entries");
+                    "e2eeEnvelopes must contain 1 to " + maxEnvelopes + " entries");
         }
         Set<UUID> deviceIds = new HashSet<>();
         for (E2eeEnvelopeRequest envelope : envelopes) {

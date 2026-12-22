@@ -6,6 +6,7 @@ import OverviewPage from './pages/OverviewPage';
 import UsersPage from './pages/UsersPage';
 import AlertsPage from './pages/AlertsPage';
 import FeedPage from './pages/FeedPage';
+import ReportsPage from './pages/ReportsPage';
 import SocialPage from './pages/SocialPage';
 import E2eePage from './pages/E2eePage';
 import RulesPage from './pages/RulesPage';
@@ -19,6 +20,7 @@ const adminRoutes = [
   { path: '/users', Component: UsersPage },
   { path: '/alerts', Component: AlertsPage },
   { path: '/feed', Component: FeedPage },
+  { path: '/reports', Component: ReportsPage },
   { path: '/social', Component: SocialPage },
   { path: '/e2ee', Component: E2eePage },
   { path: '/rules', Component: RulesPage },

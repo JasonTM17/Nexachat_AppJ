@@ -74,6 +74,22 @@ class RetentionPropertiesTest {
     }
 
     @Test
+    void translationRetentionPropertiesBindTogglesAndLimitWindows() {
+        runner.withPropertyValues(
+                "nexachat.retention.jobs.translation-cache.enabled=true",
+                "nexachat.retention.jobs.translation-limits.enabled=true",
+                "nexachat.retention.jobs.translation-limits.minute-retention-days=2",
+                "nexachat.retention.jobs.translation-limits.day-retention-days=5")
+                .run(context -> {
+                    RetentionProperties props = context.getBean(RetentionProperties.class);
+                    assertThat(props.isJobEnabled(RetentionJobRunner.Job.TRANSLATION_CACHE)).isTrue();
+                    assertThat(props.isJobEnabled(RetentionJobRunner.Job.TRANSLATION_LIMITS)).isTrue();
+                    assertThat(props.getJobs().getTranslationLimits().getMinuteRetentionDays()).isEqualTo(2);
+                    assertThat(props.getJobs().getTranslationLimits().getDayRetentionDays()).isEqualTo(5);
+                });
+    }
+
+    @Test
     void presignedUploadsPropertiesBindGraceHoursAndJobToggle() {
         runner.withPropertyValues(
                 "nexachat.retention.jobs.presigned-uploads.enabled=true",

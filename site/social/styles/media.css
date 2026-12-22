@@ -666,6 +666,11 @@
   }
 }
 
+.shorts-viewer[data-empty="true"] .shorts-actions,
+.shorts-viewer[data-empty="true"] .shorts-side {
+  display: none;
+}
+
 .shorts-viewer[data-empty="true"] .shorts-stage::before {
   content: "▶";
   position: absolute;

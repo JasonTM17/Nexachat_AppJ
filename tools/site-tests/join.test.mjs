@@ -108,6 +108,6 @@ test('join/index.html places /social/ navigation inside footer nav, outside #app
 
   const footerNavMatch = html.match(/<footer\b[^>]*>[\s\S]*?<nav\b[^>]*>([\s\S]*?)<\/nav>[\s\S]*?<\/footer>/);
   assert.ok(footerNavMatch, '<footer><nav> must exist');
-  assert.match(footerNavMatch[1], /<a\b[^>]*href="\/social\/"[^>]*lang="vi"/);
+  assert.match(footerNavMatch[1], /<a\b[^>]*href="\/social\/#lang-vi"[^>]*lang="vi"/);
   assert.match(footerNavMatch[1], /<a\b[^>]*href="\/social\/#lang-en"[^>]*lang="en"/);
 });

@@ -440,9 +440,9 @@ export function createComments({
     if (fullTime) {
       time.title = fullTime;
       time.setAttribute('title', fullTime);
-      time.setAttribute('aria-label', fullTime);
     }
     metaLine.append(time);
+    if (fullTime) metaLine.append(el('span', 'sr-only post-time-full', fullTime));
     const edited = el('span', 'edited-badge', t('edited'));
     edited.hidden = !comment.editedAt;
     metaLine.append(edited);
@@ -487,14 +487,16 @@ export function createComments({
     if (timeEl) {
       const fullTime = formatAbsoluteTime(comment.createdAt, language());
       timeEl.textContent = formatRelativeTime(comment.createdAt, language());
+      const fullEl = card.querySelector('.post-time-full');
       if (fullTime) {
         timeEl.title = fullTime;
         timeEl.setAttribute('title', fullTime);
-        timeEl.setAttribute('aria-label', fullTime);
+        if (fullEl) fullEl.textContent = fullTime;
+        else timeEl.parentElement?.append(el('span', 'sr-only post-time-full', fullTime));
       } else {
         timeEl.title = '';
         timeEl.removeAttribute('title');
-        timeEl.removeAttribute('aria-label');
+        if (fullEl) fullEl.textContent = '';
       }
       timeEl.dateTime = comment.createdAt || '';
       timeEl.setAttribute('datetime', comment.createdAt || '');

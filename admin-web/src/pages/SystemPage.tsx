@@ -128,6 +128,47 @@ function RagStatsSection() {
             { label: 'rag.indexedMessages', value: stats.indexedMessages },
           ],
         },
+        {
+          title: 'rag.group.tokens',
+          rows: [
+            { label: 'rag.promptTokens', value: stats.promptTokens },
+            { label: 'rag.completionTokens', value: stats.completionTokens },
+            { label: 'rag.totalTokens', value: stats.totalTokens },
+            { label: 'rag.totalLatencyMs', value: stats.totalLatencyMs },
+            { label: 'rag.meanLatencyMs', value: stats.meanLatencyMs },
+            { label: 'rag.totalChunksRetrieved', value: stats.totalChunksRetrieved },
+            { label: 'rag.meanChunksRetrieved', value: stats.meanChunksRetrieved },
+          ],
+        },
+        {
+          title: 'rag.group.guardrails',
+          rows: [
+            {
+              label: 'rag.promptInjectionBlocked',
+              value: stats.promptInjectionBlocked,
+              tone: stats.promptInjectionBlocked > 0 ? 'critical' : undefined,
+            },
+            { label: 'rag.queryExpansionCalls', value: stats.queryExpansionCalls },
+            {
+              label: 'rag.queryExpansionFailures',
+              value: stats.queryExpansionFailures,
+              tone: stats.queryExpansionFailures > 0 ? 'critical' : undefined,
+            },
+          ],
+        },
+        {
+          title: 'rag.group.providerFirst',
+          rows: [
+            { label: 'rag.providerFirstRequests', value: stats.providerFirstRequests },
+            { label: 'rag.providerFirstRejected', value: stats.providerFirstRejected },
+            { label: 'rag.providerFirstAbstained', value: stats.providerFirstAbstained },
+            {
+              label: 'rag.providerFirstGroundingRejected',
+              value: stats.providerFirstGroundingRejected,
+            },
+            { label: 'rag.providerFirstDegraded', value: stats.providerFirstDegraded },
+          ],
+        },
       ]
     : null;
 

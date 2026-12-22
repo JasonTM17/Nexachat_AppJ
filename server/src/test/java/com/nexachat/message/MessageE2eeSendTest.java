@@ -183,4 +183,52 @@ class MessageE2eeSendTest {
                 eq(conversationId), eq(senderId), eq(clientMessageId), eq("TEXT"),
                 eq("e2ee1:AAAA"), isNull(), eq("E2EE_V1"), anyString(), eq(false));
     }
+
+    @Test
+    void sendPassesWithFortyEnvelopesWhenBothMembersReachTheAdminDeviceCap() {
+        java.util.ArrayList<E2eeDeviceView> devices = new java.util.ArrayList<>();
+        java.util.ArrayList<UUID> envelopeIds = new java.util.ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            UUID senderDeviceId = i == 0 ? senderDevice : UUID.randomUUID();
+            UUID peerDeviceId = i == 0 ? peerDevice : UUID.randomUUID();
+            devices.add(new E2eeDeviceView(senderId, senderDeviceId, "pk-a" + i));
+            devices.add(new E2eeDeviceView(peerDeviceOwner(), peerDeviceId, "pk-b" + i));
+            envelopeIds.add(senderDeviceId);
+            envelopeIds.add(peerDeviceId);
+        }
+        when(e2eeDeviceService.activeDevicesForMembers(List.of(senderId, peerDeviceOwner())))
+                .thenReturn(devices);
+        MessageRow stored = new MessageRow(
+                UUID.randomUUID(), conversationId, 42L, senderId, "Alice",
+                Message.Type.TEXT, "e2ee1:AAAA", clientMessageId, null,
+                Instant.parse("2026-12-17T12:00:00Z"), null, null, false, 1L, 1L, null);
+        when(messageRepository.insertEncryptedIgnoringDuplicateKey(
+                eq(conversationId), eq(senderId), eq(clientMessageId), eq("TEXT"),
+                eq("e2ee1:AAAA"), isNull(), eq("E2EE_V1"), anyString(), eq(false)))
+                .thenReturn(1);
+        when(messageRepository.findRowBySenderAndClientMessageId(senderId, clientMessageId))
+                .thenReturn(Optional.empty(), Optional.of(stored));
+        when(conversationRepository.incrementAndGetChangeVersion(conversationId)).thenReturn(1L);
+
+        MessageService.SendResult result = messageService.send(
+                senderId, conversationId, encryptedSend(envelopeIds.toArray(UUID[]::new)));
+
+        assertThat(result.created()).isTrue();
+        assertThat(result.message().id()).isEqualTo(stored.id());
+    }
+
+    @Test
+    void sendRejectsMoreThanFortyEnvelopes() {
+        UUID[] tooMany = new UUID[41];
+        for (int i = 0; i < tooMany.length; i++) {
+            tooMany[i] = UUID.randomUUID();
+        }
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> messageService.send(senderId, conversationId, encryptedSend(tooMany)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(ex.getHttpStatus()).isEqualTo(400);
+        verify(e2eeDeviceService, never()).activeDevicesForMembers(any());
+    }
 }

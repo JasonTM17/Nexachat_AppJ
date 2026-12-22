@@ -134,6 +134,12 @@ Admins can manage E2EE rollout without restarting the server via `/e2ee` in
   - `settingsUiEnabled` (`null` = inherit client default, `true` = show UI,
     `false` = hide UI; read by clients via `GET /api/v1/e2ee/policy`).
   - `maxActiveDevices` (`1..20`, default `10`).
+
+Admin policy changes are not retroactive: `requireV2` gates new activations and
+does not reject sends in conversations already enabled at v1, and lowering
+`maxActiveDevices` only blocks new device registrations (existing active devices
+remain valid until revoked). The combined device roster of a direct chat may
+contain up to 2 × `maxActiveDevices` envelopes (maximum 40).
 - **Visibility & emergency controls:** aggregate device/conversation counts
   (`GET /api/v1/admin/e2ee`), encrypted conversation metadata and emergency
   disablement (`GET /api/v1/admin/e2ee/conversations`,

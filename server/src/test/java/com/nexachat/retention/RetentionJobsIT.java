@@ -331,6 +331,14 @@ class RetentionJobsIT {
         insertRateWindow("rag_ask_request_limits", "MINUTE", freshMinute);
         insertRateWindow("rag_ask_request_limits", "DAY", oldDay);
         insertRateWindow("rag_ask_request_limits", "DAY", freshDay);
+        UUID expiredTranslationMessage = insertMessage("translation source expired", null);
+        UUID liveTranslationMessage = insertMessage("translation source live", null);
+        insertTranslation(expiredTranslationMessage, "now() - interval '1 second'");
+        insertTranslation(liveTranslationMessage, "now() + interval '1 day'");
+        insertRateWindow("translate_request_limits", "MINUTE", oldMinute);
+        insertRateWindow("translate_request_limits", "MINUTE", freshMinute);
+        insertRateWindow("translate_request_limits", "DAY", oldDay);
+        insertRateWindow("translate_request_limits", "DAY", freshDay);
 
         assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.REACTION_EVENTS, false)
                 .rowsAffected()).isEqualTo(1);
@@ -341,6 +349,10 @@ class RetentionJobsIT {
         assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.RAG_CACHE, false)
                 .rowsAffected()).isEqualTo(1);
         assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.RAG_LIMITS, false)
+                .rowsAffected()).isEqualTo(2);
+        assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.TRANSLATION_CACHE, false)
+                .rowsAffected()).isEqualTo(1);
+        assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.TRANSLATION_LIMITS, false)
                 .rowsAffected()).isEqualTo(2);
 
         assertThat(rowExists("reaction_events", "id", oldReaction)).isFalse();
@@ -355,6 +367,12 @@ class RetentionJobsIT {
                 """, Integer.class, firstUserId, freshMinute, freshDay)).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM rag_ask_request_limits WHERE user_id = ?
+                  AND window_start IN (?, ?)
+                """, Integer.class, firstUserId, freshMinute, freshDay)).isEqualTo(2);
+        assertThat(rowExists("message_translations", "message_id", expiredTranslationMessage)).isFalse();
+        assertThat(rowExists("message_translations", "message_id", liveTranslationMessage)).isTrue();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM translate_request_limits WHERE user_id = ?
                   AND window_start IN (?, ?)
                 """, Integer.class, firstUserId, freshMinute, freshDay)).isEqualTo(2);
     }
@@ -1174,8 +1192,19 @@ class RetentionJobsIT {
         return id;
     }
 
+    private void insertTranslation(UUID messageId, String expiresAtSql) {
+        jdbcTemplate.update("""
+                INSERT INTO message_translations
+                    (message_id, change_version, target_lang, glossary_hash, source_lang,
+                     translated_text, model, provider, created_at, expires_at)
+                VALUES (?, 1, 'EN', ?, 'VI', 'fixture translation', 'fixture', 'local',
+                        now() - interval '2 days', %s)
+                """.formatted(expiresAtSql), messageId, "a".repeat(64));
+    }
+
     private void insertRateWindow(String table, String type, OffsetDateTime windowStart) {
-        if (!"summary_request_limits".equals(table) && !"rag_ask_request_limits".equals(table)) {
+        if (!"summary_request_limits".equals(table) && !"rag_ask_request_limits".equals(table)
+                && !"translate_request_limits".equals(table)) {
             throw new IllegalArgumentException("Unsupported test table");
         }
         jdbcTemplate.update("INSERT INTO " + table + " (user_id, window_type, window_start, request_count) "

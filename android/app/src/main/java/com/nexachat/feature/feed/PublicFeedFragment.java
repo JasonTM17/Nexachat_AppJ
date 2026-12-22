@@ -227,10 +227,15 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             }
         });
         NotesRail notes = new NotesRail(this, binding.feedNotes, notesRepository, R.id.publicFeedFragment);
-        notes.setPhotoPickerLauncher(() -> notePhotoPicker.launch(
-                new PickVisualMediaRequest.Builder()
+        notes.setPhotoPickerLauncher(() -> {
+            try {
+                notePhotoPicker.launch(new PickVisualMediaRequest.Builder()
                         .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                        .build()));
+                        .build());
+            } catch (ActivityNotFoundException ignored) {
+                snackbar(R.string.error_attachment_open);
+            }
+        });
         notesRail = notes;
         com.nexachat.feature.profile.ProfileViewModel profileViewModel =
                 new ViewModelProvider(requireActivity()).get(

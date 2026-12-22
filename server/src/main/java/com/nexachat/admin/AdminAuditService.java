@@ -112,7 +112,9 @@ public class AdminAuditService {
             params.add(action.trim());
         }
         if (targetType != null && !targetType.isBlank()) {
-            where.append(" AND target_type = ?");
+            // Legacy rows mix "user" and "USER"; match case-insensitively so
+            // the console filter works across both.
+            where.append(" AND LOWER(target_type) = LOWER(?)");
             params.add(targetType.trim());
         }
         if (targetId != null && !targetId.isBlank()) {

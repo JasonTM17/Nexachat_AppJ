@@ -68,6 +68,11 @@ function hydrateHeroImage(language) {
   for (const img of images) {
     const src = img.getAttribute('data-src');
     if (!src) continue;
+    const srcset = img.getAttribute('data-srcset');
+    if (srcset) {
+      img.setAttribute('srcset', srcset);
+      img.removeAttribute('data-srcset');
+    }
     img.setAttribute('src', src);
     img.removeAttribute('data-src');
   }
