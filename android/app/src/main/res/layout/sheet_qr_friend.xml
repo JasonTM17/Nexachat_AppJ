@@ -87,24 +87,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_md"
-            android:orientation="horizontal">
+            android:orientation="vertical">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/copyQrLinkButton"
                 style="@style/Widget.NexaChat.Button.Tonal"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/qr_copy_link" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/shareQrLinkButton"
                 style="@style/Widget.NexaChat.Button.Outlined"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/space_sm"
-                android:layout_weight="1"
+                android:layout_marginTop="@dimen/space_sm"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/qr_share_link" />
         </LinearLayout>

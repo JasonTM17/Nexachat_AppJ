@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat;
 
+import androidx.annotation.Nullable;
 import com.nexachat.R;
 
 /** Role rules for the chat toolbar. Call stays on the bar; search, info, and summary stay in overflow. */
@@ -87,12 +88,26 @@ final class ChatToolbarPolicy {
     }
 
     static boolean videoCallInOverflow(int widthDp, float fontScale) {
-        return fontScale >= 1.5f && widthDp > 0 && widthDp < 400;
+        // Below 400dp three 48dp actions leave too little room for even short
+        // display names; keep the video call reachable in overflow instead.
+        return widthDp > 0 && widthDp < 400;
     }
 
     /** Normal type keeps one ellipsized line; large type may wrap title and presence to two. */
     static int toolbarTextMaxLines(float fontScale) {
         return fontScale >= 1.5f ? 2 : 1;
+    }
+
+    static String headerDescription(@Nullable CharSequence title, @Nullable CharSequence subtitle) {
+        String titleText = title == null ? "" : title.toString().trim();
+        String subtitleText = subtitle == null ? "" : subtitle.toString().trim();
+        if (titleText.isEmpty()) {
+            return subtitleText;
+        }
+        if (subtitleText.isEmpty()) {
+            return titleText;
+        }
+        return titleText + ", " + subtitleText;
     }
 
     /**

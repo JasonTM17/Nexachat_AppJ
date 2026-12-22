@@ -1042,6 +1042,31 @@ public class NexaHostActivity extends AppCompatActivity {
         badge.setNumber(count);
     }
 
+    /**
+     * Switches to a top-level tab through the dock so its checked state and
+     * saved back stack stay in sync with deep links from screens inside a tab.
+     */
+    public boolean selectBottomNavDestination(@androidx.annotation.IdRes int destinationId) {
+        if (bottomNav == null || bottomNav.getMenu().findItem(destinationId) == null) {
+            return false;
+        }
+        if (bottomNav.getSelectedItemId() == destinationId) {
+            if (navController != null
+                    && (navController.getCurrentDestination() == null
+                    || navController.getCurrentDestination().getId() != destinationId)) {
+                try {
+                    navController.navigate(
+                            destinationId, null, BottomNavPolicy.buildTabSwitchNavOptions());
+                } catch (IllegalArgumentException ignored) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        bottomNav.setSelectedItemId(destinationId);
+        return true;
+    }
+
     private void updateBottomNavDestination(int destinationId, boolean visible) {
         if (bottomNav == null) {
             return;
@@ -1052,9 +1077,9 @@ public class NexaHostActivity extends AppCompatActivity {
         }
         dockProfile.attach(this, bottomNav, disposables);
         MenuItem item = bottomNav.getMenu().findItem(destinationId);
-        if (item != null && !item.isChecked()) {
+        if (item != null && bottomNav.getSelectedItemId() != destinationId) {
             syncingBottomNavSelection = true;
-            item.setChecked(true);
+            bottomNav.setSelectedItemId(destinationId);
             syncingBottomNavSelection = false;
         }
     }

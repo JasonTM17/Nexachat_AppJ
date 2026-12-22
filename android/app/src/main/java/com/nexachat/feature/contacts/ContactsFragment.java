@@ -51,7 +51,7 @@ public final class ContactsFragment extends Fragment {
     @Nullable private TextView addErrorText;
     @Nullable private TextView addResultText;
     @Nullable private TextView addStatusText;
-    @Nullable private MaterialButton addActionButton;
+    @Nullable private android.widget.Button addActionButton;
     @Nullable private ContactDetailBinder detailBinder;
     private boolean addDialogShowing;
     private int lastCachedRefreshErrorId;
@@ -136,6 +136,11 @@ public final class ContactsFragment extends Fragment {
         binding.searchPill.setOnClickListener(
                 v -> com.nexachat.core.common.SafeNavigation.navigateIfAt(
                         this, R.id.contactsFragment, R.id.searchFragment));
+        binding.friendsEntry.setTitle(getString(R.string.people_entry_title));
+        binding.friendsEntry.setLeadingIcon(R.drawable.ic_people);
+        binding.friendsEntry.setOnClickListener(
+                v -> com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                        this, R.id.contactsFragment, R.id.peopleFragment));
         binding.addContactEntry.setTitle(getString(R.string.add_contact_title));
         binding.addContactEntry.setLeadingIcon(R.drawable.ic_person_add);
         binding.addContactEntry.setOnClickListener(v -> showAddByPhoneDialog());
@@ -341,14 +346,6 @@ public final class ContactsFragment extends Fragment {
         statusLp.bottomMargin = spaceSm;
         root.addView(addStatusText, statusLp);
 
-        addActionButton = new MaterialButton(requireContext());
-        addActionButton.setText(R.string.action_search);
-        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        actionLp.topMargin = spaceSm;
-        root.addView(addActionButton, actionLp);
-
         addPhoneInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -370,6 +367,7 @@ public final class ContactsFragment extends Fragment {
         addDialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.add_contact_title)
                 .setView(scroll)
+                .setPositiveButton(R.string.action_search, null)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setOnDismissListener(dialog -> {
                     if (addDialog != dialog) {
@@ -382,6 +380,8 @@ public final class ContactsFragment extends Fragment {
                 .show();
         addDialogShowing = true;
         FormDialogs.resizeAboveIme(addDialog);
+        FormDialogs.fitScrollableContent(addDialog, scroll);
+        addActionButton = addDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE);
         updateAddDialog(viewModel.currentState());
     }
 

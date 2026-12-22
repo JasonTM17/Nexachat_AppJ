@@ -31,8 +31,11 @@ public final class ChatToolbarPresentationTest {
         assertTrue(ChatToolbarPolicy.videoCallInOverflow(399, 2f));
         assertFalse(ChatToolbarPolicy.videoCallInOverflow(400, 2f));
         assertFalse(ChatToolbarPolicy.videoCallInOverflow(411, 2f));
-        assertFalse(ChatToolbarPolicy.videoCallInOverflow(320, 1f));
+        assertTrue(ChatToolbarPolicy.videoCallInOverflow(320, 1f));
+        assertTrue(ChatToolbarPolicy.videoCallInOverflow(343, 1f));
+        assertFalse(ChatToolbarPolicy.videoCallInOverflow(400, 1f));
         assertTrue(ChatToolbarPolicy.videoCallToolbarAvailable(411, 2f));
+        assertFalse(ChatToolbarPolicy.videoCallToolbarAvailable(343, 1f));
         assertFalse(ChatToolbarPolicy.videoCallToolbarAvailable(320, 2f));
     }
 
@@ -42,6 +45,14 @@ public final class ChatToolbarPresentationTest {
         assertEquals(1, ChatToolbarPolicy.toolbarTextMaxLines(1.49f));
         assertEquals(2, ChatToolbarPolicy.toolbarTextMaxLines(1.5f));
         assertEquals(2, ChatToolbarPolicy.toolbarTextMaxLines(2f));
+    }
+
+    @Test
+    public void headerDescriptionCombinesTitleAndSubtitleWithoutEmptySeparators() {
+        assertEquals("Lan, Online", ChatToolbarPolicy.headerDescription("Lan", "Online"));
+        assertEquals("Lan", ChatToolbarPolicy.headerDescription("Lan", " "));
+        assertEquals("Online", ChatToolbarPolicy.headerDescription(null, "Online"));
+        assertEquals("", ChatToolbarPolicy.headerDescription("", ""));
     }
 
     @Test

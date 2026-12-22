@@ -28,9 +28,16 @@
         android:ellipsize="end"
         android:textAppearance="@style/TextAppearance.NexaChat.InboxTitle"
         android:textColor="?attr/colorOnSurface"
-        app:layout_constraintEnd_toStartOf="@id/time"
+        app:layout_constraintEnd_toStartOf="@id/titleEndBarrier"
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintTop_toTopOf="@id/avatar" />
+
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/titleEndBarrier"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierDirection="start"
+        app:constraint_referenced_ids="time,trailingBadges" />
 
     <TextView
         android:id="@+id/time"

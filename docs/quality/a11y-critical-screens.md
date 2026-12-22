@@ -161,7 +161,7 @@ available with an inline Retry action.
 | `inboxUserAvatar` | AvatarView (clickable) | "Profile" (`profile_title`) |
 | `moreButton` | ImageButton | "More options" (`inbox_more_options`) |
 | `inboxSearchPill` | clickable MaterialCardView | whole pill = "Find people" (`inbox_search_hint`); inner icon/text are `importantForAccessibility="no"` so the pill is a single focus target |
-| `activeNowViewAll` | TextView (clickable) | "View all" (`inbox_view_all`) |
+| `activeNowViewAll` | TextView (clickable) | "Contacts" (`contacts_title`; destination is the Contacts tab) |
 | `filterAllChip` / `filterUnreadChip` / `filterGroupsChip` / `filterArchivedChip` | Chip (single-selection, `selectionRequired`) | "All" / "Unread" / "Groups" / "Archived" (chip texts) + selected state; active chip label is bolded |
 | `conversationList` row | ConstraintLayout (clickable, minHeight 72dp) | merged row: title, time, preview, unread count, and conditional icon descriptions below |
 | row `pinIndicator` | ImageView (gone unless pinned) | "Pinned conversation" (`cd_pinned_conversation`) |
@@ -239,13 +239,14 @@ focus.
 
 ### 4.5 Contacts — `ContactsFragment` (`fragment_contacts.xml`, `view_settings_row.xml`)
 
-Expected order: toolbar back ("Back") → `searchPill` → `addContactEntry` →
-`createGroupEntry` → contact rows (section headers announce section letters;
-the letter rail and bubble are decoration).
+Expected order: toolbar back ("Back") → `searchPill` → `friendsEntry` →
+`addContactEntry` → `scanQrEntry` → `createGroupEntry` → contact rows (section
+headers announce section letters; the letter rail and bubble are decoration).
 
 | id | Type | Expected accessible name (source) |
 | --- | --- | --- |
 | `searchPill` | clickable LinearLayout | "Find people" (`inbox_search_hint`; same key as the inbox pill) |
+| `friendsEntry` | `SettingsRowView` (clickable band) | row title bound in code (`people_entry_title`, "Friend suggestions"); opens the People screen |
 | `addContactEntry` | `SettingsRowView` (clickable band) | row title bound in code; children collapse to title (+subtitle) because `rowIcon`/`rowChevron` are `importantForAccessibility="no"` (`view_settings_row.xml:26,71`) |
 | `createGroupEntry` | `SettingsRowView` | row title bound in code (e.g. "Create group" route label) |
 | `contactList` row | item layout (clickable) | contact display name + alias/subtitle, merged |
@@ -256,7 +257,29 @@ Exact entry-row titles are set in `ContactsFragment` (not from the layout);
 the oracle should assert by id + non-empty content-describe merged text, not
 by literal, until those bindings are pinned.
 
-### 4.6 Group create — `CreateGroupFragment` (`fragment_create_group.xml`)
+### 4.5b People / Friend suggestions - `PeopleFragment` (`fragment_people.xml`, `item_person.xml`)
+
+Order: toolbar back ("Back") → optional search field (hint "Search by name",
+clear button "Clear search") → filter chips (Suggestions, Requests with count,
+Sent, Friends) → results status → progress → person cards / loading / error /
+empty state.
+
+| id | Type | Expected accessible name (source) |
+| --- | --- | --- |
+| `peopleTabSuggestions` / `peopleTabIncoming` / `peopleTabOutgoing` / `peopleTabFriends` | filter Chips in labelled group (`cd_people_filters`) | chip text (`people_tab_*`; incoming appends count). Checkable single-selection state exposes the active tab. |
+| `peopleSearchInput` | EditText | hint "Search by name" (`people_search_hint`); local folded name filter only |
+| `peopleSearchClear` | ImageButton (48dp) | "Clear search" (`cd_clear_search`) |
+| `peopleSearchResults` | live-region TextView | plural result count or "No matching names." |
+| `peopleList` row `personIdentity` | clickable identity target | "View {name}'s profile" (`people_view_profile`); avatar and name are `importantForAccessibility="no"` so one node carries the label |
+| row action buttons | MaterialButton (48dp) | `"{action} for {name}"` (`people_action_for`): Add friend/Hide, Accept/Decline, Cancel request, or Message |
+| `peopleError` | ErrorStateView + Retry | "Could not load friends." (`people_error_load`) or "Details changed. Reload the list." (`people_stale`) |
+| `peopleEmpty` | EmptyStateView | per-tab empty copy; Friends-empty offers "See friend suggestions" (`people_see_suggestions`) |
+
+Action feedback uses Snackbar live announcements; destructive/irreversible
+actions are never implicit. No phone, email, presence or last-seen fields are
+included in this screen's API or row anatomy.
+
+### 4.6 Group create - `CreateGroupFragment` (`fragment_create_group.xml`)
 
 Expected order: toolbar back → `groupNameInput` → `membersHeader` →
 `memberPickerList` rows (toggle to include a contact) → `createButton` last.

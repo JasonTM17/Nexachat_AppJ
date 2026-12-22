@@ -45,6 +45,7 @@ import com.nexachat.R;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallSession;
 import com.nexachat.call.core.CallState;
+import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.storage.SessionSnapshot;
 import com.nexachat.core.storage.TokenStore;
@@ -91,6 +92,11 @@ public final class GroupCallActivity extends AppCompatActivity {
     @Inject SessionEvents events;
     @Inject CallManager directCalls;
     @Inject GroupCallEvents groupCallEvents;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(AppLocaleManager.wrapContext(newBase));
+    }
 
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private final GroupCallDiagnostics diagnostics = new GroupCallDiagnostics(BuildConfig.DEBUG);

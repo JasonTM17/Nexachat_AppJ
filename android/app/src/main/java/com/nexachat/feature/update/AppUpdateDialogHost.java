@@ -286,8 +286,9 @@ public final class AppUpdateDialogHost {
             triggerDirectInstall(metadata);
         });
 
+        View scrollable = com.nexachat.feature.ui.FormDialogs.scrollableBody(root);
         AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
-                .setView(root)
+                .setView(scrollable)
                 .setCancelable(!required)
                 .create();
         dialog.setCanceledOnTouchOutside(!required);
@@ -297,6 +298,7 @@ public final class AppUpdateDialogHost {
         currentDialogVersion = metadata.latestVersionCode();
         currentDialogRequired = required;
         dialog.show();
+        com.nexachat.feature.ui.FormDialogs.fitScrollableContent(dialog, scrollable);
     }
 
     private void cancelInFlightDownloadOnDialogClose() {

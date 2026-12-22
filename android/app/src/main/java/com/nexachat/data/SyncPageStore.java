@@ -184,6 +184,14 @@ final class SyncPageStore {
                     if (current.rebuildingReactions && current.changeCursor == 0) {
                         db.reactionDao().deleteForConversationInTransaction(conversation);
                     }
+                    // The inbox snapshot already carries the server unread count
+                    // through this sequence. A fresh-install v2 replay (cursor 0)
+                    // re-applies that same history; counting those rows again
+                    // doubles every badge until a later inbox refresh. Only rows
+                    // beyond the snapshot add unread messages.
+                    ConversationEntity beforeDelta = db.conversationDao().byIdSync(conversation);
+                    long unreadThroughSeq = beforeDelta == null
+                            ? 0L : beforeDelta.getLastMessageSeq();
                     for (MessageDto row : delta.getChanges()) {
                         boolean isNew = row.getId() != null
                                 && db.messageDao().byIdInTransaction(row.getId()) == null;
@@ -192,7 +200,8 @@ final class SyncPageStore {
                         MessageEntity committed = row.getId() == null
                                 ? null : db.messageDao().byIdInTransaction(row.getId());
                         if (accepted && isNew && committed != null && committed.getDeletedAtEpochMs() == null
-                                && !owner.equals(committed.getSenderId())) {
+                                && !owner.equals(committed.getSenderId())
+                                && committed.getSeq() > unreadThroughSeq) {
                             db.conversationDao().incrementUnreadInTransaction(conversation, 1);
                         }
                         if (committed != null && row.getClientMessageId() != null

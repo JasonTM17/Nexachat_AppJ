@@ -1095,7 +1095,7 @@ public class CallActivity extends ComponentActivity {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                 .setTitle(copy.getTitleResource())
                 .setMessage(copy.getReasonResource())
-                .setNegativeButton(android.R.string.cancel, (dialog, which) -> finish());
+                .setNegativeButton(R.string.action_cancel, (dialog, which) -> finish());
         if (CallPermissionHelper.hasPhoneFallback(phone)) {
             builder.setPositiveButton(R.string.call_via_phone,
                     (dialog, which) -> dialPhone(phone));

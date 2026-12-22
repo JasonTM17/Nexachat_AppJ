@@ -32,7 +32,28 @@ public final class AddContactInputDetector {
         if (containsEmailHint(trimmed)) {
             return RecoveryEmailAddressValidator.isValid(trimmed) ? Kind.EMAIL : Kind.INVALID;
         }
-        return Kind.PHONE;
+        return looksLikePhone(trimmed) ? Kind.PHONE : Kind.INVALID;
+    }
+
+    /** Accepts an optional leading plus, separators, and 8-15 digits. */
+    private static boolean looksLikePhone(@NonNull String value) {
+        int digits = 0;
+        for (int index = 0; index < value.length(); index++) {
+            char current = value.charAt(index);
+            if (Character.isDigit(current)) {
+                digits++;
+                continue;
+            }
+            if (current == '+' && index == 0) {
+                continue;
+            }
+            if (current == ' ' || current == '-' || current == '.'
+                    || current == '(' || current == ')') {
+                continue;
+            }
+            return false;
+        }
+        return digits >= 8 && digits <= 15;
     }
 
     @NonNull

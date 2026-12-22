@@ -71,6 +71,16 @@ public final class AddMemberSheetFragment extends NexaBottomSheetFragment {
             return;
         }
         adapter.submit(state.getAddableContacts(), state.getSelectedAddIds());
+        boolean contactsLoading = !state.isAddableContactsLoaded();
+        binding.addMemberLoading.setVisibility(
+                contactsLoading ? View.VISIBLE : View.GONE);
+        com.nexachat.core.common.ApiError error = state.getError();
+        if (error != null) {
+            binding.addMemberError.setText(GroupErrorText.resource(error));
+            binding.addMemberError.setVisibility(View.VISIBLE);
+        } else {
+            binding.addMemberError.setVisibility(View.GONE);
+        }
         boolean noAddable = GroupDetailListRules.showAddMemberEmptyState(
                 state.isAddableContactsLoaded(), state.getAddableContacts().isEmpty());
         binding.addMemberList.setVisibility(noAddable ? View.GONE : View.VISIBLE);

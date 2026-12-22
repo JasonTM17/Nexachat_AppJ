@@ -67,6 +67,17 @@
             </LinearLayout>
 
             <com.nexachat.core.ui.components.SettingsRowView
+                android:id="@+id/friendsEntry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/space_md"
+                android:layout_marginTop="@dimen/space_sm"
+                android:background="@drawable/bg_grouped_list_band"
+                tools:targetApi="s"
+                android:clipToOutline="true"
+                android:foreground="?attr/selectableItemBackground" />
+
+            <com.nexachat.core.ui.components.SettingsRowView
                 android:id="@+id/addContactEntry"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

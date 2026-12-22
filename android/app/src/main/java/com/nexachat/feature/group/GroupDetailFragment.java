@@ -282,7 +282,7 @@ public final class GroupDetailFragment extends Fragment {
         boolean muted = mutedNow(state);
         binding.muteIcon.setImageResource(
                 muted ? R.drawable.ic_notifications_off : R.drawable.ic_notifications);
-        binding.muteValue.setText(muted ? R.string.group_info_off : R.string.inbox_filter_all);
+        binding.muteValue.setText(muted ? R.string.group_info_off : R.string.group_info_on);
 
         boolean showLoadError = GroupDetailListRules.showLoadError(
                 state.isLoading(), state.getMembers().isEmpty(), state.getError() != null);
@@ -297,7 +297,8 @@ public final class GroupDetailFragment extends Fragment {
         }
 
         ApiError error = state.getError();
-        if (error != null && !showLoadError && !Objects.equals(error, lastSnackbarError)) {
+        if (error != null && !showLoadError && !state.isShowAddPicker()
+                && !Objects.equals(error, lastSnackbarError)) {
             lastSnackbarError = error;
             Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(error)), Snackbar.LENGTH_SHORT)
                     .addCallback(new Snackbar.Callback() {

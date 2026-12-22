@@ -1071,6 +1071,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (!TextUtils.equals(binding.chatToolbar.getSubtitle(), subtitle)) {
             binding.chatToolbar.setSubtitle(subtitle);
         }
+        String description = ChatToolbarPolicy.headerDescription(
+                binding.chatToolbar.getTitle(), subtitle);
+        if (!TextUtils.equals(binding.chatToolbar.getContentDescription(), description)) {
+            binding.chatToolbar.setContentDescription(description);
+        }
         applyChatTitleWrapping();
     }
 
@@ -1325,7 +1330,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setTitle(R.string.disappearing_menu_title)
                     .setMessage(DisappearingDurations.label(requireContext(), current))
-                    .setPositiveButton(android.R.string.ok, null)
+                    .setPositiveButton(R.string.action_ok, null)
                     .show());
             return;
         }

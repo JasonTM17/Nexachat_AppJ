@@ -909,6 +909,7 @@
     <string name="cd_sign_in_method_google">Phương thức đăng nhập Google</string>
     <string name="add_contact_title">Thêm liên hệ</string>
     <string name="add_contact_field_label">Số điện thoại hoặc email</string>
+    <string name="add_contact_invalid_input">Nhập số điện thoại hoặc email hợp lệ.</string>
     <!-- chat recovery -->
     <string name="action_open_app_settings">Mở cài đặt</string>
     <!-- group leave -->
@@ -1152,4 +1153,47 @@
     <string name="social_activity_alert_friend_accepted_title">Bạn mới</string>
     <string name="social_activity_alert_view_request">Xem lời mời</string>
     <string name="social_activity_alert_view_friends">Xem bạn bè</string>
+    <string name="people_title">Bạn bè</string>
+    <string name="people_entry_title">Gợi ý kết bạn</string>
+    <string name="people_find_friends">Gợi ý kết bạn trên NexaChat</string>
+    <string name="people_search_hint">Tìm theo tên</string>
+    <plurals name="people_search_results">
+        <item quantity="other">%d kết quả</item>
+    </plurals>
+    <string name="people_no_match">Không tìm thấy tên phù hợp.</string>
+    <string name="people_tab_suggestions">Gợi ý</string>
+    <string name="people_tab_incoming">Lời mời</string>
+    <string name="people_tab_incoming_count">Lời mời (%1$d)</string>
+    <string name="people_tab_outgoing">Đã gửi</string>
+    <string name="people_tab_friends">Bạn bè</string>
+    <string name="people_hint_suggestions">Những người đã tham gia NexaChat. Khi kết bạn, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.</string>
+    <string name="people_hint_incoming">Khi đồng ý, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.</string>
+    <string name="people_hint_outgoing">Lời mời đang chờ phản hồi. Sau khi thu hồi, bạn cần chờ 24 giờ để gửi lại.</string>
+    <string name="people_hint_friends">Chọn một người bạn để bắt đầu trò chuyện.</string>
+    <string name="people_empty_suggestions">Chưa có gợi ý mới.</string>
+    <string name="people_empty_incoming">Không có lời mời nào.</string>
+    <string name="people_empty_outgoing">Không có lời mời đang chờ.</string>
+    <string name="people_empty_friends">Chưa có bạn bè.</string>
+    <string name="people_see_suggestions">Xem gợi ý kết bạn</string>
+    <string name="people_loading">Đang tải…</string>
+    <string name="people_error_load">Chưa tải được danh sách bạn bè.</string>
+    <string name="people_action_failed">Chưa thể thực hiện. Vui lòng thử lại.</string>
+    <string name="people_stale">Thông tin đã thay đổi. Hãy tải lại danh sách.</string>
+    <string name="people_action_cooldown">Bạn đã đạt giới hạn gửi lời mời. Hãy thử lại sau.</string>
+    <string name="people_action_request">Kết bạn</string>
+    <string name="people_action_request_sent">Đã gửi lời mời</string>
+    <string name="people_action_accept">Đồng ý</string>
+    <string name="people_action_decline">Từ chối</string>
+    <string name="people_action_cancel">Thu hồi</string>
+    <string name="people_action_hide">Ẩn</string>
+    <string name="people_view_profile">Xem hồ sơ %1$s</string>
+    <string name="people_action_for">%1$s với %2$s</string>
+    <string name="cd_people_filters">Bộ lọc bạn bè</string>
+    <string name="people_done_request">Đã gửi lời mời kết bạn.</string>
+    <string name="people_done_accept">Đã kết bạn. Bạn có thể nhắn tin ngay.</string>
+    <string name="people_done_decline">Đã từ chối lời mời.</string>
+    <string name="people_done_cancel">Đã thu hồi lời mời.</string>
+    <string name="people_done_hide">Đã ẩn gợi ý.</string>
+    <string name="group_info_on">Bật</string>
+    <string name="action_ok">Được</string>
 </resources>

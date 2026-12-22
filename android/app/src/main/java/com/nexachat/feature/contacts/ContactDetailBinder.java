@@ -84,6 +84,8 @@ final class ContactDetailBinder {
                         boundTitle = null;
                     })
                     .show();
+            FormDialogs.resizeAboveIme(dialog);
+            FormDialogs.fitScrollableContent(dialog, scroll);
         } else if (root != null) {
             bindContent(root, state);
         }
@@ -187,7 +189,8 @@ final class ContactDetailBinder {
         }
 
         if (content.showsAliasEditor()) {
-            TextInputLayout aliasLayout = new TextInputLayout(fragment.requireContext());
+            TextInputLayout aliasLayout = new TextInputLayout(
+                    FormDialogs.dialogContext(fragment.requireContext()));
             aliasLayout.setHint(fragment.getString(R.string.contact_alias_label));
             TextInputEditText alias = new TextInputEditText(aliasLayout.getContext());
             alias.setSingleLine(true);
@@ -233,7 +236,41 @@ final class ContactDetailBinder {
             root.addView(saveAlias, saveLp);
         }
 
-        MaterialButton message = new MaterialButton(fragment.requireContext());
+        if (!content.isContact()) {
+            MaterialButton addFriend = new MaterialButton(fragment.requireContext());
+            addFriend.setText(content.isFriendRequested()
+                    ? R.string.people_action_request_sent : R.string.people_action_request);
+            addFriend.setEnabled(content.isFriendActionEnabled());
+            addFriend.setOnClickListener(v -> viewModel.requestSelectedFriend());
+            LinearLayout.LayoutParams friendLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            friendLp.bottomMargin = spaceSm;
+            root.addView(addFriend, friendLp);
+
+            int friendNoticeRes = content.getFriendNoticeRes();
+            if (friendNoticeRes != 0) {
+                TextView notice = new TextView(fragment.requireContext());
+                notice.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
+                notice.setTextColor(MaterialColors.getColor(notice,
+                        content.isFriendRequested()
+                                ? androidx.appcompat.R.attr.colorPrimary
+                                : androidx.appcompat.R.attr.colorError));
+                notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                notice.setText(friendNoticeRes);
+                LinearLayout.LayoutParams noticeLp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                noticeLp.bottomMargin = spaceSm;
+                root.addView(notice, noticeLp);
+            }
+        }
+
+        MaterialButton message = new MaterialButton(
+                content.isContact()
+                        ? fragment.requireContext()
+                        : new ContextThemeWrapper(
+                                fragment.requireContext(), R.style.ThemeOverlay_NexaChat_Button_Tonal));
         message.setText(R.string.action_message);
         message.setEnabled(content.isMessageEnabled());
         message.setOnClickListener(v -> viewModel.messageSelected());
@@ -300,7 +337,9 @@ final class ContactDetailBinder {
                 PersonContactSubtitle.subtitle(user),
                 state.getAliasInput(),
                 state.isDetailBusy(),
-                state.getDetailError());
+                state.getDetailError(),
+                state.isDetailFriendSent(),
+                state.getDetailFriendErrorRes());
     }
 
     static boolean canReuseAliasField(
@@ -329,6 +368,8 @@ final class ContactDetailBinder {
         private final String aliasValue;
         private final boolean busy;
         @Nullable private final ApiError error;
+        private final boolean friendRequested;
+        private final int friendErrorRes;
 
         Content(
                 String userId,
@@ -339,7 +380,9 @@ final class ContactDetailBinder {
                 @Nullable String identityLine,
                 String aliasValue,
                 boolean busy,
-                @Nullable ApiError error) {
+                @Nullable ApiError error,
+                boolean friendRequested,
+                int friendErrorRes) {
             this.userId = userId;
             this.contact = contact;
             this.title = title;
@@ -349,6 +392,8 @@ final class ContactDetailBinder {
             this.aliasValue = aliasValue;
             this.busy = busy;
             this.error = error;
+            this.friendRequested = friendRequested;
+            this.friendErrorRes = friendErrorRes;
         }
 
         String getUserId() {
@@ -414,6 +459,25 @@ final class ContactDetailBinder {
 
         boolean isActionEnabled() {
             return !busy;
+        }
+
+        boolean isFriendRequested() {
+            return friendRequested;
+        }
+
+        boolean isFriendActionEnabled() {
+            return !contact && !busy && !friendRequested;
+        }
+
+        int getFriendErrorRes() {
+            return friendErrorRes;
+        }
+
+        int getFriendNoticeRes() {
+            if (friendRequested) {
+                return R.string.people_done_request;
+            }
+            return friendErrorRes;
         }
 
         boolean showsProgress() {

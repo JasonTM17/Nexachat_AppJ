@@ -605,7 +605,7 @@ public class IncomingCallActivity extends ComponentActivity {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                 .setTitle(copy.getTitleResource())
                 .setMessage(copy.getReasonResource())
-                .setNegativeButton(android.R.string.cancel, (dialog, which) -> finish());
+                .setNegativeButton(R.string.action_cancel, (dialog, which) -> finish());
         if (CallPermissionHelper.hasPhoneFallback(phone)) {
             builder.setPositiveButton(R.string.call_via_phone,
                     (dialog, which) -> dialPhone(phone));
@@ -629,7 +629,7 @@ public class IncomingCallActivity extends ComponentActivity {
         String phone = getIntent().getStringExtra(CallLauncher.EXTRA_PEER_PHONE);
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.call_mic_permission_needed)
-                .setNegativeButton(android.R.string.ok, (ignored, which) -> finish());
+                .setNegativeButton(R.string.action_ok, (ignored, which) -> finish());
         if (CallPermissionHelper.hasPhoneFallback(phone)) {
             dialog.setPositiveButton(R.string.call_via_phone, (ignored, which) -> dialPhone(phone));
         }

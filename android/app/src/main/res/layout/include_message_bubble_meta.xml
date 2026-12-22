@@ -78,6 +78,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/space_xs"
+        android:ellipsize="end"
+        android:maxLines="3"
+        android:maxWidth="@dimen/bubble_meta_status_max_width"
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />

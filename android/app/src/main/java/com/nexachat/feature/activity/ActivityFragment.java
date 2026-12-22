@@ -35,6 +35,7 @@ public final class ActivityFragment extends Fragment {
     @Nullable private AlertDialog friendDialog;
     @Nullable private ActivityNotificationTarget pendingTarget;
     private boolean pendingTargetResolved;
+    private boolean hasResumed;
 
     public ActivityFragment() {
         super(R.layout.fragment_activity);
@@ -74,10 +75,23 @@ public final class ActivityFragment extends Fragment {
         });
         binding.activityRefresh.setOnRefreshListener(model::refresh);
         binding.activityMarkAllRead.setOnClickListener(ignored -> model.markAllRead());
+        binding.activityFindFriends.setOnClickListener(ignored ->
+                com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                        this, R.id.activityFragment, R.id.peopleFragment));
         binding.activityError.setMessage(getString(R.string.activity_error));
         binding.activityError.setOnRetry(model::refresh);
         model.state().observe(getViewLifecycleOwner(), this::render);
         model.feedback().observe(getViewLifecycleOwner(), this::showFeedback);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (hasResumed) {
+            model.refresh();
+        } else {
+            hasResumed = true;
+        }
     }
 
     private void render(ActivityUiState state) {
@@ -184,7 +198,6 @@ public final class ActivityFragment extends Fragment {
                 .setMessage(message)
                 .setPositiveButton(R.string.activity_friend_accept, (dialog, which) -> model.respond(actorId, true))
                 .setNegativeButton(R.string.activity_friend_decline, (dialog, which) -> model.respond(actorId, false))
-                .setNeutralButton(android.R.string.cancel, null)
                 .setOnDismissListener(dialog -> friendDialog = null)
                 .show();
     }

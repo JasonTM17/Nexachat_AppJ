@@ -2,6 +2,7 @@ package com.nexachat.feature.camera;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -53,6 +54,9 @@ public final class CameraCaptureFragment extends Fragment {
     public static final String DEFAULT_RESULT_KEY = "camera_capture_result";
     public static final String EXTRA_MEDIA_URI = "mediaUri";
     public static final String EXTRA_IS_VIDEO = "isVideo";
+    private static final String STATE_LENS_FACING = "cameraLensFacing";
+    private static final String STATE_VIDEO_MODE = "cameraVideoMode";
+    private static final String STATE_FILTER_PRESET = "cameraFilterPreset";
 
     private FragmentCameraCaptureBinding binding;
     @Nullable private GlFilterSurfaceProcessor filterProcessor;
@@ -66,6 +70,7 @@ public final class CameraCaptureFragment extends Fragment {
     private boolean videoMode;
     private boolean allowVideo = true;
     private boolean photoCaptureInFlight;
+    private boolean cameraStartRequested;
     private long recordingStartElapsedMs;
     private final Runnable timerTick = new Runnable() {
         @Override
@@ -83,12 +88,17 @@ public final class CameraCaptureFragment extends Fragment {
                     new ActivityResultContracts.RequestMultiplePermissions(),
                     results -> {
                         if (hasCameraPermission()) {
-                            if (binding != null) binding.cameraPermissionPrompt.setVisibility(View.GONE);
+                            hideCameraPermissionPanel();
                             startCamera();
                         } else if (binding != null) {
-                            binding.cameraPermissionPrompt.setVisibility(View.VISIBLE);
+                            showCameraPermissionPanel();
                         }
                     });
+
+    private final ActivityResultLauncher<String> audioPermissionLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.RequestPermission(),
+                    granted -> { });
 
     public CameraCaptureFragment() {
         super(R.layout.fragment_camera_capture);
@@ -104,9 +114,20 @@ public final class CameraCaptureFragment extends Fragment {
         Bundle args = getArguments();
         allowVideo = args == null || args.getBoolean(ARG_ALLOW_VIDEO, true);
         binding.cameraModeVideo.setVisibility(allowVideo ? View.VISIBLE : View.GONE);
+        if (savedInstanceState != null) {
+            lensFacing = savedInstanceState.getInt(
+                    STATE_LENS_FACING, CameraSelector.LENS_FACING_BACK);
+            videoMode = allowVideo && savedInstanceState.getBoolean(STATE_VIDEO_MODE, false);
+            int ordinal = savedInstanceState.getInt(STATE_FILTER_PRESET, 0);
+            FilterPreset[] presets = FilterPreset.values();
+            if (ordinal >= 0 && ordinal < presets.length) {
+                filterProcessor.setPreset(presets[ordinal]);
+            }
+        }
 
         setupFilterChips();
         updateModeButtons();
+        binding.cameraPermissionSettings.setOnClickListener(ignored -> openAppSettings());
 
         binding.cameraClose.setOnClickListener(ignored -> NavHostFragment.findNavController(this).navigateUp());
         binding.cameraFilterToggle.setOnClickListener(ignored -> {
@@ -138,27 +159,48 @@ public final class CameraCaptureFragment extends Fragment {
             if (activeRecording != null || !allowVideo) return;
             videoMode = true;
             updateModeButtons();
+            if (!hasAudioPermission()) {
+                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
+            }
         });
         binding.cameraShutter.setOnClickListener(ignored -> onShutterTapped());
 
         if (hasCameraPermission()) {
             startCamera();
         } else {
-            permissionLauncher.launch(allowVideo
-                    ? new String[] {Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}
-                    : new String[] {Manifest.permission.CAMERA});
+            permissionLauncher.launch(new String[] {Manifest.permission.CAMERA});
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (binding != null && hasCameraPermission() && !cameraStartRequested) {
+            hideCameraPermissionPanel();
+            startCamera();
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_LENS_FACING, lensFacing);
+        outState.putBoolean(STATE_VIDEO_MODE, videoMode);
+        outState.putInt(STATE_FILTER_PRESET,
+                filterProcessor == null ? 0 : filterProcessor.getPreset().ordinal());
     }
 
     private void setupFilterChips() {
         if (binding == null) return;
         binding.cameraFilterChips.removeAllViews();
+        FilterPreset activePreset = filterProcessor != null
+                ? filterProcessor.getPreset() : FilterPreset.ORIGINAL;
         for (FilterPreset preset : FilterPreset.values()) {
             Chip chip = new Chip(requireContext());
             chip.setId(View.generateViewId());
             chip.setText(preset.getLabelRes());
             chip.setCheckable(true);
-            chip.setChecked(preset == FilterPreset.ORIGINAL);
+            chip.setChecked(preset == activePreset);
             chip.setEnsureMinTouchTargetSize(true);
             chip.setOnClickListener(v -> {
                 if (filterProcessor != null) {
@@ -171,8 +213,14 @@ public final class CameraCaptureFragment extends Fragment {
 
     private void updateModeButtons() {
         if (binding == null) return;
+        binding.cameraModePhoto.setSelected(!videoMode);
+        binding.cameraModeVideo.setSelected(videoMode);
         binding.cameraModePhoto.setAlpha(videoMode ? 0.55f : 1f);
         binding.cameraModeVideo.setAlpha(videoMode ? 1f : 0.55f);
+        androidx.core.view.ViewCompat.setStateDescription(binding.cameraModePhoto,
+                getString(videoMode ? R.string.a11y_state_off : R.string.a11y_state_on));
+        androidx.core.view.ViewCompat.setStateDescription(binding.cameraModeVideo,
+                getString(videoMode ? R.string.a11y_state_on : R.string.a11y_state_off));
         boolean recording = activeRecording != null;
         binding.cameraShutter.setImageResource(recording
                 ? R.drawable.ic_pause
@@ -194,6 +242,8 @@ public final class CameraCaptureFragment extends Fragment {
     }
 
     private void startCamera() {
+        if (cameraStartRequested) return;
+        cameraStartRequested = true;
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(requireContext());
         future.addListener(() -> {
             if (!isAdded() || binding == null) return;
@@ -201,10 +251,36 @@ public final class CameraCaptureFragment extends Fragment {
                 cameraProvider = future.get();
                 bindCameraUseCases();
             } catch (ExecutionException | InterruptedException error) {
+                cameraStartRequested = false;
                 if (error instanceof InterruptedException) Thread.currentThread().interrupt();
                 showCaptureError();
             }
         }, ContextCompat.getMainExecutor(requireContext()));
+    }
+
+    private void showCameraPermissionPanel() {
+        if (binding == null) return;
+        binding.cameraPermissionPanel.setVisibility(View.VISIBLE);
+        boolean permanentlyDenied = !shouldShowRequestPermissionRationale(
+                Manifest.permission.CAMERA);
+        binding.cameraPermissionSettings.setVisibility(
+                permanentlyDenied ? View.VISIBLE : View.GONE);
+    }
+
+    private void hideCameraPermissionPanel() {
+        if (binding != null) {
+            binding.cameraPermissionPanel.setVisibility(View.GONE);
+        }
+    }
+
+    private void openAppSettings() {
+        Intent intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", requireContext().getPackageName(), null));
+        try {
+            startActivity(intent);
+        } catch (RuntimeException ignored) {
+            showCaptureError();
+        }
     }
 
     private void bindCameraUseCases() {
@@ -417,6 +493,7 @@ public final class CameraCaptureFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        cameraStartRequested = false;
         photoCaptureInFlight = false;
         mainHandler.removeCallbacks(timerTick);
         if (activeRecording != null) {

@@ -201,6 +201,13 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             }
         });
         binding.detailSend.setOnClickListener(ignored -> sendComment());
+        binding.detailInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                refreshSendEnabled();
+            }
+        });
         binding.detailCancelEdit.setOnClickListener(ignored -> {
             if (viewModel.replyTarget() != null) {
                 viewModel.replyTo(null);
@@ -243,7 +250,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         commentsEmptyAdapter.setShown(emptyCommentsCtaVisible(state));
         binding.detailList.setVisibility(post == null ? View.GONE : View.VISIBLE);
         binding.detailComposer.setVisibility(post == null ? View.GONE : View.VISIBLE);
-        binding.detailSend.setEnabled(!state.isSending());
+        refreshSendEnabled();
 
         FeedRepository.Comment editing = state.getEditingComment();
         FeedRepository.Comment reply = viewModel.replyTarget();
@@ -275,6 +282,15 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         }
 
         renderCommentsFeedback(state, post);
+    }
+
+    private void refreshSendEnabled() {
+        if (binding == null || viewModel == null) return;
+        PostDetailViewModel.UiState state = viewModel.getUiState().getValue();
+        boolean sending = state != null && state.isSending();
+        boolean enabled = !sending && FeedRules.canSubmitComment(composerText());
+        binding.detailSend.setEnabled(enabled);
+        binding.detailSend.setAlpha(enabled ? 1f : 0.38f);
     }
 
     private void showPostFromTop(@NonNull PostAdapter adapter) {

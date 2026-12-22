@@ -308,7 +308,7 @@ final class GroupInfoActions {
                     .setTitle(R.string.group_info_save);
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 confirmation.setMessage(R.string.group_info_legacy)
-                        .setPositiveButton(android.R.string.ok, null);
+                        .setPositiveButton(R.string.action_ok, null);
             } else {
                 confirmation.setMessage(R.string.group_info_save_detail)
                         .setPositiveButton(R.string.action_save, (d, w) -> model.savePhotos(mode))
@@ -375,7 +375,7 @@ final class GroupInfoActions {
                 .setTitle(R.string.disappearing_menu_title);
         if (!admin) {
             dialogs.track(picker.setMessage(R.string.group_info_admin)
-                    .setPositiveButton(android.R.string.ok, null).show());
+                    .setPositiveButton(R.string.action_ok, null).show());
             return;
         }
         int[] seconds = DisappearingDurations.OPTIONS_SECONDS;

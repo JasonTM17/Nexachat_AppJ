@@ -62,6 +62,34 @@ public final class ContactDetailBinderTest {
         assertFalse(content.isContact());
         assertFalse(content.showsAliasEditor());
         assertEquals(R.string.action_add_contact, content.getSecondaryActionTextRes());
+        assertTrue(content.isFriendActionEnabled());
+        assertEquals(0, content.getFriendNoticeRes());
+    }
+
+    @Test
+    public void sentFriendRequestDisablesFriendActionAndShowsDoneNotice() {
+        ContactsViewModel.UiState state = detailState(user(), null, "")
+                .withDetailFriendSent(true);
+
+        ContactDetailBinder.Content content = ContactDetailBinder.contentFor(state);
+
+        assertTrue(content.isFriendRequested());
+        assertFalse(content.isFriendActionEnabled());
+        assertEquals(R.string.people_done_request, content.getFriendNoticeRes());
+    }
+
+    @Test
+    public void contactDetailNeverOffersFriendRequestAndKeepsErrorNotice() {
+        ContactsViewModel.UiState contactState = detailState(contactUser(), savedContact(), "Be Na");
+        ContactsViewModel.UiState searchState = detailState(user(), null, "")
+                .withDetailFriendErrorRes(R.string.people_stale);
+
+        ContactDetailBinder.Content contact = ContactDetailBinder.contentFor(contactState);
+        ContactDetailBinder.Content search = ContactDetailBinder.contentFor(searchState);
+
+        assertFalse(contact.isFriendActionEnabled());
+        assertTrue(search.isFriendActionEnabled());
+        assertEquals(R.string.people_stale, search.getFriendNoticeRes());
     }
 
     @Test

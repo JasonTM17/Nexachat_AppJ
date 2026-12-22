@@ -51,6 +51,9 @@ public final class CreateGroupFragment extends Fragment {
         binding.memberPickerList.setAdapter(memberAdapter);
         binding.toolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
         binding.errorState.setOnRetry(viewModel::loadContacts);
+        binding.emptyState.setAction(R.string.search_title, () ->
+                com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                        this, R.id.groupCreateFragment, R.id.searchFragment));
         int minimum = CreateGroupUiState.MIN_SELECTED_MEMBERS;
         binding.membersHeader.setTitle(getResources().getQuantityString(
                 R.plurals.group_members_minimum, minimum, minimum, minimum + 1));

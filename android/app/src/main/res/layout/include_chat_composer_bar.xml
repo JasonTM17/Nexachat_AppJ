@@ -99,8 +99,10 @@
 
             <TextView
                 android:id="@+id/recordingCancelLabel"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_sm"
+                android:layout_weight="1"
                 android:gravity="end"
                 android:text="@string/voice_slide_to_cancel"
                 android:textAppearance="?attr/textAppearanceBodySmall"
