@@ -54,10 +54,11 @@
     </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/pickerMapContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:minHeight="140dp">
+        android:minHeight="96dp">
 
         <org.osmdroid.views.MapView
             android:id="@+id/pickerMap"
@@ -118,11 +119,9 @@
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/picker_use_current" />
 
-        <LinearLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="end|center_vertical"
-            android:orientation="horizontal">
+            android:layout_height="wrap_content">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/pickerCancel"
@@ -137,9 +136,21 @@
                 style="@style/Widget.NexaChat.Button"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/space_sm"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/picker_share" />
-        </LinearLayout>
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:constraint_referenced_ids="pickerCancel,pickerShare"
+                app:flow_horizontalBias="1"
+                app:flow_horizontalGap="@dimen/space_sm"
+                app:flow_horizontalStyle="packed"
+                app:flow_verticalGap="@dimen/space_xs"
+                app:flow_wrapMode="chain"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </LinearLayout>
 </LinearLayout>

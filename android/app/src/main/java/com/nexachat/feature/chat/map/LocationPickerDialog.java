@@ -379,6 +379,7 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
             row.getRoot().setOnClickListener(ignored -> choosePlace(place, label));
             binding.pickerResults.addView(row.getRoot());
         }
+        binding.pickerResults.setVisibility(View.VISIBLE);
     }
 
     private void renderNoResults() {

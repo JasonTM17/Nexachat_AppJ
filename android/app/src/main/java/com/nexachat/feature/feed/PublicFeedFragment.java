@@ -394,8 +394,13 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 binding.feedList.scrollToPosition(0);
             }
             binding.feedAppBar.setExpanded(true, false);
+            binding.feedCompose.show();
         });
         boolean empty = state.getItems().isEmpty();
+        if ((empty || !binding.feedList.canScrollVertically(-1))
+                && !binding.feedCompose.isShown()) {
+            binding.feedCompose.show();
+        }
         binding.feedList.setVisibility(empty ? View.GONE : View.VISIBLE);
         binding.feedLoading.setVisibility(state.isLoading() && empty ? View.VISIBLE : View.GONE);
         if (state.hasActiveFilter()) {

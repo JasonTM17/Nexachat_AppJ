@@ -73,6 +73,15 @@ public final class UiUxDeepFixContractTest {
         String incoming = read("src/main/java/com/nexachat/call/ui/IncomingCallActivity.java");
         assertTrue(incoming.contains("setDecorFitsSystemWindows(getWindow(), false)"));
         assertTrue(incoming.contains("WindowInsetsCompat.Type.displayCutout()"));
+        for (String style : new String[] {
+                "src/main/res/values/styles_call.xml",
+                "src/main/res/values-night/styles_call.xml"
+        }) {
+            String xml = read(style);
+            assertTrue(style + " should opt into shortEdges cutout mode for API 28-34",
+                    xml.contains("windowLayoutInDisplayCutoutMode")
+                            && xml.contains(">shortEdges<"));
+        }
     }
 
     @Test
@@ -97,8 +106,19 @@ public final class UiUxDeepFixContractTest {
         assertTrue(lang.contains("layout_constraintHeight_max=\"320dp\""));
 
         String picker = read("src/main/res/layout/dialog_location_picker.xml");
-        assertTrue(picker.contains("android:minHeight=\"140dp\""));
+        assertTrue(picker.contains("android:minHeight=\"96dp\""));
         assertTrue(picker.contains("<ScrollView"));
+        assertTrue(picker.contains("androidx.constraintlayout.helper.widget.Flow"));
+        String pickerLand = read("src/main/res/layout-land/dialog_location_picker.xml");
+        assertTrue(pickerLand.contains("android:minHeight=\"64dp\""));
+        assertTrue(pickerLand.contains("<ScrollView"));
+        assertTrue(pickerLand.contains("androidx.constraintlayout.helper.widget.Flow"));
+        String pickerJava = read("src/main/java/com/nexachat/feature/chat/map/LocationPickerDialog.java");
+        int rrStart = pickerJava.indexOf("private void renderResults(");
+        int rrEnd = pickerJava.indexOf("private void renderNoResults()", rrStart);
+        assertTrue(rrStart >= 0 && rrEnd > rrStart);
+        assertTrue(pickerJava.substring(rrStart, rrEnd)
+                .contains("binding.pickerResults.setVisibility(View.VISIBLE);"));
 
         String callControls = read("src/main/res/layout/view_call_controls.xml");
         assertTrue(callControls.contains("<HorizontalScrollView"));
@@ -142,6 +162,7 @@ public final class UiUxDeepFixContractTest {
         assertTrue(feed.contains("binding.feedCompose.hide()"));
         assertTrue(feed.contains("binding.feedCompose.show()"));
         assertTrue(feed.contains("if (binding.feedCompose.isShown())"));
+        assertTrue(feed.contains("!binding.feedList.canScrollVertically(-1)"));
 
         String groupDetail = read("src/main/java/com/nexachat/feature/group/GroupDetailFragment.java");
         int filterStart = groupDetail.indexOf("private void filterMembers(");

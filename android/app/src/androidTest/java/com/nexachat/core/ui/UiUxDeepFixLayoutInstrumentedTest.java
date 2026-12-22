@@ -3,6 +3,7 @@ package com.nexachat.core.ui;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import android.graphics.Rect;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.util.DisplayMetrics;
@@ -21,6 +22,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
 import com.nexachat.data.ChatColor;
+import com.nexachat.feature.chat.map.MapTileConfiguration;
 import com.nexachat.feature.group.GroupDetailFragment;
 import java.util.ArrayList;
 import java.util.List;
@@ -299,6 +301,75 @@ public final class UiUxDeepFixLayoutInstrumentedTest {
             assertTrue("change visible", change.getWidth() > 0 && change.getHeight() >= 48);
             assertNoEllipsis(resend, "register resendCodeButton");
             assertNoEllipsis(change, "register changeEmailButton");
+        });
+    }
+
+    private static Rect boundsIn(ViewGroup root, View view) {
+        Rect rect = new Rect(0, 0, view.getWidth(), view.getHeight());
+        root.offsetDescendantRectToMyCoords(view, rect);
+        return rect;
+    }
+
+    @Test
+    public void locationPickerAndViewerKeepActionsReachableInLandscapeImeAndDoubleFont() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Context app = ApplicationProvider.getApplicationContext();
+            MapTileConfiguration.ensureConfigured(app);
+
+            // Portrait narrow + 2.0x font scale (Vietnamese labels).
+            Context portCtx = themed("vi", Configuration.UI_MODE_NIGHT_NO, 2f,
+                    Configuration.ORIENTATION_PORTRAIT, R.style.Theme_NexaChat);
+            ViewGroup port = (ViewGroup) inflateAndLayout(
+                    portCtx, R.layout.dialog_location_picker, 320, 520, true);
+            ((org.osmdroid.views.MapView) port.findViewById(R.id.pickerMap))
+                    .setUseDataConnection(false);
+            View portMap = port.findViewById(R.id.pickerMapContainer);
+            assertTrue("portrait map height=" + portMap.getHeight(), portMap.getHeight() >= 80);
+            for (int id : new int[] { R.id.pickerCancel, R.id.pickerShare }) {
+                View btn = port.findViewById(id);
+                Rect b = boundsIn(port, btn);
+                assertTrue("portrait btn height=" + btn.getHeight(), btn.getHeight() >= 48);
+                assertTrue("portrait btn clipped bottom=" + b.bottom, b.bottom <= 520);
+                assertTrue("portrait btn clipped right=" + b.right, b.right <= 320);
+            }
+
+            // Landscape simulated IME viewport (640x280dp @ 1.0x and 1.5x).
+            for (float scale : new float[] { 1f, 1.5f }) {
+                Context landCtx = themed("vi", Configuration.UI_MODE_NIGHT_NO, scale,
+                        Configuration.ORIENTATION_LANDSCAPE, R.style.Theme_NexaChat);
+                ViewGroup land = (ViewGroup) inflateAndLayout(
+                        landCtx, R.layout.dialog_location_picker, 640, 280, true);
+                ((org.osmdroid.views.MapView) land.findViewById(R.id.pickerMap))
+                        .setUseDataConnection(false);
+                View landMap = land.findViewById(R.id.pickerMapContainer);
+                assertTrue("land scale=" + scale + " map height=" + landMap.getHeight(),
+                        landMap.getHeight() >= 48);
+                for (int id : new int[] {
+                        R.id.pickerCurrentButton, R.id.pickerCancel, R.id.pickerShare }) {
+                    View btn = land.findViewById(id);
+                    Rect b = boundsIn(land, btn);
+                    assertTrue("land scale=" + scale + " btn height=" + btn.getHeight(),
+                            btn.getHeight() >= 48);
+                    assertTrue("land scale=" + scale + " btn clipped bottom=" + b.bottom,
+                            b.bottom <= 280);
+                    assertTrue("land scale=" + scale + " btn clipped right=" + b.right,
+                            b.right <= 640);
+                }
+            }
+
+            // Location viewer long Vietnamese button at 320dp x 2.0x font scale.
+            ViewGroup viewer = (ViewGroup) inflateAndLayout(
+                    portCtx, R.layout.dialog_location_viewer, 320, 520, true);
+            ((org.osmdroid.views.MapView) viewer.findViewById(R.id.viewerMap))
+                    .setUseDataConnection(false);
+            for (int id : new int[] { R.id.viewerOpenExternal, R.id.viewerClose }) {
+                TextView btn = viewer.findViewById(id);
+                Rect b = boundsIn(viewer, btn);
+                assertTrue("viewer btn height=" + btn.getHeight(), btn.getHeight() >= 48);
+                assertTrue("viewer btn clipped bottom=" + b.bottom, b.bottom <= 520);
+                assertTrue("viewer btn clipped right=" + b.right, b.right <= 320);
+                assertNoEllipsis(btn, "viewer btn " + id);
+            }
         });
     }
 
