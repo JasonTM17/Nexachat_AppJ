@@ -1,4 +1,4 @@
-# NexaChat AI query reliability
+# NexaChat reliability and Bots + Slash Commands
 
 ## What This Is
 
@@ -23,13 +23,16 @@ Every AI query returns an answer grounded in the caller's current conversation c
 
 ### Active
 
-None for this milestone.
+Bots + Slash Commands requested by the user: built-in bot catalog, conversation installation, slash command routing and Android suggestions, durable bot replies, permissions and tests.
 
 ### Out of Scope
 
-- New AI frameworks, deployment, paid provider smoke tests, or unrelated product features.
+- New AI frameworks, deployment and paid provider smoke tests.
+- Arbitrary third-party webhooks, external bot hosting and a public Telegram-compatible Bot API are deferred; this phase delivers useful built-in bots with an extension contract.
 
 ## Context
+
+User request (2026-12-22): "Sử dụng gsd workflow tự lên plan + research + thực thi để tạo tính năng hoàn thiện: Bots+ Slash Commands (tương tự telegram)". Phase 2 uses autonomous implementation choices and preserves the completed phase 1 evidence. The initial worktree has unrelated user edits in E2EE, strings and operational docs; only phase-owned changes may be committed.
 
 User request (2026-11-21): "Hoàn thiện chức năng AI RAG tóm tắt bao phủ luồng, tối ưu race condition cho mỗi lần truy vấn. Dùng gsd workflow để thực thi."
 Existing references: docs/architecture/rag.md, docs/architecture/ai-summary.md, docs/quality/testing.md.

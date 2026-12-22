@@ -1,4 +1,4 @@
-# Roadmap: AI RAG and summary query reliability
+# Roadmap: NexaChat reliability and Bots + Slash Commands
 
 ## Overview
 
@@ -7,6 +7,7 @@ One scoped milestone on the existing NexaChat application: investigate actual ga
 ## Phases
 
 - [x] **Phase 1: AI query lifecycle and race condition hardening** - Complete RAG and summary flows with safe per-query coordination and deterministic evidence. (completed 2026-11-21)
+- [ ] **Phase 2: Bots and Slash Commands** - Deliver discoverable built-in bots, conversation installation, slash suggestions and durable command replies on Android and backend.
 
 ## Phase Details
 
@@ -34,6 +35,23 @@ Plans:
 
 ## Progress
 
+### Phase 2: Bots and Slash Commands
+
+**Goal**: Members can discover and enable useful bots in a conversation, choose or type slash commands, and receive correctly attributed durable replies through the existing chat transport.
+**Depends on**: Phase 1 (existing application)
+**Requirements**: BOT-01, BOT-02, BOT-03, BOT-04, BOT-05, BOT-06, BOT-07
+**Success Criteria** (what must be TRUE):
+
+1. An authenticated catalog exposes built-in bot profiles and their supported commands; authorized users can install and remove bots per conversation.
+2. Plain text `/command` and `/command@bot arguments` route only to installed bots; unsupported or ambiguous commands produce useful guidance without breaking ordinary messages.
+3. Bot replies persist as identifiable chat messages with normal ordering, history, inbox and realtime delivery; retries produce one reply and bots never process bot replies recursively.
+4. Android provides a Bots entry, installation controls, command help and filtered suggestions when typing `/`; choosing a suggestion fills the composer and preserves arguments.
+5. Membership, group management roles, blocks, encrypted conversations, disabled bots and concurrent retries are enforced with regression evidence and Vietnamese/English strings.
+6. Backend tests, disposable PostgreSQL integration tests and Android build/JVM tests pass; usage and extension documentation and GSD summaries are recorded.
+
+**Plans**: To be determined after research.
+
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
+| 2. Bots and Slash Commands | 0/0 | Researching | — |
