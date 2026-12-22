@@ -172,6 +172,11 @@ Android client can consume the API but no dedicated screen is merged into
 | V80 | `V80__post_audience.sql` | Adds `public_posts.audience` (`EVERYONE`/`FRIENDS`/`ONLY_ME`, default `EVERYONE`) for post-audience visibility. |
 | V81 | `V81__content_safety_signals.sql` | Reference-only `content_safety_signals` for public posts/comments (unique `(source_type, source_id)`, 7-day alert window indexes) and widens `public_comment_reactions.emoji` from six fixed emojis to any 1–16 character normalized emoji. |
 | V82 | `V82__rag_index_query_alignment.sql` | Adds `idx_messages_conv_expires_active` for conversation-scoped disappearing-message expiry, drops the superseded `idx_msg_ai_context_expiry`, and adds `idx_messages_rag_media_scope` for media and structured-text payloads in RAG retrieval. |
+| V83 | `V83__app_update_announcement.sql` | Adds the singleton `app_update_announcements` table so release-announcement FCM pushes only advance to a strictly higher version code and stay idempotent across restarts. |
+| V84 | `V84__e2ee_admin_settings.sql` | Adds runtime admin-controlled E2EE policy settings (`e2ee_settings`, revisioned, default `max_active_devices=10`) with NULL activation/UI values inheriting env defaults. |
+| V85 | `V85__admin_investigation_indexes.sql` | Adds additive admin investigation indexes on messages, reports, users and conversation_members for audit/report triage and search. |
+| V86 | `V86__rag_backfill_checkpoint.sql` | Adds `rag_backfill_state` and a partial edited-at index so RAG embedding backfill resumes from a stored checkpoint instead of rescanning newest-first. |
+| V87 | `V87__scope_rag_edited_index.sql` | Recreates `idx_messages_edited_at_id` with the RAG-eligible predicate (not deleted, text/media types) so per-conversation edited-delta queries keep the V19 planner path. |
 
 ## Operational notes
 

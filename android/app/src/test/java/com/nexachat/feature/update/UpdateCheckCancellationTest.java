@@ -1,6 +1,6 @@
 package com.nexachat.feature.update;
 
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -11,8 +11,8 @@ import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
@@ -24,23 +24,38 @@ public final class UpdateCheckCancellationTest {
 
     @Test
     public void leavingDuringRequestCancelsCallAndContainsLateTimeout() throws IOException {
-        List<Throwable> globalErrors = new ArrayList<>();
+        // RxJavaPlugins' error handler is JVM-global and earlier tests can leave background Rx workers
+        // that report unrelated failures here; assert on this request's timeout instance specifically.
+        List<Throwable> globalErrors = new CopyOnWriteArrayList<>();
+        SocketTimeoutException timeout = new SocketTimeoutException("offline-" + System.nanoTime());
         var previous = RxJavaPlugins.getErrorHandler();
         TestObserver<Response<FeedSocialConfigDto>> observer = new TestObserver<>();
         when(api.getSocialConfig()).thenReturn(call);
         when(call.execute()).thenAnswer(invocation -> {
             observer.dispose();
-            throw new SocketTimeoutException("offline");
+            throw timeout;
         });
         try {
             RxJavaPlugins.setErrorHandler(globalErrors::add);
             AppUpdateCoordinator.fetchConfig(api).subscribe(observer);
             verify(call).cancel();
             observer.assertNoValues().assertNotComplete().assertNoErrors();
-            assertTrue(globalErrors.toString(), globalErrors.isEmpty());
+            assertFalse(
+                    "cancelled timeout escaped to RxJavaPlugins: " + globalErrors,
+                    globalErrors.stream().anyMatch(error -> causedBy(error, timeout)));
         } finally {
             RxJavaPlugins.setErrorHandler(previous);
         }
+    }
+
+    private static boolean causedBy(Throwable error, Throwable cause) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 64; depth++) {
+            if (current == cause) return true;
+            Throwable next = current.getCause();
+            current = next == current ? null : next;
+        }
+        return false;
     }
 
     @Test
