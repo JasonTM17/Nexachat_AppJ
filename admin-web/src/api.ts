@@ -1,6 +1,8 @@
 // New HTTPS sessions pair the access token and per-tab proof with a server-set
 // HttpOnly cookie. Existing sessions keep their native refresh path until login.
 
+import { broadcastSessionEnd, rememberSessionBaseline } from './lib/sessionSync';
+
 export const API_BASE: string =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
@@ -103,6 +105,7 @@ export const tokenStore = {
     // A fresh login invalidates any stale "session expired" notice.
     sessionStorage.removeItem(SESSION_EXPIRED_KEY);
     writeTokens(access, refresh);
+    rememberSessionBaseline();
   },
   clear() {
     sessionGeneration += 1;
@@ -210,6 +213,7 @@ function expireSession(generation: number) {
   tokenStore.clear();
   sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
   window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+  broadcastSessionEnd('expired');
 }
 
 async function tryRefresh(generation: number): Promise<RefreshOutcome> {
@@ -395,6 +399,11 @@ export async function revokeSession(
 }
 
 async function sendRevocation(refreshToken: string, accessToken: string | null): Promise<boolean> {
+  // Bound the whole revocation (logout, optional refresh, retried logout) so a
+  // dead network cannot keep sign-out waiting forever and hide the
+  // unconfirmed-revocation warning.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   const sendLogout = (token: string | null, refresh: string) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -404,6 +413,7 @@ async function sendRevocation(refreshToken: string, accessToken: string | null):
       ...refreshOptions(refresh),
       body: JSON.stringify({ refreshToken: refresh }),
       keepalive: true,
+      signal: controller.signal,
     });
   };
   try {
@@ -418,6 +428,7 @@ async function sendRevocation(refreshToken: string, accessToken: string | null):
       // Keep the refresh alive across tab close: the rotated lineage must be
       // revocable by the logout below even if the page is unloaded mid-flight.
       keepalive: true,
+      signal: controller.signal,
     });
     if (!refreshed.ok) return false;
     const body = (await refreshed.json()) as Credentials;
@@ -430,6 +441,8 @@ async function sendRevocation(refreshToken: string, accessToken: string | null):
   } catch {
     // Local sign-out still proceeds; the caller reports the unconfirmed revoke.
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

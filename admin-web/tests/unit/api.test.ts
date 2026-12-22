@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiException, api, login, revokeSession, tokenStore } from '../../src/api';
+import { SESSION_SYNC_STORAGE_KEY } from '../../src/lib/sessionSync';
 
 const jsonResponse = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -18,6 +19,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   tokenStore.clear();
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 describe('api', () => {
@@ -242,6 +244,22 @@ describe('api', () => {
     sessionStorage.clear();
   });
 
+  it('broadcasts expiry to other tabs without writing tokens to localStorage', async () => {
+    tokenStore.set('secret-access', 'secret-refresh');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'INVALID_REFRESH' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api('/api/v1/admin/me')).rejects.toBeInstanceOf(ApiException);
+    const raw = localStorage.getItem(SESSION_SYNC_STORAGE_KEY);
+    expect(raw).not.toBeNull();
+    expect(JSON.parse(raw ?? '{}')).toMatchObject({ type: 'expired' });
+    expect(raw).not.toContain('secret-access');
+    expect(raw).not.toContain('secret-refresh');
+  });
+
   it('does not signal expiry when there is no refresh token at all', async () => {
     const events: string[] = [];
     const onExpired = () => events.push('expired');
@@ -448,6 +466,56 @@ describe('api', () => {
       await expect(revokeSession('ref-a', 'expired-access'), entry.name).resolves.toBe(false);
       expect(fetchMock, entry.name).toHaveBeenCalledTimes(entry.expectedCalls);
     }
+  });
+
+  it('times out a hung logout request so unconfirmed revocation can surface', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockImplementation((_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError')),
+        );
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    let settled = false;
+    const pending = revokeSession('ref-a', 'access-a');
+    void pending.then(() => {
+      settled = true;
+    });
+    const assertion = expect(pending).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(settled).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await assertion;
+    expect(settled).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((fetchMock.mock.calls[0][1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('times out a hung refresh fallback during logout and reports unconfirmed revocation', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const fetchMock = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      calls += 1;
+      if (url.endsWith('/auth/logout')) {
+        return Promise.resolve(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }));
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError')),
+        );
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pending = revokeSession('ref-a', 'expired-access');
+    const assertion = expect(pending).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await assertion;
+    expect(calls).toBe(2);
   });
 
   it('confirms a direct 204 logout and needs no request when there is no refresh token to revoke', async () => {

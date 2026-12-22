@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -18,6 +19,7 @@ import {
   SESSION_EXPIRED_KEY,
   type MeResponse,
 } from './api';
+import { broadcastSessionEnd, subscribeSessionEnd } from './lib/sessionSync';
 
 interface SessionState {
   me: MeResponse | null;
@@ -49,6 +51,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [bootError, setBootError] = useState<unknown>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
   const [signOutWarning, setSignOutWarning] = useState(false);
+  const meRef = useRef<MeResponse | null>(null);
+  meRef.current = me;
 
   useEffect(() => {
     let cancelled = false;
@@ -71,6 +75,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!cancelled && generation === tokenStore.generation) {
           if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
             tokenStore.clear();
+            broadcastSessionEnd('expired');
           } else {
             setBootError(err ?? true);
           }
@@ -97,6 +102,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
+  // Another tab signed out or its session expired. Clear this tab's tokens and
+  // identity immediately so sensitive pages unmount and the app routes to
+  // /login; a remote sign-out also revokes this tab's own refresh token.
+  useEffect(() => {
+    return subscribeSessionEnd((reason) => {
+      const refreshToken = tokenStore.refresh;
+      const accessToken = tokenStore.access;
+      if (!accessToken && !refreshToken && !meRef.current) return;
+      tokenStore.clear();
+      setBootError(null);
+      setSignOutWarning(false);
+      setLoading(false);
+      setMe(null);
+      if (reason === 'signout') {
+        sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+        if (refreshToken) void revokeSession(refreshToken, accessToken);
+      } else {
+        sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
+      }
+    });
   }, []);
 
   const signIn = useCallback(async (identifier: string, password: string) => {
@@ -133,6 +160,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setBootError(null);
     setMe(null);
     setSignOutWarning(false);
+    if (refreshToken || accessToken) broadcastSessionEnd('signout');
     if (!refreshToken) return;
     const revoked = await revokeSession(refreshToken, accessToken);
     // A new sign-in while the revoke was in flight owns the next session and

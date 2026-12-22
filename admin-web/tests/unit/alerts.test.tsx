@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import AlertsPage from '../../src/pages/AlertsPage';
@@ -110,6 +110,23 @@ beforeEach(() => {
   apiMock.mockReset();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  delete (document as unknown as Record<string, unknown>).visibilityState;
+});
+
+const revealedReply = () => ({
+  messages: [
+    {
+      id: 'm1',
+      seq: 42,
+      senderId: 'u-sender',
+      content: 'full unredacted body',
+      createdAt: '2026-11-17T08:00:00Z',
+    },
+  ],
 });
 
 describe('AlertsPage', () => {
@@ -356,6 +373,112 @@ describe('AlertsPage', () => {
     );
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(await within(drawer).findByText('full unredacted body')).toBeInTheDocument();
+  });
+
+  it('announces and focuses revealed context, then auto-hides it after 30 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    stubRoutes();
+    renderPage();
+
+    await user.click(await screen.findByText('send me your password'));
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    await user.click(within(drawer).getByRole('button', { name: 'Reveal context' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Reveal context' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'active investigation');
+    apiMock.mockResolvedValueOnce(revealedReply());
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    const region = await within(drawer).findByRole('status', { name: 'Revealed context' });
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toHaveTextContent('full unredacted body');
+    expect(region).toHaveTextContent('Hides automatically after 30 seconds.');
+    await waitFor(() => expect(region).toHaveFocus());
+
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(within(drawer).getByText('full unredacted body')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
+    expect(within(drawer).queryByRole('status', { name: 'Revealed context' })).toBeNull();
+  });
+
+  it('clears revealed context when the tab becomes hidden or the page unloads', async () => {
+    const user = userEvent.setup();
+    stubRoutes();
+    renderPage();
+
+    await user.click(await screen.findByText('send me your password'));
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    const reveal = async () => {
+      await user.click(within(drawer).getByRole('button', { name: 'Reveal context' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Reveal context' });
+      await user.type(within(dialog).getByLabelText(/Reason/), 'active investigation');
+      apiMock.mockResolvedValueOnce(revealedReply());
+      await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+      await within(drawer).findByText('full unredacted body');
+    };
+
+    await reveal();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    act(() => {
+      fireEvent(document, new Event('visibilitychange'));
+    });
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
+
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+    await reveal();
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
+  });
+
+  it('clears revealed context when the drawer closes or another alert is opened', async () => {
+    const user = userEvent.setup();
+    const alertA = alert({ id: 'a1', snippet: 'first alert' });
+    const alertB = alert({ id: 'a2', snippet: 'second alert' });
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([alertA, alertB]));
+      if (path === '/api/v1/admin/alerts/a1') return Promise.resolve(detail(alertA));
+      if (path === '/api/v1/admin/alerts/a2') return Promise.resolve(detail(alertB));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    await user.click(await screen.findByText('first alert'));
+    let drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    const reveal = async () => {
+      await user.click(within(drawer).getByRole('button', { name: 'Reveal context' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Reveal context' });
+      await user.type(within(dialog).getByLabelText(/Reason/), 'active investigation');
+      apiMock.mockResolvedValueOnce(revealedReply());
+      await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+      await within(drawer).findByText('full unredacted body');
+    };
+
+    await reveal();
+    // Opening a different alert's detail must drop the previous plaintext.
+    await user.click(screen.getByText('second alert'));
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a2'));
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
+
+    await reveal();
+    await user.click(within(drawer).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('full unredacted body')).toBeNull();
+
+    // Reopening the same alert after close must not resurrect the reveal.
+    await user.click(screen.getByText('first alert'));
+    drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
   });
 
   it('adds a note from the drawer', async () => {

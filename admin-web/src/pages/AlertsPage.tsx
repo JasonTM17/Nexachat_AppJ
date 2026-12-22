@@ -35,6 +35,9 @@ import {
 
 const PAGE_SIZE = 25;
 const POLL_MS = 60_000;
+// Plaintext reveal is a short-lived disclosure: keep it on screen for at most
+// 30 seconds regardless of server behaviour.
+const REVEAL_TTL_MS = 30_000;
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const CATEGORIES = [
   'SELF_HARM',
@@ -206,6 +209,34 @@ export default function AlertsPage() {
   const toast = useToast();
   const hasData = useRef(false);
   const openIdRef = useRef<string | null>(null);
+  const revealTimer = useRef<number | null>(null);
+  const revealedRef = useRef<HTMLElement>(null);
+
+  const clearRevealed = useCallback(() => {
+    if (revealTimer.current !== null) {
+      window.clearTimeout(revealTimer.current);
+      revealTimer.current = null;
+    }
+    setRevealed(null);
+  }, []);
+
+  const showRevealed = useCallback((messages: RevealedMessage[]) => {
+    if (revealTimer.current !== null) {
+      window.clearTimeout(revealTimer.current);
+      revealTimer.current = null;
+    }
+    // A hidden tab must not receive fresh plaintext: drop it before it is
+    // stored in React state.
+    if (document.visibilityState !== 'visible') {
+      setRevealed(null);
+      return;
+    }
+    setRevealed(messages);
+    revealTimer.current = window.setTimeout(() => {
+      revealTimer.current = null;
+      setRevealed(null);
+    }, REVEAL_TTL_MS);
+  }, []);
 
   const params = useMemo(() => {
     const q = new URLSearchParams();
@@ -258,6 +289,29 @@ export default function AlertsPage() {
   }, [load]);
   useVisiblePolling(load, POLL_MS);
 
+  // Revealed plaintext must not survive a hidden tab, navigation away, or a
+  // page unload; remove it as soon as the page loses visibility.
+  useEffect(() => {
+    const hide = () => clearRevealed();
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') hide();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', hide);
+      if (revealTimer.current !== null) {
+        window.clearTimeout(revealTimer.current);
+        revealTimer.current = null;
+      }
+    };
+  }, [clearRevealed]);
+
+  useEffect(() => {
+    if (revealed) revealedRef.current?.focus({ preventScroll: true });
+  }, [revealed]);
+
   // Fetching the detail is guarded per row: the clicked row shows progress and,
   // if the request fails, an inline error right where the click happened —
   // a banner above the (possibly scrolled-away) table would read as a dead
@@ -267,7 +321,7 @@ export default function AlertsPage() {
     openIdRef.current = id;
     if (detail?.alert.id !== id) {
       setNoteText('');
-      setRevealed(null);
+      clearRevealed();
     }
     setActionError(null);
     setDetailFailed(null);
@@ -322,8 +376,9 @@ export default function AlertsPage() {
       setPending(null);
       if (detail) openDetail(detail.alert.id);
       // openDetail clears `revealed` to hide stale context from the previous
-      // alert; re-apply the fresh reveal afterwards so it survives.
-      if (revealedMessages) setRevealed(revealedMessages);
+      // alert; re-apply the fresh reveal afterwards so it survives, armed
+      // with its own auto-hide timer.
+      if (revealedMessages) showRevealed(revealedMessages);
       toast.show(t(pending.kind === 'hideContent' ? 'alerts.content.hidden' : 'alerts.success.action'));
       load();
     } catch (err) {
@@ -724,6 +779,7 @@ export default function AlertsPage() {
             setDetailBusy(null);
             setDetailFailed(null);
             setNoteText('');
+            clearRevealed();
             setDetail(null);
           }}
         >
@@ -841,8 +897,15 @@ export default function AlertsPage() {
           </section>
 
           {revealed && (
-            <section>
+            <section
+              ref={revealedRef}
+              role="status"
+              aria-live="polite"
+              aria-label={t('alerts.revealed')}
+              tabIndex={-1}
+            >
               <h3>{t('alerts.revealed')}</h3>
+              <p className="muted micro-copy">{t('alerts.revealed.autoHide')}</p>
               {revealed.length === 0 ? (
                 <div className="muted">{t('alerts.revealed.empty')}</div>
               ) : (

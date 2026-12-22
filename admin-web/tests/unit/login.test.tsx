@@ -209,6 +209,56 @@ describe('LoginPage', () => {
     expect(screen.getByTestId('boot-error')).toHaveTextContent('ok');
   });
 
+  it('shows the unconfirmed-revocation warning when sign-out revocation times out', async () => {
+    vi.useFakeTimers();
+    try {
+      let signOutRef!: () => Promise<void>;
+      function Probe() {
+        const { signOut, signOutWarning } = useSession();
+        signOutRef = signOut;
+        return <div data-testid="warning">{signOutWarning ? 'warn' : 'clear'}</div>;
+      }
+      render(
+        <MemoryRouter>
+          <I18nProvider>
+            <SessionProvider>
+              <Probe />
+            </SessionProvider>
+          </I18nProvider>
+        </MemoryRouter>,
+      );
+      tokenStore.set('acc', 'ref');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+        ),
+      );
+
+      let pending!: Promise<void>;
+      await act(async () => {
+        pending = signOutRef();
+        await Promise.resolve();
+      });
+      expect(tokenStore.access).toBeNull();
+      expect(screen.getByTestId('warning')).toHaveTextContent('clear');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+        await pending;
+      });
+      expect(screen.getByTestId('warning')).toHaveTextContent('warn');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      localStorage.clear();
+    }
+  });
+
   it('clears a stale admin.sessionExpired flag on deliberate sign-out (AD-L1)', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
     function SignOutProbe() {
