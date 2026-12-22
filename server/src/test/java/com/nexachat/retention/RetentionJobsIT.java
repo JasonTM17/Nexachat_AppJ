@@ -1277,7 +1277,8 @@ class RetentionJobsIT {
     private boolean rowExists(String table, String column, Object id) {
         if (!List.of("refresh_tokens", "user_device_tokens", "group_join_requests",
                 "group_invite_bans", "group_invite_links", "conversation_reminders", "poll_options",
-                "call_records", "message_summaries", "rag_ask_cache", "reaction_events").contains(table)) {
+                "call_records", "message_summaries", "rag_ask_cache", "reaction_events",
+                "message_translations").contains(table)) {
             throw new IllegalArgumentException("Unsupported test table");
         }
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
