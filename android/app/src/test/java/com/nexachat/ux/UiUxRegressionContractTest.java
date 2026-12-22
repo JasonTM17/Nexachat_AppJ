@@ -133,7 +133,9 @@ public final class UiUxRegressionContractTest {
         assertTrue(profile.contains("ApiError error = state.getPasswordError();"));
         String sheet = read("java/com/nexachat/feature/profile/ProfileEditSheet.java");
         assertTrue(sheet.contains("extends NexaBottomSheetFragment"));
-        assertTrue(sheet.contains("applySheetInsets(view)"));
+        int insetsAt = sheet.indexOf("applySheetInsets(view)");
+        assertTrue(insetsAt >= 0);
+        assertEquals(insetsAt, sheet.lastIndexOf("applySheetInsets(view)"));
     }
 
     @Test

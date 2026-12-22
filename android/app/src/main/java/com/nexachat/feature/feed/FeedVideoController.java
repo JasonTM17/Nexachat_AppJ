@@ -526,6 +526,37 @@ public final class FeedVideoController {
             @NonNull ProgressBar buffering,
             @NonNull View errorOverlay) {
         if (postId.equals(activePostId)) {
+            if (player == null || hasError) {
+                return;
+            }
+            boolean surfaceChanged = activeSlot == null
+                    || activeSlot.holderKey != holderKey
+                    || activeSlot.playerView != playerView;
+            // Lifecycle pauses detach the slot and ask for restart on activate; a manual
+            // pause keeps the bound slot and must not be undone by the next list emission.
+            if (!restartOnActivate && !(surfaceChanged && !player.isPlaying())) {
+                return;
+            }
+            if (surfaceChanged) {
+                if (activeSlot != null) {
+                    activeSlot.playerView.setPlayer(null);
+                }
+                activeSlot = new ActiveSlot(
+                        holderKey, playerView, playPause, mute, buffering, errorOverlay);
+                if (playerView.getPlayer() != player.asMedia3Player()) {
+                    playerView.setPlayer(player.asMedia3Player());
+                }
+            }
+            if (restartOnActivate && player.getCurrentPositionMs() > RESTART_POSITION_THRESHOLD_MS) {
+                player.seekTo(0L);
+            }
+            restartOnActivate = false;
+            if (player.getPlaybackState() == Player.STATE_ENDED) {
+                player.seekTo(0L);
+            }
+            setMuted(true);
+            player.setPlayWhenReady(true);
+            syncActiveUi();
             return;
         }
         setMuted(true);

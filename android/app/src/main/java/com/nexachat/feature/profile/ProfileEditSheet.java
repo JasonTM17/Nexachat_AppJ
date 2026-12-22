@@ -30,7 +30,6 @@ public final class ProfileEditSheet extends NexaBottomSheetFragment {
         super.onViewCreated(view, savedInstanceState);
         applySheetInsets(view);
         SheetProfileEditBinding binding = SheetProfileEditBinding.bind(view);
-        applySheetInsets(view);
         ProfileViewModel model = new ViewModelProvider(requireActivity()).get(ProfileViewModel.class);
         binding.editName.setOnClickListener(v -> {
             if (isAdded()) dismissAllowingStateLoss();

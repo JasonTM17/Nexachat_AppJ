@@ -390,16 +390,19 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             }
         }
         adapter.submitList(state.getItems(), () -> {
-            if (binding == null || !shouldScrollTop) {
+            if (binding == null) {
                 return;
             }
-            if (binding.feedList.getLayoutManager() instanceof LinearLayoutManager layout) {
-                layout.scrollToPositionWithOffset(0, 0);
-            } else {
-                binding.feedList.scrollToPosition(0);
+            if (shouldScrollTop) {
+                if (binding.feedList.getLayoutManager() instanceof LinearLayoutManager layout) {
+                    layout.scrollToPositionWithOffset(0, 0);
+                } else {
+                    binding.feedList.scrollToPosition(0);
+                }
+                binding.feedAppBar.setExpanded(true, false);
+                binding.feedCompose.show();
             }
-            binding.feedAppBar.setExpanded(true, false);
-            binding.feedCompose.show();
+            binding.feedList.post(this::autoplayMostVisibleVideo);
         });
         boolean empty = state.getItems().isEmpty();
         if ((empty || !binding.feedList.canScrollVertically(-1))
@@ -654,6 +657,8 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         super.onHiddenChanged(hidden);
         if (hidden && videoController != null) {
             videoController.pause();
+        } else if (!hidden && binding != null) {
+            binding.feedList.post(this::autoplayMostVisibleVideo);
         }
     }
 
@@ -662,6 +667,9 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         super.onResume();
         wallpaperModel.refresh();
         refreshActivityUnreadBadge();
+        if (binding != null && !isHidden()) {
+            binding.feedList.post(this::autoplayMostVisibleVideo);
+        }
     }
 
     @Override

@@ -515,6 +515,47 @@ public final class FeedVideoControllerTest {
         assertTrue(FeedVideoController.MAX_BUFFER_MS >= FeedVideoController.MIN_BUFFER_MS);
     }
 
+    @Test
+    public void autoplayAfterLifecyclePauseResumesPreparedPlayerWithoutRebuffering() {
+        SlotViews holder = new SlotViews();
+        bindSlot(holder, "holder-1", "post-1");
+        controller.autoplayIfNeeded("holder-1", "post-1", "https://api.example.test/v1.mp4",
+                holder.playerView, holder.playPause, holder.mute, holder.buffering, holder.errorOverlay);
+        assertEquals(1, fakePlayer.prepareCount);
+        assertEquals(1, fakePlayer.setMediaUrlCount);
+        assertTrue(fakePlayer.playWhenReady);
+
+        fakePlayer.currentPositionMs = 1_200L;
+        controller.pause();
+        assertEquals("post-1", controller.getActivePostId());
+        assertEquals(1, fakePlayer.pauseCount);
+
+        controller.autoplayIfNeeded("holder-1", "post-1", "https://api.example.test/v1.mp4",
+                holder.playerView, holder.playPause, holder.mute, holder.buffering, holder.errorOverlay);
+        assertEquals("must reuse the paused prepared player", 1, fakePlayer.prepareCount);
+        assertEquals("must not re-issue setMediaUrl", 1, fakePlayer.setMediaUrlCount);
+        assertTrue("resume must request playback", fakePlayer.playWhenReady);
+        assertTrue("feed autoplay must stay muted", fakePlayer.muted);
+        assertEquals("returning to a clip past the threshold restarts it", 0L, fakePlayer.seekToPositionMs);
+    }
+
+    @Test
+    public void manualPauseIsNotUndoneByAutoplayOnNextListEmission() {
+        SlotViews holder = new SlotViews();
+        bindSlot(holder, "holder-1", "post-1");
+        controller.autoplayIfNeeded("holder-1", "post-1", "https://api.example.test/v1.mp4",
+                holder.playerView, holder.playPause, holder.mute, holder.buffering, holder.errorOverlay);
+        fakePlayer.playing = true;
+        holder.playClick.get().onClick(holder.playPause);
+        assertFalse("user pause stops playback", fakePlayer.playing);
+        fakePlayer.playWhenReady = false;
+
+        controller.autoplayIfNeeded("holder-1", "post-1", "https://api.example.test/v1.mp4",
+                holder.playerView, holder.playPause, holder.mute, holder.buffering, holder.errorOverlay);
+        assertFalse("manual pause must survive state emissions", fakePlayer.playWhenReady);
+        assertEquals(1, fakePlayer.prepareCount);
+    }
+
     private void bindSlot(SlotViews views, Object holderKey, String postId) {
         controller.bind(
                 holderKey,
