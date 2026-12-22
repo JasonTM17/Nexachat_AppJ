@@ -133,6 +133,9 @@
     <string name="search_no_results">No users found</string>
     <string name="contact_added">Added to contacts</string>
     <string name="contact_alias_label">Alias</string>
+    <string name="contact_alias_helper">Only you see this · Leave blank to clear</string>
+    <string name="contact_alias_saved">Alias saved</string>
+    <string name="contact_alias_saving">Saving…</string>
     <string name="action_search">Search</string>
     <string name="action_add_contact">Add contact</string>
     <string name="action_add">Add</string>
@@ -1229,6 +1232,20 @@
     <string name="people_done_decline">Request declined.</string>
     <string name="people_done_cancel">Request cancelled.</string>
     <string name="people_done_hide">Suggestion hidden.</string>
+    <string name="people_info_title">About friends</string>
+    <string name="people_view_profile_status">%1$s, %2$s. View profile.</string>
+    <string name="people_status_suggestions">Suggested friend</string>
+    <string name="people_status_incoming">Wants to be friends</string>
+    <string name="people_status_outgoing">Request sent</string>
+    <string name="people_status_friends">Friend</string>
+    <string name="people_status_new">New friend</string>
+    <string name="people_empty_suggestions_hint">No new suggestions right now. Pull down to refresh.</string>
+    <string name="people_empty_incoming_hint">New requests will appear here.</string>
+    <string name="people_empty_outgoing_hint">Requests you send will appear here until they are answered.</string>
+    <string name="people_empty_friends_hint">Add a friend from suggestions to start chatting.</string>
+    <string name="people_see_incoming">See requests</string>
+    <string name="people_see_friends">See friends</string>
+    <string name="people_refresh">Refresh</string>
     <string name="group_info_on">On</string>
     <string name="action_ok">OK</string>
 </resources>

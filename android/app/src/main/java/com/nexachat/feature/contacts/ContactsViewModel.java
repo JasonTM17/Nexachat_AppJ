@@ -486,11 +486,18 @@ public final class ContactsViewModel extends ViewModel {
         disposables.add(contactsRepository.setAlias(contact.getUserId(), requestedAlias)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateState(current -> result instanceof Result.Success<?> success
-                                ? current.withDetailBusy(false)
-                                        .withDetailContact((Contact) success.getValue())
-                                : current.withDetailBusy(false).withDetailError(
-                                        ((Result.Failure<?>) result).getError())),
+                        result -> updateState(current -> {
+                            if (!(result instanceof Result.Success<?> success)) {
+                                return current.withDetailBusy(false).withDetailError(
+                                        ((Result.Failure<?>) result).getError());
+                            }
+                            Contact updated = (Contact) success.getValue();
+                            String savedAlias = updated.getAliasName() == null
+                                    ? "" : updated.getAliasName();
+                            return current.withDetailBusy(false)
+                                    .withDetailContact(updated)
+                                    .withAliasInput(savedAlias);
+                        }),
                         error -> updateState(current -> current.withDetailBusy(false)
                                 .withDetailError(new ApiError.Network(error.getMessage())))));
     }
