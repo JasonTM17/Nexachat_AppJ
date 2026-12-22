@@ -26,6 +26,7 @@
 | [Calls](#calls--apiv1calls-and-apiv1conversations) | `/api/v1/calls` | ICE configuration, direct call history, and WebRTC signaling integration |
 | [Conversation Summary](#conversation-summary-api) | `/api/v1/conversations/{id}/summary` | Consent-gated catch-up summary (local extractive & OpenAI-compatible LLM) |
 | [Conversation Ask (RAG)](#conversation-ask-api-rag) | `/api/v1/conversations/{id}/ask` | Hybrid retrieval-augmented chat QA with citation validation and local lexical fallback |
+| [Bots and slash commands](#bots-and-slash-commands) | `/api/v1/bots`, `/api/v1/conversations/{id}/bots` | Built-in bot discovery, per-chat installation and durable command replies |
 | [Streaks](#streaks--apiv1streaks-and-apiv1conversationsidstreak) | `/api/v1/streaks`, `/api/v1/conversations/{id}/streak` | Direct-chat streaks, per-user check-in streak, opt-in daily reminder push |
 | [Public feed](#public-feed--apiv1feed) | `/api/v1/feed` | Plaintext public posts, image upload, comments, emoji reactions, feed reporting |
 | [Admin feed moderation](#admin-feed-moderation--apiv1adminfeed) | `/api/v1/admin/feed` | Report queue and hide/unhide/resolve actions for feed posts and comments |
@@ -65,6 +66,7 @@ Android client can consume the API but no dedicated screen is merged into
 | Signup email OTP | V41 | Shipped — signup verification code screen | signup OTP flow tests |
 | Chat streaks and check-in streak | V42 | Shipped — inbox streak badges, settings `streakReminders` toggle | `StreakFlowIT`, `StreakRulesTest`, `StreakServiceTest`, Android streak suites |
 | Public feed | V43 | Shipped — feed tab, composer, comments, reactions, report action; admin `/feed` moderation page | `FeedFlowIT`, `FeedAdminFlowIT`, `FeedRetentionIT`, admin-web `feed.test.tsx` |
+| Bots and slash commands | V47–V48 | Shipped — chat Bots sheet, installation/help and qualified composer suggestions | `BotCommandsTest`, `BotFlowIT`, `BotConcurrencyIT`, Android `BotsViewModelTest`, `SlashCommandRulesTest` |
 
 ## Migration history
 
@@ -114,6 +116,29 @@ Android client can consume the API but no dedicated screen is merged into
 | V42 | `V42__chat_streaks.sql` | `conversation_streaks` (one row per DIRECT pair) and `user_streaks` (app check-in streak) with weekly grace day and reminder bookkeeping. |
 | V43 | `V43__public_feed.sql` | `public_posts`, `public_comments`, `public_post_reactions`, `public_images`; extends `reports.target_type` with `POST`/`COMMENT`. |
 | V44 | `V44__streak_contiguous_run_floors.sql` | Per-side contiguous-run floor columns (`low_cont`/`high_cont`, `open_cont`/`sent_cont`) on the streak tables so late-arriving records can still complete a streak day. |
+| V47 | `V47__conversation_bots.sql` | Suspended credential-free built-in bot identities, narrow credential constraints and per-conversation bot installation. |
+| V48 | `V48__bot_membership_boundary.sql` | Durable exclusion of built-in bot identities from the human membership roster. |
+
+## Bots and slash commands
+
+See [Bots + Slash Commands](bots-slash-commands.md) for command examples, routing,
+the durable reply transaction and built-in extension constraints. All routes use
+the regular JWT; conversation reads require membership, and group mutations
+require current ADMIN role. Direct members can manage bots. Encrypted chats and
+the caller's own block are unavailable; a peer's private block is not disclosed.
+
+| Endpoint | Auth | Request | Success | Errors |
+|---|---|---|---|---|
+| `GET /api/v1/bots` | user | — | `200` `BotDto[]` | 401 |
+| `GET /api/v1/conversations/{conversationId}/bots` | member | — | `200` `ConversationBotsDto` | 401/403 · 404 |
+| `PUT /api/v1/conversations/{conversationId}/bots/{username}` | member; group ADMIN | — | `200` `ConversationBotsDto` (idempotent enable) | 401/403 · 404 · `VALIDATION_FAILED` 400 · `E2EE_AI_UNAVAILABLE` / `BLOCKED` |
+| `DELETE /api/v1/conversations/{conversationId}/bots/{username}` | member; group ADMIN | — | `200` `ConversationBotsDto` (idempotent disable) | 401/403 · 404 · `VALIDATION_FAILED` 400 · `E2EE_AI_UNAVAILABLE` / `BLOCKED` |
+
+`BotDto = {id, username, displayName, description, installed, commands}` where
+commands contain `{command, description, usage}`. `ConversationBotsDto =
+{bots, canManage, available, unavailableReason}` contains the whole catalog and
+confirmed installation flags. No new send endpoint is added: slash commands use
+the existing REST/STOMP message transports.
 
 ## Operational notes
 

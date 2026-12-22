@@ -1,5 +1,47 @@
 # Testing
 
+## Bots + Slash Commands
+
+The feature uses synthetic users and the disposable PostgreSQL integration-test
+setup below. Set `IT_DB_URL`, `IT_DB_USER` and `IT_DB_PASSWORD` to a private test
+database: feature fixtures truncate user data. Use Java 21+ and the installed
+Android SDK; no bot provider or external webhook is needed.
+
+```powershell
+$env:MAVEN_OPTS = '-Xmx256m'
+mvn -B -f server/pom.xml `
+  '-Dtest=BotCommandsTest,BotMessageDispatchTest' `
+  '-Dit.test=BotFlowIT,BotConcurrencyIT,MessageTransportIdempotencyIT' `
+  '-DargLine=-Xmx768m -XX:MaxMetaspaceSize=384m -XX:ActiveProcessorCount=2' `
+  '-DforkCount=1' '-DreuseForks=false' `
+  '-DfailIfNoTests=false' verify
+
+android\gradlew.bat -p android :app:testDebugUnitTest `
+  --tests 'com.nexachat.feature.bot.*' `
+  --tests 'com.nexachat.feature.chat.ChatComposer*' `
+  --tests 'com.nexachat.feature.chat.ChatMenuPolicyTest' :app:assembleDebug
+
+python tools/checks/check-api-contract.py
+python tools/checks/check-android-strings.py
+python tools/checks/check-android-a11y.py
+```
+
+`BotFlowIT` covers exact API/role/E2EE/block behavior, concealed peer blocks,
+credential-free identities, human-roster exclusion, durable reply history and
+read watermarks. `BotConcurrencyIT` observes actual PostgreSQL blocking to verify
+mixed REST/STOMP retry, both send/uninstall commit orders and rollback recovery.
+The transport tests invoke the real REST dispatcher and STOMP handler; they do
+not claim a WebSocket wire session. `BotsViewModelTest` deliberately delivers late
+and queued fake callbacks; `SlashCommandRulesTest` checks qualified insertion,
+Unicode arguments and actual mention-range adaptation.
+
+The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. JVM/build and
+source evidence do not establish device light/night appearance, keyboard placement,
+orientation/large-text behavior, TalkBack/DPAD or restored-sheet clicks. Those
+checks remain unverified when no device/emulator is available. See the
+[feature guide](../architecture/bots-slash-commands.md) and GSD plan summaries in
+`.planning/phases/02-bots-slash-commands/` for implementation and gate evidence.
+
 ## Server tests
 
 Server tests need JDK 21 or newer, Maven, and a reachable PostgreSQL instance.
