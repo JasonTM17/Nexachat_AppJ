@@ -211,6 +211,18 @@ public class AlertService {
      */
     public RevealResult reveal(UUID alertId, String reason, UUID actorId,
                                User.Role actorRole, String ip) {
+        // Plaintext disclosure is an ADMIN-only investigation power. The
+        // controller already gates on the request-scoped authority; this
+        // second check uses the live database row so a cached/demoted or
+        // suspended administrator on another node cannot reveal content.
+        if (actorRole != User.Role.ADMIN || !Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM users
+                               WHERE id = ? AND role = 'ADMIN'
+                                 AND suspended_at IS NULL AND deleted_at IS NULL)
+                """, Boolean.class, actorId))) {
+            denyReveal(actorId, actorRole, alertId, reason, ip, "not-admin");
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
+        }
         AlertRepository.AlertRow row = requireAlert(alertId);
         if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
             denyReveal(actorId, actorRole, alertId, reason, ip, "reason-required");

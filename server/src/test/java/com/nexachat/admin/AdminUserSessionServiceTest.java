@@ -1,0 +1,142 @@
+package com.nexachat.admin;
+
+import com.nexachat.auth.AccessTokenRevocationService;
+import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.user.User;
+import com.nexachat.user.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class AdminUserSessionServiceTest {
+
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final AdminAuditService audit = mock(AdminAuditService.class);
+    private final RateLimitService limits = mock(RateLimitService.class);
+    private final UserRepository users = mock(UserRepository.class);
+    private final AccessTokenRevocationService accessRevocation = mock(AccessTokenRevocationService.class);
+    private final AdminUserSessionService service =
+            new AdminUserSessionService(jdbc, audit, limits, users, accessRevocation);
+
+    private final UUID actor = UUID.randomUUID();
+    private final UUID target = UUID.randomUUID();
+
+    @BeforeEach
+    void allowRateLimit() {
+        when(limits.tryConsume(any(), org.mockito.ArgumentMatchers.anyLong(), any()))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+    }
+
+    @Test
+    void rejectsNonAdminBeforeAnyAuditLimitOrSessionQuery() {
+        when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
+                .thenReturn(false);
+
+        ApiException failure = catchThrowableOfType(ApiException.class,
+                () -> service.list(actor, target, "FRAUD", "127.0.0.1"));
+
+        assertThat(failure.getCode()).isEqualTo(ApiErrorCode.NOT_ADMIN);
+        verifyNoInteractions(audit, limits, accessRevocation);
+    }
+
+    @Test
+    void listValidatesPurposeAndAuditsThePurposeBoundRead() {
+        when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
+                .thenReturn(true);
+        ApiException invalid = catchThrowableOfType(ApiException.class,
+                () -> service.list(actor, target, "BOGUS", "127.0.0.1"));
+        assertThat(invalid.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        when(jdbc.queryForObject(contains("SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)"),
+                eq(Boolean.class), eq(target))).thenReturn(true);
+        AdminUserSessionService.SessionItem item = new AdminUserSessionService.SessionItem(
+                UUID.randomUUID(), "Chrome", Instant.now(), Instant.now().plusSeconds(3600));
+        when(jdbc.query(contains("FROM refresh_tokens"), any(RowMapper.class), eq(target), eq(100)))
+                .thenReturn(List.of(item));
+
+        List<AdminUserSessionService.SessionItem> result =
+                service.list(actor, target, "FRAUD", "127.0.0.1");
+
+        assertThat(result).containsExactly(item);
+        verify(audit).record(actor, User.Role.ADMIN, "USER_SESSIONS_VIEW", "USER",
+                target.toString(), "FRAUD", java.util.Map.of("activeOnly", true), "127.0.0.1");
+    }
+
+    @Test
+    void revokeMarksTheRefreshRowDeadAndInvalidatesAccessTokens() throws Exception {
+        when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
+                .thenReturn(true);
+        User user = User.create("+84900000123", "hash", "Target");
+        ReflectionTestUtils.setField(user, "id", target);
+        when(users.findByIdForUpdate(target)).thenReturn(Optional.of(user));
+
+        UUID sessionId = UUID.randomUUID();
+        Class<?> rowClass = Class.forName("com.nexachat.admin.AdminUserSessionService$SessionRow");
+        var ctor = rowClass.getDeclaredConstructor(UUID.class, Instant.class, Instant.class);
+        ctor.setAccessible(true);
+        Object activeRow = ctor.newInstance(sessionId, null, Instant.now().plusSeconds(3600));
+        when(jdbc.query(contains("FROM refresh_tokens"), any(RowMapper.class), eq(sessionId), eq(target)))
+                .thenReturn(List.of(activeRow));
+
+        service.revoke(actor, target, sessionId, "SECURITY", "  lost phone  ", "127.0.0.1");
+
+        verify(jdbc).update(contains("UPDATE refresh_tokens SET revoked_at = now()"), eq(sessionId), eq(target));
+        verify(accessRevocation).revoke(target);
+        verify(audit).record(eq(actor), eq(User.Role.ADMIN), eq("USER_SESSION_REVOKE"), eq("USER"),
+                eq(target.toString()), eq("lost phone"),
+                eq(java.util.Map.of("sessionId", sessionId.toString(), "wasActive", true,
+                        "accessTokensInvalidated", true, "purpose", "SECURITY")),
+                eq("127.0.0.1"));
+    }
+
+    @Test
+    void revokeRejectsBlankReasonBeforeLockingRows() {
+        when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
+                .thenReturn(true);
+
+        ApiException failure = catchThrowableOfType(ApiException.class,
+                () -> service.revoke(actor, target, UUID.randomUUID(), "SECURITY", "   ", "127.0.0.1"));
+
+        assertThat(failure.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(users, never()).findByIdForUpdate(any());
+        verifyNoInteractions(accessRevocation, audit);
+    }
+
+    @Test
+    void revokeUnknownSessionIsNotFoundAndAuditFree() throws Exception {
+        when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
+                .thenReturn(true);
+        User user = User.create("+84900000124", "hash", "Target");
+        ReflectionTestUtils.setField(user, "id", target);
+        when(users.findByIdForUpdate(target)).thenReturn(Optional.of(user));
+        UUID sessionId = UUID.randomUUID();
+        when(jdbc.query(contains("FROM refresh_tokens"), any(RowMapper.class), eq(sessionId), eq(target)))
+                .thenReturn(List.of());
+
+        ApiException failure = catchThrowableOfType(ApiException.class,
+                () -> service.revoke(actor, target, sessionId, "SECURITY", "lost phone", "127.0.0.1"));
+
+        assertThat(failure.getCode()).isEqualTo(ApiErrorCode.NOT_FOUND);
+        verifyNoInteractions(accessRevocation, audit);
+    }
+}

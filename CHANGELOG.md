@@ -54,8 +54,9 @@ All notable changes to NexaChat are documented here. The format follows
     Desktop Google OAuth/offline lifecycle.
 
 - Full-product audit hardening (2026-12-22):
-  - Server: Flyway `V85` investigation indexes and `V86` RAG backfill
-    checkpoints (`rag_backfill_state`, partial edited index); RAG backfill
+  - Server: Flyway `V85` investigation indexes, `V86` RAG backfill
+    checkpoints (`rag_backfill_state`), and `V87` scoped partial edited
+    index; RAG backfill
     resumes persisted sweep/incremental/edited passes instead of rescanning
     from newest each tick; `prod` Hikari statement/lock timeouts and dedicated
     Flyway connection; E2EE envelope cap 40; `CallException` 429

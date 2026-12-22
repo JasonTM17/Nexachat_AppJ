@@ -131,7 +131,10 @@ public class AlertController {
     public AlertService.RevealResult reveal(@PathVariable UUID alertId,
                                             @Valid @RequestBody RevealRequest body,
                                             HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        // Plaintext reveal is ADMIN-only, matching message monitoring and
+        // login/activity investigation. MODERATOR keeps read/triage access to
+        // redacted alerts but cannot disclose message bodies.
+        JwtPrincipal actor = AdminGuard.requireAdmin();
         return alertService.reveal(alertId, body.reason(), actor.userId(), AdminGuard.role(),
                 clientIp(request));
     }

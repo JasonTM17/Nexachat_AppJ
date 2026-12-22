@@ -320,3 +320,8 @@ GET	/api/v1/admin/e2ee/users/{userId}/devices	ADMIN_STAFF	admin_staff	rest-318
 POST	/api/v1/admin/e2ee/devices/{deviceId}/revoke	ADMIN_STAFF	admin_staff	rest-319
 GET	/api/v1/admin/reports	ADMIN_STAFF	admin_staff	rest-320
 POST	/api/v1/admin/reports/{reportId}/resolve	ADMIN_STAFF	admin_staff	rest-321
+GET	/api/v1/admin/reports/assignees	ADMIN_STAFF	admin_staff	rest-322
+PATCH	/api/v1/admin/reports/{reportId}/assignment	ADMIN_STAFF	admin_staff	rest-323
+GET	/api/v1/admin/users/{userId}/notices	ADMIN_STAFF	admin_staff	rest-324
+POST	/api/v1/admin/users/{userId}/sessions	ADMIN_STAFF	admin_staff	rest-325
+POST	/api/v1/admin/users/{userId}/sessions/{sessionId}/revoke	ADMIN_STAFF	admin_staff	rest-326

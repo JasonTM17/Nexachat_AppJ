@@ -3,16 +3,27 @@ package com.nexachat.report.admin;
 import com.nexachat.admin.AdminAuditService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.report.Report;
 import com.nexachat.user.User;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class AdminSafetyReportServiceTest {
 
@@ -56,5 +67,60 @@ class AdminSafetyReportServiceTest {
                         "REVIEWED", "ok\0bad", "127.0.0.1"));
         assertThat(nul.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
         verifyNoInteractions(jdbc, audit);
+    }
+
+    @Test
+    void assignLocksStaffBeforeTheSafetyReportAndAuditsTheRevisionBump() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID reportId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(staffId)))
+                .thenReturn(List.of(staffId));
+        Class<?> lockedClass = Class.forName("com.nexachat.report.admin.AdminSafetyReportService$LockedReport");
+        var ctor = lockedClass.getDeclaredConstructor(
+                Report.TargetType.class, Report.Status.class, UUID.class, long.class);
+        ctor.setAccessible(true);
+        Object locked = ctor.newInstance(Report.TargetType.MESSAGE, Report.Status.OPEN, null, 0L);
+        when(jdbc.query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(reportId)))
+                .thenReturn((List) List.of(locked));
+
+        service.assign(actorId, User.Role.ADMIN, reportId, staffId, 0L, "127.0.0.1");
+
+        InOrder order = inOrder(jdbc, audit);
+        order.verify(jdbc).queryForList(contains("FOR SHARE"), eq(UUID.class), eq(staffId));
+        order.verify(jdbc).query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(reportId));
+        order.verify(jdbc).update(contains("UPDATE reports SET assignee_id"), eq(staffId), eq(reportId));
+        verify(audit).record(actorId, User.Role.ADMIN, "SAFETY_REPORT_ASSIGN", "REPORT",
+                reportId.toString(), null,
+                Map.of("fromAssigneeId", "", "toAssigneeId", staffId.toString(), "assignmentRevision", 1L),
+                "127.0.0.1");
+    }
+
+    @Test
+    void moderatorCannotAssignSomeoneElseAndStaleRevisionConflicts() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID reportId = UUID.randomUUID();
+        UUID otherStaff = UUID.randomUUID();
+        when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(otherStaff)))
+                .thenReturn(List.of(otherStaff));
+        Class<?> lockedClass = Class.forName("com.nexachat.report.admin.AdminSafetyReportService$LockedReport");
+        var ctor = lockedClass.getDeclaredConstructor(
+                Report.TargetType.class, Report.Status.class, UUID.class, long.class);
+        ctor.setAccessible(true);
+        // Revision 0: moderator trying to assign the report to another staff member.
+        when(jdbc.query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(reportId)))
+                .thenReturn((List) List.of(ctor.newInstance(
+                        Report.TargetType.USER, Report.Status.OPEN, null, 0L)));
+
+        ApiException forbidden = catchThrowableOfType(ApiException.class,
+                () -> service.assign(actorId, User.Role.MODERATOR, reportId, otherStaff, 0L, "127.0.0.1"));
+        assertThat(forbidden.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN);
+        verifyNoInteractions(audit);
+
+        // Revision mismatch must fail even for a self-claim.
+        ApiException conflict = catchThrowableOfType(ApiException.class,
+                () -> service.assign(actorId, User.Role.MODERATOR, reportId, actorId, 3L, "127.0.0.1"));
+        assertThat(conflict.getCode()).isEqualTo(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT);
+        verifyNoInteractions(audit);
     }
 }

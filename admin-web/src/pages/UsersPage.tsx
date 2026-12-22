@@ -11,6 +11,8 @@ import MessageMonitor from '../components/MessageMonitor';
 import LoginHistory from '../components/LoginHistory';
 import UserActivityHistory from '../components/UserActivityHistory';
 import UserE2eeDevices from '../components/UserE2eeDevices';
+import UserNotices from '../components/UserNotices';
+import UserSessions from '../components/UserSessions';
 import { useSession } from '../auth';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import { expectPage, expectRecords, isRecord, malformedResponse } from '../lib/shape';
@@ -510,11 +512,19 @@ export default function UsersPage() {
               <div className="snippet">{selected.user.suspendedReason}</div>
             )}
           </section>
+          {!detailBusy && (
+            <UserNotices key={'notices-' + selected.user.id} userId={selected.user.id} />
+          )}
           {!detailBusy && isAdmin && (
             <>
               {!selected.user.deletedAt && (
                 <>
                   <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
+                  <UserSessions
+                    key={'sessions-' + selected.user.id}
+                    userId={selected.user.id}
+                    onChanged={() => openDetail(selected.user.id)}
+                  />
                   <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
                 </>
               )}

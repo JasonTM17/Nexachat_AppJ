@@ -21,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -74,7 +75,11 @@ public class AdminSafetyReportService {
             LEFT JOIN users assignee ON assignee.id = r.assignee_id
             WHERE r.target_type IN """ + SAFETY_TARGETS + "\n";
 
-    private record LockedReport(Report.TargetType type, Report.Status status) {
+    public record Assignee(UUID userId, String displayName, User.Role role) {
+    }
+
+    private record LockedReport(Report.TargetType type, Report.Status status,
+                                UUID assignee, long assignmentRevision) {
     }
 
     private final JdbcTemplate jdbc;
@@ -91,6 +96,17 @@ public class AdminSafetyReportService {
     @Transactional(readOnly = true)
     public AdminAuditService.Page<AdminSafetyReportResponse> reports(
             String status, String targetType, int page, int size) {
+        return reports(status, targetType, null, false, page, size);
+    }
+
+    /**
+     * Newest-first offset page with optional assignee filtering. {@code unassigned}
+     * wins over {@code assigneeId}, mirroring the feed queue contract.
+     */
+    @Transactional(readOnly = true)
+    public AdminAuditService.Page<AdminSafetyReportResponse> reports(
+            String status, String targetType, UUID assigneeId, boolean unassigned,
+            int page, int size) {
         int pageNumber = Math.max(page, 0);
         int pageSize = size < 1 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
         Report.Status statusFilter = parseStatus(status);
@@ -107,6 +123,12 @@ public class AdminSafetyReportService {
             where.append(" AND r.target_type = :targetType");
             params.addValue("targetType", typeFilter.name());
         }
+        if (unassigned) {
+            where.append(" AND r.assignee_id IS NULL");
+        } else if (assigneeId != null) {
+            where.append(" AND r.assignee_id = :assignee");
+            params.addValue("assignee", assigneeId);
+        }
         String selection = REPORT_FROM + where;
         Long total = named.queryForObject("SELECT count(*) " + selection, params, Long.class);
         List<AdminSafetyReportResponse> items = named.query(
@@ -116,6 +138,70 @@ public class AdminSafetyReportService {
         long totalCount = total == null ? 0 : total;
         return new AdminAuditService.Page<>(items, pageNumber, pageSize, totalCount,
                 ((long) pageNumber + 1) * pageSize < totalCount);
+    }
+
+    /** Active staff who can own a safety report. */
+    @Transactional(readOnly = true)
+    public List<Assignee> assignees() {
+        return jdbc.query("""
+                SELECT id, display_name, role FROM users
+                WHERE role IN ('ADMIN', 'MODERATOR') AND deleted_at IS NULL AND suspended_at IS NULL
+                ORDER BY display_name, id
+                """, (rs, row) -> new Assignee(rs.getObject("id", UUID.class),
+                rs.getString("display_name"), User.Role.valueOf(rs.getString("role"))));
+    }
+
+    /**
+     * Assigns or releases one safety report. ADMIN may assign any active staff
+     * member or release; MODERATOR may only claim an unassigned report or
+     * release their own. The revision check rejects stale queue views, and the
+     * audit row commits with the update.
+     */
+    @Transactional
+    public void assign(UUID actorId, User.Role role, UUID reportId, UUID assigneeId,
+                       long expectedRevision, String ip) {
+        // Match the feed queue lock order: users (FOR SHARE) before reports (FOR UPDATE).
+        boolean validAssignee = assigneeId == null || !jdbc.queryForList("""
+                SELECT id FROM users WHERE id = ? AND role IN ('ADMIN', 'MODERATOR')
+                AND deleted_at IS NULL AND suspended_at IS NULL FOR SHARE
+                """, UUID.class, assigneeId).isEmpty();
+        LockedReport report = lockReport(reportId);
+        UUID previous = report.assignee();
+        if (report.status() != Report.Status.OPEN || report.assignmentRevision() != expectedRevision) {
+            throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
+                    "The report changed. Reload and try again");
+        }
+        if (role == User.Role.MODERATOR && !(actorId.equals(assigneeId)
+                ? previous == null || previous.equals(actorId)
+                : assigneeId == null && actorId.equals(previous))) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN,
+                    "Moderators can claim unassigned reports or release their own");
+        }
+        if (Objects.equals(previous, assigneeId)) {
+            return;
+        }
+        if (!validAssignee) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Select an active staff member");
+        }
+        jdbc.update("UPDATE reports SET assignee_id = ?, assignment_revision = assignment_revision + 1 WHERE id = ?",
+                assigneeId, reportId);
+        auditService.record(actorId, role, "SAFETY_REPORT_ASSIGN", "REPORT", reportId.toString(), null,
+                Map.of("fromAssigneeId", previous == null ? "" : previous.toString(),
+                        "toAssigneeId", assigneeId == null ? "" : assigneeId.toString(),
+                        "assignmentRevision", expectedRevision + 1), ip);
+    }
+
+    private LockedReport lockReport(UUID id) {
+        return jdbc.query("""
+                SELECT target_type, status, assignee_id, assignment_revision
+                FROM reports WHERE id = ? AND target_type IN """ + SAFETY_TARGETS + " FOR UPDATE",
+                (rs, row) -> new LockedReport(
+                        Report.TargetType.valueOf(rs.getString("target_type")),
+                        Report.Status.valueOf(rs.getString("status")),
+                        rs.getObject("assignee_id", UUID.class),
+                        rs.getLong("assignment_revision")),
+                id).stream().findFirst()
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "Report not found"));
     }
 
     /**
@@ -132,11 +218,13 @@ public class AdminSafetyReportService {
                     "reason is required when dismissing a report");
         }
         List<LockedReport> rows = jdbc.query("""
-                SELECT target_type, status FROM reports
+                SELECT target_type, status, assignee_id, assignment_revision FROM reports
                 WHERE id = ? AND target_type IN """ + SAFETY_TARGETS + " FOR UPDATE",
                 (rs, row) -> new LockedReport(
                         Report.TargetType.valueOf(rs.getString("target_type")),
-                        Report.Status.valueOf(rs.getString("status"))),
+                        Report.Status.valueOf(rs.getString("status")),
+                        rs.getObject("assignee_id", UUID.class),
+                        rs.getLong("assignment_revision")),
                 reportId);
         if (rows.isEmpty()) {
             throw ApiException.of(ApiErrorCode.NOT_FOUND, "Report not found");

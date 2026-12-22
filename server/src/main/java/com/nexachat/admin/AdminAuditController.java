@@ -29,6 +29,7 @@ public class AdminAuditController {
             @RequestParam(required = false) @Size(max = 50) String action,
             @RequestParam(required = false) @Size(max = 50) String targetType,
             @RequestParam(required = false) @Size(max = 64) String targetId,
+            @RequestParam(required = false) @Size(max = 64) String ip,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(defaultValue = "0") int page,
@@ -36,6 +37,7 @@ public class AdminAuditController {
         AdminGuard.requireStaff();
         int safeSize = size <= 0 ? 25 : Math.min(size, 100);
         int safePage = Math.max(0, page);
-        return auditService.search(actorId, action, targetType, targetId, from, to, safePage, safeSize);
+        return auditService.search(actorId, action, targetType, targetId, ip, from, to,
+                safePage, safeSize);
     }
 }

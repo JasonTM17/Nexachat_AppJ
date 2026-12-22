@@ -20,6 +20,9 @@ for (const role of ['ADMIN', 'MODERATOR']) {
       const path = new URL(req.url()).pathname;
       if (path.endsWith('/me')) return route.fulfill({ json: { userId: 'me', role, displayName: 'Staff' } });
       if (path.includes('/e2ee/users/') && path.endsWith('/devices')) return route.fulfill({ json: [] });
+      if (path.endsWith('/notices')) {
+        return route.fulfill({ json: { items: [], page: 0, size: 10, total: 0, hasMore: false } });
+      }
       if (path.endsWith('/users')) return route.fulfill({ json: { items: [target], page: 0, size: 25, total: 1 } });
       if (path.includes('/login-history')) {
         reads++;

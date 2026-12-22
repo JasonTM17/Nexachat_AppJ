@@ -2079,12 +2079,15 @@ is empty or unset, the endpoint is denied to all users.
 
 The staff console surface (`admin-web/`). Every route requires a Bearer access
 token whose principal holds the `ADMIN` or `MODERATOR` role; role-mutating
-routes (`/users/{}/role`, `/rules` writes) additionally require `ADMIN`.
+routes (`/users/{}/role`, `/rules` writes), plaintext alert reveal, message
+monitoring, login history, per-account activity, session inspection/revocation,
+and all `/e2ee/**` and `/social/settings*` routes additionally require `ADMIN`.
 Suspended accounts are rejected by the JWT filter before routing. Sensitive
 mutations take a `reason` (min length enforced) and are written to
-`admin_audit_log`. Alert-based content reveal is disabled by default and rate-limited per
-staff account in legacy mode. The server skips E2EE messages and messages from
-senders who opted out of AI in that conversation.
+`admin_audit_log`. Alert-based content reveal is disabled by default, requires
+an active `ADMIN`, and is rate-limited per account in legacy mode. The server
+skips E2EE messages and messages from senders who opted out of AI in that
+conversation.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
@@ -2095,14 +2098,17 @@ senders who opted out of AI in that conversation.
 | `GET /api/v1/admin/users` | staff | `?search=&role=&status=&createdFrom=&createdTo=&page=&size=` | `200` page of user summaries | 401/403 |
 | `GET /api/v1/admin/users/deleted` | staff | `?limit=` | `200` list of deleted accounts | 401/403 |
 | `GET /api/v1/admin/users/{userId}` | staff | — | `200` user detail + counters | 401/403 · `USER_NOT_FOUND` 404 |
+| `GET /api/v1/admin/users/{userId}/notices` | staff | `?page=&size=` (default 0/25, size clamped 1-100) | `200` page of staff moderation notices `{id, kind, body, alertId, createdBy, createdByName, createdAt, readAt}`, `Cache-Control: no-store`; includes soft-deleted accounts | 400 `VALIDATION_FAILED` · 401/403 · `USER_NOT_FOUND` 404 |
 | `POST /api/v1/admin/users/{userId}/messages` | ADMIN | `{purpose, before?}` | `200` metadata only, up to 25 sent messages newest first and `hasMore`. Use the last `seq` string as the exclusive cursor. | 400 · 401/403 · 429 |
 | `POST /api/v1/admin/users/{userId}/messages/{messageId}/reveal` | ADMIN | `{purpose, reason}` | `200` single eligible text `{content, expiresAt?}` after audit | 400 · 401/403 · 429 |
 | `POST /api/v1/admin/users/{userId}/login-history` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with event ID, time, method, registration flag and nullable IP | 400 · 401/403 · 429 (`RATE_LIMITED` with `details.retryAfterSeconds` and `Retry-After`) |
 | `POST /api/v1/admin/users/{userId}/login-history/{eventId}/shared-ip` | ADMIN | `{purpose, days, page}` | `200` `{items, hasMore}` with other accounts sharing that event's IP, counts and first/last activity | 400 · 401/403 · 429 (`RATE_LIMITED` with `details.retryAfterSeconds` and `Retry-After`) |
 | `GET /api/v1/admin/users/{userId}/activity` | ADMIN | `?purpose=FRAUD\|IMPERSONATION\|HARASSMENT\|SECURITY&kind=&page=&size=` — `purpose` required; `kind` optional `ALL\|POST\|COMMENT\|MESSAGE\|FRIEND_REQUEST\|REPORT\|SAFETY_SIGNAL` (default `ALL`); `page` default 0 (negative clamps to 0); `size` default 25 clamped 1–50 | `200` `{items, page, size, total}`, `Cache-Control: no-store`; newest-first `ActivityItem` `{id, kind, createdAt, state, text, meta}`; audited `USER_ACTIVITY_VIEW` each successful read; 30/min per actor | `VALIDATION_FAILED` 400 (missing/invalid purpose or kind) · `UNAUTHORIZED` 401 · `FORBIDDEN` 403 (ordinary user) · `NOT_ADMIN` 403 (moderator or stale admin) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/users/{userId}/sessions` | ADMIN | `{purpose: FRAUD\|IMPERSONATION\|HARASSMENT\|SECURITY}` | `200` list of up to 100 active refresh-token sessions `{id, deviceLabel, createdAt, expiresAt}` (metadata only; `Cache-Control: no-store`), audited `USER_SESSIONS_VIEW`; 30/min per actor | 400 · 401/403 · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/users/{userId}/sessions/{sessionId}/revoke` | ADMIN | `{purpose, reason}` (reason 1-500 chars) | `204` empty; revokes that refresh token and stamps the access-token cutoff so access ends immediately (other sessions refresh transparently); audited `USER_SESSION_REVOKE`; 10/min per actor | 400 · 401/403 · 404 `NOT_FOUND` · `RATE_LIMITED` 429 |
 | `POST /api/v1/admin/users/{userId}/suspend` | staff | `{reason}` | `204` empty; revokes sessions | 401/403 · 404 · `FORBIDDEN` 403 (self or higher role) · `LAST_ADMIN` 409 |
-| `POST /api/v1/admin/users/{userId}/unsuspend` | staff | `{reason}` | `204` empty | 401/403 · 404 |
-| `POST /api/v1/admin/users/{userId}/revoke-sessions` | staff | `{reason}` | `204` empty; stamps token cutoff | 401/403 · 404 |
+| `POST /api/v1/admin/users/{userId}/unsuspend` | staff | `{reason?}` | `204` empty | 401/403 · 404 |
+| `POST /api/v1/admin/users/{userId}/revoke-sessions` | staff | `{reason?}` | `204` empty; stamps token cutoff | 401/403 · 404 |
 | `POST /api/v1/admin/users/{userId}/actions` | staff | `{reason, alertId?}` (a warning notice) | `200` `{id, kind, body, createdAt}` | 401/403 · 404 |
 | `PATCH /api/v1/admin/users/{userId}/role` | ADMIN | `{role, reason}` | `200` user detail | 401/403 · `LAST_ADMIN` 409 · `FORBIDDEN` 403 (self) |
 | `GET /api/v1/admin/alerts` | staff | `?status=&category=&severity=&from=&to=&page=&size=` | `200` legacy alert page + up to 50 high-risk `safetySignals` for ADMIN (category, reference only, 7 days) + up to 50 `contentSignals` for ADMIN (public feed post/comment signals with author name and snippet) | 401/403 |
@@ -2110,15 +2116,17 @@ senders who opted out of AI in that conversation.
 | `PATCH /api/v1/admin/alerts/{alertId}` | staff | `{status?, assigneeId?, reason?}` | `200` updated alert | 401/403 · 404 |
 | `POST /api/v1/admin/alerts/{alertId}/notes` | staff | `{body}` | `201` appended note | 401/403 · 404 |
 | `POST /api/v1/admin/alerts/{alertId}/actions` | staff | `{action, reason}` | `200` workflow action | 401/403 · 404 |
-| `POST /api/v1/admin/alerts/{alertId}/reveal` | staff | `{reason}` | Disabled by default. Legacy mode returns `200` message content + context | 401/403 · 404 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/alerts/{alertId}/reveal` | ADMIN | `{reason}` | Disabled by default. Legacy mode returns `200` message content + context; live ADMIN re-check; audited `ALERT_REVEAL` | 401/403 (`NOT_ADMIN` for moderators or stale admins) · 404 · `RATE_LIMITED` 429 |
 | `POST /api/v1/admin/alerts/bulk-dismiss` | staff | `{ids[], reason}` | `200` `{dismissed}` | 401/403 |
 | `GET /api/v1/admin/rules` | staff | — | `200` rule list | 401/403 |
 | `POST /api/v1/admin/rules` | ADMIN | `{name, category, severity, patternType, pattern, locale?, description?, enabled?}` | `201` rule | 401/403 · `VALIDATION_FAILED` 400 |
 | `PATCH /api/v1/admin/rules/{ruleId}` | ADMIN | partial update; built-in rules accept only `severity` and `enabled` | `200` rule | 401/403 · 404 |
 | `DELETE /api/v1/admin/rules/{ruleId}` | ADMIN | optional `{"reason"}` (≤500 chars, JSON; kept with no body or `"reason": null`). The reason is audited into both the `RULE_DELETE` record and the implicit `RULE_UPDATE` record of a built-in toggle | `204`; built-ins disable instead | 401/403 · 404 · `VALIDATION_FAILED` 400 (over-long reason) · malformed JSON 400 · body present with non-JSON content type `UNSUPPORTED_MEDIA_TYPE` 415 |
 | `POST /api/v1/admin/rules/test` | staff | `{patternType, pattern, sampleText}` | `200` `{matched, matches[]}` | 401/403 · 400 |
-| `GET /api/v1/admin/audit` | staff | `?actorId=&action=&targetType=&targetId=&from=&to=&page=&size=` (`from`/`to` ISO-8601 instants; size clamped 1-100; `targetType` matched case-insensitively) | `200` audit page | 400 `VALIDATION_FAILED` · 401/403 |
-| `GET /api/v1/admin/reports` | staff | `?status=&targetType=&page=&size=` - safety targets only (`USER`, `MESSAGE`, `CONVERSATION`); size clamped 1-100; `Cache-Control: no-store` | `200` page of `AdminSafetyReportResponse` (includes `snapshotReporterProvided`, target state, optional assignment) | 400 `VALIDATION_FAILED` · 401/403 |
+| `GET /api/v1/admin/audit` | staff | `?actorId=&action=&targetType=&targetId=&ip=&from=&to=&page=&size=` (`ip` exact match; `from`/`to` ISO-8601 instants; size clamped 1-100; `targetType` matched case-insensitively) | `200` audit page; each entry includes `actorName` (nullable display name snapshot) and `ip` | 400 `VALIDATION_FAILED` · 401/403 |
+| `GET /api/v1/admin/reports` | staff | `?status=&targetType=&assignee=&page=&size=` — safety targets only (`USER`, `MESSAGE`, `CONVERSATION`); `assignee=ME\|UNASSIGNED\|<uuid>`; size clamped 1-100; `Cache-Control: no-store` | `200` page of `AdminSafetyReportResponse` (includes `snapshotReporterProvided`, target state, assignment + revision) | 400 `VALIDATION_FAILED` · 401/403 |
+| `GET /api/v1/admin/reports/assignees` | staff | — | `200` `[{userId, displayName, role}]`, active staff | 401/403 |
+| `PATCH /api/v1/admin/reports/{reportId}/assignment` | staff | `{assigneeId, expectedRevision}`, explicit `null` releases; MODERATOR may claim unassigned or release own; audited `SAFETY_REPORT_ASSIGN` | `204` empty | 400 · 401/403 · 404 · `REPORT_ASSIGNMENT_CONFLICT` 409 |
 | `POST /api/v1/admin/reports/{reportId}/resolve` | staff | `{status: REVIEWED\|DISMISSED, reason?}`, reason required for `DISMISSED`; audited `SAFETY_REPORT_RESOLVE` | `204` empty | 400 `VALIDATION_FAILED` · 401/403 · 404 |
 | `GET /api/v1/admin/feed/reports` | staff | `?status=&content=&assignee=&page=&size=` | `200` page of `AdminFeedReportResponse` | 400 · 401/403 |
 | `GET /api/v1/admin/feed/assignees` | staff | — | `200` `[{userId, displayName, role}]`, active staff | 401/403 |
