@@ -20,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,6 +32,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Pass-1 server regression guards for R-5 (lock ordering) and R-7 (warn body parity). */
@@ -122,6 +124,31 @@ class Pass1ServerRegressionTest {
         assignOrder.verify(jdbc).queryForList(contains("FOR SHARE"), eq(UUID.class), eq(validStaffId));
         assignOrder.verify(jdbc).query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(existingReportId));
         assignOrder.verify(jdbc).update(contains("UPDATE reports SET assignee_id"), eq(validStaffId), eq(existingReportId));
+    }
+
+    @Test
+    void alertRevealRejectsModeratorBeforeLoadingTheAlertAndAuditsTheDenial() {
+        AlertRepository alertRepository = mock(AlertRepository.class);
+        AdminAuditService auditService = mock(AdminAuditService.class);
+        AlertService alertService = new AlertService(
+                alertRepository,
+                mock(AlertRuleRepository.class),
+                auditService,
+                mock(AdminUserService.class),
+                mock(ConversationRepository.class),
+                mock(JdbcTemplate.class),
+                mock(AdminProperties.class));
+        UUID alertId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+
+        ApiException failure = catchThrowableOfType(ApiException.class,
+                () -> alertService.reveal(alertId, "case", actorId, User.Role.MODERATOR, "127.0.0.1"));
+
+        assertThat(failure).isNotNull();
+        assertThat(failure.getCode()).isEqualTo(ApiErrorCode.NOT_ADMIN);
+        verifyNoInteractions(alertRepository);
+        verify(auditService).recordAttempt(actorId, User.Role.MODERATOR, "ALERT_REVEAL", "alert",
+                alertId.toString(), "case", Map.of("denied", "not-admin"), "127.0.0.1");
     }
 
     @Test

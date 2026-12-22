@@ -47,7 +47,7 @@ public class AdminAuditService {
     }
 
     /** One row of the audit log as returned by {@link #search}. */
-    public record Entry(long id, UUID actorId, String actorRole, String action,
+    public record Entry(long id, UUID actorId, String actorName, String actorRole, String action,
                         String targetType, String targetId, String reason,
                         Map<String, Object> detail, String ip, Instant createdAt) {
     }
@@ -101,44 +101,61 @@ public class AdminAuditService {
     @Transactional(readOnly = true)
     public Page<Entry> search(UUID actorId, String action, String targetType, String targetId,
                               Instant from, Instant to, int page, int size) {
+        return search(actorId, action, targetType, targetId, null, from, to, page, size);
+    }
+
+    /**
+     * Filtered page including an exact actor-IP filter. Actor display names
+     * are joined for the current page only; audit rows keep no FK so deleted
+     * actors still resolve to a null name and remain searchable by id.
+     */
+    @Transactional(readOnly = true)
+    public Page<Entry> search(UUID actorId, String action, String targetType, String targetId,
+                              String ip, Instant from, Instant to, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE TRUE");
         List<Object> params = new ArrayList<>();
         if (actorId != null) {
-            where.append(" AND actor_id = ?");
+            where.append(" AND a.actor_id = ?");
             params.add(actorId);
         }
         if (action != null && !action.isBlank()) {
-            where.append(" AND action = ?");
+            where.append(" AND a.action = ?");
             params.add(action.trim());
         }
         if (targetType != null && !targetType.isBlank()) {
             // Legacy rows mix "user" and "USER"; match case-insensitively so
             // the console filter works across both.
-            where.append(" AND LOWER(target_type) = LOWER(?)");
+            where.append(" AND LOWER(a.target_type) = LOWER(?)");
             params.add(targetType.trim());
         }
         if (targetId != null && !targetId.isBlank()) {
-            where.append(" AND target_id = ?");
+            where.append(" AND a.target_id = ?");
             params.add(targetId.trim());
         }
+        if (ip != null && !ip.isBlank()) {
+            where.append(" AND a.ip = ?");
+            params.add(ip.trim());
+        }
         if (from != null) {
-            where.append(" AND created_at >= ?");
+            where.append(" AND a.created_at >= ?");
             params.add(OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
         }
         if (to != null) {
-            where.append(" AND created_at <= ?");
+            where.append(" AND a.created_at <= ?");
             params.add(OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
         }
         Long total = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM admin_audit_log" + where, Long.class, params.toArray());
+                "SELECT count(*) FROM admin_audit_log a" + where, Long.class, params.toArray());
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(size);
         pageParams.add((long) page * size);
         List<Entry> items = jdbcTemplate.query("""
-                        SELECT id, actor_id, actor_role, action, target_type, target_id,
-                               reason, detail::text AS detail, ip, created_at
-                        FROM admin_audit_log""" + where + """
-                         ORDER BY id DESC LIMIT ? OFFSET ?
+                        SELECT a.id, a.actor_id, u.display_name AS actor_name, a.actor_role,
+                               a.action, a.target_type, a.target_id, a.reason,
+                               a.detail::text AS detail, a.ip, a.created_at
+                        FROM admin_audit_log a
+                        LEFT JOIN users u ON u.id = a.actor_id""" + where + """
+                         ORDER BY a.id DESC LIMIT ? OFFSET ?
                         """,
                 this::mapEntry, pageParams.toArray());
         long totalCount = total == null ? 0 : total;
@@ -157,6 +174,7 @@ public class AdminAuditService {
         }
         return new Entry(rs.getLong("id"),
                 rs.getObject("actor_id", UUID.class),
+                rs.getString("actor_name"),
                 rs.getString("actor_role"),
                 rs.getString("action"),
                 rs.getString("target_type"),

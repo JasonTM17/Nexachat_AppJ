@@ -6,11 +6,14 @@ The server and `admin-web` support legacy alert triage (V36), private safety sig
 
 A separate staff console for system and account management:
 
-- **Accounts** — list/search/filter users, detail counters, suspend/unsuspend (suspension revokes access and refresh tokens and locks REST + WebSocket use), revoke sessions, role changes, staff warnings delivered as in-app notices.
-- **Alerts** — high-risk signals for administrators, plus a separate staff queue for historical alerts with assignment, resolution, bulk dismissal and notes. ADMIN also sees reference-only message signals and public-feed content signals (author, category, source and bounded snippet).
-- **Reports** — staff queue for `USER`, `MESSAGE` and `CONVERSATION` abuse reports (`/api/v1/admin/reports`) with status/target-type filters, E2EE reporter-provided snapshot labelling, deep links to user investigation and audited resolution (`SAFETY_REPORT_RESOLVE`; dismissing requires a reason). Feed targets stay on the **Feed** queue. Responses are `no-store` because message reports may carry evidence text.
+- **Accounts** — list/search/filter users, detail counters, suspend/unsuspend (suspension revokes access and refresh tokens and locks REST + WebSocket use), revoke sessions, role changes, staff warnings delivered as in-app notices, a staff-visible notice history with read state, and ADMIN-only active-session inspection with single-session sign-out.
+- **Alerts** — high-risk signals for administrators, plus a separate staff queue for historical alerts with assignment, resolution, bulk dismissal and notes. ADMIN also sees reference-only message signals and public-feed content signals (author, category, source and bounded snippet). Plaintext alert reveal is ADMIN-only in legacy mode.
+- **Reports** — staff queue for `USER`, `MESSAGE` and `CONVERSATION` abuse reports (`/api/v1/admin/reports`) with status, target-type and assignee filters (`ME`, `UNASSIGNED`, staff id), open-age badges, E2EE reporter-provided snapshot labelling, deep links to user investigation, assignment/release with optimistic revision checks (`SAFETY_REPORT_ASSIGN`; moderators claim unassigned reports or release their own) and audited resolution (`SAFETY_REPORT_RESOLVE`; dismissing requires a reason). Feed targets stay on the **Feed** queue. Responses are `no-store` because message reports may carry evidence text.
+- **Feed** — report queue with assignment, hide/unhide for posts, comments and 24-hour notes, audited video preview and resolution.
+- **Social** — ADMIN-only runtime switches (web feed, video uploads, short videos) and the bilingual live-announcement CMS with revision checks.
+- **E2EE** — ADMIN-only rollout policy, aggregate device/conversation counters, encrypted-conversation disablement with a mandatory reason, and per-user public device-key metadata/revocation.
 - **Rules** — built-in and custom detection rules (KEYWORD, REGEX, payment-CARD detector), enable/severity editing, live pattern test.
-- **Audit** — append-only `admin_audit_log` browsable by actor, action, target type, target id, time range (from/to) and actor IP; target type matches case-insensitively across legacy `user`/`USER` rows.
+- **Audit** — append-only `admin_audit_log` browsable by actor, action, target type, target id, exact actor IP and time range (from/to); rows resolve the actor display name when the account still exists, and target type matches case-insensitively across legacy `user`/`USER` rows. The quick-action picker mirrors the server action catalog.
 - **System** — KPIs (signups, DAU/WAU, messages, calls, DB/uploads size, 5xx rate), 7/30/90-day series selected in the UI, service health, scan-queue depth, and the full RAG counter snapshot (tokens, latency, chunks, guardrails, provider-first outcomes).
 
 Two staff roles: `ADMIN` (all mutations) and `MODERATOR` (reads, triage, and suspend, revoke sessions or warn on plain accounts). Operator-seeded accounts holding a configured `nexachat.security.admin-phones` number are promoted to `ADMIN` at startup (`AdminRoleBootstrap`); unverified self-registration and phone linking refuse configured operator numbers, and configured verified emails promote at session issue. Promotion is never auto-revoked by config removal.
@@ -78,13 +81,15 @@ Only `ADMIN` receives `contentSignals` on `GET /api/v1/admin/alerts`: latest 50 
 
 ## Trust boundaries
 
-- **Authorization** — every `/api/v1/admin/**` route calls `AdminGuard.requireStaff()` (ADMIN or MODERATOR); destructive/staff-target mutations additionally require ADMIN inside the service. Ordinary users get the standard 403 envelope.
+- **Authorization** — every `/api/v1/admin/**` route requires an authenticated staff principal (ADMIN or MODERATOR). Destructive/staff-target mutations require ADMIN, and several read/investigation surfaces are also ADMIN-only: message monitoring, login history, per-account activity, user sessions, alert plaintext reveal, and all `/e2ee/**` and `/social/settings*` routes. Ordinary users get the standard 403 envelope.
 - **Suspension** — enforced at JWT filter (access tokens), refresh, STOMP connect/per-action, and `MessageService.send`; suspension revokes refresh tokens plus `users.tokens_valid_after` and evicts the validity cache via `AccessTokensRevokedEvent`.
 - **Self/peer guards** — staff cannot suspend or demote themselves, cannot act on the last live ADMIN, and moderators cannot touch staff accounts.
 - **E2EE** — the server skips messages carrying an `encryption` payload. The signal repository also excludes E2EE conversations. Public feed content is plaintext by design and scanned only on its own tables; it never joins message tables.
 - **AI opt-out** — the server checks sender opt-out before scanning, writing and listing. Opt-out removes the sender’s signals in that conversation. Reads exclude outdated edits, recalled, suppressed and expired messages.
 - **Comment reactions** — V81 drops the six-emoji comment-reaction check so post and comment reactions share `ReactionEmoji.normalize` (trimmed, NFC, 1–16 code points).
-- **Alert reveal** — `nexachat.admin.alerts.reference-only` defaults to true. The alert API refuses content reveal even for historical alerts. Existing redacted snippets may remain in the legacy queue. The list response sets `legacyRevealEnabled=false` in this mode so the console hides the reveal action. Disabling this setting restores the legacy scan and audited reveal workflow (`legacyRevealEnabled=true`) and changes the privacy contract.
+- **Alert reveal** — `nexachat.admin.alerts.reference-only` defaults to true. The alert API refuses content reveal even for historical alerts. Existing redacted snippets may remain in the legacy queue. The list response sets `legacyRevealEnabled=false` in this mode so the console hides the reveal action. Disabling this setting restores the legacy scan and audited reveal workflow (`legacyRevealEnabled=true`) and changes the privacy contract. Reveal requires `ADMIN` at the controller and re-checks the live database role/suspension/deletion state inside the service; a `MODERATOR` receives `403 NOT_ADMIN` and the refusal is written to the audit log when the service is reached. The console also hides the reveal control from moderators.
+- **User sessions** — `POST /api/v1/admin/users/{userId}/sessions` and `POST .../sessions/{sessionId}/revoke` are ADMIN-only, purpose-bound, rate-limited (30 list / 10 revoke per minute per actor) and audited (`USER_SESSIONS_VIEW`, `USER_SESSION_REVOKE`). Responses carry `Cache-Control: no-store` and only public refresh-token metadata (`id`, `deviceLabel`, timestamps); token hashes and replay material never leave the database. Revoking one session marks that refresh token dead and stamps the owner's access-token cutoff for immediate effect; other devices refresh their access token transparently.
+- **Moderation notices** — `GET /api/v1/admin/users/{userId}/notices` is staff-visible (both roles issue warnings), `no-store`, bounded, and includes read state; soft-deleted accounts remain readable for accountability.
 - **Audit** — successful mutations record inside the same transaction, so a failed audit write rolls the action back with it; denied attempts record via `REQUIRES_NEW`; DB triggers make the table append-only. Bulk dismiss stores the comma-joined alert id list in `target_id`.
 
 ## Frontend
@@ -100,6 +105,33 @@ V69 adds `safety_signals`. An internal message key and edit timestamp allow dedu
 V81 adds `content_safety_signals` (`reference` UUID primary key generated by the application, `source_type` POST/COMMENT, `source_id`, `user_id` FK cascading on user deletion, `category` up to 40 chars, `created_at`, unique `(source_type, source_id)`, and recent/user indexes). It stores no content; reads join the live public source for snippets and visibility. It also replaces the fixed six-emoji check on `public_comment_reactions.emoji` with a 1–16 character length check.
 
 V36 introduced `users.role`, `users.suspended_at`, `users.suspended_reason`, `users.suspended_by` + `admin_audit_log` (immutable triggers), `alert_rules` (a seeded set of built-in rules), `message_alerts`, `alert_notes`, `user_notices`. Retention purge `AlertRetentionPurge` is opt-in (`nexachat.admin.alerts.retention.enabled`) and supports dry-run.
+
+## Investigation helpers in the user drawer
+
+The Users drawer keeps a consistent investigation order: staff-visible moderation
+notices, then ADMIN-only login history, active sessions, sent-message metadata,
+activity history, and E2EE device keys (active, non-deleted accounts only for
+login/session/message/E2EE panels). Soft-deleted accounts keep their notice and
+activity history.
+
+- **Active sessions** show the device label, creation time and expiry of active
+  refresh tokens after the operator chooses a purpose. "Sign out session" requires
+  a reason, ends that session and stamps the access-token cutoff so the device
+  loses access immediately; other sessions continue by refreshing normally.
+- **Warnings and notices** show each staff warning's body, sender and read state
+  so operators can confirm delivery and avoid duplicate warnings.
+
+## Safety report assignment
+
+`GET /api/v1/admin/reports` accepts `assignee=ME|UNASSIGNED|<uuid>`, and
+`GET /api/v1/admin/reports/assignees` lists active staff. `PATCH
+/api/v1/admin/reports/{reportId}/assignment` takes `{assigneeId, expectedRevision}`
+and mirrors the Feed queue: ADMIN may assign any active staff member or release;
+MODERATOR may claim an unassigned report or release their own. A closed report or
+stale revision returns `409 REPORT_ASSIGNMENT_CONFLICT`; invalid assignees return
+`400 VALIDATION_FAILED`; the update and `SAFETY_REPORT_ASSIGN` audit row commit
+together. The UI highlights open reports that have been waiting a day or more
+(high emphasis from three days).
 
 ## Account message monitoring
 

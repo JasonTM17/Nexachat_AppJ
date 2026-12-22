@@ -274,4 +274,49 @@ describe('AuditPage', () => {
     await user.click(screen.getByRole('tab', { name: 'User history' }));
     expect(screen.getByLabelText('User ID')).toHaveValue('');
   });
+
+  it('filters by actor IP and renders the actor display name when available', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([entry({ actorName: 'Root Admin', ip: '198.51.100.9' })]));
+    renderPage();
+
+    await screen.findByText('Root Admin');
+    expect(screen.getByText('u-admin')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Actor IP'), '198.51.100.9');
+    await waitFor(
+      () =>
+        expect(apiMock).toHaveBeenLastCalledWith(
+          '/api/v1/admin/audit?ip=198.51.100.9&page=0&size=25',
+        ),
+      { timeout: 2000 },
+    );
+  });
+
+  it('quick-picks the real role-change action and the expanded target types', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([entry()]));
+    renderPage();
+    await screen.findByText('u-admin');
+
+    await user.selectOptions(screen.getByLabelText('Quick action'), 'USER_CHANGE_ROLE');
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenLastCalledWith(
+        '/api/v1/admin/audit?action=USER_CHANGE_ROLE&page=0&size=25',
+      ),
+    );
+    const presetValues = Array.from(
+      (screen.getByLabelText('Quick action') as HTMLSelectElement).options,
+    ).map((option) => option.value);
+    expect(presetValues).toContain('USER_CHANGE_ROLE');
+    expect(presetValues).not.toContain('USER_ROLE_CHANGE');
+    expect(presetValues).toContain('SAFETY_REPORT_ASSIGN');
+    expect(presetValues).toContain('USER_SESSION_REVOKE');
+
+    const targetValues = Array.from(
+      (screen.getByLabelText('Target type') as HTMLSelectElement).options,
+    ).map((option) => option.value);
+    expect(targetValues).toContain('E2EE_SETTINGS');
+    expect(targetValues).toContain('SOCIAL_SETTINGS');
+    expect(targetValues).toContain('ALERT_RULE');
+  });
 });

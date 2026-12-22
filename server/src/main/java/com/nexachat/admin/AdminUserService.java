@@ -110,6 +110,12 @@ public class AdminUserService {
     public record NoticeResult(UUID id, String kind, String body, Instant createdAt) {
     }
 
+    /** Staff view of a moderation notice, including delivery/read state. */
+    public record Notice(UUID id, String kind, String body, UUID alertId,
+                         UUID createdBy, String createdByName, Instant createdAt,
+                         Instant readAt) {
+    }
+
     /**
      * Paginated account list. {@code status} is {@code active|suspended|deleted};
      * {@code search} is a LIKE-escaped substring on phone, display name or email.
@@ -204,6 +210,46 @@ public class AdminUserService {
         long e2eeDevices = count(
                 "SELECT count(*) FROM e2ee_devices WHERE user_id = ? AND revoked_at IS NULL", userId);
         return new UserDetail(user, devices, sessions, conversations, alerts, e2eeDevices);
+    }
+
+    /**
+     * Staff-visible moderation notice history for one account (including
+     * soft-deleted accounts, whose notices remain part of the moderation
+     * record). Newest first; bounded page so a warn-heavy account cannot
+     * amplify the drawer.
+     */
+    @Transactional(readOnly = true)
+    public AdminAuditService.Page<Notice> notices(UUID userId, int page, int size) {
+        if (!Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)", Boolean.class, userId))) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
+        int safePage = Math.max(0, page);
+        Long total = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM user_notices WHERE user_id = ?", Long.class, userId);
+        List<Notice> items = jdbcTemplate.query("""
+                        SELECT n.id, n.kind, n.body, n.alert_id, n.created_by,
+                               cb.display_name AS created_by_name, n.created_at, n.read_at
+                        FROM user_notices n
+                        LEFT JOIN users cb ON cb.id = n.created_by
+                        WHERE n.user_id = ?
+                        ORDER BY n.created_at DESC, n.id DESC
+                        LIMIT ? OFFSET ?
+                        """,
+                (rs, rowNum) -> new Notice(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("kind"),
+                        rs.getString("body"),
+                        rs.getObject("alert_id", UUID.class),
+                        rs.getObject("created_by", UUID.class),
+                        rs.getString("created_by_name"),
+                        instant(rs, "created_at"),
+                        instant(rs, "read_at")),
+                userId, safeSize, (long) safePage * safeSize);
+        long totalCount = total == null ? 0 : total;
+        return new AdminAuditService.Page<>(items, safePage, safeSize, totalCount,
+                (long) (safePage + 1) * safeSize < totalCount);
     }
 
     /**

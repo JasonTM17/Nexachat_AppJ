@@ -8,7 +8,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -76,6 +78,18 @@ public class AdminUserController {
     public AdminUserService.UserDetail detail(@PathVariable UUID userId) {
         AdminGuard.requireStaff();
         return service.detail(userId);
+    }
+
+    /** Moderation notices sent to this account, with delivery/read state. */
+    @GetMapping("/{userId}/notices")
+    public ResponseEntity<AdminAuditService.Page<AdminUserService.Notice>> notices(
+            @PathVariable UUID userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        AdminGuard.requireStaff();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.notices(userId, page, size));
     }
 
     @PostMapping("/{userId}/suspend")

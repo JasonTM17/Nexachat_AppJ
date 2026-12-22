@@ -176,7 +176,7 @@ function normalizeAlertDetail(value: unknown): AlertDetail {
 
 export default function AlertsPage() {
   const { t } = useI18n();
-  const { me } = useSession();
+  const { me, isAdmin } = useSession();
   const [status, setStatus] = useState('OPEN');
   const [severity, setSeverity] = useState('');
   const [category, setCategory] = useState('');
@@ -753,7 +753,7 @@ export default function AlertsPage() {
                 >
                   {t('alerts.action.warnUser')}
                 </button>
-                {(data?.legacyRevealEnabled ?? data?.safetySignals === undefined) && (
+                {isAdmin && (data?.legacyRevealEnabled ?? data?.safetySignals === undefined) && (
                   <button
                     className="btn ghost sm"
                     disabled={drawerBusy}

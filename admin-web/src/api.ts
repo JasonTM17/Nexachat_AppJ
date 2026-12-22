@@ -531,6 +531,7 @@ export interface AlertRule {
 export interface AuditEntry {
   id: number;
   actorId: string;
+  actorName?: string | null;
   actorRole: string;
   action: string;
   targetType: string;
@@ -539,6 +540,26 @@ export interface AuditEntry {
   detail: Record<string, unknown> | null;
   ip: string | null;
   createdAt: string;
+}
+
+/** Staff moderation notice shown to a user, with read/delivery state. */
+export interface AdminNotice {
+  id: string;
+  kind: string;
+  body: string;
+  alertId: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  readAt: string | null;
+}
+
+/** Active refresh-token session metadata (never contains token material). */
+export interface ActiveSession {
+  id: string;
+  deviceLabel: string | null;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export interface Overview {
@@ -778,14 +799,20 @@ export function safetyReportsPath(
   targetType: SafetyReportTargetType | '',
   page: number,
   size: number,
+  assignee?: string,
 ): string {
   const q = new URLSearchParams({ status, page: String(page), size: String(size) });
   if (targetType) q.set('targetType', targetType);
+  if (assignee) q.set('assignee', assignee);
   return `/api/v1/admin/reports?${q.toString()}`;
 }
 
 export function safetyResolvePath(reportId: string): string {
   return `/api/v1/admin/reports/${encodeURIComponent(reportId)}/resolve`;
+}
+
+export function safetyAssignmentPath(reportId: string): string {
+  return `/api/v1/admin/reports/${encodeURIComponent(reportId)}/assignment`;
 }
 
 export function feedResolvePath(reportId: string): string {

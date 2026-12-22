@@ -3,16 +3,19 @@ import { Link } from 'react-router-dom';
 import {
   api,
   ApiException,
+  safetyAssignmentPath,
   safetyReportsPath,
   safetyResolvePath,
+  type FeedAssignee,
   type FeedReportStatus,
   type Page,
   type SafetyReport,
   type SafetyReportTargetType,
 } from '../api';
+import { useSession } from '../auth';
 import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
-import { expectPage } from '../lib/shape';
+import { expectPage, expectRecords } from '../lib/shape';
 import {
   Chip,
   ConfirmDialog,
@@ -64,8 +67,16 @@ const REASON_HINT_KEY: Record<SafetyReportTargetType, StringKey> = {
 
 export default function ReportsPage() {
   const { t } = useI18n();
+  const { isAdmin, me } = useSession();
   const [status, setStatus] = useState<FeedReportStatus>('OPEN');
   const [targetType, setTargetType] = useState<SafetyReportTargetType | ''>('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
+  const [assigneesFailed, setAssigneesFailed] = useState(false);
+  const [editingAssignment, setEditingAssignment] = useState<{
+    report: SafetyReport;
+    userId: string;
+  } | null>(null);
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Page<SafetyReport> | null>(null);
   const [failed, setFailed] = useState(false);
@@ -81,6 +92,7 @@ export default function ReportsPage() {
     next: 'REVIEWED' | 'DISMISSED';
   } | null>(null);
   const latest = useLatestRequest();
+  const latestAssignees = useLatestRequest();
   const formatError = useApiErrorMessage();
   const toast = useToast();
   const hasData = useRef(false);
@@ -90,7 +102,7 @@ export default function ReportsPage() {
     setFailed(false);
     setRefreshing(true);
     latest(
-      api<unknown>(safetyReportsPath(status, targetType, page, PAGE_SIZE))
+      api<unknown>(safetyReportsPath(status, targetType, page, PAGE_SIZE, assigneeFilter))
         .then((res) => expectPage<SafetyReport>(res, 'safety reports')),
       (res, err) => {
         setRefreshing(false);
@@ -113,15 +125,58 @@ export default function ReportsPage() {
         }
       },
     );
-  }, [status, targetType, page, latest]);
+  }, [status, targetType, assigneeFilter, page, latest]);
 
   const pollLoad = useCallback(() => load(false), [load]);
+
+  const loadAssignees = useCallback(() => {
+    setAssigneesFailed(false);
+    latestAssignees(
+      api<unknown>('/api/v1/admin/reports/assignees')
+        .then((res) => expectRecords<FeedAssignee>(res, 'safety report assignees')),
+      (res) => {
+        if (res) setAssignees(res);
+        else setAssigneesFailed(true);
+      },
+    );
+  }, [latestAssignees]);
 
   useEffect(() => {
     setExpanded(new Set());
     load(true);
   }, [load]);
+  useEffect(() => {
+    if (isAdmin) loadAssignees();
+  }, [isAdmin, loadAssignees]);
   useVisiblePolling(pollLoad, POLL_MS);
+
+  const assign = (report: SafetyReport, userId: string | null) => {
+    setBusyIds((prev) => new Set(prev).add(report.id));
+    setActionError(null);
+    api(safetyAssignmentPath(report.id), {
+      method: 'PATCH',
+      body: { assigneeId: userId, expectedRevision: report.assignmentRevision },
+    })
+      .then(() => {
+        toast.show(t('feed.success.assigned'));
+        setEditingAssignment(null);
+        load(true);
+      })
+      .catch((err) => {
+        if (err instanceof ApiException && err.code === 'REPORT_ASSIGNMENT_CONFLICT') {
+          setEditingAssignment(null);
+          load(false);
+        }
+        setActionError(err);
+      })
+      .finally(() => {
+        setBusyIds((prev) => {
+          const nextIds = new Set(prev);
+          nextIds.delete(report.id);
+          return nextIds;
+        });
+      });
+  };
 
   const resolve = (report: SafetyReport, next: 'REVIEWED' | 'DISMISSED', reason: string) => {
     setBusyIds((prev) => new Set(prev).add(report.id));
@@ -156,7 +211,7 @@ export default function ReportsPage() {
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
-  const filtered = status !== 'OPEN' || targetType !== '';
+  const filtered = status !== 'OPEN' || targetType !== '' || assigneeFilter !== '';
 
   const renderTarget = (report: SafetyReport) => {
     if (report.targetType === 'USER') {
@@ -266,6 +321,25 @@ export default function ReportsPage() {
             ))}
           </select>
         </label>
+        <label className="filter-field">
+          <span>{t('feed.assignment.assignee')}</span>
+          <select
+            className="select"
+            aria-label={t('feed.assignment.assignee')}
+            value={assigneeFilter}
+            onChange={(e) => {
+              setAssigneeFilter(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">{t('feed.assignment.anyone')}</option>
+            <option value="ME">{t('feed.assignment.mine')}</option>
+            <option value="UNASSIGNED">{t('feed.assignment.unassigned')}</option>
+            {isAdmin && assignees.filter((person) => person.userId !== me?.userId).map((person) => (
+              <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {actionError !== null && !failed && (
@@ -287,6 +361,7 @@ export default function ReportsPage() {
               ? () => {
                   setStatus('OPEN');
                   setTargetType('');
+                  setAssigneeFilter('');
                   setPage(0);
                 }
               : undefined
@@ -315,6 +390,9 @@ export default function ReportsPage() {
                   const userLink = report.targetUserId
                     ? `/users?userId=${encodeURIComponent(report.targetUserId)}`
                     : null;
+                  const canAssign = report.status === 'OPEN' && report.assignmentRevision !== undefined;
+                  const assignedToMe = !!me && report.assigneeId === me.userId;
+                  const ageDays = Math.floor((Date.now() - Date.parse(report.createdAt)) / 86_400_000);
                   return (
                     <tr className="plain" key={report.id}>
                       <td data-label={t('reports.col.type')} className="col-lo">
@@ -335,12 +413,10 @@ export default function ReportsPage() {
                             {t(open ? 'feed.collapse' : 'feed.expand')}
                           </button>
                         )}
-                        {report.assigneeName && (
-                          <div className="muted feed-report-details">
-                            {t('feed.assignment.assignee')}{' · '}
-                            {report.assigneeName}
-                          </div>
-                        )}
+                        <div className="muted feed-report-details">
+                          {t('feed.assignment.assignee')}{' · '}
+                          {report.assigneeName || report.assigneeId || t('feed.assignment.unassigned')}
+                        </div>
                       </td>
                       <td data-label={t('reports.col.reason')} className="col-lo">
                         <Chip>{labelFromMap(FEED_REASON_KEYS, report.reason, t)}</Chip>
@@ -352,7 +428,12 @@ export default function ReportsPage() {
                         <Chip tone={STATUS_TONE[report.status]}>{t(STATUS_KEY[report.status])}</Chip>
                       </td>
                       <td data-label={t('reports.col.reported')} className="col-lo col-time">
-                        {fmtTime(report.createdAt)}
+                        <div>{fmtTime(report.createdAt)}</div>
+                        {report.status === 'OPEN' && ageDays >= 1 && (
+                          <Chip tone={ageDays >= 3 ? 'high' : 'medium'}>
+                            {t('reports.age.days', { n: ageDays })}
+                          </Chip>
+                        )}
                       </td>
                       <td data-label={t('reports.col.actions')} className="col-actions">
                         <div className="action-row">
@@ -360,6 +441,29 @@ export default function ReportsPage() {
                             <Link className="btn ghost sm" to={userLink}>
                               {t('reports.action.openUser')}
                             </Link>
+                          )}
+                          {canAssign && isAdmin && (
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              disabled={busyIds.has(report.id)}
+                              onClick={() => setEditingAssignment({
+                                report,
+                                userId: report.assigneeId ?? '',
+                              })}
+                            >
+                              {t('feed.assignment.edit')}
+                            </button>
+                          )}
+                          {canAssign && !isAdmin && me && (!report.assigneeId || assignedToMe) && (
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              disabled={busyIds.has(report.id)}
+                              onClick={() => assign(report, assignedToMe ? null : me.userId)}
+                            >
+                              {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
+                            </button>
                           )}
                           {report.status === 'OPEN' && (
                             <>
@@ -402,6 +506,48 @@ export default function ReportsPage() {
           onConfirm={(reason) => resolve(resolving.report, resolving.next, reason)}
           onCancel={() => setResolving(null)}
         />
+      )}
+      {editingAssignment && (
+        <ConfirmDialog
+          title={t('feed.assignment.edit')}
+          busy={busyIds.has(editingAssignment.report.id)}
+          confirmDisabled={editingAssignment.userId === (editingAssignment.report.assigneeId ?? '')}
+          onConfirm={() => assign(editingAssignment.report, editingAssignment.userId || null)}
+          onCancel={() => setEditingAssignment(null)}
+        >
+          <label className="field">
+            <span>{t('feed.assignment.assignee')}</span>
+            <select
+              className="select"
+              disabled={busyIds.has(editingAssignment.report.id)}
+              value={editingAssignment.userId}
+              onChange={(e) => {
+                setEditingAssignment({ ...editingAssignment, userId: e.target.value });
+              }}
+            >
+              <option value="">{t('feed.assignment.unassigned')}</option>
+              {editingAssignment.report.assigneeId
+                && !assignees.some((person) => person.userId === editingAssignment.report.assigneeId) && (
+                <option value={editingAssignment.report.assigneeId} disabled>
+                  {editingAssignment.report.assigneeName || editingAssignment.report.assigneeId}
+                </option>
+              )}
+              {assignees.map((person) => (
+                <option key={person.userId} value={person.userId}>
+                  {person.displayName || person.userId}
+                </option>
+              ))}
+            </select>
+          </label>
+          {assigneesFailed && (
+            <div className="form-error dialog-inline-error" role="alert">
+              <span>{t('common.error')}</span>
+              <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
+        </ConfirmDialog>
       )}
       <Toast message={toast.message} />
     </>

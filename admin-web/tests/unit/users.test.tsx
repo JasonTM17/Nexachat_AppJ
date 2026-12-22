@@ -81,6 +81,9 @@ const stubRoutes = ({
       return Promise.resolve(deleted);
     }
     if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(list);
+    if (/^\/api\/v1\/admin\/users\/[^/]+\/notices\?/.test(path)) {
+      return Promise.resolve({ items: [], page: 0, size: 10, total: 0, hasMore: false });
+    }
     if (path.startsWith('/api/v1/admin/users/')) return Promise.resolve(userDetail);
     return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
   });

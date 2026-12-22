@@ -20,7 +20,7 @@ import { api } from '../../src/api';
 
 const apiMock = api as ReturnType<typeof vi.fn>;
 
-const me = { userId: 'me-mod', role: 'MODERATOR', displayName: 'Mod' };
+const me = { userId: 'me-admin', role: 'ADMIN', displayName: 'Admin' };
 
 const alert = (over: Partial<AlertSummary> = {}): AlertSummary => ({
   id: 'a1',
@@ -47,7 +47,7 @@ const detail = (over: Partial<AlertSummary> = {}): AlertDetail => ({
     {
       id: 1,
       alertId: 'a1',
-      authorId: 'me-mod',
+      authorId: 'me-admin',
       body: 'looking into it',
       createdAt: '2026-11-17T08:30:00Z',
     },
@@ -68,18 +68,21 @@ const page = (items: AlertSummary[]): Page<AlertSummary> => ({
 type AlertList = Page<AlertSummary> & {
   safetySignals?: { reference: string; category: string }[];
   contentSignals?: unknown;
+  legacyRevealEnabled?: boolean;
 };
 const stubRoutes = ({
   list = page([alert()]),
   alertDetail = detail(),
   failDetail = false,
+  currentUser = me,
 }: {
   list?: AlertList;
   alertDetail?: AlertDetail;
   failDetail?: boolean;
+  currentUser?: typeof me;
 } = {}) =>
   apiMock.mockImplementation((path: string) => {
-    if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path === '/api/v1/admin/me') return Promise.resolve(currentUser);
     if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(list);
     if (path === '/api/v1/admin/alerts/a1') {
       return failDetail
@@ -236,7 +239,7 @@ describe('AlertsPage', () => {
     expect(screen.getByText('high severity row')).toBeInTheDocument();
   });
 
-  it('opens the drawer and assigns the alert to the signed-in moderator', async () => {
+  it('opens the drawer and assigns the alert to the signed-in admin', async () => {
     const user = userEvent.setup();
     stubRoutes();
     renderPage();
@@ -256,7 +259,7 @@ describe('AlertsPage', () => {
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a1', {
         method: 'PATCH',
-        body: { assigneeId: 'me-mod' },
+        body: { assigneeId: 'me-admin' },
       }),
     );
   });
@@ -767,6 +770,23 @@ it('gates legacy reveal on the server capability flag, not signal presence', asy
   await user.click(await screen.findByText('send me your password'));
   const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
   expect(within(drawer).getByRole('button', { name: 'Reveal context' })).toBeInTheDocument();
+});
+
+it('hides legacy reveal from moderators because plaintext disclosure is ADMIN-only', async () => {
+  const user = userEvent.setup();
+  stubRoutes({
+    list: {
+      ...page([alert()]),
+      safetySignals: [],
+      contentSignals: [],
+      legacyRevealEnabled: true,
+    },
+    currentUser: { userId: 'me-mod', role: 'MODERATOR', displayName: 'Mod' },
+  });
+  renderPage();
+  await user.click(await screen.findByText('send me your password'));
+  const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+  expect(within(drawer).queryByRole('button', { name: 'Reveal context' })).toBeNull();
 });
 
 it('hides legacy reveal when the server reports reference-only mode', async () => {

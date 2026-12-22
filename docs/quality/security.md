@@ -519,6 +519,22 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   bodies/ciphertext), friend-request peers/status, report details snippets, and
   reference-only message signals plus visible public content signals. A target
   account must exist; soft-deleted accounts remain auditable.
+- **Admin plaintext reveal is ADMIN-only.** Legacy alert reveal requires an
+  active `ADMIN` at both the controller (`AdminGuard.requireAdmin`) and a live
+  database role/suspension/deletion check inside `AlertService.reveal`; a
+  `MODERATOR` receives `403 NOT_ADMIN`. The reference-only switch still disables
+  alert reveal by default, every reveal/refusal is audited as `ALERT_REVEAL`, and
+  the console hides the control from moderators.
+- **User sessions, notices, and safety-report assignment.** Session inspection
+  and single-session revocation are `ADMIN`-only, purpose-bound (`FRAUD`,
+  `IMPERSONATION`, `HARASSMENT`, `SECURITY`), rate-limited (30 list / 10 revoke
+  per minute), audited (`USER_SESSIONS_VIEW`, `USER_SESSION_REVOKE`), and
+  `no-store`; they return only refresh-token metadata, never hashes or raw
+  tokens. Revoking one session kills its refresh row and stamps the owner's
+  access-token cutoff so the device loses access immediately. Staff-visible
+  notice history exposes read state for accountability. Safety reports use
+  optimistic revision assignment (`SAFETY_REPORT_ASSIGN`) with the same
+  moderator self-claim/release boundary as the Feed queue.
 - **Not protected.** Content is readable by the operator, staff and every
   account that passes the predicate; content safety signals are advisory only,
   so there is no automated NSFW, abuse or spam enforcement and harmful content

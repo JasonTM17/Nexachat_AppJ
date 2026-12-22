@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import ReportsPage from '../../src/pages/ReportsPage';
 import { I18nProvider } from '../../src/i18n';
+import { SessionProvider } from '../../src/auth';
 import {
+  ApiException,
+  safetyAssignmentPath,
   safetyReportsPath,
   safetyResolvePath,
   type Page,
@@ -69,6 +72,19 @@ const renderPage = () =>
     </I18nProvider>,
   );
 
+const renderWithSession = () => {
+  sessionStorage.setItem('admin.accessToken', 'tok');
+  return render(
+    <I18nProvider>
+      <MemoryRouter>
+        <SessionProvider>
+          <ReportsPage />
+        </SessionProvider>
+      </MemoryRouter>
+    </I18nProvider>,
+  );
+};
+
 beforeEach(() => {
   apiMock.mockReset();
   localStorage.clear();
@@ -82,7 +98,11 @@ describe('safety reports api helpers', () => {
     expect(safetyReportsPath('OPEN', 'USER', 2, 25)).toBe(
       '/api/v1/admin/reports?status=OPEN&page=2&size=25&targetType=USER',
     );
+    expect(safetyReportsPath('OPEN', '', 0, 25, 'UNASSIGNED')).toBe(
+      '/api/v1/admin/reports?status=OPEN&page=0&size=25&assignee=UNASSIGNED',
+    );
     expect(safetyResolvePath('r1')).toBe('/api/v1/admin/reports/r1/resolve');
+    expect(safetyAssignmentPath('r1')).toBe('/api/v1/admin/reports/r1/assignment');
   });
 });
 
@@ -172,5 +192,77 @@ describe('ReportsPage', () => {
       method: 'POST',
       body: { status: 'REVIEWED' },
     });
+  });
+
+  it('filters by assignee and lets an admin assign an open report', async () => {
+    const user = userEvent.setup();
+    apiMock.mockReset();
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/reports/assignees') {
+        return Promise.resolve([
+          { userId: 'admin-1', displayName: 'Root', role: 'ADMIN' },
+          { userId: 'mod-1', displayName: 'Mod', role: 'MODERATOR' },
+        ]);
+      }
+      if (path.startsWith('/api/v1/admin/reports?')) return Promise.resolve(page([report()]));
+      if (path === '/api/v1/admin/reports/r1/assignment' && opts?.method === 'PATCH') {
+        return Promise.resolve(undefined);
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderWithSession();
+
+    await screen.findByText(/Nam/);
+    await user.selectOptions(screen.getByLabelText('Assignee'), 'UNASSIGNED');
+    expect(apiMock).toHaveBeenLastCalledWith(
+      '/api/v1/admin/reports?status=OPEN&page=0&size=25&assignee=UNASSIGNED',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Assign report' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Assign report' });
+    await user.selectOptions(within(dialog).getByLabelText('Assignee'), 'mod-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/reports/r1/assignment', {
+        method: 'PATCH',
+        body: { assigneeId: 'mod-1', expectedRevision: 0 },
+      }),
+    );
+  });
+
+  it('lets a moderator claim an unassigned report and shows open age', async () => {
+    const user = userEvent.setup();
+    apiMock.mockReset();
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'mod-1', role: 'MODERATOR', displayName: 'Mod' });
+      }
+      if (path.startsWith('/api/v1/admin/reports?')) {
+        return Promise.resolve(page([report({ createdAt: old })]));
+      }
+      if (path === '/api/v1/admin/reports/r1/assignment' && opts?.method === 'PATCH') {
+        return Promise.resolve(undefined);
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderWithSession();
+
+    expect(await screen.findByText('3d open')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Claim report' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/reports/r1/assignment', {
+        method: 'PATCH',
+        body: { assigneeId: 'mod-1', expectedRevision: 0 },
+      }),
+    );
+    // The assignee list is an ADMIN-only control; moderators never request it.
+    expect(apiMock).not.toHaveBeenCalledWith('/api/v1/admin/reports/assignees');
   });
 });

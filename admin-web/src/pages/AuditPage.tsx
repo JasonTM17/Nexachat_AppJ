@@ -12,29 +12,53 @@ const SEARCH_DEBOUNCE_MS = 300;
 // wipe the table. The input stays free-form (a user types the id gradually),
 // but only a complete UUID is sent.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ACTION_PRESETS = [
+// Keep in sync with AdminAuditService callers. The quick-pick sends the exact
+// action string the server writes, so every entry returns matching rows.
+export const AUDIT_ACTION_PRESETS = [
   'E2EE_SETTINGS_UPDATE',
   'E2EE_DEVICE_REVOKE',
   'E2EE_CONVERSATION_DISABLE',
   'USER_SUSPEND',
   'USER_UNSUSPEND',
   'USER_REVOKE_SESSIONS',
-  'USER_ROLE_CHANGE',
+  'USER_CHANGE_ROLE',
   'USER_WARN',
-  'SAFETY_REPORT_RESOLVE',
-  'FEED_REPORT_RESOLVE',
-  'FEED_POST_HIDE',
-  'ALERT_UPDATE',
-  'RULE_CREATE',
+  'USER_SESSIONS_VIEW',
+  'USER_SESSION_REVOKE',
+  'USER_ACTIVITY_VIEW',
+  'LOGIN_HISTORY_VIEW',
+  'LOGIN_IP_COMPARE',
   'MESSAGE_TIMELINE',
   'MESSAGE_REVEAL',
-  'LOGIN_HISTORY_VIEW',
-  'USER_ACTIVITY_VIEW',
+  'MESSAGE_TIMELINE_DENIED',
+  'MESSAGE_REVEAL_DENIED',
+  'SAFETY_REPORT_RESOLVE',
+  'SAFETY_REPORT_ASSIGN',
+  'ALERT_UPDATE',
+  'ALERT_NOTE',
+  'ALERT_ESCALATE',
+  'ALERT_BULK_DISMISS',
+  'ALERT_REVEAL',
+  'RULE_CREATE',
+  'RULE_UPDATE',
+  'RULE_DELETE',
+  'FEED_REPORT_ASSIGN',
+  'FEED_REPORT_RESOLVE',
+  'FEED_REPORT_VIDEO_VIEW',
+  'FEED_POST_HIDE',
+  'FEED_POST_UNHIDE',
+  'FEED_COMMENT_HIDE',
+  'FEED_COMMENT_UNHIDE',
+  'NOTE_REPORT_HIDE',
+  'NOTE_REPORT_UNHIDE',
   'SOCIAL_FLAGS_UPDATE',
+  'SOCIAL_CMS_DRAFT_SAVE',
   'SOCIAL_CMS_PUBLISH',
+  'SOCIAL_CMS_UNPUBLISH',
 ] as const;
 
-const TARGET_TYPES = [
+// Server filters targetType case-insensitively, matching legacy lowercase rows.
+export const AUDIT_TARGET_TYPES = [
   'USER',
   'MESSAGE',
   'CONVERSATION',
@@ -43,9 +67,10 @@ const TARGET_TYPES = [
   'COMMENT',
   'NOTE',
   'ALERT',
-  'RULE',
-  'E2EE',
-  'SOCIAL',
+  'ALERT_RULE',
+  'E2EE_SETTINGS',
+  'E2EE_DEVICE',
+  'SOCIAL_SETTINGS',
 ] as const;
 
 function toIso(value: string): string | null {
@@ -66,6 +91,7 @@ export default function AuditPage() {
   const [action, setAction] = useState(initialActionFromLocation);
   const [target, setTarget] = useState('');
   const [targetType, setTargetType] = useState('');
+  const [ip, setIp] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [tab, setTab] = useState<'audit' | 'history'>('audit');
@@ -78,6 +104,7 @@ export default function AuditPage() {
   const actorInput = useDebouncedValue(actor, SEARCH_DEBOUNCE_MS);
   const actionInput = useDebouncedValue(action, SEARCH_DEBOUNCE_MS);
   const targetInput = useDebouncedValue(target, SEARCH_DEBOUNCE_MS);
+  const ipInput = useDebouncedValue(ip, SEARCH_DEBOUNCE_MS);
   const latest = useLatestRequest();
   const actorTrimmed = actor.trim();
   const actorInvalid = actorTrimmed.length > 0 && !UUID_RE.test(actorTrimmed);
@@ -85,7 +112,7 @@ export default function AuditPage() {
 
   const fromIso = toIso(from);
   const toIsoValue = toIso(to);
-  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}\0${targetType}\0${from}\0${to}`;
+  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}\0${targetType}\0${ipInput}\0${from}\0${to}`;
   const [pagination, setPagination] = useState(() => ({ key: filterKey, page: 0 }));
   const effectivePage = pagination.key === filterKey ? pagination.page : 0;
   const setPage = useCallback(
@@ -100,12 +127,13 @@ export default function AuditPage() {
     if (actionInput.trim()) q.set('action', actionInput.trim());
     if (targetType) q.set('targetType', targetType);
     if (targetInput.trim()) q.set('targetId', targetInput.trim());
+    if (ipInput.trim()) q.set('ip', ipInput.trim());
     if (fromIso) q.set('from', fromIso);
     if (toIsoValue) q.set('to', toIsoValue);
     q.set('page', String(effectivePage));
     q.set('size', String(PAGE_SIZE));
     return q.toString();
-  }, [actorInput, actionInput, targetInput, targetType, fromIso, toIsoValue, effectivePage]);
+  }, [actorInput, actionInput, targetInput, targetType, ipInput, fromIso, toIsoValue, effectivePage]);
 
   const load = useCallback(() => {
     const requestedPage = effectivePage;
@@ -219,17 +247,28 @@ export default function AuditPage() {
           <select
             className="select"
             aria-label={t('audit.filter.preset')}
-            value={ACTION_PRESETS.includes(action as (typeof ACTION_PRESETS)[number]) ? action : ''}
+            value={AUDIT_ACTION_PRESETS.includes(action as (typeof AUDIT_ACTION_PRESETS)[number]) ? action : ''}
             onChange={(e) => {
               setAction(e.target.value);
               setPage(0);
             }}
           >
             <option value="">{t('audit.filter.presetAll')}</option>
-            {ACTION_PRESETS.map((preset) => (
+            {AUDIT_ACTION_PRESETS.map((preset) => (
               <option key={preset} value={preset}>{preset}</option>
             ))}
           </select>
+        </label>
+        <label className="filter-field">
+          <span>{t('audit.filter.ip')}</span>
+          <input
+            className="input mono"
+            maxLength={64}
+            placeholder={t('audit.filter.ipPlaceholder')}
+            aria-label={t('audit.filter.ip')}
+            value={ip}
+            onChange={(e) => setIp(e.target.value)}
+          />
         </label>
         <label className="filter-field">
           <span>{t('audit.filter.action')}</span>
@@ -251,7 +290,7 @@ export default function AuditPage() {
             onChange={(e) => setTargetType(e.target.value)}
           >
             <option value="">{t('audit.filter.targetTypeAll')}</option>
-            {TARGET_TYPES.map((value) => (
+            {AUDIT_TARGET_TYPES.map((value) => (
               <option key={value} value={value}>{value}</option>
             ))}
           </select>
@@ -318,15 +357,16 @@ export default function AuditPage() {
           )}
           {data.items.length === 0 ? (
             <Empty
-              title={!(actorApplied || action || target || targetType || from || to) ? t('audit.empty.title') : undefined}
-              hint={actorApplied || action || target || targetType || from || to ? t('common.empty.filtered') : t('audit.empty.hint')}
+              title={!(actorApplied || action || target || targetType || ip || from || to) ? t('audit.empty.title') : undefined}
+              hint={actorApplied || action || target || targetType || ip || from || to ? t('common.empty.filtered') : t('audit.empty.hint')}
               onClearFilters={
-                actor || action || target || targetType || from || to
+                actor || action || target || targetType || ip || from || to
                   ? () => {
                       setActor('');
                       setAction('');
                       setTarget('');
                       setTargetType('');
+                      setIp('');
                       setFrom('');
                       setTo('');
                       setPage(0);
@@ -354,6 +394,7 @@ export default function AuditPage() {
                       <tr className="plain" key={e.id}>
                         <td data-label={t('audit.col.time')} className="col-time">{fmtTime(e.createdAt)}</td>
                         <td data-label={t('audit.col.actor')} className="col-lo">
+                          {e.actorName && <div>{e.actorName}</div>}
                           <div className="mono micro-copy">{e.actorId}</div>
                           <Chip>{labelFromMap(ROLE_KEYS, e.actorRole, t)}</Chip>
                         </td>
