@@ -299,8 +299,16 @@ public class MessageService {
      */
     @Transactional
     public SendResult send(UUID senderId, UUID conversationId, SendMessageRequest request) {
-        if (com.nexachat.bot.BotCatalog.isBot(senderId)) {
-            throw ApiException.of(ApiErrorCode.ACCOUNT_SUSPENDED, "Built-in bot identities cannot send as a caller");
+        if (userRepository != null) {
+            if (userRepository.findAccountKindById(senderId)
+                    .filter(com.nexachat.user.User.AccountKind.BOT::equals)
+                    .isPresent()) {
+                throw ApiException.of(ApiErrorCode.ACCOUNT_SUSPENDED,
+                        "Bot identities cannot send as a caller");
+            }
+        } else if (com.nexachat.bot.BotCatalog.isBot(senderId)) {
+            throw ApiException.of(ApiErrorCode.ACCOUNT_SUSPENDED,
+                    "Built-in bot identities cannot send as a caller");
         }
         requireMember(conversationId, senderId);
         // Belt-and-braces: the JWT filter and the STOMP fence already reject a
