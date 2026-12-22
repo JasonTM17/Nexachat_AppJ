@@ -318,3 +318,5 @@ GET	/api/v1/admin/e2ee/conversations	ADMIN_STAFF	admin_staff	rest-316
 POST	/api/v1/admin/e2ee/conversations/{conversationId}/disable	ADMIN_STAFF	admin_staff	rest-317
 GET	/api/v1/admin/e2ee/users/{userId}/devices	ADMIN_STAFF	admin_staff	rest-318
 POST	/api/v1/admin/e2ee/devices/{deviceId}/revoke	ADMIN_STAFF	admin_staff	rest-319
+GET	/api/v1/admin/reports	ADMIN_STAFF	admin_staff	rest-320
+POST	/api/v1/admin/reports/{reportId}/resolve	ADMIN_STAFF	admin_staff	rest-321
