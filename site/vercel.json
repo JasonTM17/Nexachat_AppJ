@@ -256,7 +256,11 @@
       "destination": "/join/index.html"
     },
     {
-      "source": "/admin/:path*",
+      "source": "/admin",
+      "destination": "/admin/index.html"
+    },
+    {
+      "source": "/admin/((?!assets/).*)",
       "destination": "/admin/index.html"
     }
   ],

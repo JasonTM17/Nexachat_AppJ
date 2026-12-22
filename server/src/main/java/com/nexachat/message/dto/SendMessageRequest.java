@@ -36,7 +36,9 @@ public record SendMessageRequest(
         @Valid @Size(max = 20) List<MessageMentionRequest> mentions,
         Boolean mentionAll,
         String encryption,
-        @Valid @Size(max = 20) List<E2eeEnvelopeRequest> e2eeEnvelopes
+        // Service enforces 2 * E2eeSettingsService.MAX_CONFIGURABLE_DEVICES
+        // (40) and per-device/roster validity; keep the DTO ceiling in sync.
+        @Valid @Size(max = 40) List<E2eeEnvelopeRequest> e2eeEnvelopes
 ) {
 
     public SendMessageRequest(UUID clientMessageId, String type, String content,
