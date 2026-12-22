@@ -1,5 +1,6 @@
 package com.nexachat.conversation;
 
+import com.nexachat.bot.BotCatalog;
 import com.nexachat.attachment.AvatarController.AvatarResponse;
 import com.nexachat.attachment.AvatarReferenceCoordinator;
 import com.nexachat.attachment.AvatarUrlPolicy;
@@ -773,7 +774,7 @@ public class GroupService {
         List<UUID> missing = new ArrayList<>();
         for (UUID id : orderedIds) {
             User user = byId.get(id);
-            if (user == null || user.getDeletedAt() != null) {
+            if (user == null || user.getDeletedAt() != null || BotCatalog.isBot(id)) {
                 missing.add(id);
             }
         }

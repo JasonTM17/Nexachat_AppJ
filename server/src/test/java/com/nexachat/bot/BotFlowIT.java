@@ -2,8 +2,12 @@ package com.nexachat.bot;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.dao.DataIntegrityViolationException;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -118,5 +122,46 @@ class BotFlowIT extends BotTestSupport {
         assertThat(jdbcTemplate.queryForObject("SELECT last_message_id FROM conversations WHERE id=?", UUID.class, chat)).isNull();
         getAs(bob, path).andExpect(status().isOk()).andExpect(jsonPath("$.unavailableReason").value("BLOCKED"));
         deleteAs(bob, helper).andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("BLOCKED"));
+    }
+    @Test void directCreationRejectsEveryBuiltinBotAsAHumanTarget() throws Exception {
+        Actor owner = newUser("Owner");
+        for (var bot : BotCatalog.all()) {
+            postAs(owner, "/api/v1/conversations/direct", Map.of("userId", bot.id().toString()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
+        }
+        assertThat(countRows("SELECT count(*) FROM conversation_members")).isZero();
+        assertThat(countRows("SELECT count(*) FROM conversations")).isZero();
+    }
+    @Test void groupCreationAndMemberAddRejectEveryBuiltinBotAsAHumanTarget() throws Exception {
+        Actor owner = newUser("Owner"), member = newUser("Member");
+        UUID chat = createGroup(owner, "Human group", member);
+        for (var bot : BotCatalog.all()) {
+            postAs(owner, "/api/v1/conversations/group", Map.of("title", "Invalid group", "memberIds", List.of(bot.id().toString())))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
+            postAs(owner, "/api/v1/conversations/" + chat + "/members", Map.of("userIds", List.of(bot.id().toString())))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
+            assertThat(countRows("SELECT count(*) FROM conversation_members WHERE user_id=?", bot.id())).isZero();
+        }
+        assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", chat)).isEqualTo(2);
+        assertThat(countRows("SELECT count(*) FROM conversations")).isEqualTo(1);
+    }
+    @Test void databaseAlsoRejectsBuiltinBotRosterRows() throws Exception {
+        Actor owner = newUser("Owner"), member = newUser("Member");
+        UUID chat = createGroup(owner, "Guarded roster", member);
+        for (var bot : BotCatalog.all()) {
+            assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO conversation_members (conversation_id,user_id,role) VALUES (?,?,'MEMBER')", chat, bot.id()))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("conversation_members_no_builtin_bots");
+            assertThat(countRows("SELECT count(*) FROM conversation_members WHERE user_id=?", bot.id())).isZero();
+        }
+    }
+    @Test void suspendedHumanTargetsKeepTheirExistingRelationshipPolicy() throws Exception {
+        Actor owner = newUser("Owner"), member = newUser("Member");
+        jdbcTemplate.update("UPDATE users SET suspended_at=now(),suspended_reason='Test suspension' WHERE id=?", member.id());
+        UUID direct = openDirect(owner, member);
+        UUID group = createGroup(owner, "Human suspension policy", member);
+        assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", direct)).isEqualTo(2);
+        assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", group)).isEqualTo(2);
     }
 }

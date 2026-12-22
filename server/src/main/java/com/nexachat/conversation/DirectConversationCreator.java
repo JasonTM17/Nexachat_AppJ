@@ -1,5 +1,6 @@
 package com.nexachat.conversation;
 
+import com.nexachat.bot.BotCatalog;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
@@ -66,7 +67,7 @@ public class DirectConversationCreator {
     }
 
     private static User requireActiveUser(User user) {
-        if (user == null || user.getDeletedAt() != null) {
+        if (user == null || user.getDeletedAt() != null || BotCatalog.isBot(user.getId())) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         return user;
