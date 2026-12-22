@@ -20,6 +20,8 @@ import com.nexachat.translate.dto.TranslateBatchResult;
 import com.nexachat.translate.dto.TranslatePrefsResponse;
 import com.nexachat.translate.dto.TranslateResponse;
 import com.nexachat.translate.dto.TranslationGlossaryResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
@@ -57,6 +59,8 @@ import java.util.regex.Pattern;
 @Service
 @Profile("!test")
 public class TranslateService {
+
+    private static final Logger log = LoggerFactory.getLogger(TranslateService.class);
 
     private static final Pattern NO_LETTERS = Pattern.compile("^[^\\p{L}]*$");
     private static final Pattern LETTER_WORD = Pattern.compile("\\p{L}+");
@@ -276,6 +280,7 @@ public class TranslateService {
         ApiErrorCode denial = currentRefusal(scope, prompt, true);
         if (denial != null) {
             rateLimiter.refundOne(charge);
+            discardCachedTranslation(messageId, row.changeVersion(), target.code(), scopeHash);
             metrics.recordTranslateRequest("REFUSED", "none");
             throw translationFailure(denial);
         }
@@ -355,7 +360,7 @@ public class TranslateService {
             SourceScope scope = new SourceScope(conversationId, userId, member.getJoinedAt(), message, target);
             Optional<String> shortcut = sameLanguageShortcut(message.content(), target);
             if (shortcut.isPresent()) {
-                successes.put(id, new BatchSuccess(scope, null, null, null, false));
+                successes.put(id, new BatchSuccess(scope, null, null, null, false, 0L, null));
                 items.add(TranslateBatchItem.translated(id, shortcut.get(),
                         target.code(), target.code(), false, null));
                 continue;
@@ -366,7 +371,7 @@ public class TranslateService {
             Optional<TranslationCacheRepository.CacheEntry> cached = cacheRepository.find(
                     id, message.changeVersion(), target.code(), scopeHash);
             if (cached.isPresent()) {
-                successes.put(id, new BatchSuccess(scope, prompt, null, null, true));
+                successes.put(id, new BatchSuccess(scope, prompt, null, null, true, 0L, null));
                 items.add(TranslateBatchItem.translated(id, cached.get().translatedText(),
                         cached.get().sourceLang(), target.code(), true, cached.get().model()));
                 continue;
@@ -428,7 +433,8 @@ public class TranslateService {
                         (postDenial != null ? postDenial : ApiErrorCode.MESSAGE_NOT_FOUND).getCode()));
                 continue;
             }
-            successes.put(id, new BatchSuccess(scope, prompt, generation, charge, true));
+            successes.put(id, new BatchSuccess(scope, prompt, generation, charge, true,
+                    message.changeVersion(), scopeHash));
             items.add(TranslateBatchItem.translated(id, text, generation.output().sourceLang(),
                     target.code(), false, generation.model()));
         }
@@ -445,6 +451,8 @@ public class TranslateService {
             if (denial != null) {
                 if (generation != null) {
                     rateLimiter.refundOne(success.charge());
+                    discardCachedTranslation(item.messageId(), success.changeVersion(), target.code(),
+                            success.scopeHash());
                 }
                 metrics.recordTranslateRequest("REFUSED", "none");
                 items.set(index, TranslateBatchItem.failed(item.messageId(), target.code(), denial.getCode()));
@@ -545,7 +553,23 @@ public class TranslateService {
     }
 
     private record BatchSuccess(SourceScope scope, TranslationPrompt prompt, Generation generation,
-                                TranslateRateLimiter.Charge charge, boolean requiresConsent) {
+                                TranslateRateLimiter.Charge charge, boolean requiresConsent,
+                                long changeVersion, String scopeHash) {
+    }
+
+    /**
+     * Best-effort removal of a cache row written by this request when a
+     * post-save authorization or context check refuses the result. The row is
+     * keyed by viewer and prompt scope, so only this request could have
+     * produced it; a cleanup failure must not mask the typed refusal.
+     */
+    private void discardCachedTranslation(UUID messageId, long changeVersion,
+                                          String targetLang, String scopeHash) {
+        try {
+            cacheRepository.delete(messageId, changeVersion, targetLang, scopeHash);
+        } catch (RuntimeException exception) {
+            log.warn("translate_cache_cleanup_failed");
+        }
     }
 
     private SummaryConsentRepository.ConsentSnapshot consentState(UUID userId) {

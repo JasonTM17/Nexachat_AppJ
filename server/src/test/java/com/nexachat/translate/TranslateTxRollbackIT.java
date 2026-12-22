@@ -350,4 +350,101 @@ class TranslateTxRollbackIT {
                 entry, Instant.now().plusSeconds(3600), 8, viewerId, 3L)).isFalse();
         assertThat(cachedRows(version, "fr")).isZero();
     }
+
+    @Test
+    void cacheLookupSeparatesRevisionTargetAndGlossaryHashAndReusesOnlyUnexpiredRows() {
+        long version = currentVersion();
+        TranslationCacheRepository.CacheEntry english = new TranslationCacheRepository.CacheEntry(
+                "hello", "vi", "it-model", "local");
+        TranslationCacheRepository.CacheEntry french = new TranslationCacheRepository.CacheEntry(
+                "bonjour", "vi", "it-model", "local");
+        Instant future = Instant.now().plusSeconds(3600);
+        assertThat(cacheRepository.save(messageId, version, "en", "scope-a", english, future, 8)).isTrue();
+        assertThat(cacheRepository.save(messageId, version, "fr", "scope-a", french, future, 8)).isTrue();
+        assertThat(cacheRepository.save(messageId, version, "en", "scope-b", english, future, 8)).isTrue();
+
+        assertThat(cacheRepository.find(messageId, version, "en", "scope-a"))
+                .map(TranslationCacheRepository.CacheEntry::translatedText).contains("hello");
+        assertThat(cacheRepository.find(messageId, version, "fr", "scope-a"))
+                .map(TranslationCacheRepository.CacheEntry::translatedText).contains("bonjour");
+        assertThat(cacheRepository.find(messageId, version, "en", "scope-b"))
+                .map(TranslationCacheRepository.CacheEntry::translatedText).contains("hello");
+        assertThat(cacheRepository.find(messageId, version, "en", "scope-c")).isEmpty();
+        assertThat(cacheRepository.find(messageId, version, "de", "scope-a")).isEmpty();
+        assertThat(cacheRepository.find(messageId, version + 1, "en", "scope-a")).isEmpty();
+
+        // At or before the expiry instant (expires_at > now() is strict) the row is not reused.
+        jdbcTemplate.update("""
+                UPDATE message_translations SET expires_at = now()
+                WHERE message_id = ? AND change_version = ? AND target_lang = ? AND glossary_hash = ?
+                """, messageId, version, "en", "scope-a");
+        assertThat(cacheRepository.find(messageId, version, "en", "scope-a")).isEmpty();
+
+        // Reusing the expired key with a fresh TTL succeeds and replaces only that row.
+        assertThat(cacheRepository.save(messageId, version, "en", "scope-a", english, future, 8)).isTrue();
+        assertThat(cacheRepository.find(messageId, version, "en", "scope-a")).isPresent();
+        assertThat(cacheRepository.find(messageId, version, "fr", "scope-a")).isPresent();
+    }
+
+    @Test
+    void cacheSaveIsAtomicallyGatedOnMembershipAdmissionOptOutE2eeAndSourceState() {
+        long version = currentVersion();
+        UUID viewerId = owner.getId();
+        jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE, ai_summary_consent_epoch = 4 WHERE id = ?",
+                viewerId);
+        TranslationCacheRepository.CacheEntry entry = new TranslationCacheRepository.CacheEntry(
+                "hello", "vi", "it-model", "local");
+        Instant future = Instant.now().plusSeconds(3600);
+        assertThat(cacheRepository.save(messageId, version, "en", "hash-ok",
+                entry, future, 8, viewerId, 4L)).isTrue();
+
+        java.sql.Timestamp joinedAt = jdbcTemplate.queryForObject(
+                "SELECT joined_at FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                java.sql.Timestamp.class, conversationId, viewerId);
+        // Admission moved past the message: not cacheable for this viewer.
+        jdbcTemplate.update("UPDATE conversation_members SET joined_at = ? WHERE conversation_id = ? AND user_id = ?",
+                java.sql.Timestamp.from(Instant.now().plusSeconds(3600)), conversationId, viewerId);
+        assertThat(cacheRepository.save(messageId, version, "fr", "hash-admission",
+                entry, future, 8, viewerId, 4L)).isFalse();
+        jdbcTemplate.update("UPDATE conversation_members SET joined_at = ? WHERE conversation_id = ? AND user_id = ?",
+                joinedAt, conversationId, viewerId);
+
+        // Removed membership blocks the cache write.
+        jdbcTemplate.update("DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                conversationId, viewerId);
+        assertThat(cacheRepository.save(messageId, version, "fr", "hash-nonmember",
+                entry, future, 8, viewerId, 4L)).isFalse();
+        jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id, joined_at) VALUES (?, ?, ?)",
+                conversationId, viewerId, joinedAt);
+
+        // Sender opt-out blocks the cache write.
+        jdbcTemplate.update("INSERT INTO conversation_ai_opt_outs (conversation_id, user_id) VALUES (?, ?)",
+                conversationId, viewerId);
+        assertThat(cacheRepository.save(messageId, version, "fr", "hash-optout",
+                entry, future, 8, viewerId, 4L)).isFalse();
+        jdbcTemplate.update("DELETE FROM conversation_ai_opt_outs WHERE conversation_id = ? AND user_id = ?",
+                conversationId, viewerId);
+
+        // E2EE conversation blocks the cache write.
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = TRUE WHERE id = ?", conversationId);
+        assertThat(cacheRepository.save(messageId, version, "fr", "hash-e2ee",
+                entry, future, 8, viewerId, 4L)).isFalse();
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = FALSE WHERE id = ?", conversationId);
+
+        // Deleted source blocks the cache write.
+        jdbcTemplate.update("UPDATE messages SET deleted_at = now() WHERE id = ?", messageId);
+        assertThat(cacheRepository.save(messageId, version, "fr", "hash-deleted",
+                entry, future, 8, viewerId, 4L)).isFalse();
+        jdbcTemplate.update("UPDATE messages SET deleted_at = NULL WHERE id = ?", messageId);
+
+        // Expired disappearing source blocks the cache write.
+        jdbcTemplate.update("UPDATE messages SET expires_at = now() - interval '1 second' WHERE id = ?", messageId);
+        assertThat(cacheRepository.save(messageId, version, "fr", "hash-expired",
+                entry, future, 8, viewerId, 4L)).isFalse();
+        jdbcTemplate.update("UPDATE messages SET expires_at = NULL WHERE id = ?", messageId);
+
+        // Restored state can write again.
+        assertThat(cacheRepository.save(messageId, version, "fr", "hash-restored",
+                entry, future, 8, viewerId, 4L)).isTrue();
+    }
 }

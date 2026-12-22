@@ -1249,6 +1249,39 @@ class SummaryServiceTest {
     }
 
     @Test
+    void aStoredTransientProviderFallbackStopsReplayingAtTheExactCircuitBoundary() {
+        Instant now = Instant.parse("2026-11-18T10:00:00Z");
+        SettableClock clock = new SettableClock(now);
+        service = new SummaryService(rateLimiter, windowService, providerSelector, cacheRepository,
+                ConversationAiOptOuts.none(), clock, 1_000L);
+        SummaryRequest request = request(false);
+        PreparedSummaryProvider prepared = new PreparedSummaryProvider(new StubProvider("LLM"), "LLM", null);
+        SummaryGeneration fallback = generation("LOCAL", "Stored fallback output", SummaryFallbackReason.LLM_TIMEOUT);
+        SummaryGeneration fresh = generation("LLM", "Fresh external output", null);
+        when(windowService.load(conversationId, userId, request))
+                .thenReturn(new SummaryReadContext(window, true, 0L, null));
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
+        when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
+                hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
+        when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
+                hash("LOCAL"), "LOCAL", SummaryLanguage.EN))
+                .thenReturn(Optional.of(cacheEntry(fallback, "LOCAL", now)));
+        when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(fresh);
+        when(cacheRepository.saveIfAbsent(eq(userId), eq(conversationId), eq(window), eq(hash("LLM")),
+                eq("LLM"), eq(SummaryLanguage.EN), eq(fresh)))
+                .thenReturn(new SummaryCacheRepository.SavedSummary(cacheEntry(fresh, "LLM"), true));
+        // createdAt + OPEN_DURATION is outside the replay half-open interval [createdAt, createdAt + OPEN_DURATION).
+        clock.set(now.plus(CircuitBreaker.OPEN_DURATION));
+
+        SummaryResponse response = service.summarize(conversationId, userId, request);
+
+        assertThat(response.cached()).isFalse();
+        assertThat(response.overview()).isEqualTo("Fresh external output");
+        assertThat(response.generatedBy()).isEqualTo("LLM");
+        verify(providerSelector, times(1)).generate(prepared, window, SummaryLanguage.EN);
+    }
+
+    @Test
     void aStoredTransientProviderFallbackIsRetriedAfterTheCircuitWindow() {
         Instant now = Instant.parse("2026-11-18T10:00:00Z");
         SettableClock clock = new SettableClock(now);

@@ -110,15 +110,19 @@ the viewer, time of admission and exact provider prompt, including its
 context and glossary. Rows written under the previous cache policy are
 ignored. An edit bumps `change_version`, and a listener deletes rows on
 edit and recall. A different scope or prompt causes a cache miss. Rate-limit
-tokens are consumed only when a provider call actually happens — cache hits
-and same-language short-circuits are free.
+slots are charged only for a provider generation that passes validation and is
+returned; provider failures, rejected output, and refusals refund the
+reservation. Cache hits and same-language short-circuits never consume a slot.
 
 After generation, the service rechecks prompt eligibility and the cache
-transaction locks the target message before writing. An unavailable target
-discards the generated answer and refunds the budget. Batch translation
-rechecks each successful item before returning the batch and reports any
-refusal on the affected item. Cache hits also recheck scope and prompt
-eligibility. Provider calls run outside the cache transaction.
+transaction locks the target message before writing; the viewer-scoped cache
+write also rechecks membership, admission, E2EE, sender opt-out, and the
+consent epoch inside its transaction. An unavailable target discards the
+generated answer and refunds the budget. A result refused after the cache write
+is removed by its exact cache key so the row does not linger until the TTL.
+Batch translation rechecks each successful item before returning the batch and
+reports any refusal on the affected item. Cache hits also recheck scope and
+prompt eligibility. Provider calls run outside the cache transaction.
 
 Android mirrors this locally: Room table `message_translations` (schema 18)
 keys on `(messageId, changeVersion, targetLang)`; cache reads join against
