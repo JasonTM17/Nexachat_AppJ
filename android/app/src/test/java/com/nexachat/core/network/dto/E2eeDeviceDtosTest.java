@@ -27,6 +27,14 @@ public final class E2eeDeviceDtosTest {
     }
 
     @Test
+    public void signedActivationRequiresExplicitCapability() throws Exception {
+        assertFalse(parse("{}").isV2ActivationAllowed());
+        assertFalse(parse("{\"experimentalV1ActivationAllowed\":true}").isV2ActivationAllowed());
+        assertFalse(parse("{\"v2ActivationAllowed\":null}").isV2ActivationAllowed());
+        assertTrue(parse("{\"v2ActivationAllowed\":true}").isV2ActivationAllowed());
+    }
+
+    @Test
     public void absentCapabilityMeansNotAllowed() throws Exception {
         ConversationE2eeDto dto = parse("{\"enabled\":true,\"devices\":[]}");
         assertTrue(dto.isEnabled());

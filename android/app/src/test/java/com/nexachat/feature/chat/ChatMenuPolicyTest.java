@@ -158,6 +158,7 @@ public final class ChatMenuPolicyTest {
                 new ChatMenuPolicy.Controls(false, true, "peer", true),
                 ChatToolbarPolicy.videoCallInOverflow(320, 2f), true, LocalInbox.HIDDEN);
 
+        assertTrue(has(items, Action.ENCRYPTION));
         assertEquals(new ChatMenuPolicy.Item(R.string.cd_video_call, Action.VIDEO_CALL), items.get(0));
         assertTrue(items.contains(new ChatMenuPolicy.Item(R.string.unblock_user, Action.UNBLOCK_PEER)));
         assertTrue(items.contains(new ChatMenuPolicy.Item(R.string.chat_restore_local, Action.RESTORE_LOCAL)));
@@ -179,7 +180,7 @@ public final class ChatMenuPolicyTest {
         assertTrue(member.contains(new ChatMenuPolicy.Item(R.string.chat_ask_ai, Action.ASK)));
         assertTrue(member.contains(new ChatMenuPolicy.Item(R.string.summary_overflow_action, Action.SUMMARY)));
         assertTrue(member.contains(new ChatMenuPolicy.Item(R.string.scheduled_menu_title, Action.SCHEDULED)));
-        assertFalse(has(member, Action.GROUP_AVATAR, Action.DISAPPEARING, Action.REPORT,
+        assertFalse(has(member, Action.ENCRYPTION, Action.GROUP_AVATAR, Action.DISAPPEARING, Action.REPORT,
                 Action.COLOR, Action.VIDEO_CALL, Action.REMOVE_LOCAL, Action.RESTORE_LOCAL));
 
         List<ChatMenuPolicy.Item> admin = ChatMenuPolicy.items(group,

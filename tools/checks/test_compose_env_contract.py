@@ -43,6 +43,7 @@ DOCUMENTED_APP_SETTINGS: dict[str, str | None] = {
     "NEXACHAT_GOOGLE_SIGNIN_ISSUER": "accounts.google.com,https://accounts.google.com",
     "NEXACHAT_GOOGLE_JWKS_URI": "https://www.googleapis.com/oauth2/v3/certs",
     "NEXACHAT_GOOGLE_NONCE_TTL_SECONDS": "300",
+    "NEXACHAT_E2EE_V2_ACTIVATION_ENABLED": "true",
     "NEXACHAT_E2EE_V1_ACTIVATION_ENABLED": "false",
     "NEXACHAT_RAG_ENABLED": "true",
     "MANAGEMENT_SERVER_PORT": None,

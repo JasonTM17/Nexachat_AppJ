@@ -391,6 +391,8 @@ public final class EncryptionFragment extends Fragment {
     @NonNull
     private String errorText(@NonNull String code) {
         switch (code) {
+            case "E2EE_LEGACY_HISTORY":
+                return getString(R.string.e2ee_legacy_history);
             case "E2EE_PEER_NOT_READY":
                 String name = peerName == null || peerName.isBlank()
                         ? getString(R.string.e2ee_peer_fallback) : peerName;

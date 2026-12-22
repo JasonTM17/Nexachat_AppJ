@@ -75,7 +75,8 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_GOOGLE_SIGNIN_ISSUER` | No (comma-separated exact ID-token `iss` allow-list; blank or empty fails startup) | `accounts.google.com,https://accounts.google.com` | `accounts.google.com,https://accounts.google.com` |
 | `NEXACHAT_GOOGLE_JWKS_URI` | No (Google's rotating public keys; override only for tests) | `https://www.googleapis.com/oauth2/v3/certs` | `https://www.googleapis.com/oauth2/v3/certs` |
 | `NEXACHAT_GOOGLE_NONCE_TTL_SECONDS` | No (single-use sign-in nonce lifetime) | `300` | `300` |
-| `NEXACHAT_E2EE_V1_ACTIVATION_ENABLED` | No (experimental gate for newly enabling E2EE in a direct chat; not a kill switch — see [docs/architecture/e2ee.md](../architecture/e2ee.md)) | `false` | `false` |
+| `NEXACHAT_E2EE_V2_ACTIVATION_ENABLED` | No (allow new signed Android direct chat activations) | `true` | `true` |
+| `NEXACHAT_E2EE_V1_ACTIVATION_ENABLED` | No (legacy requests without a signed-only requirement; not a kill switch — see [docs/architecture/e2ee.md](../architecture/e2ee.md)) | `false` | `false` |
 | `FCM_ENABLED` | No (optional push notifications) | `false` | `false` (set `true` only with valid credentials) |
 | `FCM_PROJECT_ID` | Yes when `FCM_ENABLED=true` or the Firebase bridge is enabled | Empty | `your-firebase-project-id` |
 | `FCM_SERVICE_ACCOUNT_JSON` | Yes when `FCM_ENABLED=true` or the Firebase bridge is enabled | Empty | Inline service-account JSON or a path to the key file |

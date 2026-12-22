@@ -188,6 +188,29 @@ class E2eeConversationServiceTest {
     }
 
     @Test
+    void signedActivationNeverFallsBackAndSucceedsOnceReady() {
+        Conversation conversation = directConversation(false);
+        memberDirect(conversation);
+        when(memberRepository.findMemberUserIds(conversationId)).thenReturn(List.of(userId));
+        when(deviceService.allMembersHaveDevices(anyList())).thenReturn(true);
+        assertThatThrownBy(() -> service.setEnabled(userId, conversationId, true, true))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.E2EE_PEER_NOT_READY);
+        when(messageService.hasLegacyEncryptedMessages(conversationId)).thenReturn(true, false);
+        assertThatThrownBy(() -> service.setEnabled(userId, conversationId, true, true))
+                .isInstanceOf(ApiException.class);
+        verify(conversation, never()).setE2eeEnabled(true);
+        verify(conversationRepository, never()).save(any());
+
+        when(deviceService.allMembersHaveSigningKeys(anyList())).thenReturn(true);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(mock(User.class)));
+        assertThat(service.setEnabled(userId, conversationId, true, true).v2ActivationAllowed()).isTrue();
+        verify(conversation).setE2eeVersion(2);
+        verify(conversation).setE2eeEnabled(true);
+    }
+
+    @Test
     void gateOnEnablesAndReportsCapability() {
         properties.setV1ActivationEnabled(true);
         Conversation conversation = directConversation(false);

@@ -87,6 +87,19 @@ public final class EncryptionViewModelTest {
     }
 
     @Test
+    public void standardBuildEnablesSignedChatsWithoutLegacyPermission() throws Exception {
+        EncryptionViewModel vm = viewModel(false);
+        var adapter = new com.squareup.moshi.Moshi.Builder().build().adapter(ConversationE2eeDto.class);
+        stubLoad(adapter.fromJson("{\"enabled\":false,\"v2ActivationAllowed\":true}"));
+        vm.load("c1");
+        assertTrue(vm.getUiState().getValue().activationAllowed);
+        when(session.setE2ee("c1", true)).thenReturn(Single.just(
+                adapter.fromJson("{\"enabled\":true,\"version\":2,\"v2ActivationAllowed\":true}")));
+        vm.setEnabled(true);
+        assertTrue(vm.getUiState().getValue().enabled);
+    }
+
+    @Test
     public void activationAllowedOnlyWhenClientAndServerAllow() {
         for (boolean client : new boolean[] {false, true}) {
             for (boolean server : new boolean[] {false, true}) {

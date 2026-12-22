@@ -85,7 +85,7 @@ integrations (both off by default).
 
 - JWT access tokens + rotating refresh tokens with replay detection; BCrypt (cost 10; legacy cost-12 hashes rehash on successful sign-in)
 - Email-OTP recovery and self-service account deletion, in-app and on the web
-- Optional per-conversation E2EE for direct chats (X25519 + AES-256-GCM; v1 preview, rollout-gated)
+- Optional signed E2EE for new Android direct chat text messages (X25519, AES-256-GCM, Ed25519)
 
 **AI (consent-gated)**
 

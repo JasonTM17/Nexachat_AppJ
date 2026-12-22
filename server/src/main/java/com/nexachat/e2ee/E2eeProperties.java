@@ -19,6 +19,15 @@ public class E2eeProperties {
      * deployments that still want experimental v1 opt in explicitly.
      */
     private boolean v1ActivationEnabled = false;
+    private boolean v2ActivationEnabled = true;
+
+    public boolean isV2ActivationEnabled() {
+        return v2ActivationEnabled;
+    }
+
+    public void setV2ActivationEnabled(boolean enabled) {
+        v2ActivationEnabled = enabled;
+    }
 
     public boolean isV1ActivationEnabled() {
         return v1ActivationEnabled;

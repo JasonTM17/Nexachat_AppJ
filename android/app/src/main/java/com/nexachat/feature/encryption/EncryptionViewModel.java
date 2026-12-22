@@ -120,7 +120,7 @@ public final class EncryptionViewModel extends ViewModel {
 
     private final E2eeSession session;
     private final KeysetTrustStore trustStore;
-    private final boolean clientActivationAllowed;
+    private final boolean legacyActivationBuild;
     /** Confines every state transition to the UI thread; tests inject a trampoline. */
     private final Scheduler uiScheduler;
     private final CompositeDisposable disposables = new CompositeDisposable();
@@ -148,10 +148,10 @@ public final class EncryptionViewModel extends ViewModel {
      * are passed explicitly.
      */
     EncryptionViewModel(@NonNull E2eeSession session, @NonNull KeysetTrustStore trustStore,
-            boolean clientActivationAllowed, @NonNull Scheduler uiScheduler) {
+            boolean legacyActivationBuild, @NonNull Scheduler uiScheduler) {
         this.session = session;
         this.trustStore = trustStore;
-        this.clientActivationAllowed = clientActivationAllowed;
+        this.legacyActivationBuild = legacyActivationBuild;
         this.uiScheduler = uiScheduler;
     }
 
@@ -424,8 +424,8 @@ public final class EncryptionViewModel extends ViewModel {
     }
 
     private boolean effectiveAllowed(@NonNull ConversationE2eeDto dto) {
-        return clientActivationAllowed && dto.isExperimentalV1ActivationAllowed()
-                && !activationDenied;
+        return !activationDenied && (legacyActivationBuild
+                ? dto.isExperimentalV1ActivationAllowed() : dto.isV2ActivationAllowed());
     }
 
     @NonNull

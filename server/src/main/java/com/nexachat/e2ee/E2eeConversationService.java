@@ -153,6 +153,12 @@ public class E2eeConversationService {
 
     @Transactional
     public ConversationE2eeStateResponse setEnabled(UUID userId, UUID conversationId, boolean enabled) {
+        return setEnabled(userId, conversationId, enabled, false);
+    }
+
+    @Transactional
+    public ConversationE2eeStateResponse setEnabled(UUID userId, UUID conversationId,
+                                                     boolean enabled, boolean requireV2) {
         userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = conversationRepository.findByIdForUpdate(conversationId)
                 .orElseThrow(() -> ApiException.of(
@@ -161,37 +167,39 @@ public class E2eeConversationService {
         requireDirect(conversation);
         enforceDirectBlockPolicyOnSet(conversationId, userId, enabled);
 
+        if (enabled && requireV2 && conversation.isE2eeEnabled() && conversation.getE2eeVersion() != 2) {
+            throw ApiException.of(ApiErrorCode.E2EE_PEER_NOT_READY, "Legacy encryption is already active");
+        }
         if (conversation.isE2eeEnabled() == enabled) {
             return state(conversation, userId);
         }
         // Experimental v1 is off by default: a false->true activation is denied
         // before any device-readiness work or state write. Idempotent calls and
         // explicit disable never consult the gate.
-        if (enabled && !e2eeProperties.isV1ActivationEnabled()) {
+        if (enabled && !(requireV2 ? e2eeProperties.isV2ActivationEnabled()
+                : e2eeProperties.isV1ActivationEnabled())) {
             throw ApiException.of(ApiErrorCode.E2EE_V1_ACTIVATION_DISABLED,
-                    "Experimental E2EE v1 activation is disabled on this server");
+                    "Requested encryption mode is disabled");
         }
-        List<UUID> memberIds = List.of();
         if (enabled) {
-            memberIds = memberRepository.findMemberUserIds(conversationId);
+            List<UUID> memberIds = memberRepository.findMemberUserIds(conversationId);
             if (!deviceService.allMembersHaveDevices(memberIds)) {
                 throw ApiException.of(ApiErrorCode.E2EE_PEER_NOT_READY,
                         "Every member needs at least one registered device");
             }
+            boolean legacy = messageService.hasLegacyEncryptedMessages(conversationId);
+            if (requireV2 && legacy) {
+                throw ApiException.of(ApiErrorCode.E2EE_LEGACY_HISTORY,
+                        "Cannot enable signed encryption over legacy encrypted history");
+            }
+            boolean signed = !legacy && deviceService.allMembersHaveSigningKeys(memberIds);
+            if (requireV2 && !signed) {
+                throw ApiException.of(ApiErrorCode.E2EE_PEER_NOT_READY,
+                        "Signed encryption requires updated devices");
+            }
+            conversation.setE2eeVersion(signed ? 2 : 1);
         }
         conversation.setE2eeEnabled(enabled);
-        if (enabled) {
-            // A fresh activation picks the strongest available wire version:
-            // v2 (sender-signed) only when every active member device has
-            // published an Ed25519 signing key AND the conversation has no
-            // legacy E2EE_V1 rows (those must stay decryptable in v1 chats).
-            // An already-enabled conversation is a no-op above, so upgrades
-            // happen by turning E2EE off and on again; a conversation with v1
-            // history stays on v1 (start a fresh chat for v2).
-            conversation.setE2eeVersion(
-                    !messageService.hasLegacyEncryptedMessages(conversationId)
-                            && deviceService.allMembersHaveSigningKeys(memberIds) ? 2 : 1);
-        }
         conversationRepository.save(conversation);
         if (enabled) {
             purgeDerivedAiData(conversationId);
@@ -223,7 +231,8 @@ public class E2eeConversationService {
         }
         return new ConversationE2eeStateResponse(
                 conversation.isE2eeEnabled(), deviceService.activeDevicesForMembers(memberIds),
-                e2eeProperties.isV1ActivationEnabled(), conversation.getE2eeVersion());
+                e2eeProperties.isV1ActivationEnabled(), conversation.getE2eeVersion(),
+                e2eeProperties.isV2ActivationEnabled());
     }
 
     private void enforceDirectBlockPolicyOnSet(UUID conversationId, UUID userId, boolean enabled) {

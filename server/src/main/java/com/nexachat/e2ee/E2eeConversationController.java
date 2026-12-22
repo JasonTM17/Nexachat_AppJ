@@ -40,7 +40,7 @@ public class E2eeConversationController {
                                              @PathVariable UUID conversationId,
                                              @Valid @RequestBody SetE2eeRequest request) {
         return e2eeService.setEnabled(
-                requireUserId(principal), conversationId, request.enabled());
+                requireUserId(principal), conversationId, request.enabled(), Boolean.TRUE.equals(request.requireV2()));
     }
 
     private static UUID requireUserId(JwtPrincipal principal) {

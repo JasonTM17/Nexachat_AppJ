@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Default-off activation gate: with {@code nexachat.e2ee.v1-activation-enabled}
+ * Default-off legacy activation gate: with {@code nexachat.e2ee.v1-activation-enabled}
  * unset the server denies new false->true toggles and reports the capability as
  * false, while legacy enabled conversations keep reading, sending and turning
  * off. {@link E2eeFlowIT} covers the opted-in contract; this suite must never
@@ -140,6 +140,42 @@ class E2eeActivationPolicyIT {
                 "SELECT count(*) FROM messages WHERE conversation_id=?",
                 Integer.class, conversationId);
         return count == null ? 0 : count;
+    }
+
+    private ResultActions activateSigned(Pair pair) throws Exception {
+        return mockMvc.perform(put("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                .header("Authorization", "Bearer " + pair.a().accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("enabled", true, "requireV2", true))));
+    }
+
+    private void addSigningKey(TestUser user, UUID deviceId, int seed) throws Exception {
+        mockMvc.perform(put("/api/v1/e2ee/devices/" + deviceId)
+                        .header("Authorization", "Bearer " + user.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "publicKey", publicKey(seed), "signingPublicKey", publicKey(seed + 10)))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void signedActivationRequiresBothDevicesAndIsVisibleToPeer() throws Exception {
+        Pair pair = newPair("signed");
+        getState(pair.conversationId(), pair.a())
+                .andExpect(jsonPath("$.v2ActivationAllowed").value(true))
+                .andExpect(jsonPath("$.experimentalV1ActivationAllowed").value(false));
+        addSigningKey(pair.a(), pair.aDeviceId(), 20);
+        int before = messageCount(pair.conversationId());
+        activateSigned(pair).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_PEER_NOT_READY"));
+        assertThat(messageCount(pair.conversationId())).isEqualTo(before);
+        addSigningKey(pair.b(), pair.bDeviceId(), 21);
+        activateSigned(pair).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+        activateSigned(pair).andExpect(status().isOk());
+        assertThat(messageCount(pair.conversationId())).isEqualTo(before + 1);
+        getState(pair.conversationId(), pair.b())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.version").value(2));
     }
 
     @Test

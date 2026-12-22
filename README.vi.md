@@ -85,7 +85,7 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 
 - Access token JWT + refresh token xoay vòng có phát hiện dùng lại; BCrypt (cost 10; hash cost 12 cũ tự nâng cấp khi đăng nhập thành công)
 - Khôi phục bằng OTP qua email và tự xóa tài khoản, trong ứng dụng lẫn trên web
-- E2EE tùy chọn theo hội thoại cho chat 1-1 (X25519 + AES-256-GCM; bản xem trước v1, có cổng rollout)
+- E2EE có chữ ký cho tin nhắn văn bản mới trong chat 1-1 trên Android, bật tùy chọn theo hội thoại (X25519, AES-256-GCM, Ed25519)
 
 **AI (cần sự đồng ý)**
 

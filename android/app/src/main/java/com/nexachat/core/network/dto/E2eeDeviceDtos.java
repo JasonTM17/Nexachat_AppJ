@@ -79,7 +79,10 @@ public final class E2eeDeviceDtos {
     public static final class SetE2eeRequest {
         private final boolean enabled;
 
+        private final boolean requireV2;
+
         public SetE2eeRequest(boolean enabled) {
+            this.requireV2 = enabled && !com.nexachat.BuildConfig.E2EE_V1_ACTIVATION_ALLOWED;
             this.enabled = enabled;
         }
 
@@ -94,6 +97,11 @@ public final class E2eeDeviceDtos {
         @Nullable private final List<MemberDeviceDto> devices;
         @Nullable private final Boolean experimentalV1ActivationAllowed;
         private final int version;
+        @Nullable private Boolean v2ActivationAllowed;
+
+        public boolean isV2ActivationAllowed() {
+            return Boolean.TRUE.equals(v2ActivationAllowed);
+        }
 
         public ConversationE2eeDto() {
             this(false, List.of(), null, 1);

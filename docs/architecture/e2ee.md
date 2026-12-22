@@ -1,6 +1,6 @@
 # End-to-end encryption (v1 and signed v2)
 
-E2EE is an optional preview for text messages in one-to-one Android chats.
+E2EE is optional for text messages in one-to-one Android chats.
 Android encrypts text on the sending device and decrypts it on devices with
 a matching key. The server stores public device keys, opaque ciphertext,
 wrapped content keys, and message metadata. **v2** adds sender-authenticated
@@ -104,19 +104,23 @@ is still 41,000 characters: for the worst-case 10,000-character plaintext,
 
 ## Server surface
 
-Experimental status: v1 is a rollout-gated preview, not a certified feature.
-`nexachat.e2ee.v1-activation-enabled`
-(`NEXACHAT_E2EE_V1_ACTIVATION_ENABLED`, default `false`) controls whether a
-conversation may newly turn encryption on. The gate is deliberately narrow:
-it rejects only false→true transitions with `E2EE_V1_ACTIVATION_DISABLED`
-before any readiness check or write. Already enabled conversations can
-still send and read encrypted messages subject to the device and keyset
-checks. Users can turn encryption off, and existing ciphertext remains
-encrypted. Device registration stays available. On Android, the compiled
-`BuildConfig.E2EE_V1_ACTIVATION_ALLOWED` must also be true: it compiles
-`false` in every variant by default, with an explicit opt-in for
-`debug`/`localSmoke` via `-Pe2eeV1ActivationEnabled=true`, and stays
-`false` in release even when the property is passed.
+On Android, open the direct chat menu → Encryption. Both participants must
+have opened the updated app. The switch is off until a participant confirms.
+Compare the code over a trusted channel and check the device list before
+marking it verified. Web and desktop cannot decrypt these messages.
+Signing out deletes the local key. There is no recovery on a new installation.
+
+Deploy the server first. Android requires an explicit `v2ActivationAllowed: true`
+and sends `{"enabled":true,"requireV2":true}`. The server rejects unsigned
+rosters (`E2EE_PEER_NOT_READY`) and v1 history (`E2EE_LEGACY_HISTORY`) before
+writing state. Set `NEXACHAT_E2EE_V2_ACTIVATION_ENABLED=false` to stop new
+signed requests. Existing encrypted conversations, revocation and disable
+remain available. Keep `NEXACHAT_E2EE_V1_ACTIVATION_ENABLED=false` (default).
+Only debug/localSmoke with `-Pe2eeV1ActivationEnabled=true` use legacy negotiation.
+
+Design references for [multi-device authentication](https://signal.org/docs/specifications/sesame/)
+and [Android Keystore](https://developer.android.com/privacy-and-security/keystore).
+NexaChat uses the custom signed format above and does not implement Signal.
 
 - `PUT /api/v1/e2ee/devices/{deviceId}` — idempotent registration of a
   base64url 32-byte public key and optional `signingPublicKey` (base64url
@@ -131,18 +135,18 @@ user. Password change keeps only the installation identified by the optional
 `e2eeDeviceId` (every other active device key is revoked) and revokes every
 device when that id is absent; the Android client sends its current device id.
 - `GET|PUT /api/v1/conversations/{id}/e2ee` — DIRECT only. GET returns
-  `{enabled, devices, experimentalV1ActivationAllowed, version}` (active
+  `{enabled, devices, experimentalV1ActivationAllowed, v2ActivationAllowed, version}` (active
   devices of all members with `signingPublicKey` when present, the server
   rollout capability and the new-send protocol version: `1` or `2`). PUT
   toggles; a fresh activation selects `version: 2` only when every active
   member device has a signing key AND the conversation has no `E2EE_V1` rows;
-  otherwise it stays `version: 1`. An already-enabled conversation is a no-op,
+  only legacy requests may otherwise select `version: 1`. An already-enabled conversation is a no-op,
   so upgrading means turning E2EE off and on again; a conversation with legacy
   v1 rows stays v1 (start a fresh chat for signed v2). Enabling
   requires every member to own an active device (`E2EE_PEER_NOT_READY`), is
   a no-op when unchanged, and otherwise posts a SYSTEM line plus the
   regular `CONVERSATION_UPDATED` snapshot. New false→true activation is
-  additionally gated by the experimental rollout flag and returns 409
+  gated by the corresponding rollout flag and returns 409
   `E2EE_V1_ACTIVATION_DISABLED` while it is off; turning encryption off
   never consults the gate. A committed false→true switch also ends every
   active live-location session in that conversation (the usual `STOPPED`
