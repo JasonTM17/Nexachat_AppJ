@@ -177,7 +177,8 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         if (state.getConfirmed() == null) return R.string.bot_loading;
         if (!state.isAvailable()) return "E2EE".equals(state.getConfirmed().getUnavailableReason())
                 ? R.string.bot_unavailable_e2ee : R.string.bot_unavailable_blocked;
-        if (!state.canManage()) return R.string.bot_read_only;
+        if (state.isMutating() || state.isLoading()) return R.string.bot_loading;
+        if (!state.getConfirmed().canManage()) return R.string.bot_read_only;
         return state.getConfirmed().getBots().stream().noneMatch(BotDto::isInstalled)
                 ? R.string.bot_none_installed : R.string.bot_catalog_hint;
     }
