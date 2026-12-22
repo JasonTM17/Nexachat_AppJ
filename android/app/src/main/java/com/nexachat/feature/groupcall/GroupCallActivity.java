@@ -29,10 +29,12 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -109,6 +111,7 @@ public final class GroupCallActivity extends AppCompatActivity {
     private boolean roomFocusFallbackScheduled;
     private boolean roomFocusFallbackElapsed;
     @Nullable private BroadcastReceiver leaveReceiver;
+    @Nullable private AlertDialog leaveConfirmDialog;
     private final Runnable roomFocusFallback = () -> {
         roomFocusFallbackScheduled = false;
         roomFocusFallbackElapsed = true;
@@ -153,6 +156,11 @@ public final class GroupCallActivity extends AppCompatActivity {
             fail(R.string.call_state_busy);
             return;
         }
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                onBackPressedInCall();
+            }
+        });
         showLoading();
         // Never let a pending idle warmup fire behind the permission dialog or room.
         GroupCallWebViewWarmup.cancelPendingForActivity();
@@ -545,9 +553,34 @@ public final class GroupCallActivity extends AppCompatActivity {
         if (wasOpened) GroupCallForegroundService.stop(this);
     }
 
+    private void onBackPressedInCall() {
+        if (!roomOpened) {
+            disposeRoom();
+            finish();
+            return;
+        }
+        if (isFinishing() || isDestroyed()) return;
+        if (leaveConfirmDialog != null && leaveConfirmDialog.isShowing()) return;
+        leaveConfirmDialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.group_call_leave_confirm_title)
+                .setMessage(R.string.group_call_leave_confirm_message)
+                .setPositiveButton(R.string.group_call_notification_leave, (dialog, which) -> {
+                    disposeRoom();
+                    finish();
+                })
+                .setNegativeButton(R.string.action_cancel, null)
+                .setOnDismissListener(dialog -> leaveConfirmDialog = null)
+                .show();
+    }
+
     @Override protected void onDestroy() {
         mainHandler.removeCallbacks(roomFocusFallback);
         mainHandler.removeCallbacks(openRoomRunnable);
+        if (leaveConfirmDialog != null) {
+            leaveConfirmDialog.setOnDismissListener(null);
+            leaveConfirmDialog.dismiss();
+            leaveConfirmDialog = null;
+        }
         subscriptions.clear();
         disposeRoom();
         if (leaveReceiver != null) {

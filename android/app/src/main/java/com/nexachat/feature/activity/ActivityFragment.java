@@ -2,7 +2,6 @@ package com.nexachat.feature.activity;
 
 import android.os.Bundle;
 import android.view.View;
-import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -14,6 +13,7 @@ import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.databinding.FragmentActivityBinding;
 import com.nexachat.feature.feed.AuthorProfileSheetFragment;
@@ -141,7 +141,9 @@ public final class ActivityFragment extends Fragment {
             case READ_FAILED -> R.string.activity_read_failed;
             case LOAD_FAILED -> R.string.activity_error;
         };
-        Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+        if (binding != null) {
+            Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_SHORT).show();
+        }
     }
 
     private void openTarget(@NonNull ActivityRow item) {

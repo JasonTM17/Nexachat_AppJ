@@ -12,6 +12,16 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="@dimen/space_sm" />
 
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fillViewport="false">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
     <com.google.android.material.button.MaterialButtonToggleGroup
         android:id="@+id/qrModeToggle"
         android:layout_width="match_parent"
@@ -66,8 +76,8 @@
 
             <ImageView
                 android:id="@+id/myQrImage"
-                android:layout_width="220dp"
-                android:layout_height="220dp"
+                android:layout_width="@dimen/qr_image_size"
+                android:layout_height="@dimen/qr_image_size"
                 android:contentDescription="@string/cd_my_qr_image"
                 android:padding="@dimen/space_md"
                 android:scaleType="fitCenter" />
@@ -83,31 +93,39 @@
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
-        <LinearLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_md"
-            android:orientation="horizontal">
+            android:layout_marginTop="@dimen/space_md">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/copyQrLinkButton"
                 style="@style/Widget.NexaChat.Button.Tonal"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/qr_copy_link" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/shareQrLinkButton"
                 style="@style/Widget.NexaChat.Button.Outlined"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/space_sm"
-                android:layout_weight="1"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/qr_share_link" />
-        </LinearLayout>
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:constraint_referenced_ids="copyQrLinkButton,shareQrLinkButton"
+                app:flow_horizontalGap="@dimen/space_sm"
+                app:flow_horizontalStyle="spread"
+                app:flow_verticalGap="@dimen/space_xs"
+                app:flow_wrapMode="chain"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -121,7 +139,7 @@
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
-            android:layout_height="260dp"
+            android:layout_height="@dimen/qr_preview_height"
             app:cardBackgroundColor="@android:color/black"
             app:cardCornerRadius="@dimen/corner_lg"
             app:cardElevation="0dp">
@@ -191,5 +209,8 @@
         android:text="@string/action_message"
         android:visibility="gone"
         app:icon="@drawable/ic_chat_bubble_outline" />
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
 </LinearLayout>

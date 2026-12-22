@@ -56,7 +56,8 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:minHeight="140dp">
 
         <org.osmdroid.views.MapView
             android:id="@+id/pickerMap"
@@ -74,14 +75,19 @@
             android:src="@drawable/ic_location"
             app:tint="?attr/colorPrimary" />
 
-        <LinearLayout
-            android:id="@+id/pickerResults"
+        <ScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="top"
-            android:background="?attr/colorSurface"
-            android:orientation="vertical"
-            android:visibility="gone" />
+            android:layout_gravity="top">
+
+            <LinearLayout
+                android:id="@+id/pickerResults"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/colorSurface"
+                android:orientation="vertical"
+                android:visibility="gone" />
+        </ScrollView>
     </FrameLayout>
 
     <TextView

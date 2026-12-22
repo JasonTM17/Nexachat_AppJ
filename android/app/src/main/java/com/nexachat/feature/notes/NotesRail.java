@@ -98,6 +98,15 @@ public final class NotesRail implements DefaultLifecycleObserver {
         this.repository = repository;
         this.hostDestination = hostDestination;
         view = ViewNotesRailBinding.inflate(host.getLayoutInflater(), container, true);
+        host.getChildFragmentManager().setFragmentResultListener(
+                ReportSheetFragment.RESULT_NOTE_REPORTED,
+                host.getViewLifecycleOwner(),
+                (key, bundle) -> {
+                    if (view != null) {
+                        Snackbar.make(view.getRoot(), R.string.report_sent_snackbar,
+                                Snackbar.LENGTH_SHORT).show();
+                    }
+                });
         A11yContainerRules.suppressFocusTarget(view.notesScroll);
         view.notesRetry.setOnClickListener(ignored -> refresh());
         SavedStateRegistry savedState = host.getSavedStateRegistry();

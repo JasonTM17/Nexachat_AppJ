@@ -33,4 +33,6 @@
         <item quantity="other">Cuộc gọi video đang diễn ra, %1$d người</item>
     </plurals>
     <string name="group_call_alert_dismiss">Đóng</string>
+    <string name="group_call_leave_confirm_title">Rời cuộc gọi nhóm?</string>
+    <string name="group_call_leave_confirm_message">Bạn sẽ ngắt kết nối khỏi cuộc gọi nhóm hiện tại.</string>
 </resources>

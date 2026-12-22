@@ -127,10 +127,18 @@ public final class GroupDetailFragment extends Fragment {
         });
         binding.memberList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.memberList.setAdapter(memberAdapter);
+        android.content.res.Configuration config = getResources().getConfiguration();
+        binding.quickActionsFlow.setMaxElementsWrap(
+                config.fontScale >= 1.5f || config.screenWidthDp < 360 ? 2 : 4);
+        binding.memberSearchClear.setOnClickListener(v -> binding.memberSearch.setText(""));
         binding.memberSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(Editable text) {
+                if (binding != null) {
+                    binding.memberSearchClear.setVisibility(
+                            text == null || text.length() == 0 ? View.GONE : View.VISIBLE);
+                }
                 GroupDetailUiState state = viewModel.getUiState().getValue();
                 if (state != null && binding != null) filterMembers(state);
             }
@@ -223,7 +231,7 @@ public final class GroupDetailFragment extends Fragment {
     private void filterMembers(GroupDetailUiState state) {
         String query = Objects.toString(binding.memberSearch.getText(), "").trim().toLowerCase(java.util.Locale.ROOT);
         boolean show = state.getMembers().size() >= 6 || !query.isEmpty();
-        binding.memberSearch.setVisibility(show ? View.VISIBLE : View.GONE);
+        binding.memberSearchBar.setVisibility(show ? View.VISIBLE : View.GONE);
         java.util.List<GroupMember> matches = new java.util.ArrayList<>();
         for (GroupMember member : state.getMembers()) {
             if (member.getDisplayName().toLowerCase(java.util.Locale.ROOT).contains(query)) matches.add(member);

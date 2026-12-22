@@ -36,7 +36,11 @@ import androidx.annotation.StringRes;
 import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
@@ -197,8 +201,14 @@ public class CallActivity extends ComponentActivity {
                 }
             }
         });
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowInsetsControllerCompat bars =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        bars.setAppearanceLightStatusBars(false);
+        bars.setAppearanceLightNavigationBars(false);
         setContentView(R.layout.activity_call);
         bindViews();
+        applyCallWindowInsets();
         getWindow().setCallback(new CallWindowCallback(getWindow().getCallback(), this::interceptCallKey));
         accessibilityManager = getSystemService(AccessibilityManager.class);
         firebaseCallStatusDisplaySession = new FirebaseCallStatusDisplaySession(
@@ -466,6 +476,41 @@ public class CallActivity extends ComponentActivity {
         cameraButton = findViewById(R.id.call_camera);
         switchCameraButton = findViewById(R.id.call_camera_switch);
         controlsRow = findViewById(R.id.call_controls_row);
+    }
+
+    private void applyCallWindowInsets() {
+        View root = findViewById(R.id.call_root);
+        View scroll = findViewById(R.id.call_scroll);
+        if (root == null) return;
+        final int headerStart = videoHeader.getPaddingStart();
+        final int headerTop = videoHeader.getPaddingTop();
+        final int headerEnd = videoHeader.getPaddingEnd();
+        final int headerBottom = videoHeader.getPaddingBottom();
+        final android.view.ViewGroup.MarginLayoutParams previewLp =
+                localPreviewCard.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams m
+                        ? m : null;
+        final int previewTop = previewLp == null ? 0 : previewLp.topMargin;
+        final int previewEnd = previewLp == null ? 0 : previewLp.getMarginEnd();
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            Insets safe = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout());
+            if (scroll != null) {
+                scroll.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            }
+            videoHeader.setPaddingRelative(
+                    headerStart + safe.left,
+                    headerTop + safe.top,
+                    headerEnd + safe.right,
+                    headerBottom);
+            if (previewLp != null) {
+                previewLp.topMargin = previewTop + safe.top;
+                previewLp.setMarginEnd(previewEnd + safe.right);
+                localPreviewCard.setLayoutParams(previewLp);
+            }
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(root);
     }
 
     private void startFirebaseCallStatusDisplay() {

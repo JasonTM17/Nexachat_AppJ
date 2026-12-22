@@ -24,6 +24,11 @@ import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallCameraPolicy;
@@ -100,7 +105,23 @@ public class IncomingCallActivity extends ComponentActivity {
         acceptAsVoiceOnly = savedInstanceState != null
                 && savedInstanceState.getBoolean(STATE_ACCEPT_AS_VOICE, false);
         setShowOnLockScreen();
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowInsetsControllerCompat bars =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        bars.setAppearanceLightStatusBars(false);
+        bars.setAppearanceLightNavigationBars(false);
         setContentView(R.layout.activity_incoming_call);
+        View incomingRoot = findViewById(R.id.incoming_root);
+        if (incomingRoot != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(incomingRoot, (view, windowInsets) -> {
+                Insets safe = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars()
+                                | WindowInsetsCompat.Type.displayCutout());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(incomingRoot);
+        }
         initials = findViewById(R.id.incoming_initials);
         peerName = findViewById(R.id.incoming_peer_name);
         status = findViewById(R.id.incoming_status);

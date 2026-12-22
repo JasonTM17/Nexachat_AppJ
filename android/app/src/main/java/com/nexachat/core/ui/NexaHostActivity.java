@@ -258,7 +258,9 @@ public class NexaHostActivity extends AppCompatActivity {
                     return windowInsets;
                 }
                 Insets insets = windowInsets.getInsets(
-                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+                        WindowInsetsCompat.Type.systemBars()
+                                | WindowInsetsCompat.Type.ime()
+                                | WindowInsetsCompat.Type.displayCutout());
                 view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
                 return WindowInsetsCompat.CONSUMED;
             });

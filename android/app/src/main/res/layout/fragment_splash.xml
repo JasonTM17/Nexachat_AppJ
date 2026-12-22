@@ -52,6 +52,7 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_md"
+        android:accessibilityLiveRegion="polite"
         android:gravity="center"
         android:maxWidth="280dp"
         android:text="@string/server_starting"

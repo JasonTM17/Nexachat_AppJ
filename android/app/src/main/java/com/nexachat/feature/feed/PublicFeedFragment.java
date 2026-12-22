@@ -212,6 +212,12 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 if (binding == null || adapter == null) {
                     return;
                 }
+                if (dy > 12 && binding.feedCompose.isShown()) {
+                    binding.feedCompose.hide();
+                } else if ((dy < -12 || !recyclerView.canScrollVertically(-1))
+                        && !binding.feedCompose.isShown()) {
+                    binding.feedCompose.show();
+                }
                 LinearLayoutManager layout =
                         (LinearLayoutManager) recyclerView.getLayoutManager();
                 if (layout != null && layout.findLastVisibleItemPosition()
