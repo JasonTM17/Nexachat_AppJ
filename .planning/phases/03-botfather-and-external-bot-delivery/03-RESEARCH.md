@@ -55,13 +55,32 @@ Nguồn nguyên văn: [VERIFIED: 03-CONTEXT.md]. CONTEXT không có các heading
 
 Preserve the existing GET /api/v1/bots array and ConversationBotsDto fields. Add paginated discovery at /api/v1/bots/discover. Conversation state retains all installed dynamic bots plus builtin profiles, so legacy clients can still enable builtins. New UI filters installed items for suggestions and merges discover pages by UUID. This supersedes the original page-on-/bots recommendation; UI-SPEC uses the resolved route.
 
+## Revision 2 — Planning decisions RESOLVED (2026-12-22)
+
+Authority: `03-API-SPEC.md` and final `03-01..03-19-PLAN.md`. Older package/cache observations are historical evidence, not the selected implementation. All four Open Questions below are resolved design/disposition decisions; compile/runtime gates remain future and unrun.
+
+- **Dependency RESOLVED:** choose HttpClient5 **5.6.6** with coordinated HttpCore5 + HttpCore5-h2 **5.4.4**, matching client5.6.6 parent POM. Keep Spring Boot unchanged. Read-only Apache official RELEASE_NOTES and Maven Central POM were retrieved; OSV queries for selected versions returned {} on2026-12-22. Oldclient5.5.2 has CVE-2026-64607(classic connection leak, fixed5.6.3) and CVE-2026-71290(async hostname verification, fixed5.6.4). Oldcore5.3.6 has CVE-2026-54399(header parser DoS, fixed5.4.3). Apache notes confirm client5.6.3 resource fix,5.6.4 asyncTLS fix and core5.4.3 header limits. Selected-version OSV response is not malware proof; future exact dependency tree/compile/transport tests belong03-08/10. slopcheck45=version-count/no-repo adapter caveat remains.
+- **Schema/locks RESOLVED:** V49 creates all real registry/delivery/queue/epoch tables before owner DTOs04; no owner fabricated queue count or V50 dependency. Canonical order sorted User parents→sender advisory→sorted bot rows→conversation→messages→updates; bot counter lock held through source commit. This supersedes older C→bot sketches. Strict proxied MessageService.sendStrictAdmission then existing send fallback, max2 attempts total; internal group REQUIRED atomicity preserved.
+- **Commands RESOLVED:** only owner PUT commands/BotAPI setMyCommands raw UTF8 JSON≤512KiB(524288bytes), including whitespace/escaping, max100 rows with description256/suffix128 Unicode codepoints; worst-case fully escaped supplementary rows need more than256KiB. General source/webhook64KiB unchanged. Server/Android full literal UTF8+fully escaped maximum cases specified.
+- **Secret editor RESOLVED:** state12/native15 explicitly disable saved text/freezesText/save-from-parent/autofill/suggestions, own secure-window lease before secret bind, clear editor/draft/request on background/destroy/session/success/failure while preserving nonsecret failed-save draft.
+- **Physical scope RESOLVED:**19 sequential plans, each2 tasks/≤14 unique files, logical groups01–04/05–07/08–10/11–13/14–17/18–19. Exact paths and bounded human-writer table in API-SPEC. No extra implementation scope dropped.
+- **Poll example RESOLVED:** ACK advances completed ascending returned prefix, allowing omitted TTL/DROPPED numeric gaps; never ACK a returned unprocessed row. Gap/lost-response/restart cases in19.
+
+Read-only sources:
+- https://hc.apache.org/security.html — official security model; applications validate hostile input/resource bounds.
+- https://raw.githubusercontent.com/apache/httpcomponents-client/rel/v5.6.6/RELEASE_NOTES.txt — official5.6.6/5.6.4/5.6.3 release notes.
+- https://raw.githubusercontent.com/apache/httpcomponents-core/rel/v5.4.4/RELEASE_NOTES.txt — official5.4.4/5.4.3 header changes.
+- https://repo.maven.apache.org/maven2/org/apache/httpcomponents/client5/httpclient5-parent/5.6.6/httpclient5-parent-5.6.6.pom — httpcore.version5.4.4.
+- https://api.osv.dev/v1/query — Maven package/version queries for client5.5.2/5.6.6,core5.3.6/5.4.4,core-h2 5.4.4. Selected versions {} at read time.
+- Apache archived advisory thread retrieval timed out; client5.5.x/security.html returned404. These failed reads are not claimed successful; official tagged release notes and OSV provide recorded disposition.
+
 ## Summary
 
 Phase 2 có source/reply transaction và normal chat transport, nhưng BotCatalog, V47/V48 và human relationship writers nhận diện đúng hai UUID. Phase 3 cần registry bền vững và loại tài khoản bot ở cả DB/auth/public writers trước khi mở registration. Giữ Spring Boot 3.5.16, target Java 21 / runtime 23, PostgreSQL/Flyway/JdbcTemplate và Android Java/Retrofit/LiveData hiện có. [VERIFIED: server/pom.xml; BotCatalog; V47/V48; Android version catalog]
 
 Telegram xác nhận polling/webhook loại trừ nhau, offset cao hơn update_id ACKs, limit 1–100, retention tối đa 24h, HTTPS webhook POST JSON/retry khi khác 2xx. BotFather quản lý name/token/commands; command list là metadata gợi ý, không phải ACL của external handler. NexaChat dùng ngữ nghĩa quen thuộc với UUID/header riêng, không claim Telegram wire compatibility. [CITED: https://core.telegram.org/bots/api#getting-updates; #getupdates; #setwebhook; https://core.telegram.org/bots/features#botfather; #commands]
 
-**Primary recommendation:** dynamic registry + users.account_kind; owner JWT/Bot API opaque credential tách chain; source/update atomic; per-bot ID dưới bot-row lock; durable polling/webhook leases và generation fencing; fresh source/privacy checks; HTTP sau transaction; bot reply dùng restricted MessageService writer. Sáu kế hoạch tuần tự, real PostgreSQL/synthetic HTTPS/scoped Android gates. [ĐỀ XUẤT dựa trên nguồn trên]
+**Primary recommendation (RESOLVED):** dynamic registry/account_kind, owner/current-token isolated chain, source/update atomic, held per-bot ID lock, durable poll/webhook generations and current source/privacy, restricted normal replies.19 sequential bounded plans; real PostgreSQL/synthetic HTTPS/scoped Android gates are future validation.
 
 **Provenance:** [VERIFIED: path/tool] = quan sát session; [CITED: URL] = official docs đã đọc; [ĐỀ XUẤT] = quyết định thiết kế được CONTEXT cho phép, không là platform fact; mọi quota/timeout là đề xuất NexaChat. [ASSUMED] dành cho factual hypothesis chưa kiểm chứng; không có giả thuyết đó khóa kế hoạch. Tất cả route/schema/code sketch mới dưới đây thuộc [ĐỀ XUẤT] trừ khi cited riêng.
 
@@ -93,7 +112,7 @@ Mô tả nguyên văn từ REQUIREMENTS; research support là thiết kế bên 
 | BF-06 | Webhook configuration/status/removal and optional queue cleanup work; durable fenced leases, retries/backoff and bounded secure public HTTPS delivery handle failures/restarts. | Claim/revalidation/HTTP/fenced ACK, secure DNS/TLS, encrypted secret. |
 | BF-07 | Bot sendMessage creates attributed durable normal chat replies with idempotency, valid references, current installation/privacy/E2EE guards and no human roster/read/streak privileges. | Source capability/shared writer/current guards/fingerprint. |
 | BF-08 | Android My Bots manages registration, fresh token handling, commands and delivery; conversation discovery/help/slash uses dynamic metadata with EN/VI and lifecycle fences. | Owner VM/nonpersistent secret event/bounded installed set + paginated discovery. |
-| BF-09 | Focused unit/PostgreSQL/webhook/Android regression gates, runnable external polling/webhook examples, API/configuration/testing docs and complete GSD evidence are delivered. | Six sequential plans, focused tests/examples/docs/current APK/pending device gate. |
+| BF-09 | Focused unit/PostgreSQL/webhook/Android regression gates, runnable external polling/webhook examples, API/configuration/testing docs and complete GSD evidence are delivered. |19 sequential plans, focused tests/examples/docs/current APK/pending device gate. |
 </phase_requirements>
 
 ## Project Constraints (from AGENTS.md)
@@ -209,11 +228,11 @@ Recommended new subfolders: server bot/security, bot/delivery, bot/dto; Android 
 
 4. **conversation_bots:** replace static CHECK with FK bot_id→bots; installation_epoch UUID random on each install/reinstall; max 32 under C lock. DELETE can remove unavailable tombstone. Replace V48 member static CHECK with trigger rejecting BOT account_kind on insert/update; trigger reads parent FOR SHARE. SQL CHECK cannot perform cross-table lookup, so no pseudo cross-table CHECK. [ĐỀ XUẤT; VERIFIED: V47/V48]
 
-5. **V50 bot_updates:** PK(bot_id, update_id), unique(bot_id, source_message_id); FK source message/chat/source sender; original source_change_version/membership_stamp/install_epoch; created/expires/state READY/CLAIMED/ACKED/DROPPED; attempts/next_attempt/lease UUID/until/claim_generation; internal drop_reason. No durable plaintext update JSON snapshot. Retain terminal capability row until TTL; ACK never immediately deletes reply authorization. [ĐỀ XUẤT]
+5. **V49 (complete schema in03-01) bot_updates:** PK(bot_id, update_id), unique(bot_id, source_message_id); FK source message/chat/source sender; original source_revision/requester_membership_epoch/installation_epoch; created/expires/state READY/CLAIMED/ACKED/DROPPED; attempts/next_attempt/lease UUID/until/claim_generation; internal drop_reason. No durable plaintext update JSON snapshot. Retain terminal capability row until TTL; ACK never immediately deletes reply authorization. [ĐỀ XUẤT]
 
 6. **bot_delivery one-to-one:** bot FK PK, mode generation/consumer lease; webhook_url, secret_ciphertext/nonce/key_version, safe last-success/error/next-retry. Keep secret out normal registry projection. Generation may remain bots column; one authority only. Indexes bots(owner, created, id), partial active bots(username, id), commands(bot, position), installs(bot, chat), updates(bot, state, id), partial READY(bot, next_attempt, id), updates(expires_at), updates(source_message_id). [ĐỀ XUẤT]
 
-Never edit V47/V48. Verify fresh DB and V48→V50 upgrade, including test seed helpers that currently insert suspended users without kind/registry. [VERIFIED: BotTestSupport; migrations highestV48; ĐỀ XUẤT]
+Never edit V47/V48. Verify fresh DB and V48→V49 upgrade, including test seed helpers that currently insert suspended users without kind/registry. [VERIFIED: BotTestSupport; migrations highestV48; ĐỀ XUẤT]
 
 **Every human boundary:** UserAuthValidity query excludes BOT; JWT/STOMP suspended/deleted guards remain; MessageService human send rejects kind BOT; DirectConversationCreator/GroupService/create/add/invite use dynamic kind; phone/display search/human target lookup excludes bots; owner/credential/device/session/contact/block/profile writers reject BOT; DB credentials/roster are final defenses. Audit all BotCatalog.isBot, UserRepository caller writes and credential columns; do not filter bot from history sender hydration. [ĐỀ XUẤT; VERIFIED: inspected UserRepository/auth/ws/relationship/message anchors]
 
@@ -309,7 +328,7 @@ TTL default 24h, expiry=min(source expiry, enqueue+24h). Terminal capability row
 
 ### Canonical Locks / Concurrency Boundaries
 
-**Order:** nonlocking bounded discovery → users sorted UUID → sender/client advisory if send → conversations sorted UUID → bots/delivery sorted UUID → messages → updates. Current availability readers use users FOR SHARE (conflicts owner state mutation); mutation/quota may use stronger lock. Never users/C after bot. No DB locks/connection during long poll/HTTP. [ĐỀ XUẤT; VERIFIED: existing user→advisory→C→message]
+**Order (RESOLVED):** bounded discovery → users sorted UUID → sender/client advisory → bots/delivery sorted UUID → conversations sorted UUID → messages → updates. Readers FOR SHARE, both block/unblock sorted NO KEY UPDATE; user write parents before bot, no SHARE→UPDATE after bot. No lower-order expansion after C, connection during wait/HTTP. API-SPEC/03-06 authoritative.
 
 Source pre-reads installed bot users/owners/DIRECT peers, locks bounded parents (32 installs), takes C then revalidates install set. Missing newly-added parent: rollback/retry once, never reversed lock; final exhaustion handled by safe busy guidance/explicit transaction wrapper, not unlimited recursion or global catalog parent locks. Poll batch prediscovers bounded sources, all parents/C sorted then bot/queue; retry if candidate set requires new parents. Registry-only mutation users→bot never C; cleanup/install users→C→bot. Token issuance not blindly retried. [ĐỀ XUẤT; VERIFIED: MessageService currently locks both built-in user parents]
 
@@ -392,7 +411,7 @@ Migration phase; no liveDB/privateenv/OSservice inventory queried in research. D
 
 | Category | Items Found | Action Required |
 |---|---|---|
-|Stored data |V47/V48 two botusers/install/memberconstraints; actualcounts unknown |V49/V50 backfill + fresh/V48upgrade tests; preservehistory. [VERIFIED migrations; ĐỀ XUẤT] |
+|Stored data |V47/V48 two botusers/install/memberconstraints; actualcounts unknown |V49 backfill + fresh/V48upgrade tests; preservehistory. [VERIFIED migrations; ĐỀ XUẤT] |
 |Live service config |No externaldelivery in existing bot source; externalUI not audited |New durablewebhookconfig/generation, no thirdpartyUI patch assumed. [VERIFIED; ĐỀ XUẤT] |
 |OS-registered state |No rename/re-registration in scope; OS tasks not queried |No OS mutation. [ĐỀ XUẤT] |
 |Secrets / env vars |New webhookkey; .env.example prior user changes; values unread |Stable env/config docs+root selectivehunks, hash-onlytoken. [VERIFIED CONTEXT; ĐỀ XUẤT] |
@@ -471,7 +490,8 @@ Methods verified in Apache docs; resolver/route/TLS policy are application compo
       POST sendMessage with chat_id, source_update_id, reply_to_message_id,
            text and stable persisted client_message_id UUID
       persist completed state
-    Next offset=max(contiguously completed update_id)+1
+    Next offset=max(completed ascending returned prefix update_id)+1
+    Server-omitted TTL/DROPPED numeric gaps are allowed; never ACK a returned unprocessed row.
 
 Runnable Python stdlib examples finalplan: token env, no secret logs, SQLite/state file deduplication; webhook validatessecret constant time, durably records before 2xx, repliesviaBot API stableUUID. No real third-party messaging. [ĐỀ XUẤT; CITED: familiar getUpdates/sendMessage semantics]
 
@@ -518,14 +538,14 @@ Focused strategy, not Nyquist Validation Architecture (disabled). Research did n
 
 | Plan | Ownership/output | Requirements | Gate |
 |---|---|---|---|
-|03-01 registry/owner/token/identity |V49, User/kind/auth/human writers, owner DTO / API/security headers |BF-01 / BF-02 / BF-03 foundation |BotOwnerServiceTest/BotTokenSecurityTest/BotOwnerFlowIT:concurrent uniqueness / quota / isolation / one-time / no-store / revoke / owner deleted / forged JWT + STOMP / direct SQL / V48 upgrade |
-|03-02 routing/source/poll/reply |V50, router, MessageServicewriter, queue/pollAPI, block fence, discovery |BF-03 / BF-04 / BF-05 / BF-07 |BotCommandRouterTest/BotPollingServiceTest/ExternalBotFlowIT/ExternalBotConcurrencyIT:atomic retry / rollback / IDs / offset / lease / mode / install / rejoin / privacy / reply fingerprint / no human credit |
-|03-03 secure webhook |HttpClient5gate/config/cipher/worker/transport/API |BF-06 + security |WebhookDestinationPolicyTest/WebhookSecretCipherTest/BotWebhookDeliveryIT/BotWebhookConcurrencyIT:synthetic 200 / 500 / 429 / timeout / restart / secret / URL / DNS / redirect / TLS / generation |
-|03-04 Android state |Owner API / DTO / repository / Hilt / VM, search + installed VM / pure validation |BF-08 state |MyBotsViewModelTest/MyBotsRepositoryTest/BotCommandsEditorRulesTest/BotsViewModelTest/SlashCommandRulesTest:old account / bot / search / GET / secret uncertainty / confirmed retry / pages |
-|03-05 nativeUI |Profile / navigation / My Bots / manage / token / sheet / portrait + landscape / EN-VI root staging |BF-08 UI |Scoped UI / source / lifecycle tests, current assembleDebug, pending device clipboard / font / orientation / TalkBack / restoration |
-|03-06 integration/docs/evidence |Remaining focused races / Python examples / API + config + testing docs / root staging / reviews |BF-09 |Actual contract synthetic examples / scoped integrated gates / independent review + fixes / current APK / accurate pending device UAT |
+|03-01..04 registry/owner/identity |V49 schema01; human credentials02/relationships03; owner/token chain04 |BF-01/BF-02/BF-03/BF-09 |BotIdentityIT/BotHumanAuthIT/BotHumanRelationshipsIT/BotOwnerFlowIT +focused unit gates |
+|03-05..07 routing/queue/poll/reply |Discovery05; atomic source/reply+locks06; poll/protocol07 |BF-03/BF-04/BF-05/BF-07/BF-09 |BotDiscoveryIT/ExternalBotConcurrencyIT/ExternalBotFlowIT +router/poll tests |
+|03-08..10 secure webhook |Patched transport08; crypto/control09; worker10 |BF-02/BF-05/BF-06/BF-09 |Destination/transport/cipher tests; BotWebhookControlIT/DeliveryIT/ConcurrencyIT |
+|03-11..13 Android state |DTO/repository11; scopes/commands/transientsecret12; discovery13 |BF-08/BF-09 |Owner/repository/rules/secret-draft/discovery/slash tests |
+|03-14..17 nativeUI |Receipt/resources14; manage/secreteditor15; Profile/list/create16; conversation/APK17 |BF-08/BF-09 |Named window/clipboard/secret-editor/state/source gates; device review pending |
+|03-18..19 integration/examples/docs |Integrated remaining races18; examples+exact docs/config19 |BF-01..09 |Actual PG/Android integration; returned-prefix gap/lost-response/restart example tests; accurate docs evidence |
 
-All plans [ĐỀ XUẤT]. Executors sequential; server API contract owners 03-01/03-02 before Android 03-04. Root selective staging shared strings / env / docker / docs-index / GSD against baseline; never commit whole initially dirty files. Six plans bounds scope; no broker or Telegram wishlist. [VERIFIED CONTEXT; ĐỀ XUẤT]
+Final plan authority:19 sequential plans; registry/identity/owner01–04, routing/queue/poll/reply05–07, webhook08–10, Android state11–13, native UI14–17, integration/examples/docs18–19. Each2 tasks/≤14 files. Root selective staging shared dirty strings/env/docker/index/GSD; no broker/Telegram wishlist. The grouping table above is historical research decomposition, superseded by final inventory in API-SPEC.
 
 **Real PostgreSQL schedules:** stalled ID allocation T1/T2 across chats; source rollback/retry; install remove / reinstall / member remove / rejoin; block both directions / unblock / E2EE / recall / edit / expiry / owner deleted before claim and after claim before admission; old token poll / send / ACK racing rotation; two workers lease / restart / stale 2xx / config / drop; ACKed capability reply TTL; same client UUID concurrent / mismatch; events after commit / no human read or streak. Observe PostgreSQL blockers / latches not sleeps. [ĐỀ XUẤT; VERIFIED BotConcurrencyITpattern]
 
@@ -559,12 +579,12 @@ Missing acceptance substitute: real device gate. Execution preparation: disposab
 |---|---|---|---|
 |— |No [ASSUMED] factual claim locks planning; new design / quota choices [ĐỀ XUẤT], existing facts cited |All |Executor must prove guards / races; gates still required |
 
-## Open Questions
+## Open Questions — RESOLVED
 
-1. HttpClient5 managed 5.5.2 advisories/compatibility not fully audited; slopcheckSUS measurement explained. Targeted gate 03-03; coordinated patch if needed; no framework upgrade or routine permission pause. [VERIFIED audit; ĐỀ XUẤT]
-2. Operational sizing unmeasured: quotas 20 bots per owner / 32 installs / 100 polls / 10000 queue / 4 workers are bounded defaults, not throughput SLA. Validate config / test caps, measure later. [ĐỀ XUẤT]
-3. Device unavailable: preserve two Phase 2 UAT groups and add Phase 3 checklist; source dependency not blocked. [VERIFIED CONTEXT/STATE]
-4. Hidden human writers: executor 03-01 grep all callers/credential/roster paths; research limited to identified anchors, not a full repo audit claim. [VERIFIED taskboundary; ĐỀ XUẤT]
+1. **RESOLVED — dependency/advisory:** HttpClient5 5.6.6 +core/core-h2 5.4.4 chosen from official release/POM and OSV disposition above. Prior5.5.2/5.3.6 are affected; no deferred version decision. Future compile/tree/synthetic tests in03-08/10 remain unrun.
+2. **RESOLVED — sizing:**20 bots/owner,32 installs,100 poll waiters,10000 queue,4 workers and24h TTL are selected configurable bounded defaults, not measured throughput SLA. Future cap/config tests are validation, not open design choice.
+3. **RESOLVED — device acceptance disposition:** retain both02-UAT groups plus Phase3 runtime checklist as pending. Device absence does not block source-based planning; source/APK gates cannot certify device behavior. No test pass invented.
+4. **RESOLVED — bounded human writers:** exact file/method audit ownership in03-API-SPEC table: schema/query01; auth/token/Google/recovery/device/account02; profile/settings/contact/block/direct/group/invite/message03; current bot source/reply06. E2EE public methods retain generic JWT+SQL defense with bounded tests and no dirty source edit. Signup OTP has no existing bot target. No hidden all-repository grep task.
 
 ## Sources
 
@@ -585,7 +605,7 @@ Public Python urllib official reads 2026-12-22; Telegram has no Last-Modified; d
 - https://hc.apache.org/httpcomponents-client-5.5.x/current/httpclient5/apidocs/org/apache/hc/client5/http/DnsResolver.html
 - https://hc.apache.org/httpcomponents-client-5.5.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/io/PoolingHttpClientConnectionManagerBuilder.html
 - https://hc.apache.org/httpcomponents-client-5.5.x/current/httpclient5/apidocs/org/apache/hc/client5/http/impl/classic/HttpClientBuilder.html
-- https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/ssl/ClientTlsStrategyBuilder.html — TLS notes; exact 5.5.2 compile gate, no future API.
+- https://hc.apache.org/httpcomponents-client-5.6.x/current/httpclient5/apidocs/org/apache/hc/client5/http/ssl/ClientTlsStrategyBuilder.html — TLS guidance; execution must compile the selected 5.6.6/core5.4.4 APIs.
 - https://hc.apache.org/httpcomponents-client-5.5.x/index.html ; https://repo.maven.apache.org/maven2/org/apache/httpcomponents/client5/httpclient5/maven-metadata.xml ; https://repo.maven.apache.org/maven2/org/apache/httpcomponents/client5/httpclient5/5.5.2/ ; https://repo.maven.apache.org/maven2/org/apache/httpcomponents/client5/httpclient5/5.6.6/ — origin/version/date.
 - https://www.postgresql.org/docs/current/explicit-locking.html ; https://www.postgresql.org/docs/current/sql-select.html — lock compatibility / SKIP LOCKED.
 - https://raw.githubusercontent.com/OWASP/CheatSheetSeries/master/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.md — official fallback after website 403; DNS / redirect / private addresses.
@@ -608,4 +628,4 @@ No community or training factual claims. slopcheck result only audit with metric
 
 **Research date:**2026-12-22. **Valid until:**2027-01-21 stable guidance; refresh dependency advisories / dynamic docs before install within 7 days. [ĐỀ XUẤT]
 
-**Ready for planning:** six sequential plans; API ownership / DTO / schema / locks / queue / HTTPS / native gates defined. Only this research file written; commit belongs to root per task. [VERIFIED taskinstruction]
+**Planning revision:** 19 sequential plans in six logical feature groups; API ownership / DTO / schema / locks / queue / HTTPS / native gates defined. Planning only; compile/runtime validation remains pending and commits belong to root. [VERIFIED taskinstruction]

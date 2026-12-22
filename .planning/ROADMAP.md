@@ -2,7 +2,7 @@
 
 ## Overview
 
-One milestone on the existing NexaChat application: verified AI query coordination and lifecycle fixes, followed by built-in Bots and Slash Commands. Phase 2 implementation is complete; device acceptance remains pending.
+One milestone on the existing NexaChat application: verified AI query coordination and lifecycle fixes, built-in Bots and Slash Commands, and the planned BotFather/external-bot upgrade. Phase 2 implementation is complete; device acceptance remains pending. Phase 3 planning is approved; implementation has not started.
 
 ## Phases
 
@@ -61,7 +61,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
 | 2. Bots and Slash Commands | 4/4 | Awaiting device UAT | — |
-| 3. BotFather and external bot delivery | 0/0 | Planning | — |
+| 3. BotFather and external bot delivery | 0/19 | Ready to execute; planning only | — |
 
 ## Phase 2 acceptance gate
 
@@ -73,14 +73,102 @@ Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria
 **Requirements**: BF-01, BF-02, BF-03, BF-04, BF-05, BF-06, BF-07, BF-08, BF-09
 **Depends on:** Phase 2 implementation (its device UAT remains tracked separately)
 **Success Criteria:**
+
 1. Owner registration, profile/command management, token rotation/revocation/deletion and owner/token security boundaries work end to end.
 2. Dynamic catalog/installation/help/slash routing preserve built-ins and deliver exactly one durable external update per eligible source/bot.
 3. Bounded exclusive polling with offset acknowledgement and secure retryable leased webhooks preserve queue/mode semantics through concurrent requests and failures.
 4. Bot-API sendMessage uses existing message history/inbox/realtime ordering and idempotency, with current installation/privacy/encryption and credential guards.
 5. Android My Bots and conversation discovery support the new workflows with confirmed scoped state, safe fresh-token handling and EN/VI copy.
 6. Focused real-DB/transport/webhook/Android regression gates, runnable external bot examples and GSD/doc evidence cover the requested upgrade.
-**Plans:** 0 plans
 
-Plans:
+**Plans:** 19 sequential plans, 38 tasks; independent planning check passed (iteration 3, 0 blockers, 0 warnings).
 
-- [ ] TBD (run /gsd-plan-phase 3 to break down)
+**Current scope:** Planning only, per the latest user instruction. No Phase 3 coding, build, application tests or services have been executed. The BF requirements remain unimplemented, and Phase 2 device UAT remains pending.
+
+| Feature group | Plans | Deliverable |
+|---|---|---|
+| Registry / owner / identity | 03-01–03-04 | Persistent bots, human/bot isolation, owner management, one-time tokens and commands |
+| Routing / queue / polling / reply | 03-05–03-07 | Compatible discovery, atomic updates, exclusive polling and restricted durable replies |
+| Webhook | 03-08–03-10 | Patched HTTP dependencies, public HTTPS, encrypted secrets and durable delivery |
+| Android state | 03-11–03-13 | Exact APIs, scoped owner state, one-time events and complete installed metadata |
+| Native UI | 03-14–03-17 | Receipt/security guards, My Bots, management, creation and chat discovery/slash |
+| Integration / examples / docs | 03-18–03-19 | Meaningful races, runnable external clients, configuration and evidence |
+
+**Planning artifacts:** [Research](phases/03-botfather-and-external-bot-delivery/03-RESEARCH.md), [API/schema contract](phases/03-botfather-and-external-bot-delivery/03-API-SPEC.md), [approved UI contract](phases/03-botfather-and-external-bot-delivery/03-UI-SPEC.md), [independent plan check](phases/03-botfather-and-external-bot-delivery/03-PLAN-CHECK.md).
+Plans:
+
+**Wave 1** *(depends on Phase 2 implementation)*
+
+- [ ] [03-01-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-01-PLAN.md) - Generic BOT model, SQL boundaries and registry metadata.
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] [03-02-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-02-PLAN.md) - Human authentication, recovery, devices and account mutations.
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] [03-03-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-03-PLAN.md) - Human profile/contact/block/direct/group/invite/message guards.
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] [03-04-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-04-PLAN.md) - Owner profiles/commands, one-time credentials and isolated Bot API getMe.
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] [03-05-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-05-PLAN.md) - Compatible discovery/install APIs and authoritative slash routing.
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] [03-06-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-06-PLAN.md) - Atomic update queue, current source admission and restricted replies.
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [ ] [03-07-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-07-PLAN.md) - Exclusive polling, source materialization and Bot API command methods.
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
+- [ ] [03-08-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-08-PLAN.md) - Patched HTTP dependencies and bounded public HTTPS transport.
+
+**Wave 9** *(blocked on Wave 8 completion)*
+
+- [ ] [03-09-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-09-PLAN.md) - Encrypted webhook secrets and owner/Bot API configuration.
+
+**Wave 10** *(blocked on Wave 9 completion)*
+
+- [ ] [03-10-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-10-PLAN.md) - Durable webhook worker, retries, generations and concurrency gates.
+
+**Wave 11** *(blocked on Wave 10 completion)*
+
+- [ ] [03-11-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-11-PLAN.md) - Android owner DTOs/API/repository and typed errors.
+
+**Wave 12** *(blocked on Wave 11 completion)*
+
+- [ ] [03-12-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-12-PLAN.md) - Scoped owner state, command rules and transient credential/secret handling.
+
+**Wave 13** *(blocked on Wave 12 completion)*
+
+- [ ] [03-13-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-13-PLAN.md) - Android discovery, complete installed metadata and local slash rules.
+
+**Wave 14** *(blocked on Wave 13 completion)*
+
+- [ ] [03-14-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-14-PLAN.md) - Secure receipt/window/clipboard helpers and EN/VI resources.
+
+**Wave 15** *(blocked on Wave 14 completion)*
+
+- [ ] [03-15-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-15-PLAN.md) - Native owner management and connected webhook secret editor.
+
+**Wave 16** *(blocked on Wave 15 completion)*
+
+- [ ] [03-16-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-16-PLAN.md) - Profile/My Bots navigation, list and connected bot creation.
+
+**Wave 17** *(blocked on Wave 16 completion)*
+
+- [ ] [03-17-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-17-PLAN.md) - Chat discovery/help/slash UI, both orientations and source/APK gates.
+
+**Wave 18** *(blocked on Wave 17 completion)*
+
+- [ ] [03-18-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-18-PLAN.md) - Integrated cross-transport/lifecycle and Android scope regressions.
+
+**Wave 19** *(blocked on Wave 18 completion)*
+
+- [ ] [03-19-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-19-PLAN.md) - Durable polling/webhook examples, API/configuration/docs and evidence.
