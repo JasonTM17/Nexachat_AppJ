@@ -257,11 +257,11 @@ Không có third-party block cần `shadcn view`; không ghi “passed” cho ga
 
 ## Checker Sign-Off
 
-- [x] Dimension 1 Copywriting: pending
-- [x] Dimension 2 Visuals: pending
-- [x] Dimension 3 Color: pending
-- [x] Dimension 4 Typography: pending
-- [x] Dimension 5 Spacing: pending
-- [x] Dimension 6 Registry Safety: pending
+- [x] Dimension 1 Copywriting: PASS
+- [x] Dimension 2 Visuals: PASS
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: PASS
+- [x] Dimension 6 Registry Safety: PASS
 
 **Approval:** approved — gsd-ui-checker verified all six dimensions; runtime review remains pending separately.
