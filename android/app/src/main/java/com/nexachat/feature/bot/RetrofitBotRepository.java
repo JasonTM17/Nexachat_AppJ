@@ -1,0 +1,109 @@
+package com.nexachat.feature.bot;
+
+import androidx.annotation.Nullable;
+import com.nexachat.core.network.dto.ErrorResponse;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
+import okhttp3.ResponseBody;
+import retrofit2.Call;
+import retrofit2.Response;
+
+/** Network failures are typed; raw server messages never become UI copy. */
+public final class RetrofitBotRepository implements BotRepository {
+    private final BotApi api;
+    public RetrofitBotRepository(BotApi api) { this.api = Objects.requireNonNull(api); }
+
+    @Override public Cancellable catalog(CatalogCallback callback) {
+        return enqueue(api::catalog, new Result<List<BotDto>>() {
+            public void success(List<BotDto> body) {
+                List<BotDto> verified = new ArrayList<>();
+                for (BotDto bot : body) {
+                    BotDto copy = bot == null ? null : bot.verifiedCopy();
+                    if (copy == null) { callback.onFailure(Failure.UNKNOWN); return; }
+                    verified.add(copy);
+                }
+                callback.onSuccess(List.copyOf(verified));
+            }
+            public void failure(Failure failure) { callback.onFailure(failure); }
+        });
+    }
+    @Override public Cancellable load(String conversationId, Callback callback) {
+        return conversation(() -> api.list(conversationId), callback);
+    }
+    @Override public Cancellable setInstalled(String conversationId, String username,
+                                              boolean installed, Callback callback) {
+        return conversation(() -> installed ? api.install(conversationId, username)
+                : api.remove(conversationId, username), callback);
+    }
+    private Cancellable conversation(Supplier<Call<ConversationBotsDto>> factory, Callback callback) {
+        return enqueue(factory, new Result<ConversationBotsDto>() {
+            public void success(ConversationBotsDto body) {
+                ConversationBotsDto verified = body.verifiedCopy();
+                if (verified == null) callback.onFailure(Failure.UNKNOWN);
+                else callback.onSuccess(verified);
+            }
+            public void failure(Failure failure) { callback.onFailure(failure); }
+        });
+    }
+    private interface Result<T> {
+        void success(T body);
+        void failure(Failure failure);
+    }
+    private static final class Gate { boolean cancelled; }
+
+    private static <T> Cancellable enqueue(Supplier<Call<T>> factory, Result<T> result) {
+        final Call<T> call;
+        try { call = Objects.requireNonNull(factory.get()); }
+        catch (RuntimeException failure) {
+            result.failure(Failure.UNKNOWN);
+            return () -> { };
+        }
+        Gate gate = new Gate();
+        try {
+            call.enqueue(new retrofit2.Callback<T>() {
+                @Override public void onResponse(Call<T> ignored, Response<T> response) {
+                    synchronized (gate) {
+                        if (gate.cancelled) return;
+                        if (!response.isSuccessful()) {
+                            result.failure(mapFailure(response.code(), response.errorBody()));
+                        } else if (response.body() == null) {
+                            result.failure(Failure.UNKNOWN);
+                        } else result.success(response.body());
+                    }
+                }
+                @Override public void onFailure(Call<T> ignored, Throwable failure) {
+                    synchronized (gate) {
+                        if (!gate.cancelled) result.failure(failure instanceof IOException
+                                ? Failure.OFFLINE : Failure.UNKNOWN);
+                    }
+                }
+            });
+        } catch (RuntimeException failure) { result.failure(Failure.UNKNOWN); }
+        return () -> {
+            synchronized (gate) { gate.cancelled = true; }
+            call.cancel();
+        };
+    }
+
+    static Failure mapFailure(int status, @Nullable ResponseBody body) {
+        String code = ErrorResponse.errorCodeOf(readBody(body));
+        if (status == 429 || "RATE_LIMITED".equals(code)) return Failure.RATE_LIMITED;
+        if ("NOT_ADMIN".equals(code)) return Failure.NOT_ADMIN;
+        if ("BLOCKED".equals(code)) return Failure.BLOCKED;
+        if ("E2EE_ENABLED".equals(code) || "E2EE_REQUIRED".equals(code)
+                || "E2EE_NOT_SUPPORTED".equals(code)) return Failure.E2EE;
+        if ("NOT_MEMBER".equals(code) || status == 403) return Failure.NOT_MEMBER;
+        if (status == 401) return Failure.UNAUTHORIZED;
+        if (status == 404) return Failure.NOT_FOUND;
+        if ("VALIDATION_FAILED".equals(code) || status == 400) return Failure.VALIDATION;
+        return Failure.UNKNOWN;
+    }
+    private static String readBody(ResponseBody body) {
+        if (body == null) return null;
+        try { return body.string(); }
+        catch (IOException ignored) { return null; }
+    }
+}
