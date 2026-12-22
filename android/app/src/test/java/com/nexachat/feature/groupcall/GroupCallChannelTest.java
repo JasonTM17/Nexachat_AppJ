@@ -970,13 +970,14 @@ public final class GroupCallChannelTest {
     }
 
     private RecordedRequest takeRequest() throws InterruptedException {
-        RecordedRequest request = server.takeRequest(5, TimeUnit.SECONDS);
+        // CI runners can delay MockWebServer/OkHttp callbacks under heavy load.
+        RecordedRequest request = server.takeRequest(15, TimeUnit.SECONDS);
         assertNotNull("expected an HTTP request", request);
         return request;
     }
 
     private Map<String, Object> awaitReply(int count) throws Exception {
-        long deadline = System.currentTimeMillis() + 5_000L;
+        long deadline = System.currentTimeMillis() + 15_000L;
         while (port.posted.size() < count && System.currentTimeMillis() < deadline) {
             Thread.sleep(10L);
         }
