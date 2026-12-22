@@ -86,6 +86,35 @@ public class BotRegistryRepository {
                 profileMapper, botId).stream().findFirst();
     }
 
+    /** Owner-isolated active lookup: built-ins, tombstones and other owners are invisible. */
+    public Optional<BotProfile> findOwned(UUID ownerId, UUID botId) {
+        return jdbc.query("SELECT " + PROFILE_COLUMNS
+                        + " FROM bots b JOIN users u ON u.id = b.id"
+                        + " WHERE b.id = ? AND b.owner_id = ?"
+                        + " AND b.kind = 'EXTERNAL' AND b.deleted_at IS NULL",
+                profileMapper, botId, ownerId).stream().findFirst();
+    }
+
+    /** Owner keyset page over active EXTERNAL bots ordered by (created_at, id). */
+    public List<BotProfile> listOwned(UUID ownerId, Instant afterCreatedAt, UUID afterId, int limit) {
+        if (limit < 1 || limit > MAX_PAGE_LIMIT + 1) {
+            throw new IllegalArgumentException("limit must be between 1 and " + (MAX_PAGE_LIMIT + 1));
+        }
+        String sql = "SELECT " + PROFILE_COLUMNS
+                + " FROM bots b JOIN users u ON u.id = b.id"
+                + " WHERE b.owner_id = ? AND b.kind = 'EXTERNAL' AND b.deleted_at IS NULL";
+        List<Object> args = new ArrayList<>();
+        args.add(ownerId);
+        if (afterCreatedAt != null && afterId != null) {
+            sql += " AND (b.created_at, b.id) > (?, ?)";
+            args.add(afterCreatedAt);
+            args.add(afterId);
+        }
+        sql += " ORDER BY b.created_at, b.id LIMIT ?";
+        args.add(limit);
+        return jdbc.query(sql, profileMapper, args.toArray());
+    }
+
     public Optional<BotProfile> findByUsername(String username) {
         if (username == null) {
             return Optional.empty();
