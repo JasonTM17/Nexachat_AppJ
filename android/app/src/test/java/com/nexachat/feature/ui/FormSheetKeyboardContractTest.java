@@ -43,6 +43,15 @@ public final class FormSheetKeyboardContractTest {
     }
 
     @Test
+    public void forwardPickerResizesAboveTheImeWithSystemBarPadding() throws Exception {
+        String forward = read("com/nexachat/feature/chat/ForwardPickerSheet.java");
+        assertTrue(forward.contains("extends NexaBottomSheetFragment"));
+        assertTrue(forward.contains("ImeInsets.applySystemBarBottomPadding("));
+        assertFalse(forward.contains("ImeInsets.applyBottomPadding("));
+        assertFalse(forward.contains("applySheetInsets("));
+    }
+
+    @Test
     public void bottomOffsetUsesTheLargerOfTheBarAndTheKeyboard() {
         assertTrue(ImeInsets.bottomOffset(12, 48, 0) == 60);
         assertTrue(ImeInsets.bottomOffset(12, 48, 320) == 332);

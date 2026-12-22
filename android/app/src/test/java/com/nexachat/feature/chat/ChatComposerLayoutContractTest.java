@@ -92,9 +92,12 @@ public final class ChatComposerLayoutContractTest {
         assertTrue(composer.contains("ACTION_LONG_CLICK"));
         assertTrue(composer.contains("R.string.scheduled_editor_title"));
         assertTrue(composer.contains("void scheduleDraft()"));
+        assertTrue(composer.contains(
+                "if (binding == null || viewModel == null || viewModel.isEditing())"));
         String chat = new String(java.nio.file.Files.readAllBytes(Path.of(
                 "src/main/java/com/nexachat/feature/chat/ChatFragment.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(chat.contains("case SCHEDULE_DRAFT -> composer.scheduleDraft();"));
+        assertTrue(chat.contains("viewModel != null && viewModel.isEditing()"));
     }
 }
