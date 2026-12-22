@@ -2,7 +2,7 @@
 phase: 02-bots-slash-commands
 reviewed: 2026-12-22
 depth: standard
-files_reviewed: 11
+files_reviewed: 14
 files_reviewed_list:
   - server/src/main/java/com/nexachat/bot/BotCatalog.java
   - server/src/main/java/com/nexachat/bot/BotCommands.java
@@ -15,23 +15,34 @@ files_reviewed_list:
   - server/src/test/java/com/nexachat/bot/BotTestSupport.java
   - server/src/test/java/com/nexachat/message/BotMessageDispatchTest.java
   - server/src/test/java/com/nexachat/testutil/ItPhoneRanges.java
+  - server/src/main/java/com/nexachat/conversation/DirectConversationCreator.java
+  - server/src/main/java/com/nexachat/conversation/GroupService.java
+  - server/src/main/resources/db/migration/V48__bot_membership_boundary.sql
 findings:
-  critical: 2
+  critical: 0
   warning: 0
   info: 0
-  total: 2
-status: issues_found
+  total: 0
+status: clean
 ---
 
 # Phase 2: Backend Code Review
 
 ## Summary
 
-Reviewed the completed backend slice against diff base `4f51889da`, including its message persistence, relationship creation and block-policy call chains. Two blockers remain. Existing passing tests do not cover either route below. Review was read-only; no tests were rerun and no source was modified.
+Reviewed the completed backend slice against diff base `4f51889da`, including its message persistence, relationship creation and block-policy call chains. Both original blockers are resolved by commits `ccfdde07c` and `f88b1c2bf`. Independent follow-up review read the actual changed source, V48, regression cases and fix evidence; no active findings remain. Review was read-only; no tests were rerun and no source was modified.
 
 ## Narrative Findings (AI reviewer)
 
-### CR-01 — BLOCKER: Bots API discloses a peer's private block
+### Follow-up Verification — Both Blockers Resolved
+
+- **CR-01 resolved:** `BotService.unavailableToCaller` now receives the authenticated caller and checks only caller-to-peer blocks. GET and both mutations use this outward check, while `unavailableForDispatch` still checks both directions. The regression compares exact GET/PUT/DELETE DTOs before and after a peer block, retains own-block refusal, and verifies peer-suppressed command silence/inbox protection. The documented 13-case actual BotFlowIT gate passed.
+- **CR-02 resolved:** shared DIRECT and GROUP user validation rejects only known bot IDs with deliberate USER_NOT_FOUND responses; the group validator also serves the invite membership writer. Additive V48 prevents either bot ID from entering `conversation_members` even if a writer bypasses these validators. Actual API/SQL regression cases cover both bots, DIRECT/GROUP creation, group add, no ghost rows, the CHECK and preserved suspended-human policy. The documented 64 existing relationship unit cases passed.
+- Source fixes match the prior remedies. V47 and existing human suspension semantics are preserved. No additional re-review of unchanged backend code was performed.
+
+## Resolved Review History
+
+### CR-01 — BLOCKER (RESOLVED): Bots API discloses a peer's private block
 
 **File:** `server/src/main/java/com/nexachat/bot/BotService.java:84` (used by state at lines 71–75 and mutations at lines 53–57).
 
@@ -39,7 +50,7 @@ Reviewed the completed backend slice against diff base `4f51889da`, including it
 
 **Fix:** Separate outward caller-scoped availability from internal dispatch eligibility. For list/PUT/DELETE, pass the caller into the state check, derive the other DIRECT member and expose BLOCKED only when `existsByBlocker_IdAndBlocked_Id(caller, peer)` is true. A peer-to-caller block must not change the outward state or management response. Keep both-direction suppression for internal command processing, and retain MessageService's `peerSuppressed` dispatch gate. Add an API regression comparing Alice's GET/PUT/DELETE before and after Bob blocks Alice, plus the existing own-block and no-reply assertions. The current BotFlowIT blocked-state case at lines 52–54 exercises only Alice's own block and should remain valid.
 
-### CR-02 — BLOCKER: Built-in users can enter the human membership roster through existing endpoints
+### CR-02 — BLOCKER (RESOLVED): Built-in users can enter the human membership roster through existing endpoints
 
 **File:** `server/src/main/resources/db/migration/V47__conversation_bots.sql:13` (seed identities), `server/src/main/resources/db/migration/V47__conversation_bots.sql:17` (installation schema lacks a membership exclusion).
 
