@@ -90,6 +90,12 @@ All notable changes to NexaChat are documented here. The format follows
   - Ops/docs: `docs/operations/deploy-azure.md`, primary/backup topology
     updates, backup/restore drill checklist, observability/proxy-trust notes,
     RAG eval safety/citation fixtures and offline scorer.
+  - Follow-up hardening: REST E2EE send DTO accepts the documented 40-envelope
+    ceiling (MVC tests for 40 accepted / 41 rejected); missing `/admin/assets/*`
+    requests return 404 instead of the SPA HTML shell; Android feed video
+    autoplay re-evaluates on entry/resume/list commit while respecting manual
+    pause and ProfileEditSheet drops duplicate insets; Compose forwards the
+    translation-retention keys and migration docs cover V83-V87.
 
 See [the release notes](docs/release-notes/v1.2.102.md).
 
