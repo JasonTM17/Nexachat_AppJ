@@ -84,7 +84,8 @@ fallback.
 ### E2EE v2 (signed wrapper around the v1 content)
 
 `E2EE_V2` keeps the v1 encryption above. Let `rawWire = eph.pub(32) || nonce(12) || ct`
-and let `envelopes` be the same 1–20 wrapped-key entries. The sender also has
+and let `envelopes` be the same wrapped-key entries (1-40, bounded by
+`2 x maxActiveDevices`). The sender also has
 an Ed25519 signing pair; `senderDeviceId` is its UUID, `signingPub` the 32-byte
 public key and `signature` 64 bytes. Wire:
 
@@ -168,7 +169,7 @@ contain up to 2 × `maxActiveDevices` envelopes (maximum 40).
   when present. An active device may add its signing key once (same X25519
   key); a different signing key is a 409 `E2EE_DEVICE_CONFLICT` (rotation needs
   a fresh device id). 409 `E2EE_DEVICE_CONFLICT` on id/owner/key mismatch or
-  reuse of a revoked id; 409 `E2EE_DEVICE_LIMIT` beyond 10 active devices;
+  reuse of a revoked id; 409 `E2EE_DEVICE_LIMIT` beyond `maxActiveDevices` (default 10);
   rate limited. `DELETE` revokes (own device only, idempotent).
 Logout-all, password reset and account deletion revoke every device of the
 user. Password change keeps only the installation identified by the optional
@@ -194,7 +195,7 @@ device when that id is absent; the Android client sends its current device id.
   while E2EE is on.
 - `POST /conversations/{id}/messages` with `encryption: "E2EE_V1"` +
   `e2ee1:` content (v1 conversation) or `encryption: "E2EE_V2"` + `e2ee2:`
-  content (v2 conversation), and `e2eeEnvelopes` (1–20 unique entries). A v2
+  content (v2 conversation), and `e2eeEnvelopes` (1-40 unique entries). A v2
   conversation rejects `E2EE_V1`, and a v1 conversation rejects `E2EE_V2`; the
   server requires signing keys for all active devices at v2 activation and
   on each v2 send. Recall and expiry clear the ciphertext while keeping the
