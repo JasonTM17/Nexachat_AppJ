@@ -175,7 +175,7 @@ function errorCode(error) {
 // The only source of peers' note content is the current session's last
 // authorized snapshot and its expiry on the browser's monotonic clock.
 export function initSocialNotes({ document, window, client, makeAvatar, makeId, sessionExpired,
-  socialDisabled, reportNote, url }) {
+  socialDisabled, reportNote, url, confirmAction }) {
   const byId = (id) => document.getElementById(id);
   const panel = byId('notes-panel');
   const list = byId('notes-list');
@@ -795,14 +795,29 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     }
   }
 
-  function removeNote() {
-    const current = draft;
-    if (!current || remove.disabled || !window.confirm(t('confirmRemove'))) return;
+  function performRemoveNote(current) {
+    if (draft !== current) return;
     void act(current, (signal) => client.request('/notes/' + current.noteId, { method: 'DELETE', signal }),
       () => {
         own = null;
         complete('removed');
       }, (error) => rejectNote(current, error, 'saveError'));
+  }
+
+  function removeNote() {
+    const current = draft;
+    if (!current || remove.disabled) return;
+    const message = t('confirmRemove');
+    if (typeof confirmAction === 'function') {
+      const outcome = confirmAction(message, remove, { confirmLabel: t('remove'), cancelLabel: t('cancel') });
+      if (outcome && typeof outcome.then === 'function') {
+        void outcome.then((confirmed) => { if (confirmed) performRemoveNote(current); });
+      } else if (outcome) {
+        performRemoveNote(current);
+      }
+      return;
+    }
+    if (window.confirm(message)) performRemoveNote(current);
   }
 
   function reportCurrentNote() {

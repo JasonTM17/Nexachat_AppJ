@@ -356,16 +356,18 @@ export default function AlertsPage() {
   const addNote = () => {
     if (!detail || !noteText.trim() || noteBusy) return;
     const id = detail.alert.id;
+    const sentNote = noteText.trim();
     setNoteBusy(true);
     setActionError(null);
     api(`/api/v1/admin/alerts/${id}/notes`, {
       method: 'POST',
-      body: { body: noteText.trim() },
+      body: { body: sentNote },
     })
       .then(() => {
         toast.show(t('alerts.success.note'));
         if (openIdRef.current === id) {
-          setNoteText('');
+          // Keep anything the moderator typed while the POST was in flight.
+          setNoteText((current) => (current.trim() === sentNote ? '' : current));
           openDetail(id);
         }
       })
@@ -383,6 +385,7 @@ export default function AlertsPage() {
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const drawerBusy = Boolean(detail && detailBusy === detail.alert.id);
   const actionableItems = data
     ? data.items.filter((a) => a.status !== 'RESOLVED' && a.status !== 'DISMISSED')
     : [];
@@ -696,12 +699,15 @@ export default function AlertsPage() {
               {formatError(actionError)}
             </div>
           )}
-          <div className="action-row">
+          {drawerBusy && (
+            <p className="state-hint" role="status">{t('common.loading')}</p>
+          )}
+          <div className="action-row" aria-busy={drawerBusy || undefined}>
             {(detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED') && (
               <button
                 className="btn ghost sm"
                 onClick={assignMe}
-                disabled={assignBusy || (me !== null && detail.alert.assigneeId === me.userId)}
+                disabled={drawerBusy || assignBusy || (me !== null && detail.alert.assigneeId === me.userId)}
               >
                 {t('alerts.action.assign')}
               </button>
@@ -709,6 +715,7 @@ export default function AlertsPage() {
             {detail.alert.status === 'OPEN' && (
               <button
                 className="btn ghost sm"
+                disabled={drawerBusy}
                 onClick={() => setPending({ kind: 'status', status: 'ACKNOWLEDGED' })}
               >
                 {t('alerts.action.ack')}
@@ -718,12 +725,14 @@ export default function AlertsPage() {
               <>
                 <button
                   className="btn primary sm"
+                  disabled={drawerBusy}
                   onClick={() => setPending({ kind: 'status', status: 'RESOLVED' })}
                 >
                   {t('alerts.action.resolve')}
                 </button>
                 <button
                   className="btn ghost sm"
+                  disabled={drawerBusy}
                   onClick={() => setPending({ kind: 'status', status: 'DISMISSED' })}
                 >
                   {t('alerts.action.dismiss')}
@@ -731,6 +740,7 @@ export default function AlertsPage() {
                 {!detail.alert.escalated && (
                   <button
                     className="btn ghost sm"
+                    disabled={drawerBusy}
                     onClick={() => setPending({ kind: 'action', action: 'ESCALATE' })}
                   >
                     {t('alerts.action.escalate')}
@@ -738,6 +748,7 @@ export default function AlertsPage() {
                 )}
                 <button
                   className="btn ghost sm"
+                  disabled={drawerBusy}
                   onClick={() => setPending({ kind: 'action', action: 'WARN_USER' })}
                 >
                   {t('alerts.action.warnUser')}
@@ -745,6 +756,7 @@ export default function AlertsPage() {
                 {(data?.legacyRevealEnabled ?? data?.safetySignals === undefined) && (
                   <button
                     className="btn ghost sm"
+                    disabled={drawerBusy}
                     onClick={() => setPending({ kind: 'reveal' })}
                   >
                     {t('alerts.action.reveal')}
@@ -754,7 +766,7 @@ export default function AlertsPage() {
             )}
           </div>
 
-          <section>
+          <section aria-busy={drawerBusy || undefined}>
             <h3>{t('alerts.col.status')}</h3>
             <Chip tone={`status-${detail.alert.status.toLowerCase()}`}>
               {t(statusKey(detail.alert.status))}

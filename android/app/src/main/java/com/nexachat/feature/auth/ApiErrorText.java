@@ -26,6 +26,7 @@ public final class ApiErrorText {
         if (error instanceof ApiError.Network) return R.string.error_network;
         if (error instanceof ApiError.Unknown unknown) {
             String code = unknown.getCode();
+            if ("ACCOUNT_SUSPENDED".equals(code)) return R.string.error_account_suspended;
             if ("DISPLAY_NAME_TOO_LONG".equals(code)) return R.string.error_display_name_length;
             if ("BIO_TOO_LONG".equals(code)) return R.string.error_bio_length;
             if ("GOOGLE_ACCOUNT_NOT_LINKED".equals(code)) return R.string.error_google_not_linked;

@@ -38,6 +38,9 @@ public final class AuthErrorIds {
         }
         if (error instanceof ApiError.Unknown unknown) {
             String code = unknown.getCode();
+            if ("ACCOUNT_SUSPENDED".equals(code)) {
+                return R.string.error_account_suspended;
+            }
             if ("GOOGLE_ACCOUNT_NOT_LINKED".equals(code)) {
                 return R.string.error_google_not_linked;
             }

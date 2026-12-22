@@ -94,7 +94,7 @@
   border: 0;
   padding: 0 10px;
   margin-inline-start: -10px;
-  min-height: 40px;
+  min-height: 44px;
   font-weight: 700;
   scroll-margin-block: 5rem;
 }
@@ -1092,6 +1092,8 @@
   .comment-footer { column-gap: 16px; }
   .comment-footer .comment-actions { margin-inline-start: -12px; column-gap: 4px; }
   .comment-actions .action-pill { min-height: 44px; min-width: 44px; padding: 8px 12px; }
+  /* Eager feed styles keep reaction summaries touch-sized before chat CSS loads. */
+  .reaction-pill { min-height: 44px; min-width: 44px; }
 }
 
 .comment-reply-draft:not([hidden]) {
