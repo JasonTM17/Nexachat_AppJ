@@ -3,6 +3,7 @@ package com.nexachat.admin;
 import com.nexachat.call.CallRegistry;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -16,14 +17,16 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /**
  * Real-query system overview for the admin dashboard. Answers are cached for
- * {@value #CACHE_TTL_SECONDS} seconds: the dashboard polls this endpoint, and
- * the heaviest aggregates (per-day series, database size) must not fan out
- * per click on a busy instance.
+ * {@value #CACHE_TTL_SECONDS} seconds per window: the dashboard polls this
+ * endpoint, and the heaviest aggregates (per-day series, database size) must
+ * not fan out per click on a busy instance. Each requested window keeps its
+ * own entry so switching between 7/30/90 days does not thrash a single slot.
  */
 @Service
 public class AdminOverviewService {
@@ -34,11 +37,16 @@ public class AdminOverviewService {
     public record Kpis(long registrationsToday, long dau, long wau, long messagesToday,
                        long activeCalls, long databaseBytes, long uploadsBytes,
                        long pendingAlerts, double errorRate,
-                       QueueHealth queue) {
+                       QueueHealth queue, ContentSafetyQueueHealth contentSafetyQueue) {
     }
 
     public record QueueHealth(int depth, long dropped, long scanned, long alertsCreated,
                               boolean enabled, boolean dryRun) {
+    }
+
+    public record ContentSafetyQueueHealth(int depth, long dropped, long scanned,
+                                           long signalsChanged, long failures,
+                                           boolean enabled, boolean dryRun) {
     }
 
     public record SeriesPoint(String date, long registrations, long messages) {
@@ -47,17 +55,18 @@ public class AdminOverviewService {
     public record Overview(Kpis kpis, int days, List<SeriesPoint> series, Instant generatedAt) {
     }
 
-    private record Cached(Instant at, int days, Overview overview) {
+    private record Cached(Instant at, Overview overview) {
     }
 
     private final JdbcTemplate jdbcTemplate;
     private final CallRegistry callRegistry;
     private final MeterRegistry meterRegistry;
     private final AlertScanQueue scanQueue;
+    private final ContentSafetyScanQueue contentSafetyQueue;
     private final AdminProperties properties;
     private final Path uploadsRoot;
     private final String storageProvider;
-    private final AtomicReference<Cached> cache = new AtomicReference<>();
+    private final Map<Integer, Cached> cache = new ConcurrentHashMap<>();
 
     public AdminOverviewService(JdbcTemplate jdbcTemplate,
                                 CallRegistry callRegistry,
@@ -65,7 +74,19 @@ public class AdminOverviewService {
                                 AlertScanQueue scanQueue,
                                 AdminProperties properties,
                                 @Value("${nexachat.storage.root:./data/uploads}") String storageRoot) {
-        this(jdbcTemplate, callRegistry, meterRegistry, scanQueue, properties, storageRoot, "local");
+        this(jdbcTemplate, callRegistry, meterRegistry, scanQueue, properties, storageRoot,
+                "local", (ContentSafetyScanQueue) null);
+    }
+
+    public AdminOverviewService(JdbcTemplate jdbcTemplate,
+                                CallRegistry callRegistry,
+                                MeterRegistry meterRegistry,
+                                AlertScanQueue scanQueue,
+                                AdminProperties properties,
+                                @Value("${nexachat.storage.root:./data/uploads}") String storageRoot,
+                                @Value("${nexachat.storage.provider:local}") String storageProvider) {
+        this(jdbcTemplate, callRegistry, meterRegistry, scanQueue, properties, storageRoot,
+                storageProvider, (ContentSafetyScanQueue) null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -75,11 +96,32 @@ public class AdminOverviewService {
                                 AlertScanQueue scanQueue,
                                 AdminProperties properties,
                                 @Value("${nexachat.storage.root:./data/uploads}") String storageRoot,
-                                @Value("${nexachat.storage.provider:local}") String storageProvider) {
+                                @Value("${nexachat.storage.provider:local}") String storageProvider,
+                                ObjectProvider<ContentSafetyScanQueue> contentSafetyQueueProvider) {
         this.jdbcTemplate = jdbcTemplate;
         this.callRegistry = callRegistry;
         this.meterRegistry = meterRegistry;
         this.scanQueue = scanQueue;
+        this.contentSafetyQueue = contentSafetyQueueProvider != null
+                ? contentSafetyQueueProvider.getIfAvailable() : null;
+        this.properties = properties;
+        this.uploadsRoot = Path.of(storageRoot);
+        this.storageProvider = storageProvider != null ? storageProvider : "local";
+    }
+
+    private AdminOverviewService(JdbcTemplate jdbcTemplate,
+                                 CallRegistry callRegistry,
+                                 MeterRegistry meterRegistry,
+                                 AlertScanQueue scanQueue,
+                                 AdminProperties properties,
+                                 String storageRoot,
+                                 String storageProvider,
+                                 ContentSafetyScanQueue contentSafetyQueue) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.callRegistry = callRegistry;
+        this.meterRegistry = meterRegistry;
+        this.scanQueue = scanQueue;
+        this.contentSafetyQueue = contentSafetyQueue;
         this.properties = properties;
         this.uploadsRoot = Path.of(storageRoot);
         this.storageProvider = storageProvider != null ? storageProvider : "local";
@@ -88,13 +130,13 @@ public class AdminOverviewService {
     @Transactional(readOnly = true)
     public Overview overview(int days) {
         int safeDays = ALLOWED_DAYS.contains(days) ? days : 7;
-        Cached cached = cache.get();
-        if (cached != null && cached.days() == safeDays
-                && cached.at().plusSeconds(CACHE_TTL_SECONDS).isAfter(Instant.now())) {
+        Instant now = Instant.now();
+        Cached cached = cache.get(safeDays);
+        if (cached != null && cached.at().plusSeconds(CACHE_TTL_SECONDS).isAfter(now)) {
             return cached.overview();
         }
-        Overview overview = new Overview(kpis(), safeDays, series(safeDays), Instant.now());
-        cache.set(new Cached(Instant.now(), safeDays, overview));
+        Overview overview = new Overview(kpis(), safeDays, series(safeDays), now);
+        cache.put(safeDays, new Cached(now, overview));
         return overview;
     }
 
@@ -119,15 +161,34 @@ public class AdminOverviewService {
         long databaseBytes = scalar("SELECT pg_database_size(current_database())");
         long pendingAlerts = scalar("SELECT count(*) FROM message_alerts WHERE status = 'OPEN'");
         return new Kpis(registrationsToday, dau, wau, messagesToday, activeCalls,
-                databaseBytes, uploadsBytes(), pendingAlerts, httpErrorRate(), queueHealth());
+                databaseBytes, uploadsBytes(), pendingAlerts, httpErrorRate(), queueHealth(),
+                contentSafetyQueueHealth());
     }
 
     private QueueHealth queueHealth() {
         if (scanQueue == null) {
-            return new QueueHealth(0, 0, 0, 0, properties.alerts().enabled(), properties.alerts().dryRun());
+            return new QueueHealth(0, 0, 0, 0, alertsEnabled(), alertsDryRun());
         }
         return new QueueHealth(scanQueue.depth(), scanQueue.dropped(), scanQueue.scanned(),
-                scanQueue.alertsCreated(), properties.alerts().enabled(), properties.alerts().dryRun());
+                scanQueue.alertsCreated(), alertsEnabled(), alertsDryRun());
+    }
+
+    private ContentSafetyQueueHealth contentSafetyQueueHealth() {
+        if (contentSafetyQueue == null) {
+            return new ContentSafetyQueueHealth(0, 0, 0, 0, 0, alertsEnabled(), alertsDryRun());
+        }
+        return new ContentSafetyQueueHealth(contentSafetyQueue.depth(),
+                contentSafetyQueue.dropped(), contentSafetyQueue.scanned(),
+                contentSafetyQueue.signalsChanged(), contentSafetyQueue.failures(),
+                alertsEnabled(), alertsDryRun());
+    }
+
+    private boolean alertsEnabled() {
+        return properties == null || properties.alerts() == null || properties.alerts().enabled();
+    }
+
+    private boolean alertsDryRun() {
+        return properties != null && properties.alerts() != null && properties.alerts().dryRun();
     }
 
     /**

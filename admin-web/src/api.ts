@@ -560,6 +560,15 @@ export interface Overview {
       enabled: boolean;
       dryRun: boolean;
     };
+    contentSafetyQueue?: {
+      depth: number;
+      dropped: number;
+      scanned: number;
+      signalsChanged: number;
+      failures: number;
+      enabled: boolean;
+      dryRun: boolean;
+    };
   };
   days: number;
   series: { date: string; registrations: number; messages: number }[];
@@ -570,6 +579,36 @@ export interface SystemHealth {
   status: string;
   checkedAt: string;
   uptimeSeconds: number;
+  app?: {
+    name: string;
+    version: string | null;
+    build: string | null;
+  };
+  storage?: {
+    provider: string;
+    status: string;
+    detail: string;
+    usableMiB: number | null;
+  };
+  alertQueue?: {
+    depth: number;
+    dropped: number;
+    scanned: number;
+    alertsCreated: number;
+    optOutSkips: number;
+    failures: number;
+    enabled: boolean;
+    dryRun: boolean;
+  };
+  contentSafetyQueue?: {
+    depth: number;
+    dropped: number;
+    scanned: number;
+    signalsChanged: number;
+    failures: number;
+    enabled: boolean;
+    dryRun: boolean;
+  };
   services: { name: string; status: string; detail: string }[];
 }
 

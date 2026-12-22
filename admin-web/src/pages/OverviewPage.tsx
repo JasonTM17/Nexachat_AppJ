@@ -241,6 +241,19 @@ export default function OverviewPage() {
         scanned: fmtNum(k.queue.scanned),
       }),
     },
+    ...(k.contentSafetyQueue
+      ? [
+          {
+            key: 'kpi.contentQueue' as StringKey,
+            value: fmtNum(k.contentSafetyQueue.depth),
+            sub: t('kpi.contentQueue.detail', {
+              dropped: fmtNum(k.contentSafetyQueue.dropped),
+              scanned: fmtNum(k.contentSafetyQueue.scanned),
+              failures: fmtNum(k.contentSafetyQueue.failures),
+            }),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -274,6 +287,11 @@ export default function OverviewPage() {
                 {tile.key === 'kpi.queue' && !k.queue.enabled && (
                   <Chip tone="medium">{t('kpi.queue.off')}</Chip>
                 )}
+                {tile.key === 'kpi.contentQueue' &&
+                  k.contentSafetyQueue !== undefined &&
+                  !k.contentSafetyQueue.enabled && (
+                    <Chip tone="medium">{t('kpi.queue.off')}</Chip>
+                  )}
               </div>
               <div className="value">
                 {tile.value}

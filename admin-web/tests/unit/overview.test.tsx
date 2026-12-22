@@ -34,6 +34,15 @@ const overview = (over: Partial<Overview> = {}): Overview => ({
       enabled: true,
       dryRun: false,
     },
+    contentSafetyQueue: {
+      depth: 2,
+      dropped: 1,
+      scanned: 50,
+      signalsChanged: 3,
+      failures: 0,
+      enabled: true,
+      dryRun: false,
+    },
   },
   days: 14,
   series: [
@@ -79,6 +88,8 @@ describe('OverviewPage', () => {
     // queue depth uses the interpolated detail string
     expect(tile('Scan queue')).toHaveTextContent('4');
     expect(tile('Scan queue')).toHaveTextContent('2 dropped / 300 scanned');
+    expect(tile('Content safety queue')).toHaveTextContent('2');
+    expect(tile('Content safety queue')).toHaveTextContent('1 dropped / 50 scanned / 0 failed');
     // i18n keys are resolved, not leaked raw
     expect(container.textContent).not.toMatch(/\b(kpi|chart|common)\.[a-z]/);
   });
@@ -127,12 +138,22 @@ describe('OverviewPage', () => {
         kpis: {
           ...overview().kpis,
           queue: { depth: 0, dropped: 0, scanned: 0, alertsCreated: 0, enabled: false, dryRun: true },
+          contentSafetyQueue: {
+            depth: 0,
+            dropped: 0,
+            scanned: 0,
+            signalsChanged: 0,
+            failures: 0,
+            enabled: false,
+            dryRun: true,
+          },
         },
       }),
     );
     renderPage();
     expect(await screen.findByText('Scan queue')).toBeInTheDocument();
     expect(tile('Scan queue')).toHaveTextContent('off');
+    expect(tile('Content safety queue')).toHaveTextContent('off');
     expect(tile('Open alerts')).toHaveTextContent('dry-run');
   });
 
