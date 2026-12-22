@@ -22,6 +22,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -338,5 +339,231 @@ class E2eeSettingsServiceTest {
         assertThat(devices).hasSize(1);
         assertThat(devices.get(0).supportsV2()).isFalse();
         assertThat(devices.get(0).signingKeyFingerprint()).isNull();
+    }
+
+    private record SqlCall(String sql, Object[] args) {
+    }
+
+    @FunctionalInterface
+    private interface RowProducer {
+        List<?> apply(String sql, RowMapper<?> mapper, Object[] args);
+    }
+
+    /** Minimal JdbcTemplate stub that records SQL/args and returns canned scalar/row results. */
+    private static final class RecordingJdbc extends JdbcTemplate {
+        final List<SqlCall> counts = new ArrayList<>();
+        final List<SqlCall> queries = new ArrayList<>();
+        long countResult;
+        RowProducer rowProducer = (sql, mapper, args) -> List.of();
+
+        @Override
+        public <T> T queryForObject(String sql, Class<T> requiredType) {
+            counts.add(new SqlCall(sql, new Object[0]));
+            return requiredType.cast(countResult);
+        }
+
+        @Override
+        public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) {
+            counts.add(new SqlCall(sql, args));
+            return requiredType.cast(countResult);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> List<T> query(String sql, RowMapper<T> rowMapper) {
+            Object[] args = new Object[0];
+            queries.add(new SqlCall(sql, args));
+            return (List<T>) rowProducer.apply(sql, rowMapper, args);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> List<T> query(String sql, RowMapper<T> rowMapper, Object... args) {
+            queries.add(new SqlCall(sql, args));
+            return (List<T>) rowProducer.apply(sql, rowMapper, args);
+        }
+    }
+
+    private E2eeSettingsService serviceWith(JdbcTemplate jdbc) {
+        return newService(
+                jdbc, new E2eeProperties(), mock(AdminAuditService.class),
+                mock(ConversationRepository.class), mock(ConversationMemberRepository.class),
+                mock(UserRepository.class), mock(E2eeDeviceRepository.class),
+                mock(MessageService.class), mock(ApplicationEventPublisher.class));
+    }
+
+    @Test
+    void listConversationsDisabledFiltersBindVersionAndEscapedSearch() {
+        RecordingJdbc jdbc = new RecordingJdbc();
+        jdbc.countResult = 1L;
+        E2eeSettingsService service = serviceWith(jdbc);
+
+        var page = service.listConversations(0, 25, "disabled", 2, "An_50%");
+
+        assertThat(page.total()).isEqualTo(1);
+        assertThat(page.page()).isZero();
+        assertThat(page.size()).isEqualTo(25);
+        assertThat(jdbc.counts).hasSize(1);
+        SqlCall count = jdbc.counts.get(0);
+        assertThat(count.sql())
+                .contains("c.e2ee_enabled = FALSE")
+                .contains("EXISTS (SELECT 1 FROM messages m")
+                .contains("m.encryption IS NOT NULL")
+                .contains("c.e2ee_version = ?")
+                .contains("CAST(c.id AS text) ILIKE ? ESCAPE")
+                .contains("uq.display_name ILIKE ? ESCAPE");
+        assertThat(count.args()).containsExactly(2, "%An\\_50\\%%", "%An\\_50\\%%");
+        assertThat(jdbc.queries).hasSize(1);
+        SqlCall list = jdbc.queries.get(0);
+        assertThat(list.sql())
+                .contains("ORDER BY last_message_at DESC NULLS LAST")
+                .contains("LIMIT ? OFFSET ?")
+                .doesNotContain("content");
+        assertThat(list.args()).containsExactly(2, "%An\\_50\\%%", "%An\\_50\\%%", 25, 0L);
+    }
+
+    @Test
+    void listConversationsDefaultEnabledKeepsLegacyQueryShape() {
+        RecordingJdbc jdbc = new RecordingJdbc();
+        E2eeSettingsService service = serviceWith(jdbc);
+
+        service.listEncryptedConversations(0, 25);
+
+        assertThat(jdbc.counts).hasSize(1);
+        assertThat(jdbc.counts.get(0).sql())
+                .contains("WHERE c.e2ee_enabled = TRUE")
+                .doesNotContain("e2ee_version = ?");
+        assertThat(jdbc.counts.get(0).args()).isEmpty();
+        assertThat(jdbc.queries.get(0).args()).containsExactly(25, 0L);
+        assertThat(jdbc.queries.get(0).sql())
+                .contains("FROM conversations c\nWHERE c.e2ee_enabled = TRUE\nORDER BY last_message_at");
+    }
+
+    @Test
+    void listFiltersRejectInvalidEnumsVersionAndOversizedSearch() {
+        RecordingJdbc jdbc = new RecordingJdbc();
+        E2eeSettingsService service = serviceWith(jdbc);
+
+        assertValidation(() -> service.listConversations(0, 25, "bogus", null, null));
+        assertValidation(() -> service.listConversations(0, 25, "ENABLED", 3, null));
+        assertValidation(() -> service.listConversations(0, 25, "ENABLED", null, "x".repeat(101)));
+        assertValidation(() -> service.listDevices(0, 25, "bogus", null, null));
+        assertThat(jdbc.counts).isEmpty();
+        assertThat(jdbc.queries).isEmpty();
+    }
+
+    private static void assertValidation(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call)
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void listDevicesFiltersClampsPageSizeAndMapsPublicFingerprints() throws Exception {
+        RecordingJdbc jdbc = new RecordingJdbc();
+        jdbc.countResult = 250L;
+        UUID userId = UUID.randomUUID();
+        UUID deviceId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        byte[] pub = new byte[32];
+        pub[0] = 5;
+        byte[] sig = new byte[32];
+        sig[0] = 6;
+        Timestamp created = Timestamp.from(FIXED_CLOCK.instant());
+        jdbc.rowProducer = (sql, mapper, args) -> {
+            try {
+                ResultSet rs = mock(ResultSet.class);
+                when(rs.getObject("id", UUID.class)).thenReturn(deviceId);
+                when(rs.getObject("user_id", UUID.class)).thenReturn(ownerId);
+                when(rs.getString("display_name")).thenReturn("Alice");
+                when(rs.getBytes("public_key")).thenReturn(pub);
+                when(rs.getBytes("signing_public_key")).thenReturn(sig);
+                when(rs.getTimestamp("created_at")).thenReturn(created);
+                when(rs.getTimestamp("revoked_at")).thenReturn(null);
+                return List.of(mapper.mapRow(rs, 0));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        };
+        E2eeSettingsService service = serviceWith(jdbc);
+
+        var page = service.listDevices(1, 500, "ALL", true, userId);
+
+        assertThat(page.page()).isEqualTo(1);
+        assertThat(page.size()).isEqualTo(100);
+        assertThat(page.total()).isEqualTo(250);
+        assertThat(page.hasMore()).isTrue();
+        assertThat(jdbc.counts).hasSize(1);
+        assertThat(jdbc.counts.get(0).sql())
+                .contains("FROM e2ee_devices d JOIN users u")
+                .contains("d.signing_public_key IS NOT NULL")
+                .contains("d.user_id = ?");
+        assertThat(jdbc.counts.get(0).args()).containsExactly(userId);
+        SqlCall list = jdbc.queries.get(0);
+        assertThat(list.sql())
+                .contains("ORDER BY (d.revoked_at IS NOT NULL) ASC, d.created_at DESC")
+                .contains("LIMIT ? OFFSET ?");
+        assertThat(list.args()).containsExactly(userId, 100, 100L);
+        assertThat(page.items()).hasSize(1);
+        var item = page.items().get(0);
+        assertThat(item.id()).isEqualTo(deviceId);
+        assertThat(item.userId()).isEqualTo(ownerId);
+        assertThat(item.userName()).isEqualTo("Alice");
+        assertThat(item.fingerprint()).isEqualTo(E2eeSettingsService.fingerprint(pub));
+        assertThat(item.signingKeyFingerprint()).isEqualTo(E2eeSettingsService.fingerprint(sig));
+        assertThat(item.supportsV2()).isTrue();
+        assertThat(item.createdAt()).isEqualTo(FIXED_CLOCK.instant());
+        assertThat(item.revokedAt()).isNull();
+    }
+
+    @Test
+    void listDevicesActiveDefaultAndSupportsV1Filter() {
+        RecordingJdbc jdbc = new RecordingJdbc();
+        E2eeSettingsService service = serviceWith(jdbc);
+
+        service.listDevices(0, 0, null, false, null);
+
+        assertThat(jdbc.counts.get(0).sql())
+                .contains("d.revoked_at IS NULL")
+                .contains("d.signing_public_key IS NULL");
+        assertThat(jdbc.counts.get(0).args()).isEmpty();
+        assertThat(jdbc.queries.get(0).args()).containsExactly(25, 0L);
+    }
+
+    @Test
+    void overviewStatsCountsUsersOverEffectiveDeviceCap() throws Exception {
+        RecordingJdbc jdbc = new RecordingJdbc();
+        jdbc.countResult = 3L;
+        jdbc.rowProducer = (sql, mapper, args) -> {
+            if (!sql.contains("FROM e2ee_settings")) {
+                return List.of();
+            }
+            try {
+                ResultSet rs = mock(ResultSet.class);
+                when(rs.getLong("revision")).thenReturn(2L);
+                when(rs.getObject("activation_enabled")).thenReturn(null);
+                when(rs.getBoolean("require_v2")).thenReturn(false);
+                when(rs.getObject("settings_ui_enabled")).thenReturn(null);
+                when(rs.getInt("max_active_devices")).thenReturn(4);
+                when(rs.getObject("updated_by", UUID.class)).thenReturn(null);
+                when(rs.getTimestamp("updated_at")).thenReturn(null);
+                return List.of(mapper.mapRow(rs, 0));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        };
+        E2eeSettingsService service = serviceWith(jdbc);
+
+        E2eeSettingsService.OverviewStats stats = service.overviewStats();
+
+        assertThat(stats.overCapUsers()).isEqualTo(3L);
+        assertThat(stats.activeDevices()).isEqualTo(3L);
+        SqlCall overCap = jdbc.counts.get(jdbc.counts.size() - 1);
+        assertThat(overCap.sql())
+                .contains("FROM e2ee_devices")
+                .contains("HAVING count(*) > ?")
+                .contains("over_cap");
+        assertThat(overCap.args()).containsExactly(4);
     }
 }

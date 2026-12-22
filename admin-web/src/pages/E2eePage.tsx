@@ -3,12 +3,18 @@ import { Link } from 'react-router-dom';
 import {
   api,
   ApiException,
+  e2eeConversationsPath,
+  e2eeDevicesPath,
   type E2eeAdminSnapshot,
+  type E2eeConversationState,
   type E2eeConversationSummary,
+  type E2eeDeviceRosterEntry,
+  type E2eeDeviceStatus,
   type Page,
 } from '../api';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
+import { useDebouncedValue } from '../lib/async';
 import { expectPage } from '../lib/shape';
 import {
   Chip,
@@ -27,6 +33,8 @@ import {
 type TriState = 'inherit' | 'on' | 'off';
 
 const PAGE_SIZE = 25;
+const SEARCH_DEBOUNCE_MS = 300;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function toTriState(val: boolean | null): TriState {
   if (val === true) return 'on';
@@ -38,6 +46,10 @@ function fromTriState(val: TriState): boolean | null {
   if (val === 'on') return true;
   if (val === 'off') return false;
   return null;
+}
+
+function emptyPage<T>(): Page<T> {
+  return { items: [], page: 0, size: PAGE_SIZE, total: 0, hasMore: false };
 }
 
 export default function E2eePage() {
@@ -58,9 +70,35 @@ export default function E2eePage() {
   const [maxActiveDevices, setMaxActiveDevices] = useState('10');
 
   const [conversations, setConversations] = useState<Page<E2eeConversationSummary> | null>(null);
-  const [convPage, setConvPage] = useState(0);
+  const [convState, setConvState] = useState<E2eeConversationState>('ENABLED');
+  const [convVersion, setConvVersion] = useState<'' | '1' | '2'>('');
+  const [convSearch, setConvSearch] = useState('');
+  const debouncedConvSearch = useDebouncedValue(convSearch.trim(), SEARCH_DEBOUNCE_MS);
+  const convFilterKey = `${convState}\0${convVersion}\0${debouncedConvSearch}`;
+  const [convPagination, setConvPagination] = useState(() => ({ key: convFilterKey, page: 0 }));
+  const convPage = convPagination.key === convFilterKey ? convPagination.page : 0;
+  const setConvPage = useCallback(
+    (page: number) => setConvPagination({ key: convFilterKey, page }),
+    [convFilterKey],
+  );
   const [convLoading, setConvLoading] = useState(false);
   const [convError, setConvError] = useState<unknown>(null);
+
+  const [devices, setDevices] = useState<Page<E2eeDeviceRosterEntry> | null>(null);
+  const [deviceStatus, setDeviceStatus] = useState<E2eeDeviceStatus>('ACTIVE');
+  const [deviceV2, setDeviceV2] = useState<'' | 'true' | 'false'>('');
+  const [deviceUserId, setDeviceUserId] = useState('');
+  const debouncedDeviceUserId = useDebouncedValue(deviceUserId.trim(), SEARCH_DEBOUNCE_MS);
+  const deviceUserIdInvalid = debouncedDeviceUserId !== '' && !UUID_RE.test(debouncedDeviceUserId);
+  const deviceFilterKey = `${deviceStatus}\0${deviceV2}\0${debouncedDeviceUserId}`;
+  const [devicePagination, setDevicePagination] = useState(() => ({ key: deviceFilterKey, page: 0 }));
+  const devicePage = devicePagination.key === deviceFilterKey ? devicePagination.page : 0;
+  const setDevicePage = useCallback(
+    (page: number) => setDevicePagination({ key: deviceFilterKey, page }),
+    [deviceFilterKey],
+  );
+  const [deviceLoading, setDeviceLoading] = useState(false);
+  const [deviceError, setDeviceError] = useState<unknown>(null);
 
   const [confirmSave, setConfirmSave] = useState(false);
   const [disableTarget, setDisableTarget] = useState<E2eeConversationSummary | null>(null);
@@ -68,6 +106,7 @@ export default function E2eePage() {
 
   const refreshRequest = useRef(0);
   const convRequest = useRef(0);
+  const deviceRequest = useRef(0);
   const conflictBaseline = useRef<E2eeAdminSnapshot['settings'] | null>(null);
 
   const adoptSettings = useCallback((next: E2eeAdminSnapshot) => {
@@ -112,7 +151,14 @@ export default function E2eePage() {
     const req = ++convRequest.current;
     setConvLoading(true);
     setConvError(null);
-    api<unknown>(`/api/v1/admin/e2ee/conversations?page=${page}&size=${PAGE_SIZE}`)
+    const version = convVersion === '' ? undefined : (Number(convVersion) as 1 | 2);
+    api<unknown>(e2eeConversationsPath({
+      page,
+      size: PAGE_SIZE,
+      state: convState,
+      version,
+      q: debouncedConvSearch || undefined,
+    }))
       .then((res) => expectPage<E2eeConversationSummary>(res, 'e2ee conversations'))
       .then((data) => {
         if (req !== convRequest.current) return;
@@ -127,7 +173,41 @@ export default function E2eePage() {
       .finally(() => {
         if (req === convRequest.current) setConvLoading(false);
       });
-  }, []);
+  }, [convState, convVersion, debouncedConvSearch, setConvPage]);
+
+  const loadDevices = useCallback((page: number) => {
+    const req = ++deviceRequest.current;
+    if (deviceUserIdInvalid) {
+      setDeviceLoading(false);
+      setDeviceError(null);
+      setDevices(emptyPage<E2eeDeviceRosterEntry>());
+      return;
+    }
+    setDeviceLoading(true);
+    setDeviceError(null);
+    const supportsV2 = deviceV2 === '' ? undefined : deviceV2 === 'true';
+    api<unknown>(e2eeDevicesPath({
+      page,
+      size: PAGE_SIZE,
+      status: deviceStatus,
+      supportsV2,
+      userId: debouncedDeviceUserId || undefined,
+    }))
+      .then((res) => expectPage<E2eeDeviceRosterEntry>(res, 'e2ee devices'))
+      .then((data) => {
+        if (req !== deviceRequest.current) return;
+        setDevices(data);
+        if (data.items.length === 0 && page > 0) {
+          setDevicePage(Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1));
+        }
+      })
+      .catch((err) => {
+        if (req === deviceRequest.current) setDeviceError(err ?? true);
+      })
+      .finally(() => {
+        if (req === deviceRequest.current) setDeviceLoading(false);
+      });
+  }, [deviceStatus, deviceV2, debouncedDeviceUserId, deviceUserIdInvalid, setDevicePage]);
 
   useEffect(() => {
     conflictBaseline.current = null;
@@ -147,6 +227,15 @@ export default function E2eePage() {
       convRequest.current += 1;
     };
   }, [sessionLoading, isAdmin, convPage, loadConversations]);
+
+  useEffect(() => {
+    if (!sessionLoading && isAdmin) {
+      loadDevices(devicePage);
+    }
+    return () => {
+      deviceRequest.current += 1;
+    };
+  }, [sessionLoading, isAdmin, devicePage, loadDevices]);
 
   if (sessionLoading) return <Loading />;
   if (!isAdmin) {
@@ -243,6 +332,8 @@ export default function E2eePage() {
   };
 
   const totalPages = conversations ? Math.max(1, Math.ceil(conversations.total / PAGE_SIZE)) : 1;
+  const deviceTotalPages = devices ? Math.max(1, Math.ceil(devices.total / PAGE_SIZE)) : 1;
+  const hasConvFilters = convState !== 'ENABLED' || convVersion !== '' || debouncedConvSearch !== '';
 
   return (
     <>
@@ -262,8 +353,9 @@ export default function E2eePage() {
             onClick={() => {
               loadSnapshot();
               loadConversations(convPage);
+              loadDevices(devicePage);
             }}
-            disabled={controlsBusy || convLoading}
+            disabled={controlsBusy || convLoading || deviceLoading}
           >
             {t('common.refresh')}
           </button>
@@ -316,9 +408,19 @@ export default function E2eePage() {
         <section className="card" aria-labelledby="e2ee-policy-title">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <h2 id="e2ee-policy-title">{t('e2ee.policy.title')}</h2>
-            <Chip>{t('e2ee.policy.revision', { rev: s.revision })}</Chip>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <Chip tone={o.overCapUsers > 0 ? 'high' : undefined}>
+                {t('e2ee.policy.overCapChip', { count: fmtNum(o.overCapUsers) })}
+              </Chip>
+              <Chip>{t('e2ee.policy.revision', { rev: s.revision })}</Chip>
+            </div>
           </div>
           <p className="page-blurb">{t('e2ee.policy.blurb')}</p>
+          {o.overCapUsers > 0 && (
+            <div className="social-banner is-warn" role="status">
+              {t('e2ee.policy.overCapNotice', { count: fmtNum(o.overCapUsers), max: s.maxActiveDevices })}
+            </div>
+          )}
 
           <div style={{ display: 'grid', gap: 14, maxWidth: 640 }}>
             <label className="field">
@@ -417,12 +519,54 @@ export default function E2eePage() {
         <section className="card" aria-labelledby="e2ee-convs-title">
           <h2 id="e2ee-convs-title">{t('e2ee.conversations.title')}</h2>
           <p className="page-blurb">{t('e2ee.conversations.blurb')}</p>
+          <div className="filters">
+            <label className="filter-field">
+              <span>{t('e2ee.conversations.filter.state')}</span>
+              <select
+                className="select"
+                aria-label={t('e2ee.conversations.filter.state')}
+                value={convState}
+                onChange={(e) => setConvState(e.target.value as E2eeConversationState)}
+              >
+                <option value="ENABLED">{t('e2ee.conversations.filter.state.enabled')}</option>
+                <option value="DISABLED">{t('e2ee.conversations.filter.state.disabled')}</option>
+                <option value="ALL">{t('e2ee.conversations.filter.state.all')}</option>
+              </select>
+            </label>
+            <label className="filter-field">
+              <span>{t('e2ee.conversations.filter.version')}</span>
+              <select
+                className="select"
+                aria-label={t('e2ee.conversations.filter.version')}
+                value={convVersion}
+                onChange={(e) => setConvVersion(e.target.value as '' | '1' | '2')}
+              >
+                <option value="">{t('e2ee.conversations.filter.version.all')}</option>
+                <option value="2">{t('e2ee.conversations.filter.version.v2')}</option>
+                <option value="1">{t('e2ee.conversations.filter.version.v1')}</option>
+              </select>
+            </label>
+            <label className="filter-field">
+              <span>{t('e2ee.conversations.filter.search')}</span>
+              <input
+                className="input"
+                aria-label={t('e2ee.conversations.filter.search')}
+                placeholder={t('e2ee.conversations.filter.searchPlaceholder')}
+                maxLength={100}
+                value={convSearch}
+                onChange={(e) => setConvSearch(e.target.value)}
+              />
+            </label>
+          </div>
           {convError !== null && !conversations ? (
             <ErrorBlock error={convError} onRetry={() => loadConversations(convPage)} retrying={convLoading} />
           ) : !conversations ? (
             <Loading />
           ) : conversations.items.length === 0 ? (
-            <Empty title={t('e2ee.conversations.empty')} hint={t('e2ee.conversations.blurb')} />
+            <Empty
+              title={t(hasConvFilters ? 'e2ee.conversations.emptyFiltered' : 'e2ee.conversations.empty')}
+              hint={hasConvFilters ? undefined : t('e2ee.conversations.blurb')}
+            />
           ) : (
             <>
               <div className="table-wrap responsive-cards" aria-busy={convLoading || undefined}>
@@ -431,8 +575,10 @@ export default function E2eePage() {
                     <tr>
                       <th scope="col">{t('e2ee.conversations.col.conversation')}</th>
                       <th scope="col">{t('e2ee.conversations.col.members')}</th>
+                      <th scope="col">{t('e2ee.conversations.col.status')}</th>
                       <th scope="col">{t('e2ee.conversations.col.protocol')}</th>
                       <th scope="col" className="col-lo">{t('e2ee.conversations.col.messages')}</th>
+                      <th scope="col" className="col-lo">{t('e2ee.conversations.col.createdAt')}</th>
                       <th scope="col" className="col-lo">{t('e2ee.conversations.col.lastMessage')}</th>
                       <th scope="col">{t('common.actions')}</th>
                     </tr>
@@ -446,6 +592,11 @@ export default function E2eePage() {
                         <td data-label={t('e2ee.conversations.col.members')}>
                           {conv.members.map((m) => m.displayName || m.id.slice(0, 8)).join(' · ') || '—'}
                         </td>
+                        <td data-label={t('e2ee.conversations.col.status')}>
+                          <Chip tone={conv.e2eeEnabled ? 'success' : 'low'}>
+                            {t(conv.e2eeEnabled ? 'e2ee.conversations.status.enabled' : 'e2ee.conversations.status.disabled')}
+                          </Chip>
+                        </td>
                         <td data-label={t('e2ee.conversations.col.protocol')}>
                           <Chip tone={conv.e2eeVersion === 2 ? 'success' : 'medium'}>
                             {t(conv.e2eeVersion === 2 ? 'e2ee.conversations.v2' : 'e2ee.conversations.v1')}
@@ -454,18 +605,25 @@ export default function E2eePage() {
                         <td data-label={t('e2ee.conversations.col.messages')} className="col-lo">
                           {fmtNum(conv.encryptedMessageCount)}
                         </td>
+                        <td data-label={t('e2ee.conversations.col.createdAt')} className="col-time col-lo">
+                          {fmtTime(conv.createdAt)}
+                        </td>
                         <td data-label={t('e2ee.conversations.col.lastMessage')} className="col-time col-lo">
                           {fmtTime(conv.lastMessageAt ?? conv.createdAt)}
                         </td>
                         <td data-label={t('common.actions')}>
-                          <button
-                            type="button"
-                            className="btn danger sm"
-                            disabled={controlsBusy}
-                            onClick={() => setDisableTarget(conv)}
-                          >
-                            {t('e2ee.conversations.disable')}
-                          </button>
+                          {conv.e2eeEnabled ? (
+                            <button
+                              type="button"
+                              className="btn danger sm"
+                              disabled={controlsBusy}
+                              onClick={() => setDisableTarget(conv)}
+                            >
+                              {t('e2ee.conversations.disable')}
+                            </button>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -473,6 +631,119 @@ export default function E2eePage() {
                 </table>
               </div>
               <Pager page={convPage} totalPages={totalPages} onPage={setConvPage} />
+            </>
+          )}
+        </section>
+
+        <section className="card" aria-labelledby="e2ee-roster-title">
+          <h2 id="e2ee-roster-title">{t('e2ee.roster.title')}</h2>
+          <p className="page-blurb">{t('e2ee.roster.blurb')}</p>
+          <div className="filters">
+            <label className="filter-field">
+              <span>{t('e2ee.roster.filter.status')}</span>
+              <select
+                className="select"
+                aria-label={t('e2ee.roster.filter.status')}
+                value={deviceStatus}
+                onChange={(e) => setDeviceStatus(e.target.value as E2eeDeviceStatus)}
+              >
+                <option value="ACTIVE">{t('e2ee.devices.active')}</option>
+                <option value="REVOKED">{t('e2ee.devices.revoked')}</option>
+                <option value="ALL">{t('common.all')}</option>
+              </select>
+            </label>
+            <label className="filter-field">
+              <span>{t('e2ee.roster.filter.supportsV2')}</span>
+              <select
+                className="select"
+                aria-label={t('e2ee.roster.filter.supportsV2')}
+                value={deviceV2}
+                onChange={(e) => setDeviceV2(e.target.value as '' | 'true' | 'false')}
+              >
+                <option value="">{t('common.all')}</option>
+                <option value="true">{t('e2ee.roster.filter.supportsV2.v2')}</option>
+                <option value="false">{t('e2ee.roster.filter.supportsV2.v1')}</option>
+              </select>
+            </label>
+            <label className="filter-field">
+              <span>{t('e2ee.roster.filter.userId')}</span>
+              <input
+                className="input mono"
+                aria-label={t('e2ee.roster.filter.userId')}
+                aria-invalid={deviceUserIdInvalid || undefined}
+                maxLength={36}
+                placeholder="00000000-0000-0000-0000-000000000000"
+                value={deviceUserId}
+                onChange={(e) => setDeviceUserId(e.target.value)}
+              />
+              {deviceUserIdInvalid && (
+                <span className="filter-field-hint" role="alert">
+                  {t('e2ee.roster.filter.userIdInvalid')}
+                </span>
+              )}
+            </label>
+          </div>
+          {deviceError !== null && !devices ? (
+            <ErrorBlock error={deviceError} onRetry={() => loadDevices(devicePage)} retrying={deviceLoading} />
+          ) : !devices ? (
+            <Loading />
+          ) : devices.items.length === 0 ? (
+            <Empty title={t('e2ee.roster.empty')} />
+          ) : (
+            <>
+              <div className="table-wrap responsive-cards" aria-busy={deviceLoading || undefined}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('e2ee.roster.col.device')}</th>
+                      <th scope="col">{t('e2ee.roster.col.user')}</th>
+                      <th scope="col">{t('e2ee.roster.col.keys')}</th>
+                      <th scope="col">{t('e2ee.roster.col.protocol')}</th>
+                      <th scope="col">{t('e2ee.roster.col.status')}</th>
+                      <th scope="col" className="col-lo">{t('e2ee.roster.col.createdAt')}</th>
+                      <th scope="col" className="col-lo">{t('e2ee.roster.col.revokedAt')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {devices.items.map((device) => (
+                      <tr className="plain" key={device.id}>
+                        <td data-label={t('e2ee.roster.col.device')} className="mono micro-copy">
+                          {device.id}
+                        </td>
+                        <td data-label={t('e2ee.roster.col.user')}>
+                          <Link to={`/users?userId=${encodeURIComponent(device.userId)}`}>
+                            {device.userName || device.userId.slice(0, 8)}
+                          </Link>
+                          <div className="mono micro-copy muted">{device.userId}</div>
+                        </td>
+                        <td data-label={t('e2ee.roster.col.keys')} className="mono micro-copy">
+                          <div>{device.fingerprint || '—'}</div>
+                          {device.signingKeyFingerprint && (
+                            <div className="muted">{device.signingKeyFingerprint}</div>
+                          )}
+                        </td>
+                        <td data-label={t('e2ee.roster.col.protocol')}>
+                          <Chip tone={device.supportsV2 ? 'success' : 'medium'}>
+                            {t(device.supportsV2 ? 'e2ee.devices.v2' : 'e2ee.devices.v1')}
+                          </Chip>
+                        </td>
+                        <td data-label={t('e2ee.roster.col.status')}>
+                          <Chip tone={device.revokedAt ? 'low' : 'success'}>
+                            {t(device.revokedAt ? 'e2ee.devices.revoked' : 'e2ee.devices.active')}
+                          </Chip>
+                        </td>
+                        <td data-label={t('e2ee.roster.col.createdAt')} className="col-time col-lo">
+                          {fmtTime(device.createdAt)}
+                        </td>
+                        <td data-label={t('e2ee.roster.col.revokedAt')} className="col-time col-lo">
+                          {device.revokedAt ? fmtTime(device.revokedAt) : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pager page={devicePage} totalPages={deviceTotalPages} onPage={setDevicePage} />
             </>
           )}
         </section>

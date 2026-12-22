@@ -9,6 +9,7 @@ import {
   ApiException,
   type E2eeAdminSnapshot,
   type E2eeConversationSummary,
+  type E2eeDeviceRosterEntry,
   type Page,
 } from '../../src/api';
 
@@ -43,16 +44,23 @@ const snapshot = (over: Partial<E2eeAdminSnapshot['settings']> = {}): E2eeAdminS
     enabledConversations: 4,
     v2Conversations: 3,
     v1Conversations: 1,
+    overCapUsers: 0,
   },
 });
 
-const convPage = (items: E2eeConversationSummary[] = []): Page<E2eeConversationSummary> => ({
+const pageOf = <T,>(items: T[], over: Partial<Page<T>> = {}): Page<T> => ({
   items,
   page: 0,
   size: 25,
   total: items.length,
   hasMore: false,
+  ...over,
 });
+
+const convPage = (items: E2eeConversationSummary[] = [], over: Partial<Page<E2eeConversationSummary>> = {}) =>
+  pageOf(items, over);
+
+const devicePage = (items: E2eeDeviceRosterEntry[] = []): Page<E2eeDeviceRosterEntry> => pageOf(items);
 
 const renderPage = ({ lang = 'en' }: { lang?: 'en' | 'vi' } = {}) => {
   sessionStorage.setItem('admin.accessToken', 'tok');
@@ -100,6 +108,9 @@ describe('E2eePage', () => {
       }
       if (path.startsWith('/api/v1/admin/e2ee/conversations?')) {
         return Promise.resolve(convPage());
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) {
+        return Promise.resolve(devicePage());
       }
       if (path === '/api/v1/admin/e2ee/settings' && opts?.method === 'PATCH') {
         current = snapshot({
@@ -164,6 +175,9 @@ describe('E2eePage', () => {
       if (path.startsWith('/api/v1/admin/e2ee/conversations?')) {
         return Promise.resolve(convPage());
       }
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) {
+        return Promise.resolve(devicePage());
+      }
       if (path === '/api/v1/admin/e2ee/settings' && opts?.method === 'PATCH') {
         return Promise.reject(new ApiException(409, 'E2EE_SETTINGS_CONFLICT', 'stale'));
       }
@@ -200,6 +214,9 @@ describe('E2eePage', () => {
       if (path.startsWith('/api/v1/admin/e2ee/conversations?')) {
         return Promise.resolve(convPage([conv]));
       }
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) {
+        return Promise.resolve(devicePage());
+      }
       if (path === '/api/v1/admin/e2ee/conversations/conv-1/disable' && opts?.method === 'POST') {
         return Promise.resolve(undefined);
       }
@@ -219,5 +236,159 @@ describe('E2eePage', () => {
       }),
     );
     expect(await screen.findByText('Encryption disabled for conversation')).toBeInTheDocument();
+  });
+
+  it('filters conversations by state, version, and debounced search and resets page', async () => {
+    const user = userEvent.setup();
+    const enabled: E2eeConversationSummary = {
+      conversationId: 'conv-1',
+      members: [{ id: 'u1', displayName: 'An' }, { id: 'u2', displayName: 'Binh' }],
+      e2eeEnabled: true,
+      e2eeVersion: 2,
+      encryptedMessageCount: 5,
+      createdAt: '2026-12-20T00:00:00Z',
+      lastMessageAt: '2026-12-22T07:00:00Z',
+    };
+    const disabled: E2eeConversationSummary = {
+      conversationId: '22222222-2222-2222-2222-222222222222',
+      members: [{ id: 'u3', displayName: 'Alice' }],
+      e2eeEnabled: false,
+      e2eeVersion: 2,
+      encryptedMessageCount: 3,
+      createdAt: '2026-12-19T00:00:00Z',
+      lastMessageAt: '2026-12-21T00:00:00Z',
+    };
+    const convCalls: string[] = [];
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/e2ee') return Promise.resolve(snapshot());
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) return Promise.resolve(devicePage());
+      if (path.startsWith('/api/v1/admin/e2ee/conversations?')) {
+        convCalls.push(path);
+        if (path.includes('state=DISABLED')) return Promise.resolve(convPage([disabled]));
+        return Promise.resolve(convPage([enabled], { total: 60, hasMore: true }));
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+
+    renderPage();
+    expect(await screen.findByText('An · Binh')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(convCalls.some((p) => p.includes('page=1'))).toBe(true));
+
+    await user.selectOptions(screen.getByLabelText('State'), 'DISABLED');
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+    expect(screen.getByText('Disabled')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Disable E2EE' })).not.toBeInTheDocument();
+    await waitFor(() => {
+      const last = convCalls[convCalls.length - 1];
+      expect(last).toContain('state=DISABLED');
+      expect(last).toContain('page=0');
+    });
+
+    await user.selectOptions(screen.getByLabelText('Protocol'), '2');
+    await waitFor(() =>
+      expect(convCalls.some((p) => p.includes('state=DISABLED') && p.includes('version=2'))).toBe(true),
+    );
+
+    await user.type(screen.getByLabelText('Search conversations'), 'ali');
+    await waitFor(
+      () => expect(convCalls.some((p) => p.includes('q=ali') && p.includes('page=0'))).toBe(true),
+      { timeout: 3000 },
+    );
+  });
+
+  it('lists global E2EE devices with filters, public fingerprints, and user links', async () => {
+    const user = userEvent.setup();
+    const userId = '11111111-1111-1111-1111-111111111111';
+    const device: E2eeDeviceRosterEntry = {
+      id: 'dev-1',
+      userId,
+      userName: 'Alice',
+      fingerprint: 'AAAA:BBBB:CCCC:DDDD:EEEE:FFFF',
+      signingKeyFingerprint: '1111:2222:3333:4444:5555:6666',
+      supportsV2: true,
+      createdAt: '2026-12-20T00:00:00Z',
+      revokedAt: null,
+    };
+    const deviceCalls: string[] = [];
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/e2ee') return Promise.resolve(snapshot());
+      if (path.startsWith('/api/v1/admin/e2ee/conversations?')) return Promise.resolve(convPage());
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) {
+        deviceCalls.push(path);
+        return Promise.resolve(devicePage([device]));
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+
+    renderPage();
+    const link = await screen.findByRole('link', { name: 'Alice' });
+    expect(link).toHaveAttribute('href', `/users?userId=${userId}`);
+    expect(screen.getByText('AAAA:BBBB:CCCC:DDDD:EEEE:FFFF')).toBeInTheDocument();
+    expect(screen.getByText('1111:2222:3333:4444:5555:6666')).toBeInTheDocument();
+    expect(screen.getAllByText('v2 signed').length).toBeGreaterThan(0);
+    expect(screen.getByText('All registered devices')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Device status'), 'REVOKED');
+    await waitFor(() => expect(deviceCalls.some((p) => p.includes('status=REVOKED'))).toBe(true));
+    await user.selectOptions(screen.getByLabelText('Protocol support'), 'false');
+    await waitFor(() =>
+      expect(deviceCalls.some((p) => p.includes('status=REVOKED') && p.includes('supportsV2=false'))).toBe(true),
+    );
+
+    const userIdInput = screen.getByLabelText('User ID');
+    await user.type(userIdInput, userId);
+    await waitFor(() => expect(deviceCalls.some((p) => p.includes(`userId=${userId}`))).toBe(true), {
+      timeout: 3000,
+    });
+
+    await user.clear(userIdInput);
+    await user.type(userIdInput, 'not-a-uuid');
+    expect(await screen.findByText('Enter a full user ID (UUID).')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(deviceCalls.some((p) => p.includes('not-a-uuid'))).toBe(false);
+  });
+
+  it('shows the over-cap users notice on the policy card', async () => {
+    const base = snapshot({ maxActiveDevices: 10 });
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/e2ee') {
+        return Promise.resolve({ ...base, overview: { ...base.overview, overCapUsers: 2 } });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/conversations?')) return Promise.resolve(convPage());
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) return Promise.resolve(devicePage());
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+
+    renderPage();
+    expect(await screen.findByText('2 user(s) exceed the current limit of 10 active devices.')).toBeInTheDocument();
+    expect(screen.getByText('Over cap: 2')).toBeInTheDocument();
+  });
+
+  it('renders the new E2EE filter and roster labels in Vietnamese', async () => {
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/e2ee') return Promise.resolve(snapshot());
+      if (path.startsWith('/api/v1/admin/e2ee/conversations?')) return Promise.resolve(convPage());
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) return Promise.resolve(devicePage());
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+
+    renderPage({ lang: 'vi' });
+    expect(await screen.findByText('Tất cả thiết bị đã đăng ký')).toBeInTheDocument();
+    expect(screen.getByText('ID người dùng')).toBeInTheDocument();
+    expect(screen.getByLabelText('Trạng thái')).toBeInTheDocument();
+    expect(screen.getByLabelText('Hỗ trợ giao thức')).toBeInTheDocument();
   });
 });

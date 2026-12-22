@@ -12,7 +12,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -85,9 +87,25 @@ public class AdminE2eeController {
     @GetMapping("/conversations")
     public AdminAuditService.Page<E2eeSettingsService.ConversationSummary> conversations(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size) {
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(defaultValue = "ENABLED") String state,
+            @RequestParam(required = false) Integer version,
+            @RequestParam(required = false) @Size(max = E2eeSettingsService.MAX_SEARCH_LENGTH) String q) {
         AdminGuard.requireAdmin();
-        return settingsService.listEncryptedConversations(page, size);
+        return settingsService.listConversations(page, size, state, version, q);
+    }
+
+    @GetMapping("/devices")
+    public ResponseEntity<AdminAuditService.Page<E2eeSettingsService.DeviceRosterEntry>> devices(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(defaultValue = "ACTIVE") String status,
+            @RequestParam(required = false) Boolean supportsV2,
+            @RequestParam(required = false) UUID userId) {
+        AdminGuard.requireAdmin();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(settingsService.listDevices(page, size, status, supportsV2, userId));
     }
 
     @PostMapping("/conversations/{conversationId}/disable")

@@ -48,6 +48,7 @@ public class E2eeSettingsService {
     public static final int DEFAULT_MAX_ACTIVE_DEVICES = E2eeDeviceService.MAX_ACTIVE_DEVICES;
     public static final int MIN_MAX_ACTIVE_DEVICES = 1;
     public static final int MAX_CONFIGURABLE_DEVICES = 20;
+    public static final int MAX_SEARCH_LENGTH = 100;
     private static final int MAX_PAGE_SIZE = 100;
 
     public record EffectivePolicy(
@@ -89,7 +90,8 @@ public class E2eeSettingsService {
             long usersWithActiveDevice,
             long enabledConversations,
             long v2Conversations,
-            long v1Conversations) {
+            long v1Conversations,
+            long overCapUsers) {
     }
 
     public record AdminSnapshot(EffectivePolicy settings, OverviewStats overview) {
@@ -98,6 +100,18 @@ public class E2eeSettingsService {
     public record DeviceMetadata(
             UUID id,
             UUID userId,
+            String fingerprint,
+            String signingKeyFingerprint,
+            boolean supportsV2,
+            Instant createdAt,
+            Instant revokedAt) {
+    }
+
+    /** Global device roster row: public key fingerprints and owner display name only. */
+    public record DeviceRosterEntry(
+            UUID id,
+            UUID userId,
+            String userName,
             String fingerprint,
             String signingKeyFingerprint,
             boolean supportsV2,
@@ -209,11 +223,16 @@ public class E2eeSettingsService {
 
     @Transactional(readOnly = true)
     public AdminSnapshot adminSnapshot() {
-        return new AdminSnapshot(effectivePolicy(), overviewStats());
+        EffectivePolicy policy = effectivePolicy();
+        return new AdminSnapshot(policy, overviewStats(policy.maxActiveDevices()));
     }
 
     @Transactional(readOnly = true)
     public OverviewStats overviewStats() {
+        return overviewStats(effectivePolicy().maxActiveDevices());
+    }
+
+    private OverviewStats overviewStats(int maxActiveDevices) {
         long activeDevices = scalar("SELECT count(*) FROM e2ee_devices WHERE revoked_at IS NULL");
         long v2CapableDevices = scalar(
                 "SELECT count(*) FROM e2ee_devices WHERE revoked_at IS NULL AND signing_public_key IS NOT NULL");
@@ -225,9 +244,17 @@ public class E2eeSettingsService {
                 "SELECT count(*) FROM conversations WHERE e2ee_enabled = TRUE AND e2ee_version = 2");
         long v1Convs = scalar(
                 "SELECT count(*) FROM conversations WHERE e2ee_enabled = TRUE AND e2ee_version = 1");
+        Long overCap = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM (
+                    SELECT user_id FROM e2ee_devices
+                    WHERE revoked_at IS NULL
+                    GROUP BY user_id
+                    HAVING count(*) > ?
+                ) over_cap
+                """, Long.class, maxActiveDevices);
         return new OverviewStats(
                 activeDevices, v2CapableDevices, revokedDevices, usersWithActive,
-                enabledConvs, v2Convs, v1Convs);
+                enabledConvs, v2Convs, v1Convs, overCap == null ? 0L : overCap);
     }
 
     @Transactional
@@ -313,12 +340,76 @@ public class E2eeSettingsService {
 
     @Transactional(readOnly = true)
     public AdminAuditService.Page<ConversationSummary> listEncryptedConversations(int page, int size) {
+        return listConversations(page, size, "ENABLED", null, null);
+    }
+
+    /**
+     * Metadata view of conversations that are E2EE-enabled or carry encrypted
+     * history. {@code state} is ENABLED (default), DISABLED (disabled chats that
+     * still hold encrypted messages) or ALL. {@code q} matches the conversation
+     * UUID text or a member display name, case-insensitively.
+     */
+    @Transactional(readOnly = true)
+    public AdminAuditService.Page<ConversationSummary> listConversations(
+            int page, int size, String state, Integer version, String q) {
         int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
         int safePage = Math.max(0, page);
-        long total = scalar("SELECT count(*) FROM conversations WHERE e2ee_enabled = TRUE");
+        String stateFilter = state == null || state.isBlank()
+                ? "ENABLED" : state.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!stateFilter.equals("ENABLED") && !stateFilter.equals("DISABLED")
+                && !stateFilter.equals("ALL")) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "state must be one of ENABLED, DISABLED, ALL");
+        }
+        if (version != null && version != 1 && version != 2) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "version must be 1 or 2");
+        }
+        String query = q == null ? "" : q.trim();
+        if (query.length() > MAX_SEARCH_LENGTH) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "q must be at most " + MAX_SEARCH_LENGTH + " characters");
+        }
+        StringBuilder where = new StringBuilder();
+        List<Object> filterArgs = new ArrayList<>();
+        switch (stateFilter) {
+            case "ENABLED" -> where.append("c.e2ee_enabled = TRUE");
+            case "DISABLED" -> where.append("""
+                    c.e2ee_enabled = FALSE
+                    AND EXISTS (SELECT 1 FROM messages m
+                                WHERE m.conversation_id = c.id AND m.encryption IS NOT NULL)
+                    """);
+            default -> where.append("""
+                    (c.e2ee_enabled = TRUE OR EXISTS (SELECT 1 FROM messages m
+                                WHERE m.conversation_id = c.id AND m.encryption IS NOT NULL))
+                    """);
+        }
+        if (version != null) {
+            where.append(" AND c.e2ee_version = ?");
+            filterArgs.add(version);
+        }
+        if (!query.isEmpty()) {
+            String pattern = "%" + escapeLike(query) + "%";
+            where.append("""
+                     AND (
+                        CAST(c.id AS text) ILIKE ? ESCAPE '\\'
+                        OR EXISTS (
+                            SELECT 1 FROM conversation_members cmq
+                            JOIN users uq ON uq.id = cmq.user_id
+                            WHERE cmq.conversation_id = c.id
+                              AND uq.display_name ILIKE ? ESCAPE '\\'
+                        )
+                     )
+                    """);
+            filterArgs.add(pattern);
+            filterArgs.add(pattern);
+        }
+        long total = count("SELECT count(*) FROM conversations c WHERE " + where, filterArgs);
         record ConvRow(UUID id, boolean enabled, int version, long encryptedCount,
                        Instant createdAt, Instant lastMessageAt) {
         }
+        List<Object> listArgs = new ArrayList<>(filterArgs);
+        listArgs.add(safeSize);
+        listArgs.add((long) safePage * safeSize);
         List<ConvRow> rows = jdbcTemplate.query("""
                 SELECT c.id,
                        c.e2ee_enabled,
@@ -328,7 +419,7 @@ public class E2eeSettingsService {
                        (SELECT count(*) FROM messages m
                         WHERE m.conversation_id = c.id AND m.encryption IS NOT NULL) AS encrypted_message_count
                 FROM conversations c
-                WHERE c.e2ee_enabled = TRUE
+                """ + "WHERE " + where + "\n" + """
                 ORDER BY last_message_at DESC NULLS LAST, c.created_at DESC, c.id
                 LIMIT ? OFFSET ?
                 """, (rs, rowNum) -> new ConvRow(
@@ -337,7 +428,7 @@ public class E2eeSettingsService {
                 rs.getInt("e2ee_version"),
                 rs.getLong("encrypted_message_count"),
                 toInstant(rs, "created_at"),
-                toInstant(rs, "last_message_at")), safeSize, (long) safePage * safeSize);
+                toInstant(rs, "last_message_at")), listArgs.toArray());
         if (rows.isEmpty()) {
             return new AdminAuditService.Page<>(List.of(), safePage, safeSize, total,
                     (long) (safePage + 1) * safeSize < total);
@@ -368,6 +459,67 @@ public class E2eeSettingsService {
                     row.createdAt(),
                     row.lastMessageAt()));
         }
+        return new AdminAuditService.Page<>(items, safePage, safeSize, total,
+                (long) (safePage + 1) * safeSize < total);
+    }
+
+    /**
+     * Paginated global roster of public E2EE device key metadata. {@code status}
+     * is ACTIVE (default), REVOKED or ALL; active devices sort first, then newest.
+     */
+    @Transactional(readOnly = true)
+    public AdminAuditService.Page<DeviceRosterEntry> listDevices(
+            int page, int size, String status, Boolean supportsV2, UUID userId) {
+        int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
+        int safePage = Math.max(0, page);
+        String statusFilter = status == null || status.isBlank()
+                ? "ACTIVE" : status.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!statusFilter.equals("ACTIVE") && !statusFilter.equals("REVOKED")
+                && !statusFilter.equals("ALL")) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "status must be one of ACTIVE, REVOKED, ALL");
+        }
+        StringBuilder where = new StringBuilder("1 = 1");
+        List<Object> filterArgs = new ArrayList<>();
+        switch (statusFilter) {
+            case "ACTIVE" -> where.append(" AND d.revoked_at IS NULL");
+            case "REVOKED" -> where.append(" AND d.revoked_at IS NOT NULL");
+            default -> {
+            }
+        }
+        if (supportsV2 != null) {
+            where.append(supportsV2
+                    ? " AND d.signing_public_key IS NOT NULL"
+                    : " AND d.signing_public_key IS NULL");
+        }
+        if (userId != null) {
+            where.append(" AND d.user_id = ?");
+            filterArgs.add(userId);
+        }
+        String from = " FROM e2ee_devices d JOIN users u ON u.id = d.user_id WHERE ";
+        long total = count("SELECT count(*)" + from + where, filterArgs);
+        List<Object> listArgs = new ArrayList<>(filterArgs);
+        listArgs.add(safeSize);
+        listArgs.add((long) safePage * safeSize);
+        List<DeviceRosterEntry> items = jdbcTemplate.query("""
+                SELECT d.id, d.user_id, u.display_name, d.public_key, d.signing_public_key,
+                       d.created_at, d.revoked_at
+                """ + from + where + "\n" + """
+                ORDER BY (d.revoked_at IS NOT NULL) ASC, d.created_at DESC, d.id
+                LIMIT ? OFFSET ?
+                """, (rs, rowNum) -> {
+            byte[] pub = rs.getBytes("public_key");
+            byte[] sig = rs.getBytes("signing_public_key");
+            return new DeviceRosterEntry(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("user_id", UUID.class),
+                    rs.getString("display_name"),
+                    fingerprint(pub),
+                    sig == null ? null : fingerprint(sig),
+                    sig != null,
+                    toInstant(rs, "created_at"),
+                    toInstant(rs, "revoked_at"));
+        }, listArgs.toArray());
         return new AdminAuditService.Page<>(items, safePage, safeSize, total,
                 (long) (safePage + 1) * safeSize < total);
     }
@@ -457,6 +609,18 @@ public class E2eeSettingsService {
     private long scalar(String sql) {
         Long value = jdbcTemplate.queryForObject(sql, Long.class);
         return value == null ? 0L : value;
+    }
+
+    private long count(String sql, List<Object> args) {
+        Long value = args.isEmpty()
+                ? jdbcTemplate.queryForObject(sql, Long.class)
+                : jdbcTemplate.queryForObject(sql, Long.class, args.toArray());
+        return value == null ? 0L : value;
+    }
+
+    /** Escapes LIKE metacharacters so user search text matches literally. */
+    static String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private static int clampDevices(int value) {

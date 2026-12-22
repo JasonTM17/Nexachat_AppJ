@@ -14,6 +14,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -56,7 +57,11 @@ class AdminE2eeControllerTest {
                     .isInstanceOf(ApiException.class)
                     .extracting(e -> ((ApiException) e).getCode())
                     .isEqualTo(code);
-            assertThatThrownBy(() -> controller.conversations(0, 25))
+            assertThatThrownBy(() -> controller.conversations(0, 25, "ENABLED", null, null))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getCode())
+                    .isEqualTo(code);
+            assertThatThrownBy(() -> controller.devices(0, 25, "ACTIVE", null, null))
                     .isInstanceOf(ApiException.class)
                     .extracting(e -> ((ApiException) e).getCode())
                     .isEqualTo(code);
@@ -74,6 +79,23 @@ class AdminE2eeControllerTest {
                     .isEqualTo(code);
         }
         verifyNoInteractions(settingsService);
+    }
+
+    @Test
+    void adminConversationAndDeviceRosterDelegateFilters() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new JwtPrincipal(UUID.randomUUID()), null, List.of(() -> "ROLE_ADMIN")));
+        E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
+        ClientIpResolver ipResolver = mock(ClientIpResolver.class);
+        AdminE2eeController controller = new AdminE2eeController(settingsService, ipResolver);
+        UUID userId = UUID.randomUUID();
+
+        controller.conversations(1, 50, "DISABLED", 2, "an");
+        verify(settingsService).listConversations(1, 50, "DISABLED", 2, "an");
+
+        var response = controller.devices(2, 100, "ALL", Boolean.TRUE, userId);
+        assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+        verify(settingsService).listDevices(2, 100, "ALL", Boolean.TRUE, userId);
     }
 
     @Test

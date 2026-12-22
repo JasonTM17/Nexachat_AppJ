@@ -25,11 +25,13 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -234,12 +236,75 @@ class AdminE2eeControlIT {
         }
         assertThat(foundConv).isTrue();
 
+        // Send one encrypted v2 message so the conversation has encrypted history.
+        Map<String, Object> encryptedSend = Map.of(
+                "clientMessageId", UUID.randomUUID().toString(),
+                "type", "TEXT",
+                "content", "e2ee2:" + "A".repeat(64),
+                "encryption", "E2EE_V2",
+                "e2eeEnvelopes", java.util.List.of(
+                        Map.of("deviceId", aliceDev.toString(), "wrappedKey", "d3JhcHBlZA"),
+                        Map.of("deviceId", bobDev.toString(), "wrappedKey", "d3JhcHBlZA")),
+                "attachmentIds", java.util.List.of());
+        mockMvc.perform(post("/api/v1/conversations/" + convId + "/messages")
+                        .header("Authorization", "Bearer " + alice.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(encryptedSend)))
+                .andExpect(status().isCreated());
+
         // Admin disables conversation E2EE and revokes Alice's device (both audited).
         mockMvc.perform(post("/api/v1/admin/e2ee/conversations/" + convId + "/disable")
                         .header("Authorization", "Bearer " + admin.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Incident response"))))
                 .andExpect(status().isNoContent());
+
+        // Disabled filter surfaces chats with encrypted history; filters never leak bodies.
+        MvcResult disabledRes = mockMvc.perform(get(
+                        "/api/v1/admin/e2ee/conversations?state=DISABLED&page=0&size=25")
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode disabledConv = findConversation(disabledRes, convId);
+        assertThat(disabledConv).isNotNull();
+        assertThat(disabledConv.get("e2eeEnabled").asBoolean()).isFalse();
+        assertThat(disabledConv.get("e2eeVersion").asInt()).isEqualTo(2);
+        assertThat(disabledConv.get("encryptedMessageCount").asLong()).isEqualTo(1);
+        assertThat(disabledConv.get("members")).hasSize(2);
+        assertThat(disabledConv.has("content")).isFalse();
+
+        MvcResult enabledAfter = mockMvc.perform(get(
+                        "/api/v1/admin/e2ee/conversations?state=ENABLED&page=0&size=100")
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(findConversation(enabledAfter, convId)).isNull();
+
+        // Search matches conversation UUID text and member display name case-insensitively.
+        MvcResult byId = mockMvc.perform(get("/api/v1/admin/e2ee/conversations")
+                        .param("state", "ALL").param("version", "2")
+                        .param("q", convId.toString().toUpperCase())
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(findConversation(byId, convId)).isNotNull();
+        MvcResult byMember = mockMvc.perform(get("/api/v1/admin/e2ee/conversations")
+                        .param("state", "DISABLED").param("version", "2").param("q", "aLiCe")
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(findConversation(byMember, convId)).isNotNull();
+        MvcResult wrongVersion = mockMvc.perform(get("/api/v1/admin/e2ee/conversations")
+                        .param("state", "DISABLED").param("version", "1")
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(findConversation(wrongVersion, convId)).isNull();
+
+        mockMvc.perform(get("/api/v1/admin/e2ee/conversations?state=bogus")
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
 
         mockMvc.perform(get("/api/v1/admin/e2ee/users/" + alice.id() + "/devices")
                         .header("Authorization", "Bearer " + admin.token()))
@@ -258,11 +323,96 @@ class AdminE2eeControlIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].revokedAt").isNotEmpty());
 
+        // Global device roster: ADMIN-only, no-store, public fingerprints only.
+        TestUser carol = register("Carol", "USER");
+        UUID carolDev1 = UUID.randomUUID();
+        UUID carolDev2 = UUID.randomUUID();
+        for (UUID dev : new UUID[] { carolDev1, carolDev2 }) {
+            mockMvc.perform(put("/api/v1/e2ee/devices/" + dev)
+                            .header("Authorization", "Bearer " + carol.token())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("publicKey", key32(7)))))
+                    .andExpect(status().isOk());
+        }
+        mockMvc.perform(get("/api/v1/admin/e2ee/devices")
+                        .header("Authorization", "Bearer " + mod.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("NOT_ADMIN"));
+        mockMvc.perform(get("/api/v1/admin/e2ee/devices")
+                        .header("Authorization", "Bearer " + carol.token()))
+                .andExpect(status().isForbidden());
+
+        MvcResult carolDevices = mockMvc.perform(get("/api/v1/admin/e2ee/devices")
+                        .param("status", "ACTIVE").param("supportsV2", "false")
+                        .param("userId", carol.id().toString()).param("page", "0").param("size", "500")
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.size").value(100))
+                .andReturn();
+        JsonNode carolItems = objectMapper.readTree(carolDevices.getResponse().getContentAsString())
+                .get("items");
+        assertThat(carolItems).hasSize(2);
+        for (JsonNode item : carolItems) {
+            assertThat(item.get("userName").asText()).isEqualTo("Carol");
+            assertThat(item.get("supportsV2").asBoolean()).isFalse();
+            assertThat(item.path("signingKeyFingerprint").isMissingNode()
+                    || item.path("signingKeyFingerprint").isNull()).isTrue();
+            assertThat(item.get("fingerprint").asText()).isNotBlank();
+            assertThat(item.get("createdAt").asText()).isNotBlank();
+            assertThat(item.has("publicKey")).isFalse();
+        }
+
+        MvcResult activeAlice = mockMvc.perform(get("/api/v1/admin/e2ee/devices")
+                        .param("status", "ACTIVE").param("userId", alice.id().toString())
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(objectMapper.readTree(activeAlice.getResponse().getContentAsString())
+                .get("items")).isEmpty();
+
+        MvcResult revokedAlice = mockMvc.perform(get("/api/v1/admin/e2ee/devices")
+                        .param("status", "REVOKED").param("userId", alice.id().toString())
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode revokedItems = objectMapper.readTree(revokedAlice.getResponse().getContentAsString())
+                .get("items");
+        assertThat(revokedItems).hasSize(1);
+        assertThat(revokedItems.get(0).get("id").asText()).isEqualTo(aliceDev.toString());
+        assertThat(revokedItems.get(0).get("revokedAt").asText()).isNotBlank();
+        assertThat(revokedItems.get(0).get("supportsV2").asBoolean()).isTrue();
+
+        // Over-cap users count follows the effective maxActiveDevices policy (Carol has 2 active).
+        mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
+                        .header("Authorization", "Bearer " + admin.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "expectedRevision", 2,
+                                "activationEnabled", true,
+                                "requireV2", true,
+                                "settingsUiEnabled", true,
+                                "maxActiveDevices", 1,
+                                "reason", "Tighten device cap"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overview.overCapUsers",
+                        org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
         Integer auditCount = jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM admin_audit_log
                 WHERE actor_id = ?
                   AND action IN ('E2EE_SETTINGS_UPDATE', 'E2EE_CONVERSATION_DISABLE', 'E2EE_DEVICE_REVOKE')
                 """, Integer.class, admin.id());
         assertThat(auditCount).isGreaterThanOrEqualTo(3);
+    }
+
+    private JsonNode findConversation(MvcResult result, UUID conversationId) throws Exception {
+        JsonNode items = objectMapper.readTree(result.getResponse().getContentAsString()).get("items");
+        for (JsonNode item : items) {
+            if (conversationId.toString().equals(item.get("conversationId").asText())) {
+                return item;
+            }
+        }
+        return null;
     }
 }

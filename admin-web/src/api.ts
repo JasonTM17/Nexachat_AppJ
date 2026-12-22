@@ -769,6 +769,7 @@ export interface E2eeOverviewStats {
   enabledConversations: number;
   v2Conversations: number;
   v1Conversations: number;
+  overCapUsers: number;
 }
 
 export interface E2eeAdminSnapshot {
@@ -779,6 +780,17 @@ export interface E2eeAdminSnapshot {
 export interface E2eeDeviceMetadata {
   id: string;
   userId: string;
+  fingerprint: string;
+  signingKeyFingerprint: string | null;
+  supportsV2: boolean;
+  createdAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface E2eeDeviceRosterEntry {
+  id: string;
+  userId: string;
+  userName: string | null;
   fingerprint: string;
   signingKeyFingerprint: string | null;
   supportsV2: boolean;
@@ -799,6 +811,37 @@ export interface E2eeConversationSummary {
   encryptedMessageCount: number;
   createdAt: string | null;
   lastMessageAt: string | null;
+}
+
+export type E2eeConversationState = 'ENABLED' | 'DISABLED' | 'ALL';
+export type E2eeDeviceStatus = 'ACTIVE' | 'REVOKED' | 'ALL';
+
+export function e2eeConversationsPath(opts: {
+  page: number;
+  size: number;
+  state?: E2eeConversationState;
+  version?: 1 | 2;
+  q?: string;
+}): string {
+  const params = new URLSearchParams({ page: String(opts.page), size: String(opts.size) });
+  if (opts.state) params.set('state', opts.state);
+  if (opts.version) params.set('version', String(opts.version));
+  if (opts.q) params.set('q', opts.q);
+  return `/api/v1/admin/e2ee/conversations?${params.toString()}`;
+}
+
+export function e2eeDevicesPath(opts: {
+  page: number;
+  size: number;
+  status?: E2eeDeviceStatus;
+  supportsV2?: boolean;
+  userId?: string;
+}): string {
+  const params = new URLSearchParams({ page: String(opts.page), size: String(opts.size) });
+  if (opts.status) params.set('status', opts.status);
+  if (opts.supportsV2 !== undefined) params.set('supportsV2', String(opts.supportsV2));
+  if (opts.userId) params.set('userId', opts.userId);
+  return `/api/v1/admin/e2ee/devices?${params.toString()}`;
 }
 
 export function feedReportsPath(
