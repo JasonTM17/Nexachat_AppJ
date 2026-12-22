@@ -6,6 +6,29 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.101] - 2026-12-22
+
+- Runtime E2EE (v1 & Ed25519-signed v2) and ADMIN-only control plane:
+  - Server adds Flyway `V84__e2ee_admin_settings.sql`, `E2eeSettingsService`
+    (with optimistic concurrency and mandatory audit reasons), read-only
+    `GET /api/v1/e2ee/policy`, 6 ADMIN-only `/api/v1/admin/e2ee/**` routes,
+    `requireV2` enforcement (`E2EE_V2_REQUIRED`), configurable 1–20 device cap,
+    batched conversation member lookups, and
+    `MessageService.postAdminSystemMessage(...)` for non-member emergency
+    disablement. Zero backdoors: no private keys or decrypted content exposed.
+  - Admin Web (`/admin`) adds the ADMIN-only `/e2ee` page, User Detail E2EE
+    public-key fingerprint metadata and revocation, Overview E2EE summary card,
+    and Audit quick action presets with `?action=` deep-linking in EN/VI.
+  - Android reads `GET /api/v1/e2ee/policy` (30s TTL, fail-closed) to gate
+    the Encryption menu item and lock icon while keeping `release`
+    `BuildConfig` flags `false`, shows `v2 signed` / `v1 legacy` badges and
+    short SHA-256 fingerprints per device, and localizes `E2EE_V2_REQUIRED`.
+- Includes Android Friends & Contacts polish (responsive filter chips, stable
+  alias editing, and accurate friendship state on friend-request actions) and
+  all `v1.2.100` instant update notifications.
+
+See [the release notes](docs/release-notes/v1.2.101.md).
+
 ## [1.2.100] - 2026-12-22
 
 - Instant release notifications:
