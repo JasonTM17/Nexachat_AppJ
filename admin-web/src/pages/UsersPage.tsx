@@ -132,15 +132,17 @@ export default function UsersPage() {
   // not surface only in a banner above the (possibly scrolled-away) table,
   // where the click would read as dead. `latestDetail` drops responses for
   // anything but the newest click.
-  const openDetail = (id: string, bannerOnFailure = false) => {
+  const openDetail = (id: string, bannerOnFailure = false, silent = false) => {
     setActionError(null);
     setDetailFailed(null);
-    setAction(null);
-    setDetailBusy(id);
+    if (!silent) {
+      setAction(null);
+      setDetailBusy(id);
+    }
     latestDetail(
       api<unknown>(`/api/v1/admin/users/${id}`).then(normalizeUserDetail),
       (res, err) => {
-        setDetailBusy(null);
+        if (!silent) setDetailBusy(null);
         if (res) {
           setAction(null);
           setSelected(res);
@@ -523,7 +525,7 @@ export default function UsersPage() {
                   <UserSessions
                     key={'sessions-' + selected.user.id}
                     userId={selected.user.id}
-                    onChanged={() => openDetail(selected.user.id)}
+                    onChanged={() => openDetail(selected.user.id, false, true)}
                   />
                   <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
                 </>
@@ -533,7 +535,7 @@ export default function UsersPage() {
                 <UserE2eeDevices
                   key={'e2ee-' + selected.user.id}
                   userId={selected.user.id}
-                  onChanged={() => openDetail(selected.user.id)}
+                  onChanged={() => openDetail(selected.user.id, false, true)}
                 />
               )}
             </>

@@ -163,8 +163,10 @@ export default function ReportsPage() {
         load(true);
       })
       .catch((err) => {
+        // The page banner sits behind the modal backdrop, so always close the
+        // dialog to make the failure visible; a stale revision also refreshes.
+        setEditingAssignment(null);
         if (err instanceof ApiException && err.code === 'REPORT_ASSIGNMENT_CONFLICT') {
-          setEditingAssignment(null);
           load(false);
         }
         setActionError(err);
@@ -339,6 +341,14 @@ export default function ReportsPage() {
               <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
             ))}
           </select>
+          {isAdmin && assigneesFailed && (
+            <span className="filter-field-hint" role="alert">
+              {t('common.error')}{' '}
+              <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+                {t('common.retry')}
+              </button>
+            </span>
+          )}
         </label>
       </div>
 

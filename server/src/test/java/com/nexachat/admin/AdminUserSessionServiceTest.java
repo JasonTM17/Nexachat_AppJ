@@ -6,6 +6,7 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
+import com.nexachat.ws.StompRevocationFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,8 +36,9 @@ class AdminUserSessionServiceTest {
     private final RateLimitService limits = mock(RateLimitService.class);
     private final UserRepository users = mock(UserRepository.class);
     private final AccessTokenRevocationService accessRevocation = mock(AccessTokenRevocationService.class);
+    private final StompRevocationFence revocationFence = mock(StompRevocationFence.class);
     private final AdminUserSessionService service =
-            new AdminUserSessionService(jdbc, audit, limits, users, accessRevocation);
+            new AdminUserSessionService(jdbc, audit, limits, users, accessRevocation, revocationFence);
 
     private final UUID actor = UUID.randomUUID();
     private final UUID target = UUID.randomUUID();
@@ -100,6 +102,9 @@ class AdminUserSessionServiceTest {
 
         service.revoke(actor, target, sessionId, "SECURITY", "  lost phone  ", "127.0.0.1");
 
+        org.mockito.InOrder lockOrder = org.mockito.Mockito.inOrder(revocationFence, users);
+        lockOrder.verify(revocationFence).holdWriteUntilTransactionCompletion(target);
+        lockOrder.verify(users).findByIdForUpdate(target);
         verify(jdbc).update(contains("UPDATE refresh_tokens SET revoked_at = now()"), eq(sessionId), eq(target));
         verify(accessRevocation).revoke(target);
         verify(audit).record(eq(actor), eq(User.Role.ADMIN), eq("USER_SESSION_REVOKE"), eq("USER"),

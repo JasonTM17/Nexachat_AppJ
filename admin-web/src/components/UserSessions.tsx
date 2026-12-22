@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { api, type ActiveSession } from '../api';
 import { useI18n } from '../i18n';
 import { useLatestRequest } from '../lib/async';
@@ -24,6 +24,7 @@ export default function UserSessions({
   onChanged?: () => void;
 }) {
   const { t } = useI18n();
+  const selectId = useId();
   const latest = useLatestRequest();
   const formatError = useApiErrorMessage();
   const toast = useToast();
@@ -63,7 +64,7 @@ export default function UserSessions({
     setActionError(null);
     setTarget(null);
     return () => latest.cancel();
-  }, [purpose, latest]);
+  }, [purpose, latest, userId]);
 
   const confirmRevoke = async (reason: string) => {
     if (!target || !purpose) return;
@@ -91,9 +92,9 @@ export default function UserSessions({
       <h3>{t('sessions.title')}</h3>
       <p className="muted meta-copy" style={{ marginTop: 4 }}>{t('sessions.notice')}</p>
       <div className="login-filters">
-        <label htmlFor="session-purpose">{t('sessions.purpose')}</label>
+        <label htmlFor={selectId}>{t('sessions.purpose')}</label>
         <select
-          id="session-purpose"
+          id={selectId}
           className="select"
           value={purpose}
           disabled={loading || busy}
@@ -139,6 +140,7 @@ export default function UserSessions({
                       type="button"
                       className="btn danger sm"
                       disabled={busy}
+                      aria-label={`${t('sessions.revoke')}: ${session.deviceLabel?.trim() || t('sessions.unknownDevice')}`}
                       onClick={() => setTarget(session)}
                     >
                       {t('sessions.revoke')}

@@ -6,6 +6,7 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
+import com.nexachat.ws.StompRevocationFence;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,17 +43,20 @@ public class AdminUserSessionService {
     private final RateLimitService limits;
     private final UserRepository userRepository;
     private final AccessTokenRevocationService accessTokenRevocationService;
+    private final StompRevocationFence revocationFence;
 
     public AdminUserSessionService(JdbcTemplate jdbc,
                                    AdminAuditService audit,
                                    RateLimitService limits,
                                    UserRepository userRepository,
-                                   AccessTokenRevocationService accessTokenRevocationService) {
+                                   AccessTokenRevocationService accessTokenRevocationService,
+                                   StompRevocationFence revocationFence) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.limits = limits;
         this.userRepository = userRepository;
         this.accessTokenRevocationService = accessTokenRevocationService;
+        this.revocationFence = revocationFence;
     }
 
     public record SessionItem(UUID id, String deviceLabel, Instant createdAt, Instant expiresAt) {
@@ -93,6 +97,10 @@ public class AdminUserSessionService {
         String cleanReason = requireReason(reason);
         consume("user-session-revoke:" + actorId, REVOKE_PER_MINUTE,
                 "Too many session revocations");
+        // Take the STOMP write fence before the user row lock: a concurrent
+        // STOMP handler holds a stripe read lease while waiting for that row,
+        // and accessTokenRevocationService.revoke() also needs the write fence.
+        revocationFence.holdWriteUntilTransactionCompletion(userId);
         // Lock canonical parent order: users before refresh_tokens, matching TokenService.
         User target = userRepository.findByIdForUpdate(userId)
                 .filter(user -> user.getDeletedAt() == null)

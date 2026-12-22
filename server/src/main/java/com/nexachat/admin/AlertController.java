@@ -132,9 +132,10 @@ public class AlertController {
                                             @Valid @RequestBody RevealRequest body,
                                             HttpServletRequest request) {
         // Plaintext reveal is ADMIN-only, matching message monitoring and
-        // login/activity investigation. MODERATOR keeps read/triage access to
-        // redacted alerts but cannot disclose message bodies.
-        JwtPrincipal actor = AdminGuard.requireAdmin();
+        // login/activity investigation. The service enforces the live ADMIN
+        // check and audits not-admin refusals, so a moderator's 403 leaves an
+        // ALERT_REVEAL denial row instead of being rejected silently here.
+        JwtPrincipal actor = AdminGuard.requireStaff();
         return alertService.reveal(alertId, body.reason(), actor.userId(), AdminGuard.role(),
                 clientIp(request));
     }

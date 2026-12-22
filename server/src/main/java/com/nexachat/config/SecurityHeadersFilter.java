@@ -22,8 +22,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   <li>{@code X-Frame-Options: DENY} — no endpoint is meant to be framed.</li>
  *   <li>{@code Referrer-Policy: no-referrer} — the API never needs to leak its
  *       URLs to third parties.</li>
- *   <li>{@code Cache-Control: no-store} on {@code /api/v1/auth/**} — token
- *       responses (and their failures) must not be written to any cache.</li>
+ *   <li>{@code Cache-Control: no-store} on {@code /api/v1/auth/**} and
+ *       {@code /api/v1/admin/**} - credential responses and staff-only admin
+ *       data (PII, report evidence, audit IPs, plaintext reveal) must never be
+ *       written to a shared or browser cache.</li>
  *   <li>{@code Content-Security-Policy: default-src 'none'; sandbox} on every
  *       untrusted media-content route (raw files, feed/social images and videos,
  *       notes images, attachment content) — stored user bytes are never allowed
@@ -54,6 +56,7 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
     }
 
     private static final String AUTH_PREFIX = "/api/v1/auth/";
+    private static final String ADMIN_PREFIX = "/api/v1/admin/";
     private static final String SOCIAL_SESSION_PREFIX = "/api/social/v1/session/";
 
     @Override
@@ -70,7 +73,8 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
             // prefix checks below.
             uri = uri.replaceAll("/+", "/");
         }
-        if (uri != null && (uri.startsWith(AUTH_PREFIX) || uri.startsWith(SOCIAL_SESSION_PREFIX))) {
+        if (uri != null && (uri.startsWith(AUTH_PREFIX) || uri.startsWith(ADMIN_PREFIX)
+                || uri.startsWith(SOCIAL_SESSION_PREFIX))) {
             response.setHeader("Cache-Control", "no-store");
         }
         if (uri != null && isUntrustedMediaContentUri(uri)) {
