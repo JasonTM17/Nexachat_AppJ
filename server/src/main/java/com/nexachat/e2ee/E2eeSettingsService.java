@@ -11,6 +11,7 @@ import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.message.MessageService;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -132,6 +133,7 @@ public class E2eeSettingsService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
+    @Autowired
     public E2eeSettingsService(
             JdbcTemplate jdbcTemplate,
             E2eeProperties e2eeProperties,
@@ -308,7 +310,10 @@ public class E2eeSettingsService {
         int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
         int safePage = Math.max(0, page);
         long total = scalar("SELECT count(*) FROM conversations WHERE e2ee_enabled = TRUE");
-        List<ConversationSummary> items = jdbcTemplate.query("""
+        record ConvRow(UUID id, boolean enabled, int version, long encryptedCount,
+                       Instant createdAt, Instant lastMessageAt) {
+        }
+        List<ConvRow> rows = jdbcTemplate.query("""
                 SELECT c.id,
                        c.e2ee_enabled,
                        c.e2ee_version,
@@ -320,26 +325,43 @@ public class E2eeSettingsService {
                 WHERE c.e2ee_enabled = TRUE
                 ORDER BY last_message_at DESC NULLS LAST, c.created_at DESC, c.id
                 LIMIT ? OFFSET ?
-                """, (rs, rowNum) -> {
-            UUID convId = rs.getObject("id", UUID.class);
-            List<MemberSummary> members = jdbcTemplate.query("""
-                    SELECT u.id, u.display_name
-                    FROM conversation_members cm
-                    JOIN users u ON u.id = cm.user_id
-                    WHERE cm.conversation_id = ?
-                    ORDER BY u.id
-                    """, (mrs, mRow) -> new MemberSummary(
-                    mrs.getObject("id", UUID.class),
-                    mrs.getString("display_name")), convId);
-            return new ConversationSummary(
-                    convId,
-                    members,
-                    rs.getBoolean("e2ee_enabled"),
-                    rs.getInt("e2ee_version"),
-                    rs.getLong("encrypted_message_count"),
-                    toInstant(rs, "created_at"),
-                    toInstant(rs, "last_message_at"));
-        }, safeSize, (long) safePage * safeSize);
+                """, (rs, rowNum) -> new ConvRow(
+                rs.getObject("id", UUID.class),
+                rs.getBoolean("e2ee_enabled"),
+                rs.getInt("e2ee_version"),
+                rs.getLong("encrypted_message_count"),
+                toInstant(rs, "created_at"),
+                toInstant(rs, "last_message_at")), safeSize, (long) safePage * safeSize);
+        if (rows.isEmpty()) {
+            return new AdminAuditService.Page<>(List.of(), safePage, safeSize, total,
+                    (long) (safePage + 1) * safeSize < total);
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(rows.size(), "?"));
+        Object[] convIds = rows.stream().map(ConvRow::id).toArray();
+        Map<UUID, List<MemberSummary>> membersByConv = new LinkedHashMap<>();
+        jdbcTemplate.query("""
+                SELECT cm.conversation_id, u.id, u.display_name
+                FROM conversation_members cm
+                JOIN users u ON u.id = cm.user_id
+                WHERE cm.conversation_id IN (""" + placeholders + """
+                )
+                ORDER BY cm.conversation_id, u.id
+                """, rs -> {
+            UUID convId = rs.getObject("conversation_id", UUID.class);
+            membersByConv.computeIfAbsent(convId, ignored -> new ArrayList<>())
+                    .add(new MemberSummary(rs.getObject("id", UUID.class), rs.getString("display_name")));
+        }, convIds);
+        List<ConversationSummary> items = new ArrayList<>(rows.size());
+        for (ConvRow row : rows) {
+            items.add(new ConversationSummary(
+                    row.id(),
+                    List.copyOf(membersByConv.getOrDefault(row.id(), List.of())),
+                    row.enabled(),
+                    row.version(),
+                    row.encryptedCount(),
+                    row.createdAt(),
+                    row.lastMessageAt()));
+        }
         return new AdminAuditService.Page<>(items, safePage, safeSize, total,
                 (long) (safePage + 1) * safeSize < total);
     }
@@ -384,7 +406,7 @@ public class E2eeSettingsService {
         if (wasEnabled) {
             conversation.setE2eeEnabled(false);
             conversationRepository.save(conversation);
-            messageService.postSystemMessage(actorId, conversationId,
+            messageService.postAdminSystemMessage(actorId, conversationId,
                     "An administrator turned off end-to-end encryption");
             ConversationUpdatePayload payload = new ConversationUpdatePayload(
                     conversationId, conversation.getTitle(), conversation.getAvatarUrl(),

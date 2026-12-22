@@ -682,7 +682,7 @@ export interface E2eeDeviceMetadata {
   id: string;
   userId: string;
   fingerprint: string;
-  signingKeyFingerprint: string;
+  signingKeyFingerprint: string | null;
   supportsV2: boolean;
   createdAt: string | null;
   revokedAt: string | null;

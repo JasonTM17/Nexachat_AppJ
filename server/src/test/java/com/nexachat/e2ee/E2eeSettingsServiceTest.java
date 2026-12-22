@@ -13,7 +13,11 @@ import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
+
+import java.sql.ResultSet;
+import java.sql.Timestamp;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -29,8 +33,10 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -152,7 +158,7 @@ class E2eeSettingsServiceTest {
 
         verify(conv).setE2eeEnabled(false);
         verify(convRepo).save(conv);
-        verify(msgService).postSystemMessage(eq(actorId), eq(convId), anyString());
+        verify(msgService).postAdminSystemMessage(eq(actorId), eq(convId), anyString());
         verify(publisher).publishEvent(any(ConversationUpdatedEvent.class));
         verify(audit).record(eq(actorId), eq(User.Role.ADMIN), eq("E2EE_CONVERSATION_DISABLE"),
                 eq("conversation"), eq(convId.toString()), eq("policy enforcement"), any(), eq("10.0.0.2"));
@@ -179,5 +185,101 @@ class E2eeSettingsServiceTest {
                 .extracting(e -> ((ApiException) e).getCode())
                 .isEqualTo(ApiErrorCode.E2EE_UNSUPPORTED_CONVERSATION);
         verify(audit, never()).record(any(), any(), anyString(), anyString(), anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listEncryptedConversationsBatchesMemberLookupInSingleQuery() throws Exception {
+        UUID c1 = UUID.randomUUID();
+        UUID c2 = UUID.randomUUID();
+        UUID u1 = UUID.randomUUID();
+        UUID u2 = UUID.randomUUID();
+        Timestamp now = Timestamp.from(FIXED_CLOCK.instant());
+
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(2L);
+        when(jdbc.query(anyString(), any(RowMapper.class), anyInt(), anyLong())).thenAnswer(inv -> {
+            RowMapper<Object> mapper = inv.getArgument(1);
+            ResultSet rs1 = mock(ResultSet.class);
+            when(rs1.getObject("id", UUID.class)).thenReturn(c1);
+            when(rs1.getBoolean("e2ee_enabled")).thenReturn(true);
+            when(rs1.getInt("e2ee_version")).thenReturn(2);
+            when(rs1.getLong("encrypted_message_count")).thenReturn(5L);
+            when(rs1.getTimestamp("created_at")).thenReturn(now);
+            when(rs1.getTimestamp("last_message_at")).thenReturn(now);
+
+            ResultSet rs2 = mock(ResultSet.class);
+            when(rs2.getObject("id", UUID.class)).thenReturn(c2);
+            when(rs2.getBoolean("e2ee_enabled")).thenReturn(true);
+            when(rs2.getInt("e2ee_version")).thenReturn(1);
+            when(rs2.getLong("encrypted_message_count")).thenReturn(3L);
+            when(rs2.getTimestamp("created_at")).thenReturn(now);
+            when(rs2.getTimestamp("last_message_at")).thenReturn(now);
+            return List.of(mapper.mapRow(rs1, 0), mapper.mapRow(rs2, 1));
+        });
+        doAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            assertThat(sql).contains("IN (?,?)");
+            RowCallbackHandler handler = inv.getArgument(1);
+            ResultSet mr1 = mock(ResultSet.class);
+            when(mr1.getObject("conversation_id", UUID.class)).thenReturn(c1);
+            when(mr1.getObject("id", UUID.class)).thenReturn(u1);
+            when(mr1.getString("display_name")).thenReturn("An");
+            ResultSet mr2 = mock(ResultSet.class);
+            when(mr2.getObject("conversation_id", UUID.class)).thenReturn(c2);
+            when(mr2.getObject("id", UUID.class)).thenReturn(u2);
+            when(mr2.getString("display_name")).thenReturn("Binh");
+            handler.processRow(mr1);
+            handler.processRow(mr2);
+            return null;
+        }).when(jdbc).query(anyString(), any(RowCallbackHandler.class), eq(c1), eq(c2));
+
+        E2eeSettingsService service = newService(
+                jdbc, new E2eeProperties(), mock(AdminAuditService.class),
+                mock(ConversationRepository.class), mock(ConversationMemberRepository.class),
+                mock(UserRepository.class), mock(E2eeDeviceRepository.class),
+                mock(MessageService.class), mock(ApplicationEventPublisher.class));
+
+        var page = service.listEncryptedConversations(0, 25);
+        assertThat(page.items()).hasSize(2);
+        assertThat(page.items().get(0).members()).extracting(E2eeSettingsService.MemberSummary::displayName)
+                .containsExactly("An");
+        assertThat(page.items().get(1).members()).extracting(E2eeSettingsService.MemberSummary::displayName)
+                .containsExactly("Binh");
+        verify(jdbc, times(1)).query(anyString(), any(RowCallbackHandler.class), eq(c1), eq(c2));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void listUserDevicesReturnsNullSigningFingerprintForV1Device() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID deviceId = UUID.randomUUID();
+        byte[] key = new byte[32];
+        key[0] = 9;
+        UserRepository userRepo = mock(UserRepository.class);
+        when(userRepo.existsById(userId)).thenReturn(true);
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.query(anyString(), any(RowMapper.class), eq(userId))).thenAnswer(inv -> {
+            RowMapper<Object> mapper = inv.getArgument(1);
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.getObject("id", UUID.class)).thenReturn(deviceId);
+            when(rs.getObject("user_id", UUID.class)).thenReturn(userId);
+            when(rs.getBytes("public_key")).thenReturn(key);
+            when(rs.getBytes("signing_public_key")).thenReturn(null);
+            when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(FIXED_CLOCK.instant()));
+            when(rs.getTimestamp("revoked_at")).thenReturn(null);
+            return List.of(mapper.mapRow(rs, 0));
+        });
+
+        E2eeSettingsService service = newService(
+                jdbc, new E2eeProperties(), mock(AdminAuditService.class),
+                mock(ConversationRepository.class), mock(ConversationMemberRepository.class),
+                userRepo, mock(E2eeDeviceRepository.class),
+                mock(MessageService.class), mock(ApplicationEventPublisher.class));
+
+        List<E2eeSettingsService.DeviceMetadata> devices = service.listUserDevices(userId);
+        assertThat(devices).hasSize(1);
+        assertThat(devices.get(0).supportsV2()).isFalse();
+        assertThat(devices.get(0).signingKeyFingerprint()).isNull();
     }
 }

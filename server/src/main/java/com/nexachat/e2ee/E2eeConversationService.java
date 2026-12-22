@@ -200,7 +200,7 @@ public class E2eeConversationService {
                         "Every member needs at least one registered device");
             }
         }
-        conversation.setE2eeEnabled(enabled);
+        int nextVersion = conversation.getE2eeVersion();
         if (enabled) {
             // A fresh activation picks the strongest available wire version:
             // v2 (sender-signed) only when every active member device has
@@ -213,7 +213,11 @@ public class E2eeConversationService {
                 throw ApiException.of(ApiErrorCode.E2EE_V2_REQUIRED,
                         "Server policy requires signed E2EE v2 for new activations");
             }
-            conversation.setE2eeVersion(canUseV2 ? 2 : 1);
+            nextVersion = canUseV2 ? 2 : 1;
+        }
+        conversation.setE2eeEnabled(enabled);
+        if (enabled) {
+            conversation.setE2eeVersion(nextVersion);
         }
         conversationRepository.save(conversation);
         if (enabled) {

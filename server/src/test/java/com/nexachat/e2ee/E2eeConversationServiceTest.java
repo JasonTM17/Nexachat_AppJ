@@ -282,6 +282,7 @@ class E2eeConversationServiceTest {
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
                 .isEqualTo(ApiErrorCode.E2EE_V2_REQUIRED);
+        verify(conversation, never()).setE2eeEnabled(anyBoolean());
         verify(conversationRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
