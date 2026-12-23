@@ -4,13 +4,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -22,6 +26,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -32,6 +37,14 @@ class AdminOpsSettingsServiceTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final MutableClock clock = new MutableClock(Instant.parse("2026-12-23T08:00:00Z"));
+
+    @AfterEach
+    void clearTransactionSynchronization() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+    }
 
     @Test
     void defaultsInheritAdminPropertiesWithoutAnyDatabaseRow() {
@@ -340,6 +353,108 @@ class AdminOpsSettingsServiceTest {
                 .satisfies(e -> assertThat(((ApiException) e).getCode())
                         .isEqualTo(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT));
         assertThat(db.rows.get(AdminOpsSettingsService.EXPECTED_RELEASE_KEY).revision()).isEqualTo(1L);
+    }
+
+    @Test
+    void updateAlertPipelineDefersCachePublishUntilAfterCommitAndRollbackKeepsPriorRuntime() {
+        AdminRuntimeSettingsFixture db = AdminRuntimeSettingsFixture.create();
+        AdminAuditService audit = mock(AdminAuditService.class);
+        AdminOpsSettingsService service = service(db, properties(true, false, true), audit);
+        UUID actor = UUID.randomUUID();
+        AdminOpsSettingsService.RuntimeAlertPipeline defaults =
+                new AdminOpsSettingsService.RuntimeAlertPipeline(true, false, true);
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(defaults);
+
+        beginTransaction();
+        service.updateAlertPipeline(0L, false, true, false, "pause scanning",
+                actor, User.Role.ADMIN, "203.0.113.9");
+
+        // Uncommitted: the DB mock row exists but this instance still serves the prior committed snapshot.
+        assertThat(db.rows).containsKey(AdminOpsSettingsService.ALERT_PIPELINE_KEY);
+        assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(defaults);
+
+        // Rollback discards both the row and the pending afterCommit publication.
+        db.rows.remove(AdminOpsSettingsService.ALERT_PIPELINE_KEY);
+        rollback();
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(defaults);
+        clock.advanceMillis(AdminOpsSettingsService.HOT_CACHE_TTL_MS + 1);
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(defaults);
+    }
+
+    @Test
+    void resetAlertPipelinePublishesDefaultsOnlyAfterCommit() {
+        AdminRuntimeSettingsFixture db = AdminRuntimeSettingsFixture.create();
+        db.put(AdminOpsSettingsService.ALERT_PIPELINE_KEY,
+                "{\"enabled\":false,\"dryRun\":true,\"referenceOnly\":false}", 1L);
+        AdminAuditService audit = mock(AdminAuditService.class);
+        AdminOpsSettingsService service = service(db, properties(true, false, true), audit);
+        UUID actor = UUID.randomUUID();
+        AdminOpsSettingsService.RuntimeAlertPipeline override =
+                new AdminOpsSettingsService.RuntimeAlertPipeline(false, true, false);
+        AdminOpsSettingsService.RuntimeAlertPipeline defaults =
+                new AdminOpsSettingsService.RuntimeAlertPipeline(true, false, true);
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(override);
+
+        beginTransaction();
+        service.resetAlertPipeline(1L, "restore env defaults", actor, User.Role.ADMIN,
+                "203.0.113.9");
+
+        // Row is deleted inside the transaction, but the cache still serves the committed override.
+        assertThat(db.rows).doesNotContainKey(AdminOpsSettingsService.ALERT_PIPELINE_KEY);
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(override);
+        commit();
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(defaults);
+    }
+
+    @Test
+    void resetAuditFailureLeavesCachedRuntimeOnPriorCommittedOverrideAndRegistersNoPublish() {
+        AdminRuntimeSettingsFixture db = AdminRuntimeSettingsFixture.create();
+        String overrideJson =
+                "{\"enabled\":false,\"dryRun\":true,\"referenceOnly\":false}";
+        db.put(AdminOpsSettingsService.ALERT_PIPELINE_KEY, overrideJson, 1L);
+        AdminAuditService audit = mock(AdminAuditService.class);
+        AdminOpsSettingsService service = service(db, properties(true, false, true), audit);
+        UUID actor = UUID.randomUUID();
+        AdminOpsSettingsService.RuntimeAlertPipeline override =
+                new AdminOpsSettingsService.RuntimeAlertPipeline(false, true, false);
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(override);
+        doThrow(new IllegalStateException("audit store down")).when(audit).record(
+                eq(actor), eq(User.Role.ADMIN),
+                eq(AdminOpsSettingsService.AUDIT_ACTION_ALERT_PIPELINE_RESET),
+                eq("admin_runtime_settings"), eq(AdminOpsSettingsService.ALERT_PIPELINE_KEY),
+                eq("restore env defaults"), anyMap(), eq("203.0.113.9"));
+
+        beginTransaction();
+        assertThatThrownBy(() -> service.resetAlertPipeline(1L, "restore env defaults",
+                actor, User.Role.ADMIN, "203.0.113.9"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("audit store down");
+
+        // Failed audit -> no afterCommit hook; rollback restores the row, cache still serves it.
+        assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(override);
+        db.put(AdminOpsSettingsService.ALERT_PIPELINE_KEY, overrideJson, 1L);
+        rollback();
+        assertThat(service.runtimeAlertPipeline()).isEqualTo(override);
+    }
+
+    private static void beginTransaction() {
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.initSynchronization();
+    }
+
+    private static void commit() {
+        List<TransactionSynchronization> synchronizations =
+                List.copyOf(TransactionSynchronizationManager.getSynchronizations());
+        TransactionSynchronizationManager.clearSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(false);
+        synchronizations.forEach(TransactionSynchronization::afterCommit);
+    }
+
+    private static void rollback() {
+        TransactionSynchronizationManager.clearSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(false);
     }
 
     private AdminOpsSettingsService service(AdminRuntimeSettingsFixture db, AdminProperties props,

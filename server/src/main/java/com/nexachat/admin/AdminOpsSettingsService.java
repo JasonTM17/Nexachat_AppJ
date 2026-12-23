@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -217,9 +219,9 @@ public class AdminOpsSettingsService {
         detail.put("newRevision", newRevision);
         auditService.record(actorId, actorRole, AUDIT_ACTION_ALERT_PIPELINE,
                 "admin_runtime_settings", ALERT_PIPELINE_KEY, cleanReason, detail, ip);
-        RuntimeAlertPipeline runtime = new RuntimeAlertPipeline(enabled, dryRun, referenceOnly);
-        // Publish immediately on this instance; other instances pick it up after HOT_CACHE_TTL_MS.
-        cachedRuntime = new CachedRuntime(runtime, clock.millis());
+        // Publish only after the surrounding transaction commits; other
+        // instances pick the change up after HOT_CACHE_TTL_MS.
+        publishRuntimeAfterCommit(new RuntimeAlertPipeline(enabled, dryRun, referenceOnly));
         return new AlertPipelineSettings(
                 enabled, dryRun, referenceOnly, newRevision, "runtime",
                 new AlertPipelineOverrides(enabled, dryRun, referenceOnly),
@@ -267,7 +269,6 @@ public class AdminOpsSettingsService {
             throw ApiException.of(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT,
                     "Admin ops settings changed; reload and retry");
         }
-        cachedRuntime = new CachedRuntime(defaultRuntime(), clock.millis());
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("beforeEnabled", before.enabled());
         detail.put("beforeDryRun", before.dryRun());
@@ -277,7 +278,37 @@ public class AdminOpsSettingsService {
         detail.put("newRevision", 0L);
         auditService.record(actorId, actorRole, AUDIT_ACTION_ALERT_PIPELINE_RESET,
                 "admin_runtime_settings", ALERT_PIPELINE_KEY, cleanReason, detail, ip);
+        // Publish the restored defaults only after the delete + audit commit;
+        // a failed audit or commit rollback must leave the prior cached override.
+        publishRuntimeAfterCommit(defaultRuntime());
         return defaultAlertPipelineSettings();
+    }
+
+    /**
+     * Publishes a committed runtime snapshot to the hot-path cache. Inside an
+     * active Spring transaction the write is deferred to {@code afterCommit} so
+     * a rollback (failed audit insert, constraint error, commit failure) never
+     * makes this instance serve settings the database rejected. Direct calls
+     * without a transaction (unit tests, non-proxied invocations) have no
+     * rollback boundary and publish immediately.
+     */
+    private void publishRuntimeAfterCommit(RuntimeAlertPipeline runtime) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            cachedRuntime = new CachedRuntime(runtime, clock.millis());
+                        }
+                    });
+            return;
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            // A transaction without synchronization cannot signal afterCommit;
+            // skip publication and let the short TTL reload the committed row.
+            return;
+        }
+        cachedRuntime = new CachedRuntime(runtime, clock.millis());
     }
 
     private AlertPipelineSettings defaultAlertPipelineSettings() {
