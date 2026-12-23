@@ -381,6 +381,7 @@ tbody tr:hover { background: var(--surface-2); }
 tbody tr:focus-visible { outline-offset: -3px; box-shadow: none; }
 tbody tr:has(.alert-select input:checked) { background: var(--surface-2); }
 .alerts-table .check-hit span { display: none; }
+.alerts-table .checkbox, .alerts-table .check-hit { scroll-margin-block: 12px; }
 tbody tr.plain { cursor: default; }
 /* Cheap busy affordance while a row's detail drawer is loading. */
 tbody tr.row-loading { opacity: 0.55; }

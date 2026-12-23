@@ -552,7 +552,7 @@ test.describe('feed moderation', () => {
       {
         method: 'POST',
         path: '/api/v1/admin/feed/reports/r-post/resolve',
-        body: { status: 'REVIEWED' },
+        body: { status: 'REVIEWED', expectedStatus: 'OPEN' },
       },
     ]);
 
@@ -578,7 +578,7 @@ test.describe('feed moderation', () => {
       {
         method: 'POST',
         path: '/api/v1/admin/feed/reports/r-comment/resolve',
-        body: { status: 'DISMISSED' },
+        body: { status: 'DISMISSED', expectedStatus: 'OPEN' },
       },
     ]);
 
