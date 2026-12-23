@@ -7,11 +7,13 @@ import UsersPage from './pages/UsersPage';
 import AlertsPage from './pages/AlertsPage';
 import FeedPage from './pages/FeedPage';
 import ReportsPage from './pages/ReportsPage';
+import ModerationPage from './pages/ModerationPage';
 import SocialPage from './pages/SocialPage';
 import E2eePage from './pages/E2eePage';
 import RulesPage from './pages/RulesPage';
 import AuditPage from './pages/AuditPage';
 import SystemPage from './pages/SystemPage';
+import OpsPage from './pages/OpsPage';
 import { useI18n } from './i18n';
 import { ErrorBlock } from './components/ui';
 
@@ -21,11 +23,13 @@ const adminRoutes = [
   { path: '/alerts', Component: AlertsPage },
   { path: '/feed', Component: FeedPage },
   { path: '/reports', Component: ReportsPage },
+  { path: '/moderation', Component: ModerationPage },
   { path: '/social', Component: SocialPage },
   { path: '/e2ee', Component: E2eePage },
   { path: '/rules', Component: RulesPage },
   { path: '/audit', Component: AuditPage },
   { path: '/system', Component: SystemPage },
+  { path: '/ops', Component: OpsPage },
 ];
 
 type LoginState = { returnTo?: { pathname?: unknown; search?: unknown } };

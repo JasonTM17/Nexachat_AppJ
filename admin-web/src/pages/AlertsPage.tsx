@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  alertAssignmentPath,
   api,
+  ApiException,
   feedTargetPath,
   type AlertDetail,
   type AlertSummary,
+  type FeedAssignee,
   type Page,
   type RevealedMessage,
 } from '../api';
@@ -18,7 +21,15 @@ import {
   isRecord,
   malformedResponse,
 } from '../lib/shape';
-import { enumParam, pageParam, useUrlState, uuidParam } from '../lib/url-state';
+import {
+  UUID_RE,
+  dateTimeLocalParam,
+  enumParam,
+  pageParam,
+  useUrlState,
+  uuidParam,
+} from '../lib/url-state';
+import { parseDateTimeLocal } from '../lib/datetime';
 import {
   Chip,
   ConfirmDialog,
@@ -56,6 +67,16 @@ const ALERT_URL_PARAMS = {
   status: enumParam(['', ...STATUSES] as const, 'OPEN'),
   severity: enumParam(['', ...SEVERITIES] as const, ''),
   category: enumParam(['', ...CATEGORIES] as const, ''),
+  assignee: {
+    fallback: '',
+    parse: (raw: string | null) => {
+      if (!raw) return '';
+      if (raw === 'ME' || raw === 'UNASSIGNED') return raw;
+      return UUID_RE.test(raw) ? raw.toLowerCase() : '';
+    },
+  },
+  from: dateTimeLocalParam(),
+  to: dateTimeLocalParam(),
   page: pageParam(),
   alert: uuidParam(),
 };
@@ -198,6 +219,16 @@ export default function AlertsPage() {
   const status = url.status;
   const severity = url.severity;
   const category = url.category;
+  const assigneeFilter = url.assignee;
+  const fromValue = url.from;
+  const toValue = url.to;
+  const fromParsed = parseDateTimeLocal(fromValue);
+  const toParsed = parseDateTimeLocal(toValue);
+  const fromIso = fromParsed.iso;
+  const toIso = toParsed.iso;
+  const dateRangeInvalid = Boolean(
+    fromParsed.invalid || toParsed.invalid || (fromIso && toIso && fromIso > toIso),
+  );
   const page = Number(url.page);
   const setPage = useCallback(
     (nextPage: number) => updateUrl({ page: String(Math.max(0, nextPage)) }),
@@ -219,6 +250,9 @@ export default function AlertsPage() {
   const [busy, setBusy] = useState(false);
   const [noteBusy, setNoteBusy] = useState(false);
   const [assignBusy, setAssignBusy] = useState(false);
+  const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
+  const [assigneesFailed, setAssigneesFailed] = useState(false);
+  const [assigneePick, setAssigneePick] = useState('');
   const [detailBusy, setDetailBusy] = useState<string | null>(null);
   const [detailFailed, setDetailFailed] = useState<string | null>(null);
   const formatError = useApiErrorMessage();
@@ -264,15 +298,38 @@ export default function AlertsPage() {
     if (status) q.set('status', status);
     if (severity) q.set('severity', severity);
     if (category) q.set('category', category);
+    if (fromIso) q.set('from', fromIso);
+    if (toIso) q.set('to', toIso);
     q.set('page', String(page));
     q.set('size', String(PAGE_SIZE));
     return q.toString();
-  }, [status, severity, category, page]);
+  }, [status, severity, category, fromIso, toIso, page]);
 
   const latest = useLatestRequest();
   const latestDetail = useLatestRequest();
+  const latestAssignees = useLatestRequest();
+
+  const loadAssignees = useCallback(() => {
+    setAssigneesFailed(false);
+    latestAssignees(
+      api<unknown>('/api/v1/admin/alerts/assignees')
+        .then((res) => expectRecords<FeedAssignee>(res, 'alert assignees')),
+      (res, err) => {
+        if (res) setAssignees(res);
+        else if (err) setAssigneesFailed(true);
+      },
+    );
+  }, [latestAssignees]);
+
+  useEffect(() => {
+    loadAssignees();
+  }, [loadAssignees]);
 
   const load = useCallback(() => {
+    if (dateRangeInvalid) {
+      setRefreshing(false);
+      return;
+    }
     setFailed(false);
     setRefreshing(true);
     const requestKey = params;
@@ -309,7 +366,7 @@ export default function AlertsPage() {
         else setFailed(true);
       }
     });
-  }, [params, latest, page, updateUrl]);
+  }, [params, latest, page, updateUrl, dateRangeInvalid]);
 
   useEffect(() => {
     // A new query means a failed action's banner no longer describes the
@@ -365,6 +422,7 @@ export default function AlertsPage() {
       setDetailBusy(null);
       if (res) {
         setDetail(res);
+        setAssigneePick(res.alert.assigneeId ?? '');
         if (syncUrl) updateUrl({ alert: id });
       } else if ((sameAlert && openIdRef.current === id) || bannerOnFailure) {
         setActionError(err);
@@ -432,7 +490,7 @@ export default function AlertsPage() {
       if (pending.kind === 'status' && detail) {
         await api(`/api/v1/admin/alerts/${detail.alert.id}`, {
           method: 'PATCH',
-          body: { status: pending.status, reason: reason || undefined },
+          body: { status: pending.status, reason },
         });
       } else if (pending.kind === 'action' && detail) {
         await api(`/api/v1/admin/alerts/${detail.alert.id}/actions`, {
@@ -480,14 +538,17 @@ export default function AlertsPage() {
     }
   };
 
-  const assignMe = () => {
-    if (!detail || !me || assignBusy) return;
+  const assignAlert = (assigneeId: string | null) => {
+    if (!detail || assignBusy) return;
     const id = detail.alert.id;
     setAssignBusy(true);
     setActionError(null);
-    api(`/api/v1/admin/alerts/${id}`, {
+    api(alertAssignmentPath(id), {
       method: 'PATCH',
-      body: { assigneeId: me.userId },
+      body: {
+        assigneeId,
+        expectedRevision: detail.alert.assignmentRevision ?? 0,
+      },
     })
       .then(() => {
         toast.show(t('alerts.success.action'));
@@ -495,9 +556,23 @@ export default function AlertsPage() {
         if (openIdRef.current === id) openDetail(id);
       })
       .catch((err) => {
-        if (openIdRef.current === id) setActionError(err);
+        if (
+          err instanceof ApiException
+          && err.code === 'REPORT_ASSIGNMENT_CONFLICT'
+        ) {
+          load();
+        }
+        if (openIdRef.current === id) {
+          openDetail(id);
+          setActionError(err);
+        }
       })
       .finally(() => setAssignBusy(false));
+  };
+
+  const assignMe = () => {
+    if (!detail || !me || assignBusy) return;
+    assignAlert(me.userId);
   };
 
   const addNote = () => {
@@ -533,9 +608,17 @@ export default function AlertsPage() {
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   const drawerBusy = Boolean(detail && detailBusy === detail.alert.id);
-  const actionableItems = data
-    ? data.items.filter((a) => a.status !== 'RESOLVED' && a.status !== 'DISMISSED')
+  const shownItems = data
+    ? data.items.filter((a) => {
+        if (!assigneeFilter) return true;
+        if (assigneeFilter === 'ME') return Boolean(me && a.assigneeId === me.userId);
+        if (assigneeFilter === 'UNASSIGNED') return !a.assigneeId;
+        return a.assigneeId === assigneeFilter;
+      })
     : [];
+  const actionableItems = shownItems.filter(
+    (a) => a.status !== 'RESOLVED' && a.status !== 'DISMISSED',
+  );
   const allSelected =
     actionableItems.length > 0 && actionableItems.every((a) => checked.has(a.id));
   const toggleAll = () => {
@@ -550,7 +633,9 @@ export default function AlertsPage() {
 
   const pendingTitle = pending
     ? pending.kind === 'status'
-      ? t(statusKey(pending.status))
+      ? pending.status === 'OPEN'
+        ? t('alerts.action.reopen')
+        : t(statusKey(pending.status))
       : pending.kind === 'action'
         ? pending.action === 'ESCALATE'
           ? t('alerts.action.escalate')
@@ -709,6 +794,64 @@ export default function AlertsPage() {
             ))}
           </select>
         </label>
+        <label className="filter-field">
+          <span>{t('alerts.assignee')}</span>
+          <select
+            className="select"
+            aria-label={t('alerts.assignee')}
+            value={assigneeFilter}
+            onChange={(e) => {
+              updateUrl({ assignee: e.target.value, page: '0' });
+              setChecked(new Set());
+            }}
+          >
+            <option value="">{t('feed.assignment.anyone')}</option>
+            <option value="ME">{t('feed.assignment.mine')}</option>
+            <option value="UNASSIGNED">{t('feed.assignment.unassigned')}</option>
+            {assignees.map((person) => (
+              <option key={person.userId} value={person.userId}>
+                {person.displayName || person.userId}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="filter-field">
+          <span>{t('alerts.filter.from')}</span>
+          <input
+            className="input"
+            type="datetime-local"
+            aria-label={t('alerts.filter.from')}
+            aria-invalid={(fromParsed.invalid || dateRangeInvalid) || undefined}
+            aria-describedby={dateRangeInvalid ? 'alerts-date-range-error' : undefined}
+            value={fromValue}
+            onChange={(e) => updateUrl({ from: e.target.value, page: '0' })}
+          />
+        </label>
+        <label className="filter-field">
+          <span>{t('alerts.filter.to')}</span>
+          <input
+            className="input"
+            type="datetime-local"
+            aria-label={t('alerts.filter.to')}
+            aria-invalid={(toParsed.invalid || dateRangeInvalid) || undefined}
+            aria-describedby={dateRangeInvalid ? 'alerts-date-range-error' : undefined}
+            value={toValue}
+            onChange={(e) => updateUrl({ to: e.target.value, page: '0' })}
+          />
+        </label>
+        {dateRangeInvalid && (
+          <span className="form-error" id="alerts-date-range-error" role="alert">
+            {t('alerts.filter.dateInvalid')}
+          </span>
+        )}
+        {assigneesFailed && data && !failed && (
+          <span className="muted meta-copy">
+            {t('alerts.assignees.unavailable')}{' '}
+            <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+              {t('common.retry')}
+            </button>
+          </span>
+        )}
         {checked.size > 0 && (
           <button
             className="btn danger sm"
@@ -748,6 +891,14 @@ export default function AlertsPage() {
               : undefined
           }
         />
+      ) : shownItems.length === 0 ? (
+        <Empty
+          hint={t('common.empty.filtered')}
+          onClearFilters={() => {
+            updateUrl({ assignee: '', page: '0' }, { replace: true });
+            setChecked(new Set());
+          }}
+        />
       ) : (
         <>
           <div className="table-wrap responsive-cards alerts-table">
@@ -776,7 +927,7 @@ export default function AlertsPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((a) => (
+                {shownItems.map((a) => (
                   <tr
                     key={a.id}
                     tabIndex={0}
@@ -888,6 +1039,15 @@ export default function AlertsPage() {
                 {t('alerts.action.ack')}
               </button>
             )}
+            {(detail.alert.status === 'RESOLVED' || detail.alert.status === 'DISMISSED') && (
+              <button
+                className="btn ghost sm"
+                disabled={drawerBusy}
+                onClick={() => setPending({ kind: 'status', status: 'OPEN' })}
+              >
+                {t('alerts.action.reopen')}
+              </button>
+            )}
             {(detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED') && (
               <>
                 <button
@@ -943,12 +1103,66 @@ export default function AlertsPage() {
             <div className="muted meta-copy" style={{ marginTop: 6 }}>
               {t('alerts.col.created')}: {fmtTime(detail.alert.createdAt)}
             </div>
-            {detail.alert.assigneeId && (
+            <div className="muted meta-copy" style={{ marginTop: 4 }}>
+              {t('alerts.assignee')}:{' '}
+              {detail.alert.assigneeName
+                || (detail.alert.assigneeId === me?.userId
+                  ? (me?.displayName ?? me?.userId)
+                  : detail.alert.assigneeId)
+                || t('feed.assignment.unassigned')}
+              {detail.alert.assignmentRevision !== undefined && (
+                <> · {t('alerts.assignee.revision', { n: detail.alert.assignmentRevision })}</>
+              )}
+            </div>
+            {detail.alert.resolutionReason && (
               <div className="muted meta-copy" style={{ marginTop: 4 }}>
-                {t('alerts.assignee')}:{' '}
-                {detail.alert.assigneeId === me?.userId
-                  ? (me.displayName ?? me.userId)
-                  : detail.alert.assigneeId}
+                {t('alerts.resolutionReason')}: {detail.alert.resolutionReason}
+              </div>
+            )}
+            {!drawerBusy && (
+              <div className="alerts-assignee-picker">
+                <label className="field">
+                  <span>{t('alerts.assignee.pick')}</span>
+                  <select
+                    className="select"
+                    disabled={assignBusy}
+                    value={assigneePick}
+                    onChange={(e) => setAssigneePick(e.target.value)}
+                  >
+                    <option value="">{t('feed.assignment.unassigned')}</option>
+                    {detail.alert.assigneeId
+                      && !assignees.some((person) => person.userId === detail.alert.assigneeId) && (
+                      <option value={detail.alert.assigneeId}>
+                        {detail.alert.assigneeName || detail.alert.assigneeId}
+                      </option>
+                    )}
+                    {assignees.map((person) => (
+                      <option key={person.userId} value={person.userId}>
+                        {person.displayName || person.userId}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="action-row">
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={assignBusy || !assigneePick || assigneePick === (detail.alert.assigneeId ?? '')}
+                    onClick={() => assignAlert(assigneePick || null)}
+                  >
+                    {t('alerts.assignee.apply')}
+                  </button>
+                  {detail.alert.assigneeId && (
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      disabled={assignBusy}
+                      onClick={() => assignAlert(null)}
+                    >
+                      {t('alerts.assignee.unassign')}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </section>
@@ -1005,7 +1219,7 @@ export default function AlertsPage() {
               <div className="note" key={n.id}>
                 <div>{n.body}</div>
                 <div className="meta">
-                  {n.authorId} · {fmtTime(n.createdAt)}
+                  {n.authorName || n.authorId} · {fmtTime(n.createdAt)}
                 </div>
               </div>
             ))}
@@ -1034,7 +1248,7 @@ export default function AlertsPage() {
       {pending && (
         <ConfirmDialog
           title={pendingTitle}
-          requireReason={pending.kind !== 'status'}
+          requireReason
           maxReasonLength={500}
           confirmDanger={pending.kind === 'bulk' || pending.kind === 'hideContent'}
           busy={busy}

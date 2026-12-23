@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { api, exportAuditCsv, type AuditEntry, type Page } from '../api';
+import {
+  api,
+  exportAuditCsv,
+  type AuditEntry,
+  type AuditPageResult,
+} from '../api';
 import { useSession } from '../auth';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { useLatestRequest } from '../lib/async';
+import { isoToDateTimeLocal, parseDateTimeLocal } from '../lib/datetime';
 import { expectPage } from '../lib/shape';
 import {
   dateTimeLocalParam,
@@ -13,10 +19,16 @@ import {
   useUrlState,
 } from '../lib/url-state';
 import UserActivityHistory from '../components/UserActivityHistory';
-import { Chip, Empty, ErrorBlock, Loading, Pager, fmtTime, truncateJson, useApiErrorMessage } from '../components/ui';
+import {
+  AuditExportsPanel,
+  AuditGovernancePanel,
+  AuditSavedViewsPanel,
+} from '../components/AuditPanels';
+import { Chip, Empty, ErrorBlock, Loading, fmtTime, truncateJson, useApiErrorMessage } from '../components/ui';
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
+const DEFAULT_PURPOSE = 'routine_review';
 // The server binds this filter as a UUID; anything else is a 400 that would
 // wipe the table. The input stays free-form (a user types the id gradually),
 // but only a complete UUID is sent.
@@ -86,6 +98,7 @@ export const AUDIT_TARGET_TYPES = [
 
 const AUDIT_URL_PARAMS = {
   tab: enumParam(['audit', 'history'] as const, 'audit'),
+  purpose: textParam(DEFAULT_PURPOSE, 200),
   actor: textParam('', 254),
   action: textParam('', 50),
   target: textParam('', 64),
@@ -94,31 +107,15 @@ const AUDIT_URL_PARAMS = {
   from: dateTimeLocalParam(),
   to: dateTimeLocalParam(),
   page: pageParam(),
+  cursor: textParam('', 256),
 };
 
-function parseDateTimeLocal(value: string): { iso: string | null; invalid: boolean } {
-  if (!value) return { iso: null, invalid: false };
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
-  if (!match) return { iso: null, invalid: true };
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const second = match[6] ? Number(match[6]) : 0;
-  const date = new Date(year, month - 1, day, hour, minute, second, 0);
-  if (
-    Number.isNaN(date.getTime())
-    || date.getFullYear() !== year
-    || date.getMonth() !== month - 1
-    || date.getDate() !== day
-    || date.getHours() !== hour
-    || date.getMinutes() !== minute
-    || date.getSeconds() !== second
-  ) {
-    return { iso: null, invalid: true };
-  }
-  return { iso: date.toISOString(), invalid: false };
+function normalizeAuditPage(value: unknown): AuditPageResult {
+  const page = expectPage<AuditEntry>(value, 'audit events') as AuditPageResult;
+  const raw = value as Record<string, unknown>;
+  const nextCursor = typeof raw.nextCursor === 'string' && raw.nextCursor ? raw.nextCursor : null;
+  const nextAfterId = typeof raw.nextAfterId === 'number' ? raw.nextAfterId : null;
+  return { ...page, nextCursor, nextAfterId };
 }
 
 export default function AuditPage() {
@@ -137,30 +134,37 @@ export default function AuditPage() {
     (next: 'audit' | 'history') => updateUrl({ tab: next === 'audit' ? '' : next }),
     [updateUrl],
   );
+  const commitPurpose = useCallback(
+    (value: string) => updateUrl({ purpose: value, page: '0', cursor: '' }, { replace: true }),
+    [updateUrl],
+  );
+  const purposeDraft = useUrlDraft(url.purpose, commitPurpose, SEARCH_DEBOUNCE_MS);
+  const effectivePurpose = (url.purpose || DEFAULT_PURPOSE).trim() || DEFAULT_PURPOSE;
+  const exportPurpose = purposeDraft.value.trim() || DEFAULT_PURPOSE;
   // Text controls keep a local draft for responsive typing; the debounced
   // value lives in the URL and is also what the list query/export use.
   const commitActor = useCallback(
-    (value: string) => updateUrl({ actor: value, page: '0' }, { replace: true }),
+    (value: string) => updateUrl({ actor: value, page: '0', cursor: '' }, { replace: true }),
     [updateUrl],
   );
   const commitAction = useCallback(
-    (value: string) => updateUrl({ action: value, page: '0' }, { replace: true }),
+    (value: string) => updateUrl({ action: value, page: '0', cursor: '' }, { replace: true }),
     [updateUrl],
   );
   const commitTarget = useCallback(
-    (value: string) => updateUrl({ target: value, page: '0' }, { replace: true }),
+    (value: string) => updateUrl({ target: value, page: '0', cursor: '' }, { replace: true }),
     [updateUrl],
   );
   const commitIp = useCallback(
-    (value: string) => updateUrl({ ip: value, page: '0' }, { replace: true }),
+    (value: string) => updateUrl({ ip: value, page: '0', cursor: '' }, { replace: true }),
     [updateUrl],
   );
   const commitFrom = useCallback(
-    (value: string) => updateUrl({ from: value, page: '0' }, { replace: true }),
+    (value: string) => updateUrl({ from: value, page: '0', cursor: '' }, { replace: true }),
     [updateUrl],
   );
   const commitTo = useCallback(
-    (value: string) => updateUrl({ to: value, page: '0' }, { replace: true }),
+    (value: string) => updateUrl({ to: value, page: '0', cursor: '' }, { replace: true }),
     [updateUrl],
   );
   const actorDraft = useUrlDraft(url.actor, commitActor, SEARCH_DEBOUNCE_MS);
@@ -183,6 +187,7 @@ export default function AuditPage() {
   const to = toDraft.value;
   const setTo = toDraft.setValue;
   const [historyMounted, setHistoryMounted] = useState(false);
+  const [cursorStack, setCursorStack] = useState<string[]>(['']);
 
   useEffect(() => {
     if (tab === 'history') setHistoryMounted(true);
@@ -191,7 +196,16 @@ export default function AuditPage() {
   useEffect(() => {
     if (!canUseHistory && url.tab === 'history') updateUrl({ tab: '' }, { replace: true });
   }, [canUseHistory, url.tab, updateUrl]);
-  const [data, setData] = useState<Page<AuditEntry> | null>(null);
+
+  useEffect(() => {
+    setCursorStack((prev) => {
+      if (!url.cursor) return prev.length === 1 && prev[0] === '' ? prev : [''];
+      if (prev.includes(url.cursor)) return prev;
+      return ['', url.cursor];
+    });
+  }, [url.cursor]);
+
+  const [data, setData] = useState<AuditPageResult | null>(null);
   const [dataParams, setDataParams] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -215,10 +229,10 @@ export default function AuditPage() {
   const dateRangeInvalid = Boolean(
     fromParsed.invalid || toParsed.invalid || (fromIso && toIsoValue && fromIso > toIsoValue),
   );
-  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}\0${targetType}\0${ipInput}\0${url.from}\0${url.to}`;
+  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}\0${targetType}\0${ipInput}\0${url.from}\0${url.to}\0${effectivePurpose}`;
   const effectivePage = Number(url.page);
   const setPage = useCallback(
-    (nextPage: number) => updateUrl({ page: String(Math.max(0, nextPage)) }),
+    (nextPage: number) => updateUrl({ page: String(Math.max(0, nextPage)), cursor: '' }),
     [updateUrl],
   );
 
@@ -239,16 +253,22 @@ export default function AuditPage() {
 
   const params = useMemo(() => {
     const q = new URLSearchParams(filterParams);
-    q.set('page', String(effectivePage));
-    q.set('size', String(PAGE_SIZE));
+    if (url.cursor) {
+      q.set('cursor', url.cursor);
+      q.set('size', String(PAGE_SIZE));
+    } else {
+      q.set('page', String(effectivePage));
+      q.set('size', String(PAGE_SIZE));
+    }
+    q.set('purpose', effectivePurpose);
     return q.toString();
-  }, [filterParams, effectivePage]);
+  }, [filterParams, effectivePage, url.cursor, effectivePurpose]);
 
   // Export must follow what is currently visible in the filter controls, not
   // the 300 ms-debounced values used by the list request: an operator who
   // clears/changes a filter and immediately clicks Export otherwise downloads
   // rows from the previous scope.
-  const exportParams = useMemo(() => {
+  const rawFilterParams = useMemo(() => {
     const q = new URLSearchParams();
     const actorId = actor.trim();
     if (UUID_RE.test(actorId)) q.set('actorId', actorId);
@@ -262,6 +282,17 @@ export default function AuditPage() {
     if (toValue) q.set('to', toValue);
     return q;
   }, [actor, action, target, targetType, ip, from, to]);
+
+  const exportParams = useMemo(() => {
+    const q = new URLSearchParams(rawFilterParams);
+    q.set('purpose', exportPurpose);
+    return q;
+  }, [rawFilterParams, exportPurpose]);
+
+  const rawFilterRecord = useMemo(
+    () => Object.fromEntries(rawFilterParams.entries()) as Record<string, string>,
+    [rawFilterParams],
+  );
 
   useEffect(() => {
     setExportError(null);
@@ -298,15 +329,14 @@ export default function AuditPage() {
     setFailed(false);
     setRefreshing(true);
     latest(
-      api<unknown>(`/api/v1/admin/audit?${params}`)
-        .then((res) => expectPage<AuditEntry>(res, 'audit events')),
+      api<unknown>(`/api/v1/admin/audit?${params}`).then(normalizeAuditPage),
       (res, err) => {
         setRefreshing(false);
         if (res) {
           setData(res);
           setDataParams(params);
           setLoadError(null);
-          if (res.items.length === 0 && requestedPage > 0) {
+          if (!url.cursor && res.items.length === 0 && requestedPage > 0) {
             updateUrl(
               { page: String(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1)) },
               { replace: true },
@@ -318,7 +348,7 @@ export default function AuditPage() {
         }
       },
     );
-  }, [dateRangeInvalid, params, effectivePage, latest, updateUrl]);
+  }, [dateRangeInvalid, params, effectivePage, latest, updateUrl, url.cursor]);
 
   useEffect(() => {
     load();
@@ -327,6 +357,79 @@ export default function AuditPage() {
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   const staleData = Boolean(data && dataParams !== params);
   const historySeed = UUID_RE.test(target.trim()) ? target.trim() : undefined;
+  const cursorIndex = cursorStack.indexOf(url.cursor);
+  const canPrev = url.cursor ? cursorIndex > 0 : effectivePage > 0;
+  const canNext = Boolean(
+    data && (data.nextCursor || (!url.cursor && data.hasMore && effectivePage < totalPages - 1)),
+  );
+  const showNav = Boolean(
+    data && (url.cursor || data.nextCursor || data.hasMore || effectivePage > 0 || totalPages > 1),
+  );
+
+  const goPrev = () => {
+    if (url.cursor) {
+      const idx = cursorStack.indexOf(url.cursor);
+      if (idx > 0) {
+        const prevCursor = cursorStack[idx - 1];
+        setCursorStack(cursorStack.slice(0, idx));
+        updateUrl({ cursor: prevCursor, page: '0' });
+      } else {
+        setCursorStack(['']);
+        updateUrl({ cursor: '', page: '0' });
+      }
+      return;
+    }
+    if (effectivePage > 0) setPage(effectivePage - 1);
+  };
+
+  const goNext = () => {
+    if (!data) return;
+    if (data.nextCursor) {
+      const nextCursor = data.nextCursor;
+      setCursorStack((prev) => (prev.includes(nextCursor) ? prev : [...prev, nextCursor]));
+      updateUrl({ cursor: nextCursor, page: '0' });
+      return;
+    }
+    if (!url.cursor && data.hasMore && effectivePage < totalPages - 1) {
+      setPage(effectivePage + 1);
+    }
+  };
+
+  const applySavedView = (filters: Record<string, unknown>) => {
+    const text = (value: unknown, max: number) =>
+      typeof value === 'string' ? value.slice(0, max) : '';
+    const rawActor = text(filters.actorId, 64).trim();
+    const nextActor = UUID_RE.test(rawActor) ? rawActor : '';
+    const nextAction = text(filters.action, 50);
+    const rawTargetType = text(filters.targetType, 50);
+    const nextTargetType = (AUDIT_TARGET_TYPES as readonly string[]).includes(rawTargetType)
+      ? rawTargetType
+      : '';
+    const nextTarget = text(filters.targetId, 64);
+    const nextIp = text(filters.ip, 64);
+    const nextFrom = isoToDateTimeLocal(filters.from);
+    const nextTo = isoToDateTimeLocal(filters.to);
+    actorDraft.reset(nextActor);
+    actionDraft.reset(nextAction);
+    targetDraft.reset(nextTarget);
+    ipDraft.reset(nextIp);
+    fromDraft.reset(nextFrom);
+    toDraft.reset(nextTo);
+    updateUrl(
+      {
+        actor: nextActor,
+        action: nextAction,
+        targetType: nextTargetType,
+        target: nextTarget,
+        ip: nextIp,
+        from: nextFrom,
+        to: nextTo,
+        page: '0',
+        cursor: '',
+      },
+      { replace: true },
+    );
+  };
 
   const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!canUseHistory) return;
@@ -343,6 +446,8 @@ export default function AuditPage() {
     setTab(next);
     document.getElementById(`audit-tab-${next}`)?.focus();
   };
+
+  const hasFilters = Boolean(actorApplied || action || target || targetType || ip || from || to);
 
   return (
     <>
@@ -387,284 +492,339 @@ export default function AuditPage() {
         </div>
       )}
       <div role="tabpanel" id="audit-panel-audit" aria-labelledby="audit-tab-audit" hidden={tab !== 'audit'}>
-          <div className="filters">
-        <label className="filter-field">
-          <span>{t('audit.filter.actor')}</span>
-          <input
-            className="input mono"
-            placeholder={t('audit.filter.actor')}
-            aria-label={t('audit.filter.actor')}
-            aria-invalid={actorInvalid || undefined}
-            aria-describedby={actorInvalid ? 'audit-actor-invalid audit-actor-hint' : 'audit-actor-hint'}
-            value={actor}
-            onChange={(e) => setActor(e.target.value)}
-          />
-          {actorInvalid && (
-            <span className="form-error" id="audit-actor-invalid" role="alert">
-              {t('audit.filter.actorInvalid')}
+        <div className="filters">
+          <label className="filter-field">
+            <span>{t('audit.filter.purpose')}</span>
+            <input
+              className="input"
+              required
+              maxLength={200}
+              placeholder={DEFAULT_PURPOSE}
+              aria-label={t('audit.filter.purpose')}
+              value={purposeDraft.value}
+              onChange={(e) => purposeDraft.setValue(e.target.value)}
+              onBlur={() => {
+                if (!purposeDraft.value.trim()) purposeDraft.reset(url.purpose || DEFAULT_PURPOSE);
+              }}
+            />
+          </label>
+          <label className="filter-field">
+            <span>{t('audit.filter.actor')}</span>
+            <input
+              className="input mono"
+              placeholder={t('audit.filter.actor')}
+              aria-label={t('audit.filter.actor')}
+              aria-invalid={actorInvalid || undefined}
+              aria-describedby={actorInvalid ? 'audit-actor-invalid audit-actor-hint' : 'audit-actor-hint'}
+              value={actor}
+              onChange={(e) => setActor(e.target.value)}
+            />
+            {actorInvalid && (
+              <span className="form-error" id="audit-actor-invalid" role="alert">
+                {t('audit.filter.actorInvalid')}
+              </span>
+            )}
+            <span className="filter-field-hint" id="audit-actor-hint">
+              {t('audit.filter.actorHint')}
+            </span>
+          </label>
+          <label className="filter-field">
+            <span>{t('audit.filter.preset')}</span>
+            <select
+              className="select"
+              aria-label={t('audit.filter.preset')}
+              value={AUDIT_ACTION_PRESETS.includes(action as (typeof AUDIT_ACTION_PRESETS)[number]) ? action : ''}
+              onChange={(e) => {
+                actionDraft.reset(e.target.value);
+                updateUrl({ action: e.target.value, page: '0', cursor: '' });
+              }}
+            >
+              <option value="">{t('audit.filter.presetAll')}</option>
+              {AUDIT_ACTION_PRESETS.map((preset) => (
+                <option key={preset} value={preset}>{preset}</option>
+              ))}
+            </select>
+          </label>
+          <label className="filter-field">
+            <span>{t('audit.filter.ip')}</span>
+            <input
+              className="input mono"
+              maxLength={64}
+              placeholder={t('audit.filter.ipPlaceholder')}
+              aria-label={t('audit.filter.ip')}
+              value={ip}
+              onChange={(e) => setIp(e.target.value)}
+            />
+          </label>
+          <label className="filter-field">
+            <span>{t('audit.filter.action')}</span>
+            <input
+              className="input"
+              maxLength={50}
+              placeholder={t('audit.filter.action')}
+              aria-label={t('audit.filter.action')}
+              value={action}
+              onChange={(e) => setAction(e.target.value)}
+            />
+          </label>
+          <label className="filter-field">
+            <span>{t('audit.filter.targetType')}</span>
+            <select
+              className="select"
+              aria-label={t('audit.filter.targetType')}
+              value={targetType}
+              onChange={(e) => updateUrl({ targetType: e.target.value, page: '0', cursor: '' })}
+            >
+              <option value="">{t('audit.filter.targetTypeAll')}</option>
+              {AUDIT_TARGET_TYPES.map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </label>
+          <label className="filter-field">
+            <span>{t('audit.filter.target')}</span>
+            <input
+              className="input"
+              maxLength={64}
+              placeholder={t('audit.filter.target')}
+              aria-label={t('audit.filter.target')}
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            />
+          </label>
+          <label className="filter-field">
+            <span>{t('audit.filter.from')}</span>
+            <input
+              className="input"
+              type="datetime-local"
+              aria-label={t('audit.filter.from')}
+              aria-invalid={(fromParsed.invalid || dateRangeInvalid) || undefined}
+              aria-describedby={dateRangeInvalid ? 'audit-date-range-error' : undefined}
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </label>
+          <label className="filter-field">
+            <span>{t('audit.filter.to')}</span>
+            <input
+              className="input"
+              type="datetime-local"
+              aria-label={t('audit.filter.to')}
+              aria-invalid={(toParsed.invalid || dateRangeInvalid) || undefined}
+              aria-describedby={dateRangeInvalid ? 'audit-date-range-error' : undefined}
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </label>
+          {dateRangeInvalid && (
+            <span className="form-error" id="audit-date-range-error" role="alert">
+              {t('audit.filter.dateInvalid')}
             </span>
           )}
-          <span className="filter-field-hint" id="audit-actor-hint">
-            {t('audit.filter.actorHint')}
-          </span>
-        </label>
-        <label className="filter-field">
-          <span>{t('audit.filter.preset')}</span>
-          <select
-            className="select"
-            aria-label={t('audit.filter.preset')}
-            value={AUDIT_ACTION_PRESETS.includes(action as (typeof AUDIT_ACTION_PRESETS)[number]) ? action : ''}
-            onChange={(e) => {
-              actionDraft.reset(e.target.value);
-              updateUrl({ action: e.target.value, page: '0' });
-            }}
-          >
-            <option value="">{t('audit.filter.presetAll')}</option>
-            {AUDIT_ACTION_PRESETS.map((preset) => (
-              <option key={preset} value={preset}>{preset}</option>
-            ))}
-          </select>
-        </label>
-        <label className="filter-field">
-          <span>{t('audit.filter.ip')}</span>
-          <input
-            className="input mono"
-            maxLength={64}
-            placeholder={t('audit.filter.ipPlaceholder')}
-            aria-label={t('audit.filter.ip')}
-            value={ip}
-            onChange={(e) => setIp(e.target.value)}
-          />
-        </label>
-        <label className="filter-field">
-          <span>{t('audit.filter.action')}</span>
-          <input
-            className="input"
-            maxLength={50}
-            placeholder={t('audit.filter.action')}
-            aria-label={t('audit.filter.action')}
-            value={action}
-            onChange={(e) => setAction(e.target.value)}
-          />
-        </label>
-        <label className="filter-field">
-          <span>{t('audit.filter.targetType')}</span>
-          <select
-            className="select"
-            aria-label={t('audit.filter.targetType')}
-            value={targetType}
-            onChange={(e) => updateUrl({ targetType: e.target.value, page: '0' })}
-          >
-            <option value="">{t('audit.filter.targetTypeAll')}</option>
-            {AUDIT_TARGET_TYPES.map((value) => (
-              <option key={value} value={value}>{value}</option>
-            ))}
-          </select>
-        </label>
-        <label className="filter-field">
-          <span>{t('audit.filter.target')}</span>
-          <input
-            className="input"
-            maxLength={64}
-            placeholder={t('audit.filter.target')}
-            aria-label={t('audit.filter.target')}
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          />
-        </label>
-        <label className="filter-field">
-          <span>{t('audit.filter.from')}</span>
-          <input
-            className="input"
-            type="datetime-local"
-            aria-label={t('audit.filter.from')}
-            aria-invalid={(fromParsed.invalid || dateRangeInvalid) || undefined}
-            aria-describedby={dateRangeInvalid ? 'audit-date-range-error' : undefined}
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-          />
-        </label>
-        <label className="filter-field">
-          <span>{t('audit.filter.to')}</span>
-          <input
-            className="input"
-            type="datetime-local"
-            aria-label={t('audit.filter.to')}
-            aria-invalid={(toParsed.invalid || dateRangeInvalid) || undefined}
-            aria-describedby={dateRangeInvalid ? 'audit-date-range-error' : undefined}
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-          />
-        </label>
-        {dateRangeInvalid && (
-          <span className="form-error" id="audit-date-range-error" role="alert">
-            {t('audit.filter.dateInvalid')}
-          </span>
-        )}
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={load}
-          disabled={refreshing || dateRangeInvalid}
-        >
-          {t('common.refresh')}
-        </button>
-        {canExport && (
           <button
             type="button"
             className="btn ghost"
-            onClick={() => void exportCsv()}
-            disabled={exporting || actorInvalid || dateRangeInvalid}
-            aria-busy={exporting || undefined}
+            onClick={load}
+            disabled={refreshing || dateRangeInvalid}
           >
-            {t(exporting ? 'audit.export.busy' : 'audit.export.action')}
+            {t('common.refresh')}
           </button>
-        )}
-      </div>
-
-      {exportError !== null && (
-        <div className="form-error" role="alert">
-          {formatError(exportError)}
+          {canExport && (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => void exportCsv()}
+              disabled={exporting || actorInvalid || dateRangeInvalid}
+              aria-busy={exporting || undefined}
+            >
+              {t(exporting ? 'audit.export.busy' : 'audit.export.action')}
+            </button>
+          )}
         </div>
-      )}
 
-      {failed && (!data || staleData) ? (
-        <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
-      ) : !data ? (
-        <Loading />
-      ) : (
-        <>
-          {failed && (
-            <div className="form-error" role="alert">
-              <span>{formatError(loadError)}</span>{' '}
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={load}
-                disabled={refreshing}
-              >
-                {t('common.retry')}
-              </button>
-            </div>
-          )}
-          {data.items.length === 0 ? (
-            <Empty
-              title={!(actorApplied || action || target || targetType || ip || from || to) ? t('audit.empty.title') : undefined}
-              hint={actorApplied || action || target || targetType || ip || from || to ? t('common.empty.filtered') : t('audit.empty.hint')}
-              onClearFilters={
-                actor || action || target || targetType || ip || from || to
-                  ? () => {
-                      actorDraft.reset('');
-                      actionDraft.reset('');
-                      targetDraft.reset('');
-                      ipDraft.reset('');
-                      fromDraft.reset('');
-                      toDraft.reset('');
-                      updateUrl(
-                        {
-                          actor: '',
-                          action: '',
-                          target: '',
-                          targetType: '',
-                          ip: '',
-                          from: '',
-                          to: '',
-                          page: '0',
-                        },
-                        { replace: true },
-                      );
-                    }
-                  : undefined
-              }
-            />
-          ) : (
-            <>
-              <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">{t('audit.col.time')}</th>
-                      <th scope="col" className="col-lo">{t('audit.col.actor')}</th>
-                      <th scope="col">{t('audit.col.action')}</th>
-                      <th scope="col" className="col-lo">{t('audit.col.target')}</th>
-                      <th scope="col" className="col-lo">{t('audit.col.reason')}</th>
-                      <th scope="col" className="col-lo">{t('audit.col.ip')}</th>
-                      <th scope="col" className="col-lo">{t('audit.col.detail')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.items.map((e) => (
-                      <tr className="plain" key={e.id}>
-                        <td data-label={t('audit.col.time')} className="col-time">{fmtTime(e.createdAt)}</td>
-                        <td data-label={t('audit.col.actor')} className="col-lo">
-                          {e.actorName && <div>{e.actorName}</div>}
-                          <div className="mono micro-copy">{e.actorId}</div>
-                          <Chip>{labelFromMap(ROLE_KEYS, e.actorRole, t)}</Chip>
-                        </td>
-                        <td data-label={t('audit.col.action')}>
-                          <Chip tone={e.action.endsWith('_DENIED') ? 'high' : undefined}>
-                            {e.action}
-                          </Chip>
-                        </td>
-                        <td data-label={t('audit.col.target')} className="col-lo">
-                          <div>{e.targetType}</div>
-                          {e.targetId && (
-                            <div className="muted mono micro-copy">{e.targetId}</div>
-                          )}
-                        </td>
-                        <td data-label={t('audit.col.reason')} className="truncate col-lo" title={e.reason ?? undefined}>
-                          {e.reason ?? '—'}
-                        </td>
-                        <td data-label={t('audit.col.ip')} className="col-lo mono micro-copy">
-                          {e.ip ?? '-'}
-                        </td>
-                        <td
-                          className="muted mono micro-copy col-lo"
-                          data-label={t('audit.col.detail')}
-                          style={{ maxWidth: 240 }}
-                          title={e.detail ? JSON.stringify(e.detail) : undefined}
-                        >
-                          {e.detail ? (
-                            (() => {
-                              const raw = JSON.stringify(e.detail);
-                              const isLong = raw.length > 36;
-                              const isOpen = expandedDetailIds.has(e.id);
-                              if (!isLong) return raw;
-                              return (
-                                <>
-                                  <span>{isOpen ? raw : truncateJson(raw, 36)}</span>{' '}
-                                  <button
-                                    type="button"
-                                    className="btn ghost sm"
-                                    aria-expanded={isOpen}
-                                    onClick={() => {
-                                      setExpandedDetailIds((prev) => {
-                                        const next = new Set(prev);
-                                        if (next.has(e.id)) next.delete(e.id);
-                                        else next.add(e.id);
-                                        return next;
-                                      });
-                                    }}
-                                  >
-                                    {t(isOpen ? 'feed.collapse' : 'feed.expand')}
-                                  </button>
-                                </>
-                              );
-                            })()
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+        {exportError !== null && (
+          <div className="form-error" role="alert">
+            {formatError(exportError)}
+          </div>
+        )}
+
+        {failed && (!data || staleData) ? (
+          <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
+        ) : !data ? (
+          <Loading />
+        ) : (
+          <>
+            {failed && (
+              <div className="form-error" role="alert">
+                <span>{formatError(loadError)}</span>{' '}
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={load}
+                  disabled={refreshing}
+                >
+                  {t('common.retry')}
+                </button>
               </div>
-              <Pager page={effectivePage} totalPages={totalPages} onPage={setPage} />
-            </>
+            )}
+            {data.items.length === 0 ? (
+              <Empty
+                title={!hasFilters ? t('audit.empty.title') : undefined}
+                hint={hasFilters ? t('common.empty.filtered') : t('audit.empty.hint')}
+                onClearFilters={
+                  hasFilters
+                    ? () => {
+                        actorDraft.reset('');
+                        actionDraft.reset('');
+                        targetDraft.reset('');
+                        ipDraft.reset('');
+                        fromDraft.reset('');
+                        toDraft.reset('');
+                        updateUrl(
+                          {
+                            actor: '',
+                            action: '',
+                            target: '',
+                            targetType: '',
+                            ip: '',
+                            from: '',
+                            to: '',
+                            page: '0',
+                            cursor: '',
+                          },
+                          { replace: true },
+                        );
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <>
+                <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">{t('audit.col.time')}</th>
+                        <th scope="col" className="col-lo">{t('audit.col.actor')}</th>
+                        <th scope="col">{t('audit.col.action')}</th>
+                        <th scope="col" className="col-lo">{t('audit.col.target')}</th>
+                        <th scope="col" className="col-lo">{t('audit.col.reason')}</th>
+                        <th scope="col" className="col-lo">{t('audit.col.ip')}</th>
+                        <th scope="col" className="col-lo">{t('audit.col.detail')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.items.map((e) => (
+                        <tr className="plain" key={e.id}>
+                          <td data-label={t('audit.col.time')} className="col-time">{fmtTime(e.createdAt)}</td>
+                          <td data-label={t('audit.col.actor')} className="col-lo">
+                            {e.actorName && <div>{e.actorName}</div>}
+                            <div className="mono micro-copy">{e.actorId}</div>
+                            <Chip>{labelFromMap(ROLE_KEYS, e.actorRole, t)}</Chip>
+                          </td>
+                          <td data-label={t('audit.col.action')}>
+                            <Chip tone={e.action.endsWith('_DENIED') ? 'high' : undefined}>
+                              {e.action}
+                            </Chip>
+                          </td>
+                          <td data-label={t('audit.col.target')} className="col-lo">
+                            <div>{e.targetType}</div>
+                            {e.targetId && (
+                              <div className="muted mono micro-copy">{e.targetId}</div>
+                            )}
+                          </td>
+                          <td data-label={t('audit.col.reason')} className="truncate col-lo" title={e.reason ?? undefined}>
+                            {e.reason ?? '—'}
+                          </td>
+                          <td data-label={t('audit.col.ip')} className="col-lo mono micro-copy">
+                            {e.ip ?? '-'}
+                          </td>
+                          <td
+                            className="muted mono micro-copy col-lo"
+                            data-label={t('audit.col.detail')}
+                            style={{ maxWidth: 240 }}
+                            title={e.detail ? JSON.stringify(e.detail) : undefined}
+                          >
+                            {e.detail ? (
+                              (() => {
+                                const raw = JSON.stringify(e.detail);
+                                const isLong = raw.length > 36;
+                                const isOpen = expandedDetailIds.has(e.id);
+                                if (!isLong) return raw;
+                                return (
+                                  <>
+                                    <span>{isOpen ? raw : truncateJson(raw, 36)}</span>{' '}
+                                    <button
+                                      type="button"
+                                      className="btn ghost sm"
+                                      aria-expanded={isOpen}
+                                      onClick={() => {
+                                        setExpandedDetailIds((prev) => {
+                                          const next = new Set(prev);
+                                          if (next.has(e.id)) next.delete(e.id);
+                                          else next.add(e.id);
+                                          return next;
+                                        });
+                                      }}
+                                    >
+                                      {t(isOpen ? 'feed.collapse' : 'feed.expand')}
+                                    </button>
+                                  </>
+                                );
+                              })()
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {showNav && (
+                  <nav className="pager" aria-label={t('common.pagination')}>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      disabled={!canPrev}
+                      onClick={goPrev}
+                    >
+                      {t('common.page.prev')}
+                    </button>
+                    <span>
+                      {url.cursor
+                        ? t('audit.page.cursor', { n: Math.max(1, cursorIndex + 1) })
+                        : `${effectivePage + 1} / ${totalPages}`}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      disabled={!canNext}
+                      onClick={goNext}
+                    >
+                      {t('common.page.next')}
+                    </button>
+                  </nav>
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        <div className="audit-panels">
+          <AuditSavedViewsPanel
+            currentFilters={rawFilterRecord}
+            onApply={applySavedView}
+          />
+          {canExport && (
+            <AuditExportsPanel
+              filterParams={rawFilterParams}
+              purpose={exportPurpose}
+              dateRangeInvalid={dateRangeInvalid || actorInvalid}
+            />
           )}
-        </>
-      )}
+          {canExport && <AuditGovernancePanel defaultPurpose={effectivePurpose} />}
+        </div>
       </div>
     </>
   );

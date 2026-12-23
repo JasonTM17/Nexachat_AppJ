@@ -1708,3 +1708,65 @@ tr.row-highlight > td { background: var(--info-container); }
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
+
+/* ---------- Report workflow: summary, bulk, case panel, evidence ---------- */
+.summary-section { margin-bottom: 14px; display: grid; gap: 6px; }
+.summary-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.summary-grid .status-item { padding: 10px 12px; }
+.col-select { width: 1%; white-space: nowrap; }
+.filter-check { align-self: flex-end; margin: 0; padding-block: 8px; font-weight: 600; }
+.bulk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+.bulk-assign { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bulk-result { margin-bottom: 12px; }
+.bulk-result-list { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 0.8125rem; }
+.bulk-result-list code { overflow-wrap: anywhere; }
+.case-row > td { background: var(--surface-2); padding: 12px 16px; }
+.case-panel { display: grid; gap: 8px; font-size: 0.875rem; }
+.case-panel h3, .case-panel h4 { margin: 0; }
+.case-events, .case-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.case-entry-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: space-between; }
+.case-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.case-note-form { display: grid; gap: 6px; max-width: 640px; }
+.case-note-form .field { margin-bottom: 0; }
+.evidence-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0; }
+.evidence-meta dt { font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
+.evidence-meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.evidence-content { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.alerts-assignee-picker { margin-top: 10px; display: grid; gap: 6px; }
+.alerts-assignee-picker .field { margin-bottom: 0; }
+
+/* ---------- Moderation queue + rescan ---------- */
+.moderation-sources { border: 0; padding: 0; margin: 0; }
+.moderation-sources legend { font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); padding: 0; }
+.moderation-source-row { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.moderation-source-row .check-row { margin: 0; min-height: 32px; padding-block: 2px; font-weight: 500; }
+
+/* ---------- User data tools ---------- */
+.user-data-tools { border-block: 1px solid var(--border); padding-block: 16px; font-size: 0.875rem; display: grid; gap: 8px; }
+.user-data-tools h3 { margin: 0; font-size: 0.9375rem; }
+.user-deletion, .user-export { display: grid; gap: 8px; margin-top: 6px; }
+
+/* ---------- Audit compliance panels ---------- */
+.audit-panels { display: grid; gap: 12px; margin-top: 18px; }
+.audit-panel { padding: 14px 16px; }
+.audit-panel > summary { cursor: pointer; font-weight: 600; font-size: 0.9375rem; min-height: 32px; display: flex; align-items: center; }
+.audit-panel[open] > summary { margin-bottom: 10px; }
+.audit-panel-actions { margin-top: 8px; align-items: flex-end; }
+.audit-gov-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.audit-gov-section h3 { margin: 0; font-size: 0.9375rem; }
+
+/* ---------- Ops dashboard ---------- */
+.ops-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 14px; }
+.ops-grid .card h2 { margin-top: 0; font-size: 1rem; }
+.ops-grid .card h3 { font-size: 0.875rem; margin: 12px 0 0; }
+.ops-drift-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

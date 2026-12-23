@@ -575,7 +575,7 @@ describe('AuditPage URL state', () => {
     );
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
-        `/api/v1/admin/audit?action=USER_SUSPEND&targetType=USER&targetId=${TARGET_ID}&ip=1.2.3.4&page=1&size=25`,
+        `/api/v1/admin/audit?action=USER_SUSPEND&targetType=USER&targetId=${TARGET_ID}&ip=1.2.3.4&page=1&size=25&purpose=routine_review`,
       ),
     );
     expect(screen.getByRole('tab', { name: 'User history' })).toHaveAttribute('aria-selected', 'true');
@@ -585,7 +585,7 @@ describe('AuditPage URL state', () => {
     cleanup();
     renderWithSession(<AuditPage />, '/audit?action=E2EE_SETTINGS_UPDATE', undefined, adminMe, auditRoutes);
     await waitFor(() =>
-      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?action=E2EE_SETTINGS_UPDATE&page=0&size=25'),
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?action=E2EE_SETTINGS_UPDATE&page=0&size=25&purpose=routine_review'),
     );
     expect(screen.getByLabelText('Action')).toHaveValue('E2EE_SETTINGS_UPDATE');
     expect(screen.getByRole('tab', { name: 'Admin audit' })).toHaveAttribute('aria-selected', 'true');
@@ -606,7 +606,7 @@ describe('AuditPage URL state', () => {
     await user.selectOptions(screen.getByLabelText('Target type'), 'USER');
     await waitFor(() => expect(currentLocation()).toBe('/audit?targetType=USER'));
     await waitFor(() =>
-      expect(apiMock).toHaveBeenLastCalledWith('/api/v1/admin/audit?targetType=USER&page=0&size=25'),
+      expect(apiMock).toHaveBeenLastCalledWith('/api/v1/admin/audit?targetType=USER&page=0&size=25&purpose=routine_review'),
     );
     await user.click(screen.getByRole('button', { name: 'history-back' }));
     await waitFor(() => expect(currentLocation()).toBe('/audit'));

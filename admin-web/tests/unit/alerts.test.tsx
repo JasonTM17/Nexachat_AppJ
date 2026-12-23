@@ -277,9 +277,9 @@ describe('AlertsPage', () => {
     apiMock.mockResolvedValueOnce(undefined);
     await user.click(within(drawer).getByRole('button', { name: 'Assign to me' }));
     await waitFor(() =>
-      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a1', {
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a1/assignment', {
         method: 'PATCH',
-        body: { assigneeId: 'me-admin' },
+        body: { assigneeId: 'me-admin', expectedRevision: 0 },
       }),
     );
   });
@@ -309,6 +309,7 @@ describe('AlertsPage', () => {
 
     await user.click(within(drawer).getByRole('button', { name: 'Resolve' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Resolved' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'handled offline');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
 
     // The failure renders inside the drawer (the page-top alert sits behind
@@ -320,7 +321,7 @@ describe('AlertsPage', () => {
     await waitFor(() => expect(listCalls()).toBe(2));
   });
 
-  it('resolves an alert from the drawer without a reason', async () => {
+  it('requires a reason for a status change and sends it with the resolution', async () => {
     const user = userEvent.setup();
     stubRoutes();
     renderPage();
@@ -329,15 +330,23 @@ describe('AlertsPage', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     await user.click(within(drawer).getByRole('button', { name: 'Resolve' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Resolved' });
-    // status changes do not ask for a reason
-    expect(within(dialog).queryByLabelText(/Reason/)).toBeNull();
+    const reason = within(dialog).getByLabelText(/Reason/);
+    expect(reason).toBeRequired();
 
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(within(dialog).getByText('A reason is required')).toBeInTheDocument();
+    expect(apiMock).not.toHaveBeenCalledWith(
+      '/api/v1/admin/alerts/a1',
+      expect.objectContaining({ method: 'PATCH' }),
+    );
+
+    await user.type(reason, 'confirmed scam');
     apiMock.mockResolvedValueOnce(undefined);
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a1', {
         method: 'PATCH',
-        body: { status: 'RESOLVED' },
+        body: { status: 'RESOLVED', reason: 'confirmed scam' },
       }),
     );
   });
@@ -703,7 +712,7 @@ describe('AlertsPage', () => {
     resolveAssign();
     await waitFor(() => {
       const assigns = apiMock.mock.calls.filter(
-        ([p, o]) => p === '/api/v1/admin/alerts/a1' && o?.method === 'PATCH',
+        ([p, o]) => p === '/api/v1/admin/alerts/a1/assignment' && o?.method === 'PATCH',
       );
       expect(assigns).toHaveLength(1);
     });
@@ -720,6 +729,7 @@ describe('AlertsPage', () => {
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
     await user.click(within(drawer).getByRole('button', { name: 'Resolve' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Resolved' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'handled offline');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
 
@@ -765,7 +775,7 @@ describe('AlertsPage', () => {
     apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
       if (path === '/api/v1/admin/me') return Promise.resolve(me);
       if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([alert()]));
-      if (path === '/api/v1/admin/alerts/a1' && opts?.method === 'PATCH') {
+      if (path === '/api/v1/admin/alerts/a1/assignment' && opts?.method === 'PATCH') {
         return new Promise<void>((res) => { resolveAssign = res; });
       }
       if (path === '/api/v1/admin/alerts/a1') return Promise.resolve(detail());

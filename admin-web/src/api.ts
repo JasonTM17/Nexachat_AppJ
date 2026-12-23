@@ -313,6 +313,8 @@ export interface ApiOptions {
   body?: unknown;
   auth?: boolean;
   asBlob?: boolean;
+  /** Opt out of the browser HTTP cache for sensitive staff-only reads. */
+  noStore?: boolean;
   signal?: AbortSignal;
   /** Internal: set false on the authority probe itself to avoid recursion. */
   verifyAuthority?: boolean;
@@ -372,7 +374,7 @@ async function apiRequest<T>(
   path: string,
   options: ApiOptions = {},
 ): Promise<T> {
-  const { method = 'GET', body, auth = true, asBlob = false, signal } = options;
+  const { method = 'GET', body, auth = true, asBlob = false, noStore = false, signal } = options;
   const generation = auth ? sessionGeneration : null;
   const callerAborted = () => Boolean(signal?.aborted);
   const executeFetchWithBody = async <R>(
@@ -405,7 +407,11 @@ async function apiRequest<T>(
         signal: controller.signal,
         // Media responses are personal staff content: never cached, never
         // credentialed cross-origin, never followed through a redirect.
-        ...(asBlob ? { cache: 'no-store' as RequestCache, credentials: 'omit' as RequestCredentials, redirect: 'error' as RequestRedirect } : {}),
+        ...(asBlob
+          ? { cache: 'no-store' as RequestCache, credentials: 'omit' as RequestCredentials, redirect: 'error' as RequestRedirect }
+          : noStore
+            ? { cache: 'no-store' as RequestCache }
+            : {}),
       });
       // Return 401 without reading body only when initial attempt may trigger auth-refresh retry.
       if (allowRefreshShortcut && attemptRes.status === 401 && generation !== null) {
@@ -601,12 +607,16 @@ export interface AlertSummary {
   escalated: boolean;
   dryRun: boolean;
   createdAt: string;
+  resolutionReason?: string | null;
+  assignmentRevision?: number;
+  assigneeName?: string | null;
 }
 
 export interface AlertNote {
   id: number;
   alertId: string;
   authorId: string;
+  authorName?: string | null;
   body: string;
   createdAt: string;
 }
@@ -818,6 +828,18 @@ export interface FeedReport {
   assigneeId?: string | null;
   assigneeName?: string | null;
   assignmentRevision?: number;
+  resolvedBy?: string | null;
+  resolvedByName?: string | null;
+  resolvedAt?: string | null;
+  resolutionReason?: string | null;
+  resolutionRevision?: number;
+  updatedAt?: string | null;
+  overdue?: boolean;
+  slaDueAt?: string | null;
+  hiddenBy?: string | null;
+  hiddenByName?: string | null;
+  hiddenAt?: string | null;
+  hiddenReason?: string | null;
 }
 
 export interface SocialAnnouncement {
@@ -939,10 +961,14 @@ export function feedReportsPath(
   size: number,
   content?: FeedContentFilter,
   assignee?: string,
+  overdue = false,
+  slaHours?: number,
 ): string {
   const q = new URLSearchParams({ status, page: String(page), size: String(size) });
   if (content) q.set('content', content);
   if (assignee) q.set('assignee', assignee);
+  if (overdue) q.set('overdue', 'true');
+  if (slaHours !== undefined) q.set('slaHours', String(slaHours));
   return `/api/v1/admin/feed/reports?${q.toString()}`;
 }
 
@@ -986,6 +1012,14 @@ export interface SafetyReport {
   targetCreatedAt: string | null;
   targetDeleted: boolean;
   targetExpired: boolean;
+  resolvedBy?: string | null;
+  resolvedByName?: string | null;
+  resolvedAt?: string | null;
+  resolutionReason?: string | null;
+  resolutionRevision?: number;
+  updatedAt?: string | null;
+  overdue?: boolean;
+  slaDueAt?: string | null;
 }
 
 export function safetyReportsPath(
@@ -994,10 +1028,14 @@ export function safetyReportsPath(
   page: number,
   size: number,
   assignee?: string,
+  overdue = false,
+  slaHours?: number,
 ): string {
   const q = new URLSearchParams({ status, page: String(page), size: String(size) });
   if (targetType) q.set('targetType', targetType);
   if (assignee) q.set('assignee', assignee);
+  if (overdue) q.set('overdue', 'true');
+  if (slaHours !== undefined) q.set('slaHours', String(slaHours));
   return `/api/v1/admin/reports?${q.toString()}`;
 }
 
@@ -1031,4 +1069,466 @@ export function auditExportPath(filters: URLSearchParams | string): string {
 /** Download the filtered audit log as CSV via the authenticated API layer. */
 export function exportAuditCsv(filters: URLSearchParams | string): Promise<Blob> {
   return api<Blob>(auditExportPath(filters), { asBlob: true });
+}
+
+// ---- Report workflow: SLA summary, timeline/notes, bulk actions, evidence ----
+
+export interface ReportQueueSummary {
+  open: number;
+  reviewed: number;
+  dismissed: number;
+  overdue: number;
+  unassigned: number;
+  total: number;
+  slaHours: number;
+}
+
+export type ReportPage<T> = Page<T> & { summary?: ReportQueueSummary };
+
+export interface ReportTimelineEvent {
+  id: number;
+  kind: string;
+  actorId: string;
+  actorName: string | null;
+  body: string | null;
+  detail: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ReportTimelineNote {
+  id: number;
+  actorId: string;
+  actorName: string | null;
+  body: string;
+  createdAt: string;
+}
+
+export interface ReportTimeline {
+  events: ReportTimelineEvent[];
+  notes: ReportTimelineNote[];
+}
+
+export interface ReportBulkItem {
+  reportId: string;
+  success: boolean;
+  outcome: string;
+  errorCode: string | null;
+  message: string | null;
+}
+
+export interface ReportBulkResult {
+  succeeded: number;
+  failed: number;
+  results: ReportBulkItem[];
+}
+
+export type EvidencePurpose = 'FRAUD' | 'IMPERSONATION' | 'HARASSMENT' | 'SECURITY';
+export const EVIDENCE_PURPOSES: EvidencePurpose[] = [
+  'FRAUD',
+  'IMPERSONATION',
+  'HARASSMENT',
+  'SECURITY',
+];
+
+export interface ReportEvidence {
+  reportId: string;
+  messageId: string;
+  senderId: string;
+  conversationId: string;
+  purpose: string;
+  content: string;
+  expiresAt: string;
+}
+
+export type ReportFamily = 'safety' | 'feed';
+
+function reportBase(family: ReportFamily): string {
+  return family === 'safety' ? '/api/v1/admin/reports' : '/api/v1/admin/feed/reports';
+}
+
+export function reportTimelinePath(family: ReportFamily, reportId: string): string {
+  return `${reportBase(family)}/${encodeURIComponent(reportId)}/timeline`;
+}
+
+export function reportNotesPath(family: ReportFamily, reportId: string): string {
+  return `${reportBase(family)}/${encodeURIComponent(reportId)}/notes`;
+}
+
+export function reportBulkAssignPath(family: ReportFamily): string {
+  return `${reportBase(family)}/bulk/assign`;
+}
+
+export function reportBulkResolvePath(family: ReportFamily): string {
+  return `${reportBase(family)}/bulk/resolve`;
+}
+
+export function safetyEvidencePath(reportId: string): string {
+  return `/api/v1/admin/reports/${encodeURIComponent(reportId)}/evidence`;
+}
+
+// ---- Alerts triage ----
+
+export function alertAssignmentPath(alertId: string): string {
+  return `/api/v1/admin/alerts/${encodeURIComponent(alertId)}/assignment`;
+}
+
+// ---- Unified moderation queue + content-safety rescan ----
+
+export type ModerationSource =
+  | 'SAFETY_REPORT'
+  | 'FEED_REPORT'
+  | 'ALERT'
+  | 'CONTENT_SAFETY';
+export const MODERATION_SOURCES: ModerationSource[] = [
+  'SAFETY_REPORT',
+  'FEED_REPORT',
+  'ALERT',
+  'CONTENT_SAFETY',
+];
+export type ModerationStatus =
+  | 'OPEN'
+  | 'ACKNOWLEDGED'
+  | 'REVIEWED'
+  | 'RESOLVED'
+  | 'DISMISSED';
+export const MODERATION_STATUSES: ModerationStatus[] = [
+  'OPEN',
+  'ACKNOWLEDGED',
+  'REVIEWED',
+  'RESOLVED',
+  'DISMISSED',
+];
+
+export interface ModerationQueueItem {
+  source: ModerationSource;
+  id: string;
+  kind: string;
+  status: string;
+  severity: string | null;
+  category: string | null;
+  createdAt: string;
+  updatedAt: string;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  overdue: boolean;
+  summary: string;
+}
+
+export function moderationQueuePath(opts: {
+  sources?: ModerationSource[];
+  status?: string;
+  assignee?: string;
+  from?: string;
+  to?: string;
+  overdue?: boolean;
+  slaHours?: number;
+  page: number;
+  size: number;
+}): string {
+  const q = new URLSearchParams();
+  for (const source of opts.sources ?? []) q.append('source', source);
+  if (opts.status) q.set('status', opts.status);
+  if (opts.assignee) q.set('assignee', opts.assignee);
+  if (opts.from) q.set('from', opts.from);
+  if (opts.to) q.set('to', opts.to);
+  if (opts.overdue) q.set('overdue', 'true');
+  if (opts.slaHours !== undefined) q.set('slaHours', String(opts.slaHours));
+  q.set('page', String(opts.page));
+  q.set('size', String(opts.size));
+  return `/api/v1/admin/moderation/queue?${q.toString()}`;
+}
+
+export type RescanTargetType = 'POST' | 'COMMENT' | 'MESSAGE';
+export interface RescanResponse {
+  status: string;
+  targetType: string;
+  targetId: string;
+}
+
+// ---- Bulk account moderation + data-subject tools + notification/retention ----
+
+export type UserBulkAction = 'SUSPEND' | 'UNSUSPEND' | 'WARN' | 'REVOKE_SESSIONS';
+
+export interface UserBulkItemResult {
+  userId: string;
+  success: boolean;
+  code: string | null;
+  message: string | null;
+  noticeId: string | null;
+}
+
+export interface UserBulkResult {
+  bulkId: string;
+  action: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: UserBulkItemResult[];
+}
+
+export interface UserDataExport {
+  generatedAt: string;
+  subjectUserId: string;
+  requestedBy: string;
+  reason: string;
+  purpose: string | null;
+  profile: Record<string, unknown>;
+  counts: Record<string, unknown>;
+  notices: Record<string, unknown>[];
+  feedPosts: Record<string, unknown>[];
+  conversations: Record<string, unknown>[];
+  limits: Record<string, unknown>;
+  excluded: string[];
+}
+
+export interface DeletionCheck {
+  name: string;
+  passed: boolean;
+  expected: string;
+  actual: unknown;
+  note: string | null;
+}
+
+export interface DeletionStatus {
+  userId: string;
+  deletedAt: string | null;
+  deleted: boolean;
+  passed: boolean;
+  checks: DeletionCheck[];
+  checkedAt: string;
+}
+
+export interface NotificationTestPushResult {
+  historyId: string;
+  status: string;
+  deviceCount: number;
+  acceptedCount: number;
+  createdAt: string;
+}
+
+export interface NotificationHistoryRow {
+  id: string;
+  kind: string;
+  requestedBy: string | null;
+  targetUserId: string | null;
+  title: string;
+  body: string;
+  reason: string | null;
+  status: string;
+  deviceCount: number;
+  acceptedCount: number;
+  detail: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface RetentionJobPreview {
+  job: string;
+  table: string;
+  enabled: boolean;
+  eligibleRows: number;
+  error: string | null;
+}
+
+export interface RetentionPreview {
+  generatedAt: string;
+  readOnly: boolean;
+  note: string;
+  totalEligible: number;
+  jobs: RetentionJobPreview[];
+}
+
+// ---- Audit compliance: cursor, async exports, saved views, governance ----
+
+export interface AuditPageResult extends Page<AuditEntry> {
+  nextCursor?: string | null;
+  nextAfterId?: number | null;
+}
+
+export interface AuditExportJob {
+  id: string;
+  requestedBy: string;
+  filters: Record<string, unknown>;
+  purpose: string;
+  status: string;
+  rowCount: number;
+  totalRows: number;
+  processedRows: number;
+  maxRows: number;
+  byteSize: number | null;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  expiresAt: string | null;
+}
+
+export function auditExportDownloadPath(exportId: string): string {
+  return `/api/v1/admin/audit/exports/${encodeURIComponent(exportId)}/download`;
+}
+
+export interface AuditSavedView {
+  id: string;
+  userId: string;
+  name: string;
+  filters: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditGovernancePolicy {
+  retentionDays: number;
+  archiveEnabled: boolean;
+  archiveAfterDays: number;
+  revision: number;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface AuditArchivePreview {
+  archiveAfterDays: number;
+  cutoff: string;
+  eligibleRows: number;
+  minId: number | null;
+  maxId: number | null;
+  oldestCreatedAt: string | null;
+  newestCreatedAt: string | null;
+  archiveEnabled: boolean;
+  maxRowsPerBatch: number;
+  sourceRetentionNote: string;
+}
+
+export interface AuditArchiveRunResult {
+  batchId: string | null;
+  rowCount: number;
+  fromId: number | null;
+  toId: number | null;
+  manifestHash: string | null;
+  createdAt: string;
+  note: string;
+}
+
+export interface AuditArchiveBatch {
+  id: string;
+  requestedBy: string;
+  fromId: number;
+  toId: number;
+  rowCount: number;
+  manifestHash: string;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+export interface AuditChainVerifyResult {
+  valid: boolean;
+  checked: number;
+  fromId: number | null;
+  toId: number | null;
+  breakId: number | null;
+  reason: string | null;
+}
+
+// ---- Ops / release dashboard + runtime settings ----
+
+export interface OpsReleaseMetadata {
+  releaseSha: string;
+  version: string;
+  builtAt: string;
+}
+
+export interface OpsTlsStatus {
+  status: string;
+  notAfter: string | null;
+  daysRemaining: number | null;
+  expiringSoon: boolean;
+}
+
+export interface OpsPeerStatus {
+  name: string;
+  role: string;
+  url: string;
+  status: string;
+  runtime: OpsReleaseMetadata | null;
+  tls: OpsTlsStatus | null;
+  webReleaseVersion: string | null;
+  appUpdate: { latestVersionName: string | null; latestVersionCode: number | null } | null;
+  matchesExpected: boolean | null;
+  detail: string | null;
+}
+
+export interface OpsAlertPipelineSettings {
+  enabled: boolean;
+  dryRun: boolean;
+  referenceOnly: boolean;
+  revision: number;
+  source: string;
+  overrides: { enabled: boolean | null; dryRun: boolean | null; referenceOnly: boolean | null } | null;
+  defaults: { enabled: boolean; dryRun: boolean; referenceOnly: boolean } | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface OpsReleaseExpectation {
+  sha: string | null;
+  version: string | null;
+  tag: string | null;
+  revision: number;
+  source: string;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface OpsBackupStatus {
+  configured: boolean;
+  status: string;
+  latestBundle: string | null;
+  latestManifestAt: string | null;
+  ageHours: number | null;
+  stale: boolean;
+  staleAfterHours: number;
+  restoreDrill: {
+    configured: boolean;
+    status: string;
+    drilledAt: string | null;
+    ageDays: number | null;
+    stale: boolean;
+  } | null;
+  detail: string | null;
+}
+
+export interface OpsStatus {
+  checkedAt: string;
+  release: OpsReleaseMetadata;
+  expectedRelease: OpsReleaseExpectation;
+  flyway: {
+    status: string;
+    currentVersion: string | null;
+    appliedCount: number | null;
+    failedCount: number | null;
+    detail: string | null;
+  };
+  database: { status: string; latencyMs: number | null; detail: string | null };
+  appUpdate: {
+    enabled: boolean;
+    latestVersionName: string | null;
+    latestVersionCode: number | null;
+    minSupportedVersionCode: number | null;
+    gracePeriodDays: number | null;
+  };
+  alertPipeline: OpsAlertPipelineSettings;
+  alertPipelineQueue: {
+    depth: number;
+    capacity: number;
+    dropped: number;
+    scanned: number;
+    alertsCreated: number;
+    optOutSkips: number;
+    failures: number;
+    retentionEnabled: boolean;
+    retentionDryRun: boolean;
+    retentionDays: number;
+  };
+  peers: OpsPeerStatus[];
+  backup: OpsBackupStatus;
+  driftFlags: string[];
+  healthy: boolean;
 }

@@ -85,12 +85,14 @@ describe('CommandPalette', () => {
     expect(within(dialog).getByRole('option', { name: /Users/ })).toBeInTheDocument();
     // Every page is searchable.
     const options = within(dialog).getAllByRole('option');
-    expect(options).toHaveLength(10);
+    expect(options).toHaveLength(12);
     expect(options.map((o) => o.textContent)).toEqual(
       expect.arrayContaining([
         expect.stringContaining('Overview'),
+        expect.stringContaining('Moderation'),
         expect.stringContaining('Audit'),
         expect.stringContaining('System'),
+        expect.stringContaining('Ops'),
       ]),
     );
     expect(dialog).toHaveTextContent('Move');
@@ -137,7 +139,8 @@ describe('CommandPalette', () => {
     // ArrowUp wraps to the last option.
     const input2 = openWithShortcut();
     await user.keyboard('{ArrowUp}');
-    expect(screen.getAllByRole('option')[9]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('option')[11]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('option')[11]).toHaveTextContent('Ops');
     // Backdrop click closes without navigating.
     const backdrop = screen.getByRole('dialog').parentElement as HTMLElement;
     fireEvent.mouseDown(backdrop);
@@ -250,7 +253,9 @@ describe('CommandPalette', () => {
     renderShell(moderatorMe);
     await screen.findByText('overview-page');
     const input = openWithShortcut();
-    expect(screen.getAllByRole('option')).toHaveLength(8);
+    expect(screen.getAllByRole('option')).toHaveLength(10);
+    expect(screen.getByRole('option', { name: /Moderation/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Ops/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Social/ })).toBeNull();
     expect(screen.queryByRole('option', { name: /E2EE/ })).toBeNull();
     await user.type(input, 'social');

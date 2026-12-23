@@ -62,6 +62,8 @@ export function useApiErrorMessage(surface: 'operation' | 'login' = 'operation')
         return t('login.error.server');
       }
       if (error.code === 'REPORT_ASSIGNMENT_CONFLICT') return t('feed.assignment.conflict');
+      if (error.code === 'REPORT_RESOLUTION_CONFLICT') return t('reports.error.resolutionConflict');
+      if (error.code === 'ADMIN_OPS_SETTINGS_CONFLICT') return t('ops.error.conflict');
       if (error.code === 'E2EE_SETTINGS_CONFLICT') return t('e2ee.conflict');
       if (error.code === 'LAST_ADMIN') return t('users.error.lastAdmin');
       if (error.code === 'MALFORMED_RESPONSE') return t('common.error.malformed');
@@ -493,6 +495,38 @@ export function RefreshControl({
         {t('common.refresh')}
       </button>
     </div>
+  );
+}
+
+// Page-level select-all checkbox whose mixed state is reflected natively via
+// the indeterminate DOM property (screen readers announce "mixed").
+export function SelectAllCheckbox({
+  checked,
+  indeterminate,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  onChange: () => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className="checkbox"
+      aria-label={label}
+      checked={checked}
+      disabled={disabled}
+      onChange={onChange}
+    />
   );
 }
 

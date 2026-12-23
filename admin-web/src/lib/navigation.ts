@@ -15,11 +15,13 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/alerts', key: 'nav.alerts', icon: 'alerts' },
   { to: '/feed', key: 'nav.feed', icon: 'feed' },
   { to: '/reports', key: 'nav.reports', icon: 'reports' },
+  { to: '/moderation', key: 'nav.moderation', icon: 'moderation' },
   { to: '/social', key: 'nav.social', icon: 'social', adminOnly: true },
   { to: '/e2ee', key: 'nav.e2ee', icon: 'encryption', adminOnly: true },
   { to: '/rules', key: 'nav.rules', icon: 'rules' },
   { to: '/audit', key: 'nav.audit', icon: 'audit' },
   { to: '/system', key: 'nav.system', icon: 'system' },
+  { to: '/ops', key: 'nav.ops', icon: 'ops' },
 ];
 
 export const ROUTE_TITLES: Record<string, StringKey> = Object.fromEntries(
@@ -32,9 +34,11 @@ export const ROUTE_BLURBS: Record<string, StringKey> = {
   '/alerts': 'page.alerts',
   '/feed': 'page.feed',
   '/reports': 'page.reports',
+  '/moderation': 'page.moderation',
   '/social': 'page.social',
   '/e2ee': 'page.e2ee',
   '/rules': 'page.rules',
   '/audit': 'page.audit',
   '/system': 'page.system',
+  '/ops': 'page.ops',
 };

@@ -117,7 +117,7 @@ describe('AuditPage', () => {
     const { container } = renderPage();
 
     const row = (await screen.findByText('u-admin')).closest('tr') as HTMLElement;
-    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?page=0&size=25');
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?page=0&size=25&purpose=routine_review');
     expect(within(row).getByText('ADMIN')).toBeInTheDocument();
     expect(within(row).getByText('USER_SUSPEND')).toBeInTheDocument();
     expect(within(row).getByText('u-1')).toBeInTheDocument();
@@ -196,7 +196,7 @@ describe('AuditPage', () => {
     await waitFor(
       () =>
         expect(apiMock).toHaveBeenLastCalledWith(
-          `/api/v1/admin/audit?actorId=${actorId}&page=0&size=25`,
+          `/api/v1/admin/audit?actorId=${actorId}&page=0&size=25&purpose=routine_review`,
         ),
       { timeout: 2000 },
     );
@@ -212,7 +212,7 @@ describe('AuditPage', () => {
     await waitFor(
       () =>
         expect(apiMock).toHaveBeenLastCalledWith(
-          '/api/v1/admin/audit?action=EXPORT&page=0&size=25',
+          '/api/v1/admin/audit?action=EXPORT&page=0&size=25&purpose=routine_review',
         ),
       { timeout: 2000 },
     );
@@ -222,7 +222,7 @@ describe('AuditPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
     await waitFor(
       () =>
-        expect(apiMock).toHaveBeenLastCalledWith('/api/v1/admin/audit?page=0&size=25'),
+        expect(apiMock).toHaveBeenLastCalledWith('/api/v1/admin/audit?page=0&size=25&purpose=routine_review'),
       { timeout: 2000 },
     );
   });
@@ -251,20 +251,20 @@ describe('AuditPage', () => {
     await screen.findByText('u-admin');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() =>
-      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?page=1&size=25'),
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?page=1&size=25&purpose=routine_review'),
     );
 
     await user.type(screen.getByLabelText('Action'), 'EXPORT');
     await waitFor(
       () =>
         expect(apiMock).toHaveBeenLastCalledWith(
-          '/api/v1/admin/audit?action=EXPORT&page=0&size=25',
+          '/api/v1/admin/audit?action=EXPORT&page=0&size=25&purpose=routine_review',
         ),
       { timeout: 2000 },
     );
 
     const calledPaths = apiMock.mock.calls.map((c) => c[0]);
-    expect(calledPaths).not.toContain('/api/v1/admin/audit?action=EXPORT&page=1&size=25');
+    expect(calledPaths).not.toContain('/api/v1/admin/audit?action=EXPORT&page=1&size=25&purpose=routine_review');
   });
 
   it('keeps loaded rows visible with an inline retry banner when a refresh fails', async () => {
@@ -333,7 +333,7 @@ describe('AuditPage', () => {
     await user.selectOptions(screen.getByLabelText('Target type'), 'USER');
     await waitFor(() =>
       expect(apiMock).toHaveBeenLastCalledWith(
-        '/api/v1/admin/audit?targetType=USER&page=0&size=25',
+        '/api/v1/admin/audit?targetType=USER&page=0&size=25&purpose=routine_review',
       ),
     );
 
@@ -342,7 +342,7 @@ describe('AuditPage', () => {
     const expectedIso = new Date('2026-11-17T08:00').toISOString();
     await waitFor(() =>
       expect(apiMock).toHaveBeenLastCalledWith(
-        `/api/v1/admin/audit?targetType=USER&from=${encodeURIComponent(expectedIso)}&page=0&size=25`,
+        `/api/v1/admin/audit?targetType=USER&from=${encodeURIComponent(expectedIso)}&page=0&size=25&purpose=routine_review`,
       ),
     );
     expect(container.querySelector('td.mono.micro-copy')).not.toBeNull();
@@ -370,7 +370,7 @@ describe('AuditPage', () => {
     await waitFor(
       () =>
         expect(apiMock).toHaveBeenLastCalledWith(
-          '/api/v1/admin/audit?ip=198.51.100.9&page=0&size=25',
+          '/api/v1/admin/audit?ip=198.51.100.9&page=0&size=25&purpose=routine_review',
         ),
       { timeout: 2000 },
     );
@@ -385,7 +385,7 @@ describe('AuditPage', () => {
     await user.selectOptions(screen.getByLabelText('Quick action'), 'USER_CHANGE_ROLE');
     await waitFor(() =>
       expect(apiMock).toHaveBeenLastCalledWith(
-        '/api/v1/admin/audit?action=USER_CHANGE_ROLE&page=0&size=25',
+        '/api/v1/admin/audit?action=USER_CHANGE_ROLE&page=0&size=25&purpose=routine_review',
       ),
     );
     const presetValues = Array.from(
@@ -418,7 +418,7 @@ describe('AuditPage', () => {
     await user.type(screen.getByLabelText('Action'), 'AUDIT_EXPORT');
     await waitFor(() =>
       expect(apiMock).toHaveBeenLastCalledWith(
-        '/api/v1/admin/audit?action=AUDIT_EXPORT&targetType=USER&page=0&size=25',
+        '/api/v1/admin/audit?action=AUDIT_EXPORT&targetType=USER&page=0&size=25&purpose=routine_review',
       ),
       { timeout: 2000 },
     );
@@ -427,7 +427,7 @@ describe('AuditPage', () => {
 
     await waitFor(() => expect(exportMock).toHaveBeenCalledTimes(1));
     const filters = exportMock.mock.calls[0][0] as URLSearchParams;
-    expect(filters.toString()).toBe('action=AUDIT_EXPORT&targetType=USER');
+    expect(filters.toString()).toBe('action=AUDIT_EXPORT&targetType=USER&purpose=routine_review');
     expect(filters.has('page')).toBe(false);
     expect(filters.has('size')).toBe(false);
     expect(filters.toString()).not.toContain('token');
@@ -449,7 +449,7 @@ describe('AuditPage', () => {
     await user.type(ipInput, '198.51.100.9');
     await waitFor(
       () => expect(apiMock).toHaveBeenLastCalledWith(
-        '/api/v1/admin/audit?ip=198.51.100.9&page=0&size=25',
+        '/api/v1/admin/audit?ip=198.51.100.9&page=0&size=25&purpose=routine_review',
       ),
       { timeout: 2000 },
     );

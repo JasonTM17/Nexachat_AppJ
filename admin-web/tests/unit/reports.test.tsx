@@ -176,7 +176,7 @@ describe('ReportsPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/reports/r1/resolve', {
       method: 'POST',
-      body: { status: 'DISMISSED', reason: 'duplicate report' },
+      body: { status: 'DISMISSED', reason: 'duplicate report', expectedStatus: 'OPEN' },
     });
   });
 
@@ -190,7 +190,7 @@ describe('ReportsPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/reports/r1/resolve', {
       method: 'POST',
-      body: { status: 'REVIEWED' },
+      body: { status: 'REVIEWED', expectedStatus: 'OPEN' },
     });
   });
 

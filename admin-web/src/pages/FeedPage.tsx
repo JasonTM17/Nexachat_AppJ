@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   api,
@@ -13,12 +13,13 @@ import {
   type FeedReportStatus,
   type FeedTargetType,
   type FeedTargetState,
-  type Page,
+  type ReportPage,
+  type ReportQueueSummary,
 } from '../api';
 import { useSession } from '../auth';
 import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
-import { expectPage, expectRecords } from '../lib/shape';
+import { expectPage, expectRecords, isRecord } from '../lib/shape';
 import {
   UUID_RE,
   enumParam,
@@ -34,12 +35,16 @@ import {
   Loading,
   Pager,
   RefreshControl,
+  SelectAllCheckbox,
   Toast,
+  fmtNum,
   fmtTime,
   useApiErrorMessage,
   useToast,
 } from '../components/ui';
 import { ReportVideoPreview } from '../components/ReportVideoPreview';
+import { ReportCasePanel } from '../components/ReportCasePanel';
+import { ReportBulkActions } from '../components/ReportBulkActions';
 
 const PAGE_SIZE = 25;
 const POLL_MS = 60_000;
@@ -78,6 +83,15 @@ const STATE_TONE: Record<FeedTargetState, string> = {
   DELETED: 'low',
 };
 
+const slaHoursParam = {
+  fallback: '',
+  parse: (raw: string | null) => {
+    if (!raw || !/^\d{1,4}$/.test(raw)) return '';
+    const n = Number(raw);
+    return n >= 1 && n <= 720 ? String(n) : '';
+  },
+};
+
 const FEED_URL_PARAMS = {
   status: enumParam(['OPEN', 'REVIEWED', 'DISMISSED'] as const, 'OPEN'),
   content: enumParam(['ALL', 'SHORT_VIDEO', 'NOTE', 'POST', 'COMMENT'] as const, 'ALL'),
@@ -89,9 +103,37 @@ const FEED_URL_PARAMS = {
       return UUID_RE.test(raw) ? raw.toLowerCase() : '';
     },
   },
+  overdue: enumParam(['', 'true'] as const, ''),
+  slaHours: slaHoursParam,
   page: pageParam(),
   report: uuidParam(),
 };
+
+const SUMMARY_KEYS: [keyof ReportQueueSummary, StringKey][] = [
+  ['open', 'reports.summary.open'],
+  ['reviewed', 'reports.summary.reviewed'],
+  ['dismissed', 'reports.summary.dismissed'],
+  ['overdue', 'reports.summary.overdue'],
+  ['unassigned', 'reports.summary.unassigned'],
+  ['total', 'reports.summary.total'],
+];
+
+function normalizeSummary(raw: unknown): ReportQueueSummary | undefined {
+  if (!isRecord(raw)) return undefined;
+  const keys: (keyof ReportQueueSummary)[] = [
+    'open', 'reviewed', 'dismissed', 'overdue', 'unassigned', 'total', 'slaHours',
+  ];
+  if (!keys.every((key) => typeof raw[key] === 'number' && Number.isFinite(raw[key]))) {
+    return undefined;
+  }
+  return raw as unknown as ReportQueueSummary;
+}
+
+function normalizeReportPage(value: unknown): ReportPage<FeedReport> {
+  const page = expectPage<FeedReport>(value, 'feed reports');
+  const summary = normalizeSummary((value as Record<string, unknown>).summary);
+  return summary ? { ...page, summary } : page;
+}
 
 export default function FeedPage() {
   const { t } = useI18n();
@@ -100,6 +142,8 @@ export default function FeedPage() {
   const status = url.status as FeedReportStatus;
   const content = url.content as FeedContentFilter;
   const assigneeFilter = url.assignee;
+  const overdue = url.overdue === 'true';
+  const slaHours = url.slaHours;
   const page = Number(url.page);
   const reportId = url.report;
   const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
@@ -108,7 +152,7 @@ export default function FeedPage() {
     report: FeedReport;
     userId: string;
   } | null>(null);
-  const [data, setData] = useState<Page<FeedReport> | null>(null);
+  const [data, setData] = useState<ReportPage<FeedReport> | null>(null);
   const [failed, setFailed] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -117,6 +161,7 @@ export default function FeedPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [hiding, setHiding] = useState<FeedReport | null>(null);
   const [unhiding, setUnhiding] = useState<FeedReport | null>(null);
   // Dismiss / mark-reviewed are irreversible one-click status changes, so
@@ -131,7 +176,7 @@ export default function FeedPage() {
   const toast = useToast();
   const [assigneesError, setAssigneesError] = useState<unknown>(null);
   const dataKeyRef = useRef('');
-  const queryKey = `${status}|${content}|${assigneeFilter}|${page}`;
+  const queryKey = `${status}|${content}|${assigneeFilter}|${overdue ? '1' : ''}|${slaHours}|${page}`;
 
   const load = useCallback((clearBanner = true) => {
     if (clearBanner) setActionError(null);
@@ -139,8 +184,17 @@ export default function FeedPage() {
     setRefreshing(true);
     const requestKey = queryKey;
     latest(
-      api<unknown>(feedReportsPath(status, page, PAGE_SIZE, content, assigneeFilter))
-        .then((res) => expectPage<FeedReport>(res, 'feed reports')),
+      api<unknown>(
+        feedReportsPath(
+          status,
+          page,
+          PAGE_SIZE,
+          content,
+          assigneeFilter,
+          overdue,
+          slaHours ? Number(slaHours) : undefined,
+        ),
+      ).then(normalizeReportPage),
       (res, err) => {
         setRefreshing(false);
         if (res) {
@@ -149,6 +203,13 @@ export default function FeedPage() {
           setExpanded((previous) => {
             const visible = new Set(res.items.map((item) => item.id));
             return new Set([...previous].filter((id) => visible.has(id)));
+          });
+          setSelected((previous) => {
+            if (previous.size === 0) return previous;
+            const actionable = new Set(
+              res.items.filter((item) => item.status === 'OPEN').map((item) => item.id),
+            );
+            return new Set([...previous].filter((id) => actionable.has(id)));
           });
           setUpdatedAt(new Date());
           setLoadError(null);
@@ -170,7 +231,7 @@ export default function FeedPage() {
         }
       },
     );
-  }, [status, page, content, assigneeFilter, queryKey, latest, updateUrl]);
+  }, [status, page, content, assigneeFilter, overdue, slaHours, queryKey, latest, updateUrl]);
 
   const pollLoad = useCallback(() => load(false), [load]);
 
@@ -192,6 +253,7 @@ export default function FeedPage() {
 
   useEffect(() => {
     setExpanded(new Set());
+    setSelected(new Set());
     load(true);
   }, [load]);
   useEffect(() => {
@@ -221,7 +283,12 @@ export default function FeedPage() {
       toast.show(success);
       load(true);
     } catch (err) {
-      if (err instanceof ApiException && ['REPORT_ASSIGNMENT_CONFLICT', 'NOTE_CONFLICT', 'NOTE_UNAVAILABLE'].includes(err.code)) {
+      if (err instanceof ApiException && [
+        'REPORT_ASSIGNMENT_CONFLICT',
+        'REPORT_RESOLUTION_CONFLICT',
+        'NOTE_CONFLICT',
+        'NOTE_UNAVAILABLE',
+      ].includes(err.code)) {
         load(false);
       }
       setActionError(err);
@@ -256,7 +323,15 @@ export default function FeedPage() {
 
   const resolve = (report: FeedReport, next: 'REVIEWED' | 'DISMISSED', reason: string) =>
     void run(report, () =>
-      api(feedResolvePath(report.id), { method: 'POST', body: { status: next, ...(reason && { reason }) } }),
+      api(feedResolvePath(report.id), {
+        method: 'POST',
+        body: {
+          status: next,
+          ...(reason && { reason }),
+          ...(report.resolutionRevision !== undefined && { expectedRevision: report.resolutionRevision }),
+          expectedStatus: report.status,
+        },
+      }),
     t('feed.success.resolved'),
     ).finally(() => setResolving(null));
 
@@ -271,6 +346,15 @@ export default function FeedPage() {
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setExpanded(next);
+  };
+
+  const toggleSelected = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const copyTargetId = async (targetId: string, opener?: HTMLElement | null) => {
@@ -305,7 +389,35 @@ export default function FeedPage() {
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
-  const filtered = status !== 'OPEN' || content !== 'ALL' || assigneeFilter !== '';
+  const filtered = status !== 'OPEN' || content !== 'ALL' || assigneeFilter !== ''
+    || overdue || slaHours !== '';
+  const actionableItems = data ? data.items.filter((r) => r.status === 'OPEN') : [];
+  const allSelected = actionableItems.length > 0
+    && actionableItems.every((r) => selected.has(r.id));
+  const someSelected = actionableItems.some((r) => selected.has(r.id));
+  const selectedIds = actionableItems.filter((r) => selected.has(r.id)).map((r) => r.id);
+  const selectedHasNote = actionableItems.some((r) => selected.has(r.id) && r.targetType === 'NOTE');
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(actionableItems.map((r) => r.id)));
+    }
+  };
+  const clearFilters = () => {
+    updateUrl(
+      {
+        status: 'OPEN',
+        content: 'ALL',
+        assignee: '',
+        overdue: '',
+        slaHours: '',
+        page: '0',
+        report: '',
+      },
+      { replace: true },
+    );
+  };
 
   return (
     <>
@@ -315,6 +427,21 @@ export default function FeedPage() {
         refreshing={refreshing}
         stale={stale}
       />
+      {data?.summary && (
+        <section className="summary-section" aria-label={t('reports.summary.title')}>
+          <div className="status-grid summary-grid">
+            {SUMMARY_KEYS.map(([key, labelKey]) => (
+              <div className="card status-item" key={key}>
+                <span className="muted meta-copy">{t(labelKey)}</span>
+                <strong>{fmtNum(data.summary![key])}</strong>
+              </div>
+            ))}
+          </div>
+          <div className="muted meta-copy">
+            {t('reports.summary.sla', { hours: data.summary.slaHours })}
+          </div>
+        </section>
+      )}
       <div className="filters">
         <label className="filter-field">
           <span>{t('feed.status')}</span>
@@ -354,6 +481,32 @@ export default function FeedPage() {
               <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
             ))}
           </select>
+        </label>
+        <label className="check-row filter-check">
+          <input
+            type="checkbox"
+            checked={overdue}
+            onChange={(e) => {
+              updateUrl({ overdue: e.target.checked ? 'true' : '', page: '0', report: '' });
+            }}
+          />
+          <span>{t('reports.filter.overdue')}</span>
+        </label>
+        <label className="filter-field">
+          <span>{t('reports.filter.slaHours')}</span>
+          <input
+            className="input"
+            style={{ width: 96 }}
+            type="number"
+            min={1}
+            max={720}
+            placeholder="24"
+            aria-label={t('reports.filter.slaHours')}
+            value={slaHours}
+            onChange={(e) => {
+              updateUrl({ slaHours: e.target.value, page: '0', report: '' });
+            }}
+          />
         </label>
         {isAdmin && assigneesFailed && (
           <span className="form-error dialog-inline-error" role="alert">
@@ -395,23 +548,34 @@ export default function FeedPage() {
         <Empty
           title={!filtered ? t('feed.empty.open.title') : undefined}
           hint={filtered ? t('common.empty.filtered') : t('feed.empty.open.hint')}
-          onClearFilters={
-            filtered
-              ? () => {
-                  updateUrl(
-                    { status: 'OPEN', content: 'ALL', assignee: '', page: '0', report: '' },
-                    { replace: true },
-                  );
-                }
-              : undefined
-          }
+          onClearFilters={filtered ? clearFilters : undefined}
         />
       ) : (
         <>
+          <ReportBulkActions
+            family="feed"
+            selectedIds={selectedIds}
+            assignees={assignees}
+            isAdmin={isAdmin}
+            selectedHasNote={selectedHasNote}
+            onCompleted={() => {
+              setSelected(new Set());
+              load(true);
+            }}
+          />
           <div className="table-wrap feed-table responsive-cards">
             <table>
               <thead>
                 <tr>
+                  <th scope="col" className="col-select">
+                    <SelectAllCheckbox
+                      checked={allSelected}
+                      indeterminate={someSelected && !allSelected}
+                      onChange={toggleSelectAll}
+                      label={t('common.selectAll')}
+                      disabled={actionableItems.length === 0}
+                    />
+                  </th>
                   <th scope="col" className="col-lo">{t('feed.col.type')}</th>
                   <th scope="col">{t('feed.col.content')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.reason')}</th>
@@ -426,6 +590,7 @@ export default function FeedPage() {
               <tbody>
                 {data.items.map((r) => {
                   const open = expanded.has(r.id);
+                  const caseOpen = reportId === r.id;
                   const rawBody = r.messageSnapshot ?? r.targetBody;
                   const body = rawBody !== null && rawBody !== undefined && rawBody.trim() !== ''
                     ? rawBody
@@ -442,139 +607,202 @@ export default function FeedPage() {
                     : TYPE_KEY[r.targetType]);
                   const canAssign = r.status === 'OPEN' && r.assignmentRevision !== undefined;
                   const assignedToMe = !!me && r.assigneeId === me.userId;
+                  const resolvedLabel = r.resolvedByName || r.resolvedBy || null;
+                  const hasResolutionMeta = r.status !== 'OPEN'
+                    && Boolean(resolvedLabel || r.resolvedAt || r.resolutionReason);
+                  const hasHiddenMeta = r.targetHidden
+                    && Boolean(r.hiddenByName || r.hiddenBy || r.hiddenAt || r.hiddenReason);
                   return (
-                    <tr
-                      className={r.id === reportId ? 'plain row-highlight' : 'plain'}
-                      key={r.id}
-                      data-report-id={r.id}
-                    >
-                      <td data-label={t('feed.col.type')} className="col-lo">
-                        {typeLabel}
-                      </td>
-                      <td data-label={t('feed.col.content')}>
-                        <div
-                          className={open ? 'snippet feed-report-text' : longBody ? 'truncate' : 'feed-report-text'}
-                          title={!open && longBody ? text : undefined}
-                        >
-                          {text}
-                        </div>
-                        {((open && r.details) || (!body && r.details)) && (
-                          <div className="muted feed-report-details">
-                            {r.details}
-                          </div>
-                        )}
-                        {body && (longBody || r.details) && (
-                          <button
-                            type="button"
-                            className="btn ghost sm feed-expand-btn"
-                            aria-expanded={open}
-                            onClick={() => toggle(r.id)}
+                    <Fragment key={r.id}>
+                      <tr
+                        className={caseOpen ? 'plain row-highlight' : 'plain'}
+                        data-report-id={r.id}
+                      >
+                        <td className="col-select">
+                          <input
+                            type="checkbox"
+                            className="checkbox"
+                            aria-label={`${t('common.select')} ${r.id}`}
+                            disabled={r.status !== 'OPEN'}
+                            checked={selected.has(r.id)}
+                            onChange={() => toggleSelected(r.id)}
+                          />
+                        </td>
+                        <td data-label={t('feed.col.type')} className="col-lo">
+                          {typeLabel}
+                        </td>
+                        <td data-label={t('feed.col.content')}>
+                          <div
+                            className={open ? 'snippet feed-report-text' : longBody ? 'truncate' : 'feed-report-text'}
+                            title={!open && longBody ? text : undefined}
                           >
-                            {t(open ? 'feed.collapse' : 'feed.expand')}
-                          </button>
-                        )}
-                        {r.targetHasVideo && !r.targetDeleted && (
-                          <ReportVideoPreview key={r.id} reportId={r.id} />
-                        )}
-                        {r.targetChanged && <div className="muted feed-report-details">{t('feed.note.changed')}</div>}
-                        {r.assignmentRevision !== undefined && (
-                          <div className="muted feed-report-details">
-                            {t('feed.assignment.assignee')}{' · '}
-                            {r.assigneeName || r.assigneeId || t('feed.assignment.unassigned')}
+                            {text}
                           </div>
-                        )}
-                      </td>
-                      <td data-label={t('feed.col.reason')} className="col-lo">
-                        <Chip>{labelFromMap(FEED_REASON_KEYS, r.reason, t)}</Chip>
-                      </td>
-                      <td data-label={t('feed.col.author')} className="col-lo">
-                        {r.authorId ? (
-                          <Link to={`/users?userId=${encodeURIComponent(r.authorId)}`}>
-                            {r.authorName ?? r.authorId}
+                          {((open && r.details) || (!body && r.details)) && (
+                            <div className="muted feed-report-details">
+                              {r.details}
+                            </div>
+                          )}
+                          {body && (longBody || r.details) && (
+                            <button
+                              type="button"
+                              className="btn ghost sm feed-expand-btn"
+                              aria-expanded={open}
+                              onClick={() => toggle(r.id)}
+                            >
+                              {t(open ? 'feed.collapse' : 'feed.expand')}
+                            </button>
+                          )}
+                          {r.targetHasVideo && !r.targetDeleted && (
+                            <ReportVideoPreview key={r.id} reportId={r.id} />
+                          )}
+                          {r.targetChanged && <div className="muted feed-report-details">{t('feed.note.changed')}</div>}
+                          {r.assignmentRevision !== undefined && (
+                            <div className="muted feed-report-details">
+                              {t('feed.assignment.assignee')}{' · '}
+                              {r.assigneeName || r.assigneeId || t('feed.assignment.unassigned')}
+                            </div>
+                          )}
+                        </td>
+                        <td data-label={t('feed.col.reason')} className="col-lo">
+                          <Chip>{labelFromMap(FEED_REASON_KEYS, r.reason, t)}</Chip>
+                        </td>
+                        <td data-label={t('feed.col.author')} className="col-lo">
+                          {r.authorId ? (
+                            <Link to={`/users?userId=${encodeURIComponent(r.authorId)}`}>
+                              {r.authorName ?? r.authorId}
+                            </Link>
+                          ) : (
+                            r.authorName ?? r.authorId ?? '—'
+                          )}
+                        </td>
+                        <td data-label={t('feed.col.reporter')} className="col-lo">
+                          <Link to={`/users?userId=${encodeURIComponent(r.reporterId)}`}>
+                            {r.reporterName || r.reporterId}
                           </Link>
-                        ) : (
-                          r.authorName ?? r.authorId ?? '—'
-                        )}
-                      </td>
-                      <td data-label={t('feed.col.reporter')} className="col-lo">
-                        <Link to={`/users?userId=${encodeURIComponent(r.reporterId)}`}>
-                          {r.reporterName || r.reporterId}
-                        </Link>
-                      </td>
-                      <td data-label={t('feed.col.target')} className="col-lo">
-                        <div className="feed-target-id">
-                          <span className="mono">{r.targetId}</span>
-                          <button
-                            type="button"
-                            className="btn ghost sm"
-                            aria-label={`${t('feed.target.copy')} ${r.targetId}`}
-                            onClick={(e) => void copyTargetId(r.targetId, e.currentTarget)}
-                          >
-                            {t('feed.target.copy')}
-                          </button>
-                        </div>
-                      </td>
-                      <td data-label={t('feed.col.state')} className="col-lo">
-                        <Chip tone={STATE_TONE[targetState]}>
-                          {t(STATE_KEY[targetState])}
-                        </Chip>
-                      </td>
-                      <td data-label={t('feed.col.reported')} className="col-lo col-time">{fmtTime(r.createdAt)}</td>
-                      <td data-label={t('feed.col.actions')} className="col-actions">
-                        <div className="action-row">
-                          {targetState === 'VISIBLE' && !r.targetChanged && (
+                        </td>
+                        <td data-label={t('feed.col.target')} className="col-lo">
+                          <div className="feed-target-id">
+                            <span className="mono">{r.targetId}</span>
                             <button
-                              className="btn danger sm"
-                              disabled={busyIds.has(r.id)}
-                              onClick={() => setHiding(r)}
+                              type="button"
+                              className="btn ghost sm"
+                              aria-label={`${t('feed.target.copy')} ${r.targetId}`}
+                              onClick={(e) => void copyTargetId(r.targetId, e.currentTarget)}
                             >
-                              {t('feed.action.hide')}
+                              {t('feed.target.copy')}
                             </button>
+                          </div>
+                        </td>
+                        <td data-label={t('feed.col.state')} className="col-lo">
+                          <Chip tone={STATE_TONE[targetState]}>
+                            {t(STATE_KEY[targetState])}
+                          </Chip>
+                          {hasHiddenMeta && (
+                            <div className="muted feed-report-details">
+                              {t('feed.hidden.meta', { name: r.hiddenByName || r.hiddenBy || '—' })}
+                              {r.hiddenAt ? ` · ${fmtTime(r.hiddenAt)}` : ''}
+                              {r.hiddenReason && <div>{r.hiddenReason}</div>}
+                            </div>
                           )}
-                          {targetState === 'HIDDEN' && !r.targetChanged && (
+                        </td>
+                        <td data-label={t('feed.col.reported')} className="col-lo col-time">
+                          <div>{fmtTime(r.createdAt)}</div>
+                          {r.overdue && (
+                            <Chip
+                              tone="critical"
+                              label={r.slaDueAt
+                                ? t('reports.slaDue', { time: fmtTime(r.slaDueAt) })
+                                : undefined}
+                            >
+                              {t('reports.overdue')}
+                            </Chip>
+                          )}
+                          {hasResolutionMeta && (
+                            <div className="muted feed-report-details">
+                              {resolvedLabel || '—'}
+                              {r.resolvedAt ? ` · ${fmtTime(r.resolvedAt)}` : ''}
+                              {r.resolutionReason && <div>{r.resolutionReason}</div>}
+                            </div>
+                          )}
+                        </td>
+                        <td data-label={t('feed.col.actions')} className="col-actions">
+                          <div className="action-row">
                             <button
-                              className="btn sm"
-                              disabled={busyIds.has(r.id)}
-                              onClick={() => setUnhiding(r)}
+                              type="button"
+                              className="btn ghost sm"
+                              aria-expanded={caseOpen}
+                              onClick={() => {
+                                updateUrl({ report: caseOpen ? '' : r.id });
+                              }}
                             >
-                              {t('feed.action.unhide')}
+                              {t(caseOpen ? 'case.close' : 'case.open')}
                             </button>
-                          )}
-                          {canAssign && isAdmin && (
-                            <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
-                              setEditingAssignment({ report: r, userId: r.assigneeId ?? '' });
-                            }}>
-                              {t('feed.assignment.edit')}
-                            </button>
-                          )}
-                          {canAssign && !isAdmin && me && (!r.assigneeId || assignedToMe) && (
-                            <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
-                              assign(r, assignedToMe ? null : me.userId);
-                            }}>
-                              {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
-                            </button>
-                          )}
-                          {r.status === 'OPEN' && (
-                            <>
+                            {targetState === 'VISIBLE' && !r.targetChanged && (
                               <button
-                                className="btn ghost sm"
+                                className="btn danger sm"
                                 disabled={busyIds.has(r.id)}
-                                onClick={() => setResolving({ report: r, next: 'DISMISSED' })}
+                                onClick={() => setHiding(r)}
                               >
-                                {t('feed.action.dismiss')}
+                                {t('feed.action.hide')}
                               </button>
+                            )}
+                            {targetState === 'HIDDEN' && !r.targetChanged && (
                               <button
-                                className="btn primary sm"
+                                className="btn sm"
                                 disabled={busyIds.has(r.id)}
-                                onClick={() => setResolving({ report: r, next: 'REVIEWED' })}
+                                onClick={() => setUnhiding(r)}
                               >
-                                {t('feed.action.review')}
+                                {t('feed.action.unhide')}
                               </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                            )}
+                            {canAssign && isAdmin && (
+                              <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
+                                setEditingAssignment({ report: r, userId: r.assigneeId ?? '' });
+                              }}>
+                                {t('feed.assignment.edit')}
+                              </button>
+                            )}
+                            {canAssign && !isAdmin && me && (!r.assigneeId || assignedToMe) && (
+                              <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
+                                assign(r, assignedToMe ? null : me.userId);
+                              }}>
+                                {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
+                              </button>
+                            )}
+                            {r.status === 'OPEN' && (
+                              <>
+                                <button
+                                  className="btn ghost sm"
+                                  disabled={busyIds.has(r.id)}
+                                  onClick={() => setResolving({ report: r, next: 'DISMISSED' })}
+                                >
+                                  {t('feed.action.dismiss')}
+                                </button>
+                                <button
+                                  className="btn primary sm"
+                                  disabled={busyIds.has(r.id)}
+                                  onClick={() => setResolving({ report: r, next: 'REVIEWED' })}
+                                >
+                                  {t('feed.action.review')}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      {caseOpen && (
+                        <tr className="plain case-row">
+                          <td colSpan={10}>
+                            <ReportCasePanel
+                              family="feed"
+                              reportId={r.id}
+                              refreshToken={updatedAt?.getTime()}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>

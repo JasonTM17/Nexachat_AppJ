@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   type Page,
+  type UserBulkAction,
+  type UserBulkResult,
   type UserDetail,
   type UserSummary,
 } from '../api';
@@ -12,6 +14,7 @@ import UserActivityHistory from '../components/UserActivityHistory';
 import UserE2eeDevices from '../components/UserE2eeDevices';
 import UserNotices from '../components/UserNotices';
 import UserSessions from '../components/UserSessions';
+import { UserDataTools } from '../components/UserDataTools';
 import { useSession } from '../auth';
 import { useLatestRequest } from '../lib/async';
 import { expectPage, expectRecords, isRecord, malformedResponse } from '../lib/shape';
@@ -31,6 +34,7 @@ import {
   ErrorBlock,
   Loading,
   Pager,
+  SelectAllCheckbox,
   Toast,
   fmtNum,
   fmtTime,
@@ -58,6 +62,13 @@ type Action =
   | { kind: 'revoke' }
   | { kind: 'warn' }
   | { kind: 'role'; role: string };
+
+const BULK_ACTIONS: { action: UserBulkAction; key: StringKey; danger: boolean }[] = [
+  { action: 'SUSPEND', key: 'users.action.suspend', danger: true },
+  { action: 'UNSUSPEND', key: 'users.action.unsuspend', danger: false },
+  { action: 'WARN', key: 'users.action.warn', danger: false },
+  { action: 'REVOKE_SESSIONS', key: 'users.action.revoke', danger: true },
+];
 
 function statusOf(u: UserSummary): StringKey {
   if (u.deletedAt) return 'users.status.deleted';
@@ -92,6 +103,11 @@ export default function UsersPage() {
   const [showDeleted, setShowDeleted] = useState(false);
   const [deleted, setDeleted] = useState<UserSummary[] | null>(null);
   const [deletedBusy, setDeletedBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkAction, setBulkAction] = useState<UserBulkAction | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<unknown>(null);
+  const [bulkResult, setBulkResult] = useState<UserBulkResult | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -156,6 +172,12 @@ export default function UsersPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // A filter or page change starts a new result set; stale row ids must not
+  // remain selected for a bulk action against another slice.
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [params]);
 
   // The clicked row carries its own busy/error feedback: a failure here must
   // not surface only in a banner above the (possibly scrolled-away) table,
@@ -291,6 +313,33 @@ export default function UsersPage() {
     }
   };
 
+  const runBulk = async (action: UserBulkAction, reason: string) => {
+    if (bulkBusy || selectedIds.size === 0) return;
+    setBulkBusy(true);
+    setBulkError(null);
+    const userIds = [...selectedIds];
+    try {
+      const res = await api<UserBulkResult>('/api/v1/admin/users/bulk', {
+        method: 'POST',
+        body: { action, userIds, ...(reason ? { reason } : {}) },
+      });
+      if (!isRecord(res) || !Array.isArray(res.results)) {
+        throw malformedResponse('bulk moderation result');
+      }
+      const result = res as unknown as UserBulkResult;
+      setBulkResult(result);
+      setSelectedIds(new Set());
+      setBulkAction(null);
+      toast.show(t('users.bulk.done', { succeeded: result.succeeded, failed: result.failed }));
+      load();
+      if (selectedIdRef.current) openDetail(selectedIdRef.current, { silent: true });
+    } catch (err) {
+      setBulkError(err);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const toggleDeleted = () => {
     setActionError(null);
     if (showDeleted) {
@@ -315,6 +364,26 @@ export default function UsersPage() {
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const selectable = data ? data.items.filter((u) => !u.deletedAt) : [];
+  const allSelected = selectable.length > 0 && selectable.every((u) => selectedIds.has(u.id));
+  const someSelected = selectable.some((u) => selectedIds.has(u.id));
+  const toggleSelectAll = () => {
+    if (allSelected) setSelectedIds(new Set());
+    else setSelectedIds(new Set(selectable.map((u) => u.id)));
+  };
+  const toggleSelected = (id: string) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const bulkActionEntry = BULK_ACTIONS.find((entry) => entry.action === bulkAction);
+  const userName = (id: string) => {
+    const found = data?.items.find((u) => u.id === id);
+    return found?.displayName || found?.phone || id;
+  };
 
   return (
     <>
@@ -371,6 +440,72 @@ export default function UsersPage() {
           {deletedBusy ? t('common.loading') : t('users.deleted')}
         </button>
       </div>
+
+      {selectedIds.size > 0 && (
+        <div className="bulk-toolbar" role="group" aria-label={t('users.bulk.toolbar')}>
+          <span className="muted meta-copy">
+            {t('common.selected', { n: selectedIds.size })}
+          </span>
+          {BULK_ACTIONS.map((entry) => (
+            <button
+              key={entry.action}
+              type="button"
+              className={`btn ${entry.danger ? 'danger' : 'ghost'} sm`}
+              disabled={bulkBusy}
+              onClick={() => {
+                setBulkError(null);
+                setBulkAction(entry.action);
+              }}
+            >
+              {t(entry.key)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {bulkError !== null && bulkAction === null && (
+        <div className="form-error" role="alert">{formatError(bulkError)}</div>
+      )}
+
+      {bulkResult && (
+        <section className="card bulk-result" aria-label={t('users.bulk.resultTitle')}>
+          <div className="action-row">
+            <strong>
+              {t('users.bulk.summary', {
+                succeeded: bulkResult.succeeded,
+                failed: bulkResult.failed,
+                total: bulkResult.total,
+              })}
+            </strong>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => setBulkResult(null)}
+            >
+              {t('common.close')}
+            </button>
+          </div>
+          {bulkResult.results.length > 0 && (
+            <ul className="bulk-result-list">
+              {bulkResult.results.map((item) => (
+                <li key={item.userId}>
+                  <span>{userName(item.userId)}</span>{' '}
+                  <code dir="ltr">{item.userId}</code>{' '}
+                  <span className={item.success ? 'chip success' : 'chip high'}>
+                    {t(item.success ? 'reports.bulk.itemOk' : 'reports.bulk.itemFailed')}
+                  </span>
+                  {!item.success && (
+                    <span className="muted">
+                      {' '}
+                      {[item.code, item.message].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {/* With the drawer open, its scrim covers the page, so the page-top
           alert is only for failures that happen without a drawer. */}
@@ -433,6 +568,15 @@ export default function UsersPage() {
             <table>
               <thead>
                 <tr>
+                  <th scope="col" className="col-select">
+                    <SelectAllCheckbox
+                      checked={allSelected}
+                      indeterminate={someSelected && !allSelected}
+                      onChange={toggleSelectAll}
+                      label={t('common.selectAll')}
+                      disabled={selectable.length === 0}
+                    />
+                  </th>
                   <th scope="col">{t('users.col.user')}</th>
                   <th scope="col" className="col-lo">{t('users.col.role')}</th>
                   <th scope="col">{t('users.col.status')}</th>
@@ -455,6 +599,16 @@ export default function UsersPage() {
                       openDetail(u.id, { syncUrl: true });
                     }}
                   >
+                    <td className="col-select" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        className="checkbox"
+                        aria-label={`${t('common.select')} ${u.id}`}
+                        disabled={Boolean(u.deletedAt)}
+                        checked={selectedIds.has(u.id)}
+                        onChange={() => toggleSelected(u.id)}
+                      />
+                    </td>
                     <td data-label={t('users.col.user')}>
                       <div>
                         <div>{u.displayName ?? '—'}</div>
@@ -578,6 +732,7 @@ export default function UsersPage() {
           )}
           {!detailBusy && isAdmin && (
             <>
+              <UserDataTools key={'data-tools-' + selected.user.id} userId={selected.user.id} />
               {!selected.user.deletedAt && (
                 <>
                   <LoginHistory
@@ -646,6 +801,26 @@ export default function UsersPage() {
       )}
 
       <Toast message={toast.message} />
+      {bulkAction && bulkActionEntry && (
+        <ConfirmDialog
+          title={t(bulkActionEntry.key)}
+          requireReason={bulkAction === 'SUSPEND' || bulkAction === 'WARN'}
+          allowReason={bulkAction !== 'SUSPEND' && bulkAction !== 'WARN'}
+          maxReasonLength={500}
+          confirmDanger={bulkAction === 'SUSPEND' || bulkAction === 'REVOKE_SESSIONS'}
+          busy={bulkBusy}
+          onConfirm={(reason) => void runBulk(bulkAction, reason)}
+          onCancel={() => {
+            setBulkError(null);
+            setBulkAction(null);
+          }}
+        >
+          <p className="muted meta-copy">{t('common.selected', { n: selectedIds.size })}</p>
+          {bulkError !== null && (
+            <div className="form-error" role="alert">{formatError(bulkError)}</div>
+          )}
+        </ConfirmDialog>
+      )}
       {action && (
         <ConfirmDialog
           title={

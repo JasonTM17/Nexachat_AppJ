@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   api,
@@ -8,14 +8,15 @@ import {
   safetyResolvePath,
   type FeedAssignee,
   type FeedReportStatus,
-  type Page,
+  type ReportPage,
+  type ReportQueueSummary,
   type SafetyReport,
   type SafetyReportTargetType,
 } from '../api';
 import { useSession } from '../auth';
 import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
-import { expectPage, expectRecords } from '../lib/shape';
+import { expectPage, expectRecords, isRecord } from '../lib/shape';
 import {
   UUID_RE,
   enumParam,
@@ -31,11 +32,16 @@ import {
   Loading,
   Pager,
   RefreshControl,
+  SelectAllCheckbox,
   Toast,
+  fmtNum,
   fmtTime,
   useApiErrorMessage,
   useToast,
 } from '../components/ui';
+import { EvidenceDialog } from '../components/EvidenceDialog';
+import { ReportCasePanel } from '../components/ReportCasePanel';
+import { ReportBulkActions } from '../components/ReportBulkActions';
 
 const PAGE_SIZE = 25;
 const POLL_MS = 60_000;
@@ -72,6 +78,15 @@ const REASON_HINT_KEY: Record<SafetyReportTargetType, StringKey> = {
   CONVERSATION: 'reports.target.hint.conversation',
 };
 
+const slaHoursParam = {
+  fallback: '',
+  parse: (raw: string | null) => {
+    if (!raw || !/^\d{1,4}$/.test(raw)) return '';
+    const n = Number(raw);
+    return n >= 1 && n <= 720 ? String(n) : '';
+  },
+};
+
 const REPORTS_URL_PARAMS = {
   status: enumParam(['OPEN', 'REVIEWED', 'DISMISSED'] as const, 'OPEN'),
   targetType: enumParam(['', 'USER', 'MESSAGE', 'CONVERSATION'] as const, ''),
@@ -83,9 +98,37 @@ const REPORTS_URL_PARAMS = {
       return UUID_RE.test(raw) ? raw.toLowerCase() : '';
     },
   },
+  overdue: enumParam(['', 'true'] as const, ''),
+  slaHours: slaHoursParam,
   page: pageParam(),
   report: uuidParam(),
 };
+
+const SUMMARY_KEYS: [keyof ReportQueueSummary, StringKey][] = [
+  ['open', 'reports.summary.open'],
+  ['reviewed', 'reports.summary.reviewed'],
+  ['dismissed', 'reports.summary.dismissed'],
+  ['overdue', 'reports.summary.overdue'],
+  ['unassigned', 'reports.summary.unassigned'],
+  ['total', 'reports.summary.total'],
+];
+
+function normalizeSummary(raw: unknown): ReportQueueSummary | undefined {
+  if (!isRecord(raw)) return undefined;
+  const keys: (keyof ReportQueueSummary)[] = [
+    'open', 'reviewed', 'dismissed', 'overdue', 'unassigned', 'total', 'slaHours',
+  ];
+  if (!keys.every((key) => typeof raw[key] === 'number' && Number.isFinite(raw[key]))) {
+    return undefined;
+  }
+  return raw as unknown as ReportQueueSummary;
+}
+
+function normalizeReportPage(value: unknown): ReportPage<SafetyReport> {
+  const page = expectPage<SafetyReport>(value, 'safety reports');
+  const summary = normalizeSummary((value as Record<string, unknown>).summary);
+  return summary ? { ...page, summary } : page;
+}
 
 export default function ReportsPage() {
   const { t } = useI18n();
@@ -94,6 +137,8 @@ export default function ReportsPage() {
   const status = url.status as FeedReportStatus;
   const targetType = url.targetType as SafetyReportTargetType | '';
   const assigneeFilter = url.assignee;
+  const overdue = url.overdue === 'true';
+  const slaHours = url.slaHours;
   const page = Number(url.page);
   const reportId = url.report;
   const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
@@ -102,7 +147,7 @@ export default function ReportsPage() {
     report: SafetyReport;
     userId: string;
   } | null>(null);
-  const [data, setData] = useState<Page<SafetyReport> | null>(null);
+  const [data, setData] = useState<ReportPage<SafetyReport> | null>(null);
   const [failed, setFailed] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -111,6 +156,8 @@ export default function ReportsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [evidenceId, setEvidenceId] = useState<string | null>(null);
   const [resolving, setResolving] = useState<{
     report: SafetyReport;
     next: 'REVIEWED' | 'DISMISSED';
@@ -122,7 +169,7 @@ export default function ReportsPage() {
   const [assigneesError, setAssigneesError] = useState<unknown>(null);
   const [assignError, setAssignError] = useState<unknown>(null);
   const dataKeyRef = useRef('');
-  const queryKey = `${status}|${targetType}|${assigneeFilter}|${page}`;
+  const queryKey = `${status}|${targetType}|${assigneeFilter}|${overdue ? '1' : ''}|${slaHours}|${page}`;
 
   const load = useCallback((clearBanner = true) => {
     if (clearBanner) setActionError(null);
@@ -130,8 +177,17 @@ export default function ReportsPage() {
     setRefreshing(true);
     const requestKey = queryKey;
     latest(
-      api<unknown>(safetyReportsPath(status, targetType, page, PAGE_SIZE, assigneeFilter))
-        .then((res) => expectPage<SafetyReport>(res, 'safety reports')),
+      api<unknown>(
+        safetyReportsPath(
+          status,
+          targetType,
+          page,
+          PAGE_SIZE,
+          assigneeFilter,
+          overdue,
+          slaHours ? Number(slaHours) : undefined,
+        ),
+      ).then(normalizeReportPage),
       (res, err) => {
         setRefreshing(false);
         if (res) {
@@ -140,6 +196,13 @@ export default function ReportsPage() {
           setExpanded((previous) => {
             const visible = new Set(res.items.map((item) => item.id));
             return new Set([...previous].filter((id) => visible.has(id)));
+          });
+          setSelected((previous) => {
+            if (previous.size === 0) return previous;
+            const actionable = new Set(
+              res.items.filter((item) => item.status === 'OPEN').map((item) => item.id),
+            );
+            return new Set([...previous].filter((id) => actionable.has(id)));
           });
           setUpdatedAt(new Date());
           setLoadError(null);
@@ -155,7 +218,7 @@ export default function ReportsPage() {
         }
       },
     );
-  }, [status, targetType, assigneeFilter, page, queryKey, latest, updateUrl]);
+  }, [status, targetType, assigneeFilter, overdue, slaHours, page, queryKey, latest, updateUrl]);
 
   const pollLoad = useCallback(() => load(false), [load]);
 
@@ -177,6 +240,7 @@ export default function ReportsPage() {
 
   useEffect(() => {
     setExpanded(new Set());
+    setSelected(new Set());
     load(true);
   }, [load]);
   useEffect(() => {
@@ -184,8 +248,8 @@ export default function ReportsPage() {
   }, [isAdmin, loadAssignees]);
   useVisiblePolling(pollLoad, POLL_MS);
 
-  // Deep-linked report (?report=<uuid>): expand the full snapshot and
-  // highlight the matching row when visible; otherwise show a clear hint.
+  // Deep-linked report (?report=<uuid>): expand the full snapshot + case
+  // panel and highlight the matching row when visible; otherwise show a hint.
   const reportMissing = Boolean(reportId && data && !data.items.some((r) => r.id === reportId));
   useEffect(() => {
     if (!reportId || !data) return;
@@ -238,14 +302,26 @@ export default function ReportsPage() {
     setActionError(null);
     api(safetyResolvePath(report.id), {
       method: 'POST',
-      body: { status: next, ...(reason && { reason }) },
+      body: {
+        status: next,
+        ...(reason && { reason }),
+        ...(report.resolutionRevision !== undefined && { expectedRevision: report.resolutionRevision }),
+        expectedStatus: report.status,
+      },
     })
       .then(() => {
         toast.show(t('feed.success.resolved'));
         load(true);
       })
       .catch((err) => {
-        if (err instanceof ApiException && err.code === 'NOT_FOUND') load(false);
+        if (
+          err instanceof ApiException
+          && (err.code === 'REPORT_RESOLUTION_CONFLICT' || err.code === 'NOT_FOUND')
+        ) {
+          // Conflict: keep the current filters/page and refetch the fresh queue
+          // instead of leaving stale rows actionable.
+          load(false);
+        }
         setActionError(err);
       })
       .finally(() => {
@@ -265,8 +341,43 @@ export default function ReportsPage() {
     setExpanded(next);
   };
 
+  const toggleSelected = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
-  const filtered = status !== 'OPEN' || targetType !== '' || assigneeFilter !== '';
+  const filtered = status !== 'OPEN' || targetType !== '' || assigneeFilter !== ''
+    || overdue || slaHours !== '';
+  const actionableItems = data ? data.items.filter((report) => report.status === 'OPEN') : [];
+  const allSelected = actionableItems.length > 0
+    && actionableItems.every((report) => selected.has(report.id));
+  const someSelected = actionableItems.some((report) => selected.has(report.id));
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(actionableItems.map((report) => report.id)));
+    }
+  };
+  const clearFilters = () => {
+    updateUrl(
+      {
+        status: 'OPEN',
+        targetType: '',
+        assignee: '',
+        overdue: '',
+        slaHours: '',
+        page: '0',
+        report: '',
+      },
+      { replace: true },
+    );
+  };
 
   const renderTarget = (report: SafetyReport) => {
     if (report.targetType === 'USER') {
@@ -343,6 +454,21 @@ export default function ReportsPage() {
         refreshing={refreshing}
         stale={stale}
       />
+      {data?.summary && (
+        <section className="summary-section" aria-label={t('reports.summary.title')}>
+          <div className="status-grid summary-grid">
+            {SUMMARY_KEYS.map(([key, labelKey]) => (
+              <div className="card status-item" key={key}>
+                <span className="muted meta-copy">{t(labelKey)}</span>
+                <strong>{fmtNum(data.summary![key])}</strong>
+              </div>
+            ))}
+          </div>
+          <div className="muted meta-copy">
+            {t('reports.summary.sla', { hours: data.summary.slaHours })}
+          </div>
+        </section>
+      )}
       <div className="filters">
         <label className="filter-field">
           <span>{t('feed.status')}</span>
@@ -392,6 +518,32 @@ export default function ReportsPage() {
             ))}
           </select>
         </label>
+        <label className="check-row filter-check">
+          <input
+            type="checkbox"
+            checked={overdue}
+            onChange={(e) => {
+              updateUrl({ overdue: e.target.checked ? 'true' : '', page: '0', report: '' });
+            }}
+          />
+          <span>{t('reports.filter.overdue')}</span>
+        </label>
+        <label className="filter-field">
+          <span>{t('reports.filter.slaHours')}</span>
+          <input
+            className="input"
+            style={{ width: 96 }}
+            type="number"
+            min={1}
+            max={720}
+            placeholder="24"
+            aria-label={t('reports.filter.slaHours')}
+            value={slaHours}
+            onChange={(e) => {
+              updateUrl({ slaHours: e.target.value, page: '0', report: '' });
+            }}
+          />
+        </label>
         {isAdmin && assigneesFailed && (
           <span className="form-error dialog-inline-error" role="alert">
             <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
@@ -429,23 +581,33 @@ export default function ReportsPage() {
         <Empty
           title={!filtered ? t('reports.empty.open.title') : undefined}
           hint={filtered ? t('common.empty.filtered') : t('reports.empty.open.hint')}
-          onClearFilters={
-            filtered
-              ? () => {
-                  updateUrl(
-                    { status: 'OPEN', targetType: '', assignee: '', page: '0', report: '' },
-                    { replace: true },
-                  );
-                }
-              : undefined
-          }
+          onClearFilters={filtered ? clearFilters : undefined}
         />
       ) : (
         <>
+          <ReportBulkActions
+            family="safety"
+            selectedIds={actionableItems.filter((r) => selected.has(r.id)).map((r) => r.id)}
+            assignees={assignees}
+            isAdmin={isAdmin}
+            onCompleted={() => {
+              setSelected(new Set());
+              load(true);
+            }}
+          />
           <div className="table-wrap feed-table responsive-cards">
             <table>
               <thead>
                 <tr>
+                  <th scope="col" className="col-select">
+                    <SelectAllCheckbox
+                      checked={allSelected}
+                      indeterminate={someSelected && !allSelected}
+                      onChange={toggleSelectAll}
+                      label={t('common.selectAll')}
+                      disabled={actionableItems.length === 0}
+                    />
+                  </th>
                   <th scope="col" className="col-lo">{t('reports.col.type')}</th>
                   <th scope="col">{t('reports.col.target')}</th>
                   <th scope="col" className="col-lo">{t('reports.col.reason')}</th>
@@ -458,6 +620,7 @@ export default function ReportsPage() {
               <tbody>
                 {data.items.map((report) => {
                   const open = expanded.has(report.id);
+                  const caseOpen = reportId === report.id;
                   const rawSnapshot = report.messageSnapshot?.trim() ?? '';
                   const snapshotLong = rawSnapshot.length > 60;
                   const userLink = report.targetUserId
@@ -466,111 +629,174 @@ export default function ReportsPage() {
                   const canAssign = report.status === 'OPEN' && report.assignmentRevision !== undefined;
                   const assignedToMe = !!me && report.assigneeId === me.userId;
                   const ageDays = Math.floor((Date.now() - Date.parse(report.createdAt)) / 86_400_000);
+                  const resolvedLabel = report.resolvedByName || report.resolvedBy || null;
+                  const hasResolutionMeta = report.status !== 'OPEN'
+                    && Boolean(resolvedLabel || report.resolvedAt || report.resolutionReason);
                   return (
-                    <tr
-                      className={report.id === reportId ? 'plain row-highlight' : 'plain'}
-                      key={report.id}
-                      data-report-id={report.id}
-                    >
-                      <td data-label={t('reports.col.type')} className="col-lo">
-                        {t(TYPE_KEY[report.targetType])}
-                      </td>
-                      <td data-label={t('reports.col.target')}>
-                        {renderTarget(report)}
-                        {report.details && (
-                          <div className="muted feed-report-details">{report.details}</div>
-                        )}
-                        {report.targetType === 'MESSAGE' && rawSnapshot && snapshotLong && (
-                          <button
-                            type="button"
-                            className="btn ghost sm feed-expand-btn"
-                            aria-expanded={open}
-                            onClick={() => toggle(report.id)}
-                          >
-                            {t(open ? 'feed.collapse' : 'feed.expand')}
-                          </button>
-                        )}
-                        <div className="muted feed-report-details">
-                          {t('feed.assignment.assignee')}{' · '}
-                          {report.assigneeName || report.assigneeId || t('feed.assignment.unassigned')}
-                        </div>
-                      </td>
-                      <td data-label={t('reports.col.reason')} className="col-lo">
-                        <Chip>{labelFromMap(FEED_REASON_KEYS, report.reason, t)}</Chip>
-                      </td>
-                      <td data-label={t('reports.col.reporter')} className="col-lo">
-                        <Link
-                          className="row-link"
-                          to={`/users?userId=${encodeURIComponent(report.reporterId)}`}
-                        >
-                          {report.reporterName || report.reporterId}
-                        </Link>
-                      </td>
-                      <td data-label={t('reports.col.status')} className="col-lo">
-                        <Chip tone={STATUS_TONE[report.status]}>{t(STATUS_KEY[report.status])}</Chip>
-                      </td>
-                      <td data-label={t('reports.col.reported')} className="col-lo col-time">
-                        <div>{fmtTime(report.createdAt)}</div>
-                        {report.status === 'OPEN' && ageDays >= 1 && (
-                          <Chip tone={ageDays >= 3 ? 'high' : 'medium'}>
-                            {t('reports.age.days', { n: ageDays })}
-                          </Chip>
-                        )}
-                      </td>
-                      <td data-label={t('reports.col.actions')} className="col-actions">
-                        <div className="action-row">
-                          {userLink && (
-                            <Link className="btn ghost sm" to={userLink}>
-                              {t('reports.action.openUser')}
-                            </Link>
+                    <Fragment key={report.id}>
+                      <tr
+                        className={caseOpen ? 'plain row-highlight' : 'plain'}
+                        data-report-id={report.id}
+                      >
+                        <td className="col-select">
+                          <input
+                            type="checkbox"
+                            className="checkbox"
+                            aria-label={`${t('common.select')} ${report.id}`}
+                            disabled={report.status !== 'OPEN'}
+                            checked={selected.has(report.id)}
+                            onChange={() => toggleSelected(report.id)}
+                          />
+                        </td>
+                        <td data-label={t('reports.col.type')} className="col-lo">
+                          {t(TYPE_KEY[report.targetType])}
+                        </td>
+                        <td data-label={t('reports.col.target')}>
+                          {renderTarget(report)}
+                          {report.details && (
+                            <div className="muted feed-report-details">{report.details}</div>
                           )}
-                          {canAssign && isAdmin && (
+                          {report.targetType === 'MESSAGE' && rawSnapshot && snapshotLong && (
+                            <button
+                              type="button"
+                              className="btn ghost sm feed-expand-btn"
+                              aria-expanded={open}
+                              onClick={() => toggle(report.id)}
+                            >
+                              {t(open ? 'feed.collapse' : 'feed.expand')}
+                            </button>
+                          )}
+                          <div className="muted feed-report-details">
+                            {t('feed.assignment.assignee')}{' · '}
+                            {report.assigneeName || report.assigneeId || t('feed.assignment.unassigned')}
+                          </div>
+                        </td>
+                        <td data-label={t('reports.col.reason')} className="col-lo">
+                          <Chip>{labelFromMap(FEED_REASON_KEYS, report.reason, t)}</Chip>
+                        </td>
+                        <td data-label={t('reports.col.reporter')} className="col-lo">
+                          <Link
+                            className="row-link"
+                            to={`/users?userId=${encodeURIComponent(report.reporterId)}`}
+                          >
+                            {report.reporterName || report.reporterId}
+                          </Link>
+                        </td>
+                        <td data-label={t('reports.col.status')} className="col-lo">
+                          <Chip tone={STATUS_TONE[report.status]}>{t(STATUS_KEY[report.status])}</Chip>
+                          {hasResolutionMeta && (
+                            <div className="muted feed-report-details">
+                              {resolvedLabel || '—'}
+                              {report.resolvedAt ? ` · ${fmtTime(report.resolvedAt)}` : ''}
+                              {report.resolutionReason && (
+                                <div>{report.resolutionReason}</div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td data-label={t('reports.col.reported')} className="col-lo col-time">
+                          <div>{fmtTime(report.createdAt)}</div>
+                          {report.overdue && (
+                            <Chip
+                              tone="critical"
+                              label={report.slaDueAt
+                                ? t('reports.slaDue', { time: fmtTime(report.slaDueAt) })
+                                : undefined}
+                            >
+                              {t('reports.overdue')}
+                            </Chip>
+                          )}
+                          {report.status === 'OPEN' && ageDays >= 1 && (
+                            <Chip tone={ageDays >= 3 ? 'high' : 'medium'}>
+                              {t('reports.age.days', { n: ageDays })}
+                            </Chip>
+                          )}
+                        </td>
+                        <td data-label={t('reports.col.actions')} className="col-actions">
+                          <div className="action-row">
+                            {userLink && (
+                              <Link className="btn ghost sm" to={userLink}>
+                                {t('reports.action.openUser')}
+                              </Link>
+                            )}
                             <button
                               type="button"
                               className="btn ghost sm"
-                              disabled={busyIds.has(report.id)}
+                              aria-expanded={caseOpen}
                               onClick={() => {
-                                setAssignError(null);
-                                setEditingAssignment({
-                                  report,
-                                  userId: report.assigneeId ?? '',
-                                });
+                                updateUrl({ report: caseOpen ? '' : report.id });
                               }}
                             >
-                              {t('feed.assignment.edit')}
+                              {t(caseOpen ? 'case.close' : 'case.open')}
                             </button>
-                          )}
-                          {canAssign && !isAdmin && me && (!report.assigneeId || assignedToMe) && (
-                            <button
-                              type="button"
-                              className="btn ghost sm"
-                              disabled={busyIds.has(report.id)}
-                              onClick={() => assign(report, assignedToMe ? null : me.userId)}
-                            >
-                              {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
-                            </button>
-                          )}
-                          {report.status === 'OPEN' && (
-                            <>
+                            {isAdmin && report.targetType === 'MESSAGE' && (
                               <button
+                                type="button"
+                                className="btn ghost sm"
+                                onClick={() => setEvidenceId(report.id)}
+                              >
+                                {t('evidence.action')}
+                              </button>
+                            )}
+                            {canAssign && isAdmin && (
+                              <button
+                                type="button"
                                 className="btn ghost sm"
                                 disabled={busyIds.has(report.id)}
-                                onClick={() => setResolving({ report, next: 'DISMISSED' })}
+                                onClick={() => {
+                                  setAssignError(null);
+                                  setEditingAssignment({
+                                    report,
+                                    userId: report.assigneeId ?? '',
+                                  });
+                                }}
                               >
-                                {t('feed.action.dismiss')}
+                                {t('feed.assignment.edit')}
                               </button>
+                            )}
+                            {canAssign && !isAdmin && me && (!report.assigneeId || assignedToMe) && (
                               <button
-                                className="btn primary sm"
+                                type="button"
+                                className="btn ghost sm"
                                 disabled={busyIds.has(report.id)}
-                                onClick={() => setResolving({ report, next: 'REVIEWED' })}
+                                onClick={() => assign(report, assignedToMe ? null : me.userId)}
                               >
-                                {t('feed.action.review')}
+                                {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
                               </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                            )}
+                            {report.status === 'OPEN' && (
+                              <>
+                                <button
+                                  className="btn ghost sm"
+                                  disabled={busyIds.has(report.id)}
+                                  onClick={() => setResolving({ report, next: 'DISMISSED' })}
+                                >
+                                  {t('feed.action.dismiss')}
+                                </button>
+                                <button
+                                  className="btn primary sm"
+                                  disabled={busyIds.has(report.id)}
+                                  onClick={() => setResolving({ report, next: 'REVIEWED' })}
+                                >
+                                  {t('feed.action.review')}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      {caseOpen && (
+                        <tr className="plain case-row">
+                          <td colSpan={8}>
+                            <ReportCasePanel
+                              family="safety"
+                              reportId={report.id}
+                              refreshToken={updatedAt?.getTime()}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -646,6 +872,9 @@ export default function ReportsPage() {
             </div>
           )}
         </ConfirmDialog>
+      )}
+      {evidenceId && (
+        <EvidenceDialog reportId={evidenceId} onClose={() => setEvidenceId(null)} />
       )}
       <Toast message={toast.message} />
     </>

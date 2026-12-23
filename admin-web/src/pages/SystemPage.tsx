@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type RagStatsSnapshot, type SystemHealth } from '../api';
 import { useI18n, type StringKey } from '../i18n';
+import { useSession } from '../auth';
+import { AdminSystemTools } from '../components/AdminSystemTools';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { timeLocale } from '../lib/locale';
 import {
@@ -280,6 +282,8 @@ function RagStatsSection() {
 
 export default function SystemPage() {
   const { t } = useI18n();
+  const { me } = useSession();
+  const canUseAdminTools = me ? me.role === 'ADMIN' : true;
   const formatError = useApiErrorMessage();
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [failed, setFailed] = useState(false);
@@ -470,6 +474,7 @@ export default function SystemPage() {
         </section>
       )}
       <RagStatsSection />
+      {canUseAdminTools && <AdminSystemTools />}
       <section className="card" aria-labelledby="system-services-title">
         <h2 id="system-services-title" style={{ marginTop: 0, fontSize: '1rem' }}>{t('system.services')}</h2>
         <div className="status-grid">

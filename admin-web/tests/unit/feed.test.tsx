@@ -309,7 +309,7 @@ describe('FeedPage', () => {
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports/r1/resolve', {
         method: 'POST',
-        body: { status: 'REVIEWED' },
+        body: { status: 'REVIEWED', expectedStatus: 'OPEN' },
       }),
     );
 
@@ -322,7 +322,7 @@ describe('FeedPage', () => {
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports/r1/resolve', {
         method: 'POST',
-        body: { status: 'DISMISSED' },
+        body: { status: 'DISMISSED', expectedStatus: 'OPEN' },
       }),
     );
   });
@@ -341,7 +341,7 @@ describe('FeedPage', () => {
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports/r-comment/resolve', {
         method: 'POST',
-        body: { status: 'DISMISSED', reason: 'duplicate of another report' },
+        body: { status: 'DISMISSED', reason: 'duplicate of another report', expectedStatus: 'OPEN' },
       }),
     );
   });

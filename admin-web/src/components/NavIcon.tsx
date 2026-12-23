@@ -4,11 +4,13 @@ export type NavIconName =
   | 'alerts'
   | 'feed'
   | 'reports'
+  | 'moderation'
   | 'social'
   | 'encryption'
   | 'rules'
   | 'audit'
   | 'system'
+  | 'ops'
   | 'logout';
 
 export function NavIcon({ name }: { name: NavIconName }) {
@@ -76,6 +78,15 @@ function iconPaths(name: NavIconName) {
           <path d="M3.5 18.2 5.1 19.8 7.4 17" />
         </>
       );
+    case 'moderation':
+      return (
+        <>
+          <path d="M4 6h16" />
+          <path d="M4 12h10" />
+          <path d="M4 18h7" />
+          <path d="m16 15 2 2 4-4" />
+        </>
+      );
     case 'social':
       return (
         <>
@@ -99,6 +110,15 @@ function iconPaths(name: NavIconName) {
       );
     case 'system':
       return <path d="M3 12h4l2.5-6 4 12L16 12h5" />;
+    case 'ops':
+      return (
+        <>
+          <rect x="3.5" y="4" width="17" height="6" rx="1.5" />
+          <rect x="3.5" y="14" width="17" height="6" rx="1.5" />
+          <path d="M7 7h.01" />
+          <path d="M7 17h.01" />
+        </>
+      );
     case 'logout':
       return (
         <>
