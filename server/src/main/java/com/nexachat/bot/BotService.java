@@ -8,6 +8,7 @@ import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.message.Message;
 import com.nexachat.message.dto.MessageRow;
+import com.nexachat.user.User;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,14 +18,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -60,6 +59,7 @@ public class BotService {
     private final UserBlockRepository blocks;
     private final BotRegistryRepository registry;
     private final BotCommands commands = new BotCommands();
+    private final BotCommandRouter router = new BotCommandRouter(commands);
 
     public BotService(JdbcTemplate jdbc, ConversationRepository conversations,
                       ConversationMemberRepository members, UserRepository users,
@@ -212,10 +212,6 @@ public class BotService {
         return BotRegistryRepository.toDto(profile, installed, botCommands);
     }
 
-    private Set<UUID> installed(UUID conversationId) {
-        return new HashSet<>(jdbc.queryForList("SELECT bot_id FROM conversation_bots WHERE conversation_id=?", UUID.class, conversationId));
-    }
-
     /** Outward state reveals only a block created by this caller, matching ordinary chat privacy. */
     private String unavailableToCaller(Conversation conversation, UUID caller) {
         if (conversation.isE2eeEnabled()) return "E2EE";
@@ -238,17 +234,49 @@ public class BotService {
         return null;
     }
 
-    /** Internal call only: the sender and conversation locks are already held by MessageService.send. */
+    /**
+     * Dynamic route over the current installed profiles and authoritative
+     * commands. Callers consume Builtin now; plan 03-06 consumes External and
+     * the deterministic SYSTEM Notice, so no queue stub exists here.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<BotCommands.Reply> replyFor(Conversation conversation, MessageRow source) {
-        if (BotCatalog.isBot(source.senderId()) || source.type() != Message.Type.TEXT || source.deletedAt() != null
-                || source.content() == null || !source.content().startsWith("/") || unavailableForDispatch(conversation) != null) {
-            return Optional.empty();
+    public BotCommandRouter.RouteResult route(Conversation conversation, MessageRow source) {
+        if (source == null || source.type() != Message.Type.TEXT || source.deletedAt() != null
+                || source.content() == null || !source.content().startsWith("/")
+                || unavailableForDispatch(conversation) != null) {
+            return new BotCommandRouter.None();
         }
         requireRole(source.senderId(), conversation.getId());
-        Set<UUID> enabled = installed(conversation.getId());
-        return commands.respond(source.id(), source.createdAt(), source.content(),
-            BotCatalog.all().stream().filter(bot -> enabled.contains(bot.id())).toList());
+        boolean fromBot = users.findAccountKindById(source.senderId())
+                .map(kind -> kind == User.AccountKind.BOT)
+                .orElse(true) || BotCatalog.isBot(source.senderId());
+        if (fromBot) {
+            return new BotCommandRouter.None();
+        }
+        List<BotCommandRouter.InstalledBot> installed = registry.installed(conversation.getId()).stream()
+                .map(this::routedBot)
+                .toList();
+        return router.route(new BotCommandRouter.Source(source.id(), source.senderId(),
+                source.createdAt(), source.content(), false), installed);
+    }
+
+    /** Existing built-in reply path; external and notice routes are handled by 03-06. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<BotCommands.Reply> replyFor(Conversation conversation, MessageRow source) {
+        return switch (route(conversation, source)) {
+            case BotCommandRouter.Builtin builtin -> Optional.of(builtin.reply());
+            case BotCommandRouter.External ignored -> Optional.empty();
+            case BotCommandRouter.Notice ignored -> Optional.empty();
+            case BotCommandRouter.None ignored -> Optional.empty();
+        };
+    }
+
+    private BotCommandRouter.InstalledBot routedBot(BotRegistryRepository.InstalledBot installed) {
+        BotRegistryRepository.BotProfile profile = installed.profile();
+        return new BotCommandRouter.InstalledBot(
+                profile.id(), profile.username(), profile.displayName(), profile.description(),
+                profile.kind(), profile.enabled(), profile.metadataVersion(),
+                registry.commandDtos(profile.username(), registry.commands(profile.id())));
     }
 
     private static ApiException validation(String message, String field) {

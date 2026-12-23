@@ -12,16 +12,31 @@ import java.util.stream.Collectors;
 public final class BotCommands {
     private static final Pattern TOKEN = Pattern.compile(
         "^/([a-z0-9_]{1,32})(?:@([a-z0-9_]{1,32}))?(?:\\s([\\s\\S]*))?$", Pattern.CASE_INSENSITIVE);
+    private static final int MAX_TEXT_LENGTH = 10000;
     public record Reply(BotCatalog.Bot bot, String content) {}
+
+    /** Anchored parsed slash form shared by legacy handlers and the dynamic router. */
+    public record ParsedCommand(String command, String targetUsername, String arguments) {}
+
+    /** Parse with the original anchored ASCII command/target grammar and bounded length. */
+    public static Optional<ParsedCommand> parse(String text) {
+        if (text == null || text.length() > MAX_TEXT_LENGTH) return Optional.empty();
+        var matcher = TOKEN.matcher(text);
+        if (!matcher.matches()) return Optional.empty();
+        return Optional.of(new ParsedCommand(
+            matcher.group(1).toLowerCase(Locale.ROOT),
+            matcher.group(2) == null ? null : matcher.group(2).toLowerCase(Locale.ROOT),
+            matcher.group(3) == null ? "" : matcher.group(3)));
+    }
 
     public Optional<Reply> respond(UUID sourceId, Instant sourceTime, String text,
                                     List<BotCatalog.Bot> installed) {
-        if (text == null || text.length() > 10000 || installed.isEmpty()) return Optional.empty();
-        var matcher = TOKEN.matcher(text);
-        if (!matcher.matches()) return Optional.empty();
-        String command = matcher.group(1).toLowerCase(Locale.ROOT);
-        String target = matcher.group(2) == null ? null : matcher.group(2).toLowerCase(Locale.ROOT);
-        String args = matcher.group(3) == null ? "" : matcher.group(3);
+        if (installed.isEmpty()) return Optional.empty();
+        Optional<ParsedCommand> parsed = parse(text);
+        if (parsed.isEmpty()) return Optional.empty();
+        String command = parsed.get().command();
+        String target = parsed.get().targetUsername();
+        String args = parsed.get().arguments();
         List<BotCatalog.Bot> candidates = installed.stream()
             .filter(b -> (target == null || b.username().equals(target)) && b.supports(command)).toList();
         BotCatalog.Bot bot;
@@ -47,13 +62,22 @@ public final class BotCommands {
                 default -> throw new IllegalStateException("Catalog command has no handler: " + command);
             };
         }
-        String content = bot.displayName() + " (@" + bot.username() + ")\n" + body;
-        if (content.length() > 10000) {
-            int end = Character.isHighSurrogate(content.charAt(9999)) ? 9999 : 10000;
-            content = content.substring(0, end);
-        }
-        return Optional.of(new Reply(bot, content));
+        return Optional.of(new Reply(bot, formatContent(bot, body)));
     }
+
+    /** Bot-attributed bounded content shared by built-in replies and platform guidance. */
+    public static String formatContent(BotCatalog.Bot bot, String body) {
+        return boundContent(bot.displayName() + " (@" + bot.username() + ")\n" + body);
+    }
+
+    /** Bound content to the original 10000 UTF-16 unit limit without splitting a surrogate pair. */
+    public static String boundContent(String content) {
+        if (content.length() <= MAX_TEXT_LENGTH) return content;
+        int end = Character.isHighSurrogate(content.charAt(MAX_TEXT_LENGTH - 1))
+            ? MAX_TEXT_LENGTH - 1 : MAX_TEXT_LENGTH;
+        return content.substring(0, end);
+    }
+
     private static String roll(UUID sourceId, String args) {
         int sides = 6;
         try {
