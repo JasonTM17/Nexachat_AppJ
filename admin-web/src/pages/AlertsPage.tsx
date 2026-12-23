@@ -46,6 +46,7 @@ import {
   useApiErrorMessage,
   useToast,
 } from '../components/ui';
+import SafetySignalsPanel from '../components/SafetySignalsPanel';
 
 const PAGE_SIZE = 25;
 const POLL_MS = 60_000;
@@ -748,6 +749,7 @@ export default function AlertsPage() {
           </section>
         )}
       </div>
+      {isAdmin && <SafetySignalsPanel />}
       <div className="filters">
         <label className="filter-field">
           <span>{t('alerts.col.status')}</span>

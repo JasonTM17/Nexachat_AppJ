@@ -1,14 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type AdminNotice, type Page } from '../api';
-import { useI18n } from '../i18n';
+import { useI18n, type StringKey } from '../i18n';
 import { useLatestRequest } from '../lib/async';
 import { expectPage } from '../lib/shape';
 import { Chip, ErrorBlock, Loading, Pager, fmtTime } from './ui';
 
 const PAGE_SIZE = 10;
+const CATEGORY_KEYS: Partial<Record<string, StringKey>> = {
+  ACCOUNT: 'notices.category.ACCOUNT',
+  MESSAGE: 'notices.category.MESSAGE',
+  LEGACY: 'notices.category.LEGACY',
+};
 
-export default function UserNotices({ userId }: { userId: string }) {
-  const { t } = useI18n();
+export default function UserNotices({
+  userId,
+  refreshToken = 0,
+}: {
+  userId: string;
+  /** Bump after a mutation so the list reloads without remounting. */
+  refreshToken?: number;
+}) {
+  const { t, lang } = useI18n();
   const latest = useLatestRequest();
   const [page, setPage] = useState(0);
   const [loadedPage, setLoadedPage] = useState(0);
@@ -21,7 +33,7 @@ export default function UserNotices({ userId }: { userId: string }) {
     setError(null);
     latest(
       api<unknown>(
-        `/api/v1/admin/users/${encodeURIComponent(userId)}/notices?page=${nextPage}&size=${PAGE_SIZE}`,
+        `/api/v1/admin/users/${encodeURIComponent(userId)}/notices?page=${nextPage}&size=${PAGE_SIZE}&lang=${encodeURIComponent(lang)}`,
       ).then((res) => expectPage<AdminNotice>(res, 'user notices')),
       (res, err) => {
         setLoading(false);
@@ -35,11 +47,11 @@ export default function UserNotices({ userId }: { userId: string }) {
         }
       },
     );
-  }, [latest, userId]);
+  }, [latest, userId, lang]);
 
   useEffect(() => {
     load(page);
-  }, [load, page]);
+  }, [load, page, refreshToken]);
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
@@ -76,29 +88,34 @@ export default function UserNotices({ userId }: { userId: string }) {
           ) : (
             <>
               <div style={{ display: 'grid', gap: 10 }}>
-                {data.items.map((notice) => (
-                  <article key={notice.id} className="card" style={{ padding: 12 }}>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <Chip tone={notice.readAt ? 'low' : 'high'}>
-                        {t(notice.readAt ? 'notices.read' : 'notices.unread')}
-                      </Chip>
-                      <time dateTime={notice.createdAt}>{fmtTime(notice.createdAt)}</time>
-                    </div>
-                    <p className="snippet" style={{ marginTop: 8, overflowWrap: 'anywhere' }}>
-                      {notice.body}
-                    </p>
-                    {notice.createdByName && (
-                      <div className="muted micro-copy">
-                        {t('notices.by', { name: notice.createdByName })}
+                {data.items.map((notice) => {
+                  const categoryKey = notice.category ? CATEGORY_KEYS[notice.category] : undefined;
+                  return (
+                    <article key={notice.id} className="card" style={{ padding: 12 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <Chip tone={notice.readAt ? 'low' : 'high'}>
+                          {t(notice.readAt ? 'notices.read' : 'notices.unread')}
+                        </Chip>
+                        {categoryKey && <Chip>{t(categoryKey)}</Chip>}
+                        {notice.custom && <Chip tone="medium">{t('notices.custom')}</Chip>}
+                        <time dateTime={notice.createdAt}>{fmtTime(notice.createdAt)}</time>
                       </div>
-                    )}
-                    {notice.readAt && (
-                      <div className="muted micro-copy">
-                        {t('notices.readAt', { time: fmtTime(notice.readAt) })}
-                      </div>
-                    )}
-                  </article>
-                ))}
+                      <p className="snippet" style={{ marginTop: 8, overflowWrap: 'anywhere' }}>
+                        {notice.body}
+                      </p>
+                      {notice.createdByName && (
+                        <div className="muted micro-copy">
+                          {t('notices.by', { name: notice.createdByName })}
+                        </div>
+                      )}
+                      {notice.readAt && (
+                        <div className="muted micro-copy">
+                          {t('notices.readAt', { time: fmtTime(notice.readAt) })}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
               <Pager page={loadedPage} totalPages={totalPages} onPage={setPage} />
             </>

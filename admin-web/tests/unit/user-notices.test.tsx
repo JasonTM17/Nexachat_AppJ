@@ -66,7 +66,34 @@ describe('UserNotices', () => {
     expect(screen.getByText('Second warning')).toBeInTheDocument();
     expect(screen.getByText('Sent by Root Admin')).toBeInTheDocument();
     expect(apiMock).toHaveBeenCalledWith(
-      '/api/v1/admin/users/u-1/notices?page=0&size=10',
+      '/api/v1/admin/users/u-1/notices?page=0&size=10&lang=en',
+    );
+  });
+
+  it('shows notice category and custom-message chips and requests notices in the active language', async () => {
+    localStorage.setItem('admin.lang', 'vi');
+    apiMock.mockResolvedValue(page([
+      notice({
+        id: 'n1',
+        category: 'MESSAGE',
+        custom: true,
+        body: 'Custom warning text',
+      }),
+      notice({
+        id: 'n2',
+        category: 'ACCOUNT',
+        custom: false,
+        body: 'Standard account warning',
+      }),
+    ]));
+    renderNotices();
+
+    expect(await screen.findByText('Custom warning text')).toBeInTheDocument();
+    expect(screen.getByText('Cảnh cáo tin nhắn')).toBeInTheDocument();
+    expect(screen.getByText('Lời nhắn tùy chỉnh')).toBeInTheDocument();
+    expect(screen.getByText('Cảnh cáo tài khoản')).toBeInTheDocument();
+    expect(apiMock).toHaveBeenCalledWith(
+      '/api/v1/admin/users/u-1/notices?page=0&size=10&lang=vi',
     );
   });
 

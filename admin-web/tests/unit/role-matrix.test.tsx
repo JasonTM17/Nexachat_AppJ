@@ -265,6 +265,8 @@ describe('UsersPage role gating', () => {
     expect(within(drawer).getByRole('button', { name: 'Revoke sessions' })).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: 'Warn user' })).toBeInTheDocument();
     expect(within(drawer).queryByLabelText('Change role')).toBeNull();
+    expect(within(drawer).queryByRole('heading', { name: 'Push notification devices' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'View devices' })).toBeNull();
   });
 
   it('lets ADMIN assign every role, excluding the current one, and surfaces LAST_ADMIN errors', async () => {

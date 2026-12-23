@@ -199,6 +199,13 @@ export default function OverviewPage() {
   if (!data) return <Loading />;
 
   const k = data.kpis;
+  const optionalKpi = (value: number | undefined): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const openSafetyReports = optionalKpi(k.openSafetyReports);
+  const openFeedReports = optionalKpi(k.openFeedReports);
+  const overdueReports = optionalKpi(k.overdueReports);
+  const activeContentSignals = optionalKpi(k.activeContentSignals);
+  const activeSafetySignals = optionalKpi(k.activeSafetySignals);
   const regValues = data.series.map((p) => p.registrations);
   const msgValues = data.series.map((p) => p.messages);
   const regSeries = data.series.map((p) => ({ date: p.date, value: p.registrations }));
@@ -230,6 +237,21 @@ export default function OverviewPage() {
       // The most common moderator jump deep-links straight to the queue.
       link: '/alerts',
     },
+    ...(openSafetyReports !== null
+      ? [{ key: 'kpi.openSafetyReports' as StringKey, value: fmtNum(openSafetyReports), link: '/reports' }]
+      : []),
+    ...(openFeedReports !== null
+      ? [{ key: 'kpi.openFeedReports' as StringKey, value: fmtNum(openFeedReports), link: '/feed' }]
+      : []),
+    ...(overdueReports !== null
+      ? [{ key: 'kpi.overdueReports' as StringKey, value: fmtNum(overdueReports), link: '/reports?overdue=true' }]
+      : []),
+    ...(activeContentSignals !== null
+      ? [{ key: 'kpi.activeContentSignals' as StringKey, value: fmtNum(activeContentSignals) }]
+      : []),
+    ...(activeSafetySignals !== null
+      ? [{ key: 'kpi.activeSafetySignals' as StringKey, value: fmtNum(activeSafetySignals) }]
+      : []),
     { key: 'kpi.databaseBytes', value: fmtBytes(k.databaseBytes) },
     { key: 'kpi.uploadsBytes', value: fmtBytes(k.uploadsBytes) },
     { key: 'kpi.errorRate', value: fmtPercent(k.errorRate) },

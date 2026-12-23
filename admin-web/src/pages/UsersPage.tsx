@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   api,
   type Page,
@@ -13,6 +13,7 @@ import LoginHistory from '../components/LoginHistory';
 import UserActivityHistory from '../components/UserActivityHistory';
 import UserE2eeDevices from '../components/UserE2eeDevices';
 import UserNotices from '../components/UserNotices';
+import UserPushDevices from '../components/UserPushDevices';
 import UserSessions from '../components/UserSessions';
 import { UserDataTools } from '../components/UserDataTools';
 import { useSession } from '../auth';
@@ -50,6 +51,81 @@ import {
 } from '../components/ui';
 
 const PAGE_SIZE = 25;
+const WARN_MESSAGE_MAX = 500;
+type WarnCategory = 'ACCOUNT' | 'MESSAGE';
+
+// Server contract: warning context (ACCOUNT vs MESSAGE) plus an optional
+// operator-authored message shown verbatim to the recipient. The audit reason
+// is recorded internally and never embedded in the notice body.
+function WarnFields({
+  category,
+  onCategory,
+  message,
+  onMessage,
+  messageError,
+  disabled,
+}: {
+  category: WarnCategory;
+  onCategory: (next: WarnCategory) => void;
+  message: string;
+  onMessage: (next: string) => void;
+  messageError: boolean;
+  disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  const categoryId = useId();
+  const categoryHintId = useId();
+  const messageId = useId();
+  const messageHintId = useId();
+  const messageErrorId = useId();
+  const length = message.trim().length;
+  return (
+    <>
+      <div className="field">
+        <label htmlFor={categoryId}>{t('users.warn.category')}</label>
+        <select
+          id={categoryId}
+          className="select"
+          value={category}
+          disabled={disabled}
+          aria-describedby={categoryHintId}
+          onChange={(e) => onCategory(e.target.value as WarnCategory)}
+        >
+          <option value="ACCOUNT">{t('users.warn.category.account')}</option>
+          <option value="MESSAGE">{t('users.warn.category.message')}</option>
+        </select>
+        <span className="muted meta-copy" id={categoryHintId}>
+          {t('users.warn.categoryHint')}
+        </span>
+      </div>
+      <div className="field">
+        <label htmlFor={messageId}>
+          {t('users.warn.message')}
+          <span className="muted micro-copy" aria-hidden="true"> · {length}/{WARN_MESSAGE_MAX}</span>
+        </label>
+        <textarea
+          id={messageId}
+          className="textarea"
+          rows={3}
+          maxLength={WARN_MESSAGE_MAX}
+          value={message}
+          disabled={disabled}
+          aria-invalid={messageError || undefined}
+          aria-describedby={messageError ? `${messageHintId} ${messageErrorId}` : messageHintId}
+          onChange={(e) => onMessage(e.target.value)}
+        />
+        <span className="muted meta-copy" id={messageHintId}>
+          {t('users.warn.messageHint')}
+        </span>
+        {messageError && (
+          <span className="form-error" id={messageErrorId} role="alert">
+            {t('users.warn.messageTooLong')}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
 
 // `userId` is the legacy deep-link param still emitted by alerts/feed/reports/
 // e2ee links; `user` is the canonical drawer param written by this page and
@@ -131,6 +207,10 @@ export default function UsersPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<unknown>(null);
   const [bulkResult, setBulkResult] = useState<UserBulkResult | null>(null);
+  const [warnCategory, setWarnCategory] = useState<WarnCategory>('ACCOUNT');
+  const [warnMessage, setWarnMessage] = useState('');
+  const [warnMessageError, setWarnMessageError] = useState(false);
+  const [noticeVersion, setNoticeVersion] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -285,8 +365,25 @@ export default function UsersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlOpenId, closeDetail]);
 
+  const resetWarnFields = () => {
+    setWarnCategory('ACCOUNT');
+    setWarnMessage('');
+    setWarnMessageError(false);
+  };
+
+  const updateWarnMessage = (next: string) => {
+    setWarnMessage(next);
+    if (warnMessageError) setWarnMessageError(false);
+  };
+
+  const warnMessageTooLong = () => warnMessage.trim().length > WARN_MESSAGE_MAX;
+
   const runAction = async (reason: string) => {
     if (!selected || !action || detailBusy) return;
+    if (action.kind === 'warn' && warnMessageTooLong()) {
+      setWarnMessageError(true);
+      return;
+    }
     setBusy(true);
     setActionError(null);
     const id = selected.user.id;
@@ -304,12 +401,18 @@ export default function UsersPage() {
         case 'revoke':
           await api(`/api/v1/admin/users/${id}/revoke-sessions`, reason ? { method: 'POST', body: { reason } } : { method: 'POST' });
           break;
-        case 'warn':
+        case 'warn': {
+          const cleanMessage = warnMessage.trim();
           await api(`/api/v1/admin/users/${id}/actions`, {
             method: 'POST',
-            body: { reason },
+            body: {
+              reason,
+              category: warnCategory,
+              ...(cleanMessage ? { message: cleanMessage } : {}),
+            },
           });
           break;
+        }
         case 'role':
           await api(`/api/v1/admin/users/${id}/role`, {
             method: 'PATCH',
@@ -317,6 +420,7 @@ export default function UsersPage() {
           });
           break;
       }
+      if (action.kind === 'warn') setNoticeVersion((value) => value + 1);
       setAction(null);
       toast.show(t('users.success.action'));
       // Refresh the detail silently so mounted investigation panels (notices,
@@ -338,13 +442,25 @@ export default function UsersPage() {
 
   const runBulk = async (action: UserBulkAction, reason: string) => {
     if (bulkBusy || selectedIds.size === 0) return;
+    if (action === 'WARN' && warnMessageTooLong()) {
+      setWarnMessageError(true);
+      return;
+    }
     setBulkBusy(true);
     setBulkError(null);
     const userIds = [...selectedIds];
+    const cleanMessage = action === 'WARN' ? warnMessage.trim() : '';
     try {
       const res = await api<UserBulkResult>('/api/v1/admin/users/bulk', {
         method: 'POST',
-        body: { action, userIds, ...(reason ? { reason } : {}) },
+        body: {
+          action,
+          userIds,
+          ...(reason ? { reason } : {}),
+          ...(action === 'WARN'
+            ? { category: warnCategory, ...(cleanMessage ? { message: cleanMessage } : {}) }
+            : {}),
+        },
       });
       if (!isRecord(res) || !Array.isArray(res.results)) {
         throw malformedResponse('bulk moderation result');
@@ -353,6 +469,7 @@ export default function UsersPage() {
       setBulkResult(result);
       setSelectedIds(new Set());
       setBulkAction(null);
+      if (action === 'WARN') setNoticeVersion((value) => value + 1);
       toast.show(t('users.bulk.done', { succeeded: result.succeeded, failed: result.failed }));
       load();
       if (selectedIdRef.current) openDetail(selectedIdRef.current, { silent: true });
@@ -480,6 +597,7 @@ export default function UsersPage() {
               disabled={bulkBusy}
               onClick={() => {
                 setBulkError(null);
+                if (entry.action === 'WARN') resetWarnFields();
                 setBulkAction(entry.action);
               }}
             >
@@ -755,7 +873,10 @@ export default function UsersPage() {
                 {canOperateTarget && (
                   <button
                     className="btn ghost sm"
-                    onClick={() => setAction({ kind: 'warn' })}
+                    onClick={() => {
+                      resetWarnFields();
+                      setAction({ kind: 'warn' });
+                    }}
                   >
                     {t('users.action.warn')}
                   </button>
@@ -776,7 +897,11 @@ export default function UsersPage() {
             )}
           </section>
           {!detailBusy && (
-            <UserNotices key={'notices-' + selected.user.id} userId={selected.user.id} />
+            <UserNotices
+              key={'notices-' + selected.user.id}
+              userId={selected.user.id}
+              refreshToken={noticeVersion}
+            />
           )}
           {!detailBusy && isAdmin && (
             <>
@@ -798,11 +923,18 @@ export default function UsersPage() {
               )}
               <UserActivityHistory key={'activity-' + selected.user.id} userId={selected.user.id} />
               {!selected.user.deletedAt && (
-                <UserE2eeDevices
-                  key={'e2ee-' + selected.user.id}
-                  userId={selected.user.id}
-                  onChanged={() => openDetail(selected.user.id, { silent: true })}
-                />
+                <>
+                  <UserE2eeDevices
+                    key={'e2ee-' + selected.user.id}
+                    userId={selected.user.id}
+                    onChanged={() => openDetail(selected.user.id, { silent: true })}
+                  />
+                  <UserPushDevices
+                    key={'push-devices-' + selected.user.id}
+                    userId={selected.user.id}
+                    onChanged={() => openDetail(selected.user.id, { silent: true })}
+                  />
+                </>
               )}
             </>
           )}
@@ -862,6 +994,7 @@ export default function UsersPage() {
           title={t(bulkActionEntry.key)}
           requireReason={bulkAction === 'SUSPEND' || bulkAction === 'WARN'}
           allowReason={bulkAction !== 'SUSPEND' && bulkAction !== 'WARN'}
+          reasonHint={bulkAction === 'WARN' ? t('users.warn.reasonHint') : undefined}
           maxReasonLength={500}
           confirmDanger={bulkAction === 'SUSPEND' || bulkAction === 'REVOKE_SESSIONS'}
           busy={bulkBusy}
@@ -872,6 +1005,16 @@ export default function UsersPage() {
           }}
         >
           <p className="muted meta-copy">{t('common.selected', { n: selectedIds.size })}</p>
+          {bulkAction === 'WARN' && (
+            <WarnFields
+              category={warnCategory}
+              onCategory={setWarnCategory}
+              message={warnMessage}
+              onMessage={updateWarnMessage}
+              messageError={warnMessageError}
+              disabled={bulkBusy}
+            />
+          )}
           {bulkError !== null && (
             <div className="form-error" role="alert">{formatError(bulkError)}</div>
           )}
@@ -892,6 +1035,7 @@ export default function UsersPage() {
           }
           requireReason={action.kind !== 'revoke' && action.kind !== 'unsuspend'}
           allowReason={action.kind === 'revoke' || action.kind === 'unsuspend'}
+          reasonHint={action.kind === 'warn' ? t('users.warn.reasonHint') : undefined}
           maxReasonLength={500}
           confirmDanger={
             action.kind === 'suspend' ||
@@ -910,6 +1054,16 @@ export default function UsersPage() {
                 ? ` · ${[selected.user.phone, selected.user.email].filter(Boolean).join(' · ')}`
                 : ''}
             </p>
+          )}
+          {action.kind === 'warn' && (
+            <WarnFields
+              category={warnCategory}
+              onCategory={setWarnCategory}
+              message={warnMessage}
+              onMessage={updateWarnMessage}
+              messageError={warnMessageError}
+              disabled={busy}
+            />
           )}
         </ConfirmDialog>
       )}

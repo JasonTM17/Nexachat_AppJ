@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import {
   api,
   type NotificationHistoryRow,
   type NotificationTestPushResult,
   type RetentionPreview,
+  type RetentionStatus,
 } from '../api';
 import { useI18n } from '../i18n';
+import { useLatestRequest } from '../lib/async';
 import { expectRecord, expectRecords, isRecord, malformedResponse } from '../lib/shape';
 import { UUID_RE } from '../lib/url-state';
-import { Chip, fmtNum, fmtTime, useApiErrorMessage } from './ui';
+import { Chip, ErrorBlock, Loading, fmtNum, fmtTime, useApiErrorMessage } from './ui';
 
 function normalizeHistory(value: unknown): NotificationHistoryRow[] {
   return expectRecords<NotificationHistoryRow>(value, 'notification history');
@@ -32,14 +34,64 @@ function normalizeRetention(value: unknown): RetentionPreview {
   };
 }
 
+const RETENTION_PURPOSES = ['FRAUD', 'IMPERSONATION', 'HARASSMENT', 'SECURITY'] as const;
+
+function normalizeRetentionStatus(value: unknown): RetentionStatus {
+  const raw = expectRecord<Record<string, unknown>>(value, 'retention status');
+  if (!Array.isArray(raw.jobs)) throw malformedResponse('retention status');
+  const count = (input: unknown) =>
+    typeof input === 'number' && Number.isFinite(input) ? input : 0;
+  return {
+    generatedAt: typeof raw.generatedAt === 'string' ? raw.generatedAt : '',
+    enabled: raw.enabled === true,
+    dryRun: raw.dryRun === true,
+    batchSize: count(raw.batchSize),
+    intervalMs: count(raw.intervalMs),
+    statementTimeoutMs: count(raw.statementTimeoutMs),
+    transactionTimeoutSeconds: count(raw.transactionTimeoutSeconds),
+    totalJobs: count(raw.totalJobs),
+    enabledJobs: count(raw.enabledJobs),
+    metricsScope: typeof raw.metricsScope === 'string' ? raw.metricsScope : '',
+    jobs: raw.jobs.filter(isRecord).map((job) => ({
+      job: typeof job.job === 'string' ? job.job : '',
+      table: typeof job.table === 'string' ? job.table : '',
+      enabled: job.enabled === true,
+      parameters: isRecord(job.parameters) ? job.parameters : {},
+      runs: count(job.runs),
+      dryRuns: count(job.dryRuns),
+      failures: count(job.failures),
+      rowsDeleted: count(job.rowsDeleted),
+      rowsObserved: count(job.rowsObserved),
+      filesDeleted: count(job.filesDeleted),
+      errors: count(job.errors),
+    })),
+  };
+}
+
+function formatParameters(parameters: Record<string, unknown>): string {
+  const entries = Object.entries(parameters);
+  if (entries.length === 0) return '—';
+  return entries
+    .map(([key, value]) => `${key}=${
+      typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)
+    }`)
+    .join(', ');
+}
+
 /**
- * ADMIN-only system tools: test push with broadcast history and read-only
- * retention preview. History/retention are fetched only on explicit action so
- * the health dashboard stays quiet until an operator asks for them.
+ * ADMIN-only system tools: test push with broadcast history, read-only
+ * retention preview/status. Reads are fetched only on explicit action so the
+ * health dashboard stays quiet until an operator asks for them.
  */
 export function AdminSystemTools() {
   const { t } = useI18n();
   const formatError = useApiErrorMessage();
+  const retentionStatusId = useId();
+  const latestRetentionStatus = useLatestRequest();
+  const [retentionPurpose, setRetentionPurpose] = useState('');
+  const [retentionStatus, setRetentionStatus] = useState<RetentionStatus | null>(null);
+  const [retentionStatusBusy, setRetentionStatusBusy] = useState(false);
+  const [retentionStatusError, setRetentionStatusError] = useState<unknown>(null);
   const [userId, setUserId] = useState('');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -130,6 +182,23 @@ export function AdminSystemTools() {
     } finally {
       setPreviewBusy(false);
     }
+  };
+
+  const loadRetentionStatus = () => {
+    if (!retentionPurpose || retentionStatusBusy) return;
+    setRetentionStatusBusy(true);
+    setRetentionStatusError(null);
+    latestRetentionStatus(
+      api<unknown>(
+        `/api/v1/admin/retention/status?purpose=${encodeURIComponent(retentionPurpose)}`,
+        { noStore: true },
+      ).then(normalizeRetentionStatus),
+      (res, err) => {
+        setRetentionStatusBusy(false);
+        if (res) setRetentionStatus(res);
+        else setRetentionStatusError(err);
+      },
+    );
   };
 
   return (
@@ -306,6 +375,164 @@ export function AdminSystemTools() {
             </div>
           </>
         )}
+      </section>
+
+      <section className="card" aria-labelledby="system-retention-status-title">
+        <h2 id="system-retention-status-title" style={{ marginTop: 0, fontSize: '1rem' }}>
+          {t('system.retentionStatus.title')}
+        </h2>
+        <p className="muted meta-copy">{t('system.retentionStatus.notice')}</p>
+        <div className="login-filters">
+          <label htmlFor={retentionStatusId}>{t('system.retentionStatus.purpose')}</label>
+          <select
+            id={retentionStatusId}
+            className="select"
+            value={retentionPurpose}
+            disabled={retentionStatusBusy}
+            onChange={(e) => {
+              latestRetentionStatus.cancel();
+              setRetentionPurpose(e.target.value);
+              setRetentionStatus(null);
+              setRetentionStatusError(null);
+              setRetentionStatusBusy(false);
+            }}
+          >
+            <option value="">{t('system.retentionStatus.purpose')}</option>
+            {RETENTION_PURPOSES.map((key) => (
+              <option key={key} value={key}>{t(`history.${key}`)}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn primary sm"
+            disabled={!retentionPurpose || retentionStatusBusy}
+            aria-busy={retentionStatusBusy || undefined}
+            onClick={loadRetentionStatus}
+          >
+            {t(retentionStatus ? 'system.retentionStatus.refresh' : 'system.retentionStatus.show')}
+          </button>
+        </div>
+        {retentionStatusError !== null && retentionStatus && (
+          <div className="form-error" role="alert">
+            <span>{formatError(retentionStatusError)}</span>{' '}
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={loadRetentionStatus}
+              disabled={retentionStatusBusy}
+            >
+              {t('common.retry')}
+            </button>
+          </div>
+        )}
+        {retentionStatusBusy && !retentionStatus ? (
+          <Loading />
+        ) : retentionStatusError !== null && !retentionStatus ? (
+          <ErrorBlock
+            error={retentionStatusError}
+            onRetry={loadRetentionStatus}
+            retrying={retentionStatusBusy}
+          />
+        ) : retentionStatus ? (
+          <>
+            <div className="action-row" style={{ marginTop: 8 }}>
+              <Chip tone={retentionStatus.enabled ? 'success' : 'medium'}>
+                {t(retentionStatus.enabled ? 'common.on' : 'common.off')}
+              </Chip>
+              {retentionStatus.dryRun && <Chip tone="medium">{t('alerts.dryRun')}</Chip>}
+              <Chip>
+                {t('system.retentionStatus.jobsSummary', {
+                  enabled: fmtNum(retentionStatus.enabledJobs),
+                  total: fmtNum(retentionStatus.totalJobs),
+                })}
+              </Chip>
+            </div>
+            <p className="muted meta-copy">
+              {t('system.retentionStatus.generatedAt', { time: fmtTime(retentionStatus.generatedAt) })}
+            </p>
+            <dl className="evidence-meta">
+              <div>
+                <dt>{t('system.retentionStatus.batchSize')}</dt>
+                <dd>{fmtNum(retentionStatus.batchSize)}</dd>
+              </div>
+              <div>
+                <dt>{t('system.retentionStatus.interval')}</dt>
+                <dd>{fmtNum(retentionStatus.intervalMs)} ms</dd>
+              </div>
+              <div>
+                <dt>{t('system.retentionStatus.statementTimeout')}</dt>
+                <dd>{fmtNum(retentionStatus.statementTimeoutMs)} ms</dd>
+              </div>
+              <div>
+                <dt>{t('system.retentionStatus.transactionTimeout')}</dt>
+                <dd>{fmtNum(retentionStatus.transactionTimeoutSeconds)} s</dd>
+              </div>
+            </dl>
+            {retentionStatus.metricsScope && (
+              <p className="muted meta-copy">{retentionStatus.metricsScope}</p>
+            )}
+            {retentionStatus.jobs.length === 0 ? (
+              <p className="muted meta-copy">{t('system.retentionStatus.empty')}</p>
+            ) : (
+              <div
+                className="table-wrap responsive-cards"
+                aria-busy={retentionStatusBusy || undefined}
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('system.retentionStatus.col.job')}</th>
+                      <th scope="col" className="col-lo">{t('system.retentionStatus.col.table')}</th>
+                      <th scope="col" className="col-lo">{t('system.retentionStatus.col.enabled')}</th>
+                      <th scope="col" className="col-lo">{t('system.retentionStatus.col.parameters')}</th>
+                      <th scope="col">{t('system.retentionStatus.col.runs')}</th>
+                      <th scope="col">{t('system.retentionStatus.col.dryRuns')}</th>
+                      <th scope="col">{t('system.retentionStatus.col.failures')}</th>
+                      <th scope="col">{t('system.retentionStatus.col.rowsDeleted')}</th>
+                      <th scope="col">{t('system.retentionStatus.col.rowsObserved')}</th>
+                      <th scope="col">{t('system.retentionStatus.col.filesDeleted')}</th>
+                      <th scope="col">{t('system.retentionStatus.col.errors')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {retentionStatus.jobs.map((job) => (
+                      <tr className="plain" key={job.job}>
+                        <td data-label={t('system.retentionStatus.col.job')}>
+                          <strong>{job.job}</strong>
+                        </td>
+                        <td
+                          data-label={t('system.retentionStatus.col.table')}
+                          className="mono micro-copy col-lo"
+                        >
+                          {job.table || '—'}
+                        </td>
+                        <td data-label={t('system.retentionStatus.col.enabled')} className="col-lo">
+                          <Chip tone={job.enabled ? 'success' : 'low'}>
+                            {t(job.enabled ? 'common.on' : 'common.off')}
+                          </Chip>
+                        </td>
+                        <td
+                          data-label={t('system.retentionStatus.col.parameters')}
+                          className="mono micro-copy col-lo"
+                          style={{ overflowWrap: 'anywhere' }}
+                        >
+                          {formatParameters(job.parameters)}
+                        </td>
+                        <td data-label={t('system.retentionStatus.col.runs')}>{fmtNum(job.runs)}</td>
+                        <td data-label={t('system.retentionStatus.col.dryRuns')}>{fmtNum(job.dryRuns)}</td>
+                        <td data-label={t('system.retentionStatus.col.failures')}>{fmtNum(job.failures)}</td>
+                        <td data-label={t('system.retentionStatus.col.rowsDeleted')}>{fmtNum(job.rowsDeleted)}</td>
+                        <td data-label={t('system.retentionStatus.col.rowsObserved')}>{fmtNum(job.rowsObserved)}</td>
+                        <td data-label={t('system.retentionStatus.col.filesDeleted')}>{fmtNum(job.filesDeleted)}</td>
+                        <td data-label={t('system.retentionStatus.col.errors')}>{fmtNum(job.errors)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        ) : null}
       </section>
     </>
   );

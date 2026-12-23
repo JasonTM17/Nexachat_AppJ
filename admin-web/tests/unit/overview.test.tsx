@@ -44,6 +44,11 @@ const overview = (over: Partial<Overview> = {}): Overview => ({
       enabled: true,
       dryRun: false,
     },
+    openSafetyReports: 3,
+    openFeedReports: 2,
+    overdueReports: 1,
+    activeContentSignals: 5,
+    activeSafetySignals: 4,
   },
   days: 14,
   series: [
@@ -92,8 +97,38 @@ describe('OverviewPage', () => {
     expect(tile('Scan queue')).toHaveTextContent('2 dropped / 300 scanned');
     expect(tile('Content safety queue')).toHaveTextContent('2');
     expect(tile('Content safety queue')).toHaveTextContent('1 dropped / 50 scanned / 0 failed');
+    expect(tile('Open safety reports')).toHaveTextContent('3');
+    expect(tile('Open safety reports')).toHaveAttribute('href', '/reports');
+    expect(tile('Open feed reports')).toHaveTextContent('2');
+    expect(tile('Open feed reports')).toHaveAttribute('href', '/feed');
+    expect(tile('Overdue reports (>24h)')).toHaveTextContent('1');
+    expect(tile('Overdue reports (>24h)')).toHaveAttribute('href', '/reports?overdue=true');
+    expect(tile('Active content signals (7d)')).toHaveTextContent('5');
+    expect(tile('Active safety signals (7d)')).toHaveTextContent('4');
     // i18n keys are resolved, not leaked raw
     expect(container.textContent).not.toMatch(/\b(kpi|chart|common)\.[a-z]/);
+  });
+
+  it('omits the workload KPI tiles when an older server does not return them', async () => {
+    const legacy = overview();
+    delete legacy.kpis.openSafetyReports;
+    delete legacy.kpis.openFeedReports;
+    delete legacy.kpis.overdueReports;
+    delete legacy.kpis.activeContentSignals;
+    delete legacy.kpis.activeSafetySignals;
+    apiMock.mockResolvedValue(legacy);
+    renderPage();
+
+    expect(await screen.findByText('Open alerts')).toBeInTheDocument();
+    for (const label of [
+      'Open safety reports',
+      'Open feed reports',
+      'Overdue reports (>24h)',
+      'Active content signals (7d)',
+      'Active safety signals (7d)',
+    ]) {
+      expect(screen.queryByText(label)).toBeNull();
+    }
   });
 
   it('keeps the newest E2EE snapshot when admin requests resolve out of order', async () => {

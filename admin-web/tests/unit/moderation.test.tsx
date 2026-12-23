@@ -265,4 +265,36 @@ describe('ModerationPage', () => {
     );
     expect(screen.getByRole('alertdialog', { name: 'Rescan content' })).toBeInTheDocument();
   });
+
+  it('maps rescan rate limits with retry-after and forbidden errors while keeping the dialog open', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    stub({
+      onRescan: () => {
+        attempts += 1;
+        return attempts === 1
+          ? Promise.reject(new ApiException(429, 'RATE_LIMITED', 'Too many rescan requests', 27))
+          : Promise.reject(new ApiException(403, 'NOT_ADMIN', 'Admin or moderator role required'));
+      },
+    });
+    renderPage();
+    await screen.findByText('SAFETY_REPORT MESSAGE');
+    await user.click(screen.getByRole('button', { name: 'Rescan content' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Rescan content' });
+    await user.type(within(dialog).getByLabelText('Target ID'), TARGET_ID);
+    await user.type(within(dialog).getByLabelText(/Reason/), 'follow-up');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Too many requests. Wait 27 seconds and try again.',
+    );
+    const confirm = within(dialog).getByRole('button', { name: 'Confirm' });
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'You do not have permission for this action. Contact an administrator if you need access.',
+    );
+    expect(screen.getByRole('alertdialog', { name: 'Rescan content' })).toBeInTheDocument();
+    expect(attempts).toBe(2);
+  });
 });

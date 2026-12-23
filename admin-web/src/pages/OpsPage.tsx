@@ -8,11 +8,12 @@ import {
 } from '../api';
 import { useSession } from '../auth';
 import { isAdmin as isAdminRole } from '../lib/roles';
-import { useI18n } from '../i18n';
+import { useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { expectRecord } from '../lib/shape';
 import {
   Chip,
+  ConfirmDialog,
   ErrorBlock,
   Loading,
   RefreshControl,
@@ -37,10 +38,28 @@ function opsStatusTone(status: string | null | undefined): string {
 }
 
 function driftTone(flag: string): string {
-  return /DOWN|FAIL|MISMATCH|STALE|BREAK|ERROR|UNHEALTHY|MISSING|DRIFT/i.test(flag)
+  return /DOWN|FAIL|MISMATCH|STALE|BREAK|ERROR|UNHEALTHY|MISSING|DRIFT|DROPPED/i.test(flag)
     ? 'high'
     : 'medium';
 }
+
+const DRIFT_FLAG_KEYS: Record<string, StringKey> = {
+  deploy_drift: 'ops.drift.flag.deploy_drift',
+  version_drift: 'ops.drift.flag.version_drift',
+  peer_down: 'ops.drift.flag.peer_down',
+  cert_expiring: 'ops.drift.flag.cert_expiring',
+  backup_stale: 'ops.drift.flag.backup_stale',
+  restore_drill_missing: 'ops.drift.flag.restore_drill_missing',
+  restore_drill_stale: 'ops.drift.flag.restore_drill_stale',
+  alert_pipeline_disabled: 'ops.drift.flag.alert_pipeline_disabled',
+  alert_pipeline_dry_run: 'ops.drift.flag.alert_pipeline_dry_run',
+  alert_queue_dropped: 'ops.drift.flag.alert_queue_dropped',
+  alert_queue_failures: 'ops.drift.flag.alert_queue_failures',
+  content_safety_queue_dropped: 'ops.drift.flag.content_safety_queue_dropped',
+  content_safety_queue_failures: 'ops.drift.flag.content_safety_queue_failures',
+  flyway_failed: 'ops.drift.flag.flyway_failed',
+  database_down: 'ops.drift.flag.database_down',
+};
 
 function isConflict(err: unknown): boolean {
   return (err instanceof ApiException && (err.code === 'ADMIN_OPS_SETTINGS_CONFLICT' || err.status === 409));
@@ -81,6 +100,7 @@ export default function OpsPage() {
   const [pipeSaving, setPipeSaving] = useState(false);
   const [pipeSaveError, setPipeSaveError] = useState<string | null>(null);
   const [pipeNotice, setPipeNotice] = useState<string | null>(null);
+  const [pipeResetOpen, setPipeResetOpen] = useState(false);
 
   const [expectation, setExpectation] = useState<OpsReleaseExpectation | null>(null);
   const [expectationError, setExpectationError] = useState<unknown>(null);
@@ -91,6 +111,7 @@ export default function OpsPage() {
   const [expSaving, setExpSaving] = useState(false);
   const [expSaveError, setExpSaveError] = useState<string | null>(null);
   const [expNotice, setExpNotice] = useState<string | null>(null);
+  const [expResetOpen, setExpResetOpen] = useState(false);
 
   const hasDataRef = useRef(false);
   const statusSeq = useRef(0);
@@ -269,6 +290,70 @@ export default function OpsPage() {
     }
   };
 
+  const resetPipeline = async (reason: string) => {
+    if (pipeSaving || !pipeline) return;
+    setPipeSaving(true);
+    setPipeSaveError(null);
+    setPipeNotice(null);
+    try {
+      const res = await api<unknown>('/api/v1/admin/ops/alert-pipeline', {
+        method: 'DELETE',
+        body: { expectedRevision: pipeline.revision, reason },
+      });
+      const updated = expectRecord<OpsAlertPipelineSettings>(res, 'alert pipeline');
+      setPipeline(updated);
+      syncPipelineForm(updated);
+      setPipeReason('');
+      setPipeResetOpen(false);
+      setPipeNotice(t('ops.reset.done'));
+      toast.show(t('ops.reset.done'));
+      loadStatus();
+    } catch (err) {
+      setPipeResetOpen(false);
+      if (isConflict(err)) {
+        setPipeSaveError(t('ops.error.conflict'));
+        loadPipeline();
+        loadStatus();
+      } else {
+        setPipeSaveError(formatError(err));
+      }
+    } finally {
+      setPipeSaving(false);
+    }
+  };
+
+  const resetExpectation = async (reason: string) => {
+    if (expSaving || !expectation) return;
+    setExpSaving(true);
+    setExpSaveError(null);
+    setExpNotice(null);
+    try {
+      const res = await api<unknown>('/api/v1/admin/ops/release-expectation', {
+        method: 'DELETE',
+        body: { expectedRevision: expectation.revision, reason },
+      });
+      const updated = expectRecord<OpsReleaseExpectation>(res, 'release expectation');
+      setExpectation(updated);
+      syncExpectationForm(updated);
+      setExpReason('');
+      setExpResetOpen(false);
+      setExpNotice(t('ops.reset.done'));
+      toast.show(t('ops.reset.done'));
+      loadStatus();
+    } catch (err) {
+      setExpResetOpen(false);
+      if (isConflict(err)) {
+        setExpSaveError(t('ops.error.conflict'));
+        loadExpectation();
+        loadStatus();
+      } else {
+        setExpSaveError(formatError(err));
+      }
+    } finally {
+      setExpSaving(false);
+    }
+  };
+
   if (failed && !status) {
     return <ErrorBlock error={loadError} onRetry={loadStatus} retrying={refreshing} />;
   }
@@ -281,6 +366,7 @@ export default function OpsPage() {
   const appUpdate = status.appUpdate;
   const effectivePipeline = status.alertPipeline;
   const queue = status.alertPipelineQueue;
+  const contentQueue = status.contentSafetyQueue;
   const backup = status.backup;
   const peers = Array.isArray(status.peers) ? status.peers : [];
   const driftFlags = Array.isArray(status.driftFlags) ? status.driftFlags : [];
@@ -315,11 +401,16 @@ export default function OpsPage() {
           <p className="muted meta-copy">{t('ops.drift.none')}</p>
         ) : (
           <ul className="ops-drift-list">
-            {driftFlags.map((flag) => (
-              <li key={flag}>
-                <Chip tone={driftTone(flag)}>{flag}</Chip>
-              </li>
-            ))}
+            {driftFlags.map((flag) => {
+              const flagKey = DRIFT_FLAG_KEYS[flag];
+              return (
+                <li key={flag}>
+                  <Chip tone={driftTone(flag)} label={flagKey ? t(flagKey) : undefined}>
+                    {flag}
+                  </Chip>
+                </li>
+              );
+            })}
           </ul>
         )}
         <p className="muted meta-copy">{t('system.checkedAt')}: {fmtTime(status.checkedAt)}</p>
@@ -401,6 +492,25 @@ export default function OpsPage() {
             <Metric label={t('ops.queue.retention')} value={queue ? `${t(queue.retentionEnabled ? 'common.on' : 'common.off')}${queue.retentionDryRun ? ` · ${t('alerts.dryRun')}` : ''} · ${queue.retentionDays}d` : null} />
           </dl>
         </section>
+
+        {contentQueue && (
+          <section className="card" aria-labelledby="ops-content-queue-title">
+            <h2 id="ops-content-queue-title">{t('ops.contentQueue.title')}</h2>
+            <div className="action-row">
+              <Chip tone={contentQueue.enabled ? 'success' : 'medium'}>
+                {t(contentQueue.enabled ? 'common.on' : 'common.off')}
+              </Chip>
+              {contentQueue.dryRun && <Chip tone="medium">{t('alerts.dryRun')}</Chip>}
+            </div>
+            <dl>
+              <Metric label={t('ops.queue.depth')} value={fmtNum(contentQueue.depth)} />
+              <Metric label={t('ops.queue.dropped')} value={fmtNum(contentQueue.dropped)} />
+              <Metric label={t('ops.queue.failures')} value={fmtNum(contentQueue.failures)} />
+              <Metric label={t('ops.queue.scanned')} value={fmtNum(contentQueue.scanned)} />
+              <Metric label={t('ops.contentQueue.signalsChanged')} value={fmtNum(contentQueue.signalsChanged)} />
+            </dl>
+          </section>
+        )}
 
         <section className="card" aria-labelledby="ops-backup-title">
           <h2 id="ops-backup-title">{t('ops.backup.title')}</h2>
@@ -566,6 +676,19 @@ export default function OpsPage() {
                   >
                     {t('common.save')}
                   </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={pipeSaving || pipeline.revision === 0}
+                    title={pipeline.revision === 0 ? t('ops.reset.unavailable') : undefined}
+                    onClick={() => {
+                      setPipeSaveError(null);
+                      setPipeNotice(null);
+                      setPipeResetOpen(true);
+                    }}
+                  >
+                    {t('ops.reset.pipelineAction')}
+                  </button>
                 </div>
                 {pipeSaveError && <div className="form-error" role="alert">{pipeSaveError}</div>}
                 {pipeNotice && <p className="muted meta-copy" role="status">{pipeNotice}</p>}
@@ -643,6 +766,19 @@ export default function OpsPage() {
                   >
                     {t('common.save')}
                   </button>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={expSaving || expectation.revision === 0}
+                    title={expectation.revision === 0 ? t('ops.reset.unavailable') : undefined}
+                    onClick={() => {
+                      setExpSaveError(null);
+                      setExpNotice(null);
+                      setExpResetOpen(true);
+                    }}
+                  >
+                    {t('ops.reset.expectationAction')}
+                  </button>
                 </div>
                 {expSaveError && <div className="form-error" role="alert">{expSaveError}</div>}
                 {expNotice && <p className="muted meta-copy" role="status">{expNotice}</p>}
@@ -650,6 +786,42 @@ export default function OpsPage() {
             )}
           </section>
         </>
+      )}
+      {pipeResetOpen && pipeline && (
+        <ConfirmDialog
+          title={t('ops.reset.pipelineTitle')}
+          requireReason
+          maxReasonLength={500}
+          confirmDanger
+          busy={pipeSaving}
+          onConfirm={(reason) => void resetPipeline(reason)}
+          onCancel={() => {
+            if (!pipeSaving) setPipeResetOpen(false);
+          }}
+        >
+          <p className="muted meta-copy">{t('ops.reset.pipelineHint')}</p>
+          <p className="muted meta-copy">
+            {t('ops.pipeline.source')}: {pipeline.source} · {t('ops.pipeline.revision')}: {pipeline.revision}
+          </p>
+        </ConfirmDialog>
+      )}
+      {expResetOpen && expectation && (
+        <ConfirmDialog
+          title={t('ops.reset.expectationTitle')}
+          requireReason
+          maxReasonLength={500}
+          confirmDanger
+          busy={expSaving}
+          onConfirm={(reason) => void resetExpectation(reason)}
+          onCancel={() => {
+            if (!expSaving) setExpResetOpen(false);
+          }}
+        >
+          <p className="muted meta-copy">{t('ops.reset.expectationHint')}</p>
+          <p className="muted meta-copy">
+            {t('ops.release.source')}: {expectation.source} · {t('ops.release.revision')}: {expectation.revision}
+          </p>
+        </ConfirmDialog>
       )}
       <Toast message={toast.message} />
     </>

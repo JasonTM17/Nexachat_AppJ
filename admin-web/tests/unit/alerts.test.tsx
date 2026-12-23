@@ -1113,3 +1113,34 @@ it('keeps private signals separate from the details and reveal workflow', async 
   expect(within(item).queryByRole('link')).toBeNull();
   expect(item.textContent).not.toContain(alert().senderId);
 });
+
+it('shows the ADMIN-only safety signals browser without fetching until opened', async () => {
+  const user = userEvent.setup();
+  let panelCalls = 0;
+  apiMock.mockImplementation((path: string) => {
+    if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([alert()]));
+    if (path.startsWith('/api/v1/admin/safety-signals')) {
+      panelCalls += 1;
+      return Promise.resolve({ items: [], page: 0, size: 25, total: 0, hasMore: false });
+    }
+    return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+  });
+  renderPage();
+  await screen.findByText('send me your password');
+  expect(panelCalls).toBe(0);
+
+  await user.click(screen.getByText('Browse safety signals'));
+  await waitFor(() => expect(panelCalls).toBe(1));
+  expect(await screen.findByText('No active safety signals')).toBeInTheDocument();
+});
+
+it('hides the safety signals browser from moderators', async () => {
+  stubRoutes({
+    list: { ...page([alert()]), safetySignals: [], contentSignals: [], legacyRevealEnabled: true },
+    currentUser: { userId: 'me-mod', role: 'MODERATOR', displayName: 'Mod' },
+  });
+  renderPage();
+  await screen.findByText('send me your password');
+  expect(screen.queryByText('Browse safety signals')).toBeNull();
+});

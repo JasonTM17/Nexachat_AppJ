@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import UsersPage from '../../src/pages/UsersPage';
@@ -155,6 +155,99 @@ describe('UsersPage', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Email Only' });
     expect(await within(drawer).findByText('only.email@example.com')).toBeInTheDocument();
     expect(within(drawer).getByText('Email')).toBeInTheDocument();
+  });
+
+  it('lets an admin send a warning with category and optional user-facing message', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes();
+    renderPage();
+    await userEvt.click(await screen.findByText('Mai'));
+    const drawer = await screen.findByRole('dialog', { name: 'Mai' });
+    await userEvt.click(within(drawer).getByRole('button', { name: 'Warn user' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Warn user' });
+    expect(within(dialog).getByLabelText('Warning type')).toHaveValue('ACCOUNT');
+    expect(within(dialog).getByText(
+      'Internal only — recorded in the audit log and never shown to the user.',
+    )).toBeInTheDocument();
+    await userEvt.type(within(dialog).getByLabelText(/Reason/), 'community rules');
+    await userEvt.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/users/u1/actions', {
+        method: 'POST',
+        body: { reason: 'community rules', category: 'ACCOUNT' },
+      }),
+    );
+  });
+
+  it('validates and sends a custom message warning for the MESSAGE category', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes();
+    renderPage();
+    await userEvt.click(await screen.findByText('Mai'));
+    const drawer = await screen.findByRole('dialog', { name: 'Mai' });
+    await userEvt.click(within(drawer).getByRole('button', { name: 'Warn user' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Warn user' });
+    const messageInput = within(dialog).getByLabelText(/User-facing message/);
+    fireEvent.change(messageInput, { target: { value: 'x'.repeat(501) } });
+    await userEvt.type(within(dialog).getByLabelText(/Reason/), 'warning review');
+    await userEvt.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    expect(await within(dialog).findByText(
+      'Keep the user-facing message to 500 characters or fewer.',
+    )).toBeInTheDocument();
+    expect(apiMock).not.toHaveBeenCalledWith(
+      '/api/v1/admin/users/u1/actions',
+      expect.anything(),
+    );
+
+    fireEvent.change(messageInput, { target: { value: '  Please review the rules  ' } });
+    await userEvt.selectOptions(within(dialog).getByLabelText('Warning type'), 'MESSAGE');
+    await userEvt.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/users/u1/actions', {
+        method: 'POST',
+        body: {
+          reason: 'warning review',
+          category: 'MESSAGE',
+          message: 'Please review the rules',
+        },
+      }),
+    );
+  });
+
+  it('refreshes the notice list after a warning is sent', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes();
+    const noticeCalls = () =>
+      apiMock.mock.calls.filter(([p]) => /^\/api\/v1\/admin\/users\/u1\/notices\?/.test(String(p))).length;
+    renderPage();
+    await userEvt.click(await screen.findByText('Mai'));
+    const drawer = await screen.findByRole('dialog', { name: 'Mai' });
+    await waitFor(() => expect(noticeCalls()).toBe(1));
+
+    await userEvt.click(within(drawer).getByRole('button', { name: 'Warn user' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Warn user' });
+    await userEvt.type(within(dialog).getByLabelText(/Reason/), 'community rules');
+    await userEvt.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(noticeCalls()).toBe(2));
+  });
+
+  it('renders the ADMIN-only push device tools in the drawer without fetching until asked', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes();
+    renderPage();
+    await userEvt.click(await screen.findByText('Mai'));
+    const drawer = await screen.findByRole('dialog', { name: 'Mai' });
+    expect(await within(drawer).findByRole('heading', {
+      name: 'Push notification devices',
+    })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'View devices' })).toBeDisabled();
+    expect(apiMock).not.toHaveBeenCalledWith(
+      '/api/v1/admin/users/u1/devices',
+      expect.anything(),
+    );
   });
 
   it('shows email in the deleted accounts view', async () => {

@@ -296,6 +296,9 @@ export function stepUpPurposeFor(method: string, path: string): StepUpPurpose | 
   const p = normalizeAdminPath(path);
   if (m === 'PATCH' && /^\/admin\/users\/[^/]+\/role$/.test(p)) return 'ROLE_CHANGE';
   if (m === 'POST' && /^\/admin\/users\/[^/]+\/suspend$/.test(p)) return 'USER_SUSPEND';
+  // Bulk suspension escalates to the same fresh re-auth when any target is a
+  // staff account; other bulk actions never require step-up on the server.
+  if (m === 'POST' && p === '/admin/users/bulk') return 'USER_SUSPEND';
   if (m === 'PATCH' && p === '/admin/e2ee/settings') return 'E2EE_ADMIN';
   if (
     m === 'POST'
@@ -1053,6 +1056,28 @@ export interface AdminNotice {
   createdByName: string | null;
   createdAt: string;
   readAt: string | null;
+  /** ACCOUNT | MESSAGE for structured warnings, LEGACY for older rows. */
+  category?: string;
+  /** True when the operator supplied the user-facing message text. */
+  custom?: boolean;
+}
+
+/** Push-notification device registration metadata; never includes tokens. */
+export interface AdminUserDevice {
+  id: string;
+  platform: string;
+  deviceLabel: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  lastUsedAt: string | null;
+}
+
+export function adminUserDevicesPath(userId: string): string {
+  return `/api/v1/admin/users/${encodeURIComponent(userId)}/devices`;
+}
+
+export function adminUserDeviceRevokePath(userId: string, deviceId: string): string {
+  return `/api/v1/admin/users/${encodeURIComponent(userId)}/devices/${encodeURIComponent(deviceId)}/revoke`;
 }
 
 /** Active refresh-token session metadata (never contains token material). */
@@ -1091,6 +1116,12 @@ export interface Overview {
       enabled: boolean;
       dryRun: boolean;
     };
+    /** Operator workload KPIs added alongside the legacy alert count. */
+    openSafetyReports?: number;
+    openFeedReports?: number;
+    overdueReports?: number;
+    activeContentSignals?: number;
+    activeSafetySignals?: number;
   };
   days: number;
   series: { date: string; registrations: number; messages: number }[];
@@ -1750,6 +1781,29 @@ export function safetyReportsPath(
   return `/api/v1/admin/reports?${q.toString()}`;
 }
 
+// ---- Reference-only message safety signals (ADMIN-only, paged) ----
+
+export interface AdminSafetySignal {
+  reference: string;
+  category: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export function safetySignalsPath(params: {
+  category?: string;
+  from?: string;
+  to?: string;
+  page: number;
+  size: number;
+}): string {
+  const q = new URLSearchParams({ page: String(params.page), size: String(params.size) });
+  if (params.category) q.set('category', params.category);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  return `/api/v1/admin/safety-signals?${q.toString()}`;
+}
+
 export function safetyResolvePath(reportId: string): string {
   return `/api/v1/admin/reports/${encodeURIComponent(reportId)}/resolve`;
 }
@@ -2048,6 +2102,34 @@ export interface RetentionPreview {
   jobs: RetentionJobPreview[];
 }
 
+export interface RetentionJobStatus {
+  job: string;
+  table: string;
+  enabled: boolean;
+  parameters: Record<string, unknown>;
+  runs: number;
+  dryRuns: number;
+  failures: number;
+  rowsDeleted: number;
+  rowsObserved: number;
+  filesDeleted: number;
+  errors: number;
+}
+
+export interface RetentionStatus {
+  generatedAt: string;
+  enabled: boolean;
+  dryRun: boolean;
+  batchSize: number;
+  intervalMs: number;
+  statementTimeoutMs: number;
+  transactionTimeoutSeconds: number;
+  totalJobs: number;
+  enabledJobs: number;
+  metricsScope: string;
+  jobs: RetentionJobStatus[];
+}
+
 // ---- Audit compliance: cursor, async exports, saved views, governance ----
 
 export interface AuditPageResult extends Page<AuditEntry> {
@@ -2237,6 +2319,15 @@ export interface OpsStatus {
     retentionEnabled: boolean;
     retentionDryRun: boolean;
     retentionDays: number;
+  };
+  contentSafetyQueue?: {
+    depth: number;
+    dropped: number;
+    scanned: number;
+    signalsChanged: number;
+    failures: number;
+    enabled: boolean;
+    dryRun: boolean;
   };
   peers: OpsPeerStatus[];
   backup: OpsBackupStatus;

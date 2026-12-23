@@ -354,6 +354,7 @@ export function ConfirmDialog({
   title,
   requireReason = false,
   allowReason = false,
+  reasonHint,
   onConfirm,
   onCancel,
   confirmDanger,
@@ -367,6 +368,8 @@ export function ConfirmDialog({
   // Renders the reason textarea without making it mandatory (for reversible
   // actions whose audit reason is useful but optional).
   allowReason?: boolean;
+  /** Explains where the reason is stored or who can see it (e.g. audit-only). */
+  reasonHint?: string;
   maxReasonLength?: number;
   onConfirm: (reason: string) => void;
   onCancel: () => void;
@@ -395,6 +398,10 @@ export function ConfirmDialog({
   const descId = useId();
   const reasonId = useId();
   const reasonErrorId = useId();
+  const reasonHintId = useId();
+  const reasonDescribedBy = reasonHint || reasonError
+    ? [reasonHint ? reasonHintId : null, reasonError ? reasonErrorId : null].filter(Boolean).join(' ')
+    : undefined;
   useModalLayer(
     () => {
       if (!busyRef.current) onCancel();
@@ -430,9 +437,12 @@ export function ConfirmDialog({
               required={requireReason}
               disabled={busy}
               aria-invalid={reasonError || undefined}
-              aria-describedby={reasonError ? reasonErrorId : undefined}
+              aria-describedby={reasonDescribedBy}
               onInput={() => reasonError && setReasonError(false)}
             />
+            {reasonHint && (
+              <span className="muted meta-copy" id={reasonHintId}>{reasonHint}</span>
+            )}
             {reasonError && (
               <div className="form-error" id={reasonErrorId} role="alert">
                 {t('common.reason.required')}

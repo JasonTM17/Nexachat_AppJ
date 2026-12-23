@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import SystemPage from '../../src/pages/SystemPage';
@@ -70,16 +70,64 @@ function renderPage() {
   );
 }
 
+const retentionStatus = (over: Record<string, unknown> = {}) => ({
+  generatedAt: '2026-11-17T08:00:00Z',
+  enabled: true,
+  dryRun: false,
+  batchSize: 500,
+  intervalMs: 3600000,
+  statementTimeoutMs: 5000,
+  transactionTimeoutSeconds: 30,
+  totalJobs: 2,
+  enabledJobs: 1,
+  metricsScope: 'process_start; run counters include RETENTION_PREVIEW dry-run observations',
+  jobs: [
+    {
+      job: 'join-requests',
+      table: 'group_join_requests',
+      enabled: true,
+      parameters: { retentionDays: 30 },
+      runs: 4,
+      dryRuns: 1,
+      failures: 0,
+      rowsDeleted: 12,
+      rowsObserved: 20,
+      filesDeleted: 0,
+      errors: 0,
+    },
+    {
+      job: 'attachments',
+      table: 'message_attachments, public_images',
+      enabled: false,
+      parameters: { unboundHours: 24, deletedMessageDays: 7 },
+      runs: 0,
+      dryRuns: 0,
+      failures: 1,
+      rowsDeleted: 0,
+      rowsObserved: 5,
+      filesDeleted: 2,
+      errors: 3,
+    },
+  ],
+  ...over,
+});
+
 const stub = (handlers: {
   me?: typeof adminMe | typeof modMe;
   push?: (body: unknown) => Promise<unknown>;
   history?: unknown[];
   preview?: () => Promise<unknown>;
+  retentionStatus?: (path: string) => Promise<unknown>;
 } = {}) =>
   apiMock.mockImplementation((path: string, opts?: { method?: string; body?: unknown }) => {
     if (path === '/api/v1/admin/me') return Promise.resolve(handlers.me ?? adminMe);
     if (path === '/api/v1/admin/system/health') return Promise.resolve(health);
     if (path === '/api/v1/admin/rag/stats') return Promise.resolve(ragStats());
+    if (path.startsWith('/api/v1/admin/retention/status')) {
+      return handlers.retentionStatus
+        ? handlers.retentionStatus(path)
+        : Promise.resolve(retentionStatus());
+    }
     if (path === '/api/v1/admin/notifications/test-push' && opts?.method === 'POST') {
       return handlers.push
         ? handlers.push(opts.body)
@@ -241,6 +289,95 @@ describe('SystemPage admin tools', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Too many requests/);
   });
 
+  it('loads retention status on demand with a purpose, metrics, job parameters and refresh', async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    stub({
+      retentionStatus: (path) => {
+        calls.push(path);
+        return Promise.resolve(retentionStatus());
+      },
+    });
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Retention status' })).toBeInTheDocument();
+    const show = screen.getByRole('button', { name: 'View retention status' });
+    expect(show).toBeDisabled();
+    expect(calls).toHaveLength(0);
+
+    await user.selectOptions(screen.getByLabelText('Choose a retention reason'), 'FRAUD');
+    await user.click(show);
+    await waitFor(() => expect(calls).toEqual(['/api/v1/admin/retention/status?purpose=FRAUD']));
+    expect(apiMock).toHaveBeenCalledWith(
+      '/api/v1/admin/retention/status?purpose=FRAUD',
+      { noStore: true },
+    );
+
+    const section = screen.getByRole('heading', { name: 'Retention status' }).closest('section') as HTMLElement;
+    expect(await within(section).findByText('1 of 2 jobs enabled')).toBeInTheDocument();
+    expect(within(section).getByText('5,000 ms')).toBeInTheDocument();
+    expect(within(section).getByText('30 s')).toBeInTheDocument();
+    expect(within(section).getByText(/process_start/)).toBeInTheDocument();
+    expect(within(section).getByText('join-requests')).toBeInTheDocument();
+    expect(within(section).getByText('group_join_requests')).toBeInTheDocument();
+    expect(within(section).getByText('retentionDays=30')).toBeInTheDocument();
+    expect(within(section).getByText('unboundHours=24, deletedMessageDays=7')).toBeInTheDocument();
+    expect(within(section).getByText('message_attachments, public_images')).toBeInTheDocument();
+
+    await user.click(within(section).getByRole('button', { name: 'Refresh retention status' }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toBe('/api/v1/admin/retention/status?purpose=FRAUD');
+
+    await user.selectOptions(screen.getByLabelText('Choose a retention reason'), 'SECURITY');
+    expect(screen.queryByText('join-requests')).toBeNull();
+    expect(within(section).getByRole('button', { name: 'View retention status' })).toBeEnabled();
+  });
+
+  it('shows retention status loading, empty, and retryable 403/429 errors', async () => {
+    const user = userEvent.setup();
+    let resolvePending!: (value: unknown) => void;
+    let attempt = 0;
+    stub({
+      retentionStatus: () => {
+        attempt += 1;
+        if (attempt === 1) {
+          return new Promise((resolve) => {
+            resolvePending = resolve;
+          });
+        }
+        if (attempt === 2) {
+          return Promise.reject(new ApiException(403, 'NOT_ADMIN', 'Admin role required'));
+        }
+        if (attempt === 3) {
+          return Promise.reject(new ApiException(429, 'RATE_LIMITED', 'slow', 12));
+        }
+        return Promise.resolve(retentionStatus());
+      },
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Retention status' });
+    const section = screen.getByRole('heading', { name: 'Retention status' }).closest('section') as HTMLElement;
+    await user.selectOptions(screen.getByLabelText('Choose a retention reason'), 'SECURITY');
+    await user.click(within(section).getByRole('button', { name: 'View retention status' }));
+    expect(within(section).getByText('Loading…')).toBeInTheDocument();
+
+    resolvePending(retentionStatus({ jobs: [], totalJobs: 0, enabledJobs: 0 }));
+    expect(await within(section).findByText('No retention jobs reported.')).toBeInTheDocument();
+
+    await user.click(within(section).getByRole('button', { name: 'Refresh retention status' }));
+    expect(await within(section).findByRole('alert')).toHaveTextContent(
+      'You do not have permission for this action. Contact an administrator if you need access.',
+    );
+    await user.click(within(section).getByRole('button', { name: 'Retry' }));
+    expect(await within(section).findByRole('alert')).toHaveTextContent(
+      'Too many requests. Wait 12 seconds and try again.',
+    );
+    expect(within(section).getByText('No retention jobs reported.')).toBeInTheDocument();
+
+    await user.click(within(section).getByRole('button', { name: 'Retry' }));
+    expect(await within(section).findByText('join-requests')).toBeInTheDocument();
+    expect(within(section).queryByRole('alert')).toBeNull();
+  });
+
   it('hides admin tools from moderators', async () => {
     stub({ me: modMe });
     renderPage();
@@ -249,6 +386,8 @@ describe('SystemPage admin tools', () => {
       expect(screen.queryByRole('heading', { name: 'Test push' })).toBeNull(),
     );
     expect(screen.queryByRole('heading', { name: 'Retention preview' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Retention status' })).toBeNull();
     expect(apiMock).not.toHaveBeenCalledWith('/api/v1/admin/retention/preview');
+    expect(apiMock.mock.calls.some(([p]) => String(p).startsWith('/api/v1/admin/retention/status'))).toBe(false);
   });
 });

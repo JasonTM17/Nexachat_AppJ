@@ -139,8 +139,10 @@ const stub = (handlers: {
   status?: () => Promise<OpsStatus>;
   pipelineGet?: () => Promise<OpsAlertPipelineSettings>;
   pipelinePut?: (body: unknown) => Promise<OpsAlertPipelineSettings>;
+  pipelineDelete?: (body: unknown) => Promise<OpsAlertPipelineSettings>;
   expectationGet?: () => Promise<OpsReleaseExpectation>;
   expectationPut?: (body: unknown) => Promise<OpsReleaseExpectation>;
+  expectationDelete?: (body: unknown) => Promise<OpsReleaseExpectation>;
 } = {}) =>
   apiMock.mockImplementation((path: string, opts?: { method?: string; body?: unknown }) => {
     if (path === '/api/v1/admin/me') return Promise.resolve(handlers.me ?? adminMe);
@@ -153,11 +155,23 @@ const stub = (handlers: {
     if (path === '/api/v1/admin/ops/alert-pipeline' && opts?.method === 'PUT') {
       return handlers.pipelinePut ? handlers.pipelinePut(opts.body) : Promise.resolve(pipeline({ revision: 3 }));
     }
+    if (path === '/api/v1/admin/ops/alert-pipeline' && opts?.method === 'DELETE') {
+      return handlers.pipelineDelete
+        ? handlers.pipelineDelete(opts.body)
+        : Promise.resolve(pipeline({ revision: 0, source: 'defaults' }));
+    }
     if (path === '/api/v1/admin/ops/release-expectation' && (!opts?.method || opts.method === 'GET')) {
       return handlers.expectationGet ? handlers.expectationGet() : Promise.resolve(expectation());
     }
     if (path === '/api/v1/admin/ops/release-expectation' && opts?.method === 'PUT') {
       return handlers.expectationPut ? handlers.expectationPut(opts.body) : Promise.resolve(expectation({ revision: 2 }));
+    }
+    if (path === '/api/v1/admin/ops/release-expectation' && opts?.method === 'DELETE') {
+      return handlers.expectationDelete
+        ? handlers.expectationDelete(opts.body)
+        : Promise.resolve(expectation({
+          sha: '1111111', version: null, tag: null, revision: 0, source: 'own_instance', updatedBy: null, updatedAt: null,
+        }));
     }
     return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
   });
@@ -430,5 +444,182 @@ describe('OpsPage', () => {
     );
     await waitFor(() => expect(reloads).toBe(2));
     await waitFor(() => expect(within(region).getByText(/Revision: 4/)).toBeInTheDocument());
+  });
+
+  it('renders the content safety queue card and new drift flags with localized labels', async () => {
+    stub({
+      status: () => Promise.resolve(statusFixture({
+        healthy: false,
+        driftFlags: [
+          'alert_queue_dropped',
+          'alert_queue_failures',
+          'content_safety_queue_dropped',
+          'content_safety_queue_failures',
+        ],
+        contentSafetyQueue: {
+          depth: 5,
+          dropped: 2,
+          scanned: 80,
+          signalsChanged: 4,
+          failures: 1,
+          enabled: true,
+          dryRun: true,
+        },
+      })),
+    });
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Content safety queue' });
+    expect(within(region).getByText('5')).toBeInTheDocument();
+    expect(within(region).getByText('Signals changed')).toBeInTheDocument();
+    expect(within(region).getByText('Dry run')).toBeInTheDocument();
+
+    const dropped = screen.getByText('alert_queue_dropped');
+    expect(dropped).toHaveClass('chip', 'high');
+    expect(dropped).toHaveAttribute('aria-label', 'The alert queue dropped work');
+    expect(screen.getByText('content_safety_queue_failures')).toHaveAttribute(
+      'aria-label',
+      'The content safety queue recorded failures',
+    );
+  });
+
+  it('resets the alert pipeline override with a reasoned confirmation and refreshes status', async () => {
+    const user = userEvent.setup();
+    let deleteBody: unknown = null;
+    let statusCalls = 0;
+    stub({
+      status: () => {
+        statusCalls += 1;
+        return Promise.resolve(statusFixture());
+      },
+      pipelineDelete: (body) => {
+        deleteBody = body;
+        return Promise.resolve(pipeline({
+          enabled: true,
+          dryRun: true,
+          referenceOnly: true,
+          revision: 0,
+          source: 'defaults',
+          overrides: null,
+          updatedBy: null,
+          updatedAt: null,
+        }));
+      },
+    });
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Runtime alert pipeline' });
+    await waitFor(() => expect(within(region).getByText(/Revision: 2/)).toBeInTheDocument());
+    expect(statusCalls).toBe(1);
+
+    await user.click(within(region).getByRole('button', { name: 'Reset to defaults' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Reset alert pipeline to defaults?',
+    });
+    expect(dialog).toHaveTextContent('Removes the stored runtime override');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(within(dialog).getByText('A reason is required')).toBeInTheDocument();
+    expect(deleteBody).toBeNull();
+
+    await user.type(within(dialog).getByLabelText(/Reason/), 'restore defaults');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/ops/alert-pipeline', {
+        method: 'DELETE',
+        body: { expectedRevision: 2, reason: 'restore defaults' },
+      }),
+    );
+    expect(deleteBody).toEqual({ expectedRevision: 2, reason: 'restore defaults' });
+    expect(await within(region).findByText('Override reset.')).toBeInTheDocument();
+    expect(within(region).getByRole('checkbox', { name: 'Dry run' })).toBeChecked();
+    expect(within(region).getByRole('button', { name: 'Reset to defaults' })).toBeDisabled();
+    await waitFor(() => expect(statusCalls).toBeGreaterThanOrEqual(2));
+  });
+
+  it('reloads pipeline and status when an alert pipeline reset hits a stale revision', async () => {
+    const user = userEvent.setup();
+    let gets = 0;
+    let statusCalls = 0;
+    let stale = true;
+    stub({
+      status: () => {
+        statusCalls += 1;
+        return Promise.resolve(statusFixture());
+      },
+      pipelineGet: () => {
+        gets += 1;
+        return Promise.resolve(pipeline({ revision: stale ? 2 : 5 }));
+      },
+      pipelineDelete: () => {
+        stale = false;
+        return Promise.reject(new ApiException(409, 'ADMIN_OPS_SETTINGS_CONFLICT', 'stale'));
+      },
+    });
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Runtime alert pipeline' });
+    await waitFor(() => expect(gets).toBe(1));
+
+    await user.click(within(region).getByRole('button', { name: 'Reset to defaults' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Reset alert pipeline to defaults?',
+    });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'reset');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    expect(await within(region).findByRole('alert')).toHaveTextContent(
+      'Settings changed elsewhere. Reloaded the latest values; review and try again.',
+    );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(gets).toBe(2));
+    await waitFor(() => expect(within(region).getByText(/Revision: 5/)).toBeInTheDocument());
+    await waitFor(() => expect(statusCalls).toBeGreaterThanOrEqual(2));
+  });
+
+  it('resets the expected release override with a reasoned confirmation', async () => {
+    const user = userEvent.setup();
+    let deleteBody: unknown = null;
+    let statusCalls = 0;
+    stub({
+      status: () => {
+        statusCalls += 1;
+        return Promise.resolve(statusFixture());
+      },
+      expectationDelete: (body) => {
+        deleteBody = body;
+        return Promise.resolve(expectation({
+          sha: '1111111',
+          version: null,
+          tag: null,
+          revision: 0,
+          source: 'own_instance',
+          updatedBy: null,
+          updatedAt: null,
+        }));
+      },
+    });
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Expected release' });
+    await waitFor(() => expect(within(region).getByText(/Revision: 1/)).toBeInTheDocument());
+
+    await user.click(within(region).getByRole('button', { name: 'Reset to instance release' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Reset expected release to this instance?',
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(within(dialog).getByText('A reason is required')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Reason/), 'use own release');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/ops/release-expectation', {
+        method: 'DELETE',
+        body: { expectedRevision: 1, reason: 'use own release' },
+      }),
+    );
+    expect(deleteBody).toEqual({ expectedRevision: 1, reason: 'use own release' });
+    expect(await within(region).findByText('Override reset.')).toBeInTheDocument();
+    expect(within(region).getByLabelText('Release SHA')).toHaveValue('1111111');
+    expect(within(region).getByLabelText('Version')).toHaveValue('');
+    expect(within(region).getByLabelText('Tag')).toHaveValue('');
+    expect(within(region).getByRole('button', { name: 'Reset to instance release' })).toBeDisabled();
+    await waitFor(() => expect(statusCalls).toBeGreaterThanOrEqual(2));
   });
 });

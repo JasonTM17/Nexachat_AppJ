@@ -21,7 +21,15 @@ const jsonResponse = (status: number, body: unknown) =>
     headers: { 'Content-Type': 'application/json' },
   });
 
-function StepUpProbe({ path = '/api/v1/admin/e2ee/settings', method = 'PATCH' }: { path?: string; method?: string }) {
+function StepUpProbe({
+  path = '/api/v1/admin/e2ee/settings',
+  method = 'PATCH',
+  body = { reason: 'probe' },
+}: {
+  path?: string;
+  method?: string;
+  body?: Record<string, unknown>;
+}) {
   const { me } = useSession();
   const [result, setResult] = useState('idle');
   const [error, setError] = useState('');
@@ -33,7 +41,7 @@ function StepUpProbe({ path = '/api/v1/admin/e2ee/settings', method = 'PATCH' }:
         onClick={() => {
           setResult('loading');
           setError('');
-          void api<{ ok?: boolean }>(path, { method, body: { reason: 'probe' } })
+          void api<{ ok?: boolean }>(path, { method, body })
             .then((res) => setResult(`ok:${res?.ok === true ? 'true' : 'done'}`))
             .catch((err) => {
               setResult('error');
@@ -49,11 +57,11 @@ function StepUpProbe({ path = '/api/v1/admin/e2ee/settings', method = 'PATCH' }:
   );
 }
 
-function renderProbe(path?: string, method?: string) {
+function renderProbe(path?: string, method?: string, body?: Record<string, unknown>) {
   return render(
     <I18nProvider>
       <SessionProvider idleTimeoutMs={60 * 60_000}>
-        <StepUpProbe path={path} method={method} />
+        <StepUpProbe path={path} method={method} body={body} />
       </SessionProvider>
     </I18nProvider>,
   );
@@ -83,6 +91,8 @@ describe('step-up purpose mapping', () => {
     const cases: [string, string, string | null][] = [
       ['PATCH', '/api/v1/admin/users/u1/role', 'ROLE_CHANGE'],
       ['POST', '/api/v1/admin/users/u1/suspend', 'USER_SUSPEND'],
+      ['POST', '/api/v1/admin/users/bulk', 'USER_SUSPEND'],
+      ['POST', '/admin/users/bulk', 'USER_SUSPEND'],
       ['PATCH', '/api/v1/admin/e2ee/settings', 'E2EE_ADMIN'],
       ['POST', '/api/v1/admin/e2ee/conversations/c1/disable', 'E2EE_ADMIN'],
       ['POST', '/api/v1/admin/e2ee/devices/d1/revoke', 'E2EE_ADMIN'],
@@ -111,6 +121,63 @@ describe('step-up purpose mapping', () => {
 });
 
 describe('step-up cache lifecycle', () => {
+  it('prompts for USER_SUSPEND on a 428 from bulk staff suspension and retries with the header', async () => {
+    const user = userEvent.setup();
+    const bulkCalls: { header?: string; body: unknown }[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/v1/admin/me') return meResponse();
+      if (url === '/api/v1/admin/users/bulk') {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        bulkCalls.push({
+          header: headers[STEP_UP_HEADER],
+          body: JSON.parse(String(init?.body)),
+        });
+        if (!headers[STEP_UP_HEADER]) return stepUpRequired();
+        if (headers[STEP_UP_HEADER] === 'bulk-grant') return jsonResponse(200, { ok: true });
+        return stepUpRequired();
+      }
+      if (url === '/api/v1/admin/step-up') {
+        return jsonResponse(200, {
+          token: 'bulk-grant',
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          purpose: 'USER_SUSPEND',
+          mfaRequired: true,
+        });
+      }
+      throw new Error(`unstubbed ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderProbe('/api/v1/admin/users/bulk', 'POST', {
+      action: 'SUSPEND',
+      userIds: ['u-staff'],
+      reason: 'abuse',
+    });
+    await waitFor(() => expect(screen.getByTestId('me')).toHaveTextContent('ADMIN'));
+
+    await user.click(screen.getByRole('button', { name: 'Run protected action' }));
+    await screen.findByRole('alertdialog', { name: 'Confirm your identity' });
+    expect(screen.getByText('Suspend a staff account')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Current password/), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Verify and continue' }));
+
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('ok:true'));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    const stepUpCall = fetchMock.mock.calls.find(([url]) => url === '/api/v1/admin/step-up');
+    expect(stepUpCall).toBeTruthy();
+    expect(JSON.parse(String((stepUpCall?.[1] as RequestInit | undefined)?.body))).toEqual({
+      purpose: 'USER_SUSPEND',
+      password: 'pw',
+    });
+    expect(bulkCalls).toHaveLength(2);
+    expect(bulkCalls[0].header).toBeUndefined();
+    expect(bulkCalls[1].header).toBe('bulk-grant');
+    expect(bulkCalls[1].body).toEqual({
+      action: 'SUSPEND',
+      userIds: ['u-staff'],
+      reason: 'abuse',
+    });
+  });
+
   it('caches explicit grants per purpose/generation and clears on logout or rotation', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse(200, {

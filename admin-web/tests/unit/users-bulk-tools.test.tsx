@@ -282,13 +282,64 @@ describe('UsersPage bulk moderation', () => {
     await user.click(screen.getByRole('button', { name: 'Warn user' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Warn user' });
     expect(within(dialog).getByLabelText(/Reason/)).toBeRequired();
+    expect(within(dialog).getByLabelText('Warning type')).toHaveValue('ACCOUNT');
+    expect(within(dialog).getByText(
+      'Internal only — recorded in the audit log and never shown to the user.',
+    )).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/Reason/), 'warning');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/users/bulk', {
         method: 'POST',
-        body: { action: 'WARN', userIds: ['u1'], reason: 'warning' },
+        body: { action: 'WARN', userIds: ['u1'], reason: 'warning', category: 'ACCOUNT' },
       }),
+    );
+  });
+
+  it('sends category and custom message only for bulk WARN', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    stub({
+      bulk: (body) => {
+        bodies.push(body);
+        return Promise.resolve({
+          bulkId: 'b1',
+          action: 'WARN',
+          total: 1,
+          succeeded: 1,
+          failed: 0,
+          results: [],
+        });
+      },
+    });
+    renderPage();
+    await screen.findByText('Mai');
+    await user.click(screen.getByRole('checkbox', { name: 'Select u1' }));
+    await user.click(screen.getByRole('button', { name: 'Warn user' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Warn user' });
+    await user.selectOptions(within(dialog).getByLabelText('Warning type'), 'MESSAGE');
+    await user.type(
+      within(dialog).getByLabelText(/User-facing message/),
+      '  Please review the rules  ',
+    );
+    await user.type(within(dialog).getByLabelText(/Reason/), 'repeat spam');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(bodies).toEqual([{
+        action: 'WARN',
+        userIds: ['u1'],
+        reason: 'repeat spam',
+        category: 'MESSAGE',
+        message: 'Please review the rules',
+      }]),
+    );
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Select u1' }));
+    await user.click(screen.getByRole('button', { name: 'Unsuspend' }));
+    const unsuspendDialog = screen.getByRole('alertdialog', { name: 'Unsuspend' });
+    await user.click(within(unsuspendDialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(bodies[1]).toEqual({ action: 'UNSUSPEND', userIds: ['u1'] }),
     );
   });
 });
