@@ -66,14 +66,14 @@ Phase 2 implementation and automated evidence are complete. Independent verifica
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| BF-01 | Phase 3 | Planned; implementation pending |
-| BF-02 | Phase 3 | Planned; implementation pending |
-| BF-03 | Phase 3 | Planned; implementation pending |
-| BF-04 | Phase 3 | Planned; implementation pending |
-| BF-05 | Phase 3 | Planned; implementation pending |
-| BF-06 | Phase 3 | Planned; implementation pending |
-| BF-07 | Phase 3 | Planned; implementation pending |
-| BF-08 | Phase 3 | Planned; implementation pending |
-| BF-09 | Phase 3 | Planned; implementation pending |
+| BF-01 | Phase 3 | Complete (automated verified; device UAT pending) |
+| BF-02 | Phase 3 | Complete (automated verified; device UAT pending) |
+| BF-03 | Phase 3 | Complete (automated verified; device UAT pending) |
+| BF-04 | Phase 3 | Complete (automated verified; device UAT pending) |
+| BF-05 | Phase 3 | Complete (automated verified; device UAT pending) |
+| BF-06 | Phase 3 | Complete (automated verified; device UAT pending) |
+| BF-07 | Phase 3 | Complete (automated verified; device UAT pending) |
+| BF-08 | Phase 3 | Complete (automated verified; device UAT pending) |
+| BF-09 | Phase 3 | Complete (automated verified; device UAT pending) |
 
-Phase 3 planning covers all nine BF requirements across 19 sequential plans / 38 tasks. Independent plan checking passed at iteration 3 with zero blockers/warnings; the latest user instruction limits this session to planning. No BF requirement is marked implemented or runtime-verified.
+Phase 3 execution covers all nine BF requirements across 19 sequential plans / 38 tasks. Independent verification (`03-VERIFICATION.md`) is `human_needed`: 12/13 must-haves verified, 9/9 requirements satisfied by automated evidence, one device/runtime truth uncertain. Human checks are persisted in `03-UAT.md` (4 items pending); the phase is not marked complete until verify-work passes. The `.env.example` key hunk remains permission-blocked and unapplied; docs record the key and behavior.

@@ -27,8 +27,8 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 
 Phase: 03 (botfather-and-external-bot-delivery) — VERIFYING
 Plan: 19 of 19
-Status: Phase plans complete — ready for verification
-Last activity: 2026-12-23 -- Phase 03 plans 03-01..03-19 executed with focused gates
+Status: Independent verification human_needed — 12/13 truths; 4 UAT items pending in 03-UAT.md
+Last activity: 2026-12-23 -- Phase 03 plans 03-01..03-19 executed with focused gates; verification human_needed
 
 Plan execution: Phase 3 19/19 plans complete with focused gates (debug APK assembled; examples/docs verified).
 Phase acceptance: Phase 1 verified; Phase 2 UAT pending; Phase 3 awaiting verification and device runtime UAT.
@@ -72,6 +72,7 @@ Phase acceptance: Phase 1 verified; Phase 2 UAT pending; Phase 3 awaiting verifi
 - [Phase 03]: Conversation Bots sheet/discovery and slash composer use dynamic installed metadata with revalidation, both orientations pass the BotFather UI contract/strings/a11y gates, and a debug APK was assembled (49,048,232 bytes, sha256 6919ef36…).
 - [Phase 03]: Integrated admission/lifecycle PostgreSQL tests and Android owner metadata/secret/recovery tests close remaining cross-surface races without production changes or duplicate coverage.
 - [Phase 03]: Runnable stdlib polling/webhook examples pass 25 contract tests; API-contract/UI/strings/a11y gates and 145 Android tests + debug APK pass; API-contract checker now parses TRACE routes (267/267) and the strings checker allows the approved VI Webhook label.
+- [Phase 03]: Independent verification is `human_needed` (12/13 must-haves; 9/9 requirements met by automated evidence); 4 device/runtime checks were persisted to `03-UAT.md` and the phase remains open until `verify-work 3` passes.
 
 ### Roadmap Evolution
 
@@ -82,7 +83,7 @@ Phase acceptance: Phase 1 verified; Phase 2 UAT pending; Phase 3 awaiting verifi
 
 Run the two device acceptance groups in `.planning/phases/02-bots-slash-commands/02-UAT.md` with `$gsd-verify-work 2` when a device/emulator is available.
 
-Phase 3 plans 03-01..03-19 complete with focused gates; phase verification pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
+Phase 3 plans 03-01..03-19 complete with focused gates; independent verification `human_needed` with 4 manual checks pending in `.planning/phases/03-botfather-and-external-bot-delivery/03-UAT.md` — run `$gsd-verify-work 3` when device/backend is available. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
 
 ### Blockers/Concerns
 
@@ -90,13 +91,14 @@ Phase 3 plans 03-01..03-19 complete with focused gates; phase verification pendi
 - Independent original evidence confirms 176 tests; an additional 64 relationship tests retain prior reported status only. Earlier combined Maven native-memory failure recovered with bounded targeted forks; no full-lifecycle success claim.
 - Owned Phase 2 PostgreSQL test container was removed after exact ID/name/task-label validation. Java 23, Gradle and Android SDK are verified; the Phase 2 debug APK is ready. Phase 3 uses the owned disposable PostgreSQL 16 container `nexachat-botfather-03-pg` at 127.0.0.1:55448 (`nexachat_test`); Phase 3 debug APK assembled (49,048,232 bytes, sha256 6919ef36…); Phase 3 device/runtime gates remain pending.
 - `.env.example` bot webhook key documentation hunk is permission-blocked (`.env.*` denied in this session) and remains unapplied for the user/coordinator; docs record the key and behavior.
+- Advisory code review `03-REVIEW.md`: 0 critical, 7 warnings, 3 info (WR-01 disabled bot routing candidate, WR-02 rotate background lost-token notice, WR-03 management read-only after uncertain mutation, WR-04 DNS inside config transaction, WR-05 single-thread poll refresh scheduling, WR-06 active receipt event scrub, WR-07 idempotency replay depends on current displayName); review-fix not run.
 - Review-fix source is integrated, but automatic approval review rejected recursive temporary-directory cleanup twice (`blocked by policy`) after a Windows long-path failure. The deregistered directory, recovery branch and uncommitted sentinel are retained; no rejected deletion was circumvented.
 - Eleven initial user file changes and both preexisting untracked E2EE files remain preserved and uncommitted.
 
 ## Session Continuity
 
 Last session: 2026-12-23T12:13:47.281Z
-Stopped at: Completed 03-19-PLAN.md
+Stopped at: Phase 03 plans complete; independent verification human_needed; 03-UAT.md pending
 Resume file: None
 
 ## Performance Metrics

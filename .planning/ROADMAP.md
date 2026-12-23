@@ -61,7 +61,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
 | 2. Bots and Slash Commands | 4/4 | Awaiting device UAT | — |
-| 3. BotFather and external bot delivery | 19/19 | Complete   | 2026-12-23 |
+| 3. BotFather and external bot delivery | 19/19 | Awaiting device UAT | — |
 
 ## Phase 2 acceptance gate
 
@@ -83,7 +83,7 @@ Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria
 
 **Plans:** 19/19 plans complete
 
-**Current scope:** Phase 3 plans 03-01..03-19 complete with focused gates (debug APK assembled; polling/webhook examples and docs verified); phase verification and device/runtime UAT pending. Phase 2 device UAT remains pending.
+**Current scope:** Phase 3 plans 03-01..03-19 complete with focused gates (debug APK assembled; polling/webhook examples and docs verified). Independent verification is `human_needed` (12/13 must-haves; device/runtime truth uncertain); 4 manual checks are persisted in `03-UAT.md`. Phase 2 and Phase 3 device UAT remain pending.
 
 | Feature group | Plans | Deliverable |
 |---|---|---|
