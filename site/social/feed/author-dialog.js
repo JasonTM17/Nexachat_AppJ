@@ -7,13 +7,17 @@ import { createProfilePhotoViewer } from './profile-photo-viewer.js';
 // Dialog generations, pending requests and follow state belong to this viewer.
 export function createAuthorDialog({
   document, client, els, session, ui, viewer, createAvatarNode, setCover, shorts, shortsEnabled: isShortsEnabled,
-  openPost, applyAuthorFilter, message, membershipChanged, refreshFollowing, loadFullPhoto,
+  openPost, applyAuthorFilter, message, membershipChanged, contactAliasChanged, refreshFollowing, loadFullPhoto,
 }) {
   const { el, t, actionButton, setStatus } = ui;
   let authorDialogReturnFocus = null;
   let authorDialogProfile = null;
   let authorDialogSeq = 0;
   let authorRequest;
+  let authorContact = null;
+  let authorAliasSeq = 0;
+  let authorAliasSaving = false;
+  let authorAliasNotice = '';
 
   function authorRequestSignal() {
     const signals = [authorRequest?.signal, globalThis.AbortSignal?.timeout?.(12000)].filter(Boolean);
@@ -83,6 +87,100 @@ export function createAuthorDialog({
         : mode === 'following'
           ? t('followingLabel')
           : (authorDialogProfile ? displayName(authorDialogProfile) : t('authorPageTitle'));
+    }
+  }
+
+  function renderAuthorAliasForm() {
+    const form = els.authorDialogAliasForm;
+    if (!form) return;
+    const profile = authorDialogProfile;
+    const isSelf = !profile?.userId || profile.userId === viewer()?.id || profile.friendshipStatus === 'SELF';
+    const visible = Boolean(!isSelf && authorContact && authorContact.contactUserId === profile.userId);
+    form.hidden = !visible;
+    if (!visible) {
+      if (els.authorDialogAliasInput) els.authorDialogAliasInput.value = '';
+      setStatus(els.authorDialogAliasStatus, '');
+      return;
+    }
+    const input = els.authorDialogAliasInput;
+    const alias = typeof authorContact.aliasName === 'string' ? authorContact.aliasName : '';
+    if (input && document?.activeElement !== input && input.value !== alias) {
+      input.value = alias;
+    }
+    if (input) {
+      input.placeholder = t('contactAliasPlaceholder');
+      input.disabled = authorAliasSaving;
+    }
+    if (els.authorDialogAliasSave) {
+      els.authorDialogAliasSave.disabled = authorAliasSaving;
+      els.authorDialogAliasSave.textContent = authorAliasSaving
+        ? t('contactAliasSaving') : t('contactAliasSave');
+    }
+    if (els.authorDialogAliasStatus) {
+      if (authorAliasNotice) {
+        els.authorDialogAliasStatus.textContent = t(authorAliasNotice);
+        els.authorDialogAliasStatus.dataset.state = authorAliasNotice === 'contactAliasSaved' ? 'ok' : 'error';
+      } else {
+        els.authorDialogAliasStatus.textContent = '';
+        delete els.authorDialogAliasStatus.dataset.state;
+      }
+    }
+  }
+
+  async function loadAuthorContact(authorId, epoch, seq) {
+    if (!authorId || typeof client.listChatContacts !== 'function') return;
+    const aliasSeq = ++authorAliasSeq;
+    try {
+      const contacts = await client.listChatContacts();
+      if (epoch !== session.epoch() || seq !== authorDialogSeq || aliasSeq !== authorAliasSeq
+          || authorDialogProfile?.userId !== authorId || !viewer()) return;
+      const list = Array.isArray(contacts) ? contacts : (contacts?.items || []);
+      authorContact = list.find(contact => contact
+        && (contact.contactUserId === authorId || contact.userId === authorId)) || null;
+      renderAuthorAliasForm();
+    } catch {
+      // A profile without a loaded address-book entry simply hides the alias form.
+    }
+  }
+
+  async function saveAuthorAlias() {
+    const profile = authorDialogProfile;
+    const targetUserId = profile?.userId;
+    if (!profile || !targetUserId || !authorContact || authorContact.contactUserId !== targetUserId
+        || authorAliasSaving || targetUserId === viewer()?.id) return;
+    if (typeof client.updateChatContactAlias !== 'function') return;
+    const raw = String(els.authorDialogAliasInput?.value || '').trim();
+    if (raw.length > 60) {
+      authorAliasNotice = 'contactAliasFailed';
+      renderAuthorAliasForm();
+      return;
+    }
+    const epoch = session.epoch();
+    const seq = authorDialogSeq;
+    authorAliasSaving = true;
+    authorAliasNotice = '';
+    renderAuthorAliasForm();
+    try {
+      const saved = await client.updateChatContactAlias(targetUserId, raw ? raw : null);
+      if (epoch !== session.epoch() || seq !== authorDialogSeq || !viewer()) return;
+      const savedAlias = typeof saved?.aliasName === 'string' && saved.aliasName.trim()
+        ? saved.aliasName.trim() : null;
+      authorContact = { ...authorContact, aliasName: savedAlias };
+      authorAliasSaving = false;
+      authorAliasNotice = 'contactAliasSaved';
+      if (els.authorDialogAliasInput) els.authorDialogAliasInput.value = savedAlias || '';
+      renderAuthorAliasForm();
+      contactAliasChanged?.(targetUserId, savedAlias);
+    } catch (error) {
+      if (epoch !== session.epoch() || seq !== authorDialogSeq) return;
+      authorAliasSaving = false;
+      if (error instanceof SocialSessionError) {
+        closeAuthorDialog();
+        session.expire();
+        return;
+      }
+      authorAliasNotice = 'contactAliasFailed';
+      renderAuthorAliasForm();
     }
   }
 
@@ -156,6 +254,7 @@ export function createAuthorDialog({
     if (els.authorDialogMessage) {
       els.authorDialogMessage.hidden = isSelf;
     }
+    renderAuthorAliasForm();
     els.authorDialogFilter.hidden = false;
     const shortsEnabled = isShortsEnabled();
     if (!shortsEnabled && authorProfileTab === 'shorts') {
@@ -516,6 +615,20 @@ export function createAuthorDialog({
     if (els.authorDialogFriendDecline) els.authorDialogFriendDecline.hidden = true;
     els.authorDialogFilter.hidden = true;
     if (els.authorDialogMessage) els.authorDialogMessage.hidden = true;
+    authorContact = null;
+    authorAliasSeq += 1;
+    authorAliasSaving = false;
+    authorAliasNotice = '';
+    if (els.authorDialogAliasForm) els.authorDialogAliasForm.hidden = true;
+    if (els.authorDialogAliasInput) {
+      els.authorDialogAliasInput.value = '';
+      els.authorDialogAliasInput.disabled = false;
+    }
+    if (els.authorDialogAliasSave) {
+      els.authorDialogAliasSave.disabled = false;
+      els.authorDialogAliasSave.textContent = t('contactAliasSave');
+    }
+    setStatus(els.authorDialogAliasStatus, '');
     if (els.authorProfileTabs) els.authorProfileTabs.hidden = true;
     if (els.authorProfilePosts) els.authorProfilePosts.replaceChildren();
     if (els.authorProfileShorts) els.authorProfileShorts.replaceChildren();
@@ -593,6 +706,7 @@ export function createAuthorDialog({
       }
       els.authorDialogAvatar.replaceChildren(createAvatarNode(profile, 'avatar-lg'));
       renderAuthorProfileChrome();
+      void loadAuthorContact(authorId, epoch, seq);
       if (options.viewMode && options.viewMode !== 'main') {
         void loadAuthorConnections(options.viewMode, true);
       } else {
@@ -719,6 +833,16 @@ export function createAuthorDialog({
         void performAuthorFriendAction('decline', 'NONE');
       }
     });
+    els.authorDialogAliasForm?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      void saveAuthorAlias();
+    });
+    els.authorDialogAliasInput?.addEventListener('input', () => {
+      if (authorAliasNotice) {
+        authorAliasNotice = '';
+        renderAuthorAliasForm();
+      }
+    });
     els.authorStatFollowersBtn?.addEventListener('click', () => void loadAuthorConnections('followers', true));
     els.authorStatFollowingBtn?.addEventListener('click', () => void loadAuthorConnections('following', true));
     function switchAuthorProfileTab(tab) {
@@ -786,6 +910,7 @@ export function createAuthorDialog({
       els.authorDialogClose.setAttribute('aria-label', t('closeModal'));
     }
     els.authorProfileTabs?.setAttribute('aria-label', t('profileTabsLabel'));
+    if (els.authorDialogAliasInput) els.authorDialogAliasInput.placeholder = t('contactAliasPlaceholder');
     if (authorDialogProfile) {
       renderAuthorProfileChrome();
       renderAuthorContent();

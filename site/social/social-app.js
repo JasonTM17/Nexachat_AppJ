@@ -190,6 +190,12 @@ const TEXT = {
     friendFriends: 'Bạn bè',
     friendFollowsYou: 'Theo dõi bạn',
     friendActionFailed: 'Không cập nhật được trạng thái kết bạn.',
+    contactAliasLabel: 'Biệt danh',
+    contactAliasPlaceholder: 'VD: Sếp, Anh Ba…',
+    contactAliasSave: 'Lưu',
+    contactAliasSaving: 'Đang lưu…',
+    contactAliasSaved: 'Đã lưu biệt danh.',
+    contactAliasFailed: 'Không lưu được biệt danh. Vui lòng thử lại.',
     profileTabsLabel: 'Nội dung trang cá nhân',
     profileTabPosts: 'Bài viết',
     profileTabShorts: 'Video ngắn',
@@ -467,6 +473,12 @@ const TEXT = {
     friendFriends: 'Friends',
     friendFollowsYou: 'Follows you',
     friendActionFailed: 'Could not update friend request.',
+    contactAliasLabel: 'Nickname',
+    contactAliasPlaceholder: 'e.g. Boss, Big Sis…',
+    contactAliasSave: 'Save',
+    contactAliasSaving: 'Saving…',
+    contactAliasSaved: 'Nickname saved.',
+    contactAliasFailed: 'Could not save nickname. Please try again.',
     profileTabsLabel: 'Profile content',
     profileTabPosts: 'Posts',
     profileTabShorts: 'Short videos',
@@ -1411,6 +1423,9 @@ function applyLanguage() {
   applyVideoGate();
   for (const node of env.document.querySelectorAll('[data-i18n]')) {
     node.textContent = t(node.dataset.i18n);
+  }
+  for (const node of env.document.querySelectorAll('[data-i18n-placeholder]')) {
+    node.setAttribute('placeholder', t(node.getAttribute('data-i18n-placeholder')));
   }
   for (const node of env.document.querySelectorAll('[data-i18n-aria-label]')) {
     node.setAttribute('aria-label', t(node.dataset.i18nAriaLabel));
@@ -2879,6 +2894,10 @@ function getElements() {
     mediaLightboxCaption: $('media-lightbox-caption'),
     mediaLightboxClose: $('media-lightbox-close'),
     authorDialogBio: $('author-dialog-bio'),
+    authorDialogAliasForm: $('author-dialog-alias-form'),
+    authorDialogAliasInput: $('author-dialog-alias'),
+    authorDialogAliasSave: $('author-dialog-alias-save'),
+    authorDialogAliasStatus: $('author-dialog-alias-status'),
     contextPanel: $('context-panel'),
     workspaceStream: $('workspace-stream'),
     authorDialogMessage: $('author-dialog-message'),
@@ -3432,6 +3451,11 @@ function ensureAuthorDialog() {
       membershipChanged: () => {
         home?.membershipChanged();
         void activity?.refresh?.();
+      },
+      contactAliasChanged: () => {
+        socialChat?.invalidateContacts?.();
+        void socialChat?.refreshInbox?.();
+        home?.membershipChanged();
       },
       refreshFollowing: () => { if (feedMediaFilter === 'following') void loadFeed(true); },
     });

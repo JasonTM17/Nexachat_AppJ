@@ -559,12 +559,35 @@ public final class ContactsViewModel extends ViewModel {
                             Contact updated = (Contact) success.getValue();
                             String savedAlias = updated.getAliasName() == null
                                     ? "" : updated.getAliasName();
+                            refreshInboxAfterAliasChange();
                             return current.withDetailBusy(false)
                                     .withDetailContact(updated)
                                     .withAliasInput(savedAlias);
                         }),
                         error -> updateState(current -> current.withDetailBusy(false)
                                 .withDetailError(new ApiError.Network(error.getMessage())))));
+    }
+
+    /**
+     * The inbox/title is computed server-side with the caller's alias override,
+     * so a saved alias must refresh the cached conversation rows immediately.
+     */
+    private void refreshInboxAfterAliasChange() {
+        if (conversationRepository == null) {
+            return;
+        }
+        Single<Result<Void>> refresh;
+        try {
+            refresh = conversationRepository.refreshInbox();
+        } catch (RuntimeException ignored) {
+            return;
+        }
+        if (refresh == null) {
+            return;
+        }
+        disposables.add(refresh
+                .subscribeOn(Schedulers.io())
+                .subscribe(ignored -> { }, ignored -> { }));
     }
 
     public void removeSelectedContact() {

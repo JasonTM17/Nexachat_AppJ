@@ -76,7 +76,9 @@ public class InboxHydrationRepository {
                         WHERE o.user_id = ? AND o.conversation_id = ANY(?)
                     )
                     SELECT cm.conversation_id, c.type AS conversation_type,
-                           u.id AS user_id, u.display_name, u.avatar_url, cm.role,
+                           u.id AS user_id,
+                           COALESCE(NULLIF(btrim(contact_alias.alias_name), ''), u.display_name) AS display_name,
+                           u.avatar_url, cm.role,
                            cm.last_read_seq, cm.last_delivered_seq, u.show_seen,
                            u.show_presence, u.last_seen_at,
                            EXISTS (SELECT 1 FROM user_blocks b
@@ -88,6 +90,8 @@ public class InboxHydrationRepository {
                     FROM conversation_members cm
                     JOIN users u ON u.id = cm.user_id
                     JOIN conversations c ON c.id = cm.conversation_id
+                    LEFT JOIN contacts contact_alias
+                      ON contact_alias.owner_id = ? AND contact_alias.contact_user_id = u.id
                     LEFT JOIN unread ON unread.conversation_id = cm.conversation_id
                     LEFT JOIN labels ON labels.conversation_id = cm.conversation_id
                     LEFT JOIN optouts ON optouts.conversation_id = cm.conversation_id
@@ -104,7 +108,10 @@ public class InboxHydrationRepository {
             ps.setArray(7, idArray);
             ps.setObject(8, viewerId);
             ps.setObject(9, viewerId);
-            ps.setArray(10, idArray);
+            // The alias join placeholder sits after the SELECT-list block
+            // predicates and before the main WHERE array parameter.
+            ps.setObject(10, viewerId);
+            ps.setArray(11, idArray);
             return ps;
         }, InboxHydrationRepository::mapMember);
     }

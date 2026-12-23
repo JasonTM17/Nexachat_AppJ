@@ -35,14 +35,24 @@ public class FriendRepository {
 
     List<Person> friends(UUID me) {
         return jdbc.query("""
-                SELECT u.id, u.display_name, u.avatar_url FROM users u WHERE
+                SELECT u.id, COALESCE(NULLIF(btrim(viewer_contact.alias_name), ''), u.display_name) AS display_name,
+                       u.avatar_url
+                FROM users u
+                LEFT JOIN contacts viewer_contact
+                  ON viewer_contact.owner_id = :me AND viewer_contact.contact_user_id = u.id
+                WHERE
                 """ + VISIBLE + " AND EXISTS (" + MUTUAL + ") ORDER BY u.display_name, u.id LIMIT 500",
                 Map.of("me", me), PERSON);
     }
 
     List<Person> presenceCandidates(UUID me) {
         return jdbc.query("""
-                SELECT u.id, u.display_name, u.avatar_url FROM users u WHERE u.show_presence AND
+                SELECT u.id, COALESCE(NULLIF(btrim(viewer_contact.alias_name), ''), u.display_name) AS display_name,
+                       u.avatar_url
+                FROM users u
+                LEFT JOIN contacts viewer_contact
+                  ON viewer_contact.owner_id = :me AND viewer_contact.contact_user_id = u.id
+                WHERE u.show_presence AND
                 """ + VISIBLE + " AND EXISTS (" + MUTUAL + ") ORDER BY u.display_name, u.id LIMIT 500",
                 Map.of("me", me), PERSON);
     }
@@ -71,7 +81,8 @@ public class FriendRepository {
      */
     List<Person> suggestions(UUID me) {
         return jdbc.query("""
-                SELECT u.id, u.display_name, u.avatar_url
+                SELECT u.id, COALESCE(NULLIF(btrim(mine.alias_name), ''), u.display_name) AS display_name,
+                       u.avatar_url
                 FROM users u
                 LEFT JOIN contacts mine ON mine.owner_id = :me AND mine.contact_user_id = u.id
                 WHERE

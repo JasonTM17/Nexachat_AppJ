@@ -16,6 +16,7 @@ import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.conversation.dto.CreateGroupRequest;
 import com.nexachat.conversation.dto.MemberResponse;
 import com.nexachat.conversation.dto.PatchGroupRequest;
+import com.nexachat.contact.ContactAliasResolver;
 import com.nexachat.message.MessageAttachmentRepository;
 import com.nexachat.message.MessageService;
 import com.nexachat.user.User;
@@ -24,6 +25,7 @@ import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.messaging.Message;
@@ -115,6 +117,12 @@ public class GroupService {
     private final AbstractBrokerMessageHandler simpleBrokerMessageHandler;
     private final GroupCallPresence groupCallPresence;
     private final int maxMembers;
+    private ContactAliasResolver contactAliasResolver;
+
+    @Autowired(required = false)
+    void setContactAliasResolver(ContactAliasResolver contactAliasResolver) {
+        this.contactAliasResolver = contactAliasResolver;
+    }
 
     public GroupService(ConversationRepository conversationRepository,
                         ConversationMemberRepository memberRepository,
@@ -225,8 +233,8 @@ public class GroupService {
 
         log.info("Group conversation {} created by {} with {} members",
                 conversation.getId(), creatorId, rows.size());
-        List<ConversationMemberView> memberViews =
-                memberRepository.findMemberViews(conversation.getId());
+        List<ConversationMemberView> memberViews = withContactAliases(
+                creatorId, memberRepository.findMemberViews(conversation.getId()));
         return new ConversationResponse(
                 conversation.getId(), conversation.getType().name(), memberViews,
                 conversation.getCreatedAt(), false, conversation.isE2eeEnabled(),
@@ -806,6 +814,25 @@ public class GroupService {
                     "title must be at most " + MAX_TITLE_LENGTH + " characters");
         }
         return title;
+    }
+
+    /** Overlays the caller's private contact aliases on member display names. */
+    private List<ConversationMemberView> withContactAliases(
+            UUID viewerId, List<ConversationMemberView> members) {
+        if (contactAliasResolver == null || members == null || members.isEmpty()) {
+            return members == null ? List.of() : members;
+        }
+        Map<UUID, String> aliases = contactAliasResolver.resolveAll(
+                viewerId, members.stream().map(ConversationMemberView::userId).toList());
+        if (aliases.isEmpty()) {
+            return members;
+        }
+        return members.stream()
+                .map(member -> new ConversationMemberView(
+                        member.userId(),
+                        ContactAliasResolver.label(aliases, member.userId(), member.displayName()),
+                        member.deleted()))
+                .toList();
     }
 
     /** Deduped, null-free id list; {@code excludeId} (the creator/self) is dropped. */

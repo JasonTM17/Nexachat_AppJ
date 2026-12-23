@@ -848,6 +848,14 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request('/chat/contacts', { method: 'GET' });
   }
 
+  async function updateChatContactAlias(userId, aliasName) {
+    const normalized = aliasName == null ? null : String(aliasName).trim();
+    return request(`/chat/contacts/${safeSegment(userId, 'userId')}`, {
+      method: 'PATCH',
+      body: { aliasName: normalized ? normalized : null },
+    });
+  }
+
   async function getCallIceConfig() {
     return request('/chat/calls/ice-config', { method: 'GET' });
   }
@@ -1106,6 +1114,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     reverseGeocode,
     searchChatUsers,
     listChatContacts,
+    updateChatContactAlias,
     getCallIceConfig,
     getCallOffer,
     setActiveConversationPresence,

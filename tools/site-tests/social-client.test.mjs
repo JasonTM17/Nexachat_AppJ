@@ -1203,6 +1203,29 @@ test('social chat REST helpers call scoped /api/social/v1/chat/* endpoints with 
   assert.equal(chatCalls[15].url, '/api/social/v1/chat/attachments/44444444-4444-4444-4444-444444444444/content');
 });
 
+test('contact alias updates PATCH the proxy route and clear with a null alias', async () => {
+  const calls = [];
+  const client = await signedInClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, authPayload('access-alias', 'refresh-alias'));
+    }
+    return jsonResponse(200, { contactUserId: '22222222-2222-2222-2222-222222222222' });
+  });
+
+  await client.updateChatContactAlias('22222222-2222-2222-2222-222222222222', '  Sếp  ');
+  await client.updateChatContactAlias('22222222-2222-2222-2222-222222222222', '   ');
+
+  const updates = calls.filter(call => call.url.includes('/chat/contacts/'));
+  assert.equal(updates.length, 2);
+  assert.equal(updates[0].url, '/api/social/v1/chat/contacts/22222222-2222-2222-2222-222222222222');
+  assert.equal(updates[0].init.method, 'PATCH');
+  assert.equal(updates[0].init.credentials, 'omit');
+  assert.equal(updates[0].init.headers.Authorization, 'Bearer access-alias');
+  assert.deepEqual(JSON.parse(updates[0].init.body), { aliasName: 'Sếp' });
+  assert.deepEqual(JSON.parse(updates[1].init.body), { aliasName: null });
+});
+
 for (const useWebLocks of [true, false]) {
   test(`a deferred restore cannot overwrite a newer login cookie (Web Locks: ${useWebLocks})`, async () => {
     const restoreNavigator = installFakeLocks([], useWebLocks);

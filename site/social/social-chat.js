@@ -526,6 +526,7 @@ export function initSocialChat({
     openFriends: friends.open,
     refreshTimes: renderInbox,
     refreshInbox,
+    invalidateContacts: () => direct.invalidateContacts(),
     runDeltaSync,
     requestNotificationPermission,
     clear,

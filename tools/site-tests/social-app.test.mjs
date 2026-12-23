@@ -1235,6 +1235,88 @@ async function signInHarness(h, id = 'one@example.com', pass = 'pass-one') {
   await flush();
 }
 
+test('author profile edits a contact alias through the contacts proxy and refreshes chat', async () => {
+  const meId = '11111111-1111-4111-8111-111111111111';
+  const creatorId = '22222222-2222-4222-8222-222222222222';
+  const postId = 'aaaa1111-1111-4111-8111-111111111111';
+  let alias = 'Ông chủ cũ';
+  const patchBodies = [];
+  const requestPaths = [];
+  const post = {
+    id: postId,
+    author: { id: creatorId, displayName: 'Trần Văn B' },
+    body: 'Alias target post',
+    image: null,
+    createdAt: '2026-12-17T02:00:00Z',
+    editedAt: null,
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+  };
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init = {}) => {
+      const method = (init.method || 'GET').toUpperCase();
+      requestPaths.push(`${method} ${url}`);
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: { id: meId, displayName: 'Minh' }, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url === `/api/social/v1/authors/${creatorId}`) {
+        return jsonRes(200, {
+          userId: creatorId, displayName: 'Trần Văn B', avatarUrl: null, bio: '',
+          postCount: 1, followerCount: 0, followingCount: 0, following: false,
+          followedBy: false, friendshipStatus: 'FRIENDS',
+        });
+      }
+      if (url === '/api/social/v1/chat/contacts' && method === 'GET') {
+        return jsonRes(200, [{
+          contactUserId: creatorId, displayName: 'Trần Văn B', aliasName: alias, avatarUrl: null,
+        }]);
+      }
+      if (url === `/api/social/v1/chat/contacts/${creatorId}` && method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        patchBodies.push(body);
+        alias = body.aliasName;
+        return jsonRes(200, {
+          contactUserId: creatorId, displayName: 'Trần Văn B', aliasName: alias, avatarUrl: null,
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        const u = new URL(url, 'https://example.test');
+        return jsonRes(200, { items: u.searchParams.get('authorId') ? [] : [post], nextCursor: null });
+      }
+      if (url === `/api/social/v1/posts/${postId}`) return jsonRes(200, post);
+      if (url.startsWith('/api/social/v1/chat/conversations')) return jsonRes(200, []);
+      return null;
+    },
+  });
+
+  await signInHarness(h);
+  h.doc.getElementById(`post-${postId}`).querySelector('.author-trigger').click();
+  await flush();
+
+  const form = h.doc.getElementById('author-dialog-alias-form');
+  const input = h.doc.getElementById('author-dialog-alias');
+  const status = h.doc.getElementById('author-dialog-alias-status');
+  assert.equal(form.hidden, false, 'contact alias form is visible for a contact');
+  assert.equal(input.value, 'Ông chủ cũ');
+
+  input.value = '  Sếp mới  ';
+  form.dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+
+  assert.deepEqual(patchBodies, [{ aliasName: 'Sếp mới' }]);
+  assert.equal(input.value, 'Sếp mới');
+  assert.equal(status.textContent, 'Nickname saved.');
+  assert.ok(requestPaths.includes(`PATCH /api/social/v1/chat/contacts/${creatorId}`));
+
+  input.value = '';
+  form.dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  assert.deepEqual(patchBodies[1], { aliasName: null });
+  assert.equal(input.value, '');
+});
+
 test('inline post & comment edits validate whitespace/maxLength, survive feed refresh without stale closure, localize aria-label, and restore focus', async () => {
   const authorId = '11111111-1111-1111-1111-111111111111';
   const postId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';

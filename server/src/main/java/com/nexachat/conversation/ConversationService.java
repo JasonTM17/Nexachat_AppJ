@@ -6,6 +6,7 @@ import com.nexachat.common.error.ConstraintNames;
 import com.nexachat.conversation.dto.ConversationMemberView;
 import com.nexachat.conversation.dto.ConversationResponse;
 import com.nexachat.conversation.dto.OpenDirectRequest;
+import com.nexachat.contact.ContactAliasResolver;
 import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.user.PhoneService;
 import com.nexachat.user.User;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -47,6 +49,12 @@ public class ConversationService {
     private final DirectConversationCreator directConversationCreator;
     private final ConversationAiOptOuts aiOptOuts;
     private final UserBlockRepository blockRepository;
+    private ContactAliasResolver contactAliasResolver;
+
+    @Autowired(required = false)
+    void setContactAliasResolver(ContactAliasResolver contactAliasResolver) {
+        this.contactAliasResolver = contactAliasResolver;
+    }
 
     public ConversationService(ConversationRepository conversationRepository,
                                ConversationMemberRepository memberRepository,
@@ -170,7 +178,8 @@ public class ConversationService {
             }
         }
 
-        List<ConversationMemberView> members = memberRepository.findMemberViews(conversation.getId());
+        List<ConversationMemberView> members = withContactAliases(
+                callerId, memberRepository.findMemberViews(conversation.getId()));
         return new OpenDirectResult(
                 new ConversationResponse(
                         conversation.getId(), conversation.getType().name(), members,
@@ -180,6 +189,25 @@ public class ConversationService {
                         conversation.getDisappearingSeconds() == null
                                 ? 0 : conversation.getDisappearingSeconds()),
                 created);
+    }
+
+    /** Overlays the caller's private contact aliases on member display names. */
+    private List<ConversationMemberView> withContactAliases(
+            UUID viewerId, List<ConversationMemberView> members) {
+        if (contactAliasResolver == null || members == null || members.isEmpty()) {
+            return members == null ? List.of() : members;
+        }
+        Map<UUID, String> aliases = contactAliasResolver.resolveAll(
+                viewerId, members.stream().map(ConversationMemberView::userId).toList());
+        if (aliases.isEmpty()) {
+            return members;
+        }
+        return members.stream()
+                .map(member -> new ConversationMemberView(
+                        member.userId(),
+                        ContactAliasResolver.label(aliases, member.userId(), member.displayName()),
+                        member.deleted()))
+                .toList();
     }
 
     /**

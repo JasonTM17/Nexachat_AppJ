@@ -232,6 +232,10 @@
       "destination": "https://api.nexachat.io.vn/api/v1/contacts"
     },
     {
+      "source": "/api/social/v1/chat/contacts/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/contacts/:path*"
+    },
+    {
       "source": "/api/social/v1/presence/active-conversation",
       "destination": "https://api.nexachat.io.vn/api/v1/presence/active-conversation"
     },

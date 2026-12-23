@@ -742,6 +742,29 @@ public final class ContactsViewModelTest {
         assertEquals(List.of(visible), unified.messageSearchScopes());
     }
 
+    @Test
+    public void savingAliasRefreshesInboxAndKeepsSavedValue() {
+        ConversationRepository convRepo = mock(ConversationRepository.class);
+        when(convRepo.inboxFlow()).thenReturn(Flowable.empty());
+        when(convRepo.refreshInbox()).thenReturn(Single.just(new Result.Success<Void>(null)));
+        Contact aliased = new Contact(
+                "u-1", "+84912345678", PRIMARY_NAME, "Sếp", null, null);
+        when(repository.setAlias("u-1", "Sếp")).thenReturn(Single.just(new Result.Success<>(aliased)));
+        ContactsViewModel unified = new ContactsViewModel(
+                new SavedStateHandle(), repository, convRepo);
+
+        unified.openContactDetail(contact);
+        unified.onAliasChange("  Sếp  ");
+        unified.saveAlias();
+
+        verify(repository).setAlias("u-1", "Sếp");
+        verify(convRepo, times(1)).refreshInbox();
+        ContactsViewModel.UiState state = unified.getUiState().getValue();
+        assertEquals("Sếp", state.getDetailContact().getAliasName());
+        assertEquals("Sếp", state.getAliasInput());
+        assertFalse(state.isDetailBusy());
+    }
+
     private List<ContactsViewModel.Event> observeEvents() {
         List<ContactsViewModel.Event> events = new ArrayList<>();
         Observer<ContactsViewModel.Event> observer = events::add;

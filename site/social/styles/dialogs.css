@@ -737,6 +737,34 @@ html:has(#account-dialog[open]) {
   color: var(--ink);
 }
 
+.author-alias-form {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin: 2px 0 4px;
+  text-align: start;
+}
+
+.author-alias-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.author-alias-row .text-input {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+}
+
+.author-alias-row .button {
+  flex: 0 0 auto;
+  margin: 0;
+  min-height: 44px;
+  padding-inline: 16px;
+}
+
 .author-profile-actions {
   display: flex;
   flex-wrap: wrap;

@@ -2,6 +2,7 @@ package com.nexachat.conversation;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.contact.ContactAliasResolver;
 import com.nexachat.conversation.dto.ConversationMemberView;
 import com.nexachat.conversation.dto.OpenDirectRequest;
 import com.nexachat.user.PhoneService;
@@ -19,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -122,6 +124,29 @@ class ConversationServiceTest {
         ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
         verify(directConversationCreator).createDirect(any(), any(), key.capture());
         assertThat(key.getValue()).isEqualTo(expectedKey);
+    }
+
+    @Test
+    void openDirect_appliesViewerContactAliasToMemberDisplayName() {
+        when(userRepository.findById(otherId)).thenReturn(Optional.of(other()));
+        when(userRepository.findById(callerId)).thenReturn(Optional.of(caller()));
+        Conversation stored = conversationWithKey(ConversationService.directKey(callerId, otherId));
+        when(conversationRepository.findByDirectKey(stored.getDirectKey()))
+                .thenReturn(Optional.of(stored));
+        when(memberRepository.findMemberViews(stored.getId())).thenReturn(List.of(
+                new ConversationMemberView(callerId, "Caller", false),
+                new ConversationMemberView(otherId, "Other", false)));
+        ContactAliasResolver resolver = org.mockito.Mockito.mock(ContactAliasResolver.class);
+        when(resolver.resolveAll(callerId, List.of(callerId, otherId)))
+                .thenReturn(Map.of(otherId, "Sếp"));
+        conversationService.setContactAliasResolver(resolver);
+
+        ConversationService.OpenDirectResult result =
+                conversationService.openDirect(callerId, new OpenDirectRequest(null, otherId));
+
+        assertThat(result.body().members()).containsExactly(
+                new ConversationMemberView(callerId, "Caller", false),
+                new ConversationMemberView(otherId, "Sếp", false));
     }
 
     @Test

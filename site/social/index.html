@@ -1472,6 +1472,14 @@
               <p class="author-dialog-bio" id="author-dialog-bio" hidden></p>
             </div>
           </div>
+          <form class="author-alias-form" id="author-dialog-alias-form" method="post" novalidate hidden>
+            <label class="field-label" for="author-dialog-alias" data-i18n="contactAliasLabel">Biệt danh</label>
+            <div class="author-alias-row">
+              <input class="text-input" id="author-dialog-alias" type="text" maxlength="60" autocomplete="off" data-i18n-placeholder="contactAliasPlaceholder" placeholder="VD: Sếp, Anh Ba…">
+              <button class="button button-primary" id="author-dialog-alias-save" type="submit" data-i18n="contactAliasSave">Lưu</button>
+            </div>
+            <p class="status-message" id="author-dialog-alias-status" role="status"></p>
+          </form>
           <div class="author-stats-row">
             <button class="author-stat-btn" id="author-stat-followers-btn" type="button" hidden>
               <strong id="author-stat-followers-value">0</strong>
