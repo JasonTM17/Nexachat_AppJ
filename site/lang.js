@@ -150,6 +150,7 @@ if (typeof document !== 'undefined') {
   }
 
   window.addEventListener('hashchange', () => {
+    const previous = document.documentElement.dataset?.lang;
     const next = resolveActiveLanguage();
     const isLangHash = Boolean(languageFromHash(location.hash));
     if (isLangHash) store(next);
@@ -158,6 +159,31 @@ if (typeof document !== 'undefined') {
       const resetTop = () => window.scrollTo?.(0, 0);
       window.requestAnimationFrame?.(resetTop);
       window.setTimeout?.(resetTop, 0);
+      return;
+    }
+    // A fragment inside the pane that was hidden before the hash change could
+    // not be reached by the browser's own scroll; jump once the pane is shown.
+    if (previous !== next && location.hash) {
+      const pane = paneFor(next);
+      const target = document.getElementById(location.hash.slice(1));
+      if (pane && target && pane.contains?.(target)) target.scrollIntoView?.();
+    }
+  });
+
+  window.addEventListener('storage', (event) => {
+    if (!event || (event.key !== STORAGE_KEY && event.key !== SOCIAL_STORAGE_KEY && event.key !== null)) return;
+    const hashLanguage = languageFromHash(location.hash);
+    if (!hashLanguage && location.hash) {
+      // A section deep link keeps that section's pane even when another tab changes the preference.
+      applyDocumentLanguage(resolveActiveLanguage());
+      return;
+    }
+    const stored = readStored();
+    const next = LANGUAGES.has(stored) ? stored : 'vi';
+    applyDocumentLanguage(next);
+    if (!isLandingPage() && hashLanguage && hashLanguage !== next
+        && typeof history !== 'undefined' && history.replaceState) {
+      history.replaceState(history.state, '', '#lang-' + next);
     }
   });
 

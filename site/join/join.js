@@ -67,13 +67,20 @@
       // The custom scheme has no handler on devices without the app. If the
       // page is still visible a moment after the click, tell the user the
       // app did not open instead of failing silently.
+      var fallbackTimer = 0;
       openBtn.addEventListener('click', function () {
         var fallback = document.getElementById('app-fallback');
-        if (!fallback) return;
-        setTimeout(function () {
+        if (!fallback || !fallback.hasAttribute('hidden')) return;
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+        fallbackTimer = setTimeout(function () {
+          fallbackTimer = 0;
           if (!document.hidden && document.visibilityState === 'visible') {
             fallback.removeAttribute('hidden');
-            if (typeof fallback.focus === 'function') fallback.focus();
+            var active = document.activeElement;
+            var onTrigger = !active || active === openBtn || active === document.body ||
+              active === document.documentElement;
+            // Do not pull focus away if the visitor already tabbed to another control.
+            if (onTrigger && typeof fallback.focus === 'function') fallback.focus();
           }
         }, 2500);
       });

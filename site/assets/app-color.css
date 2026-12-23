@@ -139,6 +139,17 @@
 :root[data-app-color] .cta {
   background: linear-gradient(116deg, var(--pressed), var(--fill) 55%, var(--pressed));
 }
+/* Tinted borders and hover/press states keep AA text contrast for every palette. */
+:root[data-app-color] .platform-banner strong {
+  color: color-mix(in srgb, var(--primary) 72%, var(--ink));
+}
+:root[data-app-color] .btn-light:hover {
+  color: color-mix(in srgb, var(--btn-bg) 80%, #000);
+}
+:root[data-app-color] .product-route:not(:first-child):hover,
+:root[data-app-color] .product-route:not(:first-child):active {
+  color: color-mix(in srgb, var(--primary) 78%, var(--ink));
+}
 .app-colors { container-type: inline-size; border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .app-colors legend { padding: 0 0 .5rem; }
 .app-color-grid {
