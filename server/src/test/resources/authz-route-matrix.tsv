@@ -388,3 +388,6 @@ POST	/api/v1/admin/social/settings/email-broadcasts/release	ADMIN_STAFF	admin_st
 POST	/api/v1/admin/users/{userId}/devices	ADMIN_STAFF	admin_staff	rest-387
 POST	/api/v1/admin/users/{userId}/devices/{deviceId}/revoke	ADMIN_STAFF	admin_staff	rest-388
 GET	/api/v1/admin/safety-signals	ADMIN_STAFF	admin_staff	rest-389
+DELETE	/api/v1/admin/ops/alert-pipeline	ADMIN_STAFF	admin_staff	rest-390
+DELETE	/api/v1/admin/ops/release-expectation	ADMIN_STAFF	admin_staff	rest-391
+GET	/api/v1/admin/retention/status	ADMIN_STAFF	admin_staff	rest-392
