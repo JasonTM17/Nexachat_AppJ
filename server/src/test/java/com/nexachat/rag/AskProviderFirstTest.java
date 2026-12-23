@@ -517,6 +517,166 @@ class AskProviderFirstTest {
     }
 
     @Test
+    void titledColloquialSpeakerQuestionAnswersFromThatSpeakersMessages() {
+        UUID huyId = UUID.randomUUID();
+        RagMessage first = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                huyId, "Huy", "Chiều nay mình gửi slide chương 3 nhé");
+        RagMessage second = RagTestSupport.message(conversationId, UUID.randomUUID(), 2,
+                huyId, "Huy", "Nhớ nộp báo cáo trước 17 giờ thứ Tư");
+        RagMessage other = RagTestSupport.message(conversationId, UUID.randomUUID(), 3,
+                userId, "Jason TM", "Mình đã mua trà sữa rồi");
+        index.add(first);
+        index.add(second);
+        index.add(other);
+        setConsent(false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Thằng cu Huy này nó nói gì á bạn", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("slide chương 3").contains("17 giờ");
+        assertThat(response.citations()).extracting(RagCitation::messageId)
+                .containsExactlyInAnyOrder(first.id(), second.id());
+    }
+
+    @Test
+    void colloquialSpeakerQuestionFormsAllAnswerFromThatSpeakersMessages() {
+        UUID huyId = UUID.randomUUID();
+        RagMessage first = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                huyId, "Huy", "Chiều nay mình gửi slide chương 3 nhé");
+        RagMessage second = RagTestSupport.message(conversationId, UUID.randomUUID(), 2,
+                huyId, "Huy", "Nhớ nộp báo cáo trước 17 giờ thứ Tư");
+        RagMessage other = RagTestSupport.message(conversationId, UUID.randomUUID(), 3,
+                userId, "Jason TM", "Mình đã mua trà sữa rồi");
+        index.add(first);
+        index.add(second);
+        index.add(other);
+        setConsent(false);
+
+        for (String question : List.of(
+                "Thằng cu Huy này nó nói gì á bạn",
+                "thang cu huy nay no noi gi a ban",
+                "Bạn Huy vừa nhắn gì?",
+                "Anh Huy ơi nói gì á",
+                "Huy này nó nói gì á bạn",
+                "Huy ơi nói gì á",
+                "Huy có nói gì không?",
+                "Huy kể gì vậy?",
+                "Huy gửi ảnh gì?")) {
+            AskResponse response = service.ask(conversationId, userId,
+                    new AskRequest(question, SummaryLanguage.VI));
+
+            assertThat(response.mode()).as(question).isEqualTo(AskMode.EXTRACTIVE);
+            assertThat(response.answer()).as(question).contains("slide chương 3").contains("17 giờ");
+            assertThat(response.citations()).as(question).extracting(RagCitation::messageId)
+                    .containsExactlyInAnyOrder(first.id(), second.id());
+        }
+    }
+
+    @Test
+    void titledColloquialQuestionResolvesDecoratedDisplayName() {
+        UUID huyId = UUID.randomUUID();
+        RagMessage message = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                huyId, "Kaito_Huy", "Tối nay thuyết trình ở phòng 402 nhé");
+        index.add(message);
+        setConsent(false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Thằng cu Huy này nó nói gì á bạn", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("phòng 402");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(message.id());
+    }
+
+    @Test
+    void titledPartialAccentedNameResolvesToTheUniqueSpeaker() {
+        UUID quyenId = UUID.randomUUID();
+        RagMessage quyen = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                quyenId, "Quyên Ngọc", "Tối nay mình họp nhóm lúc 8 giờ nhé");
+        index.add(quyen);
+        setConsent(false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Chị Quyên mới nhắn gì?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("họp nhóm lúc 8 giờ");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(quyen.id());
+    }
+
+    @Test
+    void titledColloquialSpeakerQuestionUsesLlmWhenConsented() {
+        UUID huyId = UUID.randomUUID();
+        RagMessage first = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                huyId, "Huy", "Chiều nay mình gửi slide chương 3 nhé");
+        RagMessage second = RagTestSupport.message(conversationId, UUID.randomUUID(), 2,
+                huyId, "Huy", "Nhớ nộp báo cáo trước 17 giờ thứ Tư");
+        RagMessage other = RagTestSupport.message(conversationId, UUID.randomUUID(), 3,
+                userId, "Jason TM", "Mình đã mua trà sữa rồi");
+        index.add(first);
+        index.add(second);
+        index.add(other);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "Huy nói chiều nay sẽ gửi slide chương 3 và nộp báo cáo trước 17 giờ thứ Tư.",
+                        List.of(first.id(), second.id())), false));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Thằng cu Huy này nó nói gì á bạn", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.LLM);
+        assertThat(response.answer()).contains("slide chương 3");
+        assertThat(response.citations()).extracting(RagCitation::messageId)
+                .containsExactlyInAnyOrder(first.id(), second.id());
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RagContextItem>> context = ArgumentCaptor.forClass(List.class);
+        verify(llmAnswerService).answerDetailed(eq(userId), eq(conversationId), prompt.capture(),
+                eq(SummaryLanguage.VI), context.capture(), any(), eq(List.of()), any());
+        assertThat(prompt.getValue()).startsWith("Câu hỏi về người gửi này:")
+                .contains("Thằng cu Huy này nó nói gì á bạn");
+        assertThat(context.getValue()).flatExtracting(RagContextItem::messageIds)
+                .containsExactlyInAnyOrder(first.id(), second.id());
+    }
+
+    @Test
+    void titledColloquialSpeakerQuestionDoesNotRouteGrammarWordToUnrelatedMember() {
+        UUID dangId = UUID.randomUUID();
+        RagMessage dangMessage = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                dangId, "Đăng", "Tối nay họp lớp ở quán cũ nhé");
+        index.add(dangMessage);
+        setConsent(false);
+
+        AskResponse literal = service.ask(conversationId, userId,
+                new AskRequest("Bạn đang nói gì?", SummaryLanguage.VI));
+        assertThat(literal.citations()).isEmpty();
+
+        AskResponse named = service.ask(conversationId, userId,
+                new AskRequest("Bạn Đăng nói gì?", SummaryLanguage.VI));
+        assertThat(named.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(named.answer()).contains("Tối nay họp lớp");
+        assertThat(named.citations()).extracting(RagCitation::messageId).containsExactly(dangMessage.id());
+    }
+
+    @Test
+    void titledColloquialSpeakerQuestionStaysAmbiguousWithTwoMatchingMembers() {
+        RagMessage first = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                UUID.randomUUID(), "Huy", "Chiều nay mình gửi slide chương 3 nhé");
+        RagMessage second = RagTestSupport.message(conversationId, UUID.randomUUID(), 2,
+                UUID.randomUUID(), "Huy", "Tối nay họp lớp ở quán cũ nhé");
+        index.add(first);
+        index.add(second);
+        setConsent(false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Thằng cu Huy này nó nói gì á bạn", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
     void uniqueMemberMentionBindsSpeakerLookup() {
         UUID minhId = UUID.randomUUID();
         RagMessage designOwner = RagTestSupport.message(conversationId, UUID.randomUUID(), 20,

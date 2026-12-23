@@ -1,6 +1,9 @@
 package com.nexachat.rag;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -14,6 +17,79 @@ class AskSpeakerLookupTest {
         assertThat(lookup.name()).isEqualTo("Minh Khoa");
         assertThat(lookup.question()).isEqualTo("sẽ gửi gì?");
         assertThat(lookup.recentSpeech()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            Thằng cu Huy này nó nói gì á bạn | Huy
+            thang cu huy nay no noi gi a ban | huy
+            Thằng Huy vừa nhắn gì vậy? | Huy
+            Con Huy mới nói gì | Huy
+            Bạn Huy vừa nhắn gì | Huy
+            Bạn Huy gửi gì? | Huy
+            Cái thằng cu Huy đó nói cái gì á bạn | Huy
+            Thằng cu Nguyễn Văn Huy này nó vừa nói gì | Nguyễn Văn Huy
+            Anh Huy ơi nói gì á | Huy
+            Cho mình hỏi thằng cu Huy này nó nói gì á bạn | Huy
+            Bạn Đăng vừa nói gì? | Đăng
+            Anh Đăng đang nói gì | Đăng
+            Chị Hà mới nhắn gì? | Hà
+            Bạn Nhi nói gì | Nhi
+            Thằng cu Huy này nó nói những gì vậy | Huy
+            Thằng cu Huy này nó gửi ảnh gì | Huy
+            Thằng cu Huy này nó có nói gì không | Huy
+            Thằng cu Huy này nó nói gì rồi | Huy
+            """)
+    void parsesColloquialTitledRecentSpeechMention(String question, String expectedName) {
+        AskSpeakerLookup lookup = AskSpeakerLookup.parseMention(question);
+
+        assertThat(lookup).as(question).isNotNull();
+        assertThat(lookup.name()).as(question).isEqualTo(expectedName);
+        assertThat(lookup.recentSpeech()).as(question).isTrue();
+    }
+
+    @Test
+    void matchesDecoratedDisplayNamesByTheirWordTokens() {
+        assertThat(AskSpeakerLookup.matchesSpeakerName("Kaito_Huy", "Huy")).isTrue();
+        assertThat(AskSpeakerLookup.matchesSpeakerName("Kaito Huy", "Huy")).isTrue();
+        assertThat(AskSpeakerLookup.matchesSpeakerName("Kaito_Huy", "Kaito Huy")).isTrue();
+        assertThat(AskSpeakerLookup.matchesSpeakerName("Kaito_Huy", "Kaito")).isTrue();
+        assertThat(AskSpeakerLookup.matchesSpeakerName("Kaito_Huy", "Huyền")).isFalse();
+    }
+
+    @Test
+    void colloquialParserStaysBoundedOnLongAdverbRuns() {
+        String question = "Thằng cu Huy " + "vừa mới ".repeat(60) + "xyz";
+
+        assertThat(AskSpeakerLookup.parseMention(question)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Thằng này nói gì?",
+            "Thằng cu này nói gì?",
+            "Bạn này nói gì?",
+            "Hôm nay ăn gì?",
+            "Tháng sau nói gì?",
+            "Bạn đang nói gì?"
+    })
+    void doesNotTreatGrammarWordsAsColloquialMemberMentions(String question) {
+        AskSpeakerLookup lookup = AskSpeakerLookup.parseMention(question);
+
+        if (lookup != null) {
+            assertThat(lookup.recentSpeech()).as(question).isFalse();
+        }
+    }
+
+    @Test
+    void parsesProperNameWithDemonstrativeAndResumptivePronounAsSoftCandidate() {
+        AskSpeakerLookup lookup = AskSpeakerLookup.parseMention("Huy này nó nói gì á bạn");
+
+        assertThat(lookup).isNotNull();
+        assertThat(lookup.name()).isEqualTo("Huy");
+        assertThat(lookup.recentSpeech()).isTrue();
+        assertThat(AskSpeakerLookup.parse("Quyên mới nói gì á bạn").name()).isEqualTo("Quyên");
+        assertThat(AskSpeakerLookup.parseMention("Huy này nó nói gì á bạn").name()).isEqualTo("Huy");
     }
 
     @Test

@@ -363,6 +363,21 @@ public class AskService {
             }
             UUID resolved = namedLookup.ambiguous() ? null
                     : retrievalService.findSpeaker(conversationId, admittedFrom, namedLookup.name());
+            if (resolved == null && !namedLookup.ambiguous()) {
+                // A leading title ("Bạn Đăng nói gì?") can make the strict parser read the
+                // title as part of the name. When that full label is not an eligible speaker,
+                // fall back to the soft title-stripped mention.
+                AskSpeakerLookup mention = AskSpeakerLookup.parseMention(question);
+                if (mention != null && !mention.ambiguous()
+                        && !mention.name().equals(namedLookup.name())) {
+                    UUID mentionResolved = retrievalService.findSpeaker(
+                            conversationId, admittedFrom, mention.name());
+                    if (mentionResolved != null) {
+                        namedLookup = mention;
+                        resolved = mentionResolved;
+                    }
+                }
+            }
             if (deadline.expired() || resolved == null) {
                 stats.recordNotFound();
                 AskResponse response = deadline.expired() ? timeoutResponse(contextOmitted, false)

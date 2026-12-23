@@ -2,8 +2,11 @@ package com.nexachat.rag;
 
 import com.nexachat.summary.engine.Tokenizer;
 
+import java.text.Normalizer;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -28,6 +31,51 @@ record AskSpeakerLookup(String name, String question, boolean ambiguous, boolean
                     + "(?:\\s+(?:hôm\\s+nay|hôm\\s+qua|tối\\s+qua|gần\\s+đây|mới\\s+đây|trong\\s+nhóm|vậy|thế|á|ạ|nhỉ|nha|bạn|nhé|không|hả|đó|rồi|chưa))*";
     private static final Pattern VI_RECENT_SPEECH = Pattern.compile(
             "(?iu)\\A" + VI_PROPER_NAME + "\\s+" + VI_RECENT_MODIFIERS + "\\s*[?!]*\\s*\\z");
+    // Colloquial Vietnamese often puts a kinship/address noun and a resumptive
+    // pronoun around the member name: "Thằng cu Huy này nó nói gì á bạn".
+    // The question is accent-folded for matching, but folding preserves UTF-16
+    // layout so the captured name is sliced from the original NFC text. This
+    // pattern is a soft candidate only: callers resolve the name and otherwise
+    // keep the ordinary retrieval route.
+    private static final String VI_COLLOQUIAL_LEAD =
+            "(?:(?:cho\\s+(?:minh|toi|em|anh|chi|tui)\\s+hoi|hoi(?:\\s+(?:cai|chut))?|the|vay|con|ban\\s+oi|e|o)\\s+)*";
+    private static final String VI_COLLOQUIAL_TITLE =
+            "(?:cai\\s+)?(?:thang|con|be|co|chu|bac|anh|chi|em|ban|ong|ba|cau|mo|di|chau|chang|nang|nhoc|nho|thim|cu|nhi|dua)"
+                    + "(?:\\s+(?:cu|be|nhoc|con|hoc|nho|nhi|ti|cung|ban|em|ku|anh|chi)){0,2}";
+    private static final String VI_COLLOQUIAL_REFERENCE =
+            "(?:\\s+(?:oi|a))?"
+                    + "(?:\\s+(?:nay|do|kia|ay|no))?"
+                    + "(?:\\s+(?:no|han|y|ong\\s+ay|ba\\s+ay|co\\s+ay|chu\\s+ay|bac\\s+ay|anh\\s+ay|chi\\s+ay|em\\s+ay|ban\\s+ay|nguoi\\s+ta))?";
+    private static final String VI_COLLOQUIAL_MODIFIERS =
+            "(?:(?:vua\\s+roi|moi\\s+day|gan\\s+day|vua|moi|da|dang|tung|co)\\s+)*"
+                    + "(?:noi|nhan|bao|ke|gui|chia\\s+se|dang|viet|tra\\s+loi|hoi|phan\\s+hoi|binh\\s+luan)"
+                    + "(?:\\s+(?:nhung|cac|may|cai|ra|lai|cho\\s+(?:minh|toi|nhom|ban)|biet))*"
+                    + "(?:\\s+(?:(?:buc|tam|cai|file|tep|doan)\\s+)?(?:anh|hinh|hinh\\s+anh|video|clip|file|tep|tai\\s+lieu|"
+                    + "tin\\s+nhan|tin|sticker|nhan\\s+dan|ghi\\s+am|am\\s+thanh|vi\\s+tri|danh\\s+ba|link|lien\\s+ket|chuyen|cau|thu))?"
+                    + "\\s+gi"
+                    + "(?:\\s+(?:hom\\s+nay|hom\\s+qua|toi\\s+qua|gan\\s+day|moi\\s+day|trong\\s+nhom|moi\\s+nguoi|ca\\s+nha|vay|the|a|nhe|nha|ban|khong|ha|do|roi|chua|co|ma|da|nhen|nho|oi|v|z|nua|nao|kia|day|nhi|mng|mn))*";
+    private static final Pattern VI_COLLOQUIAL_RECENT_SPEECH = Pattern.compile(
+            "(?iu)\\A\\s*" + VI_COLLOQUIAL_LEAD + VI_COLLOQUIAL_TITLE
+                    + "\\s+(?<name>[\\p{L}\\p{M}\\p{Nd} .’'-]{1,60}?)"
+                    + VI_COLLOQUIAL_REFERENCE
+                    + "\\s+" + VI_COLLOQUIAL_MODIFIERS
+                    + "\\s*[?!.,~…]*\\s*\\z");
+    private static final Pattern VI_NAMED_RECENT_SPEECH = Pattern.compile(
+            "(?iu)\\A\\s*(?<name>(?-i:[\\p{Lu}][\\p{L}\\p{M}’'-]*(?:\\s+(?-i:[\\p{Lu}][\\p{L}\\p{M}’'-]*)){0,5}))"
+                    + VI_COLLOQUIAL_REFERENCE
+                    + "\\s+" + VI_COLLOQUIAL_MODIFIERS
+                    + "\\s*[?!.,~…]*\\s*\\z");
+    /** Lower-case grammar words that must not be mistaken for a member name. */
+    private static final Set<String> VI_COLLOQUIAL_GRAMMAR_WORDS = Set.of(
+            "nay", "do", "kia", "ay", "no", "han", "y", "vay", "the", "gi", "a", "nhe", "nha",
+            "khong", "ha", "roi", "chua", "vua", "moi", "dang", "tung", "co", "nua", "nao",
+            "oi", "v", "z", "day", "nhen", "nhi", "nhung", "cac", "may", "ra", "lai", "cung",
+            "nguoi", "ta", "hom", "qua", "toi", "trong", "nhom", "sau", "truoc");
+    /** Address/kinship words that are not names when used without a leading title. */
+    private static final Set<String> VI_COLLOQUIAL_ADDRESS_WORDS = Set.of(
+            "anh", "chi", "em", "ban", "co", "chu", "bac", "ong", "ba", "con", "be", "cu", "cau",
+            "mo", "di", "chau", "chang", "nang", "nhoc", "nho", "thim", "dua", "thang", "nhi",
+            "minh", "toi", "ho", "y", "ta", "nguoi");
     private static final Pattern EN_RECENT_SPEECH = Pattern.compile(
             "(?iu)\\Awhat"
                     + "(?:\\s+(?:photos?|images?|pictures?|videos?|clips?|files?|documents?|stickers?|messages?|links?|location))?"
@@ -102,11 +150,88 @@ record AskSpeakerLookup(String name, String question, boolean ambiguous, boolean
             return null;
         }
         String normalized = Tokenizer.nfc(question);
+        AskSpeakerLookup colloquial = parseColloquialRecentSpeech(normalized);
+        if (colloquial != null) {
+            return colloquial;
+        }
         Matcher vi = VI_NAMED_FACT.matcher(normalized);
         if (vi.matches() && !vi.group("fact").isBlank()) {
             return new AskSpeakerLookup(vi.group("name").strip(), vi.group("fact").strip(), false);
         }
         return null;
+    }
+
+    /**
+     * Colloquial titled recent-speech mention, matched on layout-preserving
+     * accent-folded text so the name is sliced from the original NFC question.
+     */
+    private static AskSpeakerLookup parseColloquialRecentSpeech(String normalized) {
+        String folded = foldAccentsPreservingLayout(normalized);
+        Matcher matcher = VI_COLLOQUIAL_RECENT_SPEECH.matcher(folded);
+        if (matcher.matches()) {
+            String foldedName = matcher.group("name");
+            String name = normalized.substring(matcher.start("name"), matcher.end("name")).strip();
+            if (validColloquialName(foldedName.strip(), name)) {
+                return new AskSpeakerLookup(name, normalized.strip(), false, true);
+            }
+        }
+        matcher = VI_NAMED_RECENT_SPEECH.matcher(folded);
+        if (!matcher.matches()) {
+            return null;
+        }
+        String foldedName = matcher.group("name");
+        String name = normalized.substring(matcher.start("name"), matcher.end("name")).strip();
+        if (name.codePointCount(0, name.length()) < 2
+                || name.codePoints().noneMatch(Character::isLetter)
+                || VI_COLLOQUIAL_ADDRESS_WORDS.contains(foldedName.strip().toLowerCase(Locale.ROOT))) {
+            return null;
+        }
+        return new AskSpeakerLookup(name, normalized.strip(), false, true);
+    }
+
+    private static boolean validColloquialName(String foldedName, String name) {
+        if (name == null || name.codePointCount(0, name.length()) < 2
+                || name.codePoints().noneMatch(Character::isLetter)) {
+            return false;
+        }
+        String[] tokens = foldedName.split("\\s+");
+        if (tokens.length == 0 || tokens.length > 6) {
+            return false;
+        }
+        String lower = foldedName.toLowerCase(Locale.ROOT);
+        if (!foldedName.equals(lower)) {
+            // A capitalised word can be a real member name (e.g. "Đăng", "Tùng").
+            return true;
+        }
+        for (String token : tokens) {
+            if (!VI_COLLOQUIAL_GRAMMAR_WORDS.contains(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Folds Vietnamese accents one-to-one per UTF-16 unit so regex offsets still index {@code text}. */
+    private static String foldAccentsPreservingLayout(String text) {
+        StringBuilder folded = new StringBuilder(text.length());
+        for (int index = 0; index < text.length(); ) {
+            int codePoint = text.codePointAt(index);
+            int width = Character.charCount(codePoint);
+            if (width == 1) {
+                char value = (char) codePoint;
+                if (value == 'đ' || value == 'Đ') {
+                    folded.append(value == 'đ' ? 'd' : 'D');
+                } else {
+                    String decomposed = Normalizer.normalize(
+                            String.valueOf(value), Normalizer.Form.NFD);
+                    folded.append(decomposed.isEmpty() ? value : decomposed.charAt(0));
+                }
+            } else {
+                folded.appendCodePoint(codePoint);
+            }
+            index += width;
+        }
+        return folded.toString();
     }
 
     static boolean matchesSpeakerName(String displayName, String query) {
@@ -118,9 +243,7 @@ record AskSpeakerLookup(String name, String question, boolean ambiguous, boolean
         if (target.equals(needle)) {
             return true;
         }
-        String[] targetTokens = target.split("\\s+");
-        String[] needleTokens = needle.split("\\s+");
-        if (matchesTokenSequence(targetTokens, needleTokens)) {
+        if (matchesTokenSequence(nameTokens(target), nameTokens(needle))) {
             return true;
         }
         String foldedTarget = Tokenizer.foldForMatching(displayName);
@@ -131,7 +254,17 @@ record AskSpeakerLookup(String name, String question, boolean ambiguous, boolean
         if (foldedTarget.equals(foldedNeedle)) {
             return true;
         }
-        return matchesTokenSequence(foldedTarget.split("\\s+"), foldedNeedle.split("\\s+"));
+        return matchesTokenSequence(nameTokens(foldedTarget), nameTokens(foldedNeedle));
+    }
+
+    /** Splits names on whitespace and decorative separators such as {@code Kaito_Huy} or {@code Huy.} */
+    private static String[] nameTokens(String normalizedName) {
+        if (normalizedName == null || normalizedName.isBlank()) {
+            return new String[0];
+        }
+        return Arrays.stream(normalizedName.strip().split("[^\\p{L}\\p{M}\\p{N}]+"))
+                .filter(token -> !token.isEmpty())
+                .toArray(String[]::new);
     }
 
     private static boolean matchesTokenSequence(String[] targetTokens, String[] needleTokens) {
