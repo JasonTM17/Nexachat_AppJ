@@ -187,8 +187,10 @@
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/botSlashList"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:importantForAccessibility="no" />
+            android:layout_height="192dp"
+            android:clipToPadding="false"
+            android:importantForAccessibility="no"
+            android:scrollbars="vertical" />
         <TextView
             android:id="@+id/botSlashEmpty"
             android:layout_width="match_parent"
