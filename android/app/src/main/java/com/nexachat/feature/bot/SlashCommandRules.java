@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Pure composer rules; catalog metadata is server-owned and submission stays in chat. */
+/** Pure composer rules; metadata is server-owned and submission/insertion never sends or enables. */
 public final class SlashCommandRules {
     public static final int MAX_SUGGESTIONS = 12;
     public static final int MAX_TEXT_LENGTH = 10_000;
@@ -45,13 +45,14 @@ public final class SlashCommandRules {
         return query(text, caret, eligibility) != null;
     }
 
+    /** Pure local suggestions from complete confirmed installed metadata; never touches network. */
     public static List<Candidate> suggestions(String text, int caret,
                                               ConversationBotsDto state, Eligibility eligibility) {
         Query query = query(text, caret, eligibility);
         if (query == null || state == null || !state.isAvailable()) return List.of();
         List<Candidate> result = new ArrayList<>();
         for (BotDto bot : state.getBots()) {
-            if (bot == null || !bot.isInstalled()) continue;
+            if (bot == null || !bot.isInstalled() || !bot.isEnabled()) continue;
             for (BotDto.Command command : bot.getCommands()) {
                 Candidate candidate = candidate(bot, command);
                 if (candidate != null && candidate.command().startsWith(query.commandPrefix)
@@ -73,6 +74,52 @@ public final class SlashCommandRules {
         return new Candidate(command.getCommand().toLowerCase(Locale.ROOT),
                 bot.getUsername().toLowerCase(Locale.ROOT), command.getDescription(),
                 bot.getDisplayName(), command.getUsage(), bot.getId());
+    }
+
+    /**
+     * Revalidates selection against the latest confirmed metadata: same UUID, installed,
+     * enabled, available conversation and the command still exists on the current profile.
+     */
+    @Nullable
+    public static Candidate currentCandidate(ConversationBotsDto state, @Nullable String botId,
+                                             @Nullable String username, @Nullable String command) {
+        if (state == null || !state.isAvailable() || botId == null || username == null || command == null) {
+            return null;
+        }
+        BotDto bot = state.findBotById(botId);
+        if (bot == null || !bot.isInstalled() || !bot.isEnabled()
+                || bot.getUsername() == null || !bot.getUsername().equalsIgnoreCase(username)) return null;
+        String wanted = command.toLowerCase(Locale.ROOT);
+        for (BotDto.Command definition : bot.getCommands()) {
+            if (definition != null && definition.getCommand() != null
+                    && definition.getCommand().equalsIgnoreCase(wanted)) {
+                return candidate(bot, definition);
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    public static Candidate revalidate(ConversationBotsDto state, @Nullable Candidate selected) {
+        if (selected == null) return null;
+        return currentCandidate(state, selected.getBotId(), selected.getUsername(), selected.getCommand());
+    }
+
+    /** Revalidates selection and inserts latest metadata while preserving arguments/mentions. */
+    @Nullable
+    public static Insertion insertIfCurrent(String text, @Nullable Candidate selected,
+                                             @Nullable ConversationBotsDto state,
+                                             @Nullable Eligibility eligibility) {
+        if (selected == null || eligibility == null || !eligibility.isEligible()) return null;
+        Candidate current = revalidate(state, selected);
+        return current == null ? null : insert(text, current);
+    }
+
+    @Nullable
+    public static Insertion insertIfCurrent(String text, @Nullable Candidate selected,
+                                             @Nullable ConversationBotsDto state) {
+        return insertIfCurrent(text, selected, state,
+                new Eligibility(false, false, false, false, false));
     }
 
     /** Replaces a leading command token or prefixes ordinary help text, preserving arguments. */
