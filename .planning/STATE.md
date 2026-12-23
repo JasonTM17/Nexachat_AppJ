@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-05-PLAN.md
-last_updated: "2026-12-23T06:54:59.586Z"
+stopped_at: Completed 03-06-PLAN.md
+last_updated: "2026-12-23T07:36:09.290Z"
 last_activity: 2026-12-22 -- Phase 03 execution started
 progress:
   total_phases: 3
   completed_phases: 0
   total_plans: 30
-  completed_plans: 15
+  completed_plans: 16
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 ## Current Position
 
 Phase: 03 (botfather-and-external-bot-delivery) — EXECUTING
-Plan: 7 of 19
+Plan: 8 of 19
 Status: Ready to execute
 Last activity: 2026-12-22 -- Phase 03 execution started
 
@@ -59,6 +59,7 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 - [Phase 03]: Authoritative slash routing resolves builtin/external/SYSTEM notice/none from current commands; ambiguity is deterministic and never fans out or impersonates.
 - [Phase 03]: Source admission holds sorted HUMAN/bot/conversation locks through atomic message+update commits; restricted Bot API/STOMP replies revalidate current token/owner/installation/block/E2EE/revision before dedup.
 - [Phase 03]: REST/STOMP sends go through a bounded two-attempt proxied dispatcher so a source race rolls back and retries without nested self-proxy or REQUIRES_NEW privilege.
+- [Phase 03]: getUpdates acknowledges only explicit offsets with monotonic bounds, leases are exclusive per bot via generation-fenced claims, and sendMessage/commands reuse current token/owner/source capability guards.
 
 ### Roadmap Evolution
 
@@ -69,7 +70,7 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 
 Run the two device acceptance groups in `.planning/phases/02-bots-slash-commands/02-UAT.md` with `$gsd-verify-work 2` when a device/emulator is available.
 
-Phase 3 execution in progress: plans 03-01..03-06 complete with focused gates; plans 03-07..03-19 pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
+Phase 3 execution in progress: plans 03-01..03-07 complete with focused gates; plans 03-08..03-19 pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
 
 ### Blockers/Concerns
 
@@ -81,8 +82,8 @@ Phase 3 execution in progress: plans 03-01..03-06 complete with focused gates; p
 
 ## Session Continuity
 
-Last session: 2026-12-23T06:54:59.562Z
-Stopped at: Completed 03-06-PLAN.md
+Last session: 2026-12-23T07:36:09.279Z
+Stopped at: Completed 03-07-PLAN.md
 Resume file: None
 
 ## Performance Metrics
@@ -92,3 +93,4 @@ Resume file: None
 | Phase 03 P04 | 5h43m | 2 tasks | 14 files |
 | Phase 03 P05 | 25m | 2 tasks | 7 files |
 | Phase 03 P06 | 35m | 2 tasks | 10 files |
+| Phase 03 P07 | 40m | 2 tasks | 8 files |
