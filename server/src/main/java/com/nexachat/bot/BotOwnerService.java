@@ -81,6 +81,12 @@ public class BotOwnerService {
                              long credentialGeneration, long deliveryGeneration) {
     }
 
+    private record ApiBotRow(String kind, boolean enabled, boolean deleted, boolean tokenActive,
+                             long credentialGeneration, UUID ownerId, String ownerKind,
+                             boolean ownerDeleted, boolean ownerSuspended) {
+    }
+
+
     private record CursorValue(Instant createdAt, UUID id) {
     }
 
@@ -225,23 +231,44 @@ public class BotOwnerService {
         requireActiveHumanOwner(ownerId);
         lockOwnedBotForUpdate(ownerId, botId);
 
-        jdbc.update("DELETE FROM bot_commands WHERE bot_id = ?", botId);
-        for (int position = 0; position < commands.size(); position++) {
-            ValidCommand command = commands.get(position);
-            jdbc.update("""
-                    INSERT INTO bot_commands (bot_id, command, description, usage_suffix, position)
-                    VALUES (?, ?, ?, ?, ?)
-                    """, botId, command.command(), command.description(),
-                    command.usageSuffix(), position);
-        }
-        Long version = jdbc.queryForObject(
-                "UPDATE bots SET metadata_version = metadata_version + 1 WHERE id = ? RETURNING metadata_version",
-                Long.class, botId);
+        long version = writeCommandsAndBump(botId, commands);
         BotRegistryRepository.BotProfile profile = registry.findOwned(ownerId, botId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.BOT_NOT_FOUND, "Bot not found"));
         List<BotCatalog.BotCommandDto> dtos =
                 registry.commandDtos(profile.username(), registry.commands(botId));
-        return new CommandsDto(dtos, version == null ? profile.metadataVersion() : version);
+        return new CommandsDto(dtos, version);
+    }
+
+    /**
+     * Bot API setMyCommands: exact same current locked atomic command
+     * replacement as the owner route, revalidating the current credential
+     * generation, bot availability and active HUMAN owner under the sorted
+     * users -> bot lock order (no HUMAN/JWT bypass).
+     */
+    @Transactional
+    public void replaceCommandsForBot(UUID botId, long credentialGeneration,
+                                      CommandsRequest request) {
+        if (request == null) {
+            throw validation("Request body is required", "body");
+        }
+        List<ValidCommand> commands = validateCommands(request.commands());
+        lockApiBot(botId, credentialGeneration, true);
+        writeCommandsAndBump(botId, commands);
+    }
+
+    /** Bot API deleteMyCommands: atomic replace with the empty command list. */
+    @Transactional
+    public void deleteCommandsForBot(UUID botId, long credentialGeneration) {
+        lockApiBot(botId, credentialGeneration, true);
+        writeCommandsAndBump(botId, List.of());
+    }
+
+    /** Bot API getMyCommands: current locked read of the authoritative rows. */
+    @Transactional
+    public List<BotRegistryRepository.StoredCommand> commandsForBot(UUID botId,
+                                                                     long credentialGeneration) {
+        lockApiBot(botId, credentialGeneration, false);
+        return registry.commands(botId);
     }
 
     @Transactional
@@ -431,6 +458,70 @@ public class BotOwnerService {
                 rs.getLong("credential_generation"),
                 rs.getLong("delivery_generation")), botId, ownerId).stream().findFirst()
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.BOT_NOT_FOUND, "Bot not found"));
+    }
+
+    private long writeCommandsAndBump(UUID botId, List<ValidCommand> commands) {
+        jdbc.update("DELETE FROM bot_commands WHERE bot_id = ?", botId);
+        for (int position = 0; position < commands.size(); position++) {
+            ValidCommand command = commands.get(position);
+            jdbc.update("""
+                    INSERT INTO bot_commands (bot_id, command, description, usage_suffix, position)
+                    VALUES (?, ?, ?, ?, ?)
+                    """, botId, command.command(), command.description(),
+                    command.usageSuffix(), position);
+        }
+        Long version = jdbc.queryForObject(
+                "UPDATE bots SET metadata_version = metadata_version + 1 WHERE id = ? RETURNING metadata_version",
+                Long.class, botId);
+        return version == null ? 0L : version;
+    }
+
+    /**
+     * Bot API current-state lock + recheck. The sorted user parents are locked
+     * first in the same users -> bot order as the owner routes, then the bot
+     * row is locked FOR UPDATE (write) or FOR SHARE (read). Stale or missing
+     * credentials are a generic 401; disabled/suspended/tombstoned bots are 403.
+     */
+    private void lockApiBot(UUID botId, long expectedCredentialGeneration, boolean write) {
+        if (botId == null) {
+            throw ApiException.of(ApiErrorCode.BOT_TOKEN_INVALID, "Bot token is not valid");
+        }
+        List<UUID> ownerIds = jdbc.query("SELECT owner_id FROM bots WHERE id = ?",
+                (rs, rowNum) -> rs.getObject("owner_id", UUID.class), botId);
+        UUID ownerId = ownerIds.isEmpty() ? null : ownerIds.getFirst();
+        List<UUID> ids = new ArrayList<>();
+        ids.add(botId);
+        if (ownerId != null) {
+            ids.add(ownerId);
+        }
+        lockUsers(ids, write);
+        String lockClause = write ? "FOR UPDATE OF b" : "FOR SHARE OF b";
+        List<ApiBotRow> rows = jdbc.query("""
+                SELECT b.kind, b.enabled, b.deleted_at IS NOT NULL AS deleted,
+                       (b.token_hash IS NOT NULL) AS token_active, b.credential_generation,
+                       b.owner_id, o.account_kind AS owner_kind,
+                       o.deleted_at IS NOT NULL AS owner_deleted,
+                       o.suspended_at IS NOT NULL AS owner_suspended
+                FROM bots b
+                LEFT JOIN users o ON o.id = b.owner_id
+                WHERE b.id = ?
+                """ + lockClause, (rs, rowNum) -> new ApiBotRow(
+                rs.getString("kind"), rs.getBoolean("enabled"), rs.getBoolean("deleted"),
+                rs.getBoolean("token_active"), rs.getLong("credential_generation"),
+                rs.getObject("owner_id", UUID.class), rs.getString("owner_kind"),
+                rs.getBoolean("owner_deleted"), rs.getBoolean("owner_suspended")), botId);
+        if (rows.isEmpty()) {
+            throw ApiException.of(ApiErrorCode.BOT_TOKEN_INVALID, "Bot token is not valid");
+        }
+        ApiBotRow row = rows.getFirst();
+        if (!"EXTERNAL".equals(row.kind()) || row.deleted() || !row.tokenActive()
+                || row.credentialGeneration() != expectedCredentialGeneration) {
+            throw ApiException.of(ApiErrorCode.BOT_TOKEN_INVALID, "Bot token is not valid");
+        }
+        if (!row.enabled() || row.ownerId() == null || !"HUMAN".equals(row.ownerKind())
+                || row.ownerDeleted() || row.ownerSuspended()) {
+            throw ApiException.of(ApiErrorCode.BOT_UNAVAILABLE, "Bot is unavailable");
+        }
     }
 
     private OwnerBotDto requireOwnerBotDto(UUID ownerId, UUID botId) {

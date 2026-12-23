@@ -5,7 +5,10 @@ import com.nexachat.bot.dto.BotApiDtos;
 import com.nexachat.bot.dto.BotApiDtos.EmptyRequest;
 import com.nexachat.bot.dto.BotApiDtos.GetUpdatesRequest;
 import com.nexachat.bot.dto.BotApiDtos.SendMessageRequest;
+import com.nexachat.bot.dto.BotApiDtos.SetMyCommandsRequest;
 import com.nexachat.bot.dto.BotOwnerDtos;
+import com.nexachat.bot.dto.BotOwnerDtos.CommandsRequest;
+import com.nexachat.bot.dto.BotOwnerDtos.OwnerCommandRequest;
 import com.nexachat.bot.security.BotPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -36,7 +39,8 @@ import java.util.Map;
  * {@code X-NexaChat-Bot-Token} security chain. Every success and failure uses
  * the snake_case bot envelope {@code {ok, result}} / {@code {ok:false,
  * error_code, code, description, parameters?}} and no-store caching. Inputs
- * are POST JSON only and bounded before parsing (64 KiB general).
+ * are POST JSON only and bounded before parsing (64 KiB general, 512 KiB only
+ * for the command-only setMyCommands body).
  */
 @RestController
 @RequestMapping("/api/v1/bot-api")
@@ -139,12 +143,59 @@ public class BotApiController {
         return BotApiDtos.success(result);
     }
 
+    @PostMapping("/setMyCommands")
+    public ResponseEntity<Map<String, Object>> setMyCommands(
+            @AuthenticationPrincipal BotPrincipal principal, HttpServletRequest request) {
+        requirePrincipal(principal);
+        SetMyCommandsRequest body = readRequest(request, SetMyCommandsRequest.class,
+                BotOwnerDtos.MAX_COMMAND_BODY_BYTES, null, true);
+        enforceMutationLimit(principal);
+        List<OwnerCommandRequest> commands = null;
+        if (body.commands() != null) {
+            commands = new ArrayList<>(body.commands().size());
+            for (BotApiDtos.ApiCommand command : body.commands()) {
+                commands.add(command == null ? null : new OwnerCommandRequest(
+                        command.command(), command.description(), command.usageSuffix()));
+            }
+        }
+        ownerService.replaceCommandsForBot(principal.botId(), principal.credentialGeneration(),
+                new CommandsRequest(commands));
+        return BotApiDtos.success(true);
+    }
+
+    @PostMapping("/getMyCommands")
+    public ResponseEntity<Map<String, Object>> getMyCommands(
+            @AuthenticationPrincipal BotPrincipal principal, HttpServletRequest request) {
+        requirePrincipal(principal);
+        readRequest(request, EmptyRequest.class, BotOwnerDtos.MAX_GENERAL_BODY_BYTES,
+                new EmptyRequest(), false);
+        List<BotRegistryRepository.StoredCommand> stored =
+                ownerService.commandsForBot(principal.botId(), principal.credentialGeneration());
+        List<Map<String, Object>> result = new ArrayList<>(stored.size());
+        for (BotRegistryRepository.StoredCommand command : stored) {
+            result.add(commandMap(command));
+        }
+        return BotApiDtos.success(result);
+    }
+
+    @PostMapping("/deleteMyCommands")
+    public ResponseEntity<Map<String, Object>> deleteMyCommands(
+            @AuthenticationPrincipal BotPrincipal principal, HttpServletRequest request) {
+        requirePrincipal(principal);
+        readRequest(request, EmptyRequest.class, BotOwnerDtos.MAX_GENERAL_BODY_BYTES,
+                new EmptyRequest(), false);
+        enforceMutationLimit(principal);
+        ownerService.deleteCommandsForBot(principal.botId(), principal.credentialGeneration());
+        return BotApiDtos.success(true);
+    }
+
     /**
      * Exact method rejection: every Bot API method is POST-only. Non-POST
      * requests to known paths get the bot envelope instead of the human error
      * shape.
      */
-    @RequestMapping(value = {"/getMe", "/getUpdates", "/sendMessage"},
+    @RequestMapping(value = {"/getMe", "/getUpdates", "/sendMessage", "/setMyCommands",
+            "/getMyCommands", "/deleteMyCommands"},
             method = {RequestMethod.GET, RequestMethod.HEAD, RequestMethod.PUT,
                     RequestMethod.PATCH, RequestMethod.DELETE, RequestMethod.OPTIONS,
                     RequestMethod.TRACE})
