@@ -77,6 +77,11 @@
         android:label="@string/profile_title" />
 
     <fragment
+        android:id="@+id/myBotsFragment"
+        android:name="com.nexachat.feature.bot.owner.MyBotsFragment"
+        android:label="@string/bot_owner_title" />
+
+    <fragment
         android:id="@+id/botManageFragment"
         android:name="com.nexachat.feature.bot.owner.BotManageFragment"
         android:label="@string/bot_owner_title">

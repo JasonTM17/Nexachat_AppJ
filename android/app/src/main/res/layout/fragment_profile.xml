@@ -807,6 +807,19 @@
                 android:orientation="vertical">
 
                 <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/myBotsRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/list_item_min_height" />
+
+                <View
+                    android:id="@+id/myBotsDivider"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="56dp"
+                    android:background="?attr/colorSurfaceContainerHighest" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
                     android:id="@+id/recoveryEmailRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
