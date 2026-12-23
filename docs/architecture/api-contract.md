@@ -2378,7 +2378,13 @@ exist, so other languages fall through to English. Staff reads at `GET
 otherwise use the target account's preference; both endpoints return the same
 `category`/`custom` fields.
 
-## Streaks — `/api/v1/streaks` and `/api/v1/conversations/{id}/streak`
+## Internal app-update webhook - `/api/v1/internal/app-update/publish`
+
+| Method & path | Auth | Request | Success | Errors |
+|---|---|---|---|---|
+| `POST /api/v1/internal/app-update/publish` | HMAC-SHA256 webhook (`X-NexaChat-Timestamp` + `X-NexaChat-Signature: sha256=...`, no Bearer) | JSON release metadata `{latestVersionCode, latestVersionName, minSupportedVersionCode?, releasedAt?, gracePeriodDays?, apkUrl, sha256, releaseNotes?}` | `200` `{accepted, updated, latestVersionCode, latestVersionName, fcmTriggered, emailTriggered}`; persists live metadata, then asynchronously triggers FCM and email announcements | `400 VALIDATION_FAILED`/`INVALID_PAYLOAD` · `401 INVALID_TIMESTAMP`/`INVALID_SIGNATURE` · `409` rejected version/URL/sha (body `accepted:false`, `reason`) · `503 WEBHOOK_NOT_CONFIGURED` when no secret is configured |
+
+## Streaks - `/api/v1/streaks` and `/api/v1/conversations/{id}/streak`
 
 A streak counts consecutive days a DIRECT pair both sent at least one message,
 or the days an individual user opened the app and sent something. Day

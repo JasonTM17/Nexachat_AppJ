@@ -88,7 +88,8 @@ public class AppUpdateWebhookController {
         this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
-    @PostMapping(value = PATH, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "/api/v1/internal/app-update/publish",
+            consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> publish(
             @RequestHeader(value = HEADER_TIMESTAMP, required = false) @Nullable String timestampHeader,
             @RequestHeader(value = HEADER_SIGNATURE, required = false) @Nullable String signatureHeader,

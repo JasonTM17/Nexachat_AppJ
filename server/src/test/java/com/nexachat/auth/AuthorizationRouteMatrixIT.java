@@ -431,10 +431,18 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             }
 
             var result = mockMvc.perform(request).andReturn();
-            assertThat(result.getResponse().getStatus())
-                    .as("current-authentication probe " + route.probeId() + " for "
-                            + route.method() + " " + route.path())
-                    .isBetween(200, 499);
+            if ("rest-393".equals(route.probeId())) {
+                // The release webhook is public and fail-closed with 503 when
+                // no HMAC secret is configured in the integration profile.
+                assertThat(result.getResponse().getStatus())
+                        .as("unconfigured app-update webhook probe " + route.probeId())
+                        .isEqualTo(503);
+            } else {
+                assertThat(result.getResponse().getStatus())
+                        .as("current-authentication probe " + route.probeId() + " for "
+                                + route.method() + " " + route.path())
+                        .isBetween(200, 499);
+            }
             if (route.policy().equals("OPERATOR_ADMIN")) {
                 assertThat(result.getResponse().getStatus())
                         .as("configured operator probe " + route.probeId())
