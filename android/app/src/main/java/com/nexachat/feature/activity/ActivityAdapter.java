@@ -1,5 +1,6 @@
 package com.nexachat.feature.activity;
 
+import android.graphics.Typeface;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -66,6 +67,7 @@ final class ActivityAdapter extends ListAdapter<ActivityRow, ActivityAdapter.Hol
         holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         String body = formatBody(holder.itemView, item, actor);
         holder.text.setText(body);
+        holder.text.setTypeface(holder.text.getTypeface(), textStyleFor(item.read()));
         CharSequence time = RelativeTimeText.formatIso(
                 holder.itemView.getContext(), item.createdAt());
         holder.time.setText(time);
@@ -78,6 +80,10 @@ final class ActivityAdapter extends ListAdapter<ActivityRow, ActivityAdapter.Hol
         // The unread dot is color-only; expose the same state to TalkBack.
         ViewCompat.setStateDescription(holder.itemView, unreadLabel);
         holder.itemView.setOnClickListener(ignored -> listener.onActivityClick(item));
+    }
+
+    private static int textStyleFor(boolean read) {
+        return read ? Typeface.NORMAL : Typeface.BOLD;
     }
 
     static String rowDescription(
