@@ -92,7 +92,7 @@ class UserBlockServiceTest {
 
         blockService.block(callerId, targetId);
 
-        verify(userRepository).lockForKeyShareSorted(anyList());
+        verify(userRepository).lockForNoKeyUpdateSorted(anyList());
         verify(blockRepository).insertIgnoringConflict(callerId, targetId);
     }
 

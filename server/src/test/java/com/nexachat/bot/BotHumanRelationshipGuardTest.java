@@ -286,7 +286,8 @@ class BotHumanRelationshipGuardTest {
         service.block(callerId, targetId);
         service.unblock(callerId, targetId);
 
-        verify(users).lockForKeyShareSorted(List.of(callerId, targetId));
+        verify(users, org.mockito.Mockito.times(2))
+                .lockForNoKeyUpdateSorted(List.of(callerId, targetId));
         verify(blocks).insertIgnoringConflict(callerId, targetId);
         verify(blocks).deleteOne(callerId, targetId);
     }
