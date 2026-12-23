@@ -520,9 +520,19 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   content) when the live source still matches and is not deleted/hidden. Only
   `ADMIN` sees `contentSignals` on the alert page (latest 50 visible sources in
   7 days, author name and ≤140-character public snippet); delete/hide removes
-  signals and hidden/deleted sources are excluded. Images and videos are not
-  inspected, E2EE message bodies remain unreadable, and signals never trigger
-  automatic moderation.
+  signals and hidden/deleted sources are excluded. Staff unhide that restores a
+  live nonblank post or comment publishes a `ContentSafetyEvent` in the
+  transaction so the after-commit listener re-enqueues that source for a
+  best-effort rescan (no-op, blank or image-only unhides enqueue nothing).
+  `POST /api/v1/admin/content-safety/rescan` is `ADMIN`/`MODERATOR` only with a
+  live role check, durable 30/min per-actor quota, target eligibility guards
+  (deleted/hidden/blank/E2EE/opted-out/disabled scanning rejected) and audits
+  `CONTENT_SAFETY_RESCAN`. `GET /api/v1/admin/safety-signals` is `ADMIN`-only,
+  `no-store`, paged/filterable (`category`, `from`, `to`), and exposes only
+  reference/category/createdAt/expiresAt for eligible 7-day message signals —
+  never message id, sender or content. Images and videos are not inspected,
+  E2EE message bodies remain unreadable, and signals never trigger automatic
+  moderation.
 - **Admin activity history.** `GET /api/v1/admin/users/{userId}/activity` is
   `ADMIN`-only, re-checks the live role and token validity on every read, is
   limited to 30 reads/minute per actor, sets `Cache-Control: no-store`, and
@@ -538,16 +548,42 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   the refusal is audited. The reference-only switch still disables alert reveal
   by default, every reveal/refusal (including missing alerts) is audited as
   `ALERT_REVEAL`, and the console hides the control from moderators.
-- **User sessions, notices, and safety-report assignment.** Session inspection
-  and single-session revocation are `ADMIN`-only, purpose-bound (`FRAUD`,
-  `IMPERSONATION`, `HARASSMENT`, `SECURITY`), rate-limited (30 list / 10 revoke
-  per minute), audited (`USER_SESSIONS_VIEW`, `USER_SESSION_REVOKE`), and
-  `no-store`; they return only refresh-token metadata, never hashes or raw
-  tokens. Revoking one session kills its refresh row and stamps the owner's
-  access-token cutoff so the device loses access immediately. Staff-visible
-  notice history exposes read state for accountability. Safety reports use
-  optimistic revision assignment (`SAFETY_REPORT_ASSIGN`) with the same
-  moderator self-claim/release boundary as the Feed queue.
+- **User sessions, devices, notices, and safety-report assignment.** Session
+  inspection and single-session revocation are `ADMIN`-only, purpose-bound
+  (`FRAUD`, `IMPERSONATION`, `HARASSMENT`, `SECURITY`), rate-limited (30 list /
+  10 revoke per minute, durable), audited (`USER_SESSIONS_VIEW`,
+  `USER_SESSION_REVOKE`), and `no-store`; they return only refresh-token
+  metadata, never hashes or raw tokens. Push-notification device inspection and
+  single-device revocation (`POST /api/v1/admin/users/{userId}/devices`,
+  `POST .../devices/{deviceId}/revoke`) are likewise `ADMIN`-only with a live
+  role re-check, purpose-bound, durable rate-limited (30 list / 10 revoke per
+  minute per actor), `no-store`, audited (`USER_DEVICES_VIEW`,
+  `USER_DEVICE_REVOKE`), and never select or return FCM registration tokens;
+  revoke requires a 1–500 character reason. Revoking one session kills its
+  refresh row and stamps the owner's access-token cutoff so the device loses
+  access immediately. Moderation notices (V96) store a structured
+  `LEGACY`/`ACCOUNT`/`MESSAGE` category plus an optional operator-authored
+  `user_message`; notice bodies are rendered in EN/VI at read time (explicit
+  `lang` > `Accept-Language` > account preference > English), legacy bodies
+  stay verbatim, and the internal warning reason is audit-only, never disclosed
+  in the notice. Staff-visible notice history exposes read state and supports
+  `?lang=` for accountability. Suspending any staff account requires
+  `X-Admin-Step-Up` purpose `USER_SUSPEND` for an ADMIN actor on both single
+  and bulk suspension. Safety reports use optimistic revision assignment
+  (`SAFETY_REPORT_ASSIGN`) with the same moderator self-claim/release boundary
+  as the Feed queue.
+- **Admin ops runtime controls and retention inspection.** Ops runtime settings
+  (`/api/v1/admin/ops/alert-pipeline`, `/api/v1/admin/ops/release-expectation`)
+  are `ADMIN`-only with a live active-admin check on writes, optimistic
+  `expectedRevision` guards (`409 ADMIN_OPS_SETTINGS_CONFLICT` plus a conflict
+  attempt audit), mandatory reasons, `no-store`, and before/after audit actions
+  (`ADMIN_OPS_ALERT_PIPELINE_UPDATE`, `ADMIN_OPS_ALERT_PIPELINE_RESET`,
+  `ADMIN_OPS_RELEASE_EXPECTATION_UPDATE`, `ADMIN_OPS_RELEASE_EXPECTATION_RESET`);
+  absent resets are idempotent 200 no-ops without a new audit row. `/api/v1/admin/retention/preview`
+  (30/min) and `/api/v1/admin/retention/status` (60/min) are `ADMIN`-only,
+  `no-store`, read-only, audited (`RETENTION_PREVIEW`, `RETENTION_STATUS_VIEW`),
+  and never delete rows; status counters are process-local and the response
+  states that scope via `metricsScope`.
 - **Not protected.** Content is readable by the operator, staff and every
   account that passes the predicate; content safety signals are advisory only,
   so there is no automated NSFW, abuse or spam enforcement and harmful content

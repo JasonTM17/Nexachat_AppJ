@@ -786,35 +786,74 @@ claiming a configured number. Startup also promotes operator-seeded
 The admin console's Ops/Release page is backed by the following endpoints (all
 answers are `Cache-Control: no-store`):
 
-- `GET /api/v1/admin/ops/status` — staff (`ADMIN` or `MODERATOR`). Returns own
-  release metadata, Flyway current version/applied/failed counts and DB health,
-  app-update metadata (`latestVersionName`/`latestVersionCode`), effective alert
-  pipeline settings and queue/retention status, peer checks for Azure primary,
-  Render backup and the Vercel site (release/version, `appUpdate`, TLS
-  certificate expiry days), backup manifest freshness and restore-drill
-  evidence, plus a `driftFlags` list (`deploy_drift`, `version_drift`,
-  `peer_down`, `cert_expiring`, `backup_stale`, `restore_drill_missing`,
-  `restore_drill_stale`, `alert_pipeline_disabled`, `alert_pipeline_dry_run`,
+- `GET /api/v1/admin/ops/status` - staff (`ADMIN`, `MODERATOR`, `AUDITOR` or
+  `SUPPORT`). Returns own release metadata, expected release, Flyway current
+  version/applied/failed counts and DB health, app-update metadata
+  (`latestVersionName`/`latestVersionCode`), effective alert pipeline settings,
+  alert queue counters/capacity/retention flags, `contentSafetyQueue`
+  (`depth, dropped, scanned, signalsChanged, failures, enabled, dryRun`; the
+  flags mirror `AdminProperties` because the content-safety queue does not read
+  the runtime override), peer checks for Azure primary, Render backup and the
+  Vercel site (release/version, `appUpdate`, TLS certificate expiry days),
+  backup manifest freshness and restore-drill evidence, `healthy` (true only
+  when `driftFlags` is empty), plus a `driftFlags` list (`deploy_drift`,
+  `version_drift`, `peer_down`, `cert_expiring`, `backup_stale`,
+  `restore_drill_missing`, `restore_drill_stale`, `alert_pipeline_disabled`,
+  `alert_pipeline_dry_run`, `alert_queue_dropped`, `alert_queue_failures`,
+  `content_safety_queue_dropped`, `content_safety_queue_failures`,
   `flyway_failed`, `database_down`). Outbound peers are probed in parallel with
   short bounded timeouts and cached for `NEXACHAT_OPS_PROBE_CACHE_SECONDS`
   (default 30 s); a down peer is reported as `DOWN`/`UNREACHABLE` and never
   fails the endpoint.
-- `GET|PUT /api/v1/admin/ops/alert-pipeline` — `ADMIN` only. `PUT` body:
+- `GET|PUT|DELETE /api/v1/admin/ops/alert-pipeline` - `ADMIN` only (with a live
+  active-admin check on writes). `GET` returns effective `{enabled, dryRun,
+  referenceOnly, revision, source, overrides, defaults, updatedBy, updatedAt}`
+  (`source` is `runtime` with revision ≥ 1 when a row exists, otherwise
+  `defaults` with revision 0 and null overrides/provenance). `PUT` body:
   `{enabled, dryRun, referenceOnly, expectedRevision, reason}`. `reason` is
-  mandatory (≤500 chars); a stale `expectedRevision` answers
-  `409 ADMIN_OPS_SETTINGS_CONFLICT` and records an attempt audit row. Success
-  writes before/after audit action `ADMIN_OPS_ALERT_PIPELINE_UPDATE` and updates
-  runtime behavior without a restart: immediately on the handling instance and
-  on other instances within ~2 s (short hot-path cache; if the DB read fails the
-  last-known value or env/`AdminProperties` default is used). Runtime flags
-  drive enqueue/drain/process behavior; the stored row lives in
-  `admin_runtime_settings` (migration `V92`).
-- `GET|PUT /api/v1/admin/ops/release-expectation` — `GET` is staff-readable,
-  `PUT` is `ADMIN` only and audited as
-  `ADMIN_OPS_RELEASE_EXPECTATION_UPDATE` with the same revision guard. Body
-  `{sha, version, tag, expectedRevision, reason}`; `sha` must be 7–64 hex
-  characters and at least one field is required. When no row exists the
-  expected release derives from the instance's own release metadata.
+  mandatory (≤500 chars); `expectedRevision=0` inserts revision 1 and a
+  positive value updates only at that revision. A stale `expectedRevision`
+  answers `409 ADMIN_OPS_SETTINGS_CONFLICT` and records an attempt audit row.
+  Success writes before/after audit action
+  `ADMIN_OPS_ALERT_PIPELINE_UPDATE` and updates runtime behavior without a
+  restart: immediately on the handling instance and on other instances within
+  ~2 s (short hot-path cache; if the DB read fails the last-known value or
+  env/`AdminProperties` default is used). Runtime flags drive
+  enqueue/drain/process behavior; the stored row lives in
+  `admin_runtime_settings` (migration `V92`). `DELETE` body `{expectedRevision,
+  reason}` removes the stored override so every instance inherits
+  `AdminProperties` again: stale `expectedRevision` answers `409
+  ADMIN_OPS_SETTINGS_CONFLICT` with an attempt audit, an absent override
+  (`revision` already 0) returns the `defaults` view as an idempotent 200 no-op
+  with no audit row, and a real delete writes `ADMIN_OPS_ALERT_PIPELINE_RESET`
+  with before flags/revision and `newRevision: 0`.
+- `GET|PUT|DELETE /api/v1/admin/ops/release-expectation` - `GET` is
+  staff-readable; `PUT`/`DELETE` are `ADMIN` only with a live check. Response
+  `{sha, version, tag, revision, source, updatedBy, updatedAt}`; when no row
+  exists the expected release derives from the instance's own release metadata
+  (`source: own_instance`, revision 0, `tag: null`). `PUT` body
+  `{sha, version, tag, expectedRevision, reason}`; `sha` must be 7-64 hex
+  characters (normalized lowercase), `version`/`tag` 1-64 safe characters and
+  at least one field is required; success audits
+  `ADMIN_OPS_RELEASE_EXPECTATION_UPDATE`. `DELETE` body `{expectedRevision,
+  reason}` removes the override so the dashboard compares peers against this
+  instance's own release again: stale `expectedRevision` answers `409
+  ADMIN_OPS_SETTINGS_CONFLICT` with an attempt audit, an absent override returns
+  the own-instance view with no audit row, and a real delete writes
+  `ADMIN_OPS_RELEASE_EXPECTATION_RESET`.
+- `GET /api/v1/admin/system/health` and `GET /api/v1/admin/overview` -
+  `alertQueue` / `kpis.queue` `enabled` and `dryRun` report the effective
+  runtime alert-pipeline settings (DB override, env fallback);
+  `contentSafetyQueue` flags mirror `AdminProperties` only.
+- `GET /api/v1/admin/retention/preview` and `GET
+  /api/v1/admin/retention/status?purpose=` - ADMIN-only (`no-store`).
+  `preview` (30/min per actor, audited `RETENTION_PREVIEW`) counts eligible
+  rows using existing predicates without deleting; `status` (60/min per actor,
+  audited `RETENTION_STATUS_VIEW`) returns read-only retention configuration
+  and per-job counters since this process started. Counters are process-local
+  (not cluster-wide), never reset per read, and run counts include preview
+  dry-run observations, as stated in `metricsScope`; neither route executes a
+  job predicate or deletes rows.
 - `GET /api/v1/meta/runtime` — anonymous minimal deployment metadata
   `{releaseSha, version, builtAt}` (sanitized; never hostnames, paths, env
   values or secrets). Values come from `nexachat.build.*` /

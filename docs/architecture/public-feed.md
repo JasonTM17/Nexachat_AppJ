@@ -227,10 +227,20 @@ signals from the past seven days whose source is still visible (a comment also
 requires its parent post visible), joined to the author display name and a
 whitespace-collapsed ≤140-character snippet. Author delete and staff hide
 remove the source signal (a hidden/deleted post also removes its comments'
-signals), and recent reads exclude deleted/hidden sources. Image-only/blank
-posts never enqueue; images and videos are not inspected; scans may drop under
-load and RAG may miss scams or flag legitimate text. Signals are advisory only:
-nothing is hidden or removed automatically.
+signals), and recent reads exclude deleted/hidden sources. Staff unhide that
+actually restores a live nonblank post or comment publishes a
+`ContentSafetyEvent` inside the transaction so the after-commit listener
+re-enqueues that source for a best-effort rescan (the signal removed at hide
+time can be recreated; a no-op or blank/image-only unhide enqueues nothing).
+`ADMIN`/`MODERATOR` can also queue a manual rescan with `POST
+/api/v1/admin/content-safety/rescan` for an eligible `POST`, `COMMENT` or
+`MESSAGE` under a durable 30/min per-actor quota (audited
+`CONTENT_SAFETY_RESCAN`), and `ADMIN` can page/filter the reference-only
+message signals at `GET /api/v1/admin/safety-signals` (`reference`, `category`,
+`createdAt`, `expiresAt` only). Image-only/blank posts never enqueue; images
+and videos are not inspected; scans may drop under load and RAG may miss scams
+or flag legitimate text. Signals are advisory only: nothing is hidden or
+removed automatically.
 
 ## Privacy
 
