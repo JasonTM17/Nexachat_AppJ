@@ -50,6 +50,14 @@ class CommitIdentityTest(unittest.TestCase):
             ):
                 self.check_records([(author, committer, "Unknown", "")])
 
+    def test_additional_approved_collaborator_hash_returns_its_login(self):
+        digest = hashlib.sha256(self.colleague_email.encode()).hexdigest()
+        with patch.dict(identity.APPROVED_COLLABORATOR_LOGINS, {digest: "hcinnamon"}, clear=True):
+            self.assertEqual(
+                identity.author_login("hcinnamon", self.colleague_email), "hcinnamon"
+            )
+        self.assertIsNone(identity.author_login("hcinnamon", "unknown@example.test"))
+
     def test_owner_email_also_requires_owner_name(self):
         self.assertIsNone(identity.author_login("Other Name", identity.OWNER_EMAIL))
         with self.assertRaisesRegex(ValueError, "unapproved Git committer"):
