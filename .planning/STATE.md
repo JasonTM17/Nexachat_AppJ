@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Phase 3 planning approved; current scope excludes coding. Preserve Phase 2 device UAT and existing user edits.
-last_updated: "2026-12-22T19:17:21.794Z"
+stopped_at: Completed 03-04-PLAN.md
+last_updated: "2026-12-23T05:48:37.643Z"
 last_activity: 2026-12-22 -- Phase 03 execution started
 progress:
   total_phases: 3
   completed_phases: 0
   total_plans: 30
-  completed_plans: 9
+  completed_plans: 13
   percent: 0
 ---
 
@@ -26,8 +26,8 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 ## Current Position
 
 Phase: 03 (botfather-and-external-bot-delivery) — EXECUTING
-Plan: 1 of 19
-Status: Executing Phase 03
+Plan: 5 of 19
+Status: Ready to execute
 Last activity: 2026-12-22 -- Phase 03 execution started
 
 Plan execution: [===-------] 30% (8/27 milestone plans; Phase 3 0/19).
@@ -52,6 +52,9 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 - Phase 3 source/update/reply authority uses sorted user parents → bot rows → conversation, commit-ordered per-bot IDs, current source capability guards and bounded proxied retries preserving internal REQUIRED transactions.
 - Phase 3 webhook planning selects HttpClient5 5.6.6 / Core5 5.4.4 after read-only advisory disposition, pinned public HTTPS and stable encrypted secrets; compile/runtime validation remains future work.
 - Phase 3 native owner UI uses nonreplaying token events and explicit secret-editor/window/clipboard lifecycle guards; command replacement alone permits 512KiB raw UTF8 JSON and 100 Unicode rows.
+- [Phase 03]: Isolate /api/v1/bot-api on an @Order(1) chain accepting only X-NexaChat-Bot-Token, re-checking current digest/generation/owner state per request.
+- [Phase 03]: Validate strict JSON constraints in a tree pass before DTO binding so depth/string/trailing violations report VALIDATION_FAILED ahead of unknown-field UNSUPPORTED_FIELD.
+- [Phase 03]: Bind owner keyset cursor timestamps as OffsetDateTime UTC timestamptz because PostgreSQL JDBC cannot infer a type for java.time.Instant.
 
 ### Roadmap Evolution
 
@@ -74,6 +77,12 @@ Phase 3 execution has not started, per the user's planning-only instruction. Its
 
 ## Session Continuity
 
-Last session: 2026-12-22 (UTC)
-Stopped at: Phase 3 planning approved; current scope excludes coding. Preserve Phase 2 device UAT and existing user edits.
-Resume file: .planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md
+Last session: 2026-12-23T05:48:37.607Z
+Stopped at: Completed 03-04-PLAN.md
+Resume file: None
+
+## Performance Metrics
+
+| Phase | Plan | Duration | Notes |
+|-------|------|----------|-------|
+| Phase 03 P04 | 5h43m | 2 tasks | 14 files |
