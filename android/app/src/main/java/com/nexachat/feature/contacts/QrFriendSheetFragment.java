@@ -404,7 +404,11 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         Intent send = new Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, url);
-        startActivity(Intent.createChooser(send, getString(R.string.qr_share_link)));
+        try {
+            startActivity(Intent.createChooser(send, getString(R.string.qr_share_link)));
+        } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+            showStatus(getString(R.string.error_generic), true, false);
+        }
     }
 
     private void decodeGalleryImage(@NonNull Uri uri) {

@@ -194,7 +194,7 @@ function fixture({
       const op = path.split('/').pop();
       const method = options.method || 'GET';
       const body = options.body;
-      requests.push({ op, method, body, at: clock.time });
+      requests.push({ op, method, body, keepalive: Boolean(options.keepalive), at: clock.time });
       if (handler) {
         const result = await handler({ op, method, body, path, requests, clock });
         if (result !== undefined) return result;
@@ -2954,4 +2954,28 @@ test('flags update dropped by a full signal queue is delivered after the backlog
   assert.equal(payloads.length, 66);
   f.close();
   await flush();
+});
+
+test('group call normalizes null ICE credentials and uses keepalive on pagehide', async () => {
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') {
+        return {
+          sessionId: 'self',
+          iceServers: [{ urls: ['stun:stun.l.google.com:19302'], username: null, credential: null }],
+          peers: [{ sessionId: 'other', displayName: 'Peer', video: false }],
+          signals: [],
+        };
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  assert.equal(f.instances.length, 1);
+  assert.deepEqual(f.instances[0].config.iceServers, [{ urls: ['stun:stun.l.google.com:19302'] }]);
+  f.dispatchWin('pagehide');
+  await flush();
+  const leaveReq = f.requests.find((r) => r.op === 'leave');
+  assert.ok(leaveReq, 'pagehide must send leave');
+  assert.equal(leaveReq.keepalive, true, 'pagehide leave must set keepalive: true');
 });

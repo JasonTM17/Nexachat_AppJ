@@ -241,7 +241,7 @@ function RagStatsSection() {
         </button>
       </div>
       {failed && !stats ? (
-        <ErrorBlock error={error} onRetry={load} />
+        <ErrorBlock error={error} onRetry={load} retrying={refreshing} />
       ) : !stats || !groups ? (
         <div className="muted" role="status">{t('common.loading')}</div>
       ) : (

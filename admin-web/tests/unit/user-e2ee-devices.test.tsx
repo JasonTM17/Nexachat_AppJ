@@ -53,7 +53,7 @@ describe('UserE2eeDevices', () => {
     expect(screen.getByText('v1 legacy')).toBeInTheDocument();
     expect(screen.getByText('v2 signed')).toBeInTheDocument();
     expect(screen.getByText('9999:8888:7777:6666:5555:4444')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Revoke device' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Revoke device/ })).toHaveLength(1);
   });
 
   it('revokes an active device with mandatory reason and calls onChanged', async () => {
@@ -73,7 +73,7 @@ describe('UserE2eeDevices', () => {
       </I18nProvider>,
     );
 
-    await user.click(await screen.findByRole('button', { name: 'Revoke device' }));
+    await user.click(await screen.findByRole('button', { name: /Revoke device/ }));
     await user.type(await screen.findByLabelText(/Reason/i), 'Compromised phone');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 

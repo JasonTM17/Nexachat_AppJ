@@ -278,7 +278,8 @@ public final class Pass3Phase04RegressionContractTest {
             String src = read(rel);
             assertTrue(rel + " must guard navigate with isAdded/isStateSaved checks",
                     src.contains("if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {")
-                            && src.contains("nav.navigate(R.id.chatFragment, args);"));
+                            && src.contains("SafeNavigation.navigateIfAt(")
+                            && src.contains("R.id.chatFragment, args)"));
         }
     }
 
@@ -298,7 +299,7 @@ public final class Pass3Phase04RegressionContractTest {
                         && src.contains("ShareToChatBottomSheet.newInstance("));
         assertTrue("photo tap must delegate to the media viewer",
                 src.contains("private void openPostPhotos(")
-                        && src.contains("navigate(R.id.mediaViewerFragment, args)"));
+                        && src.contains("SafeNavigation.navigateIfAt(this, R.id.postDetailFragment, R.id.mediaViewerFragment, args)"));
     }
 
     // ---------------------------------------------------------------- A-M8

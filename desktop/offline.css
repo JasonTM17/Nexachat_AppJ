@@ -53,13 +53,14 @@ button {
   font-weight: 600;
   cursor: pointer;
 }
-button:hover:not(:disabled) {
+button:hover:not(:disabled):not([aria-disabled="true"]) {
   background: #592850;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.6;
-  cursor: not-allowed;
+  cursor: wait;
 }
 
 button:focus-visible {
@@ -68,18 +69,51 @@ button:focus-visible {
 }
 
 @media (prefers-color-scheme: light) {
-  body {
+  :root:not([data-theme="dark"]) body {
     background: #f5f1f3;
     color: #241f23;
   }
-  .card {
+  :root:not([data-theme="dark"]) .card {
     background: #ffffff;
     border-color: #d9cfd6;
   }
-  p, .status {
+  :root:not([data-theme="dark"]) p,
+  :root:not([data-theme="dark"]) .status {
     color: #5c5058;
   }
-  button:focus-visible {
+  :root:not([data-theme="dark"]) button:focus-visible {
     outline-color: #733f68;
   }
+}
+
+:root[data-theme="light"] body {
+  background: #f5f1f3;
+  color: #241f23;
+}
+:root[data-theme="light"] .card {
+  background: #ffffff;
+  border-color: #d9cfd6;
+}
+:root[data-theme="light"] p,
+:root[data-theme="light"] .status {
+  color: #5c5058;
+}
+:root[data-theme="light"] button:focus-visible {
+  outline-color: #733f68;
+}
+
+:root[data-theme="dark"] body {
+  background: #151316;
+  color: #e8e0e5;
+}
+:root[data-theme="dark"] .card {
+  background: #1d1b1e;
+  border-color: #4f434b;
+}
+:root[data-theme="dark"] p,
+:root[data-theme="dark"] .status {
+  color: #d2c2cb;
+}
+:root[data-theme="dark"] button:focus-visible {
+  outline-color: #f4b2e2;
 }

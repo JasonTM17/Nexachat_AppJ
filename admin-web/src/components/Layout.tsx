@@ -58,6 +58,14 @@ export default function Layout() {
   const title = TITLES[location.pathname] ?? 'app.name';
   const blurb = BLURBS[location.pathname];
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const handleSignOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
@@ -66,8 +74,10 @@ export default function Layout() {
       // failure can be surfaced on the sign-in screen instead of swallowed.
       await signOut();
     } finally {
-      setSigningOut(false);
-      navigate('/login');
+      if (mountedRef.current) {
+        setSigningOut(false);
+        navigate('/login');
+      }
     }
   };
 

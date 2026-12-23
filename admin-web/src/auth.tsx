@@ -17,6 +17,7 @@ import {
   tokenStore,
   SESSION_EXPIRED_EVENT,
   SESSION_EXPIRED_KEY,
+  SIGN_OUT_EVENT_KEY,
   type MeResponse,
 } from './api';
 import { broadcastSessionEnd, subscribeSessionEnd } from './lib/sessionSync';
@@ -102,7 +103,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setMe(null);
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SIGN_OUT_EVENT_KEY && event.newValue) {
+        tokenStore.clear();
+        setBootError(null);
+        setMe(null);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   // Another tab signed out or its session expired. Clear this tab's tokens and
@@ -168,6 +180,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // A deliberate sign-out must not leave a stale "session expired" notice
     // behind for the next login screen.
     sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+    try {
+      localStorage.setItem(SIGN_OUT_EVENT_KEY, String(Date.now()));
+    } catch {
+      // Storage may be unavailable in restricted contexts.
+    }
     setBootError(null);
     setMe(null);
     setSignOutWarning(false);

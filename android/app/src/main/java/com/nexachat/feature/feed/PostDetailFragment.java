@@ -19,6 +19,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
@@ -147,9 +148,12 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                     if (wasEditing) restoreDraftAfterEdit();
                     binding.detailInput.requestFocus();
                     binding.detailInput.post(() -> {
-                        if (binding != null) requireContext().getSystemService(
-                                android.view.inputmethod.InputMethodManager.class)
-                                .showSoftInput(binding.detailInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                        if (binding == null || !isAdded()) return;
+                        android.view.inputmethod.InputMethodManager imm = requireContext().getSystemService(
+                                android.view.inputmethod.InputMethodManager.class);
+                        if (imm != null) {
+                            imm.showSoftInput(binding.detailInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                        }
                     });
                 }
             }
@@ -228,6 +232,32 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                     getParentFragmentManager().setFragmentResult(
                             AuthorProfileSheetFragment.RESULT_FILTER_AUTHOR, result);
                     NavHostFragment.findNavController(this).navigateUp();
+                });
+        getChildFragmentManager().setFragmentResultListener(
+                ShareToChatBottomSheet.RESULT_KEY, getViewLifecycleOwner(), (key, result) -> {
+                    String action = result.getString(ShareToChatBottomSheet.RESULT_ACTION);
+                    if (ShareToChatBottomSheet.ACTION_CONVERSATION.equals(action)) {
+                        String conversationId = result.getString(ShareToChatBottomSheet.RESULT_CONVERSATION_ID);
+                        String text = result.getString(ShareToChatBottomSheet.RESULT_SHARE_TEXT, "");
+                        if (conversationId != null && !conversationId.isBlank()) {
+                            Bundle args = new Bundle();
+                            args.putString("conversationId", conversationId);
+                            args.putString(ShortVideoLinks.ARG_SHARE_LINK, text);
+                            SafeNavigation.navigateIfAt(
+                                    this, R.id.postDetailFragment, R.id.chatFragment, args);
+                        }
+                    } else if (ShareToChatBottomSheet.ACTION_COPY.equals(action)) {
+                        String text = result.getString(ShareToChatBottomSheet.RESULT_SHARE_TEXT, "");
+                        if (!text.isEmpty() && getContext() != null) {
+                            ClipboardManager clipboard = ContextCompat.getSystemService(
+                                    requireContext(), ClipboardManager.class);
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(
+                                        ClipData.newPlainText(getString(R.string.feed_title), text));
+                                snackbar(R.string.short_video_link_copied);
+                            }
+                        }
+                    }
                 });
 
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
@@ -451,14 +481,11 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             int id = item.getItemId();
             if (id == MENU_EDIT) {
                 if (!isAdded()) return true;
-                androidx.navigation.NavController nav = NavHostFragment.findNavController(this);
-                androidx.navigation.NavDestination current = nav.getCurrentDestination();
-                if (current != null && current.getId() == R.id.postDetailFragment) {
-                    Bundle args = new Bundle();
-                    args.putString(PostComposeFragment.ARG_EDIT_POST_ID, post.id());
-                    args.putString(PostComposeFragment.ARG_EDIT_BODY, post.body());
-                    nav.navigate(R.id.postComposeFragment, args);
-                }
+                Bundle args = new Bundle();
+                args.putString(PostComposeFragment.ARG_EDIT_POST_ID, post.id());
+                args.putString(PostComposeFragment.ARG_EDIT_BODY, post.body());
+                SafeNavigation.navigateIfAt(
+                        this, R.id.postDetailFragment, R.id.postComposeFragment, args);
                 return true;
             }
             if (id == MENU_DELETE) {
@@ -554,14 +581,10 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                         if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
                             return;
                         }
-                        var nav = NavHostFragment.findNavController(this);
-                        if (nav.getCurrentDestination() == null
-                                || nav.getCurrentDestination().getId() != R.id.postDetailFragment) {
-                            return;
-                        }
                         Bundle args = new Bundle();
                         args.putString("conversationId", conversationId);
-                        nav.navigate(R.id.chatFragment, args);
+                        SafeNavigation.navigateIfAt(
+                                this, R.id.postDetailFragment, R.id.chatFragment, args);
                     } else {
                         snackbar(R.string.feed_open_chat_error);
                     }
@@ -597,30 +620,8 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                 || getChildFragmentManager().findFragmentByTag(ShareToChatBottomSheet.TAG) != null) {
             return;
         }
-        ShareToChatBottomSheet.newInstance(shareText, chats, new ShareToChatBottomSheet.Listener() {
-            @Override
-            public void onConversationChosen(@NonNull String conversationId, @NonNull String text) {
-                if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
-                    return;
-                }
-                Bundle args = new Bundle();
-                args.putString("conversationId", conversationId);
-                args.putString(ShortVideoLinks.ARG_SHARE_LINK, text);
-                NavHostFragment.findNavController(PostDetailFragment.this)
-                        .navigate(R.id.chatFragment, args);
-            }
-
-            @Override
-            public void onCopyShareText(@NonNull String text) {
-                ClipboardManager clipboard = ContextCompat.getSystemService(
-                        requireContext(), ClipboardManager.class);
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(
-                            ClipData.newPlainText(getString(R.string.feed_title), text));
-                    snackbar(R.string.short_video_link_copied);
-                }
-            }
-        }).show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
+        ShareToChatBottomSheet.newInstance(shareText, chats)
+                .show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
     }
 
     /** Opens the post's photos in the media viewer at the tapped index. */
@@ -653,11 +654,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         args.putString("mime", items.get(clampedIndex).getMimeType());
         args.putParcelableArrayList("mediaItems", items);
         args.putInt("initialIndex", clampedIndex);
-        try {
-            NavHostFragment.findNavController(this).navigate(R.id.mediaViewerFragment, args);
-        } catch (RuntimeException ignored) {
-            // Saved state or a host without a nav graph; stay on the detail screen.
-        }
+        SafeNavigation.navigateIfAt(this, R.id.postDetailFragment, R.id.mediaViewerFragment, args);
     }
 
     private void confirmDeletePost() {

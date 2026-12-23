@@ -14,6 +14,7 @@ import androidx.annotation.Nullable;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import com.nexachat.R;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.SheetShareToChatBinding;
 import com.nexachat.feature.chat.adapter.ForwardTargetAdapter;
@@ -30,6 +31,13 @@ import java.util.Locale;
 public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
 
     public static final String TAG = "share_to_chat_sheet";
+    public static final String RESULT_KEY = "share_to_chat_result";
+    public static final String RESULT_ACTION = "action";
+    public static final String RESULT_CONVERSATION_ID = "conversation_id";
+    public static final String RESULT_SHARE_TEXT = "share_text";
+    public static final String ACTION_CONVERSATION = "conversation";
+    public static final String ACTION_COPY = "copy";
+    public static final String ACTION_DISMISSED = "dismissed";
     private static final String ARG_SHARE_TEXT = "share_text";
     private static final String ARG_CHAT_IDS = "chat_ids";
     private static final String ARG_CHAT_TYPES = "chat_types";
@@ -38,24 +46,16 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
     private static final String ARG_CHAT_OTHER_AVATARS = "chat_other_avatars";
     private static final String ARG_CHAT_AVATAR_URLS = "chat_avatar_urls";
 
-    public interface Listener {
-        void onConversationChosen(@NonNull String conversationId, @NonNull String shareText);
-        void onCopyShareText(@NonNull String shareText);
-        default void onDismissed() {}
-    }
-
     private SheetShareToChatBinding binding;
     private List<ConversationSummary> allConversations = List.of();
     private String shareText = "";
-    @Nullable private Listener listener;
     private ForwardTargetAdapter adapter;
     private boolean targetChosen;
 
     @NonNull
     public static ShareToChatBottomSheet newInstance(
             @NonNull String shareText,
-            @NonNull List<ConversationSummary> conversations,
-            @NonNull Listener listener) {
+            @NonNull List<ConversationSummary> conversations) {
         ShareToChatBottomSheet sheet = new ShareToChatBottomSheet();
         Bundle args = new Bundle();
         args.putString(ARG_SHARE_TEXT, shareText);
@@ -82,7 +82,6 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
         sheet.setArguments(args);
         sheet.shareText = shareText;
         sheet.allConversations = new ArrayList<>(conversations);
-        sheet.listener = listener;
         return sheet;
     }
 
@@ -157,15 +156,24 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
                 return;
             }
             targetChosen = true;
-            dismiss();
-            if (listener != null) {
-                listener.onConversationChosen(conversationId, shareText);
-            } else {
+            Bundle result = new Bundle();
+            result.putString(RESULT_ACTION, ACTION_CONVERSATION);
+            result.putString(RESULT_CONVERSATION_ID, conversationId);
+            result.putString(RESULT_SHARE_TEXT, shareText);
+            if (!postResult(result)) {
                 Bundle navArgs = new Bundle();
                 navArgs.putString("conversationId", conversationId);
                 navArgs.putString(ShortVideoLinks.ARG_SHARE_LINK, shareText);
-                NavHostFragment.findNavController(this).navigate(R.id.chatFragment, navArgs);
+                androidx.navigation.NavController nav = null;
+                try {
+                    nav = NavHostFragment.findNavController(this);
+                } catch (IllegalStateException ignored) { }
+                if (nav != null && nav.getCurrentDestination() != null) {
+                    SafeNavigation.navigateIfAt(
+                            nav, nav.getCurrentDestination().getId(), R.id.chatFragment, navArgs, null);
+                }
             }
+            dismiss();
         });
         binding.shareChatList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.shareChatList.setAdapter(adapter);
@@ -176,16 +184,17 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
                 return;
             }
             targetChosen = true;
-            dismiss();
-            if (listener != null) {
-                listener.onCopyShareText(shareText);
-            } else if (getContext() != null) {
+            Bundle result = new Bundle();
+            result.putString(RESULT_ACTION, ACTION_COPY);
+            result.putString(RESULT_SHARE_TEXT, shareText);
+            if (!postResult(result) && getContext() != null) {
                 ClipboardManager clipboard = requireContext().getSystemService(ClipboardManager.class);
                 if (clipboard != null) {
                     clipboard.setPrimaryClip(ClipData.newPlainText(
                             getString(R.string.short_video_title), shareText));
                 }
             }
+            dismiss();
         });
 
         binding.shareChatSearch.addTextChangedListener(new TextWatcher() {
@@ -226,9 +235,23 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
 
     @Override
     public void onDismiss(@NonNull DialogInterface dialog) {
+        if (!targetChosen) {
+            Bundle result = new Bundle();
+            result.putString(RESULT_ACTION, ACTION_DISMISSED);
+            postResult(result);
+        }
         super.onDismiss(dialog);
-        if (listener != null) {
-            listener.onDismissed();
+    }
+
+    private boolean postResult(@NonNull Bundle result) {
+        if (!isAdded()) {
+            return false;
+        }
+        try {
+            getParentFragmentManager().setFragmentResult(RESULT_KEY, result);
+            return true;
+        } catch (IllegalStateException ignored) {
+            return false;
         }
     }
 

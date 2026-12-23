@@ -265,6 +265,35 @@ describe('ReportsPage', () => {
     );
   });
 
+  it('shows non-conflict assignment error inside the open dialog instead of behind backdrop', async () => {
+    const user = userEvent.setup();
+    apiMock.mockReset();
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/reports/assignees') {
+        return Promise.resolve([
+          { userId: 'admin-1', displayName: 'Root', role: 'ADMIN' },
+          { userId: 'mod-1', displayName: 'Mod', role: 'MODERATOR' },
+        ]);
+      }
+      if (path.startsWith('/api/v1/admin/reports?')) return Promise.resolve(page([report()]));
+      if (path === '/api/v1/admin/reports/r1/assignment' && opts?.method === 'PATCH') {
+        return Promise.reject(new ApiException(500, 'SERVER_ERROR', 'boom'));
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderWithSession();
+    await screen.findByText(/Nam/);
+    await user.click(screen.getByRole('button', { name: 'Assign report' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Assign report' });
+    await user.selectOptions(within(dialog).getByLabelText('Assignee'), 'mod-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+  });
+
   it('lets a moderator claim an unassigned report and shows open age', async () => {
     const user = userEvent.setup();
     apiMock.mockReset();

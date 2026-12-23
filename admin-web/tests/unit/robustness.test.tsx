@@ -193,9 +193,11 @@ describe('Admin page payload guards', () => {
   it('AuditPage rejects a malformed page envelope and renders an error block', async () => {
     apiMock.mockResolvedValue({ items: 'nope', total: 0 });
     render(
-      <I18nProvider>
-        <AuditPage />
-      </I18nProvider>,
+      <MemoryRouter>
+        <I18nProvider>
+          <AuditPage />
+        </I18nProvider>
+      </MemoryRouter>,
     );
     expect(await screen.findByText(MALFORMED_HINT)).toBeInTheDocument();
     expect(screen.getByText('Something went wrong')).toBeInTheDocument();

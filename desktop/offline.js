@@ -24,6 +24,10 @@ const copy = {
 const RETRY_TIMEOUT_MS = 8000;
 const search = window.location?.search || '';
 const languageFromQuery = /[?&]lang=(vi|en)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
+const themeFromQuery = /[?&]theme=(light|dark)(?:&|$)/i.exec(search)?.[1]?.toLowerCase() || null;
+if (themeFromQuery) {
+  document.documentElement.dataset.theme = themeFromQuery;
+}
 const language = languageFromQuery
   || (navigator.language.toLowerCase().split('-')[0] === 'vi' ? 'vi' : 'en');
 const isCrash = /[?&]reason=crash(?:&|$)/.test(search);

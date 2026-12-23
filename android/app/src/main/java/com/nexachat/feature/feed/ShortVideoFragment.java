@@ -247,6 +247,27 @@ public final class ShortVideoFragment extends Fragment {
             if (post == null) return;
             openPostDetail(post.id());
         });
+        getChildFragmentManager().setFragmentResultListener(
+                ShareToChatBottomSheet.RESULT_KEY, getViewLifecycleOwner(), (key, result) -> {
+                    String action = result.getString(ShareToChatBottomSheet.RESULT_ACTION);
+                    shareSheet = null;
+                    if (ShareToChatBottomSheet.ACTION_CONVERSATION.equals(action)) {
+                        String conversationId = result.getString(ShareToChatBottomSheet.RESULT_CONVERSATION_ID);
+                        String shareText = result.getString(ShareToChatBottomSheet.RESULT_SHARE_TEXT, "");
+                        if (conversationId != null && !conversationId.isBlank()) {
+                            Bundle args = new Bundle();
+                            args.putString("conversationId", conversationId);
+                            args.putString(ARG_SHARE_LINK, shareText);
+                            com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                                    this, R.id.shortVideoFragment, R.id.chatFragment, args);
+                        }
+                    } else if (ShareToChatBottomSheet.ACTION_COPY.equals(action)) {
+                        String shareText = result.getString(ShareToChatBottomSheet.RESULT_SHARE_TEXT, "");
+                        if (!shareText.isEmpty()) {
+                            copy(shareText);
+                        }
+                    }
+                });
         syncRequests.add(syncBus.observe()
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(this::applyFeedSync, ignored -> { }));
@@ -558,7 +579,8 @@ public final class ShortVideoFragment extends Fragment {
     private void openPostDetail(@NonNull String postId) {
         Bundle args = new Bundle();
         args.putString("postId", postId);
-        nav().navigate(R.id.postDetailFragment, args);
+        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.shortVideoFragment, R.id.postDetailFragment, args);
     }
 
     /**
@@ -1645,31 +1667,7 @@ public final class ShortVideoFragment extends Fragment {
                 || getChildFragmentManager().findFragmentByTag(ShareToChatBottomSheet.TAG) != null) {
             return;
         }
-        ShareToChatBottomSheet sheet = ShareToChatBottomSheet.newInstance(
-                link,
-                chats,
-                new ShareToChatBottomSheet.Listener() {
-                    @Override
-                    public void onConversationChosen(
-                            @NonNull String conversationId, @NonNull String shareText) {
-                        shareSheet = null;
-                        Bundle args = new Bundle();
-                        args.putString("conversationId", conversationId);
-                        args.putString(ARG_SHARE_LINK, shareText);
-                        nav().navigate(R.id.chatFragment, args);
-                    }
-
-                    @Override
-                    public void onCopyShareText(@NonNull String shareText) {
-                        shareSheet = null;
-                        copy(shareText);
-                    }
-
-                    @Override
-                    public void onDismissed() {
-                        shareSheet = null;
-                    }
-                });
+        ShareToChatBottomSheet sheet = ShareToChatBottomSheet.newInstance(link, chats);
         shareSheet = sheet;
         sheet.show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
     }

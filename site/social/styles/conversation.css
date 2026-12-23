@@ -555,12 +555,20 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   position: absolute;
   top: 16px;
   inset-inline-start: 16px;
+  max-width: calc(100% - 200px);
   justify-items: start;
   text-align: start;
   padding: 8px 14px;
   border-radius: 14px;
   background: rgb(14 10 18 / 0.58);
   backdrop-filter: blur(8px);
+}
+
+.chat-call-stage.has-remote-video .chat-call-peer-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-call-stage.has-remote-video .chat-call-avatar-ring {
@@ -629,6 +637,35 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   transform: scaleX(-1);
 }
 
+.chat-call-local-video.is-rear {
+  transform: none;
+}
+
+.chat-call-play-audio {
+  margin-top: 6px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-call-play-audio[hidden] {
+  display: none;
+}
+
+.chat-call-circle-btn:focus-visible,
+.chat-call-pill-btn:focus-visible,
+.chat-call-mini-btn:focus-visible,
+.chat-call-play-audio:focus-visible {
+  outline: 3px solid #b9e5ff;
+  outline-offset: 2px;
+}
+
 .chat-call-local-fallback {
   position: absolute;
   inset: 0;
@@ -692,12 +729,12 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 }
 
 .chat-call-circle-btn.is-end {
-  background: #e13b47;
+  background: #c1334e;
   color: #ffffff;
 }
 
 .chat-call-circle-btn.is-end:hover {
-  background: #c72834;
+  background: #a52740;
 }
 
 .chat-call-pill-btn {
@@ -712,7 +749,11 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 }
 
 .chat-call-pill-btn.is-accept {
-  background: #23a55a;
+  background: #198045;
+}
+
+.chat-call-pill-btn.is-accept:hover {
+  background: #146a39;
 }
 
 .chat-call-pill-btn.is-audio-accept {
@@ -720,17 +761,27 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 }
 
 .chat-call-pill-btn.is-decline {
-  background: #e13b47;
+  background: #c1334e;
+}
+
+.chat-call-pill-btn.is-decline:hover {
+  background: #a52740;
+}
+
+.chat-call-pill-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .chat-call-mini-bar {
   position: fixed;
-  bottom: 20px;
+  bottom: max(20px, env(safe-area-inset-bottom, 0px));
   inset-inline-end: 20px;
   z-index: 940;
   display: flex;
   align-items: center;
   gap: 10px;
+  max-width: calc(100vw - 24px);
   padding: 8px 12px;
   border-radius: 999px;
   background: var(--surface-container);
@@ -783,11 +834,11 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
 
 .chat-call-mini-btn.is-muted {
   background: var(--primary);
-  color: var(--cta-text);
+  color: var(--primary-text);
 }
 
 .chat-call-mini-btn.is-end {
-  background: #e13b47;
+  background: #c1334e;
   color: #ffffff;
 }
 
@@ -808,11 +859,26 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   box-shadow: 0 10px 28px rgb(0 0 0 / 0.32);
 }
 
+@media (max-width: 860px) {
+  .chat-call-mini-bar {
+    inset-inline-end: 12px;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @media (max-width: 540px) {
   .chat-call-stage {
     height: min(92vh, 580px);
     height: min(calc(100dvh - 24px), 580px);
     border-radius: 18px;
+  }
+
+  .chat-call-stage.has-remote-video .chat-call-peer-card {
+    max-width: calc(100% - 140px);
+  }
+
+  .chat-call-mini-meta {
+    min-width: 0;
   }
 
   .chat-call-local-wrap {

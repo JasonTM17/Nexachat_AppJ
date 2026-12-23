@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, exportAuditCsv, type AuditEntry, type Page } from '../api';
 import { useSession } from '../auth';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
@@ -76,15 +77,29 @@ export const AUDIT_TARGET_TYPES = [
   'AUDIT',
 ] as const;
 
-function toIso(value: string): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-function initialActionFromLocation(): string {
-  if (typeof window === 'undefined') return '';
-  return new URLSearchParams(window.location.search).get('action') ?? '';
+function parseDateTimeLocal(value: string): { iso: string | null; invalid: boolean } {
+  if (!value) return { iso: null, invalid: false };
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
+  if (!match) return { iso: null, invalid: true };
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+  const date = new Date(year, month - 1, day, hour, minute, second, 0);
+  if (
+    Number.isNaN(date.getTime())
+    || date.getFullYear() !== year
+    || date.getMonth() !== month - 1
+    || date.getDate() !== day
+    || date.getHours() !== hour
+    || date.getMinutes() !== minute
+    || date.getSeconds() !== second
+  ) {
+    return { iso: null, invalid: true };
+  }
+  return { iso: date.toISOString(), invalid: false };
 }
 
 export default function AuditPage() {
@@ -94,14 +109,25 @@ export default function AuditPage() {
   // without that role (isolated unit renders without a session stay neutral).
   const canExport = me ? me.role === 'ADMIN' : true;
   const formatError = useApiErrorMessage();
+  const [searchParams] = useSearchParams();
+  const queryAction = searchParams.get('action') ?? '';
   const [actor, setActor] = useState('');
-  const [action, setAction] = useState(initialActionFromLocation);
+  const [action, setAction] = useState(queryAction);
   const [target, setTarget] = useState('');
   const [targetType, setTargetType] = useState('');
   const [ip, setIp] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [tab, setTab] = useState<'audit' | 'history'>('audit');
+  const [historyMounted, setHistoryMounted] = useState(false);
+
+  useEffect(() => {
+    setAction(queryAction);
+  }, [queryAction]);
+
+  useEffect(() => {
+    if (tab === 'history') setHistoryMounted(true);
+  }, [tab]);
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
   const [dataParams, setDataParams] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -119,8 +145,13 @@ export default function AuditPage() {
   const actorInvalid = actorTrimmed.length > 0 && !UUID_RE.test(actorTrimmed);
   const actorApplied = UUID_RE.test(actorInput.trim());
 
-  const fromIso = toIso(from);
-  const toIsoValue = toIso(to);
+  const fromParsed = parseDateTimeLocal(from);
+  const toParsed = parseDateTimeLocal(to);
+  const fromIso = fromParsed.iso;
+  const toIsoValue = toParsed.iso;
+  const dateRangeInvalid = Boolean(
+    fromParsed.invalid || toParsed.invalid || (fromIso && toIsoValue && fromIso > toIsoValue),
+  );
   const filterKey = `${actorInput}\0${actionInput}\0${targetInput}\0${targetType}\0${ipInput}\0${from}\0${to}`;
   const [pagination, setPagination] = useState(() => ({ key: filterKey, page: 0 }));
   const effectivePage = pagination.key === filterKey ? pagination.page : 0;
@@ -161,8 +192,8 @@ export default function AuditPage() {
     if (targetType) q.set('targetType', targetType);
     if (target.trim()) q.set('targetId', target.trim());
     if (ip.trim()) q.set('ip', ip.trim());
-    const fromValue = toIso(from);
-    const toValue = toIso(to);
+    const fromValue = parseDateTimeLocal(from).iso;
+    const toValue = parseDateTimeLocal(to).iso;
     if (fromValue) q.set('from', fromValue);
     if (toValue) q.set('to', toValue);
     return q;
@@ -198,6 +229,7 @@ export default function AuditPage() {
   }, [exporting, exportParams]);
 
   const load = useCallback(() => {
+    if (dateRangeInvalid) return;
     const requestedPage = effectivePage;
     setFailed(false);
     setRefreshing(true);
@@ -219,7 +251,7 @@ export default function AuditPage() {
         }
       },
     );
-  }, [params, effectivePage, latest, setPage]);
+  }, [dateRangeInvalid, params, effectivePage, latest, setPage]);
 
   useEffect(() => {
     load();
@@ -277,12 +309,12 @@ export default function AuditPage() {
           {t('audit.tab.user')}
         </button>
       </div>
-      {tab === 'history' ? (
-        <div role="tabpanel" id="audit-panel-history" aria-labelledby="audit-tab-history">
+      <div role="tabpanel" id="audit-panel-history" aria-labelledby="audit-tab-history" hidden={tab !== 'history'}>
+        {historyMounted && (
           <UserActivityHistory key={historySeed ?? 'manual'} initialUserId={historySeed} />
-        </div>
-      ) : (
-        <div role="tabpanel" id="audit-panel-audit" aria-labelledby="audit-tab-audit">
+        )}
+      </div>
+      <div role="tabpanel" id="audit-panel-audit" aria-labelledby="audit-tab-audit" hidden={tab !== 'audit'}>
           <div className="filters">
         <label className="filter-field">
           <span>{t('audit.filter.actor')}</span>
@@ -374,6 +406,8 @@ export default function AuditPage() {
             className="input"
             type="datetime-local"
             aria-label={t('audit.filter.from')}
+            aria-invalid={(fromParsed.invalid || dateRangeInvalid) || undefined}
+            aria-describedby={dateRangeInvalid ? 'audit-date-range-error' : undefined}
             value={from}
             onChange={(e) => setFrom(e.target.value)}
           />
@@ -384,10 +418,17 @@ export default function AuditPage() {
             className="input"
             type="datetime-local"
             aria-label={t('audit.filter.to')}
+            aria-invalid={(toParsed.invalid || dateRangeInvalid) || undefined}
+            aria-describedby={dateRangeInvalid ? 'audit-date-range-error' : undefined}
             value={to}
             onChange={(e) => setTo(e.target.value)}
           />
         </label>
+        {dateRangeInvalid && (
+          <span className="form-error" id="audit-date-range-error" role="alert">
+            {t('common.error')}
+          </span>
+        )}
         <button
           type="button"
           className="btn ghost"
@@ -541,8 +582,7 @@ export default function AuditPage() {
           )}
         </>
       )}
-        </div>
-      )}
+      </div>
     </>
   );
 }

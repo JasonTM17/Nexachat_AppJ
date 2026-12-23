@@ -341,7 +341,7 @@ export default function E2eePage() {
   return (
     <>
       <div className="social-stack" aria-busy={refreshing}>
-        <div className="social-banner" role="note">
+        <div className="social-banner is-info" role="note">
           <strong>{t('e2ee.privacy.title')}</strong>
           <div style={{ marginTop: 4 }}>{t('e2ee.privacy.body')}</div>
         </div>
@@ -495,10 +495,16 @@ export default function E2eePage() {
                 className="input"
                 aria-label={t('e2ee.policy.maxDevices')}
                 aria-invalid={!maxValid || undefined}
+                aria-describedby={!maxValid ? 'e2ee-max-devices-error' : undefined}
                 value={maxActiveDevices}
                 disabled={controlsBusy}
                 onChange={(e) => setMaxActiveDevices(e.target.value)}
               />
+              {!maxValid && (
+                <span id="e2ee-max-devices-error" className="form-error" role="alert">
+                  {t('e2ee.policy.maxDevicesHint')}
+                </span>
+              )}
               <span className="muted meta-copy">{t('e2ee.policy.maxDevicesHint')}</span>
             </label>
           </div>
@@ -596,7 +602,7 @@ export default function E2eePage() {
                       <th scope="col" className="col-lo">{t('e2ee.conversations.col.messages')}</th>
                       <th scope="col" className="col-lo">{t('e2ee.conversations.col.createdAt')}</th>
                       <th scope="col" className="col-lo">{t('e2ee.conversations.col.lastMessage')}</th>
-                      <th scope="col">{t('common.actions')}</th>
+                      <th scope="col" className="col-actions">{t('common.actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -627,26 +633,29 @@ export default function E2eePage() {
                         <td data-label={t('e2ee.conversations.col.lastMessage')} className="col-time col-lo">
                           {fmtTime(conv.lastMessageAt ?? conv.createdAt)}
                         </td>
-                        <td data-label={t('common.actions')}>
-                          {conv.e2eeEnabled ? (
-                            <button
-                              type="button"
-                              className="btn danger sm"
-                              disabled={controlsBusy}
-                              onClick={() => setDisableTarget(conv)}
-                            >
-                              {t('e2ee.conversations.disable')}
-                            </button>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
+                        <td data-label={t('common.actions')} className="col-actions">
+                          <div className="action-row">
+                            {conv.e2eeEnabled ? (
+                              <button
+                                type="button"
+                                className="btn danger sm"
+                                disabled={controlsBusy}
+                                aria-label={`${t('e2ee.conversations.disable')} · ${conv.conversationId}`}
+                                onClick={() => setDisableTarget(conv)}
+                              >
+                                {t('e2ee.conversations.disable')}
+                              </button>
+                            ) : (
+                              <span className="muted">—</span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <Pager page={convPage} totalPages={totalPages} onPage={setConvPage} />
+              <Pager page={conversations.page} totalPages={totalPages} onPage={setConvPage} />
             </>
           )}
         </section>

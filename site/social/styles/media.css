@@ -754,3 +754,15 @@
   object-fit: contain;
   border-radius: 6px;
 }
+
+.chat-image-lightbox-status {
+  margin: 0;
+  padding: 8px 16px 12px;
+  font-size: 0.9rem;
+  color: #ffb4ab;
+  text-align: center;
+}
+
+.chat-image-lightbox-status[hidden] {
+  display: none;
+}

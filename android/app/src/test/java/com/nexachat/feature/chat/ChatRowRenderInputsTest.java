@@ -116,4 +116,16 @@ public final class ChatRowRenderInputsTest {
         assertTrue("adapter content replaced elsewhere must be rebuilt",
                 memo.requiresRebuild(messages, false, 0L, 0L, null, -1, 0, Set.of(), now));
     }
+
+    @Test
+    public void localDayStartMatchesSameDayAndDiffersAcrossMidnight() {
+        long morning = Instant.parse("2025-05-01T00:00:01Z").toEpochMilli();
+        long night = Instant.parse("2025-05-01T23:59:59Z").toEpochMilli();
+        long nextDay = Instant.parse("2025-05-02T00:00:00Z").toEpochMilli();
+
+        assertTrue(ChatRowRenderInputs.localDayStartEpochMs(morning)
+                == ChatRowRenderInputs.localDayStartEpochMs(night));
+        assertTrue(ChatRowRenderInputs.localDayStartEpochMs(morning)
+                != ChatRowRenderInputs.localDayStartEpochMs(nextDay));
+    }
 }

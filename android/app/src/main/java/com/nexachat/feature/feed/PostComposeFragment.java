@@ -132,7 +132,8 @@ public final class PostComposeFragment extends Fragment {
                     "feed_camera_result");
             cameraArgs.putBoolean(com.nexachat.feature.camera.CameraCaptureFragment.ARG_ALLOW_VIDEO,
                     current == null || current.isVideoUploadsEnabled());
-            NavHostFragment.findNavController(this).navigate(R.id.cameraCaptureFragment, cameraArgs);
+            com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                    this, R.id.postComposeFragment, R.id.cameraCaptureFragment, cameraArgs);
         });
         getParentFragmentManager().setFragmentResultListener(
                 "feed_camera_result",

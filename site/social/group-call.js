@@ -104,6 +104,7 @@ function makeRoom(doc, text, video, groupName) {
   fallback.setAttribute('role', 'status');
   fallback.hidden = true;
   dialog.append(title, status, grid, controls, fallback);
+  const previousFocus = doc.activeElement;
   doc.body.append(dialog);
   dialog.showModal();
   leave.focus();
@@ -146,7 +147,7 @@ function makeRoom(doc, text, video, groupName) {
       notice,
       showCamera(visible) { cameraActive = visible; refresh(); },
       stream(stream) {
-        player.srcObject = stream;
+        if (player.srcObject !== stream) player.srcObject = stream;
         for (const track of stream.getVideoTracks()) {
           track.onmute = track.onunmute = track.onended = refresh;
         }
@@ -161,7 +162,7 @@ function makeRoom(doc, text, video, groupName) {
     };
   }
   return {
-    dialog, grid, status, mic, camera, leave, tile, fallback,
+    dialog, grid, status, mic, camera, leave, tile, fallback, previousFocus,
     setAudioOnly() {
       const heading = headingText(false);
       title.textContent = heading;
@@ -200,6 +201,25 @@ function retryDelay(error, attempt, base, max) {
   return Math.max(backoff, retryAfterMs(error));
 }
 
+function normalizeIceServers(raw) {
+  if (!Array.isArray(raw)) return [];
+  const normalized = [];
+  for (const entry of raw) {
+    if (!entry || !Array.isArray(entry.urls)) continue;
+    const urls = entry.urls.filter(Boolean);
+    if (!urls.length) continue;
+    const item = { urls };
+    if (typeof entry.username === 'string' && entry.username.length > 0) {
+      item.username = entry.username;
+    }
+    if (typeof entry.credential === 'string' && entry.credential.length > 0) {
+      item.credential = entry.credential;
+    }
+    normalized.push(item);
+  }
+  return normalized;
+}
+
 // Each member owns a single connection to each other member. Compare opaque
 // session ids, not user names, so both ends select exactly one offerer.
 export function startGroupCall({ conversationId, video, client, doc, win, lang, groupName, onClose, onEnded }) {
@@ -207,7 +227,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   const ui = makeRoom(doc, t, video, groupName);
   const peers = new Map();
   const base = '/chat/conversations/' + encodeURIComponent(conversationId) + '/group-call/';
-  const post = (op, body) => client.request(base + op, { method: 'POST', body });
+  const post = (op, body, options) => client.request(base + op, { method: 'POST', body, ...options });
   const self = ui.tile(t.me, true);
   const timers = new Map();
   let local, sessionId, iceServers, ended = false, closed = false, recovering = false;
@@ -271,7 +291,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   function notifyEnded() {
     try { onEnded?.(); } catch { /* ignore */ }
   }
-  function end() {
+  function end({ keepalive = false } = {}) {
     if (ended) return;
     ended = true;
     recovering = false;
@@ -300,7 +320,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         notifyEnded();
       };
       let leaving;
-      try { leaving = Promise.resolve(post('leave', { sessionId: sid })); }
+      try { leaving = Promise.resolve(post('leave', { sessionId: sid }, keepalive ? { keepalive: true } : undefined)); }
       catch { leaving = Promise.resolve(); }
       leaving.then(finish, finish);
       if (!done) fallback = win.setTimeout(finish, 1500);
@@ -308,13 +328,18 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       notifyEnded();
     }
   }
-  function close() {
+  function close(options) {
     if (closed) return;
     closed = true;
-    end();
+    const fromPageHide = options?.type === 'pagehide';
+    end({ keepalive: fromPageHide });
     win.removeEventListener('pagehide', close);
     ui.dialog.close();
     ui.dialog.remove();
+    const target = ui.previousFocus;
+    if (target && target.isConnected !== false && !target.disabled && typeof target.focus === 'function') {
+      try { target.focus(); } catch { /* ignore */ }
+    }
     onClose?.();
   }
   function fail(reason) {
@@ -1039,7 +1064,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     clearRejoinTimers();
     for (const id of [...peers.keys()]) removePeer(id);
     sessionId = data.sessionId;
-    iceServers = data.iceServers || [];
+    iceServers = normalizeIceServers(data.iceServers);
     cursor = 0;
     failures = 0;
     stablePolls = 0;
@@ -1168,7 +1193,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         return;
       }
       renewLease();
-      iceServers = data.iceServers || [];
+      iceServers = normalizeIceServers(data.iceServers);
       roster(data.peers);
       control(ui.mic, local.getAudioTracks()[0], t.mute, t.unmute);
       control(ui.camera, local.getVideoTracks()[0], t.off, t.on);

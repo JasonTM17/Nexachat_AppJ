@@ -95,20 +95,24 @@ export default function ReportsPage() {
   const latestAssignees = useLatestRequest();
   const formatError = useApiErrorMessage();
   const toast = useToast();
-  const hasData = useRef(false);
+  const [assigneesError, setAssigneesError] = useState<unknown>(null);
+  const [assignError, setAssignError] = useState<unknown>(null);
+  const dataKeyRef = useRef('');
+  const queryKey = `${status}|${targetType}|${assigneeFilter}|${page}`;
 
   const load = useCallback((clearBanner = true) => {
     if (clearBanner) setActionError(null);
     setFailed(false);
     setRefreshing(true);
+    const requestKey = queryKey;
     latest(
       api<unknown>(safetyReportsPath(status, targetType, page, PAGE_SIZE, assigneeFilter))
         .then((res) => expectPage<SafetyReport>(res, 'safety reports')),
       (res, err) => {
         setRefreshing(false);
         if (res) {
-          hasData.current = true;
           setData(res);
+          dataKeyRef.current = requestKey;
           setExpanded((previous) => {
             const visible = new Set(res.items.map((item) => item.id));
             return new Set([...previous].filter((id) => visible.has(id)));
@@ -120,23 +124,27 @@ export default function ReportsPage() {
           if (page > totalPages - 1) setPage(totalPages - 1);
         } else {
           setLoadError(err);
-          if (hasData.current) setStale(true);
+          if (dataKeyRef.current === requestKey) setStale(true);
           else setFailed(true);
         }
       },
     );
-  }, [status, targetType, assigneeFilter, page, latest]);
+  }, [status, targetType, assigneeFilter, page, queryKey, latest]);
 
   const pollLoad = useCallback(() => load(false), [load]);
 
   const loadAssignees = useCallback(() => {
     setAssigneesFailed(false);
+    setAssigneesError(null);
     latestAssignees(
       api<unknown>('/api/v1/admin/reports/assignees')
         .then((res) => expectRecords<FeedAssignee>(res, 'safety report assignees')),
-      (res) => {
+      (res, err) => {
         if (res) setAssignees(res);
-        else setAssigneesFailed(true);
+        else {
+          setAssigneesFailed(true);
+          setAssigneesError(err);
+        }
       },
     );
   }, [latestAssignees]);
@@ -150,9 +158,10 @@ export default function ReportsPage() {
   }, [isAdmin, loadAssignees]);
   useVisiblePolling(pollLoad, POLL_MS);
 
-  const assign = (report: SafetyReport, userId: string | null) => {
+  const assign = (report: SafetyReport, userId: string | null, fromDialog = false) => {
     setBusyIds((prev) => new Set(prev).add(report.id));
     setActionError(null);
+    setAssignError(null);
     api(safetyAssignmentPath(report.id), {
       method: 'PATCH',
       body: { assigneeId: userId, expectedRevision: report.assignmentRevision },
@@ -160,16 +169,25 @@ export default function ReportsPage() {
       .then(() => {
         toast.show(t('feed.success.assigned'));
         setEditingAssignment(null);
+        setAssignError(null);
         load(true);
       })
       .catch((err) => {
-        // The page banner sits behind the modal backdrop, so always close the
-        // dialog to make the failure visible; a stale revision also refreshes.
-        setEditingAssignment(null);
         if (err instanceof ApiException && err.code === 'REPORT_ASSIGNMENT_CONFLICT') {
+          // A stale revision needs a fresh list; the page banner is clear once
+          // the dialog closes.
+          setEditingAssignment(null);
+          setAssignError(null);
+          setActionError(err);
           load(false);
+        } else if (fromDialog) {
+          // Keep the dialog open so the failure is visible above its backdrop.
+          setAssignError(err);
+          setActionError(null);
+        } else {
+          setEditingAssignment(null);
+          setActionError(err);
         }
-        setActionError(err);
       })
       .finally(() => {
         setBusyIds((prev) => {
@@ -343,8 +361,8 @@ export default function ReportsPage() {
           </select>
         </label>
         {isAdmin && assigneesFailed && (
-          <span className="filter-field-hint" role="alert">
-            {t('common.error')}{' '}
+          <span className="form-error dialog-inline-error" role="alert">
+            <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
             <button type="button" className="btn ghost sm" onClick={loadAssignees}>
               {t('common.retry')}
             </button>
@@ -358,7 +376,7 @@ export default function ReportsPage() {
         </div>
       )}
 
-      {failed && <ErrorBlock onRetry={() => load(true)} error={loadError} />}
+      {failed && <ErrorBlock onRetry={() => load(true)} error={loadError} retrying={refreshing} />}
 
       {failed ? null : !data ? (
         <Loading />
@@ -413,7 +431,7 @@ export default function ReportsPage() {
                         {report.details && (
                           <div className="muted feed-report-details">{report.details}</div>
                         )}
-                        {report.targetType === 'MESSAGE' && rawSnapshot && (snapshotLong || report.details) && (
+                        {report.targetType === 'MESSAGE' && rawSnapshot && snapshotLong && (
                           <button
                             type="button"
                             className="btn ghost sm feed-expand-btn"
@@ -462,10 +480,13 @@ export default function ReportsPage() {
                               type="button"
                               className="btn ghost sm"
                               disabled={busyIds.has(report.id)}
-                              onClick={() => setEditingAssignment({
-                                report,
-                                userId: report.assigneeId ?? '',
-                              })}
+                              onClick={() => {
+                                setAssignError(null);
+                                setEditingAssignment({
+                                  report,
+                                  userId: report.assigneeId ?? '',
+                                });
+                              }}
                             >
                               {t('feed.assignment.edit')}
                             </button>
@@ -527,8 +548,11 @@ export default function ReportsPage() {
           title={t('feed.assignment.edit')}
           busy={busyIds.has(editingAssignment.report.id)}
           confirmDisabled={editingAssignment.userId === (editingAssignment.report.assigneeId ?? '')}
-          onConfirm={() => assign(editingAssignment.report, editingAssignment.userId || null)}
-          onCancel={() => setEditingAssignment(null)}
+          onConfirm={() => assign(editingAssignment.report, editingAssignment.userId || null, true)}
+          onCancel={() => {
+            setAssignError(null);
+            setEditingAssignment(null);
+          }}
         >
           <label className="field">
             <span>{t('feed.assignment.assignee')}</span>
@@ -537,6 +561,7 @@ export default function ReportsPage() {
               disabled={busyIds.has(editingAssignment.report.id)}
               value={editingAssignment.userId}
               onChange={(e) => {
+                setAssignError(null);
                 setEditingAssignment({ ...editingAssignment, userId: e.target.value });
               }}
             >
@@ -554,9 +579,14 @@ export default function ReportsPage() {
               ))}
             </select>
           </label>
+          {assignError !== null && (
+            <div className="form-error" role="alert">
+              {formatError(assignError)}
+            </div>
+          )}
           {assigneesFailed && (
             <div className="form-error dialog-inline-error" role="alert">
-              <span>{t('common.error')}</span>
+              <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
               <button type="button" className="btn ghost sm" onClick={loadAssignees}>
                 {t('common.retry')}
               </button>

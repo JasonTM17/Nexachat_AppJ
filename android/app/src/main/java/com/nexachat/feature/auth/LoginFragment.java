@@ -241,6 +241,7 @@ public final class LoginFragment extends Fragment {
         if (persistedNoticeResId != null) {
             outState.putInt(STATE_NOTICE_RES_ID, persistedNoticeResId);
         }
+        outState.putBoolean(STATE_INVALID_IDENTIFIER, invalidIdentifierDisplayed);
     }
 
     @Override public void onDestroyView() {

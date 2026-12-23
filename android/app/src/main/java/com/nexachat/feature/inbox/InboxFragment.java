@@ -160,6 +160,21 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     private boolean emptyStateVisible;
     @Nullable private String lastEmptyStateScopeKey;
     private int lastPaginationErrorMessageId;
+    private boolean pullRefreshing;
+    private boolean pullRefreshSawLoading;
+    private final Runnable clearUnstartedPullRefresh = () -> {
+        if (binding == null || !pullRefreshing || pullRefreshSawLoading) {
+            return;
+        }
+        boolean labelFiltering = isLabelFilterSelected();
+        boolean inFlight = labelFiltering
+                ? lastLabelState.isFilterLoading()
+                : (lastState != null && lastState.isLoading());
+        if (!inFlight) {
+            pullRefreshing = false;
+            binding.swipeRefresh.setRefreshing(false);
+        }
+    };
     private final Runnable overlayViewportSyncRunnable = () -> {
         overlayViewportSyncPosted = false;
         if (binding == null) {
@@ -279,7 +294,10 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         });
         notesRail = notes;
         binding.swipeRefresh.setOnRefreshListener(() -> {
-            binding.swipeRefresh.setRefreshing(false);
+            pullRefreshing = true;
+            pullRefreshSawLoading = false;
+            binding.swipeRefresh.removeCallbacks(clearUnstartedPullRefresh);
+            binding.swipeRefresh.postDelayed(clearUnstartedPullRefresh, 1500L);
             if (isLabelFilterSelected()) {
                 labelViewModel.retrySelectedFilter();
             } else {
@@ -767,6 +785,18 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         binding.inboxSyncProgress.setVisibility(syncing ? View.VISIBLE : View.INVISIBLE);
         boolean loading = labelFiltering ? labelFilterLoading
                 : state.isLoading() || (state.isLoadingMore() && state.hasMore());
+        if (pullRefreshing) {
+            boolean refreshInFlight = labelFiltering ? labelFilterLoading : state.isLoading();
+            if (refreshInFlight) {
+                pullRefreshSawLoading = true;
+                binding.swipeRefresh.removeCallbacks(clearUnstartedPullRefresh);
+            } else if (pullRefreshSawLoading) {
+                pullRefreshing = false;
+                pullRefreshSawLoading = false;
+                binding.swipeRefresh.removeCallbacks(clearUnstartedPullRefresh);
+                binding.swipeRefresh.setRefreshing(false);
+            }
+        }
         ApiError inboxError = state.getError();
         ApiError error = inboxError != null ? inboxError : state.getNextPageError();
         boolean showLoading = !showList && loading;
@@ -1615,11 +1645,15 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                 binding.inboxListViewport.removeOnLayoutChangeListener(overlayViewportLayoutListener);
             }
             binding.inboxListViewport.removeCallbacks(overlayViewportSyncRunnable);
+            binding.swipeRefresh.removeCallbacks(clearUnstartedPullRefresh);
+            binding.swipeRefresh.setRefreshing(false);
             if (paginationScrollListener != null) {
                 binding.conversationList.removeOnScrollListener(paginationScrollListener);
             }
             binding.conversationList.setAdapter(null);
         }
+        pullRefreshing = false;
+        pullRefreshSawLoading = false;
         appBarOffsetListener = null;
         overlayViewportLayoutListener = null;
         lastAppBarVerticalOffset = 0;

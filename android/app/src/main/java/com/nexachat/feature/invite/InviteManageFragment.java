@@ -317,7 +317,13 @@ public final class InviteManageFragment extends Fragment {
         Intent share = new Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, url);
-        startActivity(Intent.createChooser(share, getString(R.string.invite_share_chooser)));
+        try {
+            startActivity(Intent.createChooser(share, getString(R.string.invite_share_chooser)));
+        } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+            if (binding != null) {
+                Snackbar.make(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void confirmRevoke() {

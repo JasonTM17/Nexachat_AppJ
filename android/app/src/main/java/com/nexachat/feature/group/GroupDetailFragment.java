@@ -193,7 +193,8 @@ public final class GroupDetailFragment extends Fragment {
         if (conversationId == null || conversationId.isBlank()) return;
         Bundle inviteArgs = new Bundle();
         inviteArgs.putString("conversationId", conversationId);
-        NavHostFragment.findNavController(this).navigate(R.id.inviteManageFragment, inviteArgs);
+        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.groupDetailFragment, R.id.inviteManageFragment, inviteArgs);
     }
 
     /** Member rows open the same author-profile sheet used by chat and activity. */

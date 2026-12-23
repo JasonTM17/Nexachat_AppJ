@@ -86,7 +86,7 @@ export default function LoginHistory({ userId, onOpen }: { userId: string; onOpe
       <p className="muted">{t('history.notice')}</p>
       <div className="action-row login-filters">
         <label htmlFor="login-reason">{t('history.purpose')}</label>
-        <select id="login-reason" className="select" value={purpose}
+        <select id="login-reason" className="select login-reason-select" value={purpose}
           onChange={(e) => { hide(); setPurpose(e.target.value); }}>
           <option value="">{t('history.purpose')}</option>
           {purposes.map((key) => <option key={key} value={key}>{t(`history.${key}`)}</option>)}
@@ -139,11 +139,11 @@ export default function LoginHistory({ userId, onOpen }: { userId: string; onOpe
             </article>
           ))}
           {(page > 0 || results.hasMore) && (
-            <div className="pager">
+            <nav className="pager" aria-label={t('common.pagination')}>
               <button className="btn ghost sm" disabled={!page} onClick={() => load(page - 1, anchor)}>{t('common.page.prev')}</button>
               <span>{t('history.page', { n: page + 1 })}</span>
               <button className="btn ghost sm" disabled={!results.hasMore} onClick={() => load(page + 1, anchor)}>{t('common.page.next')}</button>
-            </div>
+            </nav>
           )}
         </div>
       )}

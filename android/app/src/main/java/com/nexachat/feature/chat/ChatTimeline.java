@@ -40,6 +40,20 @@ final class ChatTimeline {
     private FragmentChatBinding binding;
     private MessageListAdapter adapter;
     private final ChatRowRenderInputs rowRenderInputs = new ChatRowRenderInputs();
+    private boolean hasUnreadScanCache;
+    @Nullable private List<ChatMessage> cachedScanMessages;
+    private boolean cachedScanGroup;
+    private long cachedScanPeerReadSeq;
+    private long cachedScanPeerDeliveredSeq;
+    @Nullable private String cachedScanPulsingMessageId;
+    private long cachedScanLocalReadSeq;
+    private boolean cachedScanDividerDismissed;
+    private int cachedScanInboxUnread;
+    @Nullable private Set<String> cachedScanStarredIds;
+    private boolean cachedScanHadItems;
+    private int cachedScanFirstVisible;
+    private int cachedScanLastVisible;
+    private long cachedScanDayStart = Long.MIN_VALUE;
     @Nullable private Long unreadDividerLocalReadSeq;
     private boolean unreadDividerDismissed;
     private boolean unreadDividerWasVisible;
@@ -77,6 +91,9 @@ final class ChatTimeline {
     void detach() {
         clearPendingCitationFocus();
         hideJumpProgress();
+        hasUnreadScanCache = false;
+        cachedScanMessages = null;
+        cachedScanStarredIds = null;
         binding = null;
         adapter = null;
     }
@@ -89,6 +106,7 @@ final class ChatTimeline {
         adapter.submitList(ChatSearchBinder.render(binding, searchState, viewModel::search));
         // Restoring the history after a search must resubmit rows even if the data didn't change.
         rowRenderInputs.invalidate();
+        hasUnreadScanCache = false;
     }
 
     void jumpToMessage(String id) {
@@ -122,26 +140,62 @@ final class ChatTimeline {
         }
         long effectivePeerReadSeq = state != null && state.isShowSeen() ? state.getPeerReadSeq() : 0L;
         long localReadSeq = resolveUnreadDividerLocalReadSeq();
+        ConversationSummary inboxRow = currentConversation.get();
+        int inboxUnread = inboxRow == null ? 0 : inboxRow.getUnreadCount();
+        boolean hadItems = oldCount > 0;
+        int firstVisible = manager != null && hadItems ? manager.findFirstVisibleItemPosition() : -1;
+        int lastVisible = manager != null && hadItems ? manager.findLastVisibleItemPosition() : -1;
+        long nowEpochMs = System.currentTimeMillis();
+        long dayStart = ChatRowRenderInputs.localDayStartEpochMs(nowEpochMs);
+        boolean isGroup = state != null && state.isGroup();
+        long peerDeliveredSeq = state == null ? 0L : state.getPeerDeliveredSeq();
+        if (hasUnreadScanCache
+                && cachedScanMessages == messages
+                && cachedScanGroup == isGroup
+                && cachedScanPeerReadSeq == effectivePeerReadSeq
+                && cachedScanPeerDeliveredSeq == peerDeliveredSeq
+                && java.util.Objects.equals(cachedScanPulsingMessageId, pulsingMessageId)
+                && cachedScanLocalReadSeq == localReadSeq
+                && cachedScanDividerDismissed == unreadDividerDismissed
+                && cachedScanInboxUnread == inboxUnread
+                && java.util.Objects.equals(cachedScanStarredIds, starredIds)
+                && cachedScanHadItems == hadItems
+                && cachedScanFirstVisible == firstVisible
+                && cachedScanLastVisible == lastVisible
+                && cachedScanDayStart == dayStart) {
+            return;
+        }
+        hasUnreadScanCache = true;
+        cachedScanMessages = messages;
+        cachedScanGroup = isGroup;
+        cachedScanPeerReadSeq = effectivePeerReadSeq;
+        cachedScanPeerDeliveredSeq = peerDeliveredSeq;
+        cachedScanPulsingMessageId = pulsingMessageId;
+        cachedScanLocalReadSeq = localReadSeq;
+        cachedScanDividerDismissed = unreadDividerDismissed;
+        cachedScanInboxUnread = inboxUnread;
+        cachedScanStarredIds = starredIds;
+        cachedScanHadItems = hadItems;
+        cachedScanFirstVisible = firstVisible;
+        cachedScanLastVisible = lastVisible;
+        cachedScanDayStart = dayStart;
         int unreadBeforeIndex = -1;
         int unreadCount = 0;
         if (localReadSeq >= 0L) {
             unreadCount = UnreadDividerRule.countUnreadIncoming(messages, localReadSeq);
             unreadBeforeIndex = UnreadDividerRule.indexOfFirstUnread(messages, localReadSeq);
         }
-        ConversationSummary inboxRow = currentConversation.get();
-        int inboxUnread = inboxRow == null ? 0 : inboxRow.getUnreadCount();
         boolean firstUnreadVisible = isFirstUnreadVisible(messages, localReadSeq, manager, oldCount);
         boolean showDivider = localReadSeq >= 0L
                 && UnreadDividerRule.shouldShowDivider(
                         unreadCount, unreadDividerDismissed, firstUnreadVisible, inboxUnread);
         int dividerIndex = showDivider ? unreadBeforeIndex : -1;
         int dividerCount = showDivider ? unreadCount : 0;
-        long nowEpochMs = System.currentTimeMillis();
         if (!rowRenderInputs.requiresRebuild(
                 messages,
-                state.isGroup(),
+                isGroup,
                 effectivePeerReadSeq,
-                state.getPeerDeliveredSeq(),
+                peerDeliveredSeq,
                 pulsingMessageId,
                 dividerIndex,
                 dividerCount,
@@ -152,9 +206,9 @@ final class ChatTimeline {
         var resources = binding.getRoot().getResources();
         List<MessageListItem> rows = MessageListMapper.buildDisplayItems(
                 messages,
-                state.isGroup(),
+                isGroup,
                 effectivePeerReadSeq,
-                state.getPeerDeliveredSeq(),
+                peerDeliveredSeq,
                 pulsingMessageId,
                 new DateSeparatorLabels(resources.getString(R.string.time_today), resources.getString(R.string.time_yesterday)),
                 nowEpochMs,

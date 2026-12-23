@@ -128,10 +128,78 @@ export function Chip({
   );
 }
 
-// Layers register here on mount so both Escape and the Tab focus trap are
-// owned by only the topmost layer (e.g. a ConfirmDialog over a Drawer must not
-// dismiss the Drawer or pull focus back into it).
-const modalStack: { close: () => void; focus: () => void }[] = [];
+// Layers register here on mount so Escape, Tab focus trap, body scroll lock,
+// and background inertness are owned centrally by only the topmost layer.
+// Stacked unmounts in the same commit never restore a stale `inert: true` state.
+type ModalLayerEntry = { element: HTMLElement; close: () => void; focus: () => void };
+const modalStack: ModalLayerEntry[] = [];
+const originalInertRecords = new Map<HTMLElement, { hadInert: boolean; prevAria: string | null }>();
+let originalBodyOverflow: string | null = null;
+
+function restoreAllModalBackground() {
+  for (const [node, record] of originalInertRecords) {
+    node.inert = record.hadInert;
+    if (record.hadInert) node.setAttribute('inert', '');
+    else node.removeAttribute('inert');
+    if (record.prevAria === null) node.removeAttribute('aria-hidden');
+    else node.setAttribute('aria-hidden', record.prevAria);
+  }
+  originalInertRecords.clear();
+  if (originalBodyOverflow !== null) {
+    document.body.style.overflow = originalBodyOverflow;
+    originalBodyOverflow = null;
+  }
+}
+
+function syncModalBackground() {
+  if (modalStack.length === 0) {
+    restoreAllModalBackground();
+    return;
+  }
+  if (originalBodyOverflow === null) {
+    originalBodyOverflow = document.body.style.overflow;
+  }
+  document.body.style.overflow = 'hidden';
+
+  const top = modalStack[modalStack.length - 1].element;
+  const keepInert = new Set<HTMLElement>();
+  let node: HTMLElement | null = top;
+  while (node && node !== document.body) {
+    const parent: HTMLElement | null = node.parentElement;
+    if (!parent) break;
+    for (const sibling of Array.from(parent.children)) {
+      if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+      const tag = sibling.tagName;
+      if (['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE', 'NOSCRIPT'].includes(tag)) continue;
+      if (sibling.classList.contains('drawer-backdrop') || sibling.classList.contains('toast')) continue;
+      keepInert.add(sibling);
+    }
+    node = parent;
+  }
+
+  for (const [el, record] of Array.from(originalInertRecords.entries())) {
+    if (!keepInert.has(el)) {
+      el.inert = record.hadInert;
+      if (record.hadInert) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+      if (record.prevAria === null) el.removeAttribute('aria-hidden');
+      else el.setAttribute('aria-hidden', record.prevAria);
+      originalInertRecords.delete(el);
+    }
+  }
+
+  for (const sibling of keepInert) {
+    if (!originalInertRecords.has(sibling)) {
+      originalInertRecords.set(sibling, {
+        hadInert: sibling.inert === true || sibling.hasAttribute('inert'),
+        prevAria: sibling.getAttribute('aria-hidden'),
+      });
+    }
+    sibling.inert = true;
+    sibling.setAttribute('inert', '');
+    sibling.setAttribute('aria-hidden', 'true');
+  }
+}
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]):not([disabled])';
@@ -154,7 +222,8 @@ function useModalLayer(
     const layerElement = ref.current;
     if (!layerElement) return;
     const opener = document.activeElement;
-    const layer = {
+    const layer: ModalLayerEntry = {
+      element: layerElement,
       close: () => closeRef.current(),
       focus: () => layerElement.focus({ preventScroll: true }),
     };
@@ -164,10 +233,6 @@ function useModalLayer(
       if (!isTop()) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
-        // Do NOT pop before close(): if close() is a guarded no-op (e.g. busy
-        // dialog), the layer must stay on top or the next Escape reaches the
-        // layer underneath while this one is still rendered. The unmount
-        // cleanup below removes the layer once close() actually fires.
         layer.close();
         return;
       }
@@ -176,8 +241,6 @@ function useModalLayer(
       if (!el) return;
       const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isVisible);
       if (items.length === 0) {
-        // A busy dialog can have every control disabled. Even then Tab must
-        // not fall through to the underlying drawer/page.
         e.preventDefault();
         el.focus();
         return;
@@ -196,50 +259,7 @@ function useModalLayer(
       }
     };
     document.addEventListener('keydown', onKey, true);
-
-    // Make the rest of the document inert and prevent the page behind the
-    // modal from scrolling. Works for stacked layers because each layer
-    // records the exact prior state it restores on unmount.
-    const inertRecords: { node: HTMLElement; hadInert: boolean; prevAria: string | null }[] = [];
-    let prevBodyOverflow = '';
-    const background = (on: boolean) => {
-      if (on) {
-        prevBodyOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-        let node: HTMLElement | null = layerElement;
-        while (node && node !== document.body) {
-          const parent: HTMLElement | null = node.parentElement;
-          if (!parent) break;
-          for (const sibling of Array.from(parent.children)) {
-            if (sibling === node || !(sibling instanceof HTMLElement)) continue;
-            const tag = sibling.tagName;
-            if (['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE', 'NOSCRIPT'].includes(tag)) continue;
-            if (sibling.classList.contains('drawer-backdrop')) continue;
-            inertRecords.push({
-              node: sibling,
-              hadInert: sibling.inert === true || sibling.hasAttribute('inert'),
-              prevAria: sibling.getAttribute('aria-hidden'),
-            });
-            sibling.inert = true;
-            sibling.setAttribute('inert', '');
-            sibling.setAttribute('aria-hidden', 'true');
-          }
-          node = parent;
-        }
-      } else {
-        for (let j = inertRecords.length - 1; j >= 0; j -= 1) {
-          const record = inertRecords[j];
-          record.node.inert = record.hadInert;
-          if (record.hadInert) record.node.setAttribute('inert', '');
-          else record.node.removeAttribute('inert');
-          if (record.prevAria === null) record.node.removeAttribute('aria-hidden');
-          else record.node.setAttribute('aria-hidden', record.prevAria);
-        }
-        inertRecords.length = 0;
-        document.body.style.overflow = prevBodyOverflow;
-      }
-    };
-    background(true);
+    syncModalBackground();
 
     const target = initialFocus?.current;
     if (target && !target.matches(':disabled')) target.focus();
@@ -250,9 +270,7 @@ function useModalLayer(
       const wasTop = isTop();
       const i = modalStack.indexOf(layer);
       if (i !== -1) modalStack.splice(i, 1);
-      background(false);
-      // The browser can already have moved focus to body when a focused node
-      // is removed. Respect deliberate focus moves to another live control.
+      syncModalBackground();
       const active = document.activeElement;
       if (wasTop && (active === document.body || layerElement.contains(active))) {
         if (opener instanceof HTMLElement && opener.isConnected) {
@@ -440,11 +458,12 @@ export function useToast(durationMs = 4_000) {
 
 export function Toast({ message }: { message: string | null }) {
   if (!message) return null;
-  return (
-    <div className="toast" role="status">
+  const node = (
+    <div className="toast" role="status" aria-live="polite">
       {message}
     </div>
   );
+  return typeof document !== 'undefined' && document.body ? createPortal(node, document.body) : node;
 }
 
 // Standard live-queue header used by polling pages: an explicit refresh

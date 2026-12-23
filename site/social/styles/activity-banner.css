@@ -1,15 +1,29 @@
 /* ---------- Global in-app activity banner ---------- */
 
-.activity-banner-region {
+.floating-banner-stack {
   position: fixed;
   inset-inline: 0;
   top: calc(env(safe-area-inset-top, 0px) + 76px);
   /* Above the sticky header (30) and mobile dock (40), below dialogs/calls. */
   z-index: 70;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
   pointer-events: none;
+}
+
+.activity-banner-region {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+
+.activity-banner-region:empty,
+.group-call-alert-region:empty {
+  display: none;
 }
 
 .activity-banner-card {
@@ -123,9 +137,13 @@
 }
 
 @media (min-width: 900px) {
+  .floating-banner-stack {
+    align-items: flex-end;
+    padding-inline-end: clamp(16px, 4vw, 48px);
+  }
+
   .activity-banner-region {
     justify-content: flex-end;
-    padding-inline-end: clamp(16px, 4vw, 48px);
   }
 }
 
@@ -154,14 +172,16 @@
 /* ---------- Global in-app group-call alert ---------- */
 
 .group-call-alert-region {
-  position: fixed;
-  inset-inline: 0;
-  top: calc(env(safe-area-inset-top, 0px) + 76px);
-  z-index: 75;
   display: flex;
   justify-content: center;
-  padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
+  width: 100%;
   pointer-events: none;
+}
+
+@media (min-width: 900px) {
+  .group-call-alert-region {
+    justify-content: flex-end;
+  }
 }
 
 .group-call-alert-card {

@@ -284,8 +284,8 @@ test.describe('social settings', () => {
       .getByRole('button', { name: 'Confirm' })
       .click();
 
-    await expect(page.locator('.social-live')).toContainText('Bảo trì ngắn');
-    await expect(page.locator('.social-live')).toContainText('Bảng tin có thể chậm lúc 22h.');
+    await expect(page.locator('.social-live')).toContainText('Brief maintenance');
+    await expect(page.locator('.social-live')).toContainText('The feed may be slow at 10 PM.');
     expect(mock.calls[2]).toEqual({
       method: 'POST',
       path: '/api/v1/admin/social/settings/announcement/publish',

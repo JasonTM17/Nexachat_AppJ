@@ -381,9 +381,8 @@ public final class ArchiveFragment extends Fragment {
             args.putString("attachmentId", attachment.getId());
             args.putString("name", attachment.getFileName());
             args.putString("mime", mimeType(attachment, item.getKind()));
-            try {
-                NavHostFragment.findNavController(this).navigate(R.id.mediaViewerFragment, args);
-            } catch (RuntimeException ignored) {
+            if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                    this, R.id.archiveFragment, R.id.mediaViewerFragment, args)) {
                 showOpenFailure();
             }
             return;

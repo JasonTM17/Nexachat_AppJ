@@ -175,19 +175,20 @@ export function createGroupInfo({
     };
   }
 
-  function startCall(video, targetConversationId) {
+  function startCall(video, targetConversationId, fallbackGroupName = '') {
     const conv = targetConversationId
       ? state.conversations.find(entry => entry.id === targetConversationId
           && String(entry.type || '').toUpperCase() === 'GROUP')
       : group();
-    if (!conv || !state.enabled || !state.account) return;
+    const conversationId = conv?.id || (targetConversationId ? String(targetConversationId) : '');
+    if (!conversationId || !state.enabled || !state.account) return;
     if (callController.hasActiveCall()) {
       pins.setThreadActionStatus('groupCallBusy');
       if (status) status.textContent = t('busy');
+      if (state.activeView !== 'chat') onError?.(new Error(t('busy')));
       return;
     }
     endCall?.();
-    const conversationId = conv.id;
     const callToken = ++callSequence;
     let callOver = false;
     let endNotified = false;
@@ -212,7 +213,7 @@ export function createGroupInfo({
     };
     callClose = startGroupCall({
       conversationId, video: Boolean(video), client, doc, win, lang: state.lang,
-      groupName: presenter.conversationTitle(conv),
+      groupName: conv ? presenter.conversationTitle(conv) : (fallbackGroupName || ''),
       onEnded: () => finish(true),
       onClose: () => finish(false),
     });

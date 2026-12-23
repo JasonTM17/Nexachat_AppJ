@@ -39,6 +39,7 @@ const CALL_LABELS = {
     e2eeUnsupported: 'Cuộc trò chuyện mã hóa đầu cuối hiện chỉ hỗ trợ gọi trên ứng dụng Android.',
     directOnly: 'Hiện chỉ hỗ trợ gọi 1-1 trong cuộc trò chuyện trực tiếp.',
     alreadyInCall: 'Bạn đang trong một cuộc gọi khác.',
+    playAudio: 'Phát âm thanh',
     micMutedBadge: 'Đã tắt micro',
     cameraOffBadge: 'Đã tắt camera',
     callInProgress: 'Cuộc gọi đang diễn ra',
@@ -79,6 +80,7 @@ const CALL_LABELS = {
     e2eeUnsupported: 'Calling in end-to-end encrypted chats is only available on the Android app.',
     directOnly: 'Calling is supported in 1-to-1 direct conversations.',
     alreadyInCall: 'You are already in another call.',
+    playAudio: 'Play audio',
     micMutedBadge: 'Mic muted',
     cameraOffBadge: 'Camera off',
     callInProgress: 'Call in progress',
@@ -175,6 +177,7 @@ export function initSocialCall({
     localWrap: $('chat-call-local-wrap'),
     localVideo: $('chat-call-local-video'),
     localFallback: $('chat-call-local-fallback'),
+    playAudioBtn: $('chat-call-play-audio'),
     incomingActions: $('chat-call-incoming-actions'),
     activeActions: $('chat-call-active-actions'),
     acceptVideoBtn: $('chat-call-accept-video'),
@@ -206,6 +209,7 @@ export function initSocialCall({
   let wasOverlayVisible = false;
   let hadCallUi = false;
   let previousFocus = null;
+  let lastRenderedAvatarKey = '';
   const inertBackground = new Map();
 
   function tr(key, vars = {}) {
@@ -261,28 +265,49 @@ export function initSocialCall({
     }
   }
 
+  function setPlayAudioPrompt(visible) {
+    if (!els.playAudioBtn) return;
+    els.playAudioBtn.hidden = !visible;
+    els.playAudioBtn.textContent = tr('playAudio');
+  }
+
   function playToneBurst(freqA, freqB, durationSec, gainValue) {
     if (typeof AudioContextImpl !== 'function') return;
     try {
       if (!audioCtx || audioCtx.state === 'closed') {
         audioCtx = new AudioContextImpl();
       }
+      const schedule = () => {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        if (!call || (call.state !== 'OUTGOING_RINGING' && call.state !== 'INCOMING_RINGING')) return;
+        try {
+          const now = audioCtx.currentTime;
+          const gain = audioCtx.createGain();
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(gainValue, now + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+          gain.connect(audioCtx.destination);
+          for (const freq of [freqA, freqB]) {
+            const osc = audioCtx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            osc.connect(gain);
+            osc.start(now);
+            osc.stop(now + durationSec + 0.02);
+          }
+        } catch {
+          // Ignore AudioContext scheduling errors on teardown.
+        }
+      };
       if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
-        void audioCtx.resume().catch(() => {});
+        const res = audioCtx.resume();
+        if (res && typeof res.then === 'function') {
+          void res.then(schedule, () => {});
+        }
+        return;
       }
-      const now = audioCtx.currentTime;
-      const gain = audioCtx.createGain();
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(gainValue, now + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
-      gain.connect(audioCtx.destination);
-      for (const freq of [freqA, freqB]) {
-        const osc = audioCtx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        osc.connect(gain);
-        osc.start(now);
-        osc.stop(now + durationSec + 0.02);
+      if (!audioCtx.state || audioCtx.state === 'running') {
+        schedule();
       }
     } catch {
       // Ignore autoplay blocks on unattended audio contexts.
@@ -354,20 +379,79 @@ export function initSocialCall({
     }
   }
 
-  function attachStream(el, stream) {
+  function attachStream(el, stream, { onAutoplayBlocked = null, muted = null } = {}) {
     if (!el) return;
     try {
+      if (muted !== null) el.muted = Boolean(muted);
+      const changed = !('srcObject' in el) || el.srcObject !== (stream || null);
       if ('srcObject' in el || typeof HTMLMediaElement !== 'undefined') {
-        el.srcObject = stream || null;
+        if (changed) el.srcObject = stream || null;
       }
       if (stream && typeof el.play === 'function') {
         const res = el.play();
         if (res && typeof res.catch === 'function') {
-          res.catch(() => {});
+          res.catch((error) => {
+            if (onAutoplayBlocked && call && el.srcObject === stream) {
+              if (error?.name === 'NotAllowedError' || el.paused !== false) {
+                onAutoplayBlocked();
+              }
+            }
+          });
         }
       }
     } catch {
       // Ignore mock DOM media element assignment failures.
+    }
+  }
+
+  function hasLiveVideoTrack(stream) {
+    const tracks = stream?.getVideoTracks?.();
+    if (!Array.isArray(tracks) || !tracks.length) return false;
+    return tracks.some((t) => t && t.readyState !== 'ended');
+  }
+
+  function addTrackUnique(stream, track) {
+    if (!stream || !track || typeof stream.addTrack !== 'function') return false;
+    const existing = stream.getTracks?.() || [];
+    if (existing.includes(track)) return false;
+    stream.addTrack(track);
+    return true;
+  }
+
+  function mergeIncomingTrack(targetCall, event) {
+    const incomingStream = event?.streams?.[0] || null;
+    if (!targetCall.remoteStream) {
+      if (typeof MediaStream === 'function') {
+        targetCall.remoteStream = new MediaStream();
+      } else if (incomingStream) {
+        targetCall.remoteStream = incomingStream;
+      }
+    }
+    if (!targetCall.remoteStream) return null;
+    if (targetCall.remoteStream !== incomingStream) {
+      if (event?.track) {
+        addTrackUnique(targetCall.remoteStream, event.track);
+      } else if (incomingStream?.getTracks) {
+        for (const t of incomingStream.getTracks()) {
+          addTrackUnique(targetCall.remoteStream, t);
+        }
+      }
+    }
+    return targetCall.remoteStream;
+  }
+
+  function updateCallTimerUi() {
+    if (!call || call.state !== 'ACTIVE') return;
+    const elapsedSec = call.connectedAtMs
+      ? Math.max(0, Math.floor((Date.now() - call.connectedAtMs) / 1000))
+      : 0;
+    const formattedDuration = formatCallDuration(elapsedSec);
+    if (els.timerLabel) {
+      els.timerLabel.hidden = false;
+      els.timerLabel.textContent = formattedDuration;
+    }
+    if (els.miniTimer) {
+      els.miniTimer.textContent = formattedDuration;
     }
   }
 
@@ -564,6 +648,8 @@ export function initSocialCall({
       if (els.remoteAudio) attachStream(els.remoteAudio, null);
       if (els.localVideo) attachStream(els.localVideo, null);
       if (els.localWrap) els.localWrap.hidden = true;
+      setPlayAudioPrompt(false);
+      lastRenderedAvatarKey = '';
       syncCallFocus();
       return;
     }
@@ -581,11 +667,15 @@ export function initSocialCall({
 
     if (els.peerName) els.peerName.textContent = call.peerName;
     if (els.miniName) els.miniName.textContent = call.peerName;
-    if (els.peerAvatar) {
-      els.peerAvatar.replaceChildren(avatarNode({ displayName: call.peerName, avatarUrl: call.peerAvatarUrl }, 'avatar-lg'));
-    }
-    if (els.miniAvatar) {
-      els.miniAvatar.replaceChildren(avatarNode({ displayName: call.peerName, avatarUrl: call.peerAvatarUrl }, 'avatar-sm'));
+    const avatarKey = `${call.peerName}|${call.peerAvatarUrl || ''}`;
+    if (avatarKey !== lastRenderedAvatarKey) {
+      lastRenderedAvatarKey = avatarKey;
+      if (els.peerAvatar) {
+        els.peerAvatar.replaceChildren(avatarNode({ displayName: call.peerName, avatarUrl: call.peerAvatarUrl }, 'avatar-lg'));
+      }
+      if (els.miniAvatar) {
+        els.miniAvatar.replaceChildren(avatarNode({ displayName: call.peerName, avatarUrl: call.peerAvatarUrl }, 'avatar-sm'));
+      }
     }
 
     let statusText = '';
@@ -615,20 +705,29 @@ export function initSocialCall({
     if (els.incomingActions) els.incomingActions.hidden = !isIncomingRinging;
     if (els.activeActions) els.activeActions.hidden = isIncomingRinging;
 
+    const acceptBusy = Boolean(call.accepting);
     if (els.acceptVideoBtn) {
       const isVideoInvite = call.mediaType === 'VIDEO';
       els.acceptVideoBtn.textContent = tr(isVideoInvite ? 'acceptVideo' : 'acceptVoice');
+      els.acceptVideoBtn.disabled = acceptBusy;
     }
     if (els.acceptAudioBtn) {
       els.acceptAudioBtn.hidden = call.mediaType !== 'VIDEO';
       els.acceptAudioBtn.textContent = tr('acceptAudioOnly');
+      els.acceptAudioBtn.disabled = acceptBusy;
     }
     if (els.declineBtn) els.declineBtn.textContent = tr('decline');
+    if (els.playAudioBtn && !els.playAudioBtn.hidden) {
+      els.playAudioBtn.textContent = tr('playAudio');
+    }
 
-    const hasLocalVideo = Boolean(call.localStream && call.localStream.getVideoTracks?.().length > 0);
-    const hasRemoteVideo = Boolean(call.remoteStream && call.remoteStream.getVideoTracks?.().length > 0);
+    const hasLocalVideo = hasLiveVideoTrack(call.localStream);
+    const hasRemoteVideo = hasLiveVideoTrack(call.remoteStream);
     if (els.remoteVideo) {
       els.remoteVideo.hidden = !hasRemoteVideo;
+    }
+    if (els.localVideo) {
+      els.localVideo.classList?.toggle?.('is-rear', call.facingMode === 'environment');
     }
     if (els.stage) {
       els.stage.classList.toggle('has-remote-video', hasRemoteVideo);
@@ -726,7 +825,7 @@ export function initSocialCall({
     }
     durationTimerId = setIntervalFn(() => {
       if (call === targetCall && call.state === 'ACTIVE') {
-        renderUi();
+        updateCallTimerUi();
       }
     }, 1000);
     renderUi();
@@ -770,7 +869,8 @@ export function initSocialCall({
     if (name === 'NotSupportedError') {
       return tr('unsupported');
     }
-    if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError'
+        || name === 'NotReadableError' || name === 'TrackStartError') {
       return tr('mediaUnavailable');
     }
     return tr('callFailed');
@@ -833,21 +933,20 @@ export function initSocialCall({
 
     pc.ontrack = (event) => {
       if (call !== targetCall) return;
-      const stream = event.streams?.[0];
-      if (stream) {
-        targetCall.remoteStream = stream;
-      } else if (event.track) {
-        if (!targetCall.remoteStream && typeof MediaStream === 'function') {
-          targetCall.remoteStream = new MediaStream();
-        }
-        targetCall.remoteStream?.addTrack?.(event.track);
-      }
-      if (targetCall.remoteStream) {
-        attachStream(els.remoteVideo, targetCall.remoteStream);
-        attachStream(els.remoteAudio, targetCall.remoteStream);
+      const remoteStream = mergeIncomingTrack(targetCall, event);
+      if (remoteStream) {
+        attachStream(els.remoteVideo, remoteStream, { muted: true });
+        attachStream(els.remoteAudio, remoteStream, {
+          onAutoplayBlocked: () => {
+            if (call === targetCall) setPlayAudioPrompt(true);
+          },
+        });
       }
       if (event.track?.kind === 'video') {
         event.track.onunmute = () => {
+          if (call === targetCall) renderUi();
+        };
+        event.track.onended = () => {
           if (call === targetCall) renderUi();
         };
       }
@@ -856,10 +955,12 @@ export function initSocialCall({
 
     const handleStateCheck = () => {
       if (call !== targetCall) return;
-      const state = pc.connectionState || pc.iceConnectionState;
-      if (state === 'connected' || state === 'completed') {
+      const connState = pc.connectionState;
+      const iceState = pc.iceConnectionState;
+      if (connState === 'connected' || connState === 'completed'
+          || iceState === 'connected' || iceState === 'completed') {
         startConnectedTimer(targetCall);
-      } else if (state === 'failed') {
+      } else if (connState === 'failed' || iceState === 'failed') {
         void hangup('callFailed');
       }
     };
@@ -867,6 +968,25 @@ export function initSocialCall({
     pc.oniceconnectionstatechange = handleStateCheck;
 
     return pc;
+  }
+
+  function downgradeOutgoingVideoIfInactive(targetCall) {
+    if (targetCall.direction !== 'OUTGOING' || targetCall.mediaType !== 'VIDEO') return;
+    if (typeof targetCall.pc?.getTransceivers !== 'function') return;
+    const videoTransceivers = (targetCall.pc.getTransceivers() || []).filter((t) => (
+      t?.sender?.track?.kind === 'video' || t?.receiver?.track?.kind === 'video'
+    ));
+    if (!videoTransceivers.length) return;
+    if (!videoTransceivers.every((t) => t.currentDirection === 'inactive')) return;
+    const localVideoTracks = targetCall.localStream?.getVideoTracks?.() || [];
+    for (const track of localVideoTracks) {
+      try { track.stop?.(); } catch { /* ignore */ }
+      try { targetCall.localStream?.removeTrack?.(track); } catch { /* ignore */ }
+    }
+    targetCall.mediaType = 'AUDIO';
+    targetCall.cameraMuted = false;
+    targetCall.canFlipCamera = false;
+    renderUi();
   }
 
   async function applyRemoteSdp(targetCall, sdp) {
@@ -884,7 +1004,7 @@ export function initSocialCall({
       const answer = await targetCall.pc.createAnswer();
       await targetCall.pc.setLocalDescription(answer);
       if (call !== targetCall) return;
-      sendSignal(targetCall.conversationId, {
+      const sent = sendSignal(targetCall.conversationId, {
         type: 'SDP',
         callId: targetCall.callId,
         sdp: {
@@ -893,6 +1013,11 @@ export function initSocialCall({
         },
         candidate: null,
       });
+      if (!sent) {
+        cleanupCall({ toast: tr('notConnected'), refreshConvId: targetCall.conversationId });
+      }
+    } else if (targetCall.direction === 'OUTGOING' && sdp.type === 'answer') {
+      downgradeOutgoingVideoIfInactive(targetCall);
     }
   }
 
@@ -1012,6 +1137,7 @@ export function initSocialCall({
     if (!targetCall || targetCall.direction !== 'INCOMING' || targetCall.state !== 'INCOMING_RINGING') {
       return false;
     }
+    if (targetCall.accepting) return false;
     function cancelEncryptedAcceptance() {
       if (call !== targetCall) return true;
       if (targetCall.e2eeEnabled !== true && !isEncryptedConversation(getConversation(targetCall.conversationId))) {
@@ -1022,6 +1148,8 @@ export function initSocialCall({
       return true;
     }
     if (cancelEncryptedAcceptance()) return false;
+    targetCall.accepting = true;
+    renderUi();
     const wantVideo = video && targetCall.mediaType === 'VIDEO';
     let stream;
     try {
@@ -1032,19 +1160,25 @@ export function initSocialCall({
         try {
           stream = await requestLocalMedia(false, 'user');
         } catch (audioError) {
+          targetCall.accepting = false;
+          renderUi();
           showToast(mapMediaError(audioError));
           return false;
         }
       } else {
+        targetCall.accepting = false;
+        renderUi();
         showToast(mapMediaError(error));
         return false;
       }
     }
     if (cancelEncryptedAcceptance() || targetCall.state !== 'INCOMING_RINGING') {
+      targetCall.accepting = false;
       stopStream(stream);
       return false;
     }
 
+    targetCall.accepting = false;
     targetCall.localStream = stream;
     if (!wantVideo) targetCall.cameraMuted = true;
     attachStream(els.localVideo, stream);
@@ -1095,7 +1229,7 @@ export function initSocialCall({
     }
     armSetupTimeout(targetCall);
 
-    if (targetCall.pendingOffer) {
+    if (targetCall.pendingOffer && !targetCall.remoteDescriptionSet) {
       const offer = targetCall.pendingOffer;
       targetCall.pendingOffer = null;
       try {
@@ -1215,7 +1349,7 @@ export function initSocialCall({
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       if (call !== targetCall) return;
-      sendSignal(targetCall.conversationId, {
+      const sent = sendSignal(targetCall.conversationId, {
         type: 'SDP',
         callId: targetCall.callId,
         sdp: {
@@ -1224,6 +1358,9 @@ export function initSocialCall({
         },
         candidate: null,
       });
+      if (!sent) {
+        cleanupCall({ toast: tr('notConnected'), refreshConvId: targetCall.conversationId });
+      }
     } catch {
       if (call === targetCall) await hangup('callFailed');
     }
@@ -1343,6 +1480,11 @@ export function initSocialCall({
     if (!call || call.callId !== callId) return;
 
     if (type === 'CALL_ACCEPTED') {
+      if (call.direction === 'INCOMING' && call.state === 'INCOMING_RINGING') {
+        // Answered on another device or tab: stop ringing silently without sending REJECT/END.
+        cleanupCall();
+        return;
+      }
       void handleCallAccepted(call);
       return;
     }
@@ -1401,7 +1543,7 @@ export function initSocialCall({
     const code = String(errorFrame.code || errorFrame.error?.code || '');
     const frameCallId = errorFrame.callId || null;
     if (frameCallId && frameCallId !== call.callId) return;
-    if (!frameCallId && !code.startsWith('CALL_') && errorFrame.conversationId !== call.conversationId) {
+    if (!frameCallId && !code.startsWith('CALL_')) {
       return;
     }
     if (code === 'CALL_BUSY') {
@@ -1428,6 +1570,13 @@ export function initSocialCall({
     cleanupCall();
   }
 
+  function handleStompDisconnected() {
+    if (!call) return;
+    if (call.state === 'OUTGOING_RINGING' || call.state === 'INCOMING_RINGING') {
+      cleanupCall({ toast: tr('notConnected'), refreshConvId: call.conversationId });
+    }
+  }
+
   function clear() {
     cleanupCall();
   }
@@ -1436,6 +1585,25 @@ export function initSocialCall({
     renderUi();
   }
 
+  function retryRemotePlayback() {
+    setPlayAudioPrompt(false);
+    if (els.remoteAudio && typeof els.remoteAudio.play === 'function') {
+      const res = els.remoteAudio.play();
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {
+          if (call) setPlayAudioPrompt(true);
+        });
+      }
+    }
+    if (els.remoteVideo && !els.remoteVideo.hidden && typeof els.remoteVideo.play === 'function') {
+      const res = els.remoteVideo.play();
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {});
+      }
+    }
+  }
+
+  els.playAudioBtn?.addEventListener('click', retryRemotePlayback);
   els.acceptVideoBtn?.addEventListener('click', () => void acceptIncoming({ video: true }));
   els.acceptAudioBtn?.addEventListener('click', () => void acceptIncoming({ video: false }));
   els.declineBtn?.addEventListener('click', () => hangup(null));
@@ -1459,6 +1627,7 @@ export function initSocialCall({
     setMinimized,
     handleCallEvent,
     handleErrorEvent,
+    handleStompDisconnected,
     handlePageHide,
     syncLanguage,
     clear,

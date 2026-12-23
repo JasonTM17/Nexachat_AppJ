@@ -920,7 +920,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return refreshInFlight;
   }
 
-  async function authorizedRequest(fullUrl, { method = 'GET', body, signal, asBlob = false, withStatus = false } = {}) {
+  async function authorizedRequest(fullUrl, { method = 'GET', body, signal, asBlob = false, withStatus = false, keepalive = false } = {}) {
     const activeGeneration = generation;
     assertFresh(activeGeneration);
 
@@ -943,6 +943,9 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
       };
       if (signal) {
         init.signal = signal;
+      }
+      if (keepalive) {
+        init.keepalive = true;
       }
       if (body instanceof FormData) {
         // The browser mints the multipart boundary; setting Content-Type

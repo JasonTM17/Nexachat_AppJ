@@ -245,6 +245,7 @@ export function initSocialChat({
     onActivityEvent: (envelope) => onActivityEvent?.(envelope),
     onCall: (event) => callController.handleCallEvent(event),
     onCallError: (error) => callController.handleErrorEvent(error),
+    onDisconnected: () => callController.handleStompDisconnected?.(),
   });
 
   const ask = createAskBridge({
@@ -342,7 +343,7 @@ export function initSocialChat({
   });
   groupCallAlert = createGroupCallAlert({
     state, els, el, tr, setTimer, clearTimer,
-    onJoin: (conversationId, video) => groupInfo.startCall(video, conversationId),
+    onJoin: (conversationId, video, groupName) => groupInfo.startCall(video, conversationId, groupName),
     isInRoom: conversationId => groupInfo.isInCall(conversationId),
     isViewingConversation: conversationId => Boolean(
       conversationId && state.activeView === 'chat'

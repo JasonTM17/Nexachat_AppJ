@@ -500,8 +500,12 @@ public final class ProfileFragment extends Fragment {
         try {
             startActivity(settings);
         } catch (android.content.ActivityNotFoundException unavailable) {
-            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + requireContext().getPackageName())));
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + requireContext().getPackageName())));
+            } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                // Settings screen is unavailable on this device/profile.
+            }
         }
     }
 
@@ -1276,11 +1280,8 @@ public final class ProfileFragment extends Fragment {
 
     private void safeNavigate(int actionOrDestId) {
         if (!isAdded()) return;
-        androidx.navigation.NavController nav = NavHostFragment.findNavController(this);
-        androidx.navigation.NavDestination current = nav.getCurrentDestination();
-        if (current != null && current.getId() == R.id.profileFragment) {
-            nav.navigate(actionOrDestId);
-        }
+        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.profileFragment, actionOrDestId);
     }
 
     private void launchAvatarPicker() {

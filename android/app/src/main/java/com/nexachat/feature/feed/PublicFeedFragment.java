@@ -34,6 +34,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.ui.components.A11yContainerRules;
@@ -143,7 +144,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 return true;
             }
             if (item.getItemId() == R.id.action_activity) {
-                NavHostFragment.findNavController(this).navigate(R.id.activityFragment);
+                SafeNavigation.navigateIfAt(this, R.id.publicFeedFragment, R.id.activityFragment);
                 return true;
             }
             return false;
@@ -152,7 +153,33 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         labelActivityBell();
         binding.feedToolbar.post(this::labelActivityBell);
         binding.feedCompose.setOnClickListener(ignored ->
-                NavHostFragment.findNavController(this).navigate(R.id.postComposeFragment));
+                SafeNavigation.navigateIfAt(this, R.id.publicFeedFragment, R.id.postComposeFragment));
+        getChildFragmentManager().setFragmentResultListener(
+                ShareToChatBottomSheet.RESULT_KEY, getViewLifecycleOwner(), (key, result) -> {
+                    String action = result.getString(ShareToChatBottomSheet.RESULT_ACTION);
+                    if (ShareToChatBottomSheet.ACTION_CONVERSATION.equals(action)) {
+                        String conversationId = result.getString(ShareToChatBottomSheet.RESULT_CONVERSATION_ID);
+                        String text = result.getString(ShareToChatBottomSheet.RESULT_SHARE_TEXT, "");
+                        if (conversationId != null && !conversationId.isBlank()) {
+                            Bundle args = new Bundle();
+                            args.putString("conversationId", conversationId);
+                            args.putString(ShortVideoLinks.ARG_SHARE_LINK, text);
+                            SafeNavigation.navigateIfAt(
+                                    this, R.id.publicFeedFragment, R.id.chatFragment, args);
+                        }
+                    } else if (ShareToChatBottomSheet.ACTION_COPY.equals(action)) {
+                        String text = result.getString(ShareToChatBottomSheet.RESULT_SHARE_TEXT, "");
+                        if (!text.isEmpty() && getContext() != null) {
+                            ClipboardManager clipboard =
+                                    requireContext().getSystemService(ClipboardManager.class);
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(
+                                        ClipData.newPlainText(getString(R.string.feed_title), text));
+                                snackbar(R.string.short_video_link_copied);
+                            }
+                        }
+                    }
+                });
 
         setupSearchAndFilter();
 
@@ -480,13 +507,9 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         if (!isAdded()) {
             return;
         }
-        androidx.navigation.NavController nav = NavHostFragment.findNavController(this);
-        androidx.navigation.NavDestination current = nav.getCurrentDestination();
-        if (current != null && current.getId() == R.id.publicFeedFragment) {
-            Bundle args = new Bundle();
-            args.putString(PostDetailFragment.ARG_POST_ID, post.id());
-            nav.navigate(R.id.postDetailFragment, args);
-        }
+        Bundle args = new Bundle();
+        args.putString(PostDetailFragment.ARG_POST_ID, post.id());
+        SafeNavigation.navigateIfAt(this, R.id.publicFeedFragment, R.id.postDetailFragment, args);
     }
 
     private void openAuthorSheet(@NonNull FeedRepository.Author author, boolean isMine) {
@@ -552,7 +575,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         Bundle args = new Bundle();
         args.putString(PostComposeFragment.ARG_EDIT_POST_ID, post.id());
         args.putString(PostComposeFragment.ARG_EDIT_BODY, post.body());
-        NavHostFragment.findNavController(this).navigate(R.id.postComposeFragment, args);
+        SafeNavigation.navigateIfAt(this, R.id.publicFeedFragment, R.id.postComposeFragment, args);
     }
 
     private void copyText(@NonNull String text) {
@@ -582,14 +605,10 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                         if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
                             return;
                         }
-                        var nav = NavHostFragment.findNavController(this);
-                        if (nav.getCurrentDestination() == null
-                                || nav.getCurrentDestination().getId() != R.id.publicFeedFragment) {
-                            return;
-                        }
                         Bundle args = new Bundle();
                         args.putString("conversationId", conversationId);
-                        nav.navigate(R.id.chatFragment, args);
+                        SafeNavigation.navigateIfAt(
+                                this, R.id.publicFeedFragment, R.id.chatFragment, args);
                     } else {
                         snackbar(R.string.feed_open_chat_error);
                     }
@@ -738,25 +757,8 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 || getChildFragmentManager().findFragmentByTag(ShareToChatBottomSheet.TAG) != null) {
             return;
         }
-        ShareToChatBottomSheet.newInstance(shareText, chats, new ShareToChatBottomSheet.Listener() {
-            @Override
-            public void onConversationChosen(@NonNull String conversationId, @NonNull String text) {
-                Bundle args = new Bundle();
-                args.putString("conversationId", conversationId);
-                args.putString(ShortVideoLinks.ARG_SHARE_LINK, text);
-                NavHostFragment.findNavController(PublicFeedFragment.this)
-                        .navigate(R.id.chatFragment, args);
-            }
-
-            @Override
-            public void onCopyShareText(@NonNull String text) {
-                ClipboardManager clipboard = requireContext().getSystemService(ClipboardManager.class);
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.feed_title), text));
-                    snackbar(R.string.short_video_link_copied);
-                }
-            }
-        }).show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
+        ShareToChatBottomSheet.newInstance(shareText, chats)
+                .show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
     }
 
     @androidx.annotation.OptIn(markerClass = ExperimentalBadgeUtils.class)
@@ -830,9 +832,8 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         args.putString("mime", items.get(clampedIndex).getMimeType());
         args.putParcelableArrayList("mediaItems", items);
         args.putInt("initialIndex", clampedIndex);
-        try {
-            NavHostFragment.findNavController(this).navigate(R.id.mediaViewerFragment, args);
-        } catch (RuntimeException ignored) {
+        if (!SafeNavigation.navigateIfAt(
+                this, R.id.publicFeedFragment, R.id.mediaViewerFragment, args)) {
             openPost(post);
         }
     }

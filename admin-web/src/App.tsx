@@ -40,7 +40,7 @@ export default function App() {
   }
   if (!me && bootError !== null) {
     return (
-      <div className="login-page">
+      <main className="login-page">
         <div className="login-stage">
           <ErrorBlock error={bootError} onRetry={retryBoot} />
           <div style={{ textAlign: 'center', marginTop: 12 }}>
@@ -49,7 +49,7 @@ export default function App() {
             </button>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
   if (!me) {

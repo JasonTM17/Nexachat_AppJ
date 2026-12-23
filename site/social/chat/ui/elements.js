@@ -47,6 +47,7 @@ export function chatElements($) {
     imageLightboxCaption: $('chat-image-lightbox-caption'),
     imageLightboxDownload: $('chat-image-lightbox-download'),
     imageLightboxClose: $('chat-image-lightbox-close'),
+    imageLightboxStatus: $('chat-image-lightbox-status'),
     loadOlderBtn: $('chat-load-older'),
     messagesScroll: $('chat-messages-scroll'),
     messagesList: $('chat-messages-list'),

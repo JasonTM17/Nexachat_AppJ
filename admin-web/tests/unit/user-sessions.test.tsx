@@ -82,7 +82,7 @@ describe('UserSessions', () => {
     expect(screen.getByText('Unknown device')).toBeInTheDocument();
 
     const first = screen.getByText('Chrome on Windows').closest('article') as HTMLElement;
-    await user.click(within(first).getByRole('button', { name: 'Sign out session: Chrome on Windows' }));
+    await user.click(within(first).getByRole('button', { name: /Sign out session/ }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Sign out this session?' });
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     expect(within(dialog).getByText('A reason is required')).toBeInTheDocument();

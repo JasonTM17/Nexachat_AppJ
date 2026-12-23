@@ -121,6 +121,20 @@ public final class StickerPickerView extends LinearLayout {
         return context.getResources().getConfiguration().screenWidthDp;
     }
 
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int effectiveHeightSpec = heightMeasureSpec;
+        if (getParent() instanceof View parent && parent.getHeight() > 0) {
+            int maxHeight = Math.round(parent.getHeight() * 0.42f);
+            int mode = MeasureSpec.getMode(heightMeasureSpec);
+            int size = MeasureSpec.getSize(heightMeasureSpec);
+            if (mode == MeasureSpec.UNSPECIFIED || size > maxHeight) {
+                effectiveHeightSpec = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+            }
+        }
+        super.onMeasure(widthMeasureSpec, effectiveHeightSpec);
+    }
+
     /** Submits the sticker packs and opens on the emoji tab by default. */
     public void setPacks(@NonNull List<StickerPack> next) {
         packs = List.copyOf(next);

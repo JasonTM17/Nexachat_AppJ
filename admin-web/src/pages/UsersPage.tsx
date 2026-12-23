@@ -144,7 +144,7 @@ export default function UsersPage() {
       (res, err) => {
         if (!silent) setDetailBusy(null);
         if (res) {
-          setAction(null);
+          if (!silent) setAction(null);
           setSelected(res);
         } else if (selectedIdRef.current || bannerOnFailure) {
           setActionError(err);
@@ -342,7 +342,7 @@ export default function UsersPage() {
           </div>
         )
       ) : failed ? (
-        <ErrorBlock onRetry={load} error={loadError} />
+        <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
       ) : !data ? (
         <Loading />
       ) : data.items.length === 0 ? (
@@ -437,6 +437,7 @@ export default function UsersPage() {
             // reopen the drawer the user just dismissed; the row's busy and
             // error markers belong to the dismissed view too.
             latestDetail.cancel();
+            setActionError(null);
             setDetailBusy(null);
             setDetailFailed(null);
             setSelected(null);

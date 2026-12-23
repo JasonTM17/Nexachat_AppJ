@@ -149,7 +149,11 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_TEXT, answer);
-        context.startActivity(Intent.createChooser(send, context.getString(R.string.ask_share_answer)));
+        try {
+            context.startActivity(Intent.createChooser(send, context.getString(R.string.ask_share_answer)));
+        } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+            // No share target available on this device/profile.
+        }
     }
 
     private static int answerBadgeRes(@NonNull AskResponse response) {

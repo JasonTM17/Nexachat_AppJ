@@ -89,4 +89,17 @@ describe('UserNotices', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByText(/spam farm/)).toBeInTheDocument());
   });
+
+  it('shows ErrorBlock instead of stale page rows when a page turn fails', async () => {
+    const user = userEvent.setup();
+    apiMock
+      .mockResolvedValueOnce({ items: [notice()], page: 0, size: 10, total: 15, hasMore: true })
+      .mockRejectedValueOnce(new ApiException(500, 'X', 'page fail'));
+    renderNotices();
+
+    expect(await screen.findByText(/spam farm/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/spam farm/)).not.toBeInTheDocument();
+  });
 });

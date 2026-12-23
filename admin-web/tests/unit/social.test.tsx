@@ -197,15 +197,15 @@ describe('SocialPage', () => {
     const enBody = enGroup.querySelector('textarea') as HTMLTextAreaElement;
     const saveDraftBtn = screen.getByRole('button', { name: 'Save draft' });
 
-    // Preview toggles both draft preview and live-now copy between VI and EN
+    // Preview defaults to the console locale (en) and toggles between EN and VI
     const previewCard = document.querySelector('.social-preview-card') as HTMLElement;
     const liveCard = document.querySelector('.social-live') as HTMLElement;
-    expect(previewCard).toHaveTextContent('Tiêu đề VI');
-    expect(liveCard).toHaveTextContent('Đang chạy VI — Nội dung live VI');
-
-    await user.selectOptions(screen.getByLabelText('Preview language'), 'en');
     expect(previewCard).toHaveTextContent('Title EN');
     expect(liveCard).toHaveTextContent('Live EN — Live body EN');
+
+    await user.selectOptions(screen.getByLabelText('Preview language'), 'vi');
+    expect(previewCard).toHaveTextContent('Tiêu đề VI');
+    expect(liveCard).toHaveTextContent('Đang chạy VI — Nội dung live VI');
 
     // Whitespace-only disables Save draft
     await user.clear(viTitle);
@@ -390,6 +390,7 @@ describe('SocialPage', () => {
       socialState({ revision: 5, webEnabled: true, draft: editedDraft, published: editedDraft }),
     );
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm' }));
+    await user.selectOptions(screen.getByLabelText('Preview language'), 'vi');
     expect(await screen.findByText(/Unsaved local edit — Nội dung VI/)).toBeInTheDocument();
     expect(viTitle).toHaveValue('Unsaved local edit');
 
@@ -579,6 +580,7 @@ describe('SocialPage', () => {
       socialState({ revision: 3, webEnabled: false, videoUploadsEnabled: false, draft: updatedDraft, published: updatedDraft }),
     );
     await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm' }));
+    await user.selectOptions(screen.getByLabelText('Preview language'), 'vi');
     expect(await screen.findByText(/Updated VI — Nội dung VI/)).toBeInTheDocument();
     expect(webCheckbox).toBeChecked();
     expect(videoCheckbox).toBeChecked();

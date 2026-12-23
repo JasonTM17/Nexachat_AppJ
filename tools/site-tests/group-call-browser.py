@@ -40,7 +40,9 @@ class LocalRoom:
             return {}
         assert op in ("join", "poll")
         return {
-            "sessionId": actor, "iceServers": [],
+            "sessionId": actor,
+            # Match Spring Boot CallIceConfig.IceServer JSON shape (null username/credential for STUN).
+            "iceServers": [{"urls": ["stun:stun.l.google.com:19302"], "username": None, "credential": None}],
             "peers": [m for key, m in self.members.items() if key != actor],
             "signals": [s for s in self.signals if s["to"] == actor and s["seq"] > message.get("after", 0)],
         }
@@ -219,17 +221,22 @@ def browser_smoke(browsers, output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--executable", type=Path)
+    parser.add_argument("--channel")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     with sync_playwright() as pw:
         # All three tabs must keep processing frames and signaling while the
         # last peer is in front. These flags do not grant media permissions.
-        browsers = [pw.chromium.launch(
-            executable_path=args.executable,
-            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
-                  "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",
-                  "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"],
-        ) for _ in range(3)]
+        launch_opts = {
+            "args": ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+                     "--autoplay-policy=no-user-gesture-required", "--disable-background-timer-throttling",
+                     "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"],
+        }
+        if args.executable:
+            launch_opts["executable_path"] = args.executable
+        elif args.channel:
+            launch_opts["channel"] = args.channel
+        browsers = [pw.chromium.launch(**launch_opts) for _ in range(3)]
         try:
             browser_smoke(browsers, args.output)
         finally:

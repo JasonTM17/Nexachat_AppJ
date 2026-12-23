@@ -104,7 +104,7 @@ export function createGroupCallAlert({
   function join(item, video) {
     if (!item || current !== item) return;
     dismiss();
-    onJoin?.(item.conversationId, Boolean(video));
+    onJoin?.(item.conversationId, Boolean(video), item.groupName);
   }
 
   function bindCardEvents(cardEl, item) {

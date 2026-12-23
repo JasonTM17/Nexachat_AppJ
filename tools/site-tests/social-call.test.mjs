@@ -1098,3 +1098,98 @@ test('W-4: call mini bar accessible name follows language sync', async () => {
   assert.equal(miniBar.getAttribute('aria-label'), 'Cuộc gọi đang diễn ra');
   env.controller.clear();
 });
+
+test('P0-1: separate audio and video remote streams merge without losing audio', async () => {
+  const prevMediaStream = globalThis.MediaStream;
+  class FakeMediaStream {
+    constructor(tracks = []) { this._tracks = [...tracks]; }
+    getTracks() { return [...this._tracks]; }
+    getAudioTracks() { return this._tracks.filter((t) => t.kind === 'audio'); }
+    getVideoTracks() { return this._tracks.filter((t) => t.kind === 'video'); }
+    addTrack(t) { if (!this._tracks.includes(t)) this._tracks.push(t); }
+  }
+  globalThis.MediaStream = FakeMediaStream;
+  try {
+    const env = makeEnv();
+    assert.equal(await env.controller.startCall('conv-dm-1', 'VIDEO'), true);
+    env.controller.handleCallEvent({
+      eventType: 'CALL_ACCEPTED',
+      callId: env.sentSignals[0].sig.callId,
+      conversationId: 'conv-dm-1',
+      fromUserId: 'u-peer',
+      payload: { type: 'ACCEPT', callId: env.sentSignals[0].sig.callId },
+    });
+    await flush();
+    const pc = env.peerConnections[0];
+    const audioTrack = { kind: 'audio', enabled: true, readyState: 'live', stop() {} };
+    const videoTrack = { kind: 'video', enabled: true, readyState: 'live', stop() {} };
+    pc.ontrack({ track: audioTrack, streams: [new FakeMediaStream([audioTrack])] });
+    pc.ontrack({ track: videoTrack, streams: [new FakeMediaStream([videoTrack])] });
+    const remoteAudio = env.doc.getElementById('chat-call-remote-audio');
+    const remoteVideo = env.doc.getElementById('chat-call-remote-video');
+    assert.equal(remoteVideo.muted, true, 'remote video must stay muted so audio plays only once');
+    assert.equal(remoteAudio.srcObject, remoteVideo.srcObject);
+    assert.equal(remoteAudio.srcObject.getAudioTracks().length, 1);
+    assert.equal(remoteAudio.srcObject.getVideoTracks().length, 1);
+    assert.equal(remoteVideo.hidden, false);
+    env.controller.clear();
+  } finally {
+    globalThis.MediaStream = prevMediaStream;
+  }
+});
+
+test('P1-2 & P1-3: CALL_ACCEPTED dismisses incoming call silently and STOMP disconnect ends ringing', async () => {
+  const env = makeEnv();
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-multi-1',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { callId: 'call-multi-1', mediaType: 'AUDIO' },
+  });
+  assert.equal(env.controller.hasActiveCall(), true);
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED',
+    callId: 'call-multi-1',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-self',
+    payload: { callId: 'call-multi-1' },
+  });
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.sentSignals.length, 0, 'must not send REJECT/END when answered elsewhere');
+
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  env.controller.handleStompDisconnected();
+  assert.equal(env.controller.hasActiveCall(), false);
+});
+
+test('P2-1 & P2-3: double accept is blocked and timer ticks do not rebuild avatar DOM', async () => {
+  let avatarCalls = 0;
+  const intervalCallbacks = [];
+  const env = makeEnv({
+    makeAvatar: (u, cls) => {
+      avatarCalls += 1;
+      const span = env.doc.createElement('span');
+      span.className = cls;
+      span.textContent = u?.displayName || '';
+      return span;
+    },
+    setIntervalFn: (fn) => { intervalCallbacks.push(fn); return intervalCallbacks.length; },
+    clearIntervalFn: () => {},
+  });
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED',
+    callId: env.sentSignals[0].sig.callId,
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'ACCEPT', callId: env.sentSignals[0].sig.callId },
+  });
+  await flush();
+  env.peerConnections[0].connectionState = 'connected';
+  env.peerConnections[0].onconnectionstatechange();
+  const beforeTicks = avatarCalls;
+  for (const fn of intervalCallbacks) fn();
+  assert.equal(avatarCalls, beforeTicks, 'timer ticks must not rebuild avatar nodes');
+  env.controller.clear();
+});

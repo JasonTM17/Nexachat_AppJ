@@ -428,7 +428,7 @@
 }
 :is([data-action="like"], #shorts-like)[aria-pressed="true"] path { fill: currentColor; }
 .post-actions-row [data-action="like"][aria-pressed="true"] {
-  color: var(--primary);
+  color: var(--primary-tonal-text);
   background: var(--primary-tonal);
 }
 .action-pill-icon {
@@ -455,7 +455,10 @@
 }
 
 .post-actions-row .post-like[aria-pressed="true"][data-emoji="❤️"] { color: #be163e; }
-:root[data-theme="dark"] .post-like[aria-pressed="true"][data-emoji="❤️"] { color: #ff8299; }
+:root[data-theme="dark"] .post-like[aria-pressed="true"][data-emoji="❤️"] {
+  color: #ff94a8;
+  background: color-mix(in srgb, #ff6b81 18%, var(--surface));
+}
 
 .comment-actions {
   display: flex;

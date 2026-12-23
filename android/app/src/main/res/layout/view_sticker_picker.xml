@@ -17,7 +17,7 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/emojiGrid"
         android:layout_width="match_parent"
-        android:layout_height="248dp"
+        android:layout_height="@dimen/sticker_grid_height"
         android:clipToPadding="false"
         android:padding="@dimen/space_xs"
         android:visibility="gone" />
@@ -25,7 +25,7 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/stickerGrid"
         android:layout_width="match_parent"
-        android:layout_height="248dp"
+        android:layout_height="@dimen/sticker_grid_height"
         android:clipToPadding="false"
         android:padding="@dimen/space_xs"
         android:visibility="gone" />

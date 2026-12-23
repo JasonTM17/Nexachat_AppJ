@@ -121,6 +121,9 @@ export function createLocationShare({
     );
   }
 
+  els.locationDialog?.addEventListener('click', (event) => {
+    if (event.target === els.locationDialog) closeLocationDialog();
+  });
   els.locationDialog?.addEventListener('close', () => {
     if (els.locationDialog.open) return;
     resetLocationFields();
@@ -128,12 +131,22 @@ export function createLocationShare({
       els.attachMenuBtn.focus?.();
     }
   });
-  els.locationSendBtn?.addEventListener('click', () => {
+  const submitLocation = () => {
     const pending = els.locationDialog?.__pendingLocation;
     if (!pending || !els.locationDialog.open || !isCurrentLocationRequest(pending)) return;
     const label = els.locationLabelInput?.value || null;
     closeLocationDialog();
     void sendLocation(pending, label);
+  };
+  els.locationSendBtn?.addEventListener('click', (event) => {
+    event?.preventDefault?.();
+    submitLocation();
+  });
+  els.locationLabelInput?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submitLocation();
+    }
   });
   els.locationCancelBtn?.addEventListener('click', () => {
     closeLocationDialog();

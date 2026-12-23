@@ -176,7 +176,7 @@
                 android:layout_gravity="center"
                 android:alpha="0"
                 android:importantForAccessibility="no"
-                android:src="@drawable/ic_star"
+                android:src="@drawable/ic_heart_filled"
                 app:tint="@color/nexa_on_media_meta" />
         </FrameLayout>
 
@@ -233,7 +233,7 @@
                 android:layout_gravity="center"
                 android:alpha="0"
                 android:importantForAccessibility="no"
-                android:src="@drawable/ic_star"
+                android:src="@drawable/ic_heart_filled"
                 app:tint="@color/nexa_on_media_meta" />
 
             <LinearLayout

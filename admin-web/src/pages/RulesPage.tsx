@@ -9,6 +9,7 @@ import {
   type StringKey,
 } from '../i18n';
 import { useLatestRequest } from '../lib/async';
+import { expectRecords } from '../lib/shape';
 import { Chip, ConfirmDialog, Empty, ErrorBlock, Loading, Toast, useApiErrorMessage, useToast } from '../components/ui';
 import { useSession } from '../auth';
 
@@ -93,6 +94,7 @@ export default function RulesPage() {
   const { isAdmin } = useSession();
   const [rules, setRules] = useState<AlertRule[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<AlertRule | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -163,10 +165,15 @@ export default function RulesPage() {
 
   const load = useCallback(() => {
     setLoadError(null);
-    latestRules(api<AlertRule[]>('/api/v1/admin/rules'), (res, err) => {
-      if (res) setRules(res);
-      else setLoadError(err ?? true);
-    });
+    setRefreshing(true);
+    latestRules(
+      api<unknown>('/api/v1/admin/rules').then((res) => expectRecords<AlertRule>(res, 'rules')),
+      (res, err) => {
+        setRefreshing(false);
+        if (res) setRules(res);
+        else setLoadError(err ?? true);
+      },
+    );
   }, [latestRules]);
 
   useEffect(() => {
@@ -364,7 +371,7 @@ export default function RulesPage() {
     setEnabledFilter('');
   };
 
-  if (loadError !== null && !rules) return <ErrorBlock onRetry={load} error={loadError} />;
+  if (loadError !== null && !rules) return <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />;
   if (!rules) return <Loading />;
 
   const query = search.trim().toLowerCase();
@@ -404,6 +411,7 @@ export default function RulesPage() {
         <div className="filters">
           <button
             className="btn primary"
+            aria-expanded={showNew}
             onClick={() => {
               setFormError(null);
               closeEdit();
@@ -866,7 +874,7 @@ export default function RulesPage() {
           </div>
         )}
         {testResult && (
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 12 }} role="status" aria-live="polite">
             <Chip tone={testResult.matched ? 'high' : 'success'}>
               {testResult.matched ? t('rules.test.matched') : t('rules.test.none')}
             </Chip>

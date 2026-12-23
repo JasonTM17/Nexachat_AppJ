@@ -118,6 +118,7 @@ public final class GroupCallActivity extends AppCompatActivity {
     private boolean roomFocusFallbackElapsed;
     @Nullable private BroadcastReceiver leaveReceiver;
     @Nullable private AlertDialog leaveConfirmDialog;
+    @Nullable private AlertDialog activePermissionDialog;
     private final Runnable roomFocusFallback = () -> {
         roomFocusFallbackScheduled = false;
         roomFocusFallbackElapsed = true;
@@ -242,9 +243,19 @@ public final class GroupCallActivity extends AppCompatActivity {
         }
     }
 
+    private void dismissPermissionDialog() {
+        if (activePermissionDialog != null) {
+            activePermissionDialog.setOnCancelListener(null);
+            activePermissionDialog.setOnDismissListener(null);
+            activePermissionDialog.dismiss();
+            activePermissionDialog = null;
+        }
+    }
+
     private void showMicSettingsDialog() {
         if (isFinishing() || isDestroyed()) return;
-        new MaterialAlertDialogBuilder(this)
+        dismissPermissionDialog();
+        activePermissionDialog = new MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.group_call_mic_permission_settings)
                 .setPositiveButton(R.string.call_open_settings, (dialog, which) -> {
                     openAppSettings();
@@ -254,11 +265,13 @@ public final class GroupCallActivity extends AppCompatActivity {
                         (dialog, which) -> finish())
                 .setOnCancelListener(dialog -> finish())
                 .show();
+        activePermissionDialog.setOnDismissListener(ignored -> activePermissionDialog = null);
     }
 
     /** Camera is optional: continue voice-only, with Settings when permanently denied. */
     private void showCameraVoiceFallbackDialog(boolean permanentDeny) {
         if (isFinishing() || isDestroyed()) return;
+        dismissPermissionDialog();
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.call_camera_permission_needed)
                 .setPositiveButton(R.string.call_start_as_voice, (dialog, which) -> {
@@ -274,7 +287,8 @@ public final class GroupCallActivity extends AppCompatActivity {
                 finish();
             });
         }
-        builder.show();
+        activePermissionDialog = builder.show();
+        activePermissionDialog.setOnDismissListener(ignored -> activePermissionDialog = null);
     }
 
     private void openAppSettings() {
@@ -582,6 +596,7 @@ public final class GroupCallActivity extends AppCompatActivity {
     @Override protected void onDestroy() {
         mainHandler.removeCallbacks(roomFocusFallback);
         mainHandler.removeCallbacks(openRoomRunnable);
+        dismissPermissionDialog();
         if (leaveConfirmDialog != null) {
             leaveConfirmDialog.setOnDismissListener(null);
             leaveConfirmDialog.dismiss();

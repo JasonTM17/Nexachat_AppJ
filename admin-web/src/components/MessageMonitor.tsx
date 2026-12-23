@@ -124,8 +124,13 @@ function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
           {m.state !== 'AVAILABLE' ? <span className="muted">{t(`monitor.${m.state}`)}</span>
             : chosen === m.id ?
               <Reveal key={m.editedAt ?? m.id} url={path + '/' + m.id + '/reveal'} purpose={purpose}
-                close={() => setChosen(undefined)} /> :
-              <button className="btn ghost sm" onClick={() => setChosen(m.id)}>{t('monitor.inspect')}</button>}
+                close={() => {
+                  setChosen(undefined);
+                  window.requestAnimationFrame(() => {
+                    document.querySelector<HTMLButtonElement>(`[data-monitor-inspect="${m.id}"]`)?.focus();
+                  });
+                }} /> :
+              <button className="btn ghost sm" data-monitor-inspect={m.id} onClick={() => setChosen(m.id)}>{t('monitor.inspect')}</button>}
         </article>)}
     {page?.hasMore && <button className="btn ghost sm monitor-more"
       onClick={() => navigate(page.items[page.items.length - 1].seq)}>{t('monitor.older')}</button>}

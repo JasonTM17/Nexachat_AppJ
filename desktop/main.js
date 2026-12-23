@@ -155,10 +155,15 @@ function createUnreadOverlayIcon() {
   return nativeImage.createFromBitmap(buf, { width: size, height: size });
 }
 
+function activeLocale() {
+  return preferences.language || app.getLocale();
+}
+
 function loadOfflinePage(query) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const fullQuery = {
     ...(preferences.language ? { lang: preferences.language } : {}),
+    ...(preferences.theme && preferences.theme !== 'system' ? { theme: preferences.theme } : {}),
     ...(query || {}),
   };
   offlineLoadPending = true;
@@ -231,7 +236,7 @@ function buildContextMenuTemplate(params, labels, webContents) {
 
 function createApplicationMenu() {
   const isMac = process.platform === 'darwin';
-  const labels = menuLabels(app.getLocale());
+  const labels = menuLabels(activeLocale());
   const template = [
     ...(isMac
       ? [{
@@ -294,35 +299,39 @@ function createApplicationMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+function buildTrayMenu() {
+  const labels = menuLabels(activeLocale());
+  return Menu.buildFromTemplate([
+    {
+      label: labels.open,
+      click: () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.focus();
+        } else {
+          createMainWindow();
+        }
+      },
+    },
+    { type: 'separator' },
+    {
+      label: labels.quit,
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+}
+
 function createTray() {
   if (tray) return;
-  const labels = menuLabels(app.getLocale());
   try {
     const icon = nativeImage.createFromPath(ICON_PATH).resize({ width: 18, height: 18 });
     tray = new Tray(icon);
     tray.setToolTip('NexaChat');
-    tray.setContextMenu(Menu.buildFromTemplate([
-      {
-        label: labels.open,
-        click: () => {
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            if (mainWindow.isMinimized()) mainWindow.restore();
-            mainWindow.show();
-            mainWindow.focus();
-          } else {
-            createMainWindow();
-          }
-        },
-      },
-      { type: 'separator' },
-      {
-        label: labels.quit,
-        click: () => {
-          isQuitting = true;
-          app.quit();
-        },
-      },
-    ]));
+    tray.setContextMenu(buildTrayMenu());
     tray.on('click', () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore();
@@ -449,7 +458,7 @@ function createMainWindow() {
   // spellcheck suggestions for text fields, messages and selections.
   mainWindow.webContents.on('context-menu', (_event, params) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    const template = buildContextMenuTemplate(params || {}, menuLabels(app.getLocale()), mainWindow.webContents);
+    const template = buildContextMenuTemplate(params || {}, menuLabels(activeLocale()), mainWindow.webContents);
     if (template.length === 0) return;
     Menu.buildFromTemplate(template).popup({ window: mainWindow });
   });
@@ -467,7 +476,7 @@ function createMainWindow() {
   mainWindow.on('unresponsive', () => {
     if (!mainWindow || mainWindow.isDestroyed() || unresponsivePromptOpen) return;
     unresponsivePromptOpen = true;
-    const labels = menuLabels(app.getLocale());
+    const labels = menuLabels(activeLocale());
     void dialog.showMessageBox(mainWindow, {
       type: 'warning',
       buttons: [labels.reload, labels.quit, labels.wait],
@@ -549,7 +558,7 @@ if (!singleLock) {
         return shell.openExternal(safeUrl);
       },
       isAllowedRedirectUri: (redirectUri) => isAllowedOrigin(redirectUri, process.env, securityOptions()),
-      getLocale: () => app.getLocale(),
+      getLocale: () => activeLocale(),
       onFocusWindow: focusMainWindow,
     });
     ipcMain.on('nexachat:unread', (event, count) => {
@@ -562,6 +571,14 @@ if (!singleLock) {
       if (!language || language === preferences.language) return;
       preferences = { ...preferences, language };
       savePreferences({ app, fs, preferences });
+      createApplicationMenu();
+      if (tray && !tray.isDestroyed?.()) {
+        try {
+          tray.setContextMenu?.(buildTrayMenu());
+        } catch {
+          // Ignore tray refresh failures on headless platforms.
+        }
+      }
     });
     ipcMain.on('nexachat:theme', (event, value) => {
       if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return;

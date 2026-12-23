@@ -96,4 +96,5 @@
     <dimen name="corner_2xl">24dp</dimen>
     <dimen name="qr_image_size">220dp</dimen>
     <dimen name="qr_preview_height">260dp</dimen>
+    <dimen name="sticker_grid_height">248dp</dimen>
 </resources>

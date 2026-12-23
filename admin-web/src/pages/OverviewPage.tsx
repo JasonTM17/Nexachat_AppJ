@@ -75,7 +75,7 @@ function Spark({ points, label }: { points: TrendPoint[]; label: string }) {
             cx={(w - pad - padR) / 2 + pad}
             cy={h - pad - (values[0] / scaleMax) * (h - pad * 2)}
             r={4}
-            fill="currentColor"
+            fill="var(--primary)"
           />
         ) : (
           <polyline points={coords.join(' ')} />
@@ -148,13 +148,14 @@ export default function OverviewPage() {
   const [refreshing, setRefreshing] = useState(false);
   // load() is stable so it cannot close over `data`; this ref mirrors it so the
   // failure branch can tell an initial-load failure from a failed refresh.
-  const hasData = useRef(false);
+  const dataKeyRef = useRef('');
   // The poll, the visibility handler and the manual button can overlap; only
   // the newest response may write state.
   const latest = useLatestRequest();
 
   const load = useCallback(() => {
     setRefreshing(true);
+    const requestKey = String(days);
     const path = days === 7 ? '/api/v1/admin/overview' : `/api/v1/admin/overview?days=${days}`;
     latest(api<Overview>(path), (d, err) => {
       setRefreshing(false);
@@ -162,38 +163,28 @@ export default function OverviewPage() {
         // A failed poll must not wipe the last good data: keep it and flag the
         // header as stale instead of swapping in the error block.
         setError(err);
-        if (hasData.current) setStale(true);
+        if (dataKeyRef.current === requestKey) setStale(true);
         else setFailed(true);
         return;
       }
-      hasData.current = true;
+      dataKeyRef.current = requestKey;
       setData(d);
       setUpdatedAt(new Date());
       setError(null);
       setFailed(false);
       setStale(false);
     });
-  }, [latest, days]);
+    if (isAdmin) {
+      api<E2eeAdminSnapshot>('/api/v1/admin/e2ee')
+        .then((snap) => setE2eeStats(snap))
+        .catch(() => setE2eeStats(null));
+    }
+  }, [latest, days, isAdmin]);
 
   useEffect(() => {
     load();
   }, [load]);
   useVisiblePolling(load, POLL_MS);
-
-  useEffect(() => {
-    if (!isAdmin) return;
-    let active = true;
-    api<E2eeAdminSnapshot>('/api/v1/admin/e2ee')
-      .then((snap) => {
-        if (active) setE2eeStats(snap);
-      })
-      .catch(() => {
-        if (active) setE2eeStats(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin]);
 
   if (failed) return <ErrorBlock onRetry={load} error={error} retrying={refreshing} />;
   if (!data) return <Loading />;
@@ -326,7 +317,7 @@ export default function OverviewPage() {
           style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}
         >
           <div>
-            <div className="label">{t('overview.e2ee.title')} →</div>
+            <div className="label">{t('overview.e2ee.title')}<span aria-hidden="true"> →</span></div>
             <div className="sub">
               {t('overview.e2ee.detail', {
                 devices: fmtNum(e2eeStats.overview.activeDevices),

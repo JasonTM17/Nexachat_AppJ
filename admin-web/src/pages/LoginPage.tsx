@@ -43,7 +43,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="login-page">
+    <main className="login-page">
       <div className="login-stage">
         <div className="login-stage-header">
           <AdminBrand />
@@ -123,6 +123,6 @@ export default function LoginPage() {
         </div>
         <p className="login-foot">{t('login.foot')}</p>
       </div>
-    </div>
+    </main>
   );
 }

@@ -150,4 +150,32 @@ describe('ConfirmDialog focus', () => {
     expect(background).not.toHaveAttribute('aria-hidden');
     expect(document.body.style.overflow).toBe('');
   });
+
+  it('restores background inert and overflow cleanly when stacked Drawer and ConfirmDialog unmount together', async () => {
+    function Example() {
+      const [show, setShow] = useState(true);
+      return (
+        <>
+          <main><button onClick={() => setShow(false)}>Reset</button></main>
+          {show && (
+            <Drawer title="User" onClose={() => setShow(false)}>
+              <ConfirmDialog
+                title="Confirm action"
+                onConfirm={() => setShow(false)}
+                onCancel={() => setShow(false)}
+              />
+            </Drawer>
+          )}
+        </>
+      );
+    }
+    const { container, unmount } = render(<I18nProvider><Example /></I18nProvider>);
+    const bg = container.querySelector('main')!.parentElement!;
+    expect(bg.inert).toBe(true);
+    expect(document.body.style.overflow).toBe('hidden');
+    unmount();
+    expect(bg.inert).toBe(false);
+    expect(bg).not.toHaveAttribute('aria-hidden');
+    expect(document.body.style.overflow).toBe('');
+  });
 });

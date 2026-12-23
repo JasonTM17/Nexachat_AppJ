@@ -105,6 +105,7 @@ export default function FeedPage() {
   const latestAssignees = useLatestRequest();
   const formatError = useApiErrorMessage();
   const toast = useToast();
+  const [assigneesError, setAssigneesError] = useState<unknown>(null);
   const hasData = useRef(false);
 
   const load = useCallback((clearBanner = true) => {
@@ -144,12 +145,16 @@ export default function FeedPage() {
 
   const loadAssignees = useCallback(() => {
     setAssigneesFailed(false);
+    setAssigneesError(null);
     latestAssignees(
       api<unknown>('/api/v1/admin/feed/assignees')
         .then((res) => expectRecords<FeedAssignee>(res, 'feed assignees')),
-      (res) => {
+      (res, err) => {
         if (res) setAssignees(res);
-        else setAssigneesFailed(true);
+        else {
+          setAssigneesFailed(true);
+          setAssigneesError(err);
+        }
       },
     );
   }, [latestAssignees]);
@@ -311,6 +316,14 @@ export default function FeedPage() {
               <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
             ))}
           </select>
+          {isAdmin && assigneesFailed && (
+            <span className="form-error dialog-inline-error" role="alert">
+              <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
+              <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+                {t('common.retry')}
+              </button>
+            </span>
+          )}
         </label>
       </div>
 
@@ -323,7 +336,7 @@ export default function FeedPage() {
         </div>
       )}
 
-      {failed && <ErrorBlock onRetry={() => load(true)} error={loadError} />}
+      {failed && <ErrorBlock onRetry={() => load(true)} error={loadError} retrying={refreshing} />}
 
       {failed ? null : !data ? (
         <Loading />

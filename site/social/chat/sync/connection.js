@@ -5,7 +5,7 @@ const SYNC_POLL_INTERVAL_MS = 8000;
 export function createConnection({
   doc, win, client, stompFactory, WebSocketImpl, setTimer, clearTimer,
   isEnabled, getAccount, getActiveId, canPoll, updateSyncBadge, runDeltaSync,
-  refreshInbox, handleEnvelope, onActivityEvent, onCall, onCallError,
+  refreshInbox, handleEnvelope, onActivityEvent, onCall, onCallError, onDisconnected,
 }) {
   let syncStatus = 'connecting'; // 'live' | 'connecting' | 'fallback'
   let stompClient = null;
@@ -82,6 +82,7 @@ export function createConnection({
         syncStatus = 'fallback';
         subscribedTopicId = null;
         updateSyncBadge(syncStatus);
+        onDisconnected?.();
         // Calling refreshInbox() on disconnect also lets the HTTP client refresh an expired JWT before the next STOMP CONNECT.
         void refreshInbox();
         scheduleSyncPoll();

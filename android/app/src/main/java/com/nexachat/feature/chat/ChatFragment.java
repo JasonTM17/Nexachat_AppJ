@@ -38,6 +38,7 @@ import com.nexachat.BuildConfig;
 import com.nexachat.R;
 import com.nexachat.call.core.CallMediaType;
 import com.nexachat.core.common.ViewDialogTracker;
+import java.util.Objects;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.ui.AppPalette;
@@ -125,6 +126,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private static final String SAVED_SEARCH_OPEN = "chat_search_open";
     private static final String SAVED_SEARCH_QUERY = "chat_search_query";
     private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
+    @Nullable private ChatViewModel.UiState lastRenderedState;
     private FragmentChatBinding binding;
     private ChatViewModel viewModel;
     private InboxViewModel inboxViewModel;
@@ -704,7 +706,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         viewModel.getWallpaperState().observe(getViewLifecycleOwner(), this::renderChatWallpaper);
         viewModel.getUiState().observe(getViewLifecycleOwner(), next -> {
             if (next != null) {
+                ChatViewModel.UiState previous = lastRenderedState;
                 state = next;
+                if (previous != null && isInputOnlyChange(previous, next)) {
+                    lastRenderedState = next;
+                    if (composer != null) composer.render(next);
+                    onChatActivity(next);
+                    if (isResumed()) observeIncomingPhotos(next);
+                    return;
+                }
                 render();
                 onChatActivity(next);
                 if (isResumed()) observeIncomingPhotos(next);
@@ -922,6 +932,41 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         composer.render(state);
         applyE2eeChrome();
         applyDisappearingChrome();
+        lastRenderedState = state;
+    }
+
+    private static boolean isInputOnlyChange(
+            @NonNull ChatViewModel.UiState prev,
+            @NonNull ChatViewModel.UiState next) {
+        return prev.isLoading() == next.isLoading()
+                && prev.getMessages() == next.getMessages()
+                && prev.getSending() == next.getSending()
+                && !Objects.equals(prev.getInput(), next.getInput())
+                && prev.isPeerTyping() == next.isPeerTyping()
+                && Objects.equals(prev.getPeerName(), next.getPeerName())
+                && Objects.equals(prev.getPeerAvatar(), next.getPeerAvatar())
+                && prev.isGroup() == next.isGroup()
+                && prev.isCanPin() == next.isCanPin()
+                && prev.isConnected() == next.isConnected()
+                && prev.isHasMore() == next.isHasMore()
+                && Objects.equals(prev.getChatError(), next.getChatError())
+                && prev.getPendingAttachments() == next.getPendingAttachments()
+                && Objects.equals(prev.getReplyTarget(), next.getReplyTarget())
+                && prev.getPins() == next.getPins()
+                && prev.getPeerReadSeq() == next.getPeerReadSeq()
+                && prev.getPeerDeliveredSeq() == next.getPeerDeliveredSeq()
+                && Objects.equals(prev.getPeerPresence(), next.getPeerPresence())
+                && Objects.equals(prev.getOtherUserId(), next.getOtherUserId())
+                && prev.isShowSeen() == next.isShowSeen()
+                && prev.isConversationPinned() == next.isConversationPinned()
+                && prev.isE2eeEnabled() == next.isE2eeEnabled()
+                && prev.isLastMessageEncrypted() == next.isLastMessageEncrypted()
+                && prev.getKeysetTrust() == next.getKeysetTrust()
+                && prev.isSendingPaused() == next.isSendingPaused()
+                && prev.getKeysetPause() == next.getKeysetPause()
+                && prev.getDisappearingSeconds() == next.getDisappearingSeconds()
+                && Objects.equals(prev.getWallpaperKey(), next.getWallpaperKey())
+                && prev.getWallpaperDim() == next.getWallpaperDim();
     }
 
     /**
@@ -1064,15 +1109,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void openGroupInfo() {
         if (binding == null || bubbleMode) return;
-        try {
-            NavController nav = NavHostFragment.findNavController(this);
-            androidx.navigation.NavDestination current = nav.getCurrentDestination();
-            if (current == null || current.getId() != R.id.chatFragment) return;
-            Bundle args = new Bundle();
-            args.putString(ARG_CONVERSATION_ID, conversationId);
-            nav.navigate(R.id.groupDetailFragment, args);
-        } catch (IllegalStateException ignored) {
-            feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
+        Bundle args = new Bundle();
+        args.putString(ARG_CONVERSATION_ID, conversationId);
+        if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.chatFragment, R.id.groupDetailFragment, args)) {
+            NavController nav = safeNavController();
+            if (nav == null) {
+                feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
+            }
         }
     }
 
@@ -1422,12 +1466,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, conversationId);
         args.putString("peerName", state != null ? state.getPeerName() : null);
-        try {
-            NavHostFragment.findNavController(this).navigate(R.id.encryptionFragment, args);
-        } catch (IllegalStateException ignored) {
-            if (binding != null) {
-                feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
-            }
+        if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.chatFragment, R.id.encryptionFragment, args)
+                && safeNavController() == null && binding != null) {
+            feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
         }
     }
 
@@ -1597,13 +1639,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void openStarred() {
-        try {
-            NavHostFragment.findNavController(this)
-                    .navigate(R.id.starredMessagesFragment);
-        } catch (RuntimeException ignored) {
-            if (binding != null) {
-                feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
-            }
+        if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.chatFragment, R.id.starredMessagesFragment)
+                && safeNavController() == null && binding != null) {
+            feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
         }
     }
 
@@ -1672,12 +1711,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, conversationId);
         args.putBoolean("isGroup", state.isGroup());
-        try {
-            NavHostFragment.findNavController(this).navigate(R.id.groupBoardFragment, args);
-        } catch (RuntimeException ignored) {
-            if (binding != null) {
-                feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
-            }
+        if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.chatFragment, R.id.groupBoardFragment, args)
+                && safeNavController() == null && binding != null) {
+            feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
         }
     }
 
@@ -1687,12 +1724,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, conversationId);
-        try {
-            NavHostFragment.findNavController(this).navigate(R.id.archiveFragment, args);
-        } catch (RuntimeException ignored) {
-            if (binding != null) {
-                feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
-            }
+        if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.chatFragment, R.id.archiveFragment, args)
+                && safeNavController() == null && binding != null) {
+            feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
         }
     }
 
@@ -1886,7 +1921,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         Bundle args = new Bundle();
         args.putString(ShortVideoLinks.ARG_POST_ID, clip);
-        nav.navigate(R.id.shortVideoFragment, args);
+        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                nav, R.id.chatFragment, R.id.shortVideoFragment, args, null);
     }
     @Override public void onMessageLongPress(@NonNull String messageId) {
         ChatMessage message = resolveOriginal(messageId); if (message == null) return;
@@ -1944,6 +1980,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Override public void forward(@NonNull ChatMessage value) { showForward(value); }
     @Override public void translate(@NonNull ChatMessage value) { viewModel.translateMessage(value); }
     @Override public void showOriginal(@NonNull ChatMessage value) { viewModel.showOriginal(value); }
+    @Override public void trackDialog(@NonNull AlertDialog dialog) { dialogTracker.track(dialog); }
     @Override public void onRetryTap(@NonNull String messageId) { viewModel.retryFailed(messageId); }
     @Override public void onReplyQuoteTap(@NonNull String replyToId) { viewModel.jumpToMessage(replyToId); }
     @Override public void onOpenMedia(@NonNull String messageId, @NonNull AttachmentDto attachment) {
@@ -2008,7 +2045,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         args.putString(com.nexachat.feature.camera.CameraCaptureFragment.ARG_RESULT_KEY,
                 "chat_camera_result");
         args.putBoolean(com.nexachat.feature.camera.CameraCaptureFragment.ARG_ALLOW_VIDEO, true);
-        nav.navigate(R.id.cameraCaptureFragment, args);
+        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                nav, R.id.chatFragment, R.id.cameraCaptureFragment, args, null);
     }
     @Override public void onPickDocument() {
         try {
@@ -2137,6 +2175,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         timeline = null;
         searchBackCallback = null;
         lastHeaderAvatarKey = null;
+        lastRenderedState = null;
         adapter = null;
         binding = null;
         super.onDestroyView();

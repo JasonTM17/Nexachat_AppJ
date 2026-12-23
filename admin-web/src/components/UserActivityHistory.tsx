@@ -652,7 +652,9 @@ export default function UserActivityHistory({
   const [purpose, setPurpose] = useState('');
   const [activeUserId, setActiveUserId] = useState<string | null>(null);
   const [input, setInput] = useState(initialUserId ?? '');
-  const [target, setTarget] = useState<string | null>(fixedId);
+  const [target, setTarget] = useState<string | null>(
+    fixedId ?? (initialUserId && UUID_RE.test(initialUserId.trim()) ? initialUserId.trim() : null),
+  );
   const [inputError, setInputError] = useState(false);
   const [purposeError, setPurposeError] = useState(false);
   const previousUser = useRef(fixedId);

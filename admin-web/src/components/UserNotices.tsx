@@ -57,7 +57,7 @@ export default function UserNotices({ userId }: { userId: string }) {
         </button>
       </div>
       <p className="muted meta-copy" style={{ marginTop: 4 }}>{t('notices.notice')}</p>
-      {error !== null && !data ? (
+      {error !== null && (!data || data.page !== page) ? (
         <ErrorBlock error={error} onRetry={() => load(page)} retrying={loading} />
       ) : !data ? (
         <Loading />

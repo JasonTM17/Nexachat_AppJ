@@ -61,6 +61,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
         void forward(@NonNull ChatMessage message);
         void translate(@NonNull ChatMessage message);
         void showOriginal(@NonNull ChatMessage message);
+        default void trackDialog(@NonNull androidx.appcompat.app.AlertDialog dialog) {}
     }
 
     private enum MessageActionKind {
@@ -399,7 +400,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
             }
             default -> throw new IllegalArgumentException("A delete action is required");
         }
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(title)
                 .setMessage(body)
                 .setNegativeButton(R.string.action_cancel, null)
@@ -407,18 +408,22 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                 // dismissing when the user confirms, so getParentFragment()
                 // is null by the time the dialog button fires.
                 .setPositiveButton(R.string.action_delete,
-                        (dialog, which) -> callbacks.delete(message, action))
-                .show());
+                        (ignored, which) -> callbacks.delete(message, action))
+                .show();
+        FormDialogs.markDestructive(dialog);
+        callbacks.trackDialog(dialog);
     }
 
     private void confirmDiscardRejectedAttachment(ChatMessage message, Actions callbacks) {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.action_discard_unsent_attachment)
                 .setMessage(R.string.dialog_discard_unsent_attachment_body)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.action_remove,
-                        (dialog, which) -> callbacks.discardRejectedAttachment(message))
-                .show());
+                        (ignored, which) -> callbacks.discardRejectedAttachment(message))
+                .show();
+        FormDialogs.markDestructive(dialog);
+        callbacks.trackDialog(dialog);
     }
 
     private static void copy(@NonNull Context context, @NonNull String text) {

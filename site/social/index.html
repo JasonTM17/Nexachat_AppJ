@@ -958,16 +958,16 @@
               </button>
             </form>
             <dialog class="chat-location-dialog" id="chat-location-dialog" aria-labelledby="chat-location-dialog-title">
-              <div class="chat-location-dialog-body">
+              <form class="chat-location-dialog-body" id="chat-location-form" method="dialog">
                 <h3 id="chat-location-dialog-title" data-i18n="locationDialogTitle">Gửi vị trí hiện tại</h3>
                 <p class="chat-location-coords" id="chat-location-coords" role="status" aria-live="polite"></p>
                 <label class="field-label" for="chat-location-label" data-i18n="locationLabelHint">Nhãn (tùy chọn)</label>
                 <input class="text-input" id="chat-location-label" type="text" maxlength="80" autocomplete="off">
                 <div class="chat-location-dialog-actions">
                   <button type="button" class="button button-secondary" id="chat-location-cancel" data-i18n="chatCancel">Hủy</button>
-                  <button type="button" class="button button-primary" id="chat-location-send" data-i18n="locationSendBtn">Gửi vị trí</button>
+                  <button type="submit" class="button button-primary" id="chat-location-send" data-i18n="locationSendBtn">Gửi vị trí</button>
                 </div>
-              </div>
+              </form>
             </dialog>
             <p class="status-message" id="chat-composer-status" aria-live="polite" hidden></p>
           </div>
@@ -1566,18 +1566,20 @@
       <div class="media-lightbox-stage">
         <img class="media-lightbox-img" id="chat-image-lightbox-img" alt="">
       </div>
+      <p class="chat-image-lightbox-status" id="chat-image-lightbox-status" role="status" aria-live="polite" hidden></p>
     </div>
   </dialog>
 
   <section class="chat-call-overlay" id="chat-call-overlay" role="dialog" aria-modal="true" aria-labelledby="chat-call-peer-name" hidden>
     <div class="chat-call-stage" id="chat-call-stage">
-      <video class="chat-call-remote-video" id="chat-call-remote-video" autoplay playsinline hidden></video>
+      <video class="chat-call-remote-video" id="chat-call-remote-video" autoplay playsinline muted hidden></video>
       <audio class="chat-call-remote-audio" id="chat-call-remote-audio" autoplay playsinline></audio>
       <div class="chat-call-peer-card" id="chat-call-peer-card">
         <div class="chat-call-avatar-ring" id="chat-call-avatar"></div>
         <h2 class="chat-call-peer-name" id="chat-call-peer-name">NexaChat</h2>
         <p class="chat-call-status" id="chat-call-status" role="status" aria-live="polite"></p>
         <p class="chat-call-timer" id="chat-call-timer" hidden>00:00</p>
+        <button class="chat-call-play-audio" id="chat-call-play-audio" type="button" hidden>Phát âm thanh</button>
       </div>
       <div class="chat-call-local-wrap" id="chat-call-local-wrap" hidden>
         <video class="chat-call-local-video" id="chat-call-local-video" autoplay playsinline muted></video>
@@ -1631,7 +1633,9 @@
 
   <p class="chat-call-toast" id="chat-call-toast" role="status" aria-live="polite" hidden></p>
 
-  <div class="group-call-alert-region" id="group-call-alert" role="status" aria-live="polite" aria-atomic="true"></div>
-  <div class="activity-banner-region" id="activity-banner" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div class="floating-banner-stack">
+    <div class="group-call-alert-region" id="group-call-alert" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div class="activity-banner-region" id="activity-banner" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>
 </body>
 </html>

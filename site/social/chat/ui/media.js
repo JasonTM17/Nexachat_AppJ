@@ -120,6 +120,10 @@ export function createMediaView({
     lightboxState = null;
     if (els.imageLightboxImg) els.imageLightboxImg.removeAttribute('src');
     if (els.imageLightboxCaption) els.imageLightboxCaption.textContent = '';
+    if (els.imageLightboxStatus) {
+      els.imageLightboxStatus.textContent = '';
+      els.imageLightboxStatus.hidden = true;
+    }
     if (els.imageLightbox?.open) {
       els.imageLightbox.close?.();
     }
@@ -131,6 +135,10 @@ export function createMediaView({
     lightboxState = { path, filename: att?.originalName || 'image' };
     els.imageLightboxImg.alt = label;
     if (els.imageLightboxCaption) els.imageLightboxCaption.textContent = label;
+    if (els.imageLightboxStatus) {
+      els.imageLightboxStatus.textContent = '';
+      els.imageLightboxStatus.hidden = true;
+    }
     if (els.imageLightboxDownload) els.imageLightboxDownload.textContent = tr('lightboxDownload');
     els.imageLightboxClose?.setAttribute('aria-label', tr('lightboxClose'));
     translate();
@@ -201,11 +209,15 @@ export function createMediaView({
     }
   }
 
-  async function downloadAuthenticatedFile(path, filename) {
+  async function downloadAuthenticatedFile(path, filename, statusTarget = els.composerStatus) {
     const epoch = getEpoch();
     try {
       const blob = await client.fetchChatAttachmentBlob(path);
       if (epoch !== getEpoch()) return;
+      if (statusTarget && statusTarget === els.imageLightboxStatus) {
+        statusTarget.textContent = '';
+        statusTarget.hidden = true;
+      }
       const url = URLImpl.createObjectURL(blob);
       objectUrls.add(url);
       const link = doc.createElement('a');
@@ -221,7 +233,7 @@ export function createMediaView({
       }, 60_000);
     } catch (error) {
       if (epoch === getEpoch() && !handleChatError(error)) {
-        showStatus(els.composerStatus, tr('downloadFailed'));
+        showStatus(statusTarget || els.composerStatus, tr('downloadFailed'));
       }
     }
   }
@@ -371,7 +383,11 @@ export function createMediaView({
   els.imageLightboxClose?.addEventListener('click', () => closeImageLightbox());
   els.imageLightboxDownload?.addEventListener('click', () => {
     if (lightboxState?.path) {
-      void downloadAuthenticatedFile(lightboxState.path, lightboxState.filename || 'image');
+      void downloadAuthenticatedFile(
+        lightboxState.path,
+        lightboxState.filename || 'image',
+        els.imageLightboxStatus || els.composerStatus,
+      );
     }
   });
   els.imageLightbox?.addEventListener('click', (e) => {

@@ -423,6 +423,8 @@ export async function revokeSession(
   return refreshToken.startsWith(COOKIE_PREFIX) ? withBrowserSession(revoke).catch(() => false) : revoke();
 }
 
+export const SIGN_OUT_EVENT_KEY = 'admin.signOutAt';
+
 async function sendRevocation(refreshToken: string, accessToken: string | null): Promise<boolean> {
   // Bound the whole revocation (logout, optional refresh, retried logout) so a
   // dead network cannot keep sign-out waiting forever and hide the

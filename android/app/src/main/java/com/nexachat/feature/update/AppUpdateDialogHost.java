@@ -367,7 +367,14 @@ public final class AppUpdateDialogHost {
             Intent settingsIntent = new Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:" + activity.getPackageName()));
-            unknownSourcesLauncher.launch(settingsIntent);
+            try {
+                unknownSourcesLauncher.launch(settingsIntent);
+            } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                if (dialogStatus != null) {
+                    dialogStatus.setVisibility(View.VISIBLE);
+                    dialogStatus.setText(R.string.app_update_download_failed);
+                }
+            }
             return;
         }
         startDirectDownload(metadata);

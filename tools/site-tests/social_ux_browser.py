@@ -77,7 +77,16 @@ def exercise(browser, width, lang, scheme, scale, output):
             if (!el.getClientRects().length) continue;
             const r = el.getBoundingClientRect();
             if (r.width < 2 || r.height < 2) continue;
-            if (r.x < -1 || r.right > viewport + 1) issues.push(el.id + ' outside viewport');
+            const inScrollRail = (() => {
+              let cur = el.parentElement;
+              while (cur && cur !== root.parentElement) {
+                const style = getComputedStyle(cur);
+                if (style.overflowX === 'auto' || style.overflowX === 'scroll') return true;
+                cur = cur.parentElement;
+              }
+              return false;
+            })();
+            if (!inScrollRail && (r.x < -1 || r.right > viewport + 1)) issues.push(el.id + ' outside viewport');
             if (el.tagName === 'BUTTON' && el.scrollWidth > el.clientWidth + 1)
               issues.push(el.id + ' clipped ' + el.scrollWidth + '/' + el.clientWidth);
           }
@@ -87,7 +96,11 @@ def exercise(browser, width, lang, scheme, scale, output):
           }
           if (root.id === 'feed-controls') {
             const filters = document.getElementById('feed-media-filters');
-            if (filters.scrollWidth > filters.clientWidth) issues.push('hidden feed filter');
+            const filterStyle = filters ? getComputedStyle(filters) : null;
+            const isScrollRail = filterStyle && (filterStyle.overflowX === 'auto' || filterStyle.overflowX === 'scroll');
+            if (filters && filters.scrollWidth > filters.clientWidth && !isScrollRail) {
+              issues.push('hidden feed filter');
+            }
           }
           return issues;
         }""")

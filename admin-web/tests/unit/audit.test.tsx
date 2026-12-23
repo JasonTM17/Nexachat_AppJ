@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import AuditPage from '../../src/pages/AuditPage';
 import { I18nProvider } from '../../src/i18n';
@@ -40,9 +41,11 @@ const page = (items: AuditEntry[]): Page<AuditEntry> => ({
 
 const renderPage = () =>
   render(
-    <I18nProvider>
-      <AuditPage />
-    </I18nProvider>,
+    <MemoryRouter>
+      <I18nProvider>
+        <AuditPage />
+      </I18nProvider>
+    </MemoryRouter>,
   );
 
 let originalCreateObjectURL: typeof URL.createObjectURL | undefined;
@@ -283,7 +286,7 @@ describe('AuditPage', () => {
     await user.click(historyTab);
     expect(historyTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'User history' })).toBeInTheDocument();
-    expect(screen.queryByText('u-admin')).toBeNull();
+    expect(screen.getByText('u-admin')).not.toBeVisible();
     expect(screen.getByRole('heading', { name: 'User history' })).toBeInTheDocument();
     expect(screen.getByLabelText('User ID')).toHaveValue(targetId);
     // Viewing history still requires a purpose and an explicit start.
@@ -447,11 +450,13 @@ describe('AuditPage', () => {
       return Promise.resolve(page([entry()]));
     });
     render(
-      <I18nProvider>
-        <SessionProvider>
-          <AuditPage />
-        </SessionProvider>
-      </I18nProvider>,
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <AuditPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
     );
     expect(await screen.findByText('u-admin')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();

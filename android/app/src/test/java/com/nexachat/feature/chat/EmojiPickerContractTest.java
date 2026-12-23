@@ -67,11 +67,11 @@ public final class EmojiPickerContractTest {
         assertEquals("androidx.recyclerview.widget.RecyclerView", strip.getTagName());
         Element emojiGrid = element(layout, "emojiGrid");
         assertEquals("androidx.recyclerview.widget.RecyclerView", emojiGrid.getTagName());
-        assertEquals("248dp", emojiGrid.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("@dimen/sticker_grid_height", emojiGrid.getAttributeNS(ANDROID, "layout_height"));
         assertEquals("gone", emojiGrid.getAttributeNS(ANDROID, "visibility"));
         Element stickerGrid = element(layout, "stickerGrid");
         assertEquals("androidx.recyclerview.widget.RecyclerView", stickerGrid.getTagName());
-        assertEquals("248dp", stickerGrid.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("@dimen/sticker_grid_height", stickerGrid.getAttributeNS(ANDROID, "layout_height"));
     }
 
     @Test

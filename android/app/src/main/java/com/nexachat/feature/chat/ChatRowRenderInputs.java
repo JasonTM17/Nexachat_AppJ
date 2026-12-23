@@ -78,7 +78,7 @@ public final class ChatRowRenderInputs {
         hasLast = false;
     }
 
-    private static long localDayStartEpochMs(long nowEpochMs) {
+    static long localDayStartEpochMs(long nowEpochMs) {
         Calendar day = Calendar.getInstance();
         day.setTimeInMillis(nowEpochMs);
         day.set(Calendar.HOUR_OF_DAY, 0);

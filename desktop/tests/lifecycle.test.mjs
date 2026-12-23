@@ -389,7 +389,7 @@ test('language/theme IPC persists preferences, localizes offline recovery, and s
     assert.equal(win.backgroundColor, '#f5f1f3', 'theme IPC updates the native window background');
 
     win.webContents.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', 'https://nexachat.io.vn/social/', true);
-    assert.deepEqual(win.loadFileCalls.at(-1).options, { query: { lang: 'vi', reason: 'offline' } });
+    assert.deepEqual(win.loadFileCalls.at(-1).options, { query: { lang: 'vi', theme: 'light', reason: 'offline' } });
     win.emit('close', { preventDefault() {} });
 
     const second = createElectronHarness({ userDataDir: dir, nativeThemeDark: true });
@@ -397,7 +397,7 @@ test('language/theme IPC persists preferences, localizes offline recovery, and s
     const relaunched = second.createdWindows[0];
     assert.equal(relaunched.options.backgroundColor, '#f5f1f3', 'stored light theme overrides OS dark at boot');
     relaunched.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
-    assert.deepEqual(relaunched.loadFileCalls.at(-1).options, { query: { lang: 'vi', reason: 'crash' } });
+    assert.deepEqual(relaunched.loadFileCalls.at(-1).options, { query: { lang: 'vi', theme: 'light', reason: 'crash' } });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

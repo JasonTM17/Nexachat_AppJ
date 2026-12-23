@@ -104,6 +104,7 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
           aria-label={t('feed.video.label')}
           src={url}
           onError={() => {
+            restoreFocusRef.current = true;
             close();
             setFailed(true);
           }}

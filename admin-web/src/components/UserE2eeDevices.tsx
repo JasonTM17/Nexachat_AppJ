@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type E2eeDeviceMetadata } from '../api';
 import { useI18n } from '../i18n';
+import { useLatestRequest } from '../lib/async';
 import { expectRecords } from '../lib/shape';
 import { Chip, ConfirmDialog, ErrorBlock, Loading, Toast, fmtTime, useApiErrorMessage, useToast } from './ui';
 
@@ -13,6 +14,7 @@ export default function UserE2eeDevices({
 }) {
   const { t } = useI18n();
   const formatError = useApiErrorMessage();
+  const latest = useLatestRequest();
   const toast = useToast();
   const [devices, setDevices] = useState<E2eeDeviceMetadata[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,13 +26,22 @@ export default function UserE2eeDevices({
   const load = useCallback(() => {
     setLoading(true);
     setError(null);
-    api<unknown>(`/api/v1/admin/e2ee/users/${encodeURIComponent(userId)}/devices`)
-      .then((res) => setDevices(expectRecords<E2eeDeviceMetadata>(res, 'e2ee devices')))
-      .catch((err) => setError(err))
-      .finally(() => setLoading(false));
-  }, [userId]);
+    latest(
+      api<unknown>(`/api/v1/admin/e2ee/users/${encodeURIComponent(userId)}/devices`)
+        .then((res) => expectRecords<E2eeDeviceMetadata>(res, 'e2ee devices')),
+      (res, err) => {
+        setLoading(false);
+        if (res) setDevices(res);
+        else setError(err);
+      },
+    );
+  }, [latest, userId]);
 
   useEffect(() => {
+    setDevices(null);
+    setError(null);
+    setActionError(null);
+    setTarget(null);
     load();
   }, [load]);
 
@@ -72,9 +83,27 @@ export default function UserE2eeDevices({
       ) : error !== null && !devices ? (
         <ErrorBlock error={error} onRetry={load} retrying={loading} />
       ) : !devices || devices.length === 0 ? (
-        <p className="muted meta-copy">{t('e2ee.devices.empty')}</p>
+        <>
+          {error !== null && (
+            <div className="form-error dialog-inline-error" role="alert">
+              <span>{formatError(error)}</span>
+              <button type="button" className="btn ghost sm" onClick={load} disabled={loading}>
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
+          <p className="muted meta-copy">{t('e2ee.devices.empty')}</p>
+        </>
       ) : (
-        <div style={{ display: 'grid', gap: 10 }}>
+        <div style={{ display: 'grid', gap: 10 }} aria-busy={loading || undefined}>
+          {error !== null && (
+            <div className="form-error dialog-inline-error" role="alert">
+              <span>{formatError(error)}</span>
+              <button type="button" className="btn ghost sm" onClick={load} disabled={loading}>
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
           {devices.map((device) => (
             <article key={device.id} className="card" style={{ padding: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -91,6 +120,7 @@ export default function UserE2eeDevices({
                     type="button"
                     className="btn danger sm"
                     disabled={busy}
+                    aria-label={`${t('e2ee.devices.revoke')} · ${device.id}`}
                     onClick={() => setTarget(device)}
                   >
                     {t('e2ee.devices.revoke')}

@@ -30,7 +30,7 @@ type PendingAction =
  * client-side cache to invalidate.
  */
 export default function SocialPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { isAdmin, loading: sessionLoading } = useSession();
   const formatError = useApiErrorMessage();
   const toast = useToast();
@@ -48,7 +48,7 @@ export default function SocialPage() {
 
   const [draftForm, setDraftForm] = useState(EMPTY_DRAFT);
   const [draftBusy, setDraftBusy] = useState(false);
-  const [previewLang, setPreviewLang] = useState<'vi' | 'en'>('vi');
+  const [previewLang, setPreviewLang] = useState<'vi' | 'en'>(lang);
 
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);

@@ -225,7 +225,7 @@ describe('E2eePage', () => {
 
     renderPage();
     expect(await screen.findByText('An · Binh')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Disable E2EE' }));
+    await user.click(screen.getByRole('button', { name: /Disable E2EE/ }));
     await user.type(await screen.findByLabelText(/Reason/i), 'Emergency incident');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
