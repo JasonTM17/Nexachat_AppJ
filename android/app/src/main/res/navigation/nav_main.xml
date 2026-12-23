@@ -77,6 +77,15 @@
         android:label="@string/profile_title" />
 
     <fragment
+        android:id="@+id/botManageFragment"
+        android:name="com.nexachat.feature.bot.owner.BotManageFragment"
+        android:label="@string/bot_owner_title">
+        <argument
+            android:name="botId"
+            app:argType="string" />
+    </fragment>
+
+    <fragment
         android:id="@+id/languageSettingsFragment"
         android:name="com.nexachat.feature.profile.LanguageSettingsFragment"
         android:label="@string/settings_language" />
