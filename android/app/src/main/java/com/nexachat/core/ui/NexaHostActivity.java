@@ -233,9 +233,7 @@ public class NexaHostActivity extends AppCompatActivity {
         if (bottomNav != null) {
             // The root owns system insets. Material must not add them to the pill itself.
             ViewCompat.setOnApplyWindowInsetsListener(bottomNav, (view, insets) -> insets);
-            int surface = MaterialColors.getColor(bottomNav, isConfigurationNight()
-                    ? com.google.android.material.R.attr.colorSurfaceContainer
-                    : com.google.android.material.R.attr.colorSurface);
+            int surface = MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorSurfaceContainer);
             bottomNav.setBackgroundTintList(ColorStateList.valueOf(surface));
             insetTarget.addOnLayoutChangeListener((parent, l, t, r, b, ol, ot, or, ob) -> {
                 var params = (android.widget.LinearLayout.LayoutParams) bottomNav.getLayoutParams();

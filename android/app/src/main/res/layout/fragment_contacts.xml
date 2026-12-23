@@ -117,7 +117,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_marginHorizontal="@dimen/space_md"
-        android:clipToPadding="false"
+        android:clipToPadding="true"
         android:paddingBottom="@dimen/space_lg"
         app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 

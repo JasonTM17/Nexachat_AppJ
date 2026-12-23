@@ -3,6 +3,7 @@
     <dimen name="people_filter_height">40dp</dimen>
     <style name="Widget.NexaChat.Chip.PeopleFilter" parent="Widget.NexaChat.Chip.Filter">
         <item name="checkedIconVisible">false</item>
+        <item name="chipStrokeWidth">0dp</item>
         <item name="chipStartPadding">10dp</item>
         <item name="chipEndPadding">10dp</item>
     </style>

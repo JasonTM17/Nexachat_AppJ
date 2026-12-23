@@ -8,9 +8,6 @@ import android.graphics.drawable.LayerDrawable;
 import android.graphics.Typeface;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.text.style.BackgroundColorSpan;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
 import android.text.TextUtils;
 import android.view.GestureDetector;
@@ -70,6 +67,7 @@ import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.ReactionChip;
 import com.nexachat.feature.chat.ChatBubbleColors;
 import com.nexachat.feature.chat.ChatBubbleRules;
+import com.nexachat.feature.chat.MentionPillColors;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.feed.ShortVideoLinks;
 import java.text.DateFormat;
@@ -1910,38 +1908,78 @@ public final class MessageBubbleBinder {
                 || MessageViewTypeMapper.isSystemMessage(message) || message.isDeleted()
                 || !body.getText().toString().contentEquals(content)) return;
         if (message.getMentions().isEmpty() && !message.isMentionAll()) {
+            CharSequence current = body.getText();
+            if (current instanceof Spanned spanned) {
+                Object[] existing = spanned.getSpans(0, spanned.length(), Object.class);
+                if (existing != null && existing.length > 0) {
+                    body.setText(content);
+                }
+            }
             body.setContentDescription(null);
             return;
         }
-        SpannableString styled = new SpannableString(body.getText());
-        int otherBackground = resolveThemeColor(root.getContext(),
-                com.google.android.material.R.attr.colorTertiaryContainer);
-        int otherForeground = resolveThemeColor(root.getContext(),
-                com.google.android.material.R.attr.colorOnTertiaryContainer);
-        int ownBackground = resolveThemeColor(root.getContext(),
-                com.google.android.material.R.attr.colorPrimaryContainer);
-        int ownForeground = resolveThemeColor(root.getContext(),
-                com.google.android.material.R.attr.colorOnPrimaryContainer);
+        // Build from the plain content string so partial MENTIONS rebinds never carry
+        // forward spans from an earlier render.
+        SpannableString styled = new SpannableString(content);
+        boolean outgoing = message.getMine();
+        boolean night = ChatBubbleColors.isNight(root.getContext());
+        android.content.Context context = root.getContext();
+        float cornerRadius = root.getResources().getDimension(R.dimen.corner_md);
+        float horizontalPad = root.getResources().getDimension(R.dimen.space_xs);
+        float verticalInset = root.getResources().getDimension(R.dimen.space_xxs) * 0.5f;
+
+        int selfPillBg = MentionPillColors.selfPillBackground(
+                resolveThemeColor(context, androidx.appcompat.R.attr.colorPrimary));
+        int selfPillFg = MentionPillColors.selfPillForeground(
+                resolveThemeColor(context, com.google.android.material.R.attr.colorOnPrimary));
+        int outgoingText = renderCache.colorResource(context, R.color.chat_bubble_outgoing_text);
+        int outgoingPillBg = MentionPillColors.outgoingPillBackground(
+                ChatBubbleColors.bubbleGradientStartArgb(chatColor, night), outgoingText);
+        int incomingBubbleFill = mentionedMe
+                ? resolveThemeColor(context, com.google.android.material.R.attr.colorSecondaryContainer)
+                : renderCache.colorResource(context, R.color.bubble_other);
+        int otherMentionFg = MentionPillColors.otherMentionText(
+                resolveThemeColor(context, androidx.appcompat.R.attr.colorPrimary),
+                resolveThemeColor(context, com.google.android.material.R.attr.colorOnSurface),
+                incomingBubbleFill);
+
         for (MessageMention mention : message.getMentions()) {
             int start = mention.getOffset();
             int end = start + mention.getLength();
             if (!com.nexachat.feature.chat.MentionDraft.isValidRange(content, start, mention.getLength())
                     || end > styled.length()) continue;
             boolean own = currentUserId != null && currentUserId.equals(mention.getUserId());
-            addBubbleSpan(styled, start, end, own ? ownBackground : otherBackground,
-                    own ? ownForeground : otherForeground);
-        }
-        if (message.isMentionAll()) {
-            int start = content.indexOf(com.nexachat.feature.chat.MentionDraft.ALL_TOKEN);
-            if (start >= 0 && start + com.nexachat.feature.chat.MentionDraft.ALL_TOKEN.length() <= styled.length()) {
-                addBubbleSpan(styled, start, start + com.nexachat.feature.chat.MentionDraft.ALL_TOKEN.length(),
-                        mentionedMe ? ownBackground : otherBackground,
-                        mentionedMe ? ownForeground : otherForeground);
+            if (outgoing) {
+                addBubblePill(styled, start, end, outgoingPillBg, outgoingText, true,
+                        cornerRadius, horizontalPad, verticalInset);
+            } else if (own) {
+                addBubblePill(styled, start, end, selfPillBg, selfPillFg, true,
+                        cornerRadius, horizontalPad, verticalInset);
+            } else {
+                addBubblePill(styled, start, end, 0, otherMentionFg, false,
+                        cornerRadius, horizontalPad, verticalInset);
             }
         }
-        body.setTextColor(mentionedMe ? resolveThemeColor(root.getContext(),
-                com.google.android.material.R.attr.colorOnSecondaryContainer)
-                : body.getCurrentTextColor());
+        if (message.isMentionAll()) {
+            String token = com.nexachat.feature.chat.MentionDraft.ALL_TOKEN;
+            int from = 0;
+            int start;
+            while ((start = content.indexOf(token, from)) >= 0
+                    && start + token.length() <= styled.length()) {
+                int end = start + token.length();
+                if (outgoing) {
+                    addBubblePill(styled, start, end, outgoingPillBg, outgoingText, true,
+                            cornerRadius, horizontalPad, verticalInset);
+                } else if (mentionedMe) {
+                    addBubblePill(styled, start, end, selfPillBg, selfPillFg, true,
+                            cornerRadius, horizontalPad, verticalInset);
+                } else {
+                    addBubblePill(styled, start, end, 0, otherMentionFg, false,
+                            cornerRadius, horizontalPad, verticalInset);
+                }
+                from = end;
+            }
+        }
         body.setText(styled);
         if (!message.getMentions().isEmpty() || message.isMentionAll()) {
             int label = mentionedMe ? R.string.message_mentions_you : R.string.message_has_mentions;
@@ -1951,11 +1989,12 @@ public final class MessageBubbleBinder {
         }
     }
 
-    private static void addBubbleSpan(SpannableString text, int start, int end,
-            int background, int foreground) {
-        text.setSpan(new BackgroundColorSpan(background), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.setSpan(new ForegroundColorSpan(foreground), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    private static void addBubblePill(SpannableString text, int start, int end,
+            int background, int foreground, boolean drawPill,
+            float cornerRadius, float horizontalPad, float verticalInset) {
+        text.setSpan(new RoundedMentionSpan(background, foreground, cornerRadius,
+                        horizontalPad, verticalInset, drawPill),
+                start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     /** Only incoming messages mentioning me tint as "mentions you"; my own bubble keeps outgoing paint. */
