@@ -71,6 +71,8 @@ Each task was committed atomically on owned paths only (shared EN/VI strings exc
 
 _`03-14-SUMMARY.md` is committed separately with `docs(03-14): complete ... summary`. No STATE.md, ROADMAP.md, REQUIREMENTS.md, other plans, or unrelated dirty baseline files were staged or committed. `values/strings.xml` and `values-vi/strings.xml` were not staged or committed by this executor._
 
+**Root selective staging:** `d56102453` committed only the added bot string lines (95 keys per file) in `values/strings.xml` and `values-vi/strings.xml`; the pre-existing user E2EE lines remain unstaged and uncommitted.
+
 ## Files Created/Modified
 
 - `android/app/src/main/java/com/nexachat/feature/bot/owner/TokenWindowGuard.java` - Per-window owned secure lease refcount and Android window adapter.
