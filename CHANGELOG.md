@@ -24,6 +24,23 @@ All notable changes to NexaChat are documented here. The format follows
   - Scheduled sending is discoverable from a dedicated composer clock button
     for sendable drafts, with Tonight, Tomorrow morning and Tomorrow night
     presets, a card-based editor, tonal status pills and clearer list hints.
+- Admin management, moderation and cross-platform UI sweep:
+  - Server: structured moderation notices with optional category and custom
+    user-facing text localized in Vietnamese and English, account device listing
+    and revocation, effective ops state and retention-status admin views,
+    expanded safety signals and moderation triage metrics, alert runtime cache
+    published only after commit, live comment rescan when a post is unhidden,
+    and the expanded authz route matrix with migration V96.
+  - Admin Web: notice context, push device controls, ops resets, retention
+    status and safety signals; account email surfaced in user tools; blocked
+    queue recovery; audit quick-action presets and target types; localized
+    formatters and accessible mobile tables and bulk checkboxes.
+  - Web/Social, Desktop, Android and public site: Ask verified prior turns are
+    cleared when discarding an answer; keyboard focus and async feedback fixes
+    in social chat, comments and shorts; desktop recovery navigation and badge
+    UX; Android resizing-sheet IME padding, rotation, repeat-tap, locale and
+    state-saved attachment handoff fixes; public-site form, language and
+    contrast fixes.
 
 See [the release notes](docs/release-notes/v1.2.106.md).
 
