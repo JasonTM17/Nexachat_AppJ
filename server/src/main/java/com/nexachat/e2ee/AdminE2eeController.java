@@ -177,6 +177,7 @@ public class AdminE2eeController {
             @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_E2EE_ADMIN);
         E2eeSettingsService.RevokeAllResult result = settingsService.adminRevokeAllDevices(
                 userId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
         return ResponseEntity.ok()

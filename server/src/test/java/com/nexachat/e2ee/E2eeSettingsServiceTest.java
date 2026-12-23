@@ -771,7 +771,18 @@ class E2eeSettingsServiceTest {
     @Test
     void mutationsRequireLiveAdminBeforeTouchingDomainRows() {
         RecordingJdbc jdbc = new RecordingJdbc();
-        E2eeSettingsService service = serviceWith(jdbc);
+        com.nexachat.admin.AdminAuthorityService denying =
+                mock(com.nexachat.admin.AdminAuthorityService.class);
+        ApiException denied = ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
+        when(denying.lockActiveStaff(any(), any(User.Role[].class))).thenThrow(denied);
+        when(denying.lockActiveStaffWithUser(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                any(User.Role[].class))).thenThrow(denied);
+        E2eeSettingsService service = new E2eeSettingsService(
+                jdbc, new E2eeProperties(), mock(AdminAuditService.class),
+                mock(ConversationRepository.class), mock(ConversationMemberRepository.class),
+                mock(UserRepository.class), mock(E2eeDeviceRepository.class),
+                mock(MessageService.class), mock(ApplicationEventPublisher.class),
+                denying, FIXED_CLOCK);
         UUID actor = UUID.randomUUID();
 
         assertAdminRequired(() -> service.adminRevokeDevice(UUID.randomUUID(), "reason",

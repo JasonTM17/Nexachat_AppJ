@@ -83,13 +83,17 @@ class AlertTriageWorkflowTest {
 
         AlertRepository alertRepository = new AlertRepository(jdbc);
         AdminAuditService auditService = new AdminAuditService(jdbc, new ObjectMapper());
+        com.nexachat.auth.QuotaStore quotaStore = mock(com.nexachat.auth.QuotaStore.class);
+        when(quotaStore.tryConsume(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong(), any()))
+                .thenReturn(new com.nexachat.auth.RateLimitService.Consumption(true, 0));
         alertService = new AlertService(alertRepository,
                 new AlertRuleRepository(jdbc, properties), auditService, mock(AdminUserService.class),
-                mock(ConversationRepository.class), jdbc, properties);
+                mock(ConversationRepository.class), jdbc, properties,
+                new AdminAuthorityService(jdbc), quotaStore);
         ClientIpResolver ipResolver = mock(ClientIpResolver.class);
         when(ipResolver.rateLimitClientIp(any(HttpServletRequest.class))).thenReturn("127.0.0.1");
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new AlertController(alertService, ipResolver,
+                .standaloneSetup(new AlertController(alertService, mock(AdminStepUpService.class), ipResolver,
                         new SafetySignalRepository(jdbc), new ContentSafetySignalRepository(jdbc),
                         properties))
                 .setControllerAdvice(new GlobalExceptionHandler())

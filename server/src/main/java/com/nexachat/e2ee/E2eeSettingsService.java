@@ -1058,6 +1058,8 @@ public class E2eeSettingsService {
         String cleanReason = requireReason(reason);
         User.Role liveRole = authority.lockActiveStaffWithUser(actorId, userId, true,
                 User.Role.ADMIN);
+        userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         List<E2eeDevice> active = new ArrayList<>(deviceRepository.findActiveByUserId(userId));
         active.sort(Comparator.comparing(E2eeDevice::getId));
         Instant now = Instant.now(clock);

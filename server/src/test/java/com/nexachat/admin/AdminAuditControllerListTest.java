@@ -1,6 +1,7 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -44,7 +45,7 @@ class AdminAuditControllerListTest {
     @Mock
     private JdbcTemplate jdbc;
     @Mock
-    private RateLimitService limits;
+    private QuotaStore limits;
     @Mock
     private ClientIpResolver resolver;
 

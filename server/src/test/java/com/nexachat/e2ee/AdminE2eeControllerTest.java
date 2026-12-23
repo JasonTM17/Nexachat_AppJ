@@ -129,7 +129,8 @@ class AdminE2eeControllerTest {
                 new JwtPrincipal(actorId), null, List.of(() -> "ROLE_ADMIN")));
         E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
         ClientIpResolver ipResolver = mock(ClientIpResolver.class);
-        AdminE2eeController controller = new AdminE2eeController(settingsService, ipResolver);
+        AdminE2eeController controller = new AdminE2eeController(
+                settingsService, mock(AdminStepUpService.class), ipResolver);
         UUID conversationId = UUID.randomUUID();
         var detail = new E2eeSettingsService.ConversationDetail(
                 conversationId, "DIRECT", null, true, 2, 0, List.of(),
@@ -193,11 +194,13 @@ class AdminE2eeControllerTest {
                 java.time.Instant.parse("2026-12-22T08:00:00Z"));
         when(settingsService.adminRevokeAllDevices(
                 any(), any(), any(), any(), any())).thenReturn(result);
-        AdminE2eeController controller = new AdminE2eeController(settingsService, ipResolver);
+        AdminStepUpService stepUp = mock(AdminStepUpService.class);
+        AdminE2eeController controller = new AdminE2eeController(settingsService, stepUp, ipResolver);
 
         var response = controller.revokeAllDevices(
                 targetId, new AdminE2eeController.ReasonRequest("lost laptop"), req);
 
+        verify(stepUp).require(req, new JwtPrincipal(actorId), AdminStepUpService.PURPOSE_E2EE_ADMIN);
         assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
         assertThat(response.getBody()).isSameAs(result);
         verify(settingsService).adminRevokeAllDevices(
