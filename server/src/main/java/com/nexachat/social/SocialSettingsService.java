@@ -3,8 +3,12 @@ package com.nexachat.social;
 import com.nexachat.admin.AdminAuditService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.mail.AnnouncementEmailCategory;
 import com.nexachat.user.User;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -81,10 +85,18 @@ public class SocialSettingsService {
 
     private final JdbcTemplate jdbcTemplate;
     private final AdminAuditService auditService;
+    private final ApplicationEventPublisher eventPublisher;
+    private final @Nullable AppUpdateProperties appUpdateProperties;
 
-    public SocialSettingsService(JdbcTemplate jdbcTemplate, AdminAuditService auditService) {
+    @Autowired
+    public SocialSettingsService(JdbcTemplate jdbcTemplate,
+                                 AdminAuditService auditService,
+                                 ApplicationEventPublisher eventPublisher,
+                                 @Nullable AppUpdateProperties appUpdateProperties) {
         this.jdbcTemplate = jdbcTemplate;
         this.auditService = auditService;
+        this.eventPublisher = eventPublisher;
+        this.appUpdateProperties = appUpdateProperties;
     }
 
     /** What the public page may bootstrap with; {@code videoUploadsEnabled} is masked off when the web surface is. */
@@ -156,9 +168,23 @@ public class SocialSettingsService {
         return requireRow().toAdminState();
     }
 
-    /** Copies the current draft onto the live announcement in one conditional update. */
+    /** Copies the current draft onto the live announcement in one conditional update and notifies users by email. */
     @Transactional
     public AdminState publish(long expectedRevision, UUID actorId, User.Role actorRole, String ip) {
+        return publish(expectedRevision, true, null, actorId, actorRole, ip);
+    }
+
+    /**
+     * Copies the current draft onto the live announcement in one conditional update.
+     * When {@code sendEmail} is true, schedules an asynchronous bilingual email broadcast
+     * to active verified-email recipients after commit.
+     */
+    @Transactional
+    public AdminState publish(long expectedRevision, boolean sendEmail, @Nullable String emailCategory,
+                              UUID actorId, User.Role actorRole, String ip) {
+        if (emailCategory != null && !emailCategory.isBlank()) {
+            AnnouncementEmailCategory.parseOrDefault(emailCategory);
+        }
         int updated = jdbcTemplate.update("""
                 UPDATE social_settings
                 SET published_title_vi = draft_title_vi, published_body_vi = draft_body_vi,
@@ -176,7 +202,18 @@ public class SocialSettingsService {
         long newRevision = expectedRevision + 1;
         auditService.record(actorId, actorRole, "SOCIAL_CMS_PUBLISH", "social_settings", "1",
                 null, Map.of("revision", newRevision), ip);
-        return requireRow().toAdminState();
+        AdminState state = requireRow().toAdminState();
+        if (sendEmail && state.published() != null) {
+            boolean hasAppUpdate = appUpdateProperties != null && appUpdateProperties.toPublicInfo() != null;
+            AnnouncementEmailCategory category = AnnouncementEmailCategory.resolve(
+                    emailCategory,
+                    state.published().titleVi(),
+                    state.published().titleEn(),
+                    hasAppUpdate);
+            eventPublisher.publishEvent(new AnnouncementPublishedEvent(
+                    state.revision(), category, state.published(), state.publishedAt()));
+        }
+        return state;
     }
 
     /** Takes the live announcement down. Always succeeds when the revision matches — takedown must never be blocked. */

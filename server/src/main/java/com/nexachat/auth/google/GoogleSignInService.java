@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -169,6 +170,12 @@ public class GoogleSignInService {
                 UserIdentity.link(user, UserIdentity.PROVIDER_GOOGLE, claims.subject(),
                         normalizedEmail));
         eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
+        eventPublisher.publishEvent(new GoogleAccountCreatedEvent(
+                user.getId(),
+                normalizedEmail,
+                user.getDisplayName(),
+                verifiedAt,
+                LocaleContextHolder.getLocale()));
         adminRoleBootstrap.promoteIfConfigured(user);
         log.info("Registered new account from Google sign-in");
         String refreshToken = tokenService.issue(user, deviceLabel);

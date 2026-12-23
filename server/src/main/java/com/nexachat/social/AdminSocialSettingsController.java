@@ -40,7 +40,12 @@ public class AdminSocialSettingsController {
                                @NotNull String bodyEn) {
     }
 
-    public record RevisionRequest(@NotNull Long expectedRevision) {
+    public record RevisionRequest(@NotNull Long expectedRevision,
+                                  Boolean sendEmail,
+                                  String emailCategory) {
+        public RevisionRequest(Long expectedRevision) {
+            this(expectedRevision, null, null);
+        }
     }
 
     private final SocialSettingsService settings;
@@ -78,7 +83,9 @@ public class AdminSocialSettingsController {
     public SocialSettingsService.AdminState publish(@Valid @RequestBody RevisionRequest body,
                                                     HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
-        return settings.publish(body.expectedRevision(), actor.userId(), AdminGuard.role(), clientIp(request));
+        boolean sendEmail = !Boolean.FALSE.equals(body.sendEmail());
+        return settings.publish(body.expectedRevision(), sendEmail, body.emailCategory(),
+                actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
     @PostMapping("/announcement/unpublish")
