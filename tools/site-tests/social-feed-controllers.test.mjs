@@ -332,6 +332,186 @@ test('activity rows separate unread dot/bold from read weight and update on mark
   assert.match(css, /\.activity-disclosure\[open\] \.activity-unread-badge\s*\{\s*opacity:\s*0/);
 });
 
+function makeActivityHarness({ client, openConversation, openAuthorProfile = () => {}, openFriends = () => {}, openPost = () => {} }) {
+  function fakeNode(tag = 'div') {
+    return {
+      tag,
+      className: '',
+      textContent: '',
+      type: '',
+      hidden: false,
+      dataset: {},
+      children: [],
+      attrs: {},
+      listeners: {},
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = [...nodes]; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+      click() { for (const fn of this.listeners.click || []) fn({ target: this }); },
+      focus() {},
+    };
+  }
+  const disclosure = fakeNode('details');
+  disclosure.open = false;
+  disclosure.hidden = false;
+  const els = {
+    activityDisclosure: disclosure,
+    activityUnreadBadge: fakeNode('span'),
+    activityMarkRead: fakeNode('button'),
+    activityList: fakeNode('div'),
+    activityStatus: fakeNode('p'),
+  };
+  const el = (tag, className, text) => {
+    const node = fakeNode(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const activity = createActivity({
+    client,
+    session: newSession(),
+    els,
+    el,
+    t: (key, vars = {}) => (vars.name ? `${vars.name}:${key}` : key),
+    setStatus() {},
+    createAvatarNode: () => fakeNode('span'),
+    openPost,
+    openFriends,
+    openAuthorProfile,
+    openConversation,
+  });
+  const setOpen = (open) => {
+    disclosure.open = open;
+    for (const fn of disclosure.listeners.toggle || []) fn();
+  };
+  const rowInfo = (row) => ({
+    unread: row.className.includes('is-unread'),
+    dots: row.children.filter((c) => (c.className || '').includes('activity-unread-dot')).length,
+  });
+  return { activity, els, setOpen, rowInfo };
+}
+
+const flushMicrotasks = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test('activity row click stays read when a list request started before the click resolves stale', async () => {
+  const listDeferreds = [];
+  const markCalls = [];
+  const itemA = { id: 'a', kind: 'POST_COMMENT', actorId: 'u-a', actorName: 'An', targetId: 'post-a', read: false, createdAt: '2026-12-23T05:00:00Z' };
+  const itemB = { id: 'b', kind: 'CONTACT_ADDED', actorId: 'u-b', actorName: 'Binh', read: false, createdAt: '2026-12-23T04:00:00Z' };
+  const client = {
+    listActivity() { const d = deferred(); listDeferreds.push(d); return d.promise; },
+    markActivityRead(ids) { markCalls.push(ids); return Promise.resolve({ count: 0 }); },
+  };
+  const h = makeActivityHarness({ client });
+  h.setOpen(true);
+  listDeferreds[0].resolve({ items: [{ ...itemA }, { ...itemB }], unreadCount: 2 });
+  await flushMicrotasks();
+  assert.equal(h.els.activityUnreadBadge.textContent, '2');
+
+  h.setOpen(false);
+  h.setOpen(true);
+  assert.equal(listDeferreds.length, 2, 'reopening bell starts a second list load while old rows stay visible');
+  h.els.activityList.children[0].click();
+  assert.equal(h.els.activityUnreadBadge.textContent, '1');
+  h.els.activityList.children[0].click();
+  assert.deepEqual(markCalls, [['a']], 'clicking an already-read row must not POST a second read receipt');
+
+  listDeferreds[1].resolve({ items: [{ ...itemA, read: false }, { ...itemB, read: false }], unreadCount: 2 });
+  await flushMicrotasks();
+  assert.deepEqual(h.rowInfo(h.els.activityList.children[0]), { unread: false, dots: 0 }, 'stale list response must not resurrect read item');
+  assert.equal(h.els.activityUnreadBadge.textContent, '1', 'stale list response must not bump badge back up');
+});
+
+test('activity mark-all-read and banner markItemRead survive stale GET responses and failed receipts re-sync', async () => {
+  const itemA = { id: 'a', kind: 'POST_COMMENT', actorId: 'u-a', actorName: 'An', targetId: 'post-a', read: false, createdAt: '2026-12-23T05:00:00Z' };
+  const itemB = { id: 'b', kind: 'CONTACT_ADDED', actorId: 'u-b', actorName: 'Binh', read: false, createdAt: '2026-12-23T04:00:00Z' };
+
+  const listDeferredsA = [];
+  const callsA = [];
+  const hA = makeActivityHarness({
+    client: {
+      listActivity() { const d = deferred(); listDeferredsA.push(d); return d.promise; },
+      markActivityRead(ids) { callsA.push(ids); return Promise.resolve({ count: 0 }); },
+    },
+  });
+  hA.setOpen(true);
+  listDeferredsA[0].resolve({ items: [{ ...itemA }, { ...itemB }], unreadCount: 2 });
+  await flushMicrotasks();
+  hA.setOpen(false);
+  hA.setOpen(true);
+  hA.els.activityMarkRead.click();
+  assert.equal(hA.els.activityMarkRead.hidden, true);
+  listDeferredsA[1].resolve({ items: [{ ...itemA, read: false }, { ...itemB, read: false }], unreadCount: 2 });
+  await flushMicrotasks();
+  assert.equal(hA.els.activityUnreadBadge.hidden, true, 'badge stays hidden after mark-all despite stale list response');
+  for (const row of hA.els.activityList.children) {
+    assert.deepEqual(hA.rowInfo(row), { unread: false, dots: 0 });
+  }
+  assert.deepEqual(callsA, [null]);
+
+  const summaryDeferreds = [];
+  const hB = makeActivityHarness({
+    client: {
+      getActivityUnreadCount() { const d = deferred(); summaryDeferreds.push(d); return d.promise; },
+      listActivity() { return Promise.resolve({ items: [{ ...itemA }, { ...itemB }], unreadCount: 2 }); },
+      markActivityRead() { return Promise.resolve({ count: 0 }); },
+    },
+  });
+  const firstSummary = hB.activity.refresh();
+  summaryDeferreds[0].resolve({ count: 2 });
+  await firstSummary;
+  await flushMicrotasks();
+  assert.equal(hB.els.activityUnreadBadge.textContent, '2');
+  const secondSummary = hB.activity.refresh();
+  hB.activity.markItemRead('a');
+  assert.equal(hB.els.activityUnreadBadge.textContent, '1');
+  summaryDeferreds[1].resolve({ count: 2 });
+  await secondSummary;
+  assert.equal(hB.els.activityUnreadBadge.textContent, '1', 'stale summary count must not overwrite banner markItemRead');
+
+  let failReceipt = true;
+  const hC = makeActivityHarness({
+    client: {
+      listActivity() { return Promise.resolve({ items: [{ ...itemA }, { ...itemB }], unreadCount: 2 }); },
+      markActivityRead(ids) {
+        if (failReceipt && ids) return Promise.reject(new Error('offline'));
+        return Promise.resolve({ count: 2 });
+      },
+    },
+  });
+  hC.setOpen(true);
+  await flushMicrotasks();
+  assert.deepEqual(hC.rowInfo(hC.els.activityList.children[0]), { unread: true, dots: 1 });
+  hC.els.activityList.children[0].click();
+  assert.deepEqual(hC.rowInfo(hC.els.activityList.children[0]), { unread: false, dots: 0 });
+  await flushMicrotasks();
+  await flushMicrotasks();
+  assert.deepEqual(hC.rowInfo(hC.els.activityList.children[0]), { unread: true, dots: 1 }, 'failed receipt re-syncs row back to server unread state');
+  assert.equal(hC.els.activityUnreadBadge.textContent, '2', 'failed receipt restores badge count from server');
+});
+
+test('NOTE_REPLY activity click opens the conversation thread instead of author profile', async () => {
+  const conversations = [];
+  const authors = [];
+  const marks = [];
+  const item = { id: 'n-1', kind: 'NOTE_REPLY', actorId: 'actor-9', actorName: 'An', targetId: 'conv-42', snippet: 'Hay qua', read: false, createdAt: '2026-12-23T05:00:00Z' };
+  const h = makeActivityHarness({
+    client: {
+      listActivity() { return Promise.resolve({ items: [{ ...item }], unreadCount: 1 }); },
+      markActivityRead(ids) { marks.push(ids); return Promise.resolve({ count: 0 }); },
+    },
+    openConversation: (id) => conversations.push(id),
+    openAuthorProfile: (id) => authors.push(id),
+  });
+  h.setOpen(true);
+  await flushMicrotasks();
+  h.els.activityList.children[0].click();
+  assert.deepEqual(conversations, ['conv-42']);
+  assert.deepEqual(authors, []);
+  assert.deepEqual(marks, [['n-1']]);
+});
+
 function composerHarness(request, { prepareImage } = {}) {
   const els = {
     postBody: new EventTarget(), postMedia: new EventTarget(), postSubmit: new EventTarget(),
