@@ -13,9 +13,12 @@ import dagger.hilt.EntryPoint;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.EntryPointAccessors;
 import dagger.hilt.components.SingletonComponent;
-import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Handles inline notification replies from {@link RemoteInput}, revalidating account and
@@ -60,9 +63,12 @@ public final class QuickReplyReceiver extends BroadcastReceiver {
                 if (!Boolean.TRUE.equals(allowed)) {
                     return;
                 }
-                Completable send = entryPoint.messageRepository().send(request.getConversationId(), replyText);
+                Single<Boolean> send = entryPoint.messageRepository()
+                        .sendNotificationReply(request.getConversationId(), replyText);
                 if (awaitReply(send, 10)) {
                     entryPoint.messageNotifications().updateAfterQuickReply(request, replyText);
+                } else {
+                    entryPoint.messageNotifications().refreshAfterQuickReplyFailure(request);
                 }
             } catch (RuntimeException ignored) {
                 // Broadcast receivers must not crash system notification dispatch on teardown.
@@ -72,15 +78,24 @@ public final class QuickReplyReceiver extends BroadcastReceiver {
         });
     }
 
-    /** A timeout leaves acceptance unknown, so do not append a sent reply to the notification. */
-    static boolean awaitReply(Completable send, long timeoutSeconds) {
+    /** A timeout or terminal rejection leaves the reply unsent; never append it as sent. */
+    static boolean awaitReply(Single<Boolean> send, long timeoutSeconds) {
+        AtomicReference<Boolean> outcome = new AtomicReference<>();
+        CountDownLatch finished = new CountDownLatch(1);
+        Disposable disposable = send.subscribe(
+                accepted -> {
+                    outcome.set(Boolean.TRUE.equals(accepted));
+                    finished.countDown();
+                },
+                failure -> finished.countDown());
         try {
-            return send.blockingAwait(timeoutSeconds, TimeUnit.SECONDS);
-        } catch (MessageRepository.QueuedForDeliveryException queued) {
-            // Outbox row is durable and offline retry work is already scheduled.
-            return true;
-        } catch (RuntimeException sendFailure) {
+            return finished.await(Math.max(0L, timeoutSeconds), TimeUnit.SECONDS)
+                    && Boolean.TRUE.equals(outcome.get());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
             return false;
+        } finally {
+            disposable.dispose();
         }
     }
 

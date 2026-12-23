@@ -93,6 +93,20 @@ public class NotesUiContractTest {
                 source.contains("pendingComposerReopen = draft.reopen"));
     }
 
+    @Test
+    public void backgroundedDraftsReopenWhenTheRailReturnsToForeground() throws Exception {
+        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        assertTrue("a lifecycle-captured editor draft must reopen after the feed refreshes",
+                source.contains("if (dialog == null && savedDraftSnapshot != null)"));
+        assertTrue("the reopened editor must restore text, audience and media flags",
+                source.contains("pendingDraftText = draft.text;")
+                        && source.contains("pendingPhotoUri = draft.photoUri == null ? null : Uri.parse(draft.photoUri);")
+                        && source.contains("pendingRemovePhoto = draft.removePhoto;"));
+        assertTrue("a lifecycle-captured reply draft must re-enter the pending reply path",
+                source.contains("if (pendingReply == null && savedReplySnapshot != null)")
+                        && source.contains("pendingReply = savedReplySnapshot;"));
+    }
+
     private static String readSource(String relativePath) throws Exception {
         File[] candidates = new File[]{
                 new File(relativePath),

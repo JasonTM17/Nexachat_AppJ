@@ -102,6 +102,14 @@ public final class MessageNotifications {
         postConversationNotification(request, sentReplyText);
     }
 
+    /** Rebuilds the notification without appending a reply the outbox rejected or paused. */
+    public void refreshAfterQuickReplyFailure(@NonNull NotificationWorkRequest request) {
+        if (!isEnabled()) {
+            return;
+        }
+        postConversationNotification(request, null);
+    }
+
     private boolean postConversationNotification(
             @NonNull NotificationWorkRequest request, @Nullable String appendedSelfReply) {
         Context localized = localized();

@@ -8,19 +8,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import android.os.Bundle;
-import com.nexachat.data.MessageRepository;
-import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.core.Single;
 import org.junit.Test;
 
 public final class QuickReplyReceiverTest {
 
     @Test
-    public void onlyCompletedOrDurablyQueuedRepliesCanUpdateNotification() {
-        assertTrue(QuickReplyReceiver.awaitReply(Completable.complete(), 0));
-        assertTrue(QuickReplyReceiver.awaitReply(Completable.error(
-                new MessageRepository.QueuedForDeliveryException(new IllegalStateException())), 0));
-        assertFalse(QuickReplyReceiver.awaitReply(Completable.error(new IllegalStateException()), 0));
-        assertFalse(QuickReplyReceiver.awaitReply(Completable.never(), 0));
+    public void onlyAcceptedOrDurablyQueuedRepliesCanUpdateNotification() {
+        assertTrue(QuickReplyReceiver.awaitReply(Single.just(true), 1));
+        assertFalse(QuickReplyReceiver.awaitReply(Single.just(false), 1));
+        assertFalse(QuickReplyReceiver.awaitReply(Single.error(new IllegalStateException()), 1));
+        assertFalse(QuickReplyReceiver.awaitReply(Single.never(), 0));
     }
 
     @Test
