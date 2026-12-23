@@ -56,7 +56,7 @@
 .chat-ask-head > div { min-width: 0; }
 .chat-ask h3, .chat-ask h4, .chat-ask p { margin: 0; }
 .chat-ask h3 { font-size: 1.125rem; }
-#chat-ask-thread { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--primary); font-weight: 600; }
+#chat-ask-thread { white-space: normal; overflow-wrap: anywhere; color: var(--primary); font-weight: 600; }
 #chat-ask-close { border-radius: 50%; width: 44px; min-height: 44px; padding: 0; flex: none; }
 .chat-ask-body { padding: 16px 20px 20px; }
 #chat-ask-privacy, #chat-ask-count, #chat-ask-thread {

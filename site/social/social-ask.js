@@ -137,6 +137,8 @@ export function initChatAsk({
 }) {
   const get = (id) => doc.getElementById(`chat-ask${id ? '-' + id : ''}`);
   const dialog = get('');
+  const win = doc.defaultView || null;
+  const viewport = win?.visualViewport || null;
   const trigger = get('open');
   const input = get('input');
   const submit = get('submit');
@@ -461,7 +463,9 @@ export function initChatAsk({
     exclusion.hidden = !client.getChatAiExclusion || Boolean(decision);
     exclusion.disabled = Boolean(pending) || privacySaving(true);
     manage.disabled = Boolean(pending) || privacySaving(false);
-    input.readOnly = Boolean(pending || decision);
+    // Keep the composer editable while an answer loads so a follow-up can be
+    // typed without closing the mobile keyboard; only the privacy panel locks it.
+    input.readOnly = Boolean(decision);
     submit.disabled = Boolean(pending || decision) || retrySeconds > 0 || !input.value.trim() || input.value.length > 500;
     submit.hidden = Boolean(pending || decision);
     stop.hidden = !pending;
@@ -483,6 +487,46 @@ export function initChatAsk({
     refreshSubmitLabel();
   }
 
+  function syncViewport() {
+    if (!dialog.open || !dialog.style) return;
+    const height = Math.round(Number(viewport?.height) || Number(win?.innerHeight) || 0);
+    if (height > 0) {
+      dialog.style.maxHeight = `${Math.max(240, height - 24)}px`;
+    }
+    const keyboard = viewport && win?.innerHeight
+      ? Math.max(0, Math.round(win.innerHeight - viewport.height)) : 0;
+    if (keyboard > 0) {
+      // Keep the centered modal inside the visual viewport above the mobile keyboard.
+      dialog.style.marginBottom = `${keyboard}px`;
+    } else if (dialog.style.removeProperty) {
+      dialog.style.removeProperty('margin-bottom');
+    } else {
+      dialog.style.marginBottom = '';
+    }
+  }
+
+  function bindViewport() {
+    viewport?.addEventListener?.('resize', syncViewport);
+    viewport?.addEventListener?.('scroll', syncViewport);
+    win?.addEventListener?.('resize', syncViewport);
+    syncViewport();
+  }
+
+  function unbindViewport() {
+    viewport?.removeEventListener?.('resize', syncViewport);
+    viewport?.removeEventListener?.('scroll', syncViewport);
+    win?.removeEventListener?.('resize', syncViewport);
+    if (dialog.style) {
+      if (dialog.style.removeProperty) {
+        dialog.style.removeProperty('max-height');
+        dialog.style.removeProperty('margin-bottom');
+      } else {
+        dialog.style.maxHeight = '';
+        dialog.style.marginBottom = '';
+      }
+    }
+  }
+
   function reset() {
     clearRetryWait();
     pending?.abort();
@@ -497,6 +541,7 @@ export function initChatAsk({
     if (!scope) return;
     scope = null;
     reset();
+    unbindViewport();
     get('thread').textContent = '';
     get('privacy').textContent = '';
     if (dialog.open) dialog.close();
@@ -565,6 +610,7 @@ export function initChatAsk({
     examples.replaceChildren(...suggestions.map((question) => button(question, () => fill(question))));
     reset();
     dialog.showModal();
+    bindViewport();
     input.focus();
   });
 
@@ -912,9 +958,11 @@ export function initChatAsk({
     const controller = new AbortController();
     pending = controller;
     // Keep any answered question/answer visible while the next answer loads.
+    // Leave focus in the composer so the soft keyboard stays open and the next
+    // question can be typed while the answer is still loading.
     updateForm();
     status.textContent = text.loading;
-    stop.focus();
+    syncViewport();
     try {
       const verifiedPriorTurns = priorTurns
         .filter((turn) => turn.question !== question)
