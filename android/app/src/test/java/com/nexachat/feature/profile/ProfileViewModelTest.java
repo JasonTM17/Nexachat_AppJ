@@ -1007,6 +1007,19 @@ public final class ProfileViewModelTest {
         assertFalse(state.isPasswordChanged());
     }
 
+    @Test
+    public void notificationPermissionPromptConsumesSharedCooldownOnce() {
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        when(settingsRepository.shouldPromptNotificationPermission()).thenReturn(true);
+
+        assertTrue(viewModel.consumeNotificationPermissionPrompt());
+        verify(settingsRepository, times(1)).recordNotificationPermissionPrompt();
+
+        when(settingsRepository.shouldPromptNotificationPermission()).thenReturn(false);
+        assertFalse(viewModel.consumeNotificationPermissionPrompt());
+        verify(settingsRepository, times(1)).recordNotificationPermissionPrompt();
+    }
+
     private static void openAndFillPassword(
             ProfileViewModel viewModel, String old, String password, String confirm) {
         viewModel.openPasswordDialog();

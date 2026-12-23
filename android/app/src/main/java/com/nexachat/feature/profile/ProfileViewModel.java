@@ -109,6 +109,18 @@ public final class ProfileViewModel extends ViewModel {
         return seenSave.updates;
     }
 
+    /**
+     * Consumes one shared POST_NOTIFICATIONS runtime-prompt slot: records the
+     * prompt in the SettingsRepository cooldown ledger only when it is due.
+     */
+    public boolean consumeNotificationPermissionPrompt() {
+        if (!settingsRepository.shouldPromptNotificationPermission()) {
+            return false;
+        }
+        settingsRepository.recordNotificationPermissionPrompt();
+        return true;
+    }
+
     public void load() {
         DisposableSingleObserver<Result<UserDto>> request;
         synchronized (this) {
