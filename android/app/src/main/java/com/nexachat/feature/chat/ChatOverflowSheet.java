@@ -1,10 +1,12 @@
 package com.nexachat.feature.chat;
 
+import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -12,6 +14,8 @@ import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.widget.ImageViewCompat;
 import androidx.fragment.app.Fragment;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.databinding.ItemChatMenuQuickActionBinding;
@@ -89,6 +93,16 @@ public final class ChatOverflowSheet extends NexaBottomSheetFragment {
 
     void setActionListener(@Nullable ActionListener listener) {
         actionListener = listener;
+    }
+
+    @Override
+    protected void configureSheet(@NonNull BottomSheetDialog dialog) {
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        if (screenHeight > 0) {
+            int maxHeight = Math.round(screenHeight * ChatOverflowMetrics.SHEET_MAX_SCREEN_FRACTION);
+            dialog.getBehavior().setMaxHeight(maxHeight);
+        }
+        super.configureSheet(dialog);
     }
 
     @Nullable
@@ -265,6 +279,15 @@ public final class ChatOverflowSheet extends NexaBottomSheetFragment {
         if (target > 0 && params.height != target) {
             params.height = target;
             scroll.setLayoutParams(params);
+            Dialog dialog = getDialog();
+            if (dialog instanceof BottomSheetDialog bottomSheetDialog) {
+                FrameLayout sheet = bottomSheetDialog.findViewById(
+                        com.google.android.material.R.id.design_bottom_sheet);
+                if (sheet != null) {
+                    sheet.requestLayout();
+                }
+                bottomSheetDialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+            }
         }
     }
 

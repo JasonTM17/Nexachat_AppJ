@@ -43,7 +43,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:baselineAligned="false"
-        android:gravity="center"
+        android:gravity="top|center_horizontal"
         android:orientation="horizontal"
         android:paddingStart="@dimen/space_sm"
         android:paddingTop="@dimen/space_xs"

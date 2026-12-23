@@ -59,6 +59,7 @@ public final class ChatOverflowSheetLayoutContractTest {
         Element quickRow = findById(sheet, "chatMenuQuickRow");
         assertEquals("horizontal", quickRow.getAttributeNS(ANDROID, "orientation"));
         assertEquals("false", quickRow.getAttributeNS(ANDROID, "baselineAligned"));
+        assertEquals("top|center_horizontal", quickRow.getAttributeNS(ANDROID, "gravity"));
 
         Element scroll = findById(sheet, "chatMenuScroll");
         assertEquals("androidx.core.widget.NestedScrollView", scroll.getTagName());
@@ -189,6 +190,8 @@ public final class ChatOverflowSheetLayoutContractTest {
                         && source.contains("setVerticalScrollBarEnabled(true)"));
         assertTrue("scroll height is capped from the pure metrics helper",
                 source.contains("ChatOverflowMetrics.scrollHeightPx("));
+        assertTrue("sheet behavior caps max height so sheet anchors flush to bottom",
+                source.contains("setMaxHeight(") && source.contains("configureSheet("));
         assertTrue("destructive rows use the error container tile and error text",
                 source.contains("R.drawable.bg_settings_tile_error")
                         && source.contains("androidx.appcompat.R.attr.colorError"));
