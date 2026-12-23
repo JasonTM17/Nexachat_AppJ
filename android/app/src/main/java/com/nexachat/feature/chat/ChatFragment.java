@@ -1862,13 +1862,40 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void renderSummaryState(SummaryUiState next) { }
 
+    private static final long OPEN_CONVERSATION_DEBOUNCE_MS = 600L;
+    private long lastOpenConversationNavAtMs = -1L;
+
     private void openConversation(String id) {
+        if (id == null || id.isBlank()) {
+            return;
+        }
         if (bubbleMode) {
             openInFullApp(id, null);
             return;
         }
+        if (!isAdded() || isStateSaved()) {
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!com.nexachat.core.common.SafeNavigation.shouldAcceptRepeatAction(
+                lastOpenConversationNavAtMs, now, OPEN_CONVERSATION_DEBOUNCE_MS)) {
+            return;
+        }
+        NavController nav = safeNavController();
+        if (nav == null || nav.getCurrentDestination() == null
+                || nav.getCurrentDestination().getId() != R.id.chatFragment) {
+            return;
+        }
+        String currentConversationId = getArguments() == null
+                ? null : getArguments().getString(ARG_CONVERSATION_ID);
+        if (id.equals(currentConversationId)) {
+            return;
+        }
         Bundle args = new Bundle(); args.putString(ARG_CONVERSATION_ID, id);
-        try { NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args); } catch (IllegalStateException ignored) {
+        try {
+            nav.navigate(R.id.chatFragment, args);
+            lastOpenConversationNavAtMs = now;
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
             if (binding != null) {
                 feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
             }

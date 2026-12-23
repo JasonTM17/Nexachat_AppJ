@@ -97,23 +97,45 @@
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:visibility="gone" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/expiryButton"
-                        style="@style/Widget.NexaChat.Button.Tonal"
+                    <androidx.constraintlayout.widget.ConstraintLayout
+                        android:id="@+id/linkSettingActions"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_sm"
-                        android:minHeight="@dimen/min_touch_target"
-                        android:text="@string/invite_expiry" />
+                        android:layout_marginTop="@dimen/space_sm">
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/maxUsesButton"
-                        style="@style/Widget.NexaChat.Button.Tonal"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_xs"
-                        android:minHeight="@dimen/min_touch_target"
-                        android:text="@string/invite_max_uses" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/expiryButton"
+                            style="@style/Widget.NexaChat.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:maxLines="2"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/invite_expiry"
+                            app:layout_constrainedWidth="true" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/maxUsesButton"
+                            style="@style/Widget.NexaChat.Button.Tonal"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:maxLines="2"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:text="@string/invite_max_uses"
+                            app:layout_constrainedWidth="true" />
+
+                        <androidx.constraintlayout.helper.widget.Flow
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            app:constraint_referenced_ids="expiryButton,maxUsesButton"
+                            app:flow_horizontalBias="0"
+                            app:flow_horizontalGap="@dimen/space_sm"
+                            app:flow_horizontalStyle="packed"
+                            app:flow_verticalGap="@dimen/space_xs"
+                            app:flow_wrapMode="chain"
+                            app:layout_constraintEnd_toEndOf="parent"
+                            app:layout_constraintStart_toStartOf="parent"
+                            app:layout_constraintTop_toTopOf="parent" />
+                    </androidx.constraintlayout.widget.ConstraintLayout>
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/approvalSwitch"

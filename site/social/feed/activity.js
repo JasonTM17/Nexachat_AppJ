@@ -12,7 +12,7 @@ function isFriendActivity(item) {
 // must never replace a newer list response, including after sign-out.
 export function createActivity({
   client, session, els, el, t, setStatus, createAvatarNode, openPost, openFriends, openAuthorProfile,
-  onBannerActivity, isVisible, language = null,
+  onBannerActivity, isVisible, language = null, openConversation = null,
 }) {
   let activityAvailable = null;
   let activityUnreadCount = 0;
@@ -26,6 +26,12 @@ export function createActivity({
   let activityBaselinePromise = null;
   let activityScanPromise = null;
   let activityScanPending = false;
+  const pendingReadIds = new Set();
+  const readsDuringLoad = new Set();
+  let activeGetSeq = 0;
+  let readMutationSeq = 0;
+  let markAllPending = false;
+  let markAllDuringLoad = false;
 
   function clear() {
     activityRequestSeq += 1;
@@ -40,6 +46,12 @@ export function createActivity({
     activityBaselinePromise = null;
     activityScanPromise = null;
     activityScanPending = false;
+    pendingReadIds.clear();
+    readsDuringLoad.clear();
+    activeGetSeq = 0;
+    readMutationSeq += 1;
+    markAllPending = false;
+    markAllDuringLoad = false;
     renderActivityChrome();
   }
 
@@ -85,17 +97,21 @@ export function createActivity({
       const meta = formatRelativeTime(item.createdAt, currentLanguage());
       if (meta) body.append(el('span', 'activity-item-time', meta));
       row.append(body);
+      if (!item.read) {
+        const dot = el('span', 'activity-unread-dot');
+        dot.setAttribute('aria-hidden', 'true');
+        row.append(dot);
+      }
       row.addEventListener('click', () => {
         if (els.activityDisclosure) els.activityDisclosure.open = false;
-        if (!item.read && item.id && typeof client.markActivityRead === 'function') {
-          item.read = true;
-          activityUnreadIds.delete(item.id);
-          activityUnreadCount = Math.max(0, activityUnreadCount - 1);
-          renderActivityChrome();
-          void client.markActivityRead([item.id]).catch(() => {});
+        const changed = applyItemReadLocal(item.id);
+        if (changed && typeof client.markActivityRead === 'function') {
+          sendItemReadReceipt(item.id);
         }
         if (item.targetId && (item.kind === 'POST_REACTION' || item.kind === 'POST_COMMENT')) {
           void openPost(item.targetId);
+        } else if (item.targetId && item.kind === 'NOTE_REPLY' && typeof openConversation === 'function') {
+          void openConversation(item.targetId);
         } else if (item.kind === 'FRIEND_REQUEST' || item.kind === 'FRIEND_ACCEPTED') {
           openFriends(item.kind === 'FRIEND_REQUEST' ? 'incoming' : 'friends', item.actorId);
         } else if (item.actorId) {
@@ -106,6 +122,52 @@ export function createActivity({
     }
   }
 
+  function applyItemReadLocal(id) {
+    if (!id) return false;
+    const current = activityItems.find((item) => item && item.id === id);
+    const wasUnread = current ? !current.read : activityUnreadIds.has(id);
+    activityUnreadIds.delete(id);
+    if (!wasUnread) return false;
+    activityItems = activityItems.map((item) => (
+      item && item.id === id ? { ...item, read: true } : item
+    ));
+    activityUnreadCount = Math.max(0, Number(activityUnreadCount || 0) - 1);
+    readMutationSeq += 1;
+    renderActivityChrome();
+    return true;
+  }
+
+  function sendItemReadReceipt(id) {
+    const epoch = session.epoch();
+    const generation = activityGeneration;
+    pendingReadIds.add(id);
+    let request;
+    try {
+      request = client.markActivityRead([id]);
+    } catch (error) {
+      request = Promise.reject(error);
+    }
+    void Promise.resolve(request).then(() => {
+      if (epoch !== session.epoch() || generation !== activityGeneration) return;
+      pendingReadIds.delete(id);
+      if (activeGetSeq !== 0) readsDuringLoad.add(id);
+    }, () => {
+      if (epoch !== session.epoch() || generation !== activityGeneration) return;
+      pendingReadIds.delete(id);
+      readsDuringLoad.delete(id);
+      const rowNow = activityItems.find((entry) => entry && entry.id === id);
+      if (rowNow && rowNow.read && !markAllPending) {
+        activityItems = activityItems.map((entry) => (
+          entry && entry.id === id ? { ...entry, read: false } : entry
+        ));
+        activityUnreadIds.add(id);
+        activityUnreadCount += 1;
+        readMutationSeq += 1;
+        renderActivityChrome();
+      }
+    });
+  }
+
   function observeActivityItems(items, { announceNew = false } = {}) {
     if (!Array.isArray(items)) return;
     // Newest items come first; walk backwards so the newest new friend item
@@ -113,11 +175,12 @@ export function createActivity({
     for (let i = items.length - 1; i >= 0; i -= 1) {
       const item = items[i];
       if (!item || !item.id) continue;
-      if (item.read) activityUnreadIds.delete(item.id);
+      const locallyRead = item.read || pendingReadIds.has(item.id) || readsDuringLoad.has(item.id);
+      if (locallyRead) activityUnreadIds.delete(item.id);
       else activityUnreadIds.add(item.id);
       if (activitySeenIds.has(item.id)) continue;
       activitySeenIds.add(item.id);
-      if (announceNew && !item.read && isFriendActivity(item)) {
+      if (announceNew && !locallyRead && isFriendActivity(item)) {
         onBannerActivity?.(item);
       }
     }
@@ -201,24 +264,30 @@ export function createActivity({
     }
     const epoch = session.epoch();
     const seq = ++activityRequestSeq;
+    activeGetSeq = seq;
+    readsDuringLoad.clear();
+    const readSeqAtStart = readMutationSeq;
     try {
       const res = await client.getActivityUnreadCount();
       if (epoch !== session.epoch() || seq !== activityRequestSeq || !session.signedIn()) return;
+      if (activeGetSeq === seq) activeGetSeq = 0;
+      const readStateFresh = readMutationSeq === readSeqAtStart;
       const previousCount = Math.max(0, Number(activityUnreadCount || 0));
       const nextCount = Math.max(0, Number(res?.count || 0));
       activityAvailable = true;
-      activityUnreadCount = nextCount;
+      if (readStateFresh) activityUnreadCount = nextCount;
       renderActivityChrome();
       if (!activityBaselineReady) {
         // Seed the ids of notifications that predate this sign-in so fallback
         // polling only announces genuinely new friend activity.
         if (nextCount === 0 || typeof client?.listActivity !== 'function') activityBaselineReady = true;
         else void seedActivityBaseline();
-      } else if (nextCount > previousCount) {
+      } else if (readStateFresh && nextCount > previousCount) {
         void scanActivityForNewItems();
       }
     } catch (error) {
       if (epoch !== session.epoch() || seq !== activityRequestSeq) return;
+      if (activeGetSeq === seq) activeGetSeq = 0;
       if (error?.status === 404 || error?.status === 403 || error?.status === 501) {
         activityAvailable = false;
         renderActivityChrome();
@@ -230,22 +299,40 @@ export function createActivity({
     if (!session.signedIn() || typeof client?.listActivity !== 'function') return;
     const epoch = session.epoch();
     const seq = ++activityRequestSeq;
+    activeGetSeq = seq;
+    readsDuringLoad.clear();
+    markAllDuringLoad = false;
     setStatus(els.activityStatus, 'loading', true);
     try {
       const page = await client.listActivity({ limit: ACTIVITY_LIST_LIMIT });
       if (epoch !== session.epoch() || seq !== activityRequestSeq || !session.signedIn()) return;
+      if (activeGetSeq === seq) activeGetSeq = 0;
       activityAvailable = true;
-      const items = Array.isArray(page?.items) ? page.items : [];
+      const rawItems = Array.isArray(page?.items) ? page.items : [];
+      const allMarked = markAllPending || markAllDuringLoad;
+      let flipped = 0;
+      const items = rawItems.map((item) => {
+        if (!item || item.read || !item.id) return item;
+        if (allMarked || pendingReadIds.has(item.id) || readsDuringLoad.has(item.id)) {
+          flipped += 1;
+          return { ...item, read: true };
+        }
+        return item;
+      });
       observeActivityItems(items, { announceNew: activityBaselineReady });
       activityBaselineReady = true;
       activityItems = items;
-      if (page?.unreadCount !== undefined) {
-        activityUnreadCount = Number(page.unreadCount || 0);
+      if (allMarked) {
+        activityUnreadCount = 0;
+      } else if (page?.unreadCount !== undefined || flipped > 0) {
+        const baseCount = page?.unreadCount !== undefined ? Number(page.unreadCount || 0) : Number(activityUnreadCount || 0);
+        activityUnreadCount = Math.max(0, baseCount - flipped);
       }
       setStatus(els.activityStatus, activityItems.length ? '' : 'activityEmpty', !activityItems.length);
       renderActivityChrome();
     } catch (error) {
       if (epoch !== session.epoch() || seq !== activityRequestSeq) return;
+      if (activeGetSeq === seq) activeGetSeq = 0;
       if (error instanceof SocialSessionError) {
         session.expire();
         return;
@@ -287,18 +374,9 @@ export function createActivity({
   }
 
   function markItemRead(id) {
-    if (!id) return false;
-    const wasUnread = activityUnreadIds.delete(id);
-    let itemChanged = false;
-    activityItems = activityItems.map((item) => {
-      if (!item || item.id !== id || item.read) return item;
-      itemChanged = true;
-      return { ...item, read: true };
-    });
-    if (!wasUnread && !itemChanged) return false;
-    activityUnreadCount = Math.max(0, activityUnreadCount - 1);
-    renderActivityChrome();
-    return true;
+    const changed = applyItemReadLocal(id);
+    if (changed && id && activeGetSeq !== 0) readsDuringLoad.add(id);
+    return changed;
   }
 
   if (els.activityDisclosure && typeof els.activityDisclosure.addEventListener === 'function') {
@@ -316,12 +394,38 @@ export function createActivity({
     });
   }
   els.activityMarkRead?.addEventListener('click', () => {
-    if (!activityItems.length || typeof client.markActivityRead !== 'function') return;
-    activityItems = activityItems.map((item) => ({ ...item, read: true }));
+    if (markAllPending || !activityItems.length || typeof client.markActivityRead !== 'function') return;
+    const epoch = session.epoch();
+    const generation = activityGeneration;
+    const previousItems = activityItems;
+    const previousUnreadCount = activityUnreadCount;
+    const previousUnreadIds = new Set(activityUnreadIds);
+    markAllPending = true;
+    activityItems = activityItems.map((item) => (item && item.id ? { ...item, read: true } : item));
     activityUnreadIds.clear();
     activityUnreadCount = 0;
+    readMutationSeq += 1;
     renderActivityChrome();
-    void client.markActivityRead(null).catch(() => {});
+    let request;
+    try {
+      request = client.markActivityRead(null);
+    } catch (error) {
+      request = Promise.reject(error);
+    }
+    void Promise.resolve(request).then(() => {
+      if (epoch !== session.epoch() || generation !== activityGeneration) return;
+      markAllPending = false;
+      if (activeGetSeq !== 0) markAllDuringLoad = true;
+    }, () => {
+      if (epoch !== session.epoch() || generation !== activityGeneration) return;
+      markAllPending = false;
+      activityItems = previousItems;
+      activityUnreadCount = previousUnreadCount;
+      activityUnreadIds.clear();
+      for (const id of previousUnreadIds) activityUnreadIds.add(id);
+      readMutationSeq += 1;
+      renderActivityChrome();
+    });
   });
 
   return {

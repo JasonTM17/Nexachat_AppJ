@@ -1,6 +1,7 @@
 package com.nexachat.feature.inbox.adapter;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -10,6 +11,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.TextViewCompat;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
@@ -24,6 +26,7 @@ import com.nexachat.feature.inbox.InboxRowPreviewRules;
 import com.nexachat.feature.inbox.InboxRowTypography;
 import com.nexachat.feature.inbox.InboxPreviewKind;
 import com.nexachat.feature.label.ConversationLabel;
+import com.nexachat.feature.label.LabelChipColors;
 import com.nexachat.feature.streak.StreakBadge;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
@@ -270,18 +273,31 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
 
             if (labelChips != null) {
                 labelChips.removeAllViews();
+                boolean night = (itemView.getResources().getConfiguration().uiMode
+                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                float density = itemView.getResources().getDisplayMetrics().density;
                 for (String labelId : conversation.getLabelIds()) {
                     ConversationLabel label = labelDefinitions.stream()
                             .filter(item -> item.getId().equals(labelId))
                             .findFirst()
                             .orElse(null);
                     if (label == null) continue;
+                    int labelArgb = label.getColor().getBackgroundColor();
                     Chip chip = new Chip(itemView.getContext());
+                    TextViewCompat.setTextAppearance(chip, R.style.TextAppearance_NexaChat_LabelSmall);
                     chip.setText(label.getName());
-                    chip.setTextColor(androidx.core.content.ContextCompat.getColor(
-                            itemView.getContext(), R.color.brand_on_fill));
-                    chip.setChipBackgroundColor(android.content.res.ColorStateList.valueOf(
-                            label.getColor().getBackgroundColor()));
+                    chip.setTextColor(LabelChipColors.textArgb(labelArgb, night));
+                    chip.setChipBackgroundColor(ColorStateList.valueOf(
+                            LabelChipColors.backgroundArgb(labelArgb, night)));
+                    chip.setChipStrokeWidth(0f);
+                    chip.setChipCornerRadius(12f * density);
+                    chip.setEnsureMinTouchTargetSize(false);
+                    chip.setChipMinHeight(24f * density);
+                    chip.setChipStartPadding(8f * density);
+                    chip.setChipEndPadding(8f * density);
+                    chip.setTextStartPadding(0f);
+                    chip.setTextEndPadding(0f);
                     chip.setClickable(false);
                     chip.setCheckable(false);
                     chip.setFocusable(false);

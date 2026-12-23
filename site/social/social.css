@@ -422,6 +422,10 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   text-align: center;
 }
 
+.activity-disclosure[open] .activity-unread-badge {
+  opacity: 0;
+}
+
 .activity-disclosure:not([open]) > .activity-panel,
 .settings-disclosure:not([open]) > .settings-panel {
   display: none;
@@ -500,6 +504,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 
 .activity-item-body {
+  flex: 1;
   display: grid;
   gap: 2px;
   min-width: 0;
@@ -507,8 +512,21 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 
 .activity-item-text {
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.35;
+}
+
+.activity-item.is-unread .activity-item-text {
+  font-weight: 700;
+}
+
+.activity-unread-dot {
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
 }
 
 .activity-item-snippet {

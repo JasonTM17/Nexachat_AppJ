@@ -150,8 +150,13 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             return false;
         });
         // An icon-only toolbar item exposes no label to accessibility services on its own.
-        labelActivityBell();
-        binding.feedToolbar.post(this::labelActivityBell);
+        // Restore the last server-confirmed badge when returning to a recreated feed view;
+        // onResume's network refresh remains authoritative when it succeeds.
+        applyActivityUnreadCount(viewModel.getLastKnownActivityUnread());
+        if (viewModel.getLastKnownActivityUnread() <= 0L) {
+            labelActivityBell();
+            binding.feedToolbar.post(this::labelActivityBell);
+        }
         binding.feedCompose.setOnClickListener(ignored ->
                 SafeNavigation.navigateIfAt(this, R.id.publicFeedFragment, R.id.postComposeFragment));
         getChildFragmentManager().setFragmentResultListener(
@@ -769,26 +774,36 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> {
                     if (binding == null || getContext() == null) return;
-                    long count = (result instanceof ApiResult.Success<ActivityDto.UnreadCount> ok
-                            && ok.getBody() != null) ? ok.getBody().count : 0L;
-                    if (count > 0L) {
-                        if (activityBadge == null) {
-                            activityBadge = BadgeDrawable.create(requireContext());
-                            // The badge's accessibility delegate replaces the action view's content
-                            // description with the badge's own, so the spoken label lives on the badge.
-                            activityBadge.setContentDescriptionQuantityStringsResource(R.plurals.activity_unread_cd);
-                            BadgeUtils.attachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
-                        }
-                        activityBadge.setVisible(true);
-                        activityBadge.setNumber((int) Math.min(99L, count));
-                    } else if (activityBadge != null) {
-                        // A hidden badge reports a null content description, which would leave the bell
-                        // unlabeled, so drop the badge and restore the view's own label.
-                        BadgeUtils.detachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
-                        activityBadge = null;
-                        binding.feedToolbar.post(this::labelActivityBell);
+                    if (!(result instanceof ApiResult.Success<ActivityDto.UnreadCount> ok)
+                            || ok.getBody() == null) {
+                        return;
                     }
+                    long count = ok.getBody().count;
+                    viewModel.setLastKnownActivityUnread(count);
+                    applyActivityUnreadCount(count);
                 }, ignored -> { }));
+    }
+
+    @androidx.annotation.OptIn(markerClass = ExperimentalBadgeUtils.class)
+    private void applyActivityUnreadCount(long count) {
+        if (binding == null || getContext() == null) return;
+        if (count > 0L) {
+            if (activityBadge == null) {
+                activityBadge = BadgeDrawable.create(requireContext());
+                // The badge's accessibility delegate replaces the action view's content
+                // description with the badge's own, so the spoken label lives on the badge.
+                activityBadge.setContentDescriptionQuantityStringsResource(R.plurals.activity_unread_cd);
+                BadgeUtils.attachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
+            }
+            activityBadge.setVisible(true);
+            activityBadge.setNumber((int) Math.min(99L, count));
+        } else if (activityBadge != null) {
+            // A hidden badge reports a null content description, which would leave the bell
+            // unlabeled, so drop the badge and restore the view's own label.
+            BadgeUtils.detachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
+            activityBadge = null;
+            binding.feedToolbar.post(this::labelActivityBell);
+        }
     }
 
     private void labelActivityBell() {

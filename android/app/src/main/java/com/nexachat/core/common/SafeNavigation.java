@@ -19,6 +19,19 @@ public final class SafeNavigation {
     private SafeNavigation() {
     }
 
+    /**
+     * Repeat-tap gate for self-transitions (destination A to destination A) where
+     * the current destination id does not change after the first navigate call.
+     */
+    public static boolean shouldAcceptRepeatAction(
+            long lastActionAtMs, long nowMs, long windowMs) {
+        if (lastActionAtMs < 0L || windowMs <= 0L) {
+            return true;
+        }
+        long elapsed = nowMs - lastActionAtMs;
+        return elapsed < 0L || elapsed >= windowMs;
+    }
+
     public static boolean navigateIfAt(
             @NonNull Fragment fragment,
             @IdRes int expectedCurrentDestId,

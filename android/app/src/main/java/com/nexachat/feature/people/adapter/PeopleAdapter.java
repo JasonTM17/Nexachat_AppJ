@@ -1,5 +1,7 @@
 package com.nexachat.feature.people.adapter;
 
+import android.content.Context;
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -7,10 +9,12 @@ import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.databinding.ItemPersonBinding;
 import com.nexachat.feature.people.FriendsRepository.Action;
@@ -138,6 +142,7 @@ public final class PeopleAdapter extends ListAdapter<PeopleAdapter.Row, PeopleAd
                 bindButton(binding.personPrimaryAction, primaryLabel(primary), name,
                         row.busy(), v -> listener.onAction(person, primary));
             }
+            applyPrimaryEmphasis(binding.personPrimaryAction, tab);
             if (hasSecondary) {
                 Action secondary = tab == PeopleTab.SUGGESTIONS ? Action.HIDE : Action.DECLINE;
                 binding.personSecondaryAction.setVisibility(View.VISIBLE);
@@ -196,6 +201,28 @@ public final class PeopleAdapter extends ListAdapter<PeopleAdapter.Row, PeopleAd
                 case OUTGOING -> R.drawable.ic_check;
                 case FRIENDS -> R.drawable.ic_check_circle;
             };
+        }
+
+        /**
+         * Positive friend actions (add friend / accept) keep the single filled primary
+         * accent per card; ongoing maintenance actions (message / withdraw request)
+         * use the tonal primary pair so lists do not read as walls of dark buttons.
+         */
+        private static void applyPrimaryEmphasis(
+                @NonNull MaterialButton button, @NonNull PeopleTab tab) {
+            boolean tonal = tab == PeopleTab.OUTGOING || tab == PeopleTab.FRIENDS;
+            Context context = button.getContext();
+            int enabledBg = tonal
+                    ? MaterialColors.getColor(button, com.google.android.material.R.attr.colorPrimaryContainer)
+                    : MaterialColors.getColor(button, androidx.appcompat.R.attr.colorPrimary);
+            int enabledFg = tonal
+                    ? MaterialColors.getColor(button, com.google.android.material.R.attr.colorOnPrimaryContainer)
+                    : MaterialColors.getColor(button, com.google.android.material.R.attr.colorOnPrimary);
+            int disabledBg = ContextCompat.getColor(context, R.color.nexa_disabled_container);
+            int disabledFg = ContextCompat.getColor(context, R.color.nexa_on_disabled);
+            int[][] states = new int[][] { {-android.R.attr.state_enabled}, {} };
+            button.setBackgroundTintList(new ColorStateList(states, new int[] { disabledBg, enabledBg }));
+            button.setTextColor(new ColorStateList(states, new int[] { disabledFg, enabledFg }));
         }
 
         private static void bindButton(

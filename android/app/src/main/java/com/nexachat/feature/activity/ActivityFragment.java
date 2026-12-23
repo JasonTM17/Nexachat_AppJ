@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.databinding.FragmentActivityBinding;
 import com.nexachat.feature.feed.AuthorProfileSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
@@ -56,7 +57,7 @@ public final class ActivityFragment extends Fragment {
             model.seekTarget(pendingTarget);
         }
         binding.activityToolbar.setNavigationOnClickListener(
-                ignored -> NavHostFragment.findNavController(this).navigateUp());
+                ignored -> navigateUpIfStillOnActivityCenter());
         binding.activityList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.activityList.setAdapter(adapter);
         binding.activityList.addOnScrollListener(new RecyclerView.OnScrollListener() {
@@ -165,10 +166,12 @@ public final class ActivityFragment extends Fragment {
         NavController nav = NavHostFragment.findNavController(this);
         String kind = item.kind() == null ? "" : item.kind();
         if (("POST_REACTION".equals(kind) || "POST_COMMENT".equals(kind)) && item.targetId() != null) {
+            if (!canNavigateFromActivityCenter(nav)) return;
             Bundle args = new Bundle();
             args.putString("postId", item.targetId());
             nav.navigate(R.id.postDetailFragment, args);
         } else if ("NOTE_REPLY".equals(kind) && item.targetId() != null) {
+            if (!canNavigateFromActivityCenter(nav)) return;
             Bundle args = new Bundle();
             args.putString("conversationId", item.targetId());
             nav.navigate(R.id.chatFragment, args);
@@ -183,7 +186,22 @@ public final class ActivityFragment extends Fragment {
                         .show(fm, AuthorProfileSheetFragment.TAG);
             }
         } else if ("CONTACT_ADDED".equals(kind) || "FRIEND_ACCEPTED".equals(kind)) {
-            nav.navigate(R.id.contactsFragment);
+            SafeNavigation.navigateIfAt(this, R.id.activityFragment, R.id.contactsFragment);
+        }
+    }
+
+    private boolean canNavigateFromActivityCenter(NavController nav) {
+        return isAdded() && !isStateSaved()
+                && nav.getCurrentDestination() != null
+                && nav.getCurrentDestination().getId() == R.id.activityFragment;
+    }
+
+    private void navigateUpIfStillOnActivityCenter() {
+        if (!isAdded() || isStateSaved()) return;
+        NavController nav = NavHostFragment.findNavController(this);
+        if (nav.getCurrentDestination() != null
+                && nav.getCurrentDestination().getId() == R.id.activityFragment) {
+            nav.navigateUp();
         }
     }
 

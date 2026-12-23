@@ -6,7 +6,9 @@
     android:background="?android:attr/colorBackground"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingVertical="@dimen/space_xs">
+    android:paddingStart="@dimen/space_md"
+    android:paddingEnd="@dimen/space_md"
+    android:paddingVertical="@dimen/space_sm">
     <TextView
         android:id="@+id/sectionLetter"
         android:layout_width="wrap_content"
@@ -15,8 +17,8 @@
         android:accessibilityHeading="true"
         android:background="@drawable/bg_letter_badge"
         android:gravity="center"
-        android:minWidth="24dp"
-        android:minHeight="24dp"
+        android:minWidth="32dp"
+        android:minHeight="32dp"
         android:paddingHorizontal="@dimen/space_xs"
         android:paddingVertical="@dimen/space_xxs"
         android:textAppearance="?attr/textAppearanceLabelMedium"

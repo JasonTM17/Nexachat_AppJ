@@ -13,7 +13,6 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -66,6 +65,7 @@ import com.nexachat.databinding.FragmentInboxBinding;
 import com.nexachat.feature.chat.ChatErrorIds;
 import com.nexachat.feature.inbox.adapter.ConversationListAdapter;
 import com.nexachat.feature.label.ConversationLabel;
+import com.nexachat.feature.label.LabelChipColors;
 import com.nexachat.feature.label.LabelDialogFragment;
 import com.nexachat.feature.label.LabelUiState;
 import com.nexachat.feature.label.LabelViewModel;
@@ -132,6 +132,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     @NonNull private Map<String, String> lastComposerDrafts = Map.of();
     private List<ConversationLabel> renderedLabels = List.of();
     private boolean labelFiltersInitialized;
+    private boolean syncingLabelFilters;
     @Nullable private String boundUserId;
     @Nullable private UserDto boundInboxUser;
     @Nullable private String identityLoadAttemptKey;
@@ -408,7 +409,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                     viewModel.selectFilter(filterForChip(checkedIds.get(0)));
                 });
         binding.labelFilterChips.setOnCheckedStateChangeListener((group, checkedIds) -> {
-            if (checkedIds.isEmpty()) return;
+            if (checkedIds.isEmpty() || syncingLabelFilters) return;
             View checked = group.findViewById(checkedIds.get(0));
             if (checked == null) return;
             binding.appBar.setExpanded(true);
@@ -551,12 +552,15 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
             labelFiltersInitialized = true;
             renderedLabels = List.copyOf(state.getLabels());
             LayoutInflater chipInflater = LayoutInflater.from(requireContext());
-            int onFillColor = ContextCompat.getColor(requireContext(), R.color.brand_on_fill);
+            boolean night = (getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            int dotSizePx = Math.round(8f * getResources().getDisplayMetrics().density);
             Chip all = (Chip) chipInflater.inflate(R.layout.item_inbox_label_chip, group, false);
             all.setId(View.generateViewId());
             all.setCheckable(true);
             all.setClickable(true);
-            all.setCheckedIconVisible(true);
+            all.setCheckedIconVisible(false);
             all.setText(R.string.label_filter_all);
             all.setTag(ALL_LABEL_FILTER);
             InboxFilterChipColourRules.apply(all, requireContext());
@@ -567,12 +571,20 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                 chip.setId(View.generateViewId());
                 chip.setCheckable(true);
                 chip.setClickable(true);
-                chip.setCheckedIconVisible(true);
-                chip.setCheckedIconTint(ColorStateList.valueOf(onFillColor));
+                chip.setCheckedIconVisible(false);
                 chip.setText(label.getName());
                 chip.setTag(label.getId());
-                chip.setTextColor(onFillColor);
-                chip.setChipBackgroundColor(ColorStateList.valueOf(label.getColor().getBackgroundColor()));
+                InboxFilterChipColourRules.apply(chip, requireContext());
+                chip.setCheckedIconVisible(false);
+                android.graphics.drawable.GradientDrawable dot =
+                        new android.graphics.drawable.GradientDrawable();
+                dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dot.setColor(LabelChipColors.accentDotArgb(
+                        label.getColor().getBackgroundColor(), night));
+                chip.setChipIcon(dot);
+                chip.setChipIconSize(dotSizePx);
+                chip.setChipIconTint(null);
+                chip.setChipIconVisible(true);
                 chip.setContentDescription(getString(R.string.label_filter_description, label.getName()));
                 group.addView(chip, new ChipGroup.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -582,22 +594,26 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
             manage.setCheckable(false);
             manage.setClickable(true);
             manage.setText(R.string.label_manage);
+            InboxFilterChipColourRules.apply(manage, requireContext());
+            manage.setCheckedIconVisible(false);
             manage.setContentDescription(getString(R.string.label_manage_description));
             manage.setOnClickListener(v -> LabelDialogFragment.show(requireActivity(), null));
             group.addView(manage, new ChipGroup.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        for (int index = 0; index < group.getChildCount(); index++) {
-            View child = group.getChildAt(index);
-            if (!(child instanceof Chip chip) || !chip.isCheckable()) continue;
-            boolean selected = state.getSelectedFilterId() == null
-                    ? ALL_LABEL_FILTER.equals(chip.getTag())
-                    : state.getSelectedFilterId().equals(chip.getTag());
-            chip.setChecked(selected);
-            if (ALL_LABEL_FILTER.equals(chip.getTag())) {
-                InboxFilterChipColourRules.apply(chip, requireContext());
+        syncingLabelFilters = true;
+        try {
+            for (int index = 0; index < group.getChildCount(); index++) {
+                View child = group.getChildAt(index);
+                if (!(child instanceof Chip chip) || !chip.isCheckable()) continue;
+                boolean selected = state.getSelectedFilterId() == null
+                        ? ALL_LABEL_FILTER.equals(chip.getTag())
+                        : state.getSelectedFilterId().equals(chip.getTag());
+                chip.setChecked(selected);
             }
+        } finally {
+            syncingLabelFilters = false;
         }
     }
 

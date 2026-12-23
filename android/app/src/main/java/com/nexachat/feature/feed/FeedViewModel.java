@@ -128,6 +128,7 @@ public final class FeedViewModel extends ViewModel {
                     List.of(), true, false, false, false, false, null, null, null, ""));
     private final MutableLiveData<Outcome> outcome = new MutableLiveData<>();
     private long filterRevision;
+    private long lastKnownActivityUnread;
 
     @VisibleForTesting
     public FeedViewModel(@NonNull FeedRepository repository) {
@@ -154,6 +155,15 @@ public final class FeedViewModel extends ViewModel {
 
     public void onOutcomeShown() {
         outcome.setValue(null);
+    }
+
+    /** Last server-confirmed activity unread count; survives feed view recreation on the back stack. */
+    public long getLastKnownActivityUnread() {
+        return lastKnownActivityUnread;
+    }
+
+    public void setLastKnownActivityUnread(long count) {
+        lastKnownActivityUnread = Math.max(0L, count);
     }
 
     public void setAuthorFilter(@Nullable String authorId, @Nullable String authorName) {

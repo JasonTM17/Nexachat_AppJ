@@ -3004,6 +3004,7 @@ function initFeedControllers(overrides = {}) {
     language: () => lang,
     openPost: openShortVideoPost, openAuthorProfile,
     openFriends: (tab, actorId) => openChatFriends(tab, actorId),
+    openConversation: (convId) => openChatConversation(convId),
     onBannerActivity: (item) => activityBanner?.announce?.(item),
     isVisible: () => !env.document.hidden,
   });
@@ -3515,6 +3516,14 @@ function openChatDirectWithUser(userId) {
     if (!chat || epoch !== lazyEpoch) return;
     chat.openDirectWithUser(userId);
   }).catch(() => {});
+}
+
+function openChatConversation(convId) {
+  if (!convId) return Promise.resolve();
+  return requestChatView('chat').then((chat) => {
+    if (!chat || typeof chat.openConversation !== 'function') return undefined;
+    return chat.openConversation(convId);
+  }).catch(() => undefined);
 }
 
 export function initSocialApp(overrides = {}) {

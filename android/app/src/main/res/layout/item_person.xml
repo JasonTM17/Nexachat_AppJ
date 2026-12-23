@@ -93,7 +93,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/personSecondaryAction"
-            style="@style/Widget.NexaChat.Button.Outlined"
+            style="@style/Widget.NexaChat.Button.Text"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginStart="@dimen/space_sm"
