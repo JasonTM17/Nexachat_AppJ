@@ -42,6 +42,16 @@ final class ChatMenuPolicy {
         boolean pinTarget() {
             return !pinned;
         }
+
+        /** Rebuilds the flags a recreated options sheet serialized in its arguments. */
+        static Flags restore(
+                boolean group,
+                boolean muted,
+                boolean archived,
+                boolean pinned,
+                boolean e2ee) {
+            return new Flags(group, muted, archived, pinned, e2ee);
+        }
     }
 
     static Flags resolve(
