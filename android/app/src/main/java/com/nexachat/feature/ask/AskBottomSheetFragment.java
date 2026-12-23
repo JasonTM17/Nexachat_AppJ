@@ -62,6 +62,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
     private boolean renderingLoading;
     private boolean historyVisible;
     @Nullable private AskTurn announcedTurn;
+    @Nullable private AskTurn turnBeforeLoading;
     @Nullable private AskCitationJump selectedSource;
     @Nullable private AskTurnAdapter turnAdapter;
     private final List<Animator> skeletonAnimators = new ArrayList<>();
@@ -312,6 +313,11 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
 
         int previousTurnCount = renderedTurnCount;
         boolean settledFromLoading = renderingLoading && !loading;
+        if (loading && !renderingLoading) {
+            // Cancel leaves the previous answer in place; remember it so a
+            // cancelled request never announces that old answer as ready.
+            turnBeforeLoading = state.lastTurn();
+        }
         renderTurns(state.getTurns());
         renderedTurnCount = state.getTurns().size();
         if (renderedTurnCount > previousTurnCount || (loading && !renderingLoading)
@@ -368,6 +374,11 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         if (!settledFromLoading || lastTurn == null || lastTurn == announcedTurn) {
             return;
         }
+        AskTurn prior = turnBeforeLoading;
+        turnBeforeLoading = null;
+        if (prior != null && lastTurn == prior) {
+            return;
+        }
         CharSequence announcement = null;
         if (lastTurn.getStatus() == AskTurn.Status.ANSWER) {
             AskResponse response = lastTurn.getResponse();
@@ -375,8 +386,10 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             announcement = getResources().getQuantityString(
                     R.plurals.ask_answer_ready, sources, sources);
         } else if (lastTurn.getStatus() == AskTurn.Status.NOT_FOUND) {
-            announcement = TextUtils.concat(turnStatusMessage(lastTurn), " ",
-                    AskNotFoundCopy.clarificationText(requireContext(), lastTurn));
+            CharSequence base = turnStatusMessage(lastTurn);
+            String hint = AskNotFoundCopy.serverHint(lastTurn);
+            announcement = hint.isEmpty() || hint.equalsIgnoreCase(base.toString().trim())
+                    ? base : TextUtils.concat(base, " ", hint);
         }
         if (announcement != null) {
             announcedTurn = lastTurn;
@@ -706,6 +719,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             }
         }
         announcedTurn = null;
+        turnBeforeLoading = null;
         cancelSkeletonAnimation();
         super.onStop();
     }
@@ -747,6 +761,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         renderingLoading = false;
         renderedTurnCount = 0;
         announcedTurn = null;
+        turnBeforeLoading = null;
         selectedSource = null;
         cancelSkeletonAnimation();
         turnAdapter = null;

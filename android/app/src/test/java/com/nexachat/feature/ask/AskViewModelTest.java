@@ -1325,6 +1325,32 @@ public final class AskViewModelTest {
         assertEquals(AskTurn.Status.ERROR, turns.get(1).getStatus());
         assertEquals(AskError.NETWORK, turns.get(1).getError());
         assertEquals("Where is the team sync?", turns.get(1).getQuestion());
+
+        // Retrying the failed regeneration replaces the original answer in place
+        // rather than appending a second answer for the same question.
+        viewModel.retry();
+        assertEquals(AskUiState.Status.LOADING, viewModel.state().getValue().getStatus());
+        api.lastCall().succeed(provedAnswer("Room C.", "receipt-room-c"));
+        List<AskTurn> retried = viewModel.state().getValue().getTurns();
+        assertEquals(1, retried.size());
+        assertEquals("Room C.", retried.get(0).getResponse().getAnswer());
+        assertEquals("receipt-room-c", retried.get(0).getResponse().getHistoryReceipt());
+    }
+
+    @Test
+    public void blankSubmitDoesNotAppendValidationErrorTurn() {
+        FakeAskApi api = new FakeAskApi();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskViewModel viewModel = createViewModel(api, sessions);
+
+        viewModel.updateDraft("   ");
+        viewModel.submit();
+
+        AskUiState state = viewModel.state().getValue();
+        assertTrue(state.getTurns().isEmpty());
+        assertEquals(AskUiState.Status.IDLE, state.getStatus());
+        assertEquals(0, api.calls.size());
     }
 
     @Test

@@ -464,7 +464,7 @@ test('Ask keeps a valid answer when citations lack snippets and shows sender, re
   env.ask('Mấy giờ?');
   await flush();
   assert.match(env.result.textContent, /Bắt đầu lúc 19:30\./);
-  assert.equal(env.result.querySelector('.chat-ask-mode-chip').textContent, 'Câu trả lời đã lưu');
+  assert.equal(env.result.querySelector('.chat-ask-mode-chip').textContent, 'Câu trả lời đã lưu · từ AI');
   assert.equal(env.result.querySelector('.chat-ask-evidence-count').textContent, 'Dựa trên 2 tin nhắn');
   assert.equal(env.result.querySelectorAll('.chat-ask-notice').length, 0);
   const sources = env.result.querySelectorAll('.chat-ask-source');
@@ -958,4 +958,42 @@ test('Ask inline citation marker loads an older citation through the existing cu
   assert.equal(env.dialog.open, false);
   assert.equal(env.doc.activeElement, env.rowFor('m-old'));
   assert.equal(env.rowFor('m-old').scrolled, 1);
+});
+
+test('Ask clears the previous answer when a new question abstains and disables follow-up chips while pending', async () => {
+  let resolveSecond;
+  let answered = false;
+  const first = {
+    mode: 'LLM',
+    answer: 'First answer stays only until replaced.',
+    citations: [citationFixture('m-a', { senderName: 'An', snippet: 'old fact' })],
+  };
+  const env = createAskEnv({
+    messagesByConv: { alice: [messageFixture('m-a')] },
+    rowIds: ['m-a'],
+    askConversation: async () => {
+      if (!answered) {
+        answered = true;
+        return first;
+      }
+      return new Promise((resolve) => { resolveSecond = resolve; });
+    },
+  });
+
+  env.ask('Question one');
+  await flush();
+  assert.match(env.result.textContent, /First answer stays only until replaced\./);
+  assert.ok(env.followups.querySelectorAll('.chat-ask-chip').length > 0);
+
+  env.ask('Question two');
+  const pendingChips = env.followups.querySelectorAll('.chat-ask-chip');
+  assert.ok(pendingChips.length > 0);
+  assert.ok(pendingChips.every((chip) => chip.disabled), 'chips must look disabled while pending');
+  resolveSecond({ mode: 'NOT_FOUND', notFoundReason: 'NO_EVIDENCE' });
+  await flush();
+
+  assert.doesNotMatch(env.result.textContent, /First answer stays only until replaced\./);
+  assert.equal(env.result.children.length, 0);
+  assert.ok(env.followups.querySelectorAll('.chat-ask-chip').every((chip) => !chip.disabled));
+  assert.match(CSS, /\.chat-ask-marker::after\s*\{[^}]*inset:\s*-0\.5rem/);
 });

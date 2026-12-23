@@ -51,10 +51,15 @@ final class AskNotFoundCopy {
         };
     }
 
-    static CharSequence clarificationText(@NonNull Context context, @NonNull AskTurn turn) {
+    static String serverHint(@NonNull AskTurn turn) {
         String hint = turn.getClarificationHint();
-        if (hint != null && !hint.trim().isEmpty()) {
-            return hint.trim();
+        return hint == null ? "" : hint.trim();
+    }
+
+    static CharSequence clarificationText(@NonNull Context context, @NonNull AskTurn turn) {
+        String hint = serverHint(turn);
+        if (!hint.isEmpty()) {
+            return hint;
         }
         return context.getString(defaultHintRes(turn.getNoAnswerReason()));
     }

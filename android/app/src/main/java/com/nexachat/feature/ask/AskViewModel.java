@@ -164,7 +164,8 @@ public final class AskViewModel extends ViewModel {
         synchronizeConversation();
         if (!canStartQuestion()) return;
         String question = draft.trim();
-        if (question.isEmpty() || question.length() > 500) {
+        if (question.isEmpty()) return;
+        if (question.length() > 500) {
             replaceThread(AskUiState.append(thread, AskTurn.error(question, AskError.VALIDATION)), false);
             return;
         }
@@ -177,10 +178,33 @@ public final class AskViewModel extends ViewModel {
         synchronizeConversation();
         AskTurn last = lastTurn();
         if (last == null || !last.canRetry() || !canStartQuestion()) return;
+        String question = last.getQuestion();
         if (draft.isBlank()) {
-            draft = last.getQuestion();
+            draft = question;
         }
-        startRequest(last.getQuestion(), false);
+        AskTurn priorAnswer = precedingAnswerFor(last, question);
+        if (priorAnswer != null) {
+            // Retrying a failed regeneration must replace the earlier answer in
+            // place instead of appending a second answer for the same question.
+            int index = thread.indexOf(priorAnswer);
+            if (index >= 0) {
+                hiddenAnswers.remove(priorAnswer);
+                regeneratingTurn = priorAnswer;
+                regeneratingIndex = index;
+                startRequest(question, false, true);
+                return;
+            }
+        }
+        startRequest(question, false);
+    }
+
+    @Nullable
+    private AskTurn precedingAnswerFor(@NonNull AskTurn failureTurn, @NonNull String question) {
+        int index = thread.indexOf(failureTurn);
+        if (index <= 0) return null;
+        AskTurn previous = thread.get(index - 1);
+        return previous.getStatus() == AskTurn.Status.ANSWER
+                && question.equals(previous.getQuestion()) ? previous : null;
     }
 
     public void regenerateTurn(@NonNull AskTurn turn) {

@@ -46,6 +46,7 @@ const copy = {
     omitted: 'Một số tin nhắn không được dùng để trả lời.',
     redacted: 'Đã ẩn nội dung nhạy cảm.', sources: 'Tin nhắn nguồn',
     LLM: 'Câu trả lời của AI', EXTRACTIVE: 'Trích từ tin nhắn', CACHE: 'Câu trả lời đã lưu',
+    cacheFromAi: 'Câu trả lời đã lưu · từ AI', cacheFromMessages: 'Câu trả lời đã lưu · trích từ tin nhắn',
     message: 'Tin nhắn', context: 'Ngữ cảnh', jump: 'Đến tin nhắn',
     loadError: 'Chưa tải được tin nhắn. Chọn lại nguồn để thử lại.',
     load: 'Tải và xem tin nhắn', finding: 'Đang tải tin nhắn cũ…',
@@ -106,6 +107,7 @@ const copy = {
     omitted: 'Some messages were excluded from this answer.',
     redacted: 'Sensitive content was hidden.', sources: 'Source messages',
     LLM: 'AI answer', EXTRACTIVE: 'From messages', CACHE: 'Saved answer',
+    cacheFromAi: 'Saved answer · from AI', cacheFromMessages: 'Saved answer · from messages',
     message: 'Message', context: 'Context', jump: 'Go to message',
     loadError: 'Couldn’t load the message. Select the source to retry.',
     load: 'Load and view message', finding: 'Loading earlier messages…',
@@ -420,6 +422,16 @@ export function initChatAsk({
     followups.hidden = false;
   }
 
+  function discardDisplayedAnswer() {
+    lookup = null;
+    result.removeAttribute('aria-busy');
+    result.replaceChildren();
+    cited.clear();
+    clearFollowups();
+    hasAnswer = false;
+    lastQuestion = '';
+  }
+
   function clearResult() {
     lookup = null;
     result.removeAttribute('aria-busy');
@@ -459,6 +471,14 @@ export function initChatAsk({
       newQuestion.disabled = Boolean(pending || decision);
       newQuestion.hidden = Boolean(pending || decision)
         || !(hasAnswer || (followups && followups.children.length) || input.value.trim() || status.textContent);
+    }
+    for (const chip of examples ? examples.querySelectorAll('button') : []) {
+      chip.disabled = Boolean(pending || decision);
+    }
+    if (followups) {
+      for (const chip of followups.querySelectorAll('.chat-ask-chip')) {
+        chip.disabled = Boolean(pending || decision);
+      }
     }
     refreshSubmitLabel();
   }
@@ -753,7 +773,11 @@ export function initChatAsk({
     card.className = 'chat-ask-answer-card';
     const meta = doc.createElement('div');
     meta.className = 'chat-ask-meta';
-    const chip = append(meta, 'span', text[data.mode] || text.LLM);
+    const originMode = typeof data?.provenance?.originMode === 'string'
+      ? data.provenance.originMode.toUpperCase() : '';
+    const cacheLabel = originMode === 'LLM' ? text.cacheFromAi
+      : originMode === 'EXTRACTIVE' ? text.cacheFromMessages : text.CACHE;
+    const chip = append(meta, 'span', data.mode === 'CACHE' ? (cacheLabel || text.CACHE) : (text[data.mode] || text.LLM));
     chip.className = 'chat-ask-mode-chip';
     chip.dataset.mode = data.mode;
     const count = append(meta, 'span', basedOnText(unique.length));
@@ -788,6 +812,12 @@ export function initChatAsk({
     const items = collectCitations(data);
     if (mode === 'NOT_FOUND') {
       lastFailed = true;
+      // Never leave the previous question's answer on screen under a status
+      // that belongs to a different (or privacy-suppressed) question.
+      if ((hasAnswer && question !== lastQuestion)
+          || reason === 'CONSENT_REQUIRED' || reason === 'CONTEXT_CHANGED') {
+        discardDisplayedAnswer();
+      }
       clearFollowups();
       if (reason === 'RAG_DISABLED') status.textContent = text.unavailable;
       else if (reason === 'CONSENT_REQUIRED') {
@@ -898,6 +928,9 @@ export function initChatAsk({
       if (pending !== controller || !dialog.open || currentChat()?.id !== scope?.id || onError(error)) return;
       const code = error.payload?.error?.code;
       lastFailed = true;
+      if ((hasAnswer && question !== lastQuestion) || code === 'AI_CONSENT_REQUIRED') {
+        discardDisplayedAnswer();
+      }
       if (!hasAnswer) clearFollowups();
       if (code === 'AI_CONSENT_REQUIRED') {
         status.textContent = text.consent;

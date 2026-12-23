@@ -923,6 +923,7 @@
     <string name="add_contact_invalid_input">Nhập số điện thoại hoặc email hợp lệ.</string>
     <!-- chat recovery -->
     <string name="action_open_app_settings">Mở cài đặt</string>
+    <string name="action_allow">Cho phép</string>
     <!-- group leave -->
     <string name="group_leave_only_admin">Bạn là quản trị viên duy nhất. Chưa thể rời nhóm khi vẫn còn thành viên khác.</string>
     <!-- Account and session notices -->

@@ -113,7 +113,9 @@ public final class AskSheetContractTest {
         assertTrue(chipHandler.contains("setSelection"));
         assertFalse("chips fill the editable draft and must never auto-send",
                 chipHandler.contains("submit("));
-        assertTrue(source.contains("AskNotFoundCopy.clarificationText(requireContext(), lastTurn)"));
+        assertTrue(source.contains("AskNotFoundCopy.serverHint(lastTurn)"));
+        assertTrue("abstain announcements avoid duplicating the status with the default hint",
+                source.contains("hint.equalsIgnoreCase(base.toString().trim())"));
         assertTrue(source.contains("R.plurals.ask_answer_ready"));
 
         String viewModel = read("src/main/java/com/nexachat/feature/ask/AskViewModel.java");

@@ -524,7 +524,8 @@
     <string name="ask_send">Ask</string>
     <string name="ask_cancel">Cancel</string>
     <string name="ask_retry">Retry</string>
-    <string name="ask_close_accessibility">Close ask this chat</string>
+    <string name="ask_close_accessibility">Close Ask AI</string>
+    <string name="action_allow">Allow</string>
     <string name="ask_loading">Searching this chat and composing an answer…</string>
     <string name="ask_not_found">The messages found don’t have enough information to answer. Try adding a name, topic, or time.</string>
     <string name="ask_blocked">This question was blocked by the AI safety filter.</string>

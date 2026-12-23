@@ -189,6 +189,7 @@
 .chat-ask-points li { line-height: 1.55; white-space: pre-wrap; padding-inline-start: 2px; }
 .chat-ask-points li::marker { color: var(--primary); }
 .chat-ask-marker {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -207,6 +208,7 @@
   vertical-align: baseline;
   cursor: pointer;
 }
+.chat-ask-marker::after { content: ''; position: absolute; inset: -0.5rem; border-radius: 999px; }
 .chat-ask-marker:hover { border-color: var(--primary); }
 .chat-ask-notices {
   display: grid;
@@ -278,6 +280,7 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   overflow-wrap: anywhere;
 }
 .chat-ask-chip:hover { border-color: var(--primary); }
+.chat-ask-chip:disabled, #chat-ask-examples button:disabled { opacity: .55; cursor: default; }
 .chat-ask-marker:focus-visible, .chat-ask-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 #chat-ask-examples button:hover, #chat-ask-result button:hover { border-color: var(--primary); }
 .chat-msg-row[tabindex="-1"]:focus .chat-msg-bubble { outline: 3px solid var(--primary); outline-offset: 3px; }

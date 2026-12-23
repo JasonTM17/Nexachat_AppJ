@@ -243,7 +243,7 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
                 } else {
                     binding.askTurnStatus.setText(null);
                 }
-                bindAbstainSupport(context, turn, turn.getStatus() == AskTurn.Status.NOT_FOUND);
+                bindAbstainSupport(context, turn, status, turn.getStatus() == AskTurn.Status.NOT_FOUND);
             }
         }
 
@@ -397,13 +397,20 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
         }
 
         private void bindAbstainSupport(@NonNull Context context, @NonNull AskTurn turn,
-                                        boolean abstain) {
+                                        @Nullable CharSequence status, boolean abstain) {
             if (!abstain) {
                 hideTurnSuggestions();
                 return;
             }
-            binding.askTurnClarification.setText(AskNotFoundCopy.clarificationText(context, turn));
-            binding.askTurnClarification.setVisibility(View.VISIBLE);
+            String serverHint = AskNotFoundCopy.serverHint(turn);
+            String statusText = status == null ? "" : status.toString().trim();
+            if (!serverHint.isEmpty() && !serverHint.equalsIgnoreCase(statusText)) {
+                binding.askTurnClarification.setText(serverHint);
+                binding.askTurnClarification.setVisibility(View.VISIBLE);
+            } else {
+                binding.askTurnClarification.setText(null);
+                binding.askTurnClarification.setVisibility(View.GONE);
+            }
             LayoutInflater inflater = LayoutInflater.from(context);
             LinearLayout container = binding.askTurnSuggestions;
             container.removeAllViews();
