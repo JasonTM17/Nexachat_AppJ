@@ -23,10 +23,28 @@ class AskSpeakerLookupTest {
     @CsvSource(delimiter = '|', textBlock = """
             Thằng cu Huy này nó nói gì á bạn | Huy
             thang cu huy nay no noi gi a ban | huy
+            Thằng cu Huy này, nó nói gì á bạn | Huy
+            Thằng cu Huy này nó nói gì á bạn 😅 | Huy
+            Thằng cu Huy này nó nói gì vậy mọi người | Huy
             Thằng Huy vừa nhắn gì vậy? | Huy
             Con Huy mới nói gì | Huy
             Bạn Huy vừa nhắn gì | Huy
             Bạn Huy gửi gì? | Huy
+            Huy nhắn gì? | Huy
+            Huy bảo gì? | Huy
+            Huy nhắn gì cho mình? | Huy
+            Huy nhắn cho mình gì? | Huy
+            Huy gửi gì cho mình? | Huy
+            Huy nói gì với bạn? | Huy
+            Huy nói gì cho tôi | Huy
+            Huy nhắn là gì? | Huy
+            Huy nói gì đi | Huy
+            Bạn ơi Huy vừa nhắn gì | Huy
+            Cho mình hỏi Huy nói gì | Huy
+            Hôm qua Huy nói gì | Huy
+            Huy hôm qua nhắn gì | Huy
+            Huy sáng nay nói gì | Huy
+            huy nói gì | huy
             Cái thằng cu Huy đó nói cái gì á bạn | Huy
             Thằng cu Nguyễn Văn Huy này nó vừa nói gì | Nguyễn Văn Huy
             Anh Huy ơi nói gì á | Huy
@@ -46,6 +64,17 @@ class AskSpeakerLookupTest {
         assertThat(lookup).as(question).isNotNull();
         assertThat(lookup.name()).as(question).isEqualTo(expectedName);
         assertThat(lookup.recentSpeech()).as(question).isTrue();
+    }
+
+    @Test
+    void keepsReportedStatementsOnTheAttributionRoute() {
+        AskSpeakerLookup reported = AskSpeakerLookup.parse("Huy nhắn là điểm đón ở Cửa Nam.");
+
+        assertThat(reported).isNotNull();
+        assertThat(reported.name()).isEqualTo("Huy");
+        assertThat(reported.question()).isEqualTo("điểm đón ở Cửa Nam.");
+        assertThat(reported.recentSpeech()).isFalse();
+        assertThat(AskSpeakerLookup.parseMention("Huy nhắn là điểm đón ở Cửa Nam.").recentSpeech()).isFalse();
     }
 
     @Test

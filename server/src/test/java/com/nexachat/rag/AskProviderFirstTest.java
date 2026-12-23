@@ -555,13 +555,26 @@ class AskProviderFirstTest {
 
         for (String question : List.of(
                 "Thằng cu Huy này nó nói gì á bạn",
+                "Thằng cu Huy này, nó nói gì á bạn",
+                "Thằng cu Huy này nó nói gì á bạn 😅",
+                "Thằng cu Huy này nó nói gì vậy mọi người",
                 "thang cu huy nay no noi gi a ban",
+                "Bạn ơi Huy vừa nhắn gì",
+                "Cho mình hỏi Huy nói gì",
                 "Bạn Huy vừa nhắn gì?",
                 "Anh Huy ơi nói gì á",
                 "Huy này nó nói gì á bạn",
+                "Huy nhắn gì?",
+                "Huy bảo gì?",
+                "Huy nhắn gì cho mình?",
+                "Huy gửi gì cho mình?",
+                "Huy nói gì với bạn?",
+                "Huy nói gì cho tôi",
                 "Huy ơi nói gì á",
                 "Huy có nói gì không?",
                 "Huy kể gì vậy?",
+                "huy nói gì",
+                "Huy hôm qua nhắn gì",
                 "Huy gửi ảnh gì?")) {
             AskResponse response = service.ask(conversationId, userId,
                     new AskRequest(question, SummaryLanguage.VI));
